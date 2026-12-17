@@ -1,3 +1,6 @@
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SERVICE_LABEL, type MolisWorkWebServiceAction, type MolisWorkWebServiceDetection, type MolisWorkWebServicePlan } from "./web-service-contract.js";
 
 export function planStatus(
@@ -53,15 +56,8 @@ export function confirmationFor(action: MolisWorkWebServiceAction, detection: Mo
   return `确认${({ start: "启动", stop: "停止", restart: "重启" } as const)[action]} Molis Work Web 常驻服务`;
 }
 
-export function planMessage(action: MolisWorkWebServiceAction, status: MolisWorkWebServicePlan["status"], detection: MolisWorkWebServiceDetection): string {
-  if (
-    status === "conflict"
-    && detection.state === "needs_repair"
-    && (action === "start" || action === "restart")
-  ) {
-    return `${detection.message}；${action} 只会重载旧配置，无法完成修复。请改用 molis-work service install --confirm 原子更新配置`;
-  }
-  if (status === "unsupported" || status === "conflict") return detection.message;
+export function planMessage(action: MolisWorkWebServiceAction, status: MolisWorkWebServicePlan["status"], detection: MolisWorkWebServiceDetection, words: ActionErrorText): string {
+  if (status === "unsupported" || status === "conflict") return readWorkbenchText(words.key, undefined, words.args && textArgs(words.args));
   if (status === "no_change") return `无需操作：${detection.message}`;
   if (action === "install" && detection.state === "needs_repair") return "准备修复旧配置并重新加载 Molis Work Web 常驻服务";
   return `准备${({ install: "安装并启动", start: "启动", stop: "停止", restart: "重启", remove: "移除" } as const)[action]} Molis Work Web 常驻服务`;

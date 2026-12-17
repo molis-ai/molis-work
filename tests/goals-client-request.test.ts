@@ -1,10 +1,9 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { goalEntryActions } from "@molis-ai/molis-work-plugin-goals/contract";
-import { createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { pageRequest } from "./fixtures/page-request.js";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 // PG094-09: the Goals clients send every request through the page's one request helper (`molisWorkRequest`), and what a
@@ -18,10 +17,10 @@ type Answer = (sent: Sent) => Promise<Response>;
 
 const helper = (answer: Answer) => {
   const sent: Sent[] = [];
-  const request = createUiRequest({
+  const request = pageRequest({
     fetch: (url, init) => { const call = { url, ...init }; sent.push(call); return answer(call); },
     origin: ORIGIN, token: () => "control-token", newKey: () => "one-time-key", readText,
-  }, UI_HOST_CLIENT_CODES);
+  });
   return { request, sent };
 };
 const json = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
@@ -44,12 +43,13 @@ test("PG094-09: every Goals client script parses and sends no request of its own
   }
 });
 
-test("PG094-09: archiving a Goal is one write with the control token, and its failures read as before", async () => {
+test("PG094-09: archiving a Goal is one write with the control token, and the shared view shows its failures", async t => {
+  t.after(installPageClientText("zh", packs));
   const run = async (answer: Answer) => {
     const { request, sent } = helper(answer);
     const toasts: Array<[string, boolean | undefined]> = [], visited: string[] = [];
     const client = factory<{ handleGoalLifecycleClick(target: object): Promise<void> | null }>(GOALS_LIFECYCLE_CLIENT_FACTORY_SCRIPT, request)({
-      route: (path: string) => "/projects/p1" + path, showToast: (text: string, error?: boolean) => toasts.push([text, error]),
+      route: (path: string) => "/projects/p1" + path, showError: (fallback: string, error: unknown) => toasts.push([request.text(error, fallback), true]),
       navigate: (path: string) => visited.push(path),
     });
     const button = { disabled: false, dataset: { goalArchive: "true", goalId: "G 1" } };
@@ -80,7 +80,7 @@ test("PG094-09: archiving a Goal is one write with the control token, and its fa
   assert.equal(lost.button.disabled, false);
 });
 
-test("PG094-09: a Goal document read keeps its one refusal copy, and an unreachable Host says so", async t => {
+test("PG094-09: a Goal document read shows the Host’s refusal, and an unreachable Host says so", async t => {
   t.after(installPageClientText("zh", packs));
   // 07-1 S3: a read the Host answers 404 also tells the workbench the record is gone (molis-work:record-gone), so its tab is struck through.
   const gone: unknown[] = [];
@@ -99,16 +99,16 @@ test("PG094-09: a Goal document read keeps its one refusal copy, and an unreacha
     const client = factory<{ loadGoalDocument(id: string): Promise<boolean | null> }>(GOALS_DOCUMENT_CLIENT_FACTORY_SCRIPT, request, fakeDocument)({
       documentPane: pane, documentCollection: "current", route: (path: string) => path, translate: (text: string) => text,
       beforeReplace() {}, afterReplace() {}, isAbortError: (error: { name?: string }) => error?.name === "AbortError",
-      showError: (message: string) => errors.push(message),
+      showError: (fallback: string, error: unknown) => errors.push(request.text(error, fallback)),
     });
     const results = await Promise.all(goals.map((goal) => client.loadGoalDocument(goal)));
     return { sent, errors, busy, results };
   };
 
-  // The Host names the missing Goal; the pane keeps the copy it has always shown for a read it could not do.
+  // The Host names the missing Goal; the pane shows the reason for this read.
   const missing = await run(json(404, { error: "找不到这个 Goal: GONE", code: "goals.not_found" }), ["GONE"]);
   assert.deepEqual(missing.results, [false]);
-  assert.deepEqual(missing.errors, ["无法读取这条目标正文"]);
+  assert.deepEqual(missing.errors, ["找不到这个 Goal: GONE"]);
   assert.deepEqual(missing.busy, [true, false]);
   assert.deepEqual(gone.splice(0), [{ type: "molis-work:record-gone", detail: { plugin: builtinPluginUuid("goals"), itemId: "GONE" } }], "07-1 S3: the missing Goal's tab is told it is gone");
   const [read] = missing.sent;
@@ -124,7 +124,7 @@ test("PG094-09: a Goal document read keeps its one refusal copy, and an unreacha
   assert.deepEqual(gone.splice(0), [], "an unreachable Host does not say the Goal is gone");
   // A 404 that is not Goals' own "no such Goal" (a route the Host does not know, say) does not say the Goal is gone.
   const route = await run(json(404, { error: "Goal 内容不存在" }), ["CORE"]);
-  assert.deepEqual(route.errors, ["无法读取这条目标正文"]);
+  assert.deepEqual(route.errors, ["Goal 内容不存在"]);
   assert.deepEqual(gone.splice(0), [], "a 404 without Goals' not-found code does not say the Goal is gone");
 
   // A newer read cancels the older one, which ends quietly.
@@ -133,7 +133,7 @@ test("PG094-09: a Goal document read keeps its one refusal copy, and an unreacha
     : json(404, { error: "找不到这个 Goal: NEW" })();
   const superseded = await run(held, ["OLD", "NEW"]);
   assert.deepEqual(superseded.results, [null, false]);
-  assert.deepEqual(superseded.errors, ["无法读取这条目标正文"]);
+  assert.deepEqual(superseded.errors, ["找不到这个 Goal: NEW"]);
   assert.equal(superseded.sent[0]!.signal!.aborted, true);
 });
 

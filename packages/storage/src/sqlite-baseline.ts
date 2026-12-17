@@ -42,8 +42,8 @@ export function sqliteStoreLabel(path: string, home?: string): string {
 export function sqliteVersionRefusal(path: string, found: number, expected: number, home?: string) {
   const store = sqliteStoreLabel(path, home);
   return storageErrors.schema_version_mismatch(
-    `${store} 的结构版本是 ${found}，这个版本的 Molis Work 用 ${expected}，不能在这里使用。它没有被改动：请备份后移走它让它重建。`,
-    { path: store, found, expected });
+    `Store schema version mismatch: found ${found}, expected ${expected}`,
+    { key: "workbench.storage.error.version-mismatch", args: { store, found, expected } }, { path: store, found, expected });
 }
 
 /** Rewrites plain `CREATE TABLE/INDEX/TRIGGER/VIEW` DDL into idempotent `IF NOT EXISTS` form. */
@@ -86,7 +86,7 @@ function baselineAlreadyApplied(db: SqliteBaselineDatabase, schema: string): boo
  * Skips the write transaction when `user_version > 0` and every declared object already exists (so concurrent/nested opens never take an unnecessary write lock).
  */
 export function applySqliteBaseline(db: SqliteBaselineDatabase, _path: string, baseline: SqliteBaseline): void {
-  if (!Number.isInteger(baseline.version) || baseline.version < 1) throw new Error("基线版本必须是正整数");
+  if (!Number.isInteger(baseline.version) || baseline.version < 1) throw new Error("Baseline version must be a positive integer");
   if (baselineAlreadyApplied(db, baseline.schema)) return;
   db.exec("BEGIN IMMEDIATE");
   try {
@@ -120,7 +120,7 @@ export function assertExistingHomeSpace(db: SqliteBaselineDatabase, path: string
   const expected = home === undefined ? null : readStorageSpace(home), actual = readDatabaseSpace(db);
   if (allowUnbound && actual === null) return;
   if (!expected || !actual || JSON.stringify(expected) !== JSON.stringify(actual)) {
-    throw storageErrors.space_ownership_mismatch("这个库没有当前空间的有效归属，不能读取。", { path: sqliteStoreLabel(path, home) });
+    throw storageErrors.space_ownership_mismatch("Missing or mismatched store space binding", { key: "workbench.storage.error.space-mismatch" }, { path: sqliteStoreLabel(path, home) });
   }
 }
 

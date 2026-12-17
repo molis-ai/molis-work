@@ -42,7 +42,7 @@ export async function holdAssistantWorkLifetime(host: AgentHost, work: StoredWor
 
 export function assertAssistantSessionSettled(host: AgentHost, work: StoredWork): void {
   if (work.executor.kind === "assistant" && work.session_id && host.adapter(RUNTIME).sessionTransitionPending?.(sessionRef(work))) {
-    throw assistantErrors.state("原轮仍在保存启动或恢复结果，请稍后重试");
+    throw assistantErrors.state("Previous start or resume still being saved", { key: "workbench.assistant.error.saving-round" });
   }
 }
 
@@ -80,14 +80,14 @@ export function assistantEndControl(store: Pick<AssistantStore, "get">, work: St
     const current = store.get(work.actor_id, work.work_id);
     if (!isDeepStrictEqual(current.executor, work.executor) || ownerOf(current) !== ownerOf(work)
       || current.session_id !== work.session_id || current.delegated_by?.taskboard_id !== work.delegated_by?.taskboard_id
-      || current.delegated_by?.node_id !== work.delegated_by?.node_id) throw assistantErrors.state("原工作的执行方已经变化");
+      || current.delegated_by?.node_id !== work.delegated_by?.node_id) throw assistantErrors.state("Work executor changed", { key: "workbench.assistant.error.executor-changed" });
   };
   return { assertCurrent, beforeEffect: async () => { await caller?.beforeEffect(); assertCurrent(); } };
 }
 
 export function assistantPermissionCaller(caller: ActionExecutionContext, page?: AgentActionReviewControl): AgentActionReviewControl {
   return { beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); },
-    assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.()); page?.assertCurrent(); } };
+    assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); page?.assertCurrent(); } };
 }
 
 const originalRunEnded = (view: AgentRunView): boolean =>
@@ -156,7 +156,7 @@ export async function stopOriginalRunWithSettlement(
           settle(false);
         }, runningWaitMs);
       } else {
-        timer = setTimeout(() => fail(assistantErrors.state("原轮停止回执尚未到达，请重试停止")), timeoutMs);
+        timer = setTimeout(() => fail(assistantErrors.state("Stop acknowledgement pending", { key: "workbench.assistant.error.stop-pending" })), timeoutMs);
       }
     }
     const settled = await waiting;

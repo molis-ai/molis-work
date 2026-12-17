@@ -30,12 +30,12 @@ export async function normalizeRegistration(input: FeedSourceRegistration, conne
   }
   const { integration_id, preset_id } = input;
   const entry = (await connector?.catalog())?.find(item => item.integration_id === integration_id);
-  if (!connector || !entry?.setup) throw feedErrors.source_definition_unavailable("来源不可用");
+  if (!connector || !entry?.setup) throw feedErrors.source_definition_unavailable("Source definition is unavailable", { key: "feed.error.source-unavailable" });
   const { presets, target } = entry.setup;
   const preset = presets?.find(item => item.id === preset_id);
   const original = Object.fromEntries(Object.entries(input.values).map(([key, v]) => [key, v.trim()]));
   if (!preset && "url_field" in target && presets?.some(item => sameHttpsUrl(item.values[target.url_field]!, original[target.url_field]!))) {
-    throw feedErrors.source_use_catalog("请从目录添加这个来源");
+    throw feedErrors.source_use_catalog("Source URL matches a catalog preset", { key: "feed.error.source-use-catalog" });
   }
   const { values } = await connector.configure({ integration_id, values: original, ...(preset_id ? { preset_id } : {}) });
   return { kind: entry.service_id, definitionId: integration_id, config: { input: original, values, ...(preset ? { preset_id } : {}) },

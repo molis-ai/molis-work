@@ -49,7 +49,7 @@ export interface MaterialOriginPorts {
  */
 export async function readMaterialOrigins(caller: ActionCallContext, queries: readonly MaterialOriginQuery[], options: { compare: boolean },
   ports: MaterialOriginPorts): Promise<MaterialOriginAnswer[]> {
-  if (caller.project_id !== ports.projectId) throw new ActionError("actions.scope_mismatch", "调用不属于当前项目");
+  if (caller.project_id !== ports.projectId) throw new ActionError("actions.scope_mismatch", "Call belongs to another project", { text_key: "common.error.forbidden" });
   const nested = retainActionAuthority(caller, ports.origin);
   const views = await ports.client.discover(nested);
   const now = ports.now ?? Date.now, deadline = now() + MATERIAL_ORIGINS_DEADLINE_MS;
@@ -66,10 +66,10 @@ export async function readMaterialOrigins(caller: ActionCallContext, queries: re
   try {
     await Promise.all(Array.from({ length: Math.min(MATERIAL_ORIGINS_PARALLEL, queries.length) }, worker));
   } catch (error) {
-    if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "读取出处已取消");
+    if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "Origin read cancelled", { text_key: "common.error.cancelled" });
     throw error;
   }
-  if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "读取出处已取消");
+  if (caller.signal?.aborted) throw new ActionError("actions.cancelled", "Origin read cancelled", { text_key: "common.error.cancelled" });
   return answers;
 }
 

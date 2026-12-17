@@ -1,10 +1,10 @@
 import type { ImMessage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
-import { el, errorText, imApi, type DiscussionState } from "./model.js";
+import { el, imApi, type DiscussionState } from "./model.js";
 
 type MessageAction = (message: ImMessage) => void;
 interface StreamActions {
   paintAll(): void;
-  setError(message: string): void;
+  setError(message: DiscussionState["error"]): void;
   refreshRoom(): Promise<void>;
   selectTarget(threadId: string): Promise<void>;
 }
@@ -109,7 +109,7 @@ export function paintStream(
       await refreshRoom();
       if (res.thread?.id) await selectTarget(res.thread.id);
     } catch (error) {
-      setError(errorText(error));
+      setError({ cause: error });
     }
   };
   const onShare = async (msg: ImMessage) => {
@@ -122,7 +122,7 @@ export function paintStream(
       });
       await refreshRoom();
     } catch (error) {
-      setError(errorText(error));
+      setError({ cause: error });
     }
   };
   const keep = new Set<string>();

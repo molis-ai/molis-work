@@ -10,6 +10,7 @@ import {
 import { objectSchema } from "../platform/object-schema.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import type { JsonValue } from "../platform/json.js";
+import type { TextArgs } from "../platform/ui-text.js";
 import type { PluginDeclarationProblem } from "../platform/plugin-errors.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
 import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-text.js";
@@ -132,7 +133,7 @@ const appliedCurrentStates = ["changed", "owner_unavailable"] as const;
 const pendingCurrentStates = ["owner_unavailable", "owner_replaced"] as const;
 type BlueprintApprovalStep = { page_id: string; version: number; approval_request_id: string };
 /** Non-shared plugin keys carry the dictionary owner from the setting's binding. The message is diagnostic only. */
-export type BlueprintStepError = { code: string; message: string; text_key?: string; text_owner?: string; text_args?: Record<string, string | number> };
+export type BlueprintStepError = { code: string; message: string; text_key?: string; text_owner?: string; text_args?: TextArgs };
 type InterruptedStep =
   | ({ state: "needs_approval" } & BlueprintApprovalStep)
   | { state: "failed"; error: BlueprintStepError }
@@ -293,7 +294,7 @@ const stepError = objectSchema({
   message: token,
   text_key: token,
   text_owner: token,
-  text_args: { type: "object", additionalProperties: { type: ["string", "number"] } },
+  text_args: { type: "object", additionalProperties: { type: ["string", "number", "object"] } },
 }, ["code", "message"]);
 const interrupted = [
   objectSchema({ ...part, state: { const: "needs_approval" }, ...approval }),

@@ -94,7 +94,7 @@ test("APR-07/12: unreadable rewind history stays busy until its original decisio
     await f.restart(); await f.checkpoints.restore(f.session.session_id);
     assert.ok(f.queue.receipt(review.review_id)?.decision_save_error);
     assert.equal(f.checkpoints.busy!(f.session), true);
-    await assert.rejects(f.checkpoints.prepareRewind(f.session, id), /已有回退/);
+    await assert.rejects(f.checkpoints.prepareRewind(f.session, id), { code: "agent.session_busy", text_key: "workbench.agent-host.error.rewind-pending" });
     f.sources.faults.beforeRead = undefined;
     await f.queue.refresh("board");
     const receipt = f.queue.receipt(review.review_id)!;
@@ -135,11 +135,12 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: rewind c
     answering = assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision, actor_id: "person" }, {
       beforeEffect: async () => { if (f.queue.receipt(review.review_id)?.source) { entered.resolve(); await release.promise; } },
     // Either the Host's own check or the SDK refuses: the waiter the decision was for has ended, so it is never delivered.
-    }), /原回退等待已结束|answering it changes nothing/);
+    }), (error: Error & { code?: string; text_key?: string }) => error.code === "agent.pending_not_open"
+      ? error.text_key === "workbench.agent-review.no-waiter" : /answering it changes nothing/.test(error.message));
     await entered.promise;
     let closed = false; closing = f.checkpoints.close().then(() => { closed = true; });
     await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(closed, false);
-    await assert.rejects(f.checkpoints.restore(f.session.session_id), /正在关闭/);
+    await assert.rejects(f.checkpoints.restore(f.session.session_id), { code: "agent.runtime_closed", text_key: "common.error.service-stopping" });
     release.resolve(); await answering; await closing;
     assert.equal(await readFile(join(f.project, "a.ts"), "utf8"), "new\n");
     assert.deepEqual(f.queue.receipt(review.review_id)?.source, { kind: "person", actor_id: "person" });
@@ -156,7 +157,7 @@ test('packed SDK: checkpoint review is a manual operation, reject does not write
     assert.equal(f.queue.receipt(review.review_id)?.status,'pending','APR-13: the original rewind waits for the person');
     assert.deepEqual(review.document,{kind:'rewind',checkpoint_id:id,files:[{path:'a.ts',change:'restore',before_text:'new\n',after_text:'original\n'}]});
     assert.equal(f.checkpoints.busy!(f.session),true);
-    await assert.rejects(f.checkpoints.prepareRewind(f.session,id),/已有回退/);
+    await assert.rejects(f.checkpoints.prepareRewind(f.session,id),{ code: "agent.session_busy", text_key: "workbench.agent-host.error.rewind-pending" });
     await f.queue.respond({review_id:review.review_id, version: review.reference.version,decision:'reject',actor_id:'user'});
     await waitUntil(()=>!f.checkpoints.busy!(f.session));assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'new\n');
     assert.equal((await f.checkpoints.list(f.session))[0].rewound_at,undefined,'a rejected rewind does not mark the checkpoint');
@@ -190,7 +191,7 @@ test('packed SDK: changed files invalidate approval, empty files differ from abs
     const again=await f.checkpoints.prepareRewind(f.session,empty);await f.queue.respond({review_id:again.review_id, version: again.reference.version,decision:'approve',actor_id:'user'});
     await waitUntil(()=>!f.checkpoints.busy!(f.session));await assert.rejects(readFile(join(f.project,'new.txt')),{code:'ENOENT'});
     const other=await f.runtime.sessions.create();f.indexes.set(other.ref.id,{...f.indexes.get(f.session.session_id),rewinds:[]});
-    const foreign={...f.session,session_id:other.ref.id};assert.deepEqual(await f.checkpoints.list(foreign),[]);await assert.rejects(f.checkpoints.prepareRewind(foreign,id),/没有这个检查点/);
+    const foreign={...f.session,session_id:other.ref.id};assert.deepEqual(await f.checkpoints.list(foreign),[]);await assert.rejects(f.checkpoints.prepareRewind(foreign,id),{ code: "agent.checkpoint_unknown", text_key: "workbench.agent-host.error.checkpoint-missing" });
   } finally {await f.close();}
 });
 
@@ -213,7 +214,7 @@ test('unreadable dispatch outcome stays unknown and blocks repeat until authorit
     await f.queue.respond({review_id:review.review_id, version: review.reference.version,decision:'approve',actor_id:'user'});
     await waitUntil(()=>Boolean(f.queue.receipt(review.review_id)?.effect_uncertain));
     assert.equal(f.queue.receipt(review.review_id)?.effect_settled,false);assert.equal(f.checkpoints.busy!(f.session),true);
-    await assert.rejects(f.checkpoints.prepareRewind(f.session,id),/已有回退/);assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'original\n');
+    await assert.rejects(f.checkpoints.prepareRewind(f.session,id),{ code: "agent.session_busy", text_key: "workbench.agent-host.error.rewind-pending" });assert.equal(await readFile(join(f.project,'a.ts'),'utf8'),'original\n');
     f.faults.dispatchUnknown=false;await f.restart();await f.checkpoints.restore(f.session.session_id);
     assert.equal(f.queue.receipt(review.review_id)?.effect_settled,true);assert.equal(f.checkpoints.busy!(f.session),false);
   }finally{await f.close();}
@@ -229,7 +230,7 @@ test("BL-360: closing a real rewind while its entry waits rejects before SDK can
     const result = f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" }, {
       beforeEffect: async () => { entered.resolve(); await release.promise; },
     });
-    const rejected = assert.rejects(result, /原执行者不在/);
+    const rejected = assert.rejects(result, { code: "agent.pending_not_open", text_key: "workbench.agent-host.error.rewind-ended" });
     await entered.promise; closing = f.checkpoints.close(); await cancelling.promise;
     release.resolve(); await rejected;
     assert.equal(f.queue.receipt(review.review_id)?.status, "pending");

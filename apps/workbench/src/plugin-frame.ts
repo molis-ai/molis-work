@@ -1,11 +1,8 @@
-import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "./scripts/client/agent-review.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readFileSync } from "node:fs";
-import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
 import type { UiClientMount, UiHelpDeclaration, UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
-import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, ON_DEMAND_HELP_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SHOW_MORE_CLIENT_SCRIPT, STREAM_TEXT_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, INPUT_RECEIPTS_CLIENT_SCRIPT, INTERACTION_CLIENT_SCRIPT_TYPED_DATES, MEDIA_ZOOM_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 
 /** Only declared inputs live in a dormant mount. The frame obtains its data when opened. */
 export interface FramePageSource {
@@ -53,14 +50,7 @@ export function renderPluginFrameSurface(content: string | FramePageSource, id: 
 
 let client: string | undefined;
 
-/** Shared UI factories keep their existing owner; only the new bridge is built from typed browser modules. */
+/** The frame program already includes its shared controls and lifecycle. */
 export function renderPluginFrameClientScript(): string {
-  client ??= readFileSync(new URL("./plugin-frame-client.js", import.meta.url), "utf8");
-  return `${client.trim()}({
-    reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}), lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
-    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
-    installControls() {
-      ${MICRO_INTERACTION_CLIENT_SCRIPT}${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${CRAFT_FINISH_CLIENT_SCRIPT}${REFLOW_CLIENT_SCRIPT}${SCROLL_FOLLOW_CLIENT_SCRIPT}${SHOW_MORE_CLIENT_SCRIPT}${STREAM_TEXT_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${SELECT_MENU_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}${FIELD_FIT_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${FLOATING_DETAILS_CLIENT_SCRIPT}${TIP_CLIENT_SCRIPT}${ON_DEMAND_HELP_CLIENT_SCRIPT}
-    }
-  });`;
+  return client ??= readFileSync(new URL("./plugin-frame-client.js", import.meta.url), "utf8");
 }

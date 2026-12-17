@@ -1,4 +1,4 @@
-import { el, messageOf, type CharacterRequest, type ImportSnapshot, type SnapshotFile, type SnapshotSkill } from "./common.js";
+import { el, type CharacterRequest, type ImportSnapshot, type SnapshotFile, type SnapshotSkill } from "./common.js";
 
 const uiText = globalThis.t;
 
@@ -32,7 +32,7 @@ export function filePreview(request: CharacterRequest, file: SnapshotFile, skill
       pre.translate = result.encoding !== "utf8";
       pre.textContent = result.encoding === "utf8" ? result.content : uiText.text("workbench.characters.binary-kept", { bytes: result.bytes });
     } catch (error) {
-      pre.textContent = messageOf(error); loaded = false;
+      molisWorkRequest.show(pre, error, uiText.text("workbench.characters.request-failed")); loaded = false;
     }
   });
   return box;

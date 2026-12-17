@@ -39,7 +39,7 @@ test("F-horiz-runtime-07: DueRegistry enforces timezone suffix and DueTimer isol
   try {
     assert.throws(
       () => due.register(owner, { entry_key: "no-tz", due_at: "2026-11-26T10:00:00" }),
-      (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid",
+      (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid" && error.text_key === "common.error.invalid",
     );
 
     due.register(owner, { entry_key: "old-expired", due_at: "2026-11-10T00:00:00.000Z" });

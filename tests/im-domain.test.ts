@@ -230,7 +230,9 @@ test("IM input validation rejects arrays, malformed pagination, oversize bodies 
     for (const body of [[], null, "text", 2]) assert.equal((await f.call(person.session, "POST", route, body)).status, 400);
     for (const body of ["", " ", 2, [], { text: "正文" }]) assert.equal((await f.post(person.session, route, { body })).status, 400);
     assert.equal((await f.call(person.session, "POST", route, { body: "没有client_id" })).status, 400);
-    assert.equal((await f.post(person.session, route, { body: "中".repeat(25000) })).status, 413);
+    const oversized = await f.post(person.session, route, { body: "中".repeat(25000) });
+    assert.equal(oversized.status, 413);
+    assert.partialDeepStrictEqual(oversized.body, { code: "im.body_too_large", text_key: "workbench.local-collab.error.message-too-large", text_args: { bytes: 64_000 } });
     assert.equal((await f.call(person.session, "POST", route, {}, { "content-type": "text/plain" })).status, 415);
     for (const query of ["before=0", "before=-1", "before=1.5", "before=9007199254740992", "before=a", "limit=101", "limit=0", "limit=2&limit=3"]) {
       assert.equal((await f.call(person.session, "GET", `${route}?${query}`)).status, 400, query);

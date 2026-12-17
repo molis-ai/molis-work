@@ -1,3 +1,5 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { toastFailure } from "../failure-toast.js";
 import { escapeHtml, renderBadge } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ExternalSessionRow, ExternalSessionSuggestion } from "@molis-ai/molis-work-contracts/services/sessions";
 import { currentProjectId, formatActivityTime, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
@@ -20,13 +22,14 @@ interface SurfaceCtx extends SessionsSurfaceMutable {
   sourcesExpanded: boolean;
   toolMeta: readonly SessionToolMeta[];
   selectedKey: string | null;
-  listRead: { controller: AbortController; state: "loading" | "ready" | "failed"; errorMessage?: string } | null;
+  listRead: { controller: AbortController; state: "loading" | "ready" | "failed"; error?: unknown; retry?: () => void } | null;
   pageCursors: Array<string | null>;
   nextCursor: string | null;
-  showError(message: string): void;
   detailSeq: number;
   readonly liveSuggestions: Map<string, ExternalSessionSuggestion>;
 }
+
+const showError = (error: unknown) => toastFailure(error, uiText.text("workbench.sessions.read-failed"));
 
 function renderSessionRows(rows: readonly ExternalSessionRow[], selectedKey: string | null, showProjectBadge: boolean): string {
   const items = rows.map((row) => {
@@ -53,8 +56,10 @@ function paintSurfaceList(ctx: SurfaceCtx): void {
   ctx.droidBar.hidden = !ctx.toolMeta.find((m) => m.id === ctx.toolFilter)?.can_tool_search;
   renderSourcesSection(ctx.sourcesEl, ctx.sources, ctx.sourcesExpanded);
   if (ctx.listRead?.state === "failed" && ctx.rows.length === 0) {
-    const message = ctx.listRead.errorMessage || uiText.text("workbench.sessions.read-failed");
-    ctx.bodyEl.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p>${escapeHtml(message)}</p><div><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-retry>${uiText("common.control.retry")}</button></div></div>`;
+    ctx.bodyEl.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p></p><div><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-sessions-retry>${uiText("common.control.retry")}</button></div></div>`;
+    const { error, retry } = ctx.listRead;
+    ctx.bodyEl.querySelector<HTMLButtonElement>("[data-sessions-retry]")!.hidden = Boolean(stepOf(error));
+    molisWorkRequest.show(ctx.bodyEl.querySelector("p")!, error, uiText.text("workbench.sessions.read-failed"), { retry });
     return;
   }
   if (!ctx.sources.some((s) => s.state !== "not_allowed" && s.state !== "unsupported")) {
@@ -84,7 +89,7 @@ async function loadSurfaceScopeMeta(ctx: SurfaceCtx): Promise<void> {
   try {
     applySurfaceScopeMeta(ctx, await sessionsApi.scopeRead(false));
   } catch (err) {
-    ctx.showError((err as Error)?.message || uiText.text("workbench.sessions.read-failed"));
+    showError(err);
   }
 }
 
@@ -123,10 +128,10 @@ async function loadSurfaceList(ctx: SurfaceCtx, withSuggest = true, page: "reset
     }
   } catch (error) {
     if (ctx.listRead !== read || read.controller.signal.aborted) return;
-    const message = (error as Error).message || uiText.text("workbench.sessions.read-failed");
     read.state = "failed";
-    read.errorMessage = message;
-    ctx.showError(message);
+    read.error = error;
+    read.retry = () => { if (ctx.listRead === read) void loadSurfaceList(ctx, withSuggest, page); };
+    showError(error);
   } finally {
     if (ctx.listRead === read) paintSurfaceList(ctx);
   }
@@ -148,15 +153,15 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
     ctx.detail = { row: hist.session, entries: hist.entries, olderCursor: hist.older_cursor, loadingEarlier: false, query, history: hist, error: null };
   } catch (err) {
     if (seq !== ctx.detailSeq) return;
-    const message = (err as Error)?.message || uiText.text("workbench.sessions.read-failed");
     if (knownRow && !revalidate) {
-      ctx.detail = { row: knownRow, entries: [], olderCursor: null, loadingEarlier: false, query, history: null, error: message };
+      ctx.detail = { row: knownRow, entries: [], olderCursor: null, loadingEarlier: false, query, history: null, error: err,
+        retry: () => { if (ctx.detailSeq === seq) void openSurfaceSession(ctx, sessionKey, query); } };
     } else {
       ctx.selectedKey = null;
       ctx.root.dataset.expanded = "false";
       ctx.detail = null;
     }
-    if (!revalidate) ctx.showError(message);
+    if (!revalidate) showError(err);
     paintSurfaceList(ctx);
   }
   renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail);
@@ -179,10 +184,10 @@ async function searchSurfaceTool(ctx: SurfaceCtx): Promise<void> {
     read.state = "ready";
   } catch (error) {
     if (ctx.listRead !== read || read.controller.signal.aborted) return;
-    const message = (error as Error).message || uiText.text("workbench.sessions.read-failed");
     read.state = "failed";
-    read.errorMessage = message;
-    ctx.showError(message);
+    read.error = error;
+    read.retry = () => { if (ctx.listRead === read) void searchSurfaceTool(ctx); };
+    showError(error);
   } finally {
     if (ctx.listRead === read) {
       paintSurfaceList(ctx);
@@ -205,7 +210,7 @@ async function loadEarlierEntries(ctx: SurfaceCtx): Promise<void> {
   } catch (err) {
     if (seq !== ctx.detailSeq || !ctx.detail) return;
     ctx.detail = { ...ctx.detail, loadingEarlier: false };
-    ctx.showError((err as Error)?.message || uiText.text("workbench.sessions.read-failed"));
+    showError(err);
   }
   renderDetailPane(ctx.detailEl, ctx.detailEmptyEl, ctx.detail);
 }
@@ -232,7 +237,6 @@ export function mountSessionsSurface(
     view: currentProjectId() ? "project" : "all", toolFilter: "", searchQuery: "", sourcesExpanded: false,
     rows: [], droidRows: null, sources: [], toolMeta: [], projects: [],
     selectedKey: null, detail: null, listRead: null, pageCursors: [null], nextCursor: null, detailSeq: 0, dirtyChoices: new Map(), liveSuggestions: new Map(),
-    showError: message => showToast?.(message, true),
   };
   const retryingEntries = new Set<string>();
   bindSourcesEvents(ctx.sourcesEl, {
@@ -242,7 +246,7 @@ export function mountSessionsSurface(
       retryingEntries.add(entryId);
       void sessionsApi.discoveryRun({ entry_id: entryId as never })
         .then(() => { ctx.poller.kick(true); return loadSurfaceList(ctx, false); })
-        .catch((err) => ctx.showError((err as Error)?.message || uiText.text("workbench.sessions.read-failed")))
+        .catch((err) => showError(err))
         .finally(() => { retryingEntries.delete(entryId); });
     },
     onToast: (msg) => showToast?.(msg, false),

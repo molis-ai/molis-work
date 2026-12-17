@@ -31,10 +31,10 @@ export async function runImageJob(run: JobRun): Promise<"recorded" | "interrupte
   const check = () => {
     control.signal?.throwIfAborted(); requireSynchronous(control.assert_authority_current?.()); run.current();
     if (!sent) run.unchanged();
-    if (run.read().status !== "running") throw imagesErrors.cancelled("任务已停止。");
+    if (run.read().status !== "running") throw imagesErrors.cancelled("Image job is no longer running", { key: "images.status.cancelled" });
     const state = run.imageGeneration.inspect(target);
-    if (!state.available || !run.binding.authorization_id || state.authorization_id !== run.binding.authorization_id) throw imagesErrors.connection_changed("本次生成使用的账号已断开或停用。");
-    if (!sent && state.revision !== run.binding.revision) throw imagesErrors.connection_changed("图像连接已改变，请重新生成。");
+    if (!state.available || !run.binding.authorization_id || state.authorization_id !== run.binding.authorization_id) throw imagesErrors.connection_changed("Image job authorization is no longer active", { key: "images.error.account-disconnected" });
+    if (!sent && state.revision !== run.binding.revision) throw imagesErrors.connection_changed("Image connection changed before dispatch", { key: "images.failure.connection_changed" });
   };
   const lifetime = createExecutionLifetime({ signal: control.signal, monitor: { intervalMs: 200, check } });
   const guarded: PluginExecutionControl = { ...control, signal: lifetime.signal, assert_authority_current: () => { lifetime.assertActive(); check(); },

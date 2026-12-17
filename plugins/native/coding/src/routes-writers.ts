@@ -6,7 +6,7 @@ import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 import { codingActions, codingActionControl } from "./route-entry.js";
 import { chunkedJsonRoute } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -16,7 +16,7 @@ type RouteMaker = (a: CodingActivation) => PluginRouteBinding | PluginRouteBindi
 
 /** The files the person picked to bring back, each at the revision they reviewed, and a merge they resolved by hand. */
 function integrationChoice(body: Record<string, unknown>) {
-  if (!Array.isArray(body.files)) throw codingFailure("coding.server.pick-original-file");
+  if (!Array.isArray(body.files)) throw codingErrors.invalid("Missing original file selection", { key: "coding.server.pick-original-file" });
   const files = body.files.map(file => ({ path: parseFilePath(file.path), revision: text(file.revision, "coding.field.review-version"),
     ...(typeof file.resolution === "string" ? { resolution: file.resolution } : {}) }));
   return { operation_id: text(body.operation_id, "coding.field.operation"), files };
@@ -24,7 +24,7 @@ function integrationChoice(body: Record<string, unknown>) {
 
 /** Git's writer action, refused calmly when Git does not answer in this project: parallel writers need it, serial rounds do not. */
 function needGit<T extends { readonly capability_id: string }>(a: CodingActivation, action: T): T {
-  if (!gitAnswers(a.context.services?.actions, action)) throw codingFailure("coding.server.writers-need-git");
+  if (!gitAnswers(a.context.services?.actions, action)) throw codingErrors.invalid("Parallel writing needs a Git repository", { key: "coding.server.writers-need-git" });
   return action;
 }
 
@@ -56,7 +56,7 @@ const ROUTES: RouteMaker[] = [
         const record = selected(a, request, execution);
         // The atomic tasks are a Runtime's sub-agents: its own matrix says whether it has any (PG-054).
         const runtime = (await codingActions(context, beforeWrite).invoke(agent.listRuntimes, [])).find(entry => entry.runtime_id === record.runtime_id);
-        if (!record.runtime_session_id || !runtime || !supports(runtime, "subagents")) throw codingFailure("coding.server.no-subtasks");
+        if (!record.runtime_session_id || !runtime || !supports(runtime, "subagents")) throw codingErrors.invalid("Session has no subtasks to merge", { key: "coding.server.no-subtasks" });
         const source = { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run"), subagent_id: text(request.params.childId, "coding.field.subtask") };
         const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
         if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
@@ -72,14 +72,14 @@ const ROUTES: RouteMaker[] = [
     return [false, true].map(prepare => {
       const binding = route(prepare ? "coding.prepare-worktree-integration" : "coding.read-worktree-integration", async (request, _api, execution, beforeWrite) => {
         const record = selected(a, request, execution), worktreeId = text(request.params.worktreeId, "coding.field.worktree");
-        if (!record.runtime_session_id) throw codingFailure("coding.server.worktree-not-run");
+        if (!record.runtime_session_id) throw codingErrors.invalid("No round has run in the selected worktree", { key: "coding.server.worktree-not-run" });
         const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id }, agents = codingActions(context, beforeWrite);
         let runId: string | undefined;
         for (const ref of [...(await agents.invoke(agent.readSession, [session])).runs].reverse()) {
           const place = (await agents.invoke(agent.readRun, [session, ref])).frozen.directories?.execution;
           if (place?.kind === "worktree" && place.worktree_id === worktreeId) { runId = ref.run_id; break; }
         }
-        if (!runId) throw codingFailure("coding.server.worktree-not-run");
+        if (!runId) throw codingErrors.invalid("No round has run in the selected worktree", { key: "coding.server.worktree-not-run" });
         const source = { session_id: record.runtime_session_id, run_id: runId };
         const actions = context.services!.actions!, control = codingActionControl(beforeWrite);
         if (!prepare) return actions.invoke(needGit(a, GIT_ACTIONS.integrationRead), source, control);
@@ -92,12 +92,12 @@ const ROUTES: RouteMaker[] = [
     const { context, route } = a;
     return route("coding.control-subagent", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution), body = bodyOf(request);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-record");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution record", { key: "coding.server.session-no-record" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const run = { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run") };
       const children = await codingActions(context, beforeWrite).invoke(agent.listSubagents, [session, run]);
       const child = children.find(child => child.subagent_id === request.params.childId);
-      if (!child) throw codingFailure("coding.server.subtask-elsewhere");
+      if (!child) throw codingErrors.invalid("Subtask does not belong to the run", { key: "coding.server.subtask-elsewhere" });
       if (["stop", "retry", "extend-budget"].includes(String(body.action))) {
         const target = body.child_run as { session_id?: unknown; run_id?: unknown } | undefined;
         const child_run = { session_id: text(target?.session_id, "coding.field.original-run"), run_id: text(target?.run_id, "coding.field.original-run") };
@@ -108,12 +108,12 @@ const ROUTES: RouteMaker[] = [
               : { kind: "retry" as const, source: body.source === "check-failed" || body.source === "model-error" ? body.source : "user-requested",
                 ...(typeof body.reason === "string" ? { reason: body.reason } : {}) }),
         }]);
-        if (result.state === "unknown") throw codingFailure("coding.subtask.unknown");
-        if (result.state === "not-applied") throw codingFailure("coding.subtask.unavailable");
+        if (result.state === "unknown") throw codingErrors.invalid("Subtask change outcome is unknown", { key: "coding.subtask.unknown" });
+        if (result.state === "not-applied") throw codingErrors.invalid("Subtask change was not applied", { key: "coding.subtask.unavailable" });
         a.subtasks.follow(record.session_id, session, run, child.subagent_id);
         return { ok: true, result };
       } else {
-        if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingFailure("coding.server.rate-ended-only");
+        if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingErrors.invalid("Only completed runs can be rated", { key: "coding.server.rate-ended-only" });
         const notes = typeof body.notes === "string" ? body.notes.trim() : "";
         await beforeWrite(); beforeWrite.assert_current();
         const key = `subagent-verdict:${record.session_id}:${run.run_id}:${child.subagent_id}`;

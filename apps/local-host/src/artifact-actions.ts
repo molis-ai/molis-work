@@ -141,7 +141,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
         const workspace = await options.workspaceFor?.(runtime.project_id);
         // A default location not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).
         if (workspace && options.prepareDirectory && !(await options.prepareDirectory(runtime.project_id, workspace.workspace_id, "read")).exists) {
-          throw hostErrors.project_reference_not_found("项目内引用文件不存在");
+          throw hostErrors.project_reference_not_found("Referenced project file missing", { key: "workbench.artifacts.error.project-file-missing" });
         }
         const effectiveCaller = caller ?? { principal: { kind: "system" as const }, project_id: runtime.project_id };
         const authorizePath = workspace ? workspacePathAuthorizer(options.checkWorkspacePath, runtime.project_id, [workspace], effectiveCaller) : undefined;

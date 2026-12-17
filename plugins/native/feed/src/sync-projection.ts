@@ -116,7 +116,7 @@ export const feedSyncProjection: PluginSyncProjector = (id, scope) => {
     case "capture_rules": return { records: feedRuleCollection(scope.projectId) };
     case "source_descriptions": return { sections: sourceSections };
     case "messages": return { sections: messageSections };
-    default: throw new ActionError("actions.input_invalid", "未声明的同步集合");
+    default: throw new ActionError("actions.input_invalid", "Undeclared Feed sync collection", { text_key: "common.error.invalid" });
   }
 };
 

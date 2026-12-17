@@ -64,7 +64,7 @@ function installationCheck(read: (() => PluginInstanceRecord | null) | undefined
   return () => {
     const current = read?.();
     if (!current || generation === undefined || current.installation_generation !== generation || GONE.has(current.state)) {
-      throw new ActionError("actions.forbidden", "插件安装已变化或已卸载，后台作业不能继续");
+      throw new ActionError("actions.forbidden", "Background job installation changed or was removed", { text_key: "workbench.plugins.error.installation-changed" });
     }
   };
 }

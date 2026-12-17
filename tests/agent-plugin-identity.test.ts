@@ -12,6 +12,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentHostCapabilities as agent, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -116,7 +117,11 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
     const queued = api.invoke(agent.createSession, ["prologue", { ...place, title: "Queued before stop" }]);
     // A stopping installation's calls are refused: by the SDK once it is stopped, or, now that these are actions, by the action
     // service, which no longer holds a caller the Host issued it.
-    const stopped = /已停止|没有宿主发出的有效身份/;
+    const stopped = (error: unknown) => error instanceof ActionError && (
+      error.code === "actions.plugin_unavailable"
+      || error.code === "actions.forbidden" && error.text_key === "common.error.plugin-unavailable"
+      || error.code === "host.plugin_caller_invalid" && error.text_key === "common.error.forbidden"
+    );
     const queuedRejected = assert.rejects(queued, stopped);
     const stopping = runtime.stop(first.install_id); await stopReady;
     try {

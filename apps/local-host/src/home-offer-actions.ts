@@ -43,7 +43,7 @@ export function createHomeOfferHandlers(client: ActionClient): ActionHandlerBind
         await caller.validate_authority?.(reference);
         await caller.validate_authority?.(offer.source);
         const source = await exactActionView(client, caller, offer.source);
-        if (!source?.availability.available) throw new ActionError("actions.offer_source_changed", "原动作提供方已失效，请重新载入事项");
+        if (!source?.availability.available) throw new ActionError("actions.offer_source_changed", "Original action provider withdrawn", { text_key: "workbench.home.error.item-changed" });
       } };
       return { title: offer.title, result: await client.invoke(guarded, offer.action, offer.input) };
     }),

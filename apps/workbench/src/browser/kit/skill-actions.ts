@@ -2,7 +2,7 @@ import type { SkillAuthoredSource, SkillCatalogEntry } from "@molis-ai/molis-wor
 import { fieldsOfSource, ownership, readSource, removeSkill, setState } from "./authoring.js";
 import { act, readText } from "./common.js";
 import type { EditorTyping } from "./editor-typing.js";
-import { listCases, messageOf, readSourceFields, saveSkill } from "./editor.js";
+import { listCases, readSourceFields, saveSkill } from "./editor.js";
 import { type SkillEntry, type WritingContext } from "./writing-context.js";
 
 // A Skill's own actions on the 「能力包」 page: open the form for it (a change or a copy), delete it and take
@@ -11,7 +11,7 @@ import { type SkillEntry, type WritingContext } from "./writing-context.js";
 export function skillActions(c: WritingContext, edit: EditorTyping) {
   const { project, view, draw, say } = c;
   /** The deleted Skill's fields and state for content restore. */
-  let removed: { source: SkillAuthoredSource; state: SkillCatalogEntry["state"] } | undefined;
+  let removed: { key: string; source: SkillAuthoredSource; state: SkillCatalogEntry["state"] } | undefined;
   let undeleting = false;
 
   async function undelete(): Promise<void> {
@@ -21,8 +21,8 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     // Keep the fields until the save succeeds so the person can retry a failed restore.
     let skillId: string;
     try {
-      try { skillId = (await saveSkill(project, { scope: source.scope, fields: fieldsOfSource(source) })).skill_id; }
-      catch (cause) { say(readText("workbench.skill-authoring.restore-failed", { n: source.name, m: messageOf(cause) }), "danger", { label: readText("common.control.retry"), attrs: act("au-undelete") }); return; }
+      try { skillId = (await saveSkill(project, { scope: source.scope, fields: fieldsOfSource(source) }, removed.key)).skill_id; }
+      catch (cause) { c.fail(cause, readText("workbench.skill-authoring.restore-failed", { n: source.name }), () => void undelete().catch(error => c.fail(error))); return; }
       removed = undefined;
       await c.reload();
       const entry = c.showOwn(source.scope, skillId);
@@ -38,7 +38,7 @@ export function skillActions(c: WritingContext, edit: EditorTyping) {
     if (name === "skill-delete") {
       const source = await readSource(project, entry.skill);
       await removeSkill(project, entry.skill);
-      removed = { source, state: entry.skill.state };
+      removed = { key: crypto.randomUUID(), source, state: entry.skill.state };
       view.item = undefined;
       await c.reload();
       draw("detail");

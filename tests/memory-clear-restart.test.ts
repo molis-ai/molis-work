@@ -14,7 +14,7 @@ function storedRevisions(home: string, memoryId: string): number {
 }
 // Memory V0 (spec A2): once the forgetting decision is accepted, nothing it covers is read again, history included; a cleanup that then
 // fails reports "decision accepted, cleanup unfinished" (memory.unavailable) and continues under the original operation.
-const cleanupPending = { code: "memory.unavailable", message: /遗忘决定已接受，清理未完成/ };
+const cleanupPending = { code: "memory.unavailable", text_key: "workbench.memory.error.forget-incomplete" };
 
 // D0170 / D0176 / D0181: the SDK and ledger are both closed and reopened, not just the service object.
 for (const mode of ["clear", "purge"] as const) test(`${mode}: completed project part and unknown Character receipt recover after restart with fixed decisions`, async t => {

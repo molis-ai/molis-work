@@ -145,7 +145,7 @@ export class SessionsStore {
   private closed = false;
 
   constructor(homeDirectory: string, permissions: SessionPermissionsPort) {
-    if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法打开外部会话存储", { kind: "unavailable" });
+    if (!permissions) throw new ActionError("actions.unavailable", "Session store requires the permissions service", { kind: "unavailable", text_key: "common.error.unavailable" });
     this.homeDirectory = homeDirectory;
     this.normHomeDirectory = path.resolve(homeDirectory);
     this.realHomeDirectory = (() => {

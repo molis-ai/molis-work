@@ -74,7 +74,7 @@ export class BrowserHost {
   async browser(): Promise<Running> {
     // A replacement must not take the profile while the old process is still exiting.
     if (this.stopping && !this.closed) await this.stopping;
-    if (this.closed) throw browserErrors.start_failed("Browser service is closed.", { detail: "closed" }, { key: "workbench.side-panel-browser.problem-start-closed" });
+    if (this.closed) throw browserErrors.start_failed("Browser service is closed.", { key: "workbench.side-panel-browser.problem-start-closed" }, { detail: "closed" });
     if (this.current && !this.current.cdp.closed) return this.current;
     this.running ??= this.launch().then(running => {
       this.current = running; this.problem = null;
@@ -117,7 +117,7 @@ export class BrowserHost {
 
   private async launch(): Promise<Running> {
     const located = (this.options.locate ?? locateBrowser)();
-    if (!located) throw browserErrors.not_found("No supported Chrome-family browser found.", undefined, { key: "workbench.side-panel-browser.problem-not-found" });
+    if (!located) throw browserErrors.not_found("No supported Chrome-family browser found.", { key: "workbench.side-panel-browser.problem-not-found" });
     this.engine = located.name;
     for (const dir of [this.profile, this.downloadDir, this.uploadDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     await this.stopLeftover();
@@ -146,7 +146,7 @@ export class BrowserHost {
     }
     const endpoint = await new Promise<string>((resolve, reject) => {
       let log = "";
-      const timer = setTimeout(() => fail(browserErrors.start_failed("Browser launch timed out.", { detail: "timeout" }, { key: "workbench.side-panel-browser.problem-start-timeout" })), this.options.launchTimeoutMs ?? 20_000);
+      const timer = setTimeout(() => fail(browserErrors.start_failed("Browser launch timed out.", { key: "workbench.side-panel-browser.problem-start-timeout" }, { detail: "timeout" })), this.options.launchTimeoutMs ?? 20_000);
       const fail = (error: Error) => { clearTimeout(timer); child.kill("SIGKILL"); reject(error); };
       child.stderr!.setEncoding("utf8");
       child.stderr!.on("data", (chunk: string) => {
@@ -154,11 +154,11 @@ export class BrowserHost {
         const match = /DevTools listening on (ws:\/\/\S+)/u.exec(log);
         if (match) { clearTimeout(timer); resolve(match[1]!); }
       });
-      child.once("error", () => fail(browserErrors.start_failed(`${located.name} failed to start.`, { detail: "launch_error", engine: located.name }, { key: "workbench.side-panel-browser.problem-start-engine-failed", args: { engine: located.name } })));
+      child.once("error", () => fail(browserErrors.start_failed(`${located.name} failed to start.`, { key: "workbench.side-panel-browser.problem-start-engine-failed", args: { engine: located.name } }, { detail: "launch_error", engine: located.name })));
       // 决定 90 兜底：Chromium stderr 无结构化原因，只用于选择启动失败提示。
       child.once("exit", () => fail(/profile|SingletonLock|in use/iu.test(log)
-        ? browserErrors.profile_in_use("Browser profile is in use by another process.", undefined, { key: "workbench.side-panel-browser.problem-profile-in-use" })
-        : browserErrors.start_failed(`${located.name} exited immediately after launch.`, { detail: "exited", engine: located.name }, { key: "workbench.side-panel-browser.problem-start-engine-exited", args: { engine: located.name } })));
+        ? browserErrors.profile_in_use("Browser profile is in use by another process.", { key: "workbench.side-panel-browser.problem-profile-in-use" })
+        : browserErrors.start_failed(`${located.name} exited immediately after launch.`, { key: "workbench.side-panel-browser.problem-start-engine-exited", args: { engine: located.name } }, { detail: "exited", engine: located.name })));
     });
     trackHostChildEndpoint(endpoint, child);
     // Until the browser is handed back as running, nothing else owns it: a failure here must not leave it holding the profile.

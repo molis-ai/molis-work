@@ -17,7 +17,7 @@ interface Page {
 }
 interface Preparation extends AccountRefreshPreparation { lease: Lease; required: Set<string>; acknowledged: Set<string>; committing: boolean; timer: NodeJS.Timeout }
 const diagnostics = channel('molis-work.account-pages');
-const refused = () => new ActionError('actions.forbidden', '账号切换准备已失效，请返回原页面重试');
+const refused = () => new ActionError('actions.forbidden', "Account switch preparation expired", { text_key: "workbench.account.account-state-changed-go-back-reload-before-continuing" });
 /**
  * An event stream that has been gone this long is a closed or crashed document, not a page that is about to
  * reconnect: EventSource backs off at most 10 s in `account-event-stream.ts`. Pages that never subscribed stay

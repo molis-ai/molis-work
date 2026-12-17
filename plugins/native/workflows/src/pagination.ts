@@ -11,7 +11,7 @@ export const pageOutput = (item: object) => ({ items: { type: "array", items: it
 /** Rows to read for one page. Fifty is Workflows' default, not a limit on the collection. */
 export function pageSize(request: PageRequest): number {
   const size = request.page_size ?? 50;
-  if (!Number.isInteger(size) || size < 1) throw workflowsErrors.invalid("每页条数必须是正整数");
+  if (!Number.isInteger(size) || size < 1) throw workflowsErrors.invalid("Page size must be a positive integer", { key: "common.error.invalid" });
   return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
 }
 
@@ -22,7 +22,7 @@ export function cursorKey(request: PageRequest): readonly [string, string] | nul
     const key: unknown = JSON.parse(request.cursor);
     if (Array.isArray(key) && key.length === 2 && typeof key[0] === "string" && typeof key[1] === "string") return [key[0], key[1]];
   } catch { /* Reported below, through the action's own error. */ }
-  throw workflowsErrors.invalid("分页位置无效");
+  throw workflowsErrors.invalid("Invalid workflow page cursor", { key: "common.error.invalid" });
 }
 
 /** `rows` holds one row past the page when there is more; the cursor is the sort key of the page's last row. */
@@ -61,7 +61,7 @@ export function choicePage<T>(
           : parsed.every(part => typeof part === "string" || typeof part === "number"));
       if (valid) after = parsed;
     } catch { /* Reported below through workflowsErrors.invalid. */ }
-    if (after === null) throw workflowsErrors.invalid("分页位置无效");
+    if (after === null) throw workflowsErrors.invalid("Invalid choice page cursor", { key: "common.error.invalid" });
   }
   const entries = values.map(value => ({ value, key: keyOf(value) }))
     .filter(entry => after === null || compareTuple(entry.key, after) > 0)

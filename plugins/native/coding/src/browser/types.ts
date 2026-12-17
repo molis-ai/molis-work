@@ -1,3 +1,4 @@
+import type { FailureFacts } from "../timeline-words.js";
 import type { UiClientScope, UiClientTranslate } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type Translate = UiClientTranslate;
@@ -54,5 +55,5 @@ export interface FailureExplanation { readonly title: string; readonly hint: str
 /** The page's timeline (src/timeline.ts): how it draws one run's steps, and what it says about a failure. */
 export interface TimelineApi {
   renderGroup(target: HTMLElement, activity: readonly unknown[], run: { readonly ref: { readonly run_id: string }; readonly phase: string; readonly activity: readonly unknown[] }, live: boolean): unknown;
-  explainFailure?(input: { readonly error_code?: string; readonly stop_category?: string }): FailureExplanation | null;
+  explainFailure?(input: FailureFacts): FailureExplanation | null;
 }

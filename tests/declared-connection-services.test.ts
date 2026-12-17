@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -64,7 +65,7 @@ test("an installed service presents its packaged mark and accepts only the retur
     const response = await fetch(address + "?" + new URLSearchParams({ state, code: "fixture-code" }));
     return callbackEnding(await response.text());
   };
-  await assert.rejects(start(generic), /本机回调/u);
+  await assert.rejects(start(generic), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.redirect-local" });
   const wrong = await start();
   assert.equal((await finish(generic, wrong.authorization_url))?.[0], "failed");
   assert.equal((await finish(h.origin + path, wrong.authorization_url))?.[0], "failed");
@@ -77,10 +78,10 @@ test("an installed service presents its packaged mark and accepts only the retur
 
 test("a package cannot claim a different service's callback, another route or another host", () => {
   const pins = (callback: object) => installedAuthPins(parsePluginManifest(bundle({ ...oauth, callback } as PluginOAuthMethodDeclaration).payload.manifest));
-  assert.throws(() => pins({ path: "/api/settings/connectors/notion/oauth/callback" }), /callback/u);
-  assert.throws(() => pins({ path: "/api/feed/connectors/example-feed/oauth/callback" }), /回调路径/u);
-  assert.throws(() => pins({ path, project: true }), /回调路径/u);
-  assert.throws(() => pins({ path, host: "example.com" }), /localhost/u);
+  assert.throws(() => pins({ path: "/api/settings/connectors/notion/oauth/callback" }), declarationRefusal(/callback/u));
+  assert.throws(() => pins({ path: "/api/feed/connectors/example-feed/oauth/callback" }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" });
+  assert.throws(() => pins({ path, project: true }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" });
+  assert.throws(() => pins({ path, host: "example.com" }), declarationRefusal(/localhost/u));
   assert.ok(pins({ path, host: "localhost" })[0]!.addresses.includes("http://localhost:<port>" + path));
 });
 
@@ -93,7 +94,7 @@ test("an installed local program requires consent to the Host's pinned launch, i
     await assert.rejects(sheet.preview(bundle({ ...method, stdio: { ...stdio, ...change } })), { code: "plugin.declaration_invalid" });
   }
   await assert.rejects(sheet.preview(bundle({ ...method, endpoint: provider + "/" })), { code: "plugin.declaration_invalid" });
-  assert.throws(() => parsePluginManifest(bundle({ ...method, stdio: { ...stdio, environment: { APP_ID: "{unknown}" } } }).payload.manifest), /stdio/u);
+  assert.throws(() => parsePluginManifest(bundle({ ...method, stdio: { ...stdio, environment: { APP_ID: "{unknown}" } } }).payload.manifest), declarationRefusal(/stdio/u));
   const preview = await sheet.preview(bundle(method));
   const program = preview.auth_pins.find(pin => pin.addresses.includes([`${stdio.package}/${stdio.entry}`, ...stdio.args].join(" ")));
   assert.ok(program?.method && program.addresses.includes(method.endpoint));
@@ -116,7 +117,7 @@ test("an installed desktop MCP server can only use its declared loopback address
   const h = await openTestHome(t), sheet = await installSheet(h);
   const loopback = "http://127.0.0.1:3827/mcp";
   for (const address of ["http://example.com/mcp", "http://user@localhost/mcp", loopback + "?token=secret"]) {
-    assert.throws(() => parsePluginManifest(bundle({ kind: "mcp", loopback: address }).payload.manifest), /loopback/u);
+    assert.throws(() => parsePluginManifest(bundle({ kind: "mcp", loopback: address }).payload.manifest), declarationRefusal(/loopback/u));
   }
   const preview = await sheet.preview(bundle({ kind: "mcp", loopback }));
   assert.ok(preview.auth_pins.some(pin => pin.addresses.includes(loopback)));

@@ -1,4 +1,4 @@
-import { chevron, el, messageOf, pageRequest, tag, type Part } from "./common.js";
+import { chevron, el, pageRequest, tag, type Part } from "./common.js";
 import type { AgentDisplayModel } from "../../settings-view.js";
 
 const uiText = globalThis.t;
@@ -76,8 +76,8 @@ export async function renderBuiltinRoles(q: Part): Promise<void> {
       for (const role of members) box.append(roleRow(section, role, model));
     }
   } catch (error) {
-    const reason = messageOf(error);
-    const original = el("span", reason || uiText.text("workbench.characters.try-later")); original.translate = !reason;
+    const original = el("span"); original.translate = false;
+    molisWorkRequest.show(original, error, uiText.text("workbench.characters.try-later"));
     box.replaceChildren(el("span", uiText.text("workbench.characters.builtin-failed")), original);
     const retry = el("button", uiText.text("common.control.retry"), "mw-btn mw-btn--secondary mw-btn--sm");
     retry.type = "button";

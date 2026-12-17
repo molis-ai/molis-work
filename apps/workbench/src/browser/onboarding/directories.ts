@@ -1,4 +1,3 @@
-import { message } from "./api.js";
 import { desktop, invoke, native } from "./files.js";
 import { directory, invalidateSource } from "./selection.js";
 import type { Progress, Selection } from "./state.js";
@@ -72,7 +71,7 @@ export function createDirectories(selection: Selection, progress: Progress, rend
       delete s.error;
     } catch (e) {
       if (!prev) delete s.metadata;
-      s.error = message(e);
+      s.error = molisWorkRequest.text(e, globalThis.t.text("workbench.context-onboarding.request-failed-try-again"));
       await refreshGrants();
     } finally {
       scanningDirId = "";

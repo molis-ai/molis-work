@@ -42,12 +42,12 @@ export function createFeedSourceSyncGuard(
   const verify = () => {
     authority.signal?.throwIfAborted();
     const current = feed.sources.get(source.project_id, source.source_id);
-    if (sourceDeletedAt(current)) throw feedErrors.source_not_found("来源已删除，本次拉取结果未提交");
+    if (sourceDeletedAt(current)) throw feedErrors.source_not_found("Source deleted before pull commit", { key: "feed.error.pull-source-deleted" });
     if (!current.enabled || current.status === "paused" || current.status === "disconnected") {
-      throw feedErrors.source_paused("来源已暂停或断开，本次拉取结果未提交");
+      throw feedErrors.source_paused("Source paused or disconnected before pull commit", { key: "feed.error.pull-source-stopped" });
     }
-    if (configuration(current) !== original) throw feedErrors.source_configuration_changed("来源配置已变化，请按新配置重新拉取");
-    if (revision(current) !== originalRevision) throw feedErrors.source_changed("拉取期间来源已变化，请按当前设置重试");
+    if (configuration(current) !== original) throw feedErrors.source_configuration_changed("Source configuration changed during pull", { key: "feed.error.pull-source-changed" });
+    if (revision(current) !== originalRevision) throw feedErrors.source_changed("Source revision changed during pull", { key: "feed.error.pull-source-changed" });
   };
   // Error bookkeeping must not turn a refused attempt back into an authorized write.
   const refusing = (error: unknown): never => { refused = true; refusal = error; throw error; };

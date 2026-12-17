@@ -19,20 +19,20 @@ export function createFormPlugin(): PluginDefinition {
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions;
-    if (!database) throw new ActionError("actions.unredeemed", "宿主未提供问卷库");
-    if (!fixed) throw new ActionError("actions.unredeemed", "宿主未提供固定版本服务");
+    if (!database) throw new ActionError("actions.unredeemed", "Form needs its plugin database", { text_key: "common.error.unavailable" });
+    if (!fixed) throw new ActionError("actions.unredeemed", "Form needs the fixed version service", { text_key: "common.error.unavailable" });
     // One instance per partition (the personal space or a project), each with that partition's own library.
     const partition = context.project_id;
-    if (!partition) throw new ActionError("actions.project_required", "问卷需要在个人空间或项目里打开");
+    if (!partition) throw new ActionError("actions.project_required", "Form needs a partition", { text_key: "common.error.invalid" });
     const stores: FormStores = {
       ui: context.services?.ui,
       read: run => run(new FormStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "问卷的读取不写入"); } }, partition)),
+        run: () => { throw new ActionError("actions.execution_failed", "Attempted a write during a form read", { text_key: "common.error.internal" }); } }, partition)),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new FormStore(transaction, partition))),
     };
     const model = context.services?.model;
     const ports: FormActionPorts = { ...stores, fixed,
-      modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
+      modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.model_required", reason: "No text model for drafting questions", text_key: "common.error.model-required" },
       ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => {
         await beforeDispatch();
         return model.complete(prompt, request);
@@ -46,7 +46,7 @@ export function createFormPlugin(): PluginDefinition {
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function formRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "问卷项目与当前项目不一致")), routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id)), routeId);
   const page = ({ query }: PluginRouteRequest) => ({ ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),
     ...(query.page_size !== undefined ? { page_size: Number(query.page_size) } : {}) });
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;

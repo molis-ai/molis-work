@@ -1,4 +1,8 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginRaised } from "./plugin-refusal-door.js";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { currentPluginInstance } from "./supervisor-instance.js";
 import type {
   PluginContribution,
@@ -69,7 +73,7 @@ interface PluginEnableControl {
   assertCurrent(): void;
 }
 
-const enableReplaced = () => new ActionError("actions.provider_replaced", "原插件安装或启用状态已变化，请重新查看");
+const enableReplaced = () => new ActionError("actions.provider_replaced", "Plugin installation or enablement changed", { text_key: "workbench.plugin-runtime.error.installation-changed" });
 const sameRelease = (record: PluginInstanceRecord, original: PluginInstanceRecord) =>
   record.install_id === original.install_id && record.installation_generation === original.installation_generation
     && record.plugin_id === original.plugin_id
@@ -89,7 +93,9 @@ export interface PluginSupervisorState {
   install_id: string | null;
   /** Stable code for a failed or blocked Plugin. Null while it is healthy. */
   code: string | null;
-  /** User-safe reason. Never a raw stack or provider diagnostic. */
+  text_key?: string;
+  text_args?: TextArgs;
+  /** Resolved at read time when a UI language is active. Never retained by the supervisor. */
   message: string | null;
   /** Safe numeric store-version mismatch fields (`found`, `expected`, `recorded_version`, `declared_version`), never paths or raw error strings. */
   details?: Readonly<Record<string, number>>;
@@ -110,11 +116,24 @@ function safeCode(error: unknown): string {
   return "plugin.start_failed";
 }
 
-function safeMessage(error: unknown): string {
-  return error instanceof Error && error.message.trim() !== ""
-    ? error.message
-    : "Plugin 启动失败";
+type StoredState = Omit<PluginSupervisorState, "message">;
+type Failure = { code: string; text_key: string; text_args?: PluginSupervisorState["text_args"] };
+
+/** A plugin's own start or load failure (`isPluginRaised`) keeps only a shared key: its other words have no reader once it stopped. */
+function failureOf(error: unknown): Failure {
+  const code = safeCode(error);
+  return error instanceof ActionError && error.text_key && (!isPluginRaised(error) || isSharedRefusalTextKey(error.text_key))
+    ? { code, text_key: error.text_key, ...(error.text_args && { text_args: { ...error.text_args } }) }
+    : { code, text_key: "workbench.project-plugin-stages.start-failed" };
 }
+
+function readState(state: StoredState): PluginSupervisorState {
+  return { ...state, ...(state.text_args && { text_args: { ...state.text_args } }),
+    message: state.text_key ? tryUiText(state.text_key, state.text_args) ?? null : null };
+}
+
+const unknownPlugin = { code: "plugin_unknown", text_key: "workbench.plugin-runtime.error.not-installed" };
+const revoked = { code: "plugin.revoked", text_key: "workbench.home-plugin-page.plugin-disabled" };
 
 type SupervisorRuntime = PluginRuntimeApi & {
   contribution(installId: string, source?: (source: PluginContributionSource) => void): PluginContribution | null;
@@ -141,7 +160,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
    * before it runs, and the Host's permission service answers it from here. Dropped when the start ends and on revoke (C-09).
    */
   readonly #startingGrants = new Map<string, readonly string[]>();
-  readonly #states = new Map<string, PluginSupervisorState>();
+  readonly #states = new Map<string, StoredState>();
   readonly #inFlight = new Map<string, { readonly promise: Promise<PluginSupervisorState>; readonly releaseQuarantine: boolean }>();
   readonly #contracts = new Map<string, PluginEventContract>();
   readonly #generations = new Map<string, number>();
@@ -197,7 +216,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         this.#entries.delete(pluginId);
         this.#activeEntries.delete(pluginId);
         this.#fail(pluginId, this.#runtime.list().find(record => record.plugin_id === pluginId
-          && record.state !== "uninstalled")?.install_id ?? null, safeCode(error), safeMessage(error));
+          && record.state !== "uninstalled")?.install_id ?? null, failureOf(error));
       }
     }
     const resolution = resolvePluginActivation({
@@ -212,7 +231,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         status: "blocked",
         install_id: null,
         code: diagnostic?.code ?? "plugin.dependency_unsatisfied",
-        message: diagnostic?.message ?? "依赖未满足",
+        text_key: diagnostic?.text_key ?? "workbench.plugin-runtime.error.dependency-unavailable",
       });
       this.#changed(pluginId);
     }
@@ -269,13 +288,13 @@ export class PluginSupervisor implements PluginHostLifecycle {
     await this.#runtime.reportCrash(install_id, safeErrorCode(error));
     if (this.#states.get(plugin_id) !== state) return;
     const refusal = startRefusal(error);
-    this.#fail(plugin_id, install_id, refusal.code, refusal.message, safeVersionDetails(refusal));
+    this.#fail(plugin_id, install_id, failureOf(refusal), safeVersionDetails(refusal));
   }
 
   state(pluginId: string): PluginSupervisorState | null {
     const state = this.#states.get(pluginId);
     if ((this.#pending.get(pluginId) ?? 0) > 0 && !this.#revoked.has(pluginId) && !this.contribution(pluginId)) return { plugin_id: pluginId, status: "starting", install_id: state?.install_id ?? null, code: null, message: null };
-    return state ? { ...state } : null;
+    return state ? readState(state) : null;
   }
 
   states(): PluginSupervisorState[] {
@@ -337,10 +356,8 @@ export class PluginSupervisor implements PluginHostLifecycle {
     const existing = this.#states.get(pluginId);
     if (existing && existing.status !== "blocked") {
       this.#states.set(pluginId, {
-        ...existing,
-        status: "failed",
-        code: "plugin.revoked",
-        message: "插件已撤销启用",
+        plugin_id: pluginId, install_id: existing.install_id, status: "failed", ...revoked,
+        ...(existing.details && { details: existing.details }),
       });
     }
     this.#changed(pluginId);
@@ -388,10 +405,10 @@ export class PluginSupervisor implements PluginHostLifecycle {
     control?.assertCurrent();
     const entry = this.#entries.get(pluginId);
     if (!entry) {
-      return this.#fail(pluginId, null, "plugin_unknown", `没有登记过插件 ${pluginId}`);
+      return this.#fail(pluginId, null, unknownPlugin);
     }
     const state = this.#states.get(pluginId);
-    if (state?.status === "blocked") return { ...state };
+    if (state?.status === "blocked") return readState(state);
     if (control) {
       const current = this.#runtime.get(control.installation.install_id);
       if (this.#epochs.get(pluginId) !== epoch || !sameRelease(current, control.installation) || current.state !== "disabled") throw enableReplaced();
@@ -410,7 +427,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       this.#generations.set(pluginId, this.#generation);
     }
     const current = this.#states.get(pluginId);
-    if (current?.status === "running") return { ...current };
+    if (current?.status === "running") return readState(current);
     return await this.restart(pluginId);
   }
 
@@ -470,24 +487,24 @@ export class PluginSupervisor implements PluginHostLifecycle {
     const { grants, assertCurrent } = options ?? {};
     assertCurrent?.();
     const prior = this.#entries.get(pluginId), entry = definition ? { ...prior, definition: platformDefinition(definition) } : prior;
-    const refuse = (installId: string | null, code: string, message: string): PluginSupervisorState => prior
-      ? this.#fail(pluginId, installId, code, message) : { plugin_id: pluginId, status: "failed", install_id: installId, code, message };
-    if (!entry) return refuse(null, "plugin_unknown", "没有登记过这个插件");
+    const refuse = (installId: string | null, failure: Failure): PluginSupervisorState => prior
+      ? this.#fail(pluginId, installId, failure) : readState({ plugin_id: pluginId, status: "failed", install_id: installId, ...failure });
+    if (!entry) return refuse(null, unknownPlugin);
     if (entry.definition.manifest.plugin_uuid !== pluginId) {
-      return refuse(null, "plugin.definition_conflict", "升级目标的 Plugin ID 不匹配");
+      return refuse(null, { code: "plugin.definition_conflict", text_key: "common.error.invalid" });
     }
     let candidateContract: PluginEventContract;
     try {
       candidateContract = buildEventContract(entry.definition);
     } catch (error) {
-      return refuse(this.#states.get(pluginId)?.install_id ?? null, safeCode(error), safeMessage(error));
+      return refuse(this.#states.get(pluginId)?.install_id ?? null, failureOf(error));
     }
     const current = this.#runtime.list().find(record => record.plugin_id === pluginId
       && record.state !== "uninstalled");
-    if (!current) return refuse(null, "plugin.definition_missing", "找不到当前安装版本");
+    if (!current) return refuse(null, { code: "plugin.definition_missing", text_key: "workbench.plugin-runtime.error.not-installed" });
     const off = current.state === "disabled";
-    if (!prior && !off) return refuse(null, "plugin_unknown", "没有登记过这个插件");
-    if (this.#revoked.has(pluginId) && !off) return { plugin_id: pluginId, status: "failed", install_id: current.install_id, code: "plugin.revoked", message: "插件的停用还没有完成，请稍后再试" };
+    if (!prior && !off) return refuse(null, unknownPlugin);
+    if (this.#revoked.has(pluginId) && !off) return readState({ plugin_id: pluginId, status: "failed", install_id: current.install_id, code: "plugin.revoked", text_key: "workbench.plugin-runtime.error.disabling" });
     const activeContract = this.#contracts.get(pluginId);
     this.#entries.set(pluginId, entry);
     this.#contracts.set(pluginId, candidateContract);
@@ -512,7 +529,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       if (off) { this.revoke(pluginId); return this.#revokedState(pluginId, receipt.install.install_id); }
       return this.#running(pluginId, receipt.install);
     } catch (error) {
-      const failure = { plugin_id: pluginId, status: "failed" as const, install_id: current.install_id, code: safeCode(error), message: safeMessage(error) };
+      const failure = failureOf(error);
       const after = this.#runtime.get(current.install_id);
       if (sameRelease(after, current)) {
         if (activeContract) this.#contracts.set(pluginId, activeContract); else this.#contracts.delete(pluginId);
@@ -521,8 +538,11 @@ export class PluginSupervisor implements PluginHostLifecycle {
         this.#grants.set(pluginId, Object.freeze([...after.grants]));
       }
       assertCurrent?.();
-      if (off) { if (!prior) this.#entries.delete(pluginId); return failure; }
-      return this.#fail(pluginId, current.install_id, failure.code, failure.message);
+      if (off) {
+        if (!prior) this.#entries.delete(pluginId);
+        return readState({ plugin_id: pluginId, status: "failed", install_id: current.install_id, ...failure });
+      }
+      return this.#fail(pluginId, current.install_id, failure);
     }
   }
 
@@ -543,22 +563,22 @@ export class PluginSupervisor implements PluginHostLifecycle {
   async #restart(pluginId: string, releaseQuarantine = false): Promise<PluginSupervisorState> {
     const entry = this.#activeEntries.get(pluginId);
     if (!entry) {
-      return this.#fail(pluginId, null, "plugin_unknown", `没有登记过插件 ${pluginId}`);
+      return this.#fail(pluginId, null, unknownPlugin);
     }
     const state = this.#states.get(pluginId);
-    if (state?.status === "blocked") return { ...state };
+    if (state?.status === "blocked") return readState(state);
     if (this.#revoked.has(pluginId)) return this.#revokedState(pluginId);
 
     const epoch = this.#epochs.get(pluginId) ?? 0;
     const installId = state?.install_id ?? null;
     if (releaseQuarantine && installId === null) {
-      return { plugin_id: pluginId, install_id: null, status: "failed", code: "plugin.state_invalid", message: "没有可解除隔离的插件安装" };
+      return readState({ plugin_id: pluginId, install_id: null, status: "failed", code: "plugin.state_invalid", text_key: "workbench.plugin-runtime.error.not-quarantined" });
     }
     if (installId !== null) {
       const record = this.#runtime.get(installId);
       try {
         if (releaseQuarantine && record.state !== "quarantined") {
-          return { plugin_id: pluginId, install_id: installId, code: "plugin.state_invalid", message: "只有 quarantined Plugin 可以显式解除隔离", status: "failed" };
+          return readState({ plugin_id: pluginId, install_id: installId, code: "plugin.state_invalid", text_key: "workbench.plugin-runtime.error.not-quarantined", status: "failed" });
         }
         if (record.state === "running") await this.#runtime.stop(installId);
         if (this.#revoked.has(pluginId) || (this.#epochs.get(pluginId) ?? 0) !== epoch) {
@@ -574,7 +594,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         }
       } catch (error) {
         if (this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
-        return this.#fail(pluginId, installId, safeCode(error), safeMessage(error), safeVersionDetails(error));
+        return this.#fail(pluginId, installId, failureOf(error), safeVersionDetails(error));
       }
     }
     return await this.#activate(pluginId);
@@ -587,7 +607,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     if (!enable && this.#revoked.has(pluginId)) return this.#revokedState(pluginId);
     const entry = this.#activeEntries.get(pluginId);
     if (!entry) {
-      return this.#fail(pluginId, null, "plugin_unknown", `没有登记过插件 ${pluginId}`);
+      return this.#fail(pluginId, null, unknownPlugin);
     }
     const epoch = this.#epochs.get(pluginId) ?? 0, sameEpoch = () => (this.#epochs.get(pluginId) ?? 0) === epoch;
     if (enable && (enable.plugin_id !== pluginId || entry.definition.package_digest !== enable.package_digest
@@ -601,7 +621,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
     } : assertCurrent;
     try {
       if (installId === null) {
-        if (entry.definition.execution === "sandbox" && !this.#owns(entry.definition) && entry.grants === undefined) throw new Error("生成插件必须先确认安装权限，不能自动授予全部必需权限");
+        if (entry.definition.execution === "sandbox" && !this.#owns(entry.definition) && entry.grants === undefined) throw pluginErrors.consent_required("Sandbox installation requires explicit grants", { key: "workbench.plugin-runtime.error.confirm-permissions" });
         assertCurrent?.();
         const installed = this.#runtime.install(startInstallInput(entry, this.#runtime, pluginId => this.#entries.get(pluginId) ?? this.#peerSources?.(pluginId), this.#owns));
         installId = installed.install.install_id;
@@ -635,7 +655,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
       assertCurrent?.();
       if (enable && this.#runtime.get(enable.install_id).state === "disabled") throw error;
       if (!sameEpoch() || !enable && this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
-      return this.#fail(pluginId, installId, safeCode(error), safeMessage(error), safeVersionDetails(error));
+      return this.#fail(pluginId, installId, failureOf(error), safeVersionDetails(error));
     }
   }
 
@@ -676,68 +696,58 @@ export class PluginSupervisor implements PluginHostLifecycle {
 
   #revokedState(pluginId: string, installId?: string | null): PluginSupervisorState {
     const existing = this.#states.get(pluginId);
-    if (existing?.status === "blocked") return { ...existing };
+    if (existing?.status === "blocked") return readState(existing);
     const resolvedId = installId === undefined ? existing?.install_id ?? null : installId;
     if (!this.#revoked.has(pluginId)) {
-      if (existing) return { ...existing };
-      return {
-        plugin_id: pluginId,
-        status: "failed",
-        install_id: resolvedId,
-        code: "plugin.revoked",
-        message: "插件已撤销启用",
-      };
+      if (existing) return readState(existing);
+      return readState({ plugin_id: pluginId, status: "failed", install_id: resolvedId, ...revoked });
     }
-    const state: PluginSupervisorState = {
+    const state: StoredState = {
       plugin_id: pluginId,
       status: "failed",
       install_id: resolvedId,
-      code: "plugin.revoked",
-      message: "插件已撤销启用",
+      ...revoked,
     };
     this.#states.set(pluginId, state);
     this.#tokens.delete(pluginId);
     this.#changed(pluginId);
-    return { ...state };
+    return readState(state);
   }
 
   #running(pluginId: string, install: Pick<PluginInstanceRecord, "install_id" | "grants">, notify = true): PluginSupervisorState {
     const installId = install.install_id;
     if (this.#revoked.has(pluginId)) return this.#revokedState(pluginId, installId);
     this.#grants.set(pluginId, Object.freeze([...install.grants]));
-    const state: PluginSupervisorState = {
+    const state: StoredState = {
       plugin_id: pluginId,
       status: "running",
       install_id: installId,
       code: null,
-      message: null,
     };
     this.#states.set(pluginId, state);
     if (notify) this.#directoryChanged?.();
     if (notify) for (const listener of [...this.#activationListeners]) {
       try { listener(pluginId); } catch { /* Observers cannot undo an activation or block other observers. */ }
     }
-    return { ...state };
+    return readState(state);
   }
 
   #fail(
     pluginId: string,
     installId: string | null,
-    code: string,
-    message: string,
+    failure: Failure,
     details?: Readonly<Record<string, number>>,
   ): PluginSupervisorState {
-    const state: PluginSupervisorState = {
+    const state: StoredState = {
       plugin_id: pluginId,
       status: "failed",
       install_id: installId,
-      code,
-      message,
+      ...failure,
       ...(details ? { details } : {}),
     };
     this.#states.set(pluginId, state);
     this.#changed(pluginId);
-    return { ...state };
+    return readState(state);
   }
 
   /** Tells the Plugin's watchers that its state changed; each asks its own instance whether it is still active. */

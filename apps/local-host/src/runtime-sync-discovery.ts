@@ -37,7 +37,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
   withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<LocalSyncRegistration[]> {
   authorize();
   const space = ensureStorageSpace(home);
-  if (space.kind !== 'personal' || space.spaceId !== spaceId) throw new ActionError('actions.forbidden', '同步目录只接受当前个人空间');
+  if (space.kind !== 'personal' || space.spaceId !== spaceId) throw new ActionError('actions.forbidden', 'Sync discovery requires the current personal space', { text_key: 'common.error.sync-personal-required' });
   const grouped = new Map<string, RuntimeSyncOwner[]>();
   type SyncPlatform = { readonly supervisor: PluginHostLifecycle; readonly runtime: { get(id: string): PluginInstanceRecord } };
   const collect = async (platform: SyncPlatform | null, projectId: string | null) => {
@@ -78,7 +78,7 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
     const shelf = host.shelf;
     await collect({
       supervisor: shelf.lifecycle,
-      runtime: { get: id => { const record = shelf.installation(id); if (!record) throw new ActionError('actions.plugin_unavailable', '置物架已停止'); return record; } },
+      runtime: { get: id => { const record = shelf.installation(id); if (!record) throw new ActionError('actions.plugin_unavailable', 'Shelf stopped', { text_key: 'common.error.unavailable' }); return record; } },
     }, null);
   });
   authorize();

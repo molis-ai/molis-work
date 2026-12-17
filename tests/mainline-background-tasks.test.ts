@@ -297,7 +297,13 @@ test("WLN-10, PWA-135 background.tasks.decide answers exactly what the task stil
 
   const refused = async (input: unknown, expected: string, why: string, caller = me) => {
     const before = plugin.state.answers.length;
-    await assert.rejects(client.invoke(caller, mainlineActions.decide, input as never), code(expected), why);
+    await assert.rejects(client.invoke(caller, mainlineActions.decide, input as never), error => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, expected);
+      if (expected === "mainline.decision_changed") assert.equal(error.text_key, "workbench.mainline.error.decision-changed");
+      if (expected === "mainline.note_invalid") assert.equal(error.text_key, "workbench.mainline.error.revision-note");
+      return true;
+    }, why);
     assert.equal(plugin.state.answers.length, before, `${why}: nothing was called`);
   };
   await refused(ask("q2", "reject"), "mainline.decision_changed", "an answer the question does not offer");

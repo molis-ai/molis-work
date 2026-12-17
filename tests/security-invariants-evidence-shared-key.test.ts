@@ -73,14 +73,16 @@ test("BL-1065: Feed sync with a lost key and old bodies pauses before fetching, 
   h.loseKey();
   const before = homeStorageTree(h.home);
   const fetched: string[] = [];
-  const service = feedSource(t, h.home, h.secrets, async input => { fetched.push(String(input)); return new Response("", { status: 503 }); });
-  const source = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/bl1065.xml" } })).source;
+  const fetch = async (input: string | URL) => { fetched.push(String(input)); return new Response("", { status: 503 }); };
+  const config = { integration_id: "custom-rss", values: { feed_url: "https://example.com/bl1065.xml" } };
+  const { connector } = createTestSourcePull({ home: h.home, secretStore: h.secrets, fetch });
+  await assert.rejects(connector.pull({ ...config, record_key: "paused", operation_id: "bl1065-key-missing", cursor: {} }),
+    { code: SOURCE_PULL_EVIDENCE_KEY_MISSING, kind: "unavailable", text_key: "workbench.source-pull.error.evidence-key-missing" });
+  const service = feedSource(t, h.home, h.secrets, fetch);
+  const source = (await service.register({ kind: "configured", ...config })).source;
   for (const attempt of [1, 2, 3]) {
-    await assert.rejects(service.sync(source.source_id, { idempotencyKey: `bl1065-feed-000${attempt}` }), (error: Error & { code?: string }) => {
-      assert.equal(error.code, "feed.source_sync_interrupted");
-      assert.equal(error.message, "同步已暂停：保存正文的钥匙找不到了。已有内容原样保留；找回原钥匙并重启后再同步。");
-      return true;
-    });
+    await assert.rejects(service.sync(source.source_id, { idempotencyKey: `bl1065-feed-000${attempt}` }),
+      { code: "feed.source_sync_interrupted", text_key: "feed.error.evidence-key-missing" });
   }
   const saved = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
   assert.equal(saved.last_error_code, SOURCE_PULL_EVIDENCE_KEY_MISSING);
@@ -115,7 +117,7 @@ test("P1-F4: a corrupted evidence key reports missing and is never overwritten; 
     const source = (await service.register({ kind: "configured", integration_id: "custom-rss", preset_id: listTestFeedSourceCatalog()[0]!.id, values: {} })).source;
     await assert.rejects(
       service.sync(source.source_id, { idempotencyKey: "p1f4-mid-pull-0001" }),
-      (error: Error & { code?: string }) => error.code === "feed.source_sync_interrupted",
+      { code: "feed.source_sync_interrupted", text_key: "feed.error.evidence-key-missing" },
     );
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, source.source_id).last_error_code, SOURCE_PULL_EVIDENCE_KEY_MISSING);
   });

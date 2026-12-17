@@ -168,7 +168,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
     const forwarder = access?.policy.network && activeHost.forwarder;
     if (!forwarder) {
       if (access?.policy.network) {
-        throw new ActionError('extension_host.runtime_unavailable', 'The network tier has no Host forwarder', { kind: 'unavailable' });
+        throw new ActionError('extension_host.runtime_unavailable', 'The network tier has no Host forwarder', { kind: 'unavailable', text_key: 'common.error.unavailable' });
       }
       return activeHost.load(instance.key, entry, about);
     }
@@ -248,7 +248,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   function restarted(instance: Instance): Promise<void> {
     // `start` or `stop` cannot wait for an answer that waits for it to finish.
     if (transitionsInside.getStore()?.some(id => instance.transitions.has(id))) {
-      return Promise.reject(new ActionError('actions.plugin_unavailable', '插件正在启动或停止，这时不能等它自己的功能'));
+      return Promise.reject(new ActionError('actions.plugin_unavailable', 'Plugin cannot await its own action during start or stop', { text_key: 'common.error.unavailable' }));
     }
     return instance.restarting ??= inTransition(instance, () => load(instance)).finally(() => { instance.restarting = undefined; });
   }
@@ -264,7 +264,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       const request = args[0] as PluginRouteRequest | undefined;
       const signal = request?.execution?.signal;
       if (signal?.aborted) {
-        throw isCodedFailure(signal.reason) ? signal.reason : new ActionError('actions.cancelled', '请求已取消');
+        throw isCodedFailure(signal.reason) ? signal.reason : new ActionError('actions.cancelled', 'Request cancelled', { text_key: 'common.error.cancelled' });
       }
       request?.execution?.assert_authority_current?.();
       if (routePermission) {
@@ -272,7 +272,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
           outsidePluginAction(() => instance.context.requireGrant(routePermission));
         } catch (error) {
           if (error instanceof ActionError && error.code === 'plugin.grant_denied') {
-            throw new ActionError('actions.forbidden', '此能力的本地用户授权已失效，请检查插件权限和运行状态');
+            throw new ActionError('actions.forbidden', 'Local action grant expired', { text_key: 'workbench.installed.error.permission-expired' });
           }
           throw error;
         }
@@ -396,7 +396,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
           const instance = instances.get(keyOf(projectId));
           if (!instance || !live(instance)) throw pluginStopped(manifest.plugin_uuid);
           const validator = instance.loaded?.event_types?.find(item => item.event_type_id === declared.event_type_id && item.type_version === declared.type_version);
-          if (!validator) throw pluginErrors.event_type_missing(`发布事件 ${declared.event_type_id}@${declared.type_version} 没有对应的类型校验器`);
+          if (!validator) throw pluginErrors.event_type_missing(`Missing validator for event ${declared.event_type_id}@${declared.type_version}`, { key: "common.error.invalid" });
           return validator.validate(payload);
         },
       }))
@@ -404,7 +404,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
   async function start(context: PluginStartContext, deferred: boolean, firstLoadFailed?: Instance['firstLoadFailed']): Promise<PluginContribution> {
     const key = keyOf(context.project_id);
-    if (instances.has(key)) throw pluginErrors.state_invalid('这个插件在这里已经在运行');
+    if (instances.has(key)) throw pluginErrors.state_invalid('Plugin instance already running', { key: 'workbench.installed.error.already-running' });
     const instance: Instance = { key: `${key}/${++serial}`, context, deferred, firstLoadFailed, transitions: new Set(), stopped: false };
     instances.set(key, instance);
     try {
@@ -521,7 +521,7 @@ export function builtinCodeDefinition(manifest: PluginManifest, ports: CodeDefin
   const directory = join(builtinsDirectory, manifest.plugin_uuid);
   const meta = JSON.parse(readFileSync(join(directory, 'meta.json'), 'utf8')) as BuiltinCodeMeta;
   if (meta.plugin_uuid !== manifest.plugin_uuid) {
-    throw pluginErrors.declaration_invalid(`内置插件包 ${manifest.plugin_uuid} 元数据不匹配`);
+    throw pluginErrors.declaration_invalid(`Bundled plugin metadata mismatch for ${manifest.plugin_uuid}`, { key: "common.error.invalid" });
   }
   return extensionCodeDefinition({
     manifest,
@@ -567,8 +567,8 @@ export function installedDefinitions(ports: InstalledDefinitionPorts) {
       let value: PluginDefinition;
       if (declaresOnly(release.packaged.manifest)) value = contentPackageDefinition(release, ports.holdAgentDefinitions);
       else {
-        if (!release.packaged.code) throw new Error('只运行代码包或内容包格式的插件');
-        if (!ports.extensionHost) throw new Error('这个宿主没有接上插件进程');
+        if (!release.packaged.code) throw new Error('Expected a code or content package');
+        if (!ports.extensionHost) throw new Error('No extension host attached');
         value = codePackageDefinition(release, { host: ports.extensionHost, ...(ports.localAccess ? { localAccess: ports.localAccess } : {}), hold: ports.holdAgentDefinitions });
       }
       if (!release.packaged.code) installedAssets.set(value, { localePacks: release.packaged.localePacks });

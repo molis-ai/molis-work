@@ -118,7 +118,7 @@ test("D5: a question a restart parked, its round closed instead of answered, is 
   const parked = (await fixture.service.read(workId)).rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === pending.pending_id);
   assert.equal(parked?.answerable, true, "after the restart the card can be answered");
   await assert.rejects(fixture.service.send({ work_id: workId, request_id: "reask-early", written_by: "page", text: "", reask: { run_id: runId, pending_id: pending.pending_id } }, { project_ref: project }),
-    (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.message === "这个问题还能回答，请直接回答", "not asked again while it can still be answered");
+    (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.text_key === "workbench.assistant.error.question-open", "not asked again while it can still be answered");
   const round = (await fixture.service.recovery(workId)).rounds.find(item => item.run_id === runId);
   assert.equal(round?.can_close, true);
   await fixture.service.closeInterrupted(workId, { run_id: round!.run_id, version: round!.version });

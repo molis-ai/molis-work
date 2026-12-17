@@ -33,7 +33,7 @@ export function prologueMemoryExtractor(extractor: AgentMemoryExtractor,
   const extract = extractor.extract.bind(extractor);
   return { async extract(input) {
     const bound = current();
-    if (!bound) throw agentErrors.capability_unavailable("记忆提炼缺少可信调用方");
+    if (!bound) throw agentErrors.capability_unavailable("Memory formation lacks a trusted caller", { key: "common.error.invalid" });
     const beforeDispatch = async (answered = false) => {
       await effects.beforeEffect(); await bound.validateContext?.(answered);
       effects.assertCurrent(); input.signal.throwIfAborted();

@@ -88,8 +88,8 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
   const originOf = () => {
     grant();
     const scope = currentPluginAction();
-    if (!scope || !inPluginInstance(scope, context) || !scope.caller.retainAuthority) throw new ActionError("actions.forbidden", "动作目录只能由本插件正在执行的动作使用");
-    if (options.project_id !== undefined && scope.caller.project_id !== options.project_id) throw new ActionError("actions.scope_mismatch", "调用所在的项目与插件实例不一致");
+    if (!scope || !inPluginInstance(scope, context) || !scope.caller.retainAuthority) throw new ActionError("actions.forbidden", "Plugin directory access requires an active call from this instance", { text_key: "common.error.forbidden" });
+    if (options.project_id !== undefined && scope.caller.project_id !== options.project_id) throw new ActionError("actions.scope_mismatch", "Call project does not match the plugin instance", { text_key: "common.error.forbidden" });
     return scope;
   };
   const delegatedBase = (scope: DelegatingScope) => {
@@ -285,7 +285,7 @@ export function pluginActionDirectory(context: PluginStartContext, manifest: Plu
         const memberOriginal = memberScope.caller;
         const memberSource = () => {
           grant();
-          if (!pluginInvocationOpen(memberScope)) throw new ActionError("actions.expired", "原调用已经结束，不能继续产生副作用");
+          if (!pluginInvocationOpen(memberScope)) throw new ActionError("actions.expired", "The originating call expired before the effect", { text_key: "common.error.conflict" });
           assertCapturedPluginActionCurrent(memberScope, context);
         };
         const memberCheck = async () => { memberSource(); await memberOriginal.beforeEffect(); memberSource(); };

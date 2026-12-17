@@ -15,7 +15,7 @@ import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
@@ -26,23 +26,23 @@ export interface ContextGatewayOwner {
 
 /** The gateway's `context.*`, reached after the existing Home token, Origin and one-time-key gate. No catalog opens during describe or validation. */
 export async function serveRuntimeContext(request: IncomingMessage, response: ServerResponse, rawBody: Record<string, unknown>, owner: ContextGatewayOwner): Promise<void> {
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "The Runtime context connection was closed"));
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "The Runtime context connection was closed", { text_key: "common.error.cancelled" }));
   const instance = owner.host.instanceId;
   let cache: ContextCacheUpdate = { kind: "none" };
   const check = () => {
     disconnected.signal.throwIfAborted();
-    if (owner.host.instanceId !== instance || owner.host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "The original resident service has closed");
+    if (owner.host.instanceId !== instance || owner.host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "The original resident service has closed", { text_key: "common.error.unavailable" });
   };
   try {
     const body = closedRecord(rawBody, ["operation", "home_id", "instance_id", "metadata", "protocol", "tool", "call_id"]);
-    if (body.home_id !== actionGatewayHomeId(owner.home)) throw new ActionError("actions.home_mismatch", "The connected resident service belongs to another Home");
+    if (body.home_id !== actionGatewayHomeId(owner.home)) throw new ActionError("actions.home_mismatch", "The connected resident service belongs to another Home", { text_key: "common.error.forbidden" });
     check();
     if (body.operation === "context.describe") {
-      if (Object.keys(body).some(key => !["operation", "home_id"].includes(key))) throw new ActionError("actions.input_invalid", "Invalid context discovery arguments");
+      if (Object.keys(body).some(key => !["operation", "home_id"].includes(key))) throw new ActionError("actions.input_invalid", "Invalid context discovery arguments", { text_key: "common.error.invalid" });
       sendLocalWebJson(response, 200, { instance_id: instance }); return;
     }
-    if (typeof body.operation !== "string" || !["context.tool", "context.restore", "context.alias"].includes(body.operation) || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "Invalid context operation");
-    if (body.instance_id !== instance) throw new ActionError("actions.host_replaced", "The resident service restarted; resolve the context again");
+    if (typeof body.operation !== "string" || !["context.tool", "context.restore", "context.alias"].includes(body.operation) || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "Invalid context operation", { text_key: "common.error.invalid" });
+    if (body.instance_id !== instance) throw new ActionError("actions.host_replaced", "Resident service restarted", { text_key: "workbench.mcp-access.error.rediscover" });
     const host = readContextMetadata(body.metadata, owner.home), protocol = readProtocolContext(body.protocol);
     // Identity is derived before any owner storage is opened, never read from a tool argument.
     runtimeConnectionIdentity(requireMcpRuntimeContextHost({ runtimeContextHost: host }, protocol), protocol);
@@ -54,12 +54,12 @@ export async function serveRuntimeContext(request: IncomingMessage, response: Se
         sendLocalWebJson(response, 200, { instance_id: instance, result, cache });
       } catch (error) {
         const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home), invokedErrorOptions);
-        if (!response.destroyed) sendLocalWebJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
+        if (!response.destroyed) writeLocalJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
       }
     });
   } catch (error) {
     const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
-    if (!response.destroyed) sendLocalWebJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
+    if (!response.destroyed) writeLocalJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
   } finally { disconnected.dispose(); }
 }
 
@@ -74,14 +74,14 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   let linking: Promise<void> | undefined;
   const alias = () => linking ??= link(host, protocol.runtimeSessionId);
   if (body.operation === "context.alias") {
-    if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "A panel alias cannot carry tool arguments");
+    if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "A panel alias cannot carry tool arguments", { text_key: "common.error.invalid" });
     await alias();
     return null;
   }
   const state = new RuntimeProjectConnection(), connection = recordedConnection(state, update);
   const requiredHost = () => requireMcpRuntimeContextHost({ runtimeContextHost: host }, protocol);
   if (body.operation === "context.restore") {
-    if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "A connection restore cannot carry tool arguments");
+    if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "A connection restore cannot carry tool arguments", { text_key: "common.error.invalid" });
     const effective = requiredHost();
     const resolution = await withCatalog({ homeDirectory: owner.home }, catalog => catalog.resolveRuntimeContext(effective.runtimeContext));
     if (resolution.status === "bound" && resolution.connection) connection.accept({ projectId: resolution.connection.project_id,
@@ -89,8 +89,8 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
     return null;
   }
   const tool = closedRecord(body.tool, ["name", "arguments"]);
-  if (typeof tool.name !== "string" || !isRuntimeContextMcpTool(tool.name)) throw new ActionError("actions.input_invalid", "Only existing Runtime connection tools are accepted here");
-  if (!tool.arguments || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)) throw new ActionError("actions.input_invalid", "Connection tool arguments must be an object");
+  if (typeof tool.name !== "string" || !isRuntimeContextMcpTool(tool.name)) throw new ActionError("actions.input_invalid", "Only existing Runtime connection tools are accepted here", { text_key: "common.error.invalid" });
+  if (!tool.arguments || typeof tool.arguments !== "object" || Array.isArray(tool.arguments)) throw new ActionError("actions.input_invalid", "Connection tool arguments must be an object", { text_key: "common.error.invalid" });
   const { client_id: clientId, runtime_session_id: sessionId } = runtimeConnectionIdentity(requiredHost(), protocol);
   const callerIn = (projectId: string | null): ActionCallContext => ({ actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId },
     project_id: projectId, permissions: [], signal, ...(sessionId ? { runtime_session_id: sessionId } : {}) });
@@ -124,7 +124,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
     },
   });
   const handler = lookupContextTool(tools, tool.name);
-  if (!handler) throw new ActionError("actions.input_invalid", "No handler is registered for this connection tool");
+  if (!handler) throw new ActionError("actions.input_invalid", "No handler is registered for this connection tool", { text_key: "common.error.invalid" });
   return handler(tool.arguments as Record<string, unknown>, protocol);
 }
 

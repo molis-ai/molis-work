@@ -9,6 +9,8 @@
     "probe.service": "Sync and search notes",
     "probe.token": "Token",
     "probe.name": "Probe notes",
+    "probe.error.note-missing": "This note no longer exists.",
+    "probe.error.note-changed": "This note has changed, so it wasn’t removed. Review the latest version first.",
     "probe.notebook": "Default notebook",
     "probe.notes.list": "List notes",
     "probe.notes.create": "Add a note",

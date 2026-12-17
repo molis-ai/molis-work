@@ -18,6 +18,7 @@ import {
 import { decodePreferenceSetting, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memoryErrors,
   MemoryService, type MemoryCaller, type MemoryServicePorts, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { dispatchNativePluginJsonHttp } from "../native-plugin-http.js";
+import { localizeActionErrorResponse } from "../ui-error-words.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import type { MolisWorkLocalHost } from "../project-host.js";
@@ -79,13 +80,13 @@ export function memoryHostFor(localHost: MolisWorkLocalHost): MemoryHost | undef
 /** Only the Runtime's persisted session owner may report usage; deleted projects stay forgotten. */
 export async function recordMemoryUsage(localHost: MolisWorkLocalHost, receipt: AgentMemoryUseReceipt): Promise<void> {
   const held = hosts.get(localHost);
-  if (!held) throw memoryErrors.unavailable("记忆使用记录暂不可保存");
+  if (!held) throw memoryErrors.unavailable("Memory usage recording is unavailable", { key: "common.error.unavailable" });
   const { host } = held;
-  if (receipt.owner.actor_id !== LOCAL_PERSON) throw memoryErrors.forbidden("记忆回执不属于当前使用者");
+  if (receipt.owner.actor_id !== LOCAL_PERSON) throw memoryErrors.forbidden("Memory receipt belongs to another actor", { key: "common.error.forbidden" });
   const exists = await host.policy.projectExists(receipt.owner.project_id);
   if (exists === false) return;
-  if (exists !== true) throw memoryErrors.unavailable("记忆回执所属项目暂不可核实");
-  if (hosts.get(localHost) !== held) throw memoryErrors.unavailable("原记忆使用记录已关闭");
+  if (exists !== true) throw memoryErrors.unavailable("Cannot verify the project on the memory receipt", { key: "common.error.unavailable" });
+  if (hosts.get(localHost) !== held) throw memoryErrors.unavailable("Memory usage recorder closed", { key: "common.error.unavailable" });
   held.settleUses(receipt);
 }
 
@@ -188,15 +189,15 @@ function memoryBackgroundWork(input: {
       if (!sources || !service.worthLearning(sources.request.caller, sources.request.said)) { hostLog.debug("memory", "learning_skipped", { key }); return; }
       attachQueue();
       const schedule = ports.agentHost.adapter(RUNTIME).schedule;
-      if (!schedule) throw memoryErrors.unavailable("持久学习队列不可用");
+      if (!schedule) throw memoryErrors.unavailable("Memory learning queue is unavailable", { key: "common.error.unavailable" });
       const current = () => { assertBusiness();
         if (!service.worthLearning(sources.request.caller, sources.request.said) || !sources.request.caller.session_id
           || assistantMemorySourceWork(ports.homeDirectory, sources.request.caller.actor_id, sources.request.caller.session_id)?.project_id !== sources.request.caller.project_id)
-          throw memoryErrors.forbidden("原工作或学习权限已失效"); };
+          throw memoryErrors.forbidden("Work or learning authorization expired", { key: "workbench.memory.error.learning-changed" }); };
       const queued = await schedule.enqueue({ ...task, kind: LEARN_KIND, due_at: new Date().toISOString(), max_attempts: 2 },
         { beforeCommit: async () => {
           if (!await sources.current() || sources.request.caller.project_id && await ports.projectExists?.(sources.request.caller.project_id) !== true)
-            throw memoryErrors.forbidden("原工作来源或项目已经变化");
+            throw memoryErrors.forbidden("Source work or project changed", { key: "workbench.memory.error.learning-changed" });
           current(); return current;
         } });
       hostLog.debug("memory", "learning_queued", { key: queued.key, state: queued.state, due_at: queued.due_at });
@@ -228,14 +229,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
   const permissions = ports.localHost.ensureHomePermissions(ports.homeDirectory, ports.storageOwner).service;
   let stopped = false, closed = false;
   const businessAlive = () => !stopped && !closed && ports.localHost.lifecycle() === "running";
-  const assertBusiness = () => { if (!businessAlive()) throw memoryErrors.unavailable("原记忆服务已关闭"); };
+  const assertBusiness = () => { if (!businessAlive()) throw memoryErrors.unavailable("Memory service closed", { key: "common.error.unavailable" }); };
   const ledger = openMemoryLedger({ homeDirectory: ports.homeDirectory, storageOwner: ports.storageOwner });
   const store = async (): Promise<AgentMemoryCapability> => {
     assertBusiness();
     await ports.ready();
     assertBusiness();
     const memory = ports.agentHost.adapter(RUNTIME).memory;
-    if (!memory) throw memoryErrors.off("当前运行时没有记忆能力");
+    if (!memory) throw memoryErrors.off("Runtime does not support memory", { key: "common.error.invalid" });
     return memory;
   };
   const backend = prologueMemoryBackend(store);
@@ -284,7 +285,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     bindActionHandler(memoryActions.pairs, async (input, context) => { return { pairs: await forCall(context).pairs(caller(context), input) }; }),
     bindActionHandler(memoryActions.resolvePair, async (input, context) => { const call = forCall(context); await context.beforeEffect();
       return call.resolvePair(caller(context), input.pair_id, input.keep); }),
-    bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (context.audience !== "user") throw memoryErrors.forbidden("只有本人能立即整理"); const call = forCall(context); await context.beforeEffect(); return upkeepNow(call); }),
+    bindActionHandler(memoryActions.upkeep, async (_input, context) => { if (context.audience !== "user") throw memoryErrors.forbidden("Only the person can start memory upkeep", { key: "workbench.memory.error.person-only" }); const call = forCall(context); await context.beforeEffect(); return upkeepNow(call); }),
     bindActionHandler(memoryActions.batch, async (input, context) => { const call = forCall(context); await context.beforeEffect(); return call.changeBatch(caller(context), input); }),
     bindActionHandler(memoryActions.sessionClear, async (_input, context) => { const call = forCall(context); await context.beforeEffect(); return call.sessionClear.clear(caller(context)); }),
     bindActionHandler(memoryActions.operations, (input, context) => forCall(context).listOperations(caller(context), input)),
@@ -336,7 +337,7 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
     sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON && owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID,
   });
   hosts.set(ports.localHost, { home: ports.homeDirectory, host, settleUses: receipt => {
-    if (closed) throw memoryErrors.unavailable("原记忆使用记录已关闭");
+    if (closed) throw memoryErrors.unavailable("Memory usage recorder closed", { key: "common.error.unavailable" });
     projection.settleUses(receipt);
   } });
   return host;
@@ -344,14 +345,14 @@ export function registerMemoryHost(ports: MemoryHostPorts): MemoryHost {
 
 function parseMemorySessionRoute(parts: string[], url: URL): { kind: string; id: string; pluginId?: string; providerId?: string; rest: string[] } {
   const providers = url.searchParams.getAll("memory_session_provider");
-  if (providers.length > 1) throw memoryErrors.invalid("会话记忆提供方参数重复");
+  if (providers.length > 1) throw memoryErrors.invalid("Duplicate session memory provider parameter", { key: "common.error.invalid" });
   const providerId = providers.length === 1 ? providers[0]! : undefined;
   if (parts[1] === "assistant") {
-    if (parts.length < 3) throw memoryErrors.invalid("会话记忆需要明确的业务会话入口");
-    if (providerId !== undefined) throw memoryErrors.invalid("助理会话记忆不能指定插件提供方");
+    if (parts.length < 3) throw memoryErrors.invalid("Missing session memory route", { key: "common.error.invalid" });
+    if (providerId !== undefined) throw memoryErrors.invalid("Assistant session cannot specify a plugin provider", { key: "common.error.invalid" });
     return { kind: "assistant", id: parts[2]!, rest: parts.slice(3) };
   }
-  if (parts.length < 4) throw memoryErrors.invalid("插件会话记忆需要明确的场景、插件与会话标识");
+  if (parts.length < 4) throw memoryErrors.invalid("Plugin session requires scene, plugin and session IDs", { key: "common.error.invalid" });
   return { kind: parts[1]!, pluginId: parts[2]!, ...(providerId !== undefined ? { providerId } : {}), id: parts[3]!, rest: parts.slice(4) };
 }
 
@@ -374,11 +375,11 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
   ports: { localHost: MolisWorkLocalHost; projectRef?: LocalHostProjectReference; assistantBinding?: AssistantMemoryBindingReader }): Promise<boolean> {
   const abort = new AbortController();
   let releaseSession: (() => void) | undefined;
-  const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "调用已取消")); };
+  const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "Memory request cancelled", { text_key: "common.error.cancelled" })); };
   request.once("aborted", disconnected); response.once("close", disconnected);
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/memory", maxBodyBytes: 400_000,
-    async handle({ method, pathname, body: rawBody }) {
-      if (!memoryHostFor(ports.localHost)) return { status: 503, body: { error: "记忆服务还没有就绪，请稍后再试", code: "memory.unavailable" } };
+    async handle({ method, pathname, body: rawBody }) { try {
+      if (!memoryHostFor(ports.localHost)) throw memoryErrors.unavailable("Memory service is not ready", { key: "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly" });
       let parts = pathname.slice("/api/memory/".length).split("/").map(decodeURIComponent);
       const { projectRef } = ports;
       const client = projectRef ? ports.localHost.actionClient(projectRef) : ports.localHost.homeActionClient();
@@ -421,13 +422,13 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       const scope = (value: unknown) => value === "project" || value === "personal" ? value : undefined;
       const preferenceView = (result: unknown) => {
         const setting = (result as SettingsValues).values[0];
-        if (setting?.state !== "ok") throw memoryErrors.unavailable(setting?.reason ?? "记忆偏好暂不可用");
+        if (setting?.state !== "ok") throw memoryErrors.unavailable("Memory preference read returned no usable value", { key: "common.error.unavailable" });
         return { preference_setting: setting, prefs: decodePreferenceSetting(setting.value) };
       };
       const pageLabels = async (page: MemoryPageResponse) => ({ objects: await objectTitles(ports.localHost, projectRef,
         page.items.flatMap(item => item.applies.objects ?? []), await context()).catch(() => ({})) });
       if (method === "GET" && parts.length === 1 && parts[0] === "operations") {
-        if (session && url.searchParams.has("scope")) throw memoryErrors.invalid("会话操作查询不能另选范围");
+        if (session && url.searchParams.has("scope")) throw memoryErrors.invalid("Session operations cannot specify another scope", { key: "common.error.invalid" });
         const query = { ...(url.searchParams.has("scope") ? { scope: url.searchParams.get("scope")! } : {}),
           ...(url.searchParams.has("limit") ? { limit: Number(url.searchParams.get("limit")) } : {}),
           ...(url.searchParams.get("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) };
@@ -435,9 +436,9 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       }
       if (method === "GET" && parts.length === 1 && parts[0] === "page") {
         const encoded = url.searchParams.get("input") ?? "{}";
-        if (encoded.length > 70000) throw memoryErrors.invalid("管理页查询超出限额");
+        if (encoded.length > 70000) throw memoryErrors.invalid("Memory page query exceeds the input limit", { key: "workbench.memory.error.query-too-long" });
         let input: unknown;
-        try { input = JSON.parse(encoded); } catch { throw memoryErrors.invalid("管理页查询不是有效 JSON"); }
+        try { input = JSON.parse(encoded); } catch { throw memoryErrors.invalid("Memory page query is not JSON", { key: "common.error.invalid" }); }
         const page = await call(memoryActions.page, input) as MemoryPageResponse;
         return { status: 200, body: { ...page, labels: await pageLabels(page) } };
       }
@@ -471,7 +472,7 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 1 && parts[0] === "change") return { status: 200, body: await call(body.action === "remove" ? memoryActions.remove : memoryActions.change, body) };
       if (parts.length === 1 && parts[0] === "prefs") {
         if (!("key" in body)) return { status: 200, body: await call(memoryActions.savePrefs, body) };
-        if (session) throw memoryErrors.forbidden("请从记忆设置页修改偏好");
+        if (session) throw memoryErrors.forbidden("Session routes cannot change memory preferences", { key: "workbench.memory.error.preferences-page" });
         return { status: 200, body: preferenceView(await call(memorySettingActions.write, body)) };
       }
       if (parts.length === 3 && parts[0] === "candidates" && parts[2] === "accept") return { status: 200, body: await call(memoryActions.accept, { candidate_id: parts[1], expected_version: body.expected_version, ...(typeof body.text === "string" && body.text.trim() ? { text: body.text } : {}) }) };
@@ -484,6 +485,10 @@ export async function handleMemoryHttp(request: IncomingMessage, response: Serve
       if (parts.length === 1 && parts[0] === "export") return { status: 200, body: await call(memoryActions.export, body) };
       if (parts.length === 1 && parts[0] === "import") return { status: 200, body: await call(memoryActions.import, body) };
       return null;
-    },
+    } catch (error) {
+      // Resolve Memory's workbench keys on the original refusal. The generic plugin route can only resolve shared keys.
+      if (!(error instanceof ActionError)) throw error;
+      return localizeActionErrorResponse(error);
+    } },
   }); } finally { releaseSession?.(); request.off("aborted", disconnected); response.off("close", disconnected); }
 }

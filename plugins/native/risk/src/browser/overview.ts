@@ -31,12 +31,12 @@ export async function loadOverview(page: RiskPage, more = false, refresh?: Abort
     state.owners = answer.owners;
     state.next = answer.next_cursor;
     state.anyClosed = anyClosed;
-    state.overviewError = "";
+    state.overviewError = null;
   } catch (error) {
     if (!current()) return;
     if (more) throw error;
     // Not read is not none: the page says it could not read, never that there are no risks.
-    state.overviewError = error instanceof Error ? error.message : "";
+    state.overviewError = { error };
   } finally {
     if (state.overviewEpoch === epoch) state.loading = false;
   }
@@ -111,8 +111,7 @@ function body(page: RiskPage): string {
   const { state } = page;
   if (state.loading) return `<p class="rk-muted" aria-busy="true">${esc(globalThis.t.text("risk.overview.loading"))}</p>`;
   if (state.overviewError) {
-    return renderAlert({ tone: "danger", title: globalThis.t.text("risk.overview.failed"), body: `${globalThis.t.text("risk.overview.failed-body")} ${state.overviewError}`.trim(),
-      actions: [{ label: globalThis.t.text("risk.action.retry"), icon: "refresh", attrs: { "data-rk-act": "reload" } }] });
+    return renderAlert({ tone: "danger", title: globalThis.t.text("risk.overview.failed"), attrs: { "data-rk-failure": "overview" } });
   }
   if (!state.rows.length && !filtered(page) && state.filter.status === "open" && !state.anyClosed) {
     return renderEmpty({ icon: "shield", title: globalThis.t.text("risk.empty.title"), body: globalThis.t.text("risk.empty.body"), action: act(globalThis.t.text("risk.action.new"), "new", { variant: "primary", icon: "plus" }) });

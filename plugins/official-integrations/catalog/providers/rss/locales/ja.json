@@ -5,6 +5,11 @@
   "messages": {
     "rss.directory.name": "RSS",
     "rss.directory.summary": "購読している公開 RSS・Atom フィードの更新を読み込みます。",
+    "rss.error.address-invalid": "公開フィードの HTTPS アドレスを入力してください。ユーザー名、パスワード、独自のポート番号は含めないでください。",
+    "rss.error.address-too-long": "フィードのアドレスが {limit} 文字を超えています。短いアドレスをお使いください。",
+    "rss.error.use-channel": "「YouTube 公開チャンネル」からこのチャンネルを追加してください。",
+    "rss.error.reddit-unsupported": "カスタムフィードでは Reddit のリンクは使えません。",
+    "rss.error.channel-invalid": "YouTube の公開チャンネルの完全なリンクか、UC で始まるチャンネル番号を入力してください。",
     "rss.permission.pages.reason": "公開動画の字幕と公開投稿の画像を読み取ります",
     "rss.permission.images.reason": "公開投稿の画像からテキストを抽出します",
     "rss.permission.network.reason": "登録した公開 RSS・Atom フィードを読み取ります",

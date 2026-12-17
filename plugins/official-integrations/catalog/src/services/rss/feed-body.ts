@@ -14,7 +14,7 @@ export interface FeedBodyClassification {
   class: FeedBodyClass;
   /** Safe machine code for lastErrorCode / SearchError.code */
   errorCode?: string;
-  /** Short Chinese reason for operators / UI (no secrets). */
+  /** Diagnostic only. The source reports the failure by code. */
   reason: string;
 }
 /**
@@ -30,7 +30,7 @@ export function classifyFeedBody(
     return {
       class: "empty",
       errorCode: "feed_empty_body",
-      reason: "源站返回了空正文，不是「没有新文章」的成功同步。",
+      reason: "Feed response body is empty",
     };
   }
 
@@ -71,21 +71,19 @@ export function classifyFeedBody(
       return {
         class: "html_waf_challenge",
         errorCode: "feed_blocked_html",
-        reason:
-          "源站返回了 HTML 风控/人机验证页（不是 RSS）。这不是「没有消息」，而是拉取被拦截；请换其他可公开订阅的 RSS 源。",
+        reason: "Feed response is an HTML verification challenge",
       };
     }
     return {
       class: "html_other",
       errorCode: "feed_not_rss",
-      reason:
-        "源站返回了 HTML 页面而非 RSS/Atom 订阅流。不是空成功；请检查 feed 地址是否仍有效。",
+      reason: "Expected RSS or Atom but received HTML",
     };
   }
 
   return {
     class: "unknown",
     errorCode: "feed_parse_failed",
-    reason: "无法识别为 RSS/Atom 正文；同步未成功导入内容。",
+    reason: "Unrecognized feed response format",
   };
 }

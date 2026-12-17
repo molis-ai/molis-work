@@ -69,8 +69,9 @@ export async function validateTranslations(manifest: PluginManifest, texts: Read
   const issues = checkPluginTranslations({ files: [...texts.keys()], read: file => texts.get(file) ?? null }, manifest);
   const blocking = issues.filter(issue => issue.blocking);
   if (blocking.length) {
-    const message = blocking.map(({ file, key, reason, fix }) => `${file} ${key ?? ""}: ${reason} ${fix}`).join("\n");
-    throw pluginErrors.package_invalid(message, { locale_problems: blocking });
+    throw pluginErrors.package_invalid("Plugin translation check failed", {
+      key: "workbench.plugin-cli.error.translations", args: { count: blocking.length },
+    }, { locale_problems: blocking });
   }
   return issues;
 }

@@ -74,7 +74,7 @@ test("clearing a scope previews first; anything written after the preview makes 
   assert.equal((await memory.list(person(), { scope: "personal" })).items.length, 0);
   assert.equal((await memory.list(person(), { scope: "project" })).items.length, 1, "the project's memories stay");
   assert.equal((await memory.changes(person(), { scope: "personal" }))[0]!.kind, "cleared");
-  await assert.rejects(memory.clearScope(assistant(), "personal"), /只有本人/);
+  await assert.rejects(memory.clearScope(assistant(), "personal"), { code: "memory.forbidden", text_key: "workbench.memory.error.person-only" });
 });
 
 test("export has a version and no secrets or absolute paths; importing twice adds nothing; a damaged package writes nothing", { timeout: 60_000 }, async t => {
@@ -100,8 +100,9 @@ test("export has a version and no secrets or absolute paths; importing twice add
   const noScreen = observeMemoryBackend(env.raw(), bound => { const { screen: _screen, ...rest } = bound; return rest; });
   const failedScreen = observeMemoryBackend(env.raw(), bound => ({ ...bound, screen: async () => { throw new Error("screen is down"); } }));
   for (const backend of [noScreen, failedScreen]) {
-    await assert.rejects(unscreened(backend).exportScope(person(), "personal"), (error: { code?: string; message?: string }) => {
+    await assert.rejects(unscreened(backend).exportScope(person(), "personal"), (error: { code?: string; text_key?: string; message?: string }) => {
       assert.equal(error.code, "memory.unavailable");
+      assert.equal(error.text_key, "workbench.memory.error.export-screening");
       assert.doesNotMatch(String(error.message), /\/Users\/someone/);
       return true;
     });
@@ -114,9 +115,9 @@ test("export has a version and no secrets or absolute paths; importing twice add
   assert.ok(imported.every(item => item.source === "imported" && /导入/.test(item.origin)));
   // A damaged or unknown package: refused whole, nothing written.
   const before = (await memory.list(person(), { scope: "project" })).items.length;
-  await assert.rejects(memory.importScope(person(), "project", { ...pack, version: 2 }), /版本 2 不认识/);
-  await assert.rejects(memory.importScope(person(), "project", { ...pack, version: 3 }), /版本 3 不认识/);
-  await assert.rejects(memory.importScope(person(), "project", { ...pack, entries: [...pack.entries.map(item => ({ ...item, text: `${item.text}（新）` })), { text: "", kind: "preference" }] }), /第 4 条/);
+  await assert.rejects(memory.importScope(person(), "project", { ...pack, version: 2 }), { code: "memory.invalid", text_key: "workbench.memory.error.import-version", text_args: { version: "2" } });
+  await assert.rejects(memory.importScope(person(), "project", { ...pack, version: 3 }), { code: "memory.invalid", text_key: "workbench.memory.error.import-version", text_args: { version: "3" } });
+  await assert.rejects(memory.importScope(person(), "project", { ...pack, entries: [...pack.entries.map(item => ({ ...item, text: `${item.text}（新）` })), { text: "", kind: "preference" }] }), { code: "memory.invalid", text_key: "workbench.memory.error.import-text", text_args: { position: 4 } });
   assert.equal((await memory.list(person(), { scope: "project" })).items.length, before);
   // A package carrying a secret: that entry is refused, the rest still go in.
   const withSecret = { ...pack, entries: [{ text: "API key 是 sk-proj-abcdefghijklmnopqrstu12345", kind: "fact" as const, source: "manual" as const, basis: "explicit" as const, applies: {}, origin: "x", expires_at: null, classification: pack.entries[0]!.classification }] };
@@ -143,21 +144,21 @@ test("export has a version and no secrets or absolute paths; importing twice add
       ...exportedWithState,
       entries: [{ ...exportedDisabled, text: "旧字段不兼容", applies: { goal_ids: ["g1"] } }],
     }),
-    /第 1 条的适用情境损坏/,
+    { code: "memory.invalid", text_key: "workbench.memory.error.import-applies", text_args: { position: 1 } },
   );
   await assert.rejects(
     memory.importScope(person(), "project", {
       ...exportedWithState,
       entries: [{ ...exportedDisabled, text: "已退役实体键拒绝", applies: { custom_entity_ids: ["x"] } as never }],
     }),
-    /第 1 条的适用情境损坏/,
+    { code: "memory.invalid", text_key: "workbench.memory.error.import-applies", text_args: { position: 1 } },
   );
   await assert.rejects(
     memory.importScope(person(), "project", {
       ...exportedWithState,
       entries: [{ ...exportedDisabled, state: { disabled: { reason: "你停用了" as never, at: "2026-09-30T08:00:00.000Z" } } }],
     }),
-    /停用原因不是可识别的一种/,
+    { code: "memory.invalid", text_key: "workbench.memory.error.import-disable-reason", text_args: { position: 1 } },
     "#188: a stop reason outside the closed set refuses the whole package",
   );
   await assert.rejects(
@@ -168,7 +169,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
         state: { paused: { reason: "basis-gone", at: "2026-09-30T08:00:00.000Z" } } as never,
       }],
     }),
-    /状态字段损坏/,
+    { code: "memory.invalid", text_key: "workbench.memory.error.import-state", text_args: { position: 1 } },
     "#188: there is no paused state any more",
   );
   await assert.rejects(
@@ -176,7 +177,7 @@ test("export has a version and no secrets or absolute paths; importing twice add
       ...exportedWithState,
       entries: [{ ...exportedDisabled, state: { disabled: { reason: "person", at: "2026-09-30T08:00:00.000Z", extra: true } as never } }],
     }),
-    /状态字段损坏/,
+    { code: "memory.invalid", text_key: "workbench.memory.error.import-state", text_args: { position: 1 } },
   );
   assert.deepEqual(
     await memory.importScope({ ...person(), operation_id: "import-disabled-op" }, "project", { ...exportedWithState, entries: [exportedDisabled] }),
@@ -246,7 +247,7 @@ test("upkeep switches off expired and long-unused automatic memories, merges aut
 
   // Undo cannot silently renew an expired value; merge undo still restores its original value.
   const changes = (await memory.changes(person(), { limit: 50 }));
-  await assert.rejects(memory.undo(person(), changes.find(change => change.memory_id === expiring.memory_id && change.kind === "auto_disabled")!.change_id), /到期|有效期/);
+  await assert.rejects(memory.undo(person(), changes.find(change => change.memory_id === expiring.memory_id && change.kind === "auto_disabled")!.change_id), { code: "memory.invalid", text_key: "workbench.memory.error.undo-expired" });
   const back = (await memory.list(person())).items.find(item => item.memory_id === expiring.memory_id)!;
   assert.deepEqual([back.state, back.expires_at], ["disabled", "2026-10-01T00:00:00.000Z"]);
   await memory.undo(person(), changes.find(change => change.kind === "merged")!.change_id);
@@ -376,7 +377,7 @@ for (const deletion of ["remove", "clear"] as const) test(`upkeep merge keeps or
   assert.deepEqual((await memory.list(person(), { scope: "project" })).items, []);
   assert.deepEqual(await env.raw().candidates.list("project", "project-a"), []);
   assert.ok(refs.every(ref => !memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", [ref])), "the person's deletion suppresses the full merged union");
-  await assert.rejects(memory.undo(person(), merged.change_id), /没有这次变动|不能撤销/);
+  await assert.rejects(memory.undo(person(), merged.change_id), { code: "memory.invalid", text_key: "workbench.memory.error.undo-unavailable" });
   assert.deepEqual((await memory.list(person(), { scope: "project" })).items, [], "merge undo cannot restore a forgotten item");
 });
 
@@ -557,7 +558,7 @@ test("upkeep object-restored undo restores the original pause reason and rejects
   await memory.upkeep(person(), { projects: ["project-a"], objectState: async () => "ok" });
   const next = (await memory.changes(person())).find(change => change.kind === "resumed" && change.state === "active")!;
   await memory.change(person(), { memory_id: original.memory_id, action: "update", text: "人工改成提交前复核" });
-  await assert.rejects(memory.undo(person(), next.change_id), /新版本/);
+  await assert.rejects(memory.undo(person(), next.change_id), { code: "memory.conflict", text_key: "workbench.memory.error.undo-newer" });
 });
 
 for (const later of ["edit", "forget"] as const) test(`pending upkeep refuses ${later} rather than inventing a ledger receipt`, { timeout: 60_000 }, async t => {
@@ -596,7 +597,7 @@ test("forgetting a partially merged survivor suppresses every original and block
   const sources = ["partial-a:input-1", "partial-a:input-2", "partial-b:input-1", "partial-b:input-2"].map(event_id => ({ event_id, version: "1" }));
   assert.ok(sources.every(source => !memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", [source])));
   await env.close(); memory = await env.open();
-  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"] }), /删除|遗忘/);
+  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"] }), { code: "memory.conflict", text_key: "workbench.memory.error.operation-closed" });
   assert.ok(!(await memory.list(person())).items.some(item => item.memory_id === keep.memory_id));
   assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 0);
 });
@@ -664,7 +665,7 @@ test("an automatic merge without the exact prior history fails before either for
   const drop = await env.automatic(memory, "missing-b", "project", "发布之前先跑全量回归", "convention");
   const before = await env.raw().list("project", "project-a"), revisions = env.ledger().revisions.bind(env.ledger());
   t.mock.method(env.ledger(), "revisions", (id: string) => id === drop.memory_id ? [] : revisions(id));
-  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) }), /未执行.*安全历史/);
+  await assert.rejects(memory.upkeep(person(), { projects: ["project-a"], tidy: async () => ({ duplicates: [[keep.memory_id, drop.memory_id]], conflicts: [] }) }), { code: "memory.conflict", text_key: "workbench.memory.error.upkeep-snapshot" });
   assert.deepEqual(await env.raw().list("project", "project-a"), before);
   assert.equal((await memory.changes(person())).filter(change => change.kind === "merged").length, 0);
 });
@@ -725,7 +726,7 @@ test("a full pending upkeep slot refuses another scope without ledger or SDK wri
   const pending = env.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-operation:upkeep-pending");
   const writes = [t.mock.method(env.ledger(), "setMarker"), t.mock.method(env.ledger(), "addRevision"), t.mock.method(env.ledger(), "saveChange")];
   const before = await env.raw().list("personal", LOCAL_PERSON_ACTOR_ID);
-  await assert.rejects(memory.upkeep(person(null), { projects: [], objectState: async () => "missing" }), /在途|未完成/);
+  await assert.rejects(memory.upkeep(person(null), { projects: [], objectState: async () => "missing" }), { code: "memory.conflict", text_key: "workbench.memory.error.upkeep-pending" });
   assert.ok(writes.every(mock => mock.mock.callCount() === 0), "capacity refusal does not prepare a new identity, history or change");
   assert.deepEqual(env.ledger().marker(LOCAL_PERSON_ACTOR_ID, "memory-operation:upkeep-pending"), pending);
   assert.deepEqual(await env.raw().list("personal", LOCAL_PERSON_ACTOR_ID), before);
@@ -761,7 +762,7 @@ for (const later of ["edit", "forget"] as const) test(`recreate undo after an in
   else {
     const refs = ["later-drop:input-1", "later-drop:input-2"].map(event_id => ({ event_id, version: "1" }));
     assert.equal(memory.sourceAllowed(LOCAL_PERSON_ACTOR_ID, "project", "project-a", refs), false);
-    await assert.rejects(memory.undo({ ...person(), operation_id: "retry-after-forget" }, merge.change_id), /遗忘|删除/);
+    await assert.rejects(memory.undo({ ...person(), operation_id: "retry-after-forget" }, merge.change_id), { code: "memory.conflict", text_key: "workbench.memory.error.operation-closed" });
   }
   assert.deepEqual(await env.raw().list("project", "project-a"), before, "retry neither changes the later decision nor creates a second copy");
 });
@@ -1073,8 +1074,9 @@ test("MEM-PAGE-03 damaged package writes nothing and committed /api/memory/impor
   const changesBefore = await client.invoke(memoryActions.changes, { scope: "project", limit: 50 });
   const badResp = await f.request(importPath, { method: "POST", body: { scope: "project", package: damaged, operation_id: randomUUID() } });
   assert.equal(badResp.status, 400);
-  const badBody = await badResp.json() as { error?: string };
-  assert.match(String(badBody.error ?? ""), /没有写入任何一条/u);
+  const badBody = await badResp.json() as { code: string; text_key: string; text_args: unknown };
+  assert.deepEqual([badBody.code, badBody.text_key, badBody.text_args],
+    ["memory.invalid", "workbench.memory.error.import-text", { position: damaged.entries.length }]);
   assert.deepEqual(await sortedMemories(client, "project"), before);
   assert.deepEqual(await sortedMemories(client, "personal"), source);
   assert.deepEqual(await client.invoke(memoryActions.changes, { scope: "project", limit: 50 }), changesBefore);

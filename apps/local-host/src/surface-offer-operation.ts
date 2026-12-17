@@ -96,7 +96,7 @@ export function surfaceOfferOperation({ client, caller, transport }: SurfaceProj
       } catch (cause) {
         if (action.operation !== "command" || !returned && !observed?.mayHaveWritten(cause)) throw cause;
         if (cause instanceof ActionError && cause.code === "actions.outcome_unknown") throw cause;
-        throw new ActionError("actions.outcome_unknown", "操作结果需要到原对象核对", { cause });
+        throw new ActionError("actions.outcome_unknown", "Command outcome unknown", { cause, text_key: "workbench.surfaces.error.check-result" });
       }
     },
   };

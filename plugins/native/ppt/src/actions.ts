@@ -3,9 +3,9 @@ import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/mol
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { comparePageKeys, outlineDocumentKey, pageFields, pageResult, pageWindow, finishPage } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionAvailabilityReason, ACTION_REFERENCE_SCHEMA, ActionError, bindActionHandler, retainActionAuthority, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { buildPptx, pptxFilename, PPTX_MIME_TYPE } from "./pptx.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pptMarkdown, slidesFromMarkdown } from "./content-actions.js";
@@ -118,12 +118,14 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   // The text an outline is made from: what was pasted, or a document as Markdown with its title as the deck title.
   const outlineSource = async (input: OutlineInput, caller: ActionCallContext): Promise<string> => {
     if (input.text !== undefined) return input.text;
-    if (!ports.readPage) throw new ActionError("actions.connection_required", "当前项目没有可用的文档内容站，无法读取文档");
+    if (!ports.readPage) throw new ActionError("actions.unavailable", "No document reader for the outline", { text_key: "ppt.actions.pages-unavailable" });
     const page = await ports.readPage(input.page_id!, caller, input.page_source);
     const body = page.body.trim();
     return /^#\s/u.test(body) ? body : `# ${page.title}\n\n${body}`;
   };
-  const modelAvailability = (): ActionAvailability => ports.modelAvailability ? ports.modelAvailability() : { available: false, code: "actions.connection_required", reason: t.text("ppt.actions.configure-model-first") };
+  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? {
+    available: false, code: "actions.model_required", reason: "No text model for the slide outline", text_key: "common.error.model-required",
+  };
   const withAuthority = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller,
       { capability_id: definition.capability_id, provider_id: PPT_PLUGIN_ID }, caller.beforeEffect)), availability ? { availability } : undefined);
@@ -131,7 +133,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, PPT_ARTIFACT_TYPE_ID));
   const promote = async (id: string, caller: ActionExecutionContext) => {
     callerProject(caller);
-    if (!fixed) throw pptErrors.unavailable("当前环境不能发出成果");
+    if (!fixed) throw pptErrors.unavailable("Cannot pin a presentation without the fixed version service", { key: "ppt.error.fixed-unavailable" });
     await caller.beforeEffect();
     const presentation = ports.read(store => store.get(id));
     const { version, created } = await fixed.fix({ object_kind: PPT_SUBJECT_KIND, object_id: id, source_revision: String(presentation.version),
@@ -141,7 +143,8 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     return { presentation, artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
   };
   const changedWrite = notifyingWrite(ports);
-  const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "ppt.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
+  const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "ppt.unavailable", kind: "conflict" as const,
+    reason: "Cannot pin a presentation without the fixed version service", text_key: "ppt.error.fixed-unavailable" };
   return [
     bindArtifactPreview(pptActions.artifactPreview, PPT_ARTIFACT_TYPE_ID, (artifact, value) => {
       const deck = fixedDeckContent(value);
@@ -152,8 +155,11 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const page = ports.read(store => store.listPage(input));
       const versions = fixed?.latest(PPT_SUBJECT_KIND, page.items.map(item => item.id));
       const items = page.items.map(item => ({ ...item, fixed_ordinal: versions?.get(item.id)?.ordinal ?? 0 }));
-      const access = permitted ? ai : platformActionUnavailable("actions.forbidden", t.text("ppt.actions.model-unavailable-permission"));
-      return { ...page, items, ai_available: access.available, ai_unavailable_reason: actionAvailabilityReason(caller, access) };
+      const access: ActionAvailability = permitted ? ai : { available: false, code: "actions.forbidden",
+        reason: "Caller lacks permission to generate an AI outline", text_key: "ppt.actions.model-unavailable-permission" };
+      const reason = caller.audience === "user" && !access.available && access.text_key
+        ? tryUiText(access.text_key, access.text_args) ?? null : actionAvailabilityReason(caller, access);
+      return { ...page, items, ai_available: access.available, ai_unavailable_reason: reason };
     }),
     withAuthority(pptActions.get, ({ id }) => ({ presentation: ports.read(store => store.get(id)),
       fixed_ordinal: fixed?.latest(PPT_SUBJECT_KIND, [id]).get(id)?.ordinal ?? 0 })),
@@ -171,7 +177,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     }, publishable),
     bindArtifactContinue(pptActions.artifactContinue, [PPT_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact))
-        throw pptErrors.invalid("请指定可读取的演示稿固定版本");
+        throw pptErrors.invalid("Continuing a presentation requires a fixed version", { key: "ppt.error.fixed-required" });
       const deck = fixedDeckContent(value);
       return changedWrite(caller, store => {
         const copy = store.copyDeck(deck, requestId, artifact.version_uuid);
@@ -191,7 +197,11 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       if (!ports.listPages) return { ...empty, unavailable_reason: t.text("ppt.actions.pages-unavailable") };
       let documents: OutlineDocument[];
       try { documents = await ports.listPages(caller); }
-      catch (error) { (caller.execution_signal ?? caller.signal)?.throwIfAborted(); return { ...empty, unavailable_reason: error instanceof Error ? error.message : t.text("ppt.actions.pages-unreadable") }; }
+      catch (error) {
+        (caller.execution_signal ?? caller.signal)?.throwIfAborted();
+        return { ...empty, unavailable_reason: error instanceof ActionError && error.code === "actions.forbidden"
+          ? t.text("ppt.actions.pages-unavailable") : t.text("ppt.actions.pages-unreadable") };
+      }
       const key = (doc: OutlineDocument) => [doc.updated_at ?? "", outlineDocumentKey(doc)] as const;
       const remaining = documents.filter(doc => !after || comparePageKeys(key(doc), after) > 0);
       remaining.sort((a, b) => comparePageKeys(key(a), key(b)));
@@ -207,7 +217,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const asked = input.read_version ?? ports.read(store => store.get(input.id)).version;
       const source = await outlineSource(input, caller);
       caller.signal?.throwIfAborted();
-      if (!ports.complete) throw new ActionError("actions.connection_required", t.text("ppt.actions.configure-model-first"));
+      if (!ports.complete) throw new ActionError("actions.model_required", "No text model for the slide outline", { text_key: "common.error.model-required" });
       const result = await ports.complete({ prompt_id: "ppt.draft-outline", data: "", materials: { source: input.page_id === undefined ? "text" : "page", text: source } },
         { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
@@ -215,14 +225,14 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         result.validateResult();
         // An outline that does not fit is refused with the whole answer kept; one cut short says so (the shared error words), not a bad format.
         if (result.json_invalid) throw pptErrors.invalid(result.truncated ? "The slide outline reached the model output limit." : "The model returned an invalid slide outline.",
-          { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) },
-          { key: result.truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline" });
+          { key: result.truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline" },
+          { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) });
         return applyOutline(store, input, asked, result.value as PptOutline);
       });
     }, caller => actionAvailabilityForCaller(caller, modelAvailability())),
     withAuthority(pptActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
     withAuthority(pptActions.placementPut, (input, caller) => {
-      if (input.kind !== PPT_SUBJECT_KIND) throw pptErrors.invalid("这里只能放演示稿");
+      if (input.kind !== PPT_SUBJECT_KIND) throw pptErrors.invalid("Placement expected a presentation", { key: "common.error.invalid" });
       return changedWrite(caller, store => {
         const presentation = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: PPT_SUBJECT_KIND, id: presentation.id }, project_id: presentation.project_id, revision: String(presentation.version) };

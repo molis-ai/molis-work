@@ -61,7 +61,7 @@ export function assertPersonSettingsCaller(caller: PersonSettingsCaller, install
     && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_uuid;
   const ownBackground = caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "plugin" && caller.principal.kind === "plugin"
     && caller.plugin_install_id === installId && caller.delegated_by === undefined && !caller.host_plugin && !caller.calling_plugin_uuid;
-  if (!person && !ownBackground) throw new ActionError("actions.forbidden", "本人的设置只给本人和这个插件自己的后台工作");
+  if (!person && !ownBackground) throw new ActionError("actions.forbidden", "Personal settings require the owner or the plugin's own background task", { text_key: "common.error.forbidden" });
 }
 
 /** Whose settings: the installation and its plugin, both the Host's stamp from the trusted context. */
@@ -97,7 +97,7 @@ export class PersonSettingsStore {
   setMany(caller: PersonSettingsCaller, owner: PersonSettingsOwner, declarations: PluginPersonSettingsDeclaration | undefined,
     changes: readonly { key: string; value: unknown; expected_revision?: number | null }[]): PersonSettingRecord[] {
     assertPersonSettingsCaller(caller, owner.install_id);
-    if (new Set(changes.map(item => item.key)).size !== changes.length) throw new ActionError("actions.input_invalid", "设置键重复");
+    if (new Set(changes.map(item => item.key)).size !== changes.length) throw new ActionError("actions.input_invalid", "Duplicate personal setting key", { text_key: "common.error.invalid" });
     return this.write(() => changes.map(({ key, value, expected_revision }) => this.setOne(caller, owner, declarations, key, value, expected_revision)));
   }
 
@@ -107,10 +107,10 @@ export class PersonSettingsStore {
     assertPersonSettingsCaller(caller, installId);
     const declaration = declared(declarations, key);
     if (declaration.portable && declaration.kind !== "preference") {
-      throw new ActionError("actions.input_invalid", "只有 preference 类型的本人设置才能标为 portable");
+      throw new ActionError("actions.input_invalid", "Only preferences may be portable", { text_key: "common.error.invalid" });
     }
     const json = JSON.stringify(value);
-    if (json === undefined) throw new ActionError("actions.input_invalid", "设置的值要能写成 JSON");
+    if (json === undefined) throw new ActionError("actions.input_invalid", "Personal setting is not JSON serializable", { text_key: "common.error.invalid" });
     if (declaration.portable) assertPortableConfig(value);
     const current = this.db.prepare("SELECT revision FROM person_settings WHERE install_id = ? AND key = ?").get(installId, key) as { revision: number } | undefined;
     const revision = (current?.revision ?? 0) + 1;
@@ -159,7 +159,7 @@ export function personSettingsConfigReplica(db: Parameters<typeof personalConfig
   installation: PersonSettingsInstallation, now: () => Date = () => new Date(), scheduleRefresh?: (installId: string) => void) {
   const split = (id: string): [string, string] => {
     const at = id.lastIndexOf("/");
-    if (at < 1 || at === id.length - 1) throw new ActionError("actions.input_invalid", "本人设置的同步键无效");
+    if (at < 1 || at === id.length - 1) throw new ActionError("actions.input_invalid", "Invalid personal settings sync key", { text_key: "common.error.invalid" });
     return [id.slice(0, at), id.slice(at + 1)];
   };
   const portable = (id: string): { install_id: string; plugin_id: string; key: string } | null => {
@@ -168,7 +168,7 @@ export function personSettingsConfigReplica(db: Parameters<typeof personalConfig
     const declaration = installed?.declarations?.keys.find(entry => entry.key === key);
     return installed && declaration?.portable === true && declaration.kind === "preference" ? { install_id: installed.install_id, plugin_id: pluginId, key } : null;
   };
-  const refused = () => new ActionError("actions.forbidden", "这项设置不随本人同步");
+  const refused = () => new ActionError("actions.forbidden", "Personal setting is not portable", { text_key: "common.error.forbidden" });
   return personalConfigReplica(db, PERSON_SETTINGS_JOURNAL, { spaceId, authorize }, {
     key(id) { if (!portable(id)) throw refused(); },
     read(id) {
@@ -187,7 +187,7 @@ export function personSettingsConfigReplica(db: Parameters<typeof personalConfig
         scheduleRefresh?.(target.install_id);
         return;
       }
-      const { value } = readFields(data, ["value"], () => { throw new ActionError("actions.input_invalid", "个人配置的同步内容无效，原内容已保留"); });
+      const { value } = readFields(data, ["value"], () => { throw new ActionError("actions.input_invalid", "Invalid synced personal settings", { text_key: "workbench.sync-error.config-content-invalid" }); });
       const current = db.prepare("SELECT revision FROM person_settings WHERE install_id = ? AND key = ?").get(target.install_id, target.key) as { revision: number } | undefined;
       db.prepare(`INSERT INTO person_settings (install_id, plugin_id, key, kind, portable, value_json, revision, updated_at) VALUES (?, ?, ?, 'preference', 1, ?, ?, ?)
         ON CONFLICT (install_id, key) DO UPDATE SET kind = excluded.kind, portable = excluded.portable, value_json = excluded.value_json, revision = excluded.revision, updated_at = excluded.updated_at`)
@@ -195,7 +195,7 @@ export function personSettingsConfigReplica(db: Parameters<typeof personalConfig
       scheduleRefresh?.(target.install_id);
     },
     readReceived(_id, data) {
-      const { value } = readFields(data, ["value"], () => { throw new ActionError("actions.input_invalid", "个人配置的同步内容无效，原内容已保留"); });
+      const { value } = readFields(data, ["value"], () => { throw new ActionError("actions.input_invalid", "Invalid synced personal settings", { text_key: "workbench.sync-error.config-content-invalid" }); });
       return { value };
     },
     canUpload(id) { return portable(id) !== null; },
@@ -204,7 +204,7 @@ export function personSettingsConfigReplica(db: Parameters<typeof personalConfig
 
 function declared(declarations: PluginPersonSettingsDeclaration | undefined, key: string): PersonSettingDeclaration {
   const found = declarations?.keys.find(entry => entry.key === key);
-  if (!found) throw new ActionError("actions.input_invalid", `插件没有声明本人设置 ${key}`);
+  if (!found) throw new ActionError("actions.input_invalid", "Undeclared personal setting", { text_key: "common.error.invalid" });
   return found;
 }
 function record(row: Record<string, unknown>): PersonSettingRecord {

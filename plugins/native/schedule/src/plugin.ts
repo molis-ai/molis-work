@@ -25,7 +25,7 @@ export function createSchedulePlugin(): PluginDefinition {
       // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       const projectId = context.project_id, services = context.services, actions = services?.actions;
       if (!projectId || !actions?.dependencies || !services?.database || !services.installations || !services.notifications || !services.background) {
-        throw new ActionError("actions.unredeemed", "定时任务需要独立分区库、安装目录、通知与后台服务");
+        throw new ActionError("actions.unredeemed", "Schedule requires a project, action dependencies, database, installations, notifications and background services", { text_key: "common.error.unavailable" });
       }
       const runtime = scheduleRuntimeDatabase(services.database, services.notifications, { due: services.due });
       activeRuntime = runtime;
@@ -83,7 +83,7 @@ export function createSchedulePlugin(): PluginDefinition {
             if (exec.signal.aborted) return {};
             if (reply?.status === "plugin_unavailable") {
               // Keep the job enabled and let DueTimer retry once the target plugin is running again (C-09).
-              throw new ActionError("actions.plugin_unavailable", "所属插件当前未运行");
+              throw new ActionError("actions.plugin_unavailable", "Scheduled job provider is unavailable", { text_key: "schedule.error.plugin-not-running" });
             }
             await runtime.write(assertCurrent, () => {
               const at = wakeNow();
@@ -101,7 +101,7 @@ export function createSchedulePlugin(): PluginDefinition {
             return bindActionHandler(scheduleRoundReport, async (input, caller) => {
               // The Host returns this receipt to the waiting wakeup, which saves it atomically with this round's reply.
               if (caller.audience !== "agent" || !caller.runtime_session_id || caller.principal.kind !== "plugin" || caller.principal.plugin_uuid !== context.plugin_id) {
-                throw new ActionError("actions.forbidden", "报告只接受本插件的 Agent 回合");
+                throw new ActionError("actions.forbidden", "Round report requires a Schedule agent session", { text_key: "common.error.forbidden" });
               }
               await caller.beforeEffect();
               return input;

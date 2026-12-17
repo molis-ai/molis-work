@@ -28,7 +28,7 @@ const open = (id: string) => ({ surface: JELLY_PLUGIN_ID, id });
 export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore) => T) => T): ActionHandlerBinding[] {
   const missing = (kind: "item" | "note") => {
     const key = kind === "item" ? "jelly.error.item-deleted" : "jelly.error.note-deleted";
-    return jellyErrors.not_found(key, undefined, { key });
+    return jellyErrors.not_found(`Jelly ${kind} not found`, { key });
   };
   return [
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {
@@ -37,7 +37,7 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
         return { ...row, subject, key: subject.kind + "\u0000" + row.id };
       }).sort((a, b) => compareCodeUnits(a.key, b.key));
       // A series and a one-off share the same searchable kind (and the same open-by-id reader).
-      if (keys.some((row, i) => row.key === keys[i - 1]?.key)) throw new ActionError("search.entry_duplicate", "Duplicate search entry identity");
+      if (keys.some((row, i) => row.key === keys[i - 1]?.key)) throw new ActionError("search.entry_duplicate", "Duplicate search entry identity", { text_key: "common.error.invalid" });
       const collection_revision = searchRevisionOf(keys.map(row => [row.key, row.revision, row.updated_at].join("\u0000")));
       // The same position as the SDK's search pages: only this reader can continue it.
       const cursor = pageCursor(["text"], pageCaller(caller), ["search"]);

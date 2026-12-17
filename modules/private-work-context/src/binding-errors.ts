@@ -16,7 +16,8 @@ export const bindingErrors = defineErrorCodes("work.context", {
 });
 
 /** Not thrown: nothing failed, the tool is told why nothing was unlinked and what to pass on to the person. */
-export function personRelationKept(): NonNullable<MolisWorkRuntimeContextUnbindResult["kept"]> {
-  const { message } = bindingErrors.person_relation_kept("这个目录关系是用户本人建的，工具解除不了；请告诉用户到项目设置里解除");
-  return { code: WORK_CONTEXT_PERSON_RELATION_KEPT_CODE, message };
+export function personRelationKept(): NonNullable<MolisWorkRuntimeContextUnbindResult["kept"]> & { text_key: string } {
+  const text_key = "workbench.private-work-context.error.person-kept";
+  const { message } = bindingErrors.person_relation_kept("Only the person can remove this folder link in project settings", { key: text_key });
+  return { code: WORK_CONTEXT_PERSON_RELATION_KEPT_CODE, message, text_key };
 }

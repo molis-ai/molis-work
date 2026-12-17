@@ -12,6 +12,6 @@ export function characterBrowserPreview<T extends CharacterContent | CharacterRe
 }
 export function characterFilePreview(snapshot: CharacterImportSnapshot | undefined, input: { skill_id: string; path: string }) {
   const file = snapshot?.skills.find(skill => skill.id === input.skill_id)?.files.find(file => file.path === input.path);
-  if (!file) throw characterErrors.invalid("该技能文件不在所选快照中");
+  if (!file) throw characterErrors.invalid("Skill file missing from the selected snapshot", { key: "workbench.characters.error.skill-file-missing" });
   return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
 }

@@ -167,6 +167,8 @@ test("Forms：建题、预览提交、结果计数，重开还在；出题是本
     const created = await actions.invoke(formActions.create, { title: "周报" });
     const id = created.form.id;
     assert.equal(created.form.project_id, PROJECT);
+    await assert.rejects(actions.invoke(formActions.draft, { id, prompt: "团队使用的工具" }),
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     await actions.invoke(formActions.update, { id,
       questions: [{ id: "q1", type: "singleChoice", title: "用得最多的工具", required: true, order: 1, options: [{ id: "a", label: "编辑器" }, { id: "b", label: "终端" }] }] });
     const generatedForm = (await actions.invoke(formActions.generate, { id, prompt: "你最常用的工具是什么" })).form;
@@ -175,7 +177,7 @@ test("Forms：建题、预览提交、结果计数，重开还在；出题是本
     await actions.invoke(formActions.publish, { id });
     await assert.rejects(
       () => actions.invoke(formActions.submit, { id, answers: {} }),
-      (error: Error) => error.message.includes("请回答"),
+      { code: "form.invalid", text_key: "form.fill.missing-required-title", text_args: { title: "用得最多的工具" } },
     );
     await actions.invoke(formActions.submit, { id, answers: { q1: "编辑器" } });
     const results = await actions.invoke(formActions.results, { id });
@@ -239,6 +241,8 @@ test("PPT：多页编辑、主题色、JSON 导出字段，重开还在", async 
     const { actions } = pptTestPorts(store, PROJECT);
     const created = await actions.invoke(pptActions.create, { title: "季度回顾" });
     const id = created.presentation.id;
+    await assert.rejects(actions.invoke(pptActions.outlineAi, { id, text: "季度回顾" }),
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     const updated = await actions.invoke(pptActions.update, {
       id,
       color_primary: "#5e6ad2",

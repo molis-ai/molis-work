@@ -124,7 +124,7 @@ async function platform(t: TestContext, wrap?: (scenes: HostScenes) => HostScene
 function caller() {
   let refusal: ActionError | undefined;
   const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], assert_authority_current: () => { if (refusal) throw refusal; } };
-  return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); } };
+  return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "common.error.forbidden" }); } };
 }
 
 type Env = Awaited<ReturnType<typeof platform>>;
@@ -135,6 +135,11 @@ async function inAction(env: Env, item: ReturnType<typeof probe>, input: StepInp
   return { value: item.state.value, error: item.state.error as { code?: string; message?: string } | undefined };
 }
 const refused = (error: { code?: string; message?: string } | undefined, code: string, why?: RegExp) => error?.code === code && (why === undefined || why.test(error.message ?? ""));
+function assertSceneRefusal(error: unknown, code: string, textKey: string) {
+  assert.ok(error instanceof ActionError);
+  assert.equal(error.code, code);
+  assert.equal(error.text_key, textKey);
+}
 const ids = (list: readonly { scene_id?: string; definition?: { scene_id: string } }[]) => list.map(item => item.scene_id ?? item.definition!.scene_id).toSorted();
 
 test("RAC-830 S-89 the service exists only for a plugin that declares scenes:use and has scenes of its own", async t => {
@@ -203,7 +208,9 @@ test("RAC-834 S-89 a service reached through one installation is refused inside 
   // The other plugin's action reaches the main plugin's service.
   env.other.state.services = { ...env.other.state.services, scenes: env.main.state.services!.scenes } as PluginHostServices;
   const borrowed = await inAction(env, env.other, { step: "borrow" });
-  assert.ok(refused(borrowed.error, "actions.forbidden", /本插件正在执行的动作/), `${borrowed.error?.code} ${borrowed.error?.message}`);
+  assertSceneRefusal(borrowed.error, "actions.forbidden", "common.error.forbidden");
+  assert.equal(borrowed.value, undefined);
+  assert.equal((await inAction(env, env.main, { step: "borrow" })).error, undefined, "the same service still works in its own installation");
   const elsewhere = await inAction(env, env.main, { step: "bind", project: "another-project" });
   assert.ok(refused(elsewhere.error, "actions.scope_mismatch"), `${elsewhere.error?.code} ${elsewhere.error?.message}`);
   assert.equal(env.main.state.bindings.size, 0);
@@ -223,16 +230,19 @@ test("RAC-835 S-89 the kernel's checks are the ones that apply: an unknown judgm
 
 test("RAC-836 S-89 runScene waits for a judgment, so only a concurrent action may call it; a query action changes nothing", async t => {
   const env = await platform(t);
-  await inAction(env, env.main, { step: "bind" });
+  assert.equal((await inAction(env, env.main, { step: "bind" })).error, undefined);
   const serial = await inAction(env, env.main, { step: "run" }, "serial");
-  assert.ok(refused(serial.error, "actions.forbidden", /并行/), `${serial.error?.code} ${serial.error?.message}`);
+  assertSceneRefusal(serial.error, "actions.forbidden", "common.error.forbidden");
   const query = await inAction(env, env.main, { step: "bind", binding: "from-query" }, "look");
-  assert.ok(refused(query.error, "actions.forbidden", /只读/), `${query.error?.code} ${query.error?.message}`);
+  assertSceneRefusal(query.error, "actions.forbidden", "common.error.forbidden");
   const queryRun = await inAction(env, env.main, { step: "run" }, "look");
-  assert.ok(refused(queryRun.error, "actions.forbidden", /只读/), `${queryRun.error?.code} ${queryRun.error?.message}`);
+  assertSceneRefusal(queryRun.error, "actions.forbidden", "common.error.forbidden");
+  assert.deepEqual(env.evaluated, [], "neither the serial action nor the query reached the judgment");
   assert.deepEqual(env.main.state.consumed, [], "no judgment ran");
   assert.equal(env.main.state.bindings.has("from-query"), false);
   assert.deepEqual(ids((await inAction(env, env.main, { step: "usages" }, "look")).value as never), [env.main.scene.scene_id], "a query action may read");
+  assert.equal((await inAction(env, env.main, { step: "run" }, "wait")).error, undefined, "the concurrent command can run that same scene");
+  assert.deepEqual(env.main.state.consumed, [{ text: "hello" }]);
 });
 
 test("RAC-838 S-89 same-named scenes of different plugins coexist and each plugin reaches only its own", async t => {
@@ -256,7 +266,7 @@ test("RAC-838 S-89 same-named scenes of different plugins coexist and each plugi
   assert.deepEqual([...env.main.state.bindings.keys()], ["main-binding"], "a bind naming the other provider never lands in its scene");
   assert.deepEqual([...twin.state.bindings.keys()], ["twin-binding", "forged-binding"], "it lands in the plugin's own");
   const configured = await inAction(env, twin, { step: "configure", binding: "twin-binding", provider: env.main.id });
-  assert.ok(refused(configured.error, "actions.provider_changed", /提供方/), `${configured.error?.code} ${configured.error?.message}`);
+  assertSceneRefusal(configured.error, "actions.provider_changed", "workbench.kernel.error.provider-changed");
   assert.equal(twin.state.bindings.get("twin-binding")?.enabled, true, "a configure naming the other provider in its options is refused and writes nothing");
   const forgedRun = await inAction(env, twin, { step: "run", binding: "main-binding", provider: env.main.id });
   assert.ok(forgedRun.error, "a run naming the other provider cannot reach that provider's binding");
@@ -286,30 +296,43 @@ test("RAC-838 S-89 a plugin cannot register a platform scene's id and version", 
   env.registry.registerProvider({ provider: { provider_id: "system-scenes", title: "系统", kind: "system" }, definitions: [], handlers: [], scenes: [system],
     scene_handlers: [{ scene_id: system.scene_id, version: 1, bindings: () => [], bind: () => {}, consume: () => ({}) }] });
   const squat = probe("scenesquat", { sceneId: system.scene_id });
+  const registrations = t.mock.method(env.registry, "registerProvider");
   const squatted = await env.running.start([{ definition: registerHostCode(squat.definition) }]);
   assert.equal(squatted.running.includes(squat.id), false, JSON.stringify(squatted));
-  assert.match(JSON.stringify(squatted.failed), /属于平台/, "the kernel refuses a plugin the name and version of a platform scene");
+  const refusal = registrations.mock.calls.find(call => call.error instanceof ActionError)?.error;
+  assert.ok(refusal instanceof ActionError);
+  assert.equal(refusal.code, "actions.scene_duplicate");
+  assert.equal(refusal.text_key, "common.error.conflict");
+  assert.ok(refusal.message.includes(`${system.scene_id}@${system.version}`));
+  // The platform folds the kernel's refusal into its own registration failure; its record carries the code and words, never the developer message.
+  assert.deepEqual(squatted.failed.filter(item => item.plugin_id === squat.id).map(item => [item.status, item.code, item.text_key]),
+    [["failed", "plugin.contribution_unredeemed", "common.error.invalid"]], "the platform reports the failed registration of the reserved scene");
   assert.notEqual(env.running.runtime.list().find(item => item.plugin_id === squat.id)?.state, "running", "the squatter is not running: its actions were never registered and its activation is stopped");
   assert.equal((await inAction(env, env.main, { step: "bind", binding: "after-squat" })).error, undefined, "the plugins' own scenes still work");
 });
 
 test("RAC-839 S-89 an id that the Manifest declares but only another provider registers is refused by bind and runScene, and never listed as the plugin's", async t => {
   const calls: string[] = [];
+  const lookups: (string | undefined)[] = [];
   const foreign = (view: ActionSceneView): ActionSceneView => ({ ...view, provider: { ...view.provider, provider_id: "f83028d2-11f9-4b19-946c-248c46f5ab60", plugin_id: "f83028d2-11f9-4b19-946c-248c46f5ab60" } });
   // The provider-view seam: the kernel reports the declared id as another provider's, the state a Manifest naming a scene it does not register finds.
   const env = await platform(t, scenes => ({
     discoverScenesFor: async (caller, refs, selection) => (await scenes.discoverScenesFor(caller, refs, selection))
       .map(rows => rows.flatMap(view => [foreign(view), { ...view, definition: { ...view.definition, version: view.definition.version + 1 } }])),
-    discoverScenes: async (caller, judgment, reference) => (await scenes.discoverScenes(caller, judgment, reference
-      && { scene_id: reference.scene_id, version: reference.version })).map(foreign),
+    discoverScenes: async (caller, judgment, reference) => {
+      if (reference) lookups.push(reference.provider_id);
+      return (await scenes.discoverScenes(caller, judgment, reference && { scene_id: reference.scene_id, version: reference.version })).map(foreign);
+    },
     usages: (caller, judgment) => scenes.usages(caller, judgment),
     targets: (caller, judgment, scene) => scenes.targets(caller, judgment, scene),
     bind: (caller, binding, options) => { calls.push("bind"); return scenes.bind(caller, binding, options); },
     runScene: (caller, scene, bindingId, event) => { calls.push("run"); return scenes.runScene(caller, scene, bindingId, event); },
   }));
   for (const step of ["bind", "run"]) {
+    lookups.length = 0;
     const { error } = await inAction(env, env.main, { step });
-    assert.ok(refused(error, "plugin.scene_not_declared", /别的提供方/), `${step}: ${error?.code} ${error?.message}`);
+    assertSceneRefusal(error, "plugin.scene_not_declared", "common.error.forbidden");
+    assert.deepEqual(lookups, [env.main.id, undefined], `${step} checks this installation, then finds the scene at another provider`);
   }
   assert.deepEqual(calls, [], "the kernel was not asked to bind or run it");
   assert.deepEqual((await inAction(env, env.main, { step: "discover" })).value, [], "and a list shows none of them as the plugin's");
@@ -401,7 +424,7 @@ test("BRC-05 S-89 an empty scene batch cannot bypass the installation or active 
   env.other.state.services = { ...env.other.state.services, scenes: kept } as PluginHostServices;
   env.other.state.refs = [];
   const borrowed = await inAction(env, env.other, { step: "discover-batch" }, "look");
-  assert.ok(refused(borrowed.error, "actions.forbidden", /本插件正在执行的动作/), borrowed.error?.message);
+  assertSceneRefusal(borrowed.error, "actions.forbidden", "common.error.forbidden");
   assert.equal(borrowed.value, undefined);
 });
 
@@ -422,7 +445,7 @@ for (const change of ["revoke", "cancel"] as const) {
       bind: (caller, binding, options) => scenes.bind(caller, binding, options),
       runScene: (caller, scene, id, event) => scenes.runScene(caller, scene, id, event),
     }));
-    const who = caller(), cancel = new ActionError("actions.forbidden", "the caller cancelled");
+    const who = caller(), cancel = new ActionError("actions.forbidden", "the caller cancelled", { text_key: "common.error.forbidden" });
     env.main.state.afterAttempt = completed.resolve;
     const pending = inAction(env, env.main, { step: "discover-batch" }, "look", { ...who, context: { ...who.context, signal: abort.signal } });
     try {
@@ -509,7 +532,7 @@ for (const mutation of ["target-grant", "target-replace", "source-stop", "bindin
     const abort = new AbortController(), callerCheck = who.context.assert_authority_current!; let targetGranted = true, reads = 0;
     who.context = { ...who.context, signal: abort.signal, assert_authority_current: (ref, permissions) => {
       callerCheck(ref, permissions);
-      if (ref?.capability_id === judgment.capability_id && !targetGranted) throw new ActionError("actions.forbidden", "target grant revoked");
+      if (ref?.capability_id === judgment.capability_id && !targetGranted) throw new ActionError("actions.forbidden", "target grant revoked", { text_key: "common.error.forbidden" });
     } };
     env.main.state.beforeBindings = async () => { if (++reads === 2) { entered.resolve(); await release.promise; } };
     const pending = inAction(env, env.main, { step: "usages" }, "look", who).catch((error: { code?: string; message?: string }) => ({ value: undefined, error }));
@@ -538,7 +561,7 @@ test("T405-FULL17-C S-89 a target grant revoked during validate_authority is che
   let granted = true;
   who.context = { ...who.context, validate_authority: async ref => {
     if (ref.capability_id === judgment.capability_id) { entered.resolve(); await release.promise; }
-  }, assert_authority_current: ref => { if (ref?.capability_id === judgment.capability_id && !granted) throw new ActionError("actions.forbidden", "current target grant revoked"); } };
+  }, assert_authority_current: ref => { if (ref?.capability_id === judgment.capability_id && !granted) throw new ActionError("actions.forbidden", "current target grant revoked", { text_key: "common.error.forbidden" }); } };
   const pending = inAction(env, env.main, { step: "usages" }, "look", who);
   await Promise.race([entered.promise, pending.then(() => assert.fail("missed target authority await"))]);
   granted = false; release.resolve();

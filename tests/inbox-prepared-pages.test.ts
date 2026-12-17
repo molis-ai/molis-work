@@ -94,7 +94,7 @@ async function fixture(t: test.TestContext, options: { feed?: boolean } = {}) {
   // Inbox's generation reads the material again through Feed's `feed.items.material`, a required action. Without a real Feed, Feed only has
   // to be there: the material itself comes from `readMaterial` above.
   const material_handler = real
-    ? createFeedInboxHandlers(real.feed, DEMO_PROJECT_ID, { hydrate: found => ({ ...found, body: "the body" }), authorize: async () => authorized ? { authorized: true } : { authorized: false, reason: "连接已断开" } })
+    ? createFeedInboxHandlers(real.feed, DEMO_PROJECT_ID, { hydrate: found => ({ ...found, body: "the body" }), authorize: async () => authorized ? { authorized: true } : { authorized: false, reason: "Source account disconnected", text_key: "feed.error.account-disconnected" } })
       .filter(handler => handler.capability_id === feedInboxActions.material.capability_id)
     : [{ ...feedInboxActions.material, handle: () => { throw new Error("unused"); } }];
   actions.registerProvider({ provider: { provider_id: feedId, kind: "plugin", title: "Feed", project_id: "project" }, definitions: [feedInboxActions.material],
@@ -290,7 +290,7 @@ test("RAC-2282 materials one document cannot hold are refused with the reason, b
   const f = await fixture(t);
   await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
     generationInput(2282, [material("a".repeat(800_000)), material("b".repeat(800_000))])),
-    { code: "pages.body_too_large", message: /超过一篇文档能存的大小/u });
+    { code: "pages.body_too_large", text_key: "pages.error.materials-too-large" });
   await assert.rejects(f.actions.invoke(f.caller, { ...pagesActions.generate, provider_id: pagesId },
     generationInput(9282, [material("文".repeat(1_499_990))])), { code: "pages.body_too_large" });
   assert.equal(allGenerations(f.store).length, 0, "nothing of a refused generation is recorded");

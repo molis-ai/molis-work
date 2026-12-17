@@ -46,7 +46,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
 
   const inspect = async (sessionId: string): Promise<AgentRecoveryReport> => {
     const index = await sessionIndex.read(sessionId);
-    if (!index) throw new Error("会话执行索引不可用");
+    if (!index) throw agentErrors.session_unknown("Session run index unavailable", { key: "workbench.prologue.error.session-missing" });
     const report = await runtime.sessions.inspectRecovery(index.ref);
     const open = await runtime.listOpenWork();
     const blockers: string[] = [];
@@ -104,7 +104,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     const index = await sessionIndex.read(id);
     if (!index) return undefined;
     const session = await runtime.sessions.open(index.ref);
-    if (!session) throw new Error("SDK 会话已不可读，保留原引用，不能创建新会话替代");
+    if (!session) throw agentErrors.session_unknown("Cannot reopen the original SDK session", { key: "workbench.prologue.error.session-missing" });
     if (index.workspace !== "none" && index.workspace !== "business") await deps.checkpoints?.restore(id);
     const terminal = await session.terminalRuns();
     const open = await runtime.listOpenWork();
@@ -156,9 +156,9 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       const index = await sessionIndex.read(session.session_id);
       // The session's own round, or the interrupted round of one of its subtasks: that one closes in the child's session.
       const child = childrenToReconcile(session.session_id).find(entry => entry.run.id === runId);
-      if (!index?.attempts.some(attempt => attempt.run_id === runId) && !child) throw agentErrors.run_unknown("这轮执行不属于当前会话");
+      if (!index?.attempts.some(attempt => attempt.run_id === runId) && !child) throw agentErrors.run_unknown("Run does not belong to this session", { key: "common.error.invalid" });
       const before = await inspect(session.session_id);
-      if (before.blockers.length || before.runs.some(run => run.run_id === runId && !run.can_close)) throw agentErrors.session_busy("仍有待核实的操作，不能关闭中断轮次");
+      if (before.blockers.length || before.runs.some(run => run.run_id === runId && !run.can_close)) throw agentErrors.session_busy("Cannot close an interrupted run with unresolved effects", { key: "workbench.prologue.error.unverified" });
       await runtime.sessions.recoverRun(child ? child.session : index!.ref, { kind: "run", id: runId, revision: 1 }, expectedVersion);
       return inspect(session.session_id);
     },

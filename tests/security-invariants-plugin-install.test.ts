@@ -29,6 +29,7 @@ import { createHostPermissions, recordInstallConsent, recordProjectEnabledConsen
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, type PackageFiles } from "./fixtures/code-package.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { SECOND_PLUGIN_ID } from "./fixtures/home-sandbox.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -125,10 +126,10 @@ for (const denial of ["cancelled", "forbidden"] as const) {
     let revoked = false;
     const pending = h.service.preview({ bundle }, who, { signal: controller.signal,
       beforeEffect: async () => { entered.resolve(); await resume.promise; },
-      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "revoked"); } });
+      assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "Authority revoked", { text_key: "common.error.forbidden" }); } });
     const rejected = assert.rejects(pending, refused(`actions.${denial}`));
     await entered.promise;
-    if (denial === "cancelled") controller.abort(new ActionError("actions.cancelled", "cancelled")); else revoked = true;
+    if (denial === "cancelled") controller.abort(new ActionError("actions.cancelled", "Call cancelled", { text_key: "common.error.cancelled" })); else revoked = true;
     resume.resolve();
     await rejected;
     assert.deepEqual(h.service.readPreview(oldest.preview_id, who), oldest);
@@ -631,7 +632,7 @@ test("S-reserved-host-prefix a package whose text_prefix is one of the platform'
     assert.deepEqual(results, { workbench: "plugin.id_namespace_conflict",
       shelf: "plugin.id_namespace_conflict", "plugin-builder": "plugin.id_namespace_conflict" }, "a platform prefix is the platform's");
     // `common` is no prefix at all: the SDK refuses the Manifest before a package can even be signed.
-    await assert.rejects(h.service.preview({ bundle: keyed("common", PACKAGE_PLUGIN_ID) }, who), { message: /ui\.locales\.text_prefix 不能是 common/u });
+    await assert.rejects(h.service.preview({ bundle: keyed("common", PACKAGE_PLUGIN_ID) }, who), declarationRefusal(/ui\.locales\.text_prefix 不能是 common/u));
     h.nothingWritten();
     assert.equal(await confirmIn(h.service)(keyed("notes", PACKAGE_PLUGIN_ID)), "installed", "a prefix of its own installs");
   } finally { await h.done(); }

@@ -80,7 +80,7 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
     assertAuthority(runId) {
       const active = state.activeRuns.get(runId);
       if (active) active.assertAuthority();
-      else if (state.sessionRuns.has(runId)) throw new Error("原轮次已结束，不能继续发送会话消息");
+      else if (state.sessionRuns.has(runId)) throw agentErrors.message_closed("Cannot send session messages after the round ended", { key: "workbench.prologue.error.round-ended" });
     },
   });
   /** The project's waits and continuations, and background commands (the SDK hands a wait that is over to a live round). */
@@ -105,7 +105,7 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
     };
   }, (run, entry) => index.update(run.session_id, saved => {
     const attempt = saved.attempts.find(item => item.run_id === run.run_id);
-    if (!attempt) throw agentErrors.run_unknown("找不到这个计划轮次");
+    if (!attempt) throw agentErrors.run_unknown("Plan run not found", { key: "workbench.prologue.error.run-missing" });
     const { stepId, fact } = entry();
     ((attempt.step_facts ??= {})[stepId] ??= []).push(fact);
   }), async (run, text) => {

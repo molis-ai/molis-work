@@ -1,6 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +8,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
-import { createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { pageRequest } from "./fixtures/page-request.js";
 import { GoalProjectApplication, boardSnapshot, goalApplicationFor } from "./fixtures/goal-application.js";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -153,12 +152,12 @@ test("listGoals continues from saved sort keys after the cursor goal changes", (
     for (const after_cursor of ["not-a-cursor", "not-a-date|PAGE-B", "2026-09-10T00:00:00.000Z|"]) {
       assert.throws(
         () => later.goalEvents.listGoals({ project_id: "board", limit: 2, after_cursor }),
-        /游标|cursor|invalid/i,
+        { code: "goals.goal_list.invalid_cursor", text_key: "common.error.invalid" },
       );
     }
     assert.throws(
       () => later.goalEvents.listGoals({ project_id: "board", work_status: "not-a-work-status" as "open" }),
-      /状态|status|invalid/i,
+      { code: "goals.goal_list.invalid_status", text_key: "goals.error.status-invalid" },
     );
     assert.deepEqual(boardSnapshot(store, "board"), before);
   } finally {
@@ -471,13 +470,13 @@ function mountEventDocumentClient(options: {
     headers.set("x-molis-work-control-token", options.controlToken);
     return options.fetchImpl(input, { ...init, headers });
   };
-  const molisWorkRequest = createUiRequest({
+  const molisWorkRequest = pageRequest({
     fetch: (url, init) => authedFetch(url, init as RequestInit),
     origin: options.origin,
     token: () => options.controlToken,
     newKey: () => `goal-key-${Date.now()}-${Math.random()}`,
     readText: pageTextForPacks("zh", packs),
-  }, UI_HOST_CLIENT_CODES);
+  }, tag => createGoalNode(tag));
 
   const docListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
   const winListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();

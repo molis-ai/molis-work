@@ -76,7 +76,7 @@ test("D6: concurrent ordinary MCP saves commit in order and a stale credential b
   await gate.reached(first);
   const later = library.save(owner, { ...edit, label: "Second" });
   const credential = library.save(owner, { ...edit, auth: { kind: "replace-secret", secret: "fixture-value" } });
-  const refused = assert.rejects(credential, /认证信息/);
+  const refused = assert.rejects(credential, { code: "agent.mcp_refused", kind: "invalid", text_key: "workbench.agent-host.error.service-settings-changed" });
   gate.release();
   const [a, b] = await Promise.all([first, later]);
   await refused;

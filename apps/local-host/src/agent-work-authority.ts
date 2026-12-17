@@ -18,7 +18,7 @@ export function registerWorkAuthority(owner: object, resolver: WorkAuthorityReso
 export function workAuthorityCheck(owner: object): WorkAuthorityResolver {
   return async at => {
     const resolve = resolvers.get(owner);
-    if (!resolve) throw new Error("跟进后台任务的服务还没有装好");
+    if (!resolve) throw new Error("Background task service not configured");
     return resolve(at);
   };
 }

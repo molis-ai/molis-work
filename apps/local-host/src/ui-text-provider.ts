@@ -294,7 +294,7 @@ export function installHostUiText(): void {
 export function projectTextPacks(reader: PluginTextReader, locale: string, declared: boolean, sharedOnly = false): UiProjectedLocalePack[] {
   const project = (pack: ReturnType<PluginTextReader["pack"]>) => pack && projectedLocalePack(pack, reader.textOwner);
   const requested = project(reader.pack(locale)), baseline = locale === reader.default ? requested : project(reader.pack(reader.default));
-  if (!baseline || (declared && !requested)) throw new ActionError("actions.unavailable", "界面语言包不可用，请重试");
+  if (!baseline || (declared && !requested)) throw new ActionError("actions.unavailable", "UI language pack unavailable", { text_key: "workbench.language.error.pack-unavailable" });
   const messages = (pack: UiProjectedLocalePack, excluding?: UiProjectedLocalePack) => Object.fromEntries(Object.entries(pack.messages)
     .filter(([key]) => (!sharedOnly || key.startsWith("common.")) && (!excluding || !Object.hasOwn(excluding.messages, key))));
   if (!requested || baseline === requested) return [{ ...baseline, messages: messages(baseline) }];

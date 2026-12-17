@@ -27,7 +27,6 @@ declare global {
   interface Window { molisWorkUiTransport?: UiRequestPorts['intercept'] }
 }
 
-function errorMessage(error: unknown, fallback: string): string { return error instanceof Error ? error.message || fallback : fallback; }
 function guardAccountRequests(transition: ReturnType<typeof accountTransition>): void {
   const originalTransport = window.molisWorkUiTransport;
   window.molisWorkUiTransport = (input, options) => {
@@ -108,7 +107,7 @@ const init = () => {
   let expired = false, renewing = false, lastCheck = 0;
   const menuController = createAccountMenuController(() => ({identity,space,configured,loaded,busy,preparing:transition.preparing,expired}), () => void update());
   const {menu,notice,paint,feedback} = menuController;
-  const reportRequestFailure = (error: unknown) => feedback(errorMessage(error, uiText.text("workbench.personal-account.request-failed")), true);
+  const reportRequestFailure = (error: unknown) => feedback(uiText.text("workbench.personal-account.request-failed"), true, error);
   const syncConsent=createSyncConsent();
   const registration = accountRegistration(uiText.text, () => update(true));
   let generation: number | undefined;
@@ -128,7 +127,7 @@ const init = () => {
     }, () => { leaving = false; });
   };
   const prepare = (signal: AbortSignal | undefined, intent: AccountPreparation['intent']) => prepareAccountChange(notice, intent, menuController.close, signal);
-  const cohort = accountFrameCohort(prepare) ?? accountCohort(prepare, leaveOldPage, error => feedback(errorMessage(error, uiText.text('workbench.personal-account.draft-could-not-be-saved-return-page-try')), true));
+  const cohort = accountFrameCohort(prepare) ?? accountCohort(prepare, leaveOldPage, error => feedback(uiText.text('workbench.personal-account.draft-could-not-be-saved-return-page-try'), true, error));
   const cancelAttempt = async () => {
     const previous = attempt;
     if (previous) await molisWorkRequest('/api/personal/login-cancel?' + new URLSearchParams({attempt:previous}), {method:'POST',body:{}});
@@ -156,7 +155,7 @@ const init = () => {
           location.replace(destination);
         } catch(error) {
           await cohort.cancel().catch(()=>undefined);
-          menuController.announce(errorMessage(error,uiText.text('workbench.personal-account.could-not-switch-space')));
+          menuController.announce(uiText.text('workbench.personal-account.could-not-switch-space'), error);
         } finally {setBusy(false);}
       });
       return;
@@ -270,7 +269,7 @@ const init = () => {
       menuController.clearLoading();
       if (attempt && loginWindow?.closed) { await cancelAttempt(); loginWindow = null; feedback(uiText.text("workbench.personal-account.login-not-finished")); }
       if (state.offline) feedback(uiText.text("workbench.personal-account.account-offline"));
-    } catch (error) { registration.failure(); if (!menu.hidden) feedback(errorMessage(error, uiText.text("workbench.personal-account.status-unavailable")), true); }
+    } catch (error) { registration.failure(); if (!menu.hidden) feedback(uiText.text("workbench.personal-account.status-unavailable"), true, error); }
     finally { checking = false; if (refreshPending) { refreshPending = false; void update(true); } }
   };
   void update();

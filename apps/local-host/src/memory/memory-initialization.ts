@@ -11,7 +11,7 @@ export function preflightMemoryHome(home: string): void {
   if (hasMemoryLedger(home) || !existsSync(home)) return;
   const runtime = agentRuntimeDirectory(home);
   if (homeBusinessEntries(home).some(entry => entry !== basename(runtime)) || hasStorageBusinessFiles(runtime)) {
-    throw memoryErrors.unavailable("这个非空 Home 缺少记忆库，不会将它当作新 Home 初始化");
+    throw memoryErrors.unavailable("Nonempty Home lacks a memory ledger", { key: "common.error.unavailable" });
   }
 }
 
@@ -19,7 +19,7 @@ export function preflightMemoryHome(home: string): void {
 export function prepareMemoryHome(home: string, owner?: StorageOwner): boolean {
   const hasLedger = hasMemoryLedger(home);
   const newHome = !hasLedger && freshMemoryHome(home, owner);
-  if (!hasLedger && !newHome) throw memoryErrors.unavailable("这个非空 Home 缺少记忆库，不会将它当作新 Home 初始化");
+  if (!hasLedger && !newHome) throw memoryErrors.unavailable("Nonempty Home lacks a memory ledger", { key: "common.error.unavailable" });
   return preparePreferences(home, newHome, owner);
 }
 
@@ -57,7 +57,7 @@ function preparePreferences(home: string, newHome: boolean, owner?: StorageOwner
     });
     if (!isCompletePrefs(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"))
       || !isCompletePrefs(ledger.prefs(LOCAL_PERSON_ACTOR_ID, "project-default"))) {
-      throw memoryErrors.unavailable("这个 Home 缺少完整的现行记忆设置，不会补造或转换设置");
+      throw memoryErrors.unavailable("Home lacks complete memory settings", { key: "common.error.unavailable" });
     }
     return initialized;
   } finally { ledger.close(); }

@@ -11,7 +11,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { RESIDENT_HOST_URL_ENV, postToResidentHost, residentHostOrigin } from "./resident-host-request.js";
 import { cliText } from "@molis-ai/molis-work-app-cli";
-import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalWebRefusal, sendLocalGatewayJson as sendJson } from "./web-http.js";
 
 const ALLOWED_FIELDS = ["operation", "home_id", "destination"];
 
@@ -34,10 +34,10 @@ export async function serveHomeSnapshot(
     || typeof request.headers["x-molis-work-control-token"] !== "string"
     || !request.headers["x-molis-work-control-token"]
   ) {
-    sendJson(response, 403, { error: "维护接口仅接受本机控制凭据调用" });
+    sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Maintenance requires local control authority", { text_key: "common.error.forbidden" }));
     return;
   }
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "维护调用连接已断开"));
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Maintenance connection closed", { text_key: "common.error.cancelled" }));
   try {
     const body = await readBody();
     if (
@@ -47,10 +47,10 @@ export async function serveHomeSnapshot(
       || !body.destination.trim()
       || !path.isAbsolute(body.destination)
     ) {
-      throw new ActionError("actions.input_invalid", "Home 维护请求参数无效");
+      throw new ActionError("actions.input_invalid", "Invalid Home maintenance request", { text_key: "common.error.invalid" });
     }
     if (body.home_id !== actionGatewayHomeId(home)) {
-      throw new ActionError("actions.home_mismatch", "Home 维护调用属于另一个 Home");
+      throw new ActionError("actions.home_mismatch", "Maintenance request belongs to another Home", { text_key: "common.error.forbidden" });
     }
     const result = host
       ? await createOnlineHomeSnapshot(host, {
@@ -109,19 +109,19 @@ export async function requestResidentHomeSnapshot(options: {
       const rootHealth = await probeMcpResidentReport(installationRoot, origin, probeSignal).catch(() => null);
       if (rootHealth?.status === "ready") {
         if (rootHealth.spaceTransitioning) {
-          throw new ActionError("actions.service_unavailable", "账号空间正在切换或尚未就绪，请稍后再试");
+          throw new ActionError("actions.service_unavailable", "Account space is switching or not ready", { text_key: "common.error.account-not-ready" });
         }
         return null;
       }
       if (rootHealth?.status === "starting" || rootHealth?.status === "pending") {
-        throw new ActionError("actions.service_unavailable", "当前 Home 的常驻服务正在启动或暂未就绪，请稍后再试");
+        throw new ActionError("actions.service_unavailable", "Resident Home service not ready", { text_key: "common.error.unavailable" });
       }
     }
     throw error;
   }
   if (health === "absent") return null;
   if (health !== "ready") {
-    throw new ActionError("actions.service_unavailable", "当前 Home 的常驻服务正在启动或暂未就绪，请稍后再试");
+    throw new ActionError("actions.service_unavailable", "Resident Home service not ready", { text_key: "common.error.unavailable" });
   }
   const homeId = actionGatewayHomeId(home);
   const answer = await postToResidentHost({
@@ -134,7 +134,7 @@ export async function requestResidentHomeSnapshot(options: {
     signal: options.signal,
   });
   if (!answer) {
-    throw new ActionError("actions.service_unavailable", "常驻服务在快照请求发送前已不可达，未回退离线直开库，请稍后重试");
+    throw new ActionError("actions.service_unavailable", "Resident service unreachable before snapshot dispatch", { text_key: "workbench.home-backup.error.not-sent" });
   }
   if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);
   const result = answer.body.result as Partial<HomeSnapshotResult> | undefined;
@@ -145,7 +145,7 @@ export async function requestResidentHomeSnapshot(options: {
     || typeof result.files !== "number"
     || typeof result.databases !== "number"
   ) {
-    throw new ActionError("actions.delivery_unknown", "未收到完整的在线快照回执，请先检查目标目录再决定是否重试");
+    throw new ActionError("actions.delivery_unknown", "Incomplete online snapshot receipt", { text_key: "workbench.home-backup.error.check-destination" });
   }
   return result as HomeSnapshotResult;
 }

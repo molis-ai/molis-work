@@ -1,14 +1,14 @@
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import path from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { promptCallData } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelFailure, PluginModelImage, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfExecutionControl, ShelfMaterialPorts, ShelfModelSelection } from "../contract.js";
 import { isShelfFailure, SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "../index.js";
+import { noAi } from "../job-steps.js";
 import { SHELF_PREAMBLE } from "./prompts.js";
 
-const unavailable = () => shelfErrors.no_model("请在设置中配置 AI 模型，再为置物架选择可用模型");
 const originalImageTypes: readonly string[] = CONVERSATION_ATTACHMENT_IMAGE_TYPES;
 const MAX_IMAGES = 50;
 
@@ -26,14 +26,15 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
     const choices = model.choices().map(({ provider_id, model_id, label, vision }) => ({ provider_id, model_id, label, vision }));
     const selected = selection ? choices.find(choice => choice.provider_id === selection.provider_id && choice.model_id === selection.model_id) : choices[0];
     const state = model.availability(selection ?? undefined);
-    return { choices, available: !!selected && state.available, selected: selected ? { provider_id: selected.provider_id, model_id: selected.model_id } : null,
-      reason: state.available && selected ? null : state.available ? unavailable().message : state.reason };
+    const availability = !state.available ? state : selected ? { available: true, reason: null } as const : noAi;
+    return { ...availability, choices, selected: selected ? { provider_id: selected.provider_id, model_id: selected.model_id } : null };
   };
   return { status, async generate(input, control) {
     // Only what withdraws the run (a cancel, a stop, a revoked grant) stops it between steps; the frozen input is not re-checked here.
     const check = async () => { control.signal?.throwIfAborted(); await control.beforeEffect?.(); control.signal?.throwIfAborted(); };
     await check();
-    if (!status(input.selection).available) throw unavailable();
+    const availability = status(input.selection);
+    if (!availability.available) throw actionErrorFromAvailability(availability);
     const { text, images, coverage } = await prepareSources(input, materials, control, check);
     await check();
     const notes = coverage.map(item => `${item.source}：${item.status}，${item.processed_pages}/${item.total_pages} 页；${item.issues.join("；")}`);
@@ -45,7 +46,7 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
     const evidence = { recipe: input.recipe, option: optionId,
       ...(input.shortcut_prompt ? { user_instruction: input.shortcut_prompt } : {}), materials: text, images: images.map(image => image.label), coverage };
     const call = { prompt_id, data: "", materials: evidence };
-    if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
+    if (promptCallData(call).text.length > 180_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "common.error.invalid" });
     // The extracted fields depend on the materials. Only the top-level object is fixed.
     const output = input.recipe === "extract_structure" && optionId === "json"
       ? { schema: { type: "object" }, name: "shelf_extract_structure" }
@@ -64,8 +65,10 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
       if (error instanceof ActionError && error.code === "actions.configuration_changed") throw error;
       const source = error as PluginModelFailure;
       await check();
-      const failure: ShelfFailure = isShelfFailure(error) ? error : shelfErrors.job_failed(error instanceof Error ? error.message : "AI 生成失败");
-      failure.execution = source?.execution ?? execution;
+      const failure: ShelfFailure = isShelfFailure(error) || error instanceof ActionError
+        ? error : shelfErrors.job_failed("Shelf generation failed", { key: "common.error.invalid" });
+      const receipt = source?.execution ?? execution;
+      if (receipt && !failure.execution) failure.execution = receipt;
       throw failure;
     }
   } };
@@ -79,16 +82,16 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
   control: ShelfExecutionControl, check: () => Promise<void>): Promise<{ text: SourceText[]; images: PluginModelImage[]; coverage: SourceCoverage[] }> {
   const { files, root } = input, text: SourceText[] = [], images: PluginModelImage[] = [], coverage: SourceCoverage[] = [];
   let totalBytes = 0, characters = 0;
-  const read = (relative: string, display: string) => {
+  const read = (relative: string) => {
     const bytes = files.read(`${root}/${relative}`);
-    if (!bytes) throw shelfErrors.path_invalid(`材料路径已改变：${display}`);
+    if (!bytes) throw shelfErrors.path_invalid("Staged material could not be read", { key: "common.error.invalid" });
     return bytes;
   };
   // The files are the run's frozen `input/` copy, each read once; before each one only the withdrawal checks run (cheap, C-09).
   const visit = async (relative: string, display: string, kind?: string, mime?: string): Promise<void> => {
     await check();
     const stat = files.stat(`${root}/${relative}`);
-    if (!stat) throw shelfErrors.path_invalid("材料路径已改变");
+    if (!stat) throw shelfErrors.path_invalid("Staged material is missing", { key: "common.error.invalid" });
     if (stat.kind === "directory") {
       const entries = files.list(`${root}/${relative}`).map(entry => entry.name).sort();
       if (!entries.length) text.push({ source: display, empty_directory: true });
@@ -96,34 +99,34 @@ async function prepareSources(input: Parameters<ShelfAiPorts["generate"]>[0], ma
       return;
     }
     totalBytes += stat.byte_length;
-    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("单份材料上限 32 MB，本次材料总量上限 128 MB");
+    if (stat.byte_length > 32 * 1024 * 1024 || totalBytes > 128 * 1024 * 1024) throw shelfErrors.too_large("Staged materials exceed the file or batch size limit", { key: "common.error.invalid" });
     const format = materialFormatOf(relative);
     if (kind === "image" || format?.extractor === "image" || mime?.startsWith("image/")) {
-      if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported(`暂不支持 ${display} 的原图格式；请转为 PNG、JPEG、GIF 或 WebP`);
-      if (images.length >= MAX_IMAGES) throw shelfErrors.too_large(`一次最多处理 ${MAX_IMAGES} 张图片，请减少选择`);
-      images.push({ bytes: read(relative, display), label: display });
+      if (!originalImageTypes.includes(format?.mime ?? "") && !originalImageTypes.includes(mime ?? "")) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "common.error.invalid" });
+      if (images.length >= MAX_IMAGES) throw shelfErrors.too_large(`Model request exceeds the ${MAX_IMAGES} image limit`, { key: "common.error.invalid" });
+      images.push({ bytes: read(relative), label: display });
       return;
     }
-    const bytes = read(relative, display);
-    if (!materials.extract) throw shelfErrors.extraction_unavailable("材料提取服务不可用");
+    const bytes = read(relative);
+    if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "common.error.invalid" });
     let content: string;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), bytes },
         { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: 32 * 1024 * 1024 } });
       if (extracted.coverage.status !== "sufficient" || extracted.coverage.truncated) coverage.push({ ...extracted.coverage, source: display });
       content = extracted.text;
-      if (!content.trim()) throw shelfErrors.no_text(`${display} 没有可提取的正文，请先识别文字，或换一份有文字的材料`);
+      if (!content.trim()) throw shelfErrors.no_text("No text extracted from staged material", { key: "common.error.invalid" });
     } else {
       // Generic source files use the same strict text decoder (including BOM support), not a second parser.
       const extracted = await materials.extract({ file_name: "source.txt", bytes }, {
         signal: control.signal, textFormat: "text",
         limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 175_000 },
       });
-      if (extracted.coverage.truncated) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
+      if (extracted.coverage.truncated) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "common.error.invalid" });
       content = extracted.text;
     }
     characters += content.length + display.length;
-    if (characters > 175_000) throw shelfErrors.too_large("材料超过本次 AI 输入容量，请减少选择或先提取需要的部分");
+    if (characters > 175_000) throw shelfErrors.too_large("Shelf input exceeds the model request limit", { key: "common.error.invalid" });
     text.push({ source: display, text: content });
   };
   for (const source of input.sources) await visit(source.relative_path, source.name, source.kind, source.mime);

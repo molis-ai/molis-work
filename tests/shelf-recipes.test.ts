@@ -8,6 +8,7 @@ import test from "node:test";
 import { SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { extractMaterial } from "../apps/local-host/dist/material-extraction.js";
 import { materialImageTextAvailable } from "../apps/local-host/dist/material-native.js";
+import { pagePack, withPageText } from "./fixtures/page-text.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 
@@ -21,9 +22,10 @@ test("automatic recipes require a configured model; local extraction works witho
   const store = openTestShelfStore(home, materials);
   const snapshot = await store.snapshot();
   assert.equal(snapshot.recipes.find(recipe => recipe.recipe === "summarize")?.available, false);
-  assert.match(snapshot.ai!.reason!, /AI 模型/);
+  assert.ok(snapshot.ai && !snapshot.ai.available);
+  assert.deepEqual([snapshot.ai.code, snapshot.ai.text_key], ["actions.model_required", "common.error.model-required"]);
   const sample = await store.seedSample();
-  await assert.rejects(store.runJob({ recipe: "summarize", item_id: sample.item_id }), { code: "shelf.no_model" });
+  await assert.rejects(store.runJob({ recipe: "summarize", item_id: sample.item_id }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   assert.equal((await store.runJob({ recipe: "extract_text", item_id: sample.item_id })).job.runtime, "pdfkit");
 }));
 
@@ -67,7 +69,7 @@ test("every AI recipe preserves source identity, uses frozen copies, and stores 
 
 test("a failed model response retains its reason and receipt without a fake deliverable", async () => fixture(async home => {
   const store = openTestShelfStore(home, materials, shelfTestAi(async () => {
-    const error: ShelfFailure = shelfErrors.job_failed("模型请求失败"); error.execution = shelfTestReceipt; throw error;
+    const error: ShelfFailure = shelfErrors.job_failed("Test generation timed out", { key: "common.error.timeout" }); error.execution = shelfTestReceipt; throw error;
   }));
   const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("事实") });
   await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.job_failed" });
@@ -76,6 +78,13 @@ test("a failed model response retains its reason and receipt without a fake deli
   assert.throws(() => store.readFile(failed.item_id), { code: "shelf.missing_output" });
   const catalog = JSON.parse(readFileSync(join(home, "plugin-files", "system.shelf", "catalog.json"), "utf8"));
   assert.deepEqual(catalog.jobs[0].execution, shelfTestReceipt);
+  assert.deepEqual(catalog.jobs[0].error, { code: "shelf.job_failed", text_key: "common.error.timeout" });
+  assert.deepEqual(catalog.items.find((row: { item_id: string }) => row.item_id === failed.item_id).failure_reason, catalog.jobs[0].error);
+  for (const locale of ["zh", "en", "ja"]) {
+    const reopened = openTestShelfStore(home);
+    const reason = withPageText(locale, ["shelf"], () => reopened.snapshot().results[0]!.failure_reason);
+    assert.equal(reason, pagePack("workbench", locale).messages["common.error.timeout"]);
+  }
 }));
 
 test("kind and minimum selection checks still precede model dispatch", async () => fixture(async home => {

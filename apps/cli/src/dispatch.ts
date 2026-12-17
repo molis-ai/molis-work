@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { cliText, printV1Help } from "./protocol.js";
 
 export interface CliCommandPorts {
@@ -25,11 +26,15 @@ export async function dispatchCli(args: string[], ports: CliCommandPorts): Promi
     if (args[0] === "service") return await ports.service(args);
     if (args[0] === "uninstall") return await ports.uninstall(args);
     if (args[0] !== "v1") {
-      throw new Error(cliText("workbench.cli.unknown-command", { command: args[0] ?? "", commands: AVAILABLE_COMMANDS }));
+      throw new ActionError("actions.input_invalid", "Unknown CLI command", {
+        text_key: "workbench.cli.unknown-command", text_args: { command: args[0] ?? "", commands: AVAILABLE_COMMANDS },
+      });
     }
     return await ports.v1(args.slice(1));
   } catch (error) {
-    console.error(cliText("workbench.cli.error-prefix", { message: error instanceof Error ? error.message : String(error) }));
+    const message = error instanceof ActionError && error.text_key ? cliText(error.text_key, error.text_args)
+      : error instanceof Error ? error.message : String(error);
+    console.error(cliText("workbench.cli.error-prefix", { message }));
     return 1;
   }
 }

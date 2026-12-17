@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 import type { AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -8,7 +8,7 @@ import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { sendLocalWebRefusal } from "./web-http.js";
 import { dispatchCatalogRoutes } from "./web-catalog-routes.js";
 
 /** The catalog's pages and settings: what the Host answers with no project open. The addresses are `CATALOG_ROUTES`, tried in order. */
@@ -21,8 +21,8 @@ export async function handleLocalCatalogWebRequest(
 ): Promise<void> {
   if (await dispatchCatalogRoutes({ request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, localHost, projects, projectCount, composition, deletionPorts, agentRuntimes })) return;
   if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-    sendJson(response, 400, { error: uiText.text("workbench.project-navigation.choose-molis-work-project-first") });
+    sendLocalWebRefusal(response, new ActionError("actions.project_required", "Project selection required", { text_key: "workbench.project-navigation.choose-molis-work-project-first" }));
     return;
   }
-  sendJson(response, 404, { error: uiText.text("workbench.project-navigation.page-not-found") });
+  sendLocalWebRefusal(response, new ActionError("actions.missing", "Page not found", { text_key: "workbench.project-navigation.page-not-found" }));
 }

@@ -1,35 +1,38 @@
-import { ACTION_ERROR_CODE } from "@molis-ai/molis-work-contracts/platform/actions";
+import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
+import { ACTION_ERROR_CODE, ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { resolveActionErrorText, readWorkbenchText } from "./ui-error-words.js";
 
-/** The code shown when a reason carries none of its own: a package that could not be read back as the installation names it. */
 const UNREADABLE = "plugin.package_invalid";
+type RecoveryFailure = Pick<ActionError, "code" | "text_key" | "text_args">;
 
-/**
- * Why an installed package of a project or of the Home is not running, by plugin id (BL-915). `get` answers the sentence, for the Host's
- * own messages and diagnostics; `code` answers the reason's own `<owner>.<reason>` code, the only thing the installed lists hand the page
- * (#1999): a missing package (`plugin.package_missing`), and so on. A reason given as a
- * bare sentence, or as a failure without a code of ours, is `plugin.package_invalid`.
- */
-const codesByErrors = new WeakMap<RecoveryErrors, Map<string, string>>();
-/** The codes live outside the instance so the Map constructor's `set` calls work before any field is initialized. */
-const codesOf = (errors: RecoveryErrors): Map<string, string> => {
-  let codes = codesByErrors.get(errors);
-  if (!codes) { codes = new Map(); codesByErrors.set(errors, codes); }
-  return codes;
-};
+/** A retained failure no longer has the plugin activation that could vouch for its private words. */
+export function storedPluginFailureText(error: unknown): Pick<ActionError, "text_key" | "text_args"> {
+  if (!(error instanceof ActionError) || !error.text_key || (refusingActivation(error) && !isSharedRefusalTextKey(error.text_key))) return {};
+  return { text_key: error.text_key, text_args: error.text_args };
+}
 
-export class RecoveryErrors extends Map<string, string> {
-  override set(pluginId: string, reason: unknown): this {
-    const code = (reason as { code?: unknown } | null)?.code;
-    // `new RecoveryErrors(entries)` calls this from the Map constructor, before any field would exist; the WeakMap is ready either way.
-    codesOf(this).set(pluginId, typeof code === "string" && ACTION_ERROR_CODE.test(code) ? code : UNREADABLE);
-    return super.set(pluginId, reason instanceof Error ? reason.message : String(reason));
+/** Remember a failed installation by code. A page may open in another language long after startup. */
+export class RecoveryErrors {
+  private readonly failures = new Map<string, RecoveryFailure>();
+
+  set(pluginId: string, reason: unknown): void {
+    const code = reason && typeof reason === "object" && "code" in reason ? reason.code : undefined;
+    this.failures.set(pluginId, {
+      code: typeof code === "string" && ACTION_ERROR_CODE.test(code) ? code : UNREADABLE,
+      ...storedPluginFailureText(reason),
+    });
   }
 
-  override delete(pluginId: string): boolean { codesOf(this).delete(pluginId); return super.delete(pluginId); }
+  has(pluginId: string): boolean { return this.failures.has(pluginId); }
+  delete(pluginId: string): void { this.failures.delete(pluginId); }
+  code(pluginId: string): string | undefined { return this.failures.get(pluginId)?.code; }
 
-  override clear(): void { codesOf(this).clear(); super.clear(); }
-
-  code(pluginId: string): string | undefined { return codesOf(this).get(pluginId); }
+  get(pluginId: string): string | undefined {
+    const failure = this.failures.get(pluginId);
+    if (!failure) return undefined;
+    return resolveActionErrorText(failure) ?? readWorkbenchText(isPackageReadFailure(failure.code)
+      ? "workbench.installed.error.unreadable" : "workbench.installed.error.restore-failed");
+  }
 }
 
 export const isPackageReadFailure = (code?: string) => code === UNREADABLE || code === "plugin.package_missing";

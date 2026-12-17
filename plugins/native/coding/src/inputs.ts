@@ -20,9 +20,9 @@ export const CODING_INPUTS_SCHEMA_SQL=`
 
 export function validateCodingInputs(draft:unknown,questions:unknown):{draft:string;question_drafts:Record<string,unknown>}{
  if(typeof draft!=='string'||!questions||typeof questions!=='object'||Array.isArray(questions)||Object.keys(questions).length>20)
-  throw errors.inputs_invalid('草稿格式无效');
- let encoded:string;try{encoded=JSON.stringify(questions);}catch{throw errors.inputs_invalid('草稿格式无效');}
- if(!isDeepStrictEqual(questions,JSON.parse(encoded)))throw errors.inputs_invalid('草稿格式无效');
+  throw errors.inputs_invalid("Invalid draft data", { key: "common.error.invalid" });
+ let encoded:string;try{encoded=JSON.stringify(questions);}catch{throw errors.inputs_invalid("Invalid draft data", { key: "common.error.invalid" });}
+ if(!isDeepStrictEqual(questions,JSON.parse(encoded)))throw errors.inputs_invalid("Invalid draft data", { key: "common.error.invalid" });
  return {draft,question_drafts:questions as Record<string,unknown>};
 }
 
@@ -35,7 +35,7 @@ export function codingInputPatch(body: Record<string, unknown>) {
 
 /** Saved user input has one owner and one atomic editing clock, independent of Runtime execution. */
 function readInputs(db:PluginDatabaseReader,sessionId:string):CodingInputs {
- if(!db.get('SELECT session_id FROM coding_sessions WHERE session_id=?',[sessionId]))throw errors.inputs_invalid('编码会话不存在');
+ if(!db.get('SELECT session_id FROM coding_sessions WHERE session_id=?',[sessionId]))throw errors.inputs_invalid("Session not found", { key: "coding.error.session-missing" });
  const row=db.get('SELECT draft,questions_json,revision FROM coding_inputs WHERE session_id=?',[sessionId]);
  if(row)return {...validateCodingInputs(row.draft,JSON.parse(String(row.questions_json))),revision:Number(row.revision)};
  const clock=db.get('SELECT revision FROM coding_input_versions WHERE session_id=?',[sessionId]);
@@ -44,12 +44,12 @@ function readInputs(db:PluginDatabaseReader,sessionId:string):CodingInputs {
 export function writeInputsIn(tx: PluginDatabaseTransaction, sessionId: string, expected: unknown,
   patch: { draft?: unknown; question_drafts?: unknown }): CodingInputsWriteResult {
   const current = readInputs(tx, sessionId);
-  if (expected !== undefined && (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0)) throw errors.inputs_invalid("草稿编辑版本无效");
+  if (expected !== undefined && (typeof expected !== "number" || !Number.isSafeInteger(expected) || expected < 0)) throw errors.inputs_invalid("Invalid draft revision", { key: "common.error.invalid" });
   const next = validateCodingInputs(patch.draft === undefined ? current.draft : patch.draft,
     patch.question_drafts === undefined ? current.question_drafts : patch.question_drafts);
   if (isDeepStrictEqual(next, { draft: current.draft, question_drafts: current.question_drafts })) return current;
   const revision = current.revision + 1;
-  if (!Number.isSafeInteger(revision)) throw errors.inputs_invalid("草稿编辑版本无效");
+  if (!Number.isSafeInteger(revision)) throw errors.inputs_invalid("Invalid draft revision", { key: "common.error.invalid" });
   tx.run("INSERT INTO coding_inputs VALUES (?,?,?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision,draft=excluded.draft,questions_json=excluded.questions_json",
     [sessionId, revision, next.draft, JSON.stringify(next.question_drafts)]);
   tx.run("INSERT INTO coding_input_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, revision]);
@@ -67,7 +67,7 @@ export class CodingInputStore {
  async clearIfUnchanged(beforeEffect:()=>Promise<void>,sessionId:string,expected:number):Promise<boolean>{
   return this.db.transaction(beforeEffect,tx=>{
    const current=readInputs(tx,sessionId);
-   if(!Number.isSafeInteger(expected)||expected<0||!Number.isSafeInteger(expected+1))throw errors.inputs_invalid('草稿编辑版本无效');
+   if(!Number.isSafeInteger(expected)||expected<0||!Number.isSafeInteger(expected+1))throw errors.inputs_invalid("Invalid draft revision", { key: "common.error.invalid" });
    if(current.revision!==expected||!current.draft)return false;
    tx.run("UPDATE coding_inputs SET draft='',revision=? WHERE session_id=?",[expected+1,sessionId]);
    tx.run('INSERT INTO coding_input_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision',[sessionId,expected+1]);

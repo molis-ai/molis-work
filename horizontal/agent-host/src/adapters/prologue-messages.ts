@@ -207,9 +207,9 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     /** A message for people, sent on a person's behalf between two sessions of the project. */
     async sendForPeople(project: string, request: AgentPeopleMessageInput, actorId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentSessionMessage> {
       const from = await sessions.owner(request.from_session), to = await sessions.owner(request.to_session);
-      if (!from || !to || from.project !== project || to.project !== project || from.subtask || to.subtask || !sameMessageOwner(from, to)) throw agentErrors.message_refused("只能在这个项目的两个会话之间发信");
-      if (allowSession && (!(await allowSession(request.from_session)) || !(await allowSession(request.to_session)))) throw agentErrors.session_unknown("当前项目找不到这条会话");
-      if (request.from_session === request.to_session) throw agentErrors.message_refused("不能发给自己");
+      if (!from || !to || from.project !== project || to.project !== project || from.subtask || to.subtask || !sameMessageOwner(from, to)) throw agentErrors.message_refused("Messaging requires two top-level sessions in the same project", { key: "workbench.agent-host.error.message-project" });
+      if (allowSession && (!(await allowSession(request.from_session)) || !(await allowSession(request.to_session)))) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
+      if (request.from_session === request.to_session) throw agentErrors.message_refused("Cannot send a message to the same session", { key: "workbench.agent-host.error.message-self" });
       if (request.in_reply_to) {
         let parent: Envelope | undefined;
         try { parent = runtime.delivery.get({ kind: "envelope", id: request.in_reply_to, revision: 1 } as ExactRef<"envelope">); }
@@ -217,10 +217,10 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
         const parentFrom = parent && await sessions.owner(parent.from.id);
         const parentTo = parent && await sessions.owner(parent.to.id);
         if (!parent || !parentFrom || !parentTo || parentFrom.project !== project || parentTo.project !== project || !sameMessageOwner(from, parentFrom) || !sameMessageOwner(from, parentTo)) {
-          throw agentErrors.session_unknown("这封信不属于这个项目");
+          throw agentErrors.session_unknown("Message does not belong to this project", { key: "workbench.agent-host.error.message-missing" });
         }
         if (allowSession && (!(await allowSession(parent.from.id)) || !(await allowSession(parent.to.id)))) {
-          throw agentErrors.session_unknown("这封信不属于当前会话归属");
+          throw agentErrors.session_unknown("Message is outside the current session’s scope", { key: "workbench.agent-host.error.message-owner" });
         }
       }
       await runtime.sessions.open(from.ref); await runtime.sessions.open(to.ref);
@@ -236,10 +236,10 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     async act(project: string, id: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] }, actorId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<AgentSessionMessage> {
       const ref = { kind: "envelope", id, revision: 1 } as ExactRef<"envelope">;
       const envelope = runtime.delivery.get(ref);
-      if (envelope.audience !== "people") throw agentErrors.message_refused("这不是给人处理的信");
+      if (envelope.audience !== "people") throw agentErrors.message_refused("Message audience is not people", { key: "common.error.invalid" });
       const from = await sessions.owner(envelope.from.id), to = await sessions.owner(envelope.to.id);
-      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("这封信不属于这个项目");
-      if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("这封信不属于当前会话归属");
+      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("Message does not belong to this project", { key: "workbench.agent-host.error.message-missing" });
+      if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("Message is outside the current session’s scope", { key: "workbench.agent-host.error.message-owner" });
       const how: EnvelopeDetail = { by: actorId, ...(detail.event ? { event: detail.event } : {}), ...(detail.note ? { note: detail.note } : {}), ...(detail.attachments ? { attachments: detail.attachments } : {}) };
       const moved = action === "cancel" ? await runtime.delivery.withdraw(ref, how)
         : action === "record" ? await ack(envelope, "note", { ...how, event: detail.event ?? "note" })
@@ -251,9 +251,9 @@ export function createSessionMessages(runtime: Runtime, sessions: MessageSession
     async cancel(project: string, messageId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean) {
       const envelope = runtime.delivery.get({ kind: "envelope", id: messageId, revision: 1 } as ExactRef<"envelope">);
       const from = await sessions.owner(envelope.from.id), to = await sessions.owner(envelope.to.id);
-      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("这封信不属于这个项目");
-      if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("这封信不属于当前会话归属");
-      if (!OPEN.includes(envelope.state)) throw agentErrors.message_closed("这封信已经结束，不能撤回");
+      if (!from || !to || from.project !== project || to.project !== project || !sameMessageOwner(from, to)) throw agentErrors.message_unknown("Message does not belong to this project", { key: "workbench.agent-host.error.message-missing" });
+      if (allowSession && (!(await allowSession(envelope.from.id)) || !(await allowSession(envelope.to.id)))) throw agentErrors.session_unknown("Message is outside the current session’s scope", { key: "workbench.agent-host.error.message-owner" });
+      if (!OPEN.includes(envelope.state)) throw agentErrors.message_closed("Cannot withdraw a closed message", { key: "workbench.agent-host.error.message-closed" });
       await runtime.delivery.withdraw(envelope.ref);
       await runtime.delivery.flush();
     },

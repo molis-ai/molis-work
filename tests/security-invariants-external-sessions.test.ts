@@ -401,6 +401,7 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
 
     let connEnabled = true;
     let accountSwitched = false;
+    const switched = sessionSourceFailure("account_changed", "CLI account changed", false);
     const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
     const ports: SessionsPorts = {
       ...base,
@@ -411,9 +412,7 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
         current: id => (id === "conn-1" ? { enabled: connEnabled } : null),
         request: async () => ({ status: 404, headers: {}, body: "" }),
         command: async (_connId, _entry, argv) => {
-          if (accountSwitched) {
-            throw sessionSourceFailure("account_changed", "GitHub CLI 当前登录账号已变为另一账号", false);
-          }
+          if (accountSwitched) throw switched;
           if (argv.includes("list")) {
             return { exit_code: 0, stderr: "", stdout: JSON.stringify([{ id: "task-9", name: "Remote task", state: "completed", updatedAt: "2026-11-10T03:00:00Z" }]) };
           }
@@ -438,7 +437,14 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
       accountSwitched = true;
       await assert.rejects(
         () => svc.historyRead({ session_key: remoteKey }, PERSON),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.needs_login",
+        (err: unknown) => {
+          assert.ok(err instanceof ActionError);
+          assert.equal(err, switched);
+          assert.equal(err.code, "sessions.needs_login");
+          assert.equal(err.text_key, "workbench.sessions.reason-account-changed");
+          assert.deepEqual(err.details, { failure_kind: "account_changed", retryable: false });
+          return true;
+        },
       );
       const afterSwitch = await svc.list({ view: "all" }, PERSON);
       const copilotSrc = afterSwitch.sources.find(s => s.entry_id === "copilot-coding-agent")!;
@@ -451,7 +457,8 @@ test("S-sessions-recheck-before-return 2: disabling a connector or switching its
       assert.equal((await svc.list({ view: "all" }, PERSON)).sessions.length, 0);
       await assert.rejects(
         () => svc.historyRead({ session_key: remoteKey }, PERSON),
-        (err: unknown) => err instanceof ActionError && err.code === "sessions.needs_login",
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.needs_login"
+          && err.text_key === "workbench.sessions.error.login-required",
       );
     } finally {
       svc.close();

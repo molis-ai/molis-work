@@ -164,7 +164,7 @@ export function ownedFeedPartitionAttention(
         (feedDb.prepare("SELECT * FROM molis_attention_entries ORDER BY updated_at DESC, entry_id").all() as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
       get: (projectId, entryId) => {
         const row = feedDb.prepare("SELECT * FROM molis_attention_entries WHERE entry_id = ?").get(entryId) as Record<string, unknown> | undefined;
-        if (!row) throw attentionErrors.entry_not_found("找不到这个 Inbox Entry");
+        if (!row) throw attentionErrors.entry_not_found("Inbox entry not found", { key: "feed.error.entry-not-found" });
         return mapRow(projectId, row);
       },
       findForSubject: (projectId, subjectType, subjectId) =>

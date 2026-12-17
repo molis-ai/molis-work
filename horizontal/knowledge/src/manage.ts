@@ -12,8 +12,13 @@ import {
   type KnowledgeReceiptsRequest,
   type KnowledgeReceiptsResponse,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { knowledgeErrors } from "./errors.js";
+import { failureReason, knowledgeErrors } from "./errors.js";
 import type { KnowledgeOrganizer } from "./organize.js";
+
+/** The store keeps the refusal in its text column. Resolve it only for the person reading the card. */
+function cardForReader(card: KnowledgeCardRecord): KnowledgeCardRecord {
+  return card.error === null ? card : { ...card, error: failureReason(JSON.parse(card.error)) };
+}
 
 const DEFAULT_PAGE = 50;
 /** The person's keywords as typed: only the outer blank of each is trimmed, and an empty or repeated one is not kept twice. */
@@ -30,7 +35,7 @@ export class KnowledgeCards {
   list(caller: ActionCallContext, input: KnowledgeCardsRequest, listing = false): KnowledgeCardsResponse {
     const project = this.project(caller);
     const page = this.store.page(project, { ...input, limit: input.limit ?? DEFAULT_PAGE });
-    return { ...page, quota: this.organizer.quota(project), model_ready: this.organizer.modelReady(), listing };
+    return { ...page, cards: page.cards.map(cardForReader), quota: this.organizer.quota(project), model_ready: this.organizer.modelReady(), listing };
   }
 
   edit(caller: ActionCallContext, input: KnowledgeEditRequest): KnowledgeCardRecord {
@@ -41,7 +46,7 @@ export class KnowledgeCards {
     if (input.title !== undefined) { next.title = input.title.trim(); mark("title"); }
     if (input.brief !== undefined) { next.brief = input.brief.trim(); mark("brief"); }
     if (input.keywords !== undefined) { next.keywords = words(input.keywords); mark("keywords"); }
-    if (!next.title) throw knowledgeErrors.invalid("卡片的标题不能为空");
+    if (!next.title) throw knowledgeErrors.invalid("Knowledge card title is empty", { key: "workbench.knowledge.error.title-required" });
     // Adopting gives the field back to organizing: its suggestion becomes the field, and later organizing may change it again.
     for (const field of input.adopt ?? []) {
       const proposed = card.suggestion?.[field];
@@ -54,7 +59,7 @@ export class KnowledgeCards {
     for (const field of [...input.adopt ?? [], ...next.edited.filter(field => input[field] !== undefined)]) delete left[field];
     next.suggestion = Object.keys(left).length ? left : null;
     this.store.put(next);
-    return next;
+    return cardForReader(next);
   }
 
   /** A piece let back to agents that waited is organized now; one kept back waits (its text goes to no model meanwhile). */
@@ -62,7 +67,7 @@ export class KnowledgeCards {
     const next = { ...this.card(caller, input), excluded: input.excluded };
     this.store.put(next);
     if (!next.excluded && next.state === "pending") void this.organizer.kick(next.project_id);
-    return next;
+    return cardForReader(next);
   }
 
   organize(caller: ActionCallContext, input: KnowledgeOrganizeRequest): KnowledgeOrganizeResponse {
@@ -79,12 +84,12 @@ export class KnowledgeCards {
 
   private card(caller: ActionCallContext, input: { subject: KnowledgeCardRecord["subject"] }): KnowledgeCardRecord {
     const card = this.store.get(this.project(caller), input.subject);
-    if (!card) throw knowledgeErrors.unknown("这份资料还没有卡片；在项目资料里搜一次或等它进入目录后再试");
+    if (!card) throw knowledgeErrors.unknown("Knowledge card not found", { key: "workbench.knowledge.error.no-card" });
     return card;
   }
 
   private project(caller: ActionCallContext): string {
-    if (!caller.project_id) throw knowledgeErrors.scope("项目资料只能在项目里管理");
+    if (!caller.project_id) throw knowledgeErrors.scope("Knowledge management requires a project", { key: "workbench.knowledge.error.project-required" });
     return caller.project_id;
   }
 }

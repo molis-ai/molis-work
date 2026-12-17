@@ -36,7 +36,7 @@ const OPERATIONS: Record<string, { required: readonly string[]; optional: readon
   switch: { required: ["connection_id"], optional: [] }, enable: { required: [], optional: [] }, save_key: { required: ["api_key"], optional: [] },
 };
 const CONNECTION_ID = /^[a-z0-9-]{1,100}$/u, SLOT_ID = /^[a-z][a-z0-9-]{0,63}$/u;
-const invalid = (message: string) => new ActionError("actions.input_invalid", message);
+const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 
 type NeedRequest = { operation: string; target: UiConnectionNeedTarget; connection_id?: string; api_key?: string };
 type Resolved = { install_id: string; plugin_id: string } & (
@@ -44,7 +44,7 @@ type Resolved = { install_id: string; plugin_id: string } & (
   | { kind: "image"; namespace: string; image: PluginImageTarget; origin: string });
 
 function needTarget(value: unknown): UiConnectionNeedTarget {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid("连接目标无效");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid("Invalid connection target");
   const target = value as Record<string, unknown>, keys = Object.keys(target);
   if (target.kind === "slot" && keys.every(key => ["kind", "slot_id", "record_key"].includes(key)) && typeof target.slot_id === "string" && SLOT_ID.test(target.slot_id)
     && (target.record_key === undefined || isPluginConnectionRecordKey(target.record_key)))
@@ -52,16 +52,17 @@ function needTarget(value: unknown): UiConnectionNeedTarget {
   if (target.kind === "image" && keys.length === 3 && keys.every(key => ["kind", "slot_id", "base_url"].includes(key))
     && typeof target.slot_id === "string" && target.slot_id.trim() && target.slot_id.length <= 128 && typeof target.base_url === "string" && target.base_url.length <= 2048)
     return { kind: "image", slot_id: target.slot_id.trim(), base_url: target.base_url };
-  throw invalid("连接目标无效");
+  throw invalid("Invalid connection target");
 }
 
 function needRequest(body: unknown): NeedRequest {
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw invalid("连接卡请求无效");
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw invalid("Invalid connection card request");
   const value = body as Record<string, unknown>, shape = typeof value.operation === "string" ? OPERATIONS[value.operation] : undefined;
   if (!shape || Object.keys(value).some(key => !["operation", "target", ...shape.required, ...shape.optional].includes(key))
-    || shape.required.some(key => value[key] === undefined)) throw invalid("连接卡请求无效");
-  if (value.connection_id !== undefined && (typeof value.connection_id !== "string" || !CONNECTION_ID.test(value.connection_id))) throw invalid("账号无效");
-  if (value.api_key !== undefined && (typeof value.api_key !== "string" || !value.api_key.trim() || value.api_key.length > 4096)) throw invalid("密钥无效");
+    || shape.required.some(key => value[key] === undefined)) throw invalid("Invalid connection card fields");
+  if (value.connection_id !== undefined && (typeof value.connection_id !== "string" || !CONNECTION_ID.test(value.connection_id))) throw invalid("Invalid connection ID");
+  if (value.api_key !== undefined && (typeof value.api_key !== "string" || !value.api_key.trim() || value.api_key.length > 4096))
+    throw new ActionError("actions.input_invalid", "Invalid connection key", { text_key: "workbench.plugin-slots.error.invalid-key" });
   return { operation: value.operation as string, target: needTarget(value.target),
     ...(value.connection_id === undefined ? {} : { connection_id: value.connection_id as string }), ...(value.api_key === undefined ? {} : { api_key: value.api_key as string }) };
 }
@@ -72,13 +73,13 @@ async function resolveTarget(home: string, page: ReturnType<typeof scopedContext
   if (target.kind === "slot") {
     const slot = await homeConnectionSlot(home, installation.manifest.connections, target.slot_id);
     // A `per_record` slot names its record, an installation slot none (S-71).
-    if (!slot || ((slot.binding ?? "installation") === "per_record") !== (target.record_key !== undefined)) throw connectionNeedErrors.target_undeclared("这个插件没有声明这个连接用途");
-    if (!installation.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw connectionNeedErrors.not_granted("这个插件还没有获准使用服务连接");
+    if (!slot || ((slot.binding ?? "installation") === "per_record") !== (target.record_key !== undefined)) throw connectionNeedErrors.target_undeclared("Plugin did not declare the requested connection slot", { key: "common.error.forbidden" });
+    if (!installation.granted(PLUGIN_CONNECTIONS_PERMISSION)) throw connectionNeedErrors.not_granted("Plugin lacks the service connection grant", { key: "workbench.plugin-slots.error.permission-required" });
     return { ...own, kind: "slot", slot, ...(target.record_key === undefined ? {} : { record_key: target.record_key }) };
   }
   const declaration = installation.image_generation;
-  if (!declaration) throw connectionNeedErrors.target_undeclared("这个插件没有图片生成服务");
-  if (!installation.granted(declaration.write_permission)) throw connectionNeedErrors.not_granted("这个插件还没有获准设置图片连接");
+  if (!declaration) throw connectionNeedErrors.target_undeclared("Plugin did not declare image generation", { key: "common.error.forbidden" });
+  if (!installation.granted(declaration.write_permission)) throw connectionNeedErrors.not_granted("Plugin lacks the image connection grant", { key: "workbench.plugin-slots.error.image-permission-required" });
   const base_url = imageBaseUrl(target.base_url);
   return { ...own, kind: "image", namespace: pluginImageNamespace(installation.plugin_id), image: { slot_id: target.slot_id, base_url }, origin: new URL(base_url).origin };
 }
@@ -104,7 +105,7 @@ function assertUsable(home: string, target: Resolved & { kind: "slot" }, connect
       return false;
     return true;
   }, true);
-  if (!usable) throw connectionNeedErrors.account_unusable("这个账号现在不能用在这里");
+  if (!usable) throw connectionNeedErrors.account_unusable("Account is unavailable for this slot", { key: "workbench.plugin-slots.error.account-unusable" });
 }
 
 async function slotBind(client: BoundActionClient, target: Resolved & { kind: "slot" }, connection_id: string, expected_connection_id?: string) {
@@ -122,12 +123,12 @@ async function slotSwitch(client: BoundActionClient, target: Resolved & { kind: 
   if (target.record_key !== undefined) { await slotBind(client, target, to, from); return; }
   const usage_id = JSON.stringify([target.install_id, target.plugin_id, target.slot.slot_id, null]);
   const result = await client.invoke(connectorPluginSlotSwitch, { from_connection_id: from, to_connection_id: to, usage_ids: [usage_id] });
-  if (!result.switched.includes(usage_id)) throw connectionNeedErrors.switch_refused(`没有换过去（${result.refused[0]?.code ?? "unknown"}）`);
+  if (!result.switched.includes(usage_id)) throw connectionNeedErrors.switch_refused(`Account switch refused (${result.refused[0]?.code ?? "unknown"})`, { key: "workbench.plugin-slots.error.switch-refused" });
 }
 
 async function prepare(home: string, client: BoundActionClient, target: Resolved & { kind: "slot" }, current: ConnectorConnectionView | null, connectionId: string | undefined) {
   // Logging in again is for the account this place already uses, never one the page names (§13.5 三第 3 条).
-  if (connectionId !== undefined && current?.connection_id !== connectionId) throw connectionNeedErrors.account_bound("只能重新登录这里正在用的账号");
+  if (connectionId !== undefined && current?.connection_id !== connectionId) throw connectionNeedErrors.account_bound("Reauthentication targets a different account", { key: "workbench.plugin-slots.error.reconnect-current" });
   const service_id = target.slot.service_id;
   const input = connectionId !== undefined
     ? withConnectorConnections(home, store => { const previous = store.require(connectionId, service_id);
@@ -171,7 +172,7 @@ async function respond(home: string, client: BoundActionClient, target: Resolved
 /** A request the page leaves (its connection closes before the answer) is a cancelled call: a check under way stops, nothing is written after it. */
 function requestSignal(context: WebRequestContext): AbortSignal {
   const controller = new AbortController(), { request, response } = context;
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "这次设置操作已经结束"));
+  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Settings request ended", { text_key: "common.error.cancelled" }));
   request.once("aborted", cancel); response.once("close", () => { if (!response.writableEnded) cancel(); });
   return controller.signal;
 }
@@ -180,17 +181,17 @@ function requestSignal(context: WebRequestContext): AbortSignal {
 export async function pageConnectionNeed(context: WebRequestContext, reference: LocalHostProjectReference | undefined, body: Record<string, unknown>) {
   const page = scopedContextPage(context, reference);
   const home = context.serverOptions.homeDirectory;
-  if (!home) throw new ActionError("actions.unavailable", "连接卡需要 Home");
+  if (!home) throw new ActionError("actions.unavailable", "Connection card requires a Home", { text_key: "common.error.unavailable" });
   const request = needRequest(body), target = await resolveTarget(home, page, request.target);
   if (!reference && target.kind === "slot" && target.record_key !== undefined)
-    throw connectionNeedErrors.target_undeclared("按记录连接需要当前项目");
+    throw connectionNeedErrors.target_undeclared("Per-record connection requires a project", { key: "workbench.plugin-slots.error.account-picker-needs-project" });
   await page.beforeEffect();
   const client = await pageOwnerClient(context, reference, page), current = await bound(home, client, target);
   const chosen = request.connection_id;
   switch (request.operation) {
     case "read": return respond(home, client, target);
     case "prepare": {
-      if (target.kind !== "slot") throw connectionNeedErrors.operation_unsupported("图片目标只填一把密钥");
+      if (target.kind !== "slot") throw connectionNeedErrors.operation_unsupported("Image connections require an API key", { key: "workbench.plugin-slots.error.image-key-required" });
       await page.beforeEffect();
       return respond(home, client, target, { authorization: await prepare(home, client, target, current, chosen) });
     }
@@ -198,15 +199,15 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
       if (current && current.connection_id === chosen && current.state === "connected") return respond(home, client, target);
       // A working account is changed with `switch`; an image target whose key no longer works may take another.
       if (target.kind === "slot") assertUsable(home, target, chosen!);
-      if (current && (target.kind === "slot" || current.state === "connected")) throw connectionNeedErrors.account_bound("这里已经接着一个账号；要换，用「换一个」");
+      if (current && (target.kind === "slot" || current.state === "connected")) throw connectionNeedErrors.account_bound("Connection already bound", { key: "workbench.plugin-slots.error.already-bound" });
       await page.beforeEffect();
       if (target.kind === "slot") await slotBind(client, target, chosen!);
       else { page.assertCurrent(); createPluginImageGenerationPort(home, target.namespace).bind(target.image, chosen!); }
       return respond(home, client, target);
     }
     case "switch": {
-      if (target.kind !== "slot") throw connectionNeedErrors.operation_unsupported("图片目标换密钥用「填一把新的」");
-      if (!current) throw connectionNeedErrors.nothing_bound("这里还没有接着账号");
+      if (target.kind !== "slot") throw connectionNeedErrors.operation_unsupported("Image keys cannot be changed by switching accounts", { key: "workbench.plugin-slots.error.replace-image-key" });
+      if (!current) throw connectionNeedErrors.nothing_bound("No account bound to this slot", { key: "workbench.plugin-slots.error.nothing-bound" });
       if (current.connection_id === chosen) return respond(home, client, target);
       assertUsable(home, target, chosen!);
       await page.beforeEffect();
@@ -214,7 +215,7 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
       return respond(home, client, target);
     }
     case "enable": {
-      if (!current) throw connectionNeedErrors.nothing_bound("这里还没有接着账号");
+      if (!current) throw connectionNeedErrors.nothing_bound("No account bound to this slot", { key: "workbench.plugin-slots.error.nothing-bound" });
       const { connection_id } = current, record = withConnectorConnections(home, store => store.require(connection_id), "required");
       if (record.enabled) return respond(home, client, target);
       await page.beforeEffect();
@@ -222,12 +223,12 @@ export async function pageConnectionNeed(context: WebRequestContext, reference: 
       return respond(home, client, target);
     }
     case "save_key": {
-      if (target.kind !== "image") throw connectionNeedErrors.operation_unsupported("这个服务不在卡里填密钥");
-      if (current?.state === "connected") throw connectionNeedErrors.account_bound("这里的密钥还能用");
+      if (target.kind !== "image") throw connectionNeedErrors.operation_unsupported("This connection card cannot accept an API key", { key: "workbench.plugin-slots.error.key-unsupported" });
+      if (current?.state === "connected") throw connectionNeedErrors.account_bound("The bound image key is still active", { key: "workbench.plugin-slots.error.key-active" });
       await page.beforeEffect();
       await saveImageKey(home, target, request.api_key!, page.assertCurrent, requestSignal(context));
       return respond(home, client, target);
     }
   }
-  throw invalid("连接卡请求无效");
+  throw invalid("Unknown connection card operation");
 }

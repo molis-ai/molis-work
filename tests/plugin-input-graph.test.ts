@@ -661,15 +661,16 @@ test("an input port can be given a fixed 成果 version instead of another plugi
       library: (reference) => library.has(reference.version_uuid) ? store.read(reference) : null } });
   await supervisor.start([projects.definition, coding.definition].map((definition) => ({ definition })));
   const give = (reference: ArtifactReference, port = "project") => graph.bindArtifact({ target_plugin_id: CODING, target_port: port, ...reference, actor_id: "actor" });
-  const refused = (code: string) => (error: unknown) => error instanceof PluginWiringError && error.code === code;
+  const refused = (code: string, key: string) => (error: unknown) => error instanceof PluginWiringError
+    && error.code === code && "text_key" in error && error.text_key === key;
   const port = () => graph.view().plugins.find((plugin) => plugin.plugin_id === CODING)!.ports[0]!;
 
   const pinned = store.put("report", 2); library.add(pinned.version_uuid);
   const exchanged = store.put("report", 2);
   const otherType = store.put("selection", 1); library.add(otherType.version_uuid); store.read(otherType)!.artifact_type_id = FILES_TYPE;
-  assert.throws(() => give(exchanged), refused("plugin.port_artifact_invalid"), "a process item is not a 成果 version");
-  assert.throws(() => give(otherType), refused("plugin.port_type_mismatch"));
-  assert.throws(() => give(pinned, "missing"), refused("plugin.port_unknown"));
+  assert.throws(() => give(exchanged), refused("plugin.port_artifact_invalid", "workbench.plugin-runtime.error.version-missing"), "a process item is not a 成果 version");
+  assert.throws(() => give(otherType), refused("plugin.port_type_mismatch", "workbench.plugin-runtime.error.input-type"));
+  assert.throws(() => give(pinned, "missing"), refused("plugin.port_unknown", "common.error.invalid"));
   assert.equal(port().state, "missing");
 
   give(pinned);
@@ -688,7 +689,7 @@ test("an input port can be given a fixed 成果 version instead of another plugi
   assert.equal(status.status === "missing" && status.reason?.code, "content_unavailable");
   assert.equal(port().state, "unavailable");
   store.read(pinned)!.lifecycle_state = "active";
-  assert.throws(() => { store.read(pinned)!.availability = "unavailable"; give(pinned); }, refused("plugin.port_artifact_invalid"));
+  assert.throws(() => { store.read(pinned)!.availability = "unavailable"; give(pinned); }, refused("plugin.port_artifact_invalid", "workbench.plugin-runtime.error.version-unavailable"));
   store.read(pinned)!.availability = "available";
 
   // Another plugin's output on the same port replaces the fixed version; unbinding clears whichever is there.

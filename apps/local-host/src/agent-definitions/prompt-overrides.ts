@@ -60,12 +60,12 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
   const held = new Map<string, Held>();
   const side = (key: string) => ({ workspace_id: "prompts", workspace_name: "提示词", path: key, source_plugin_id: key.slice(0, key.indexOf("/")), content_version: 1 });
   const refuseInternal = (keys: readonly string[]) => {
-    for (const key of keys) if (prompts().isInternal(key)) throw promptErrors.internal("系统使用的 Prompt 不能通过导入改写", { key });
+    for (const key of keys) if (prompts().isInternal(key)) throw promptErrors.internal("Internal prompts cannot be imported", { key: "workbench.prompt-overrides.error.internal" }, { key });
   };
   /** Every picked prompt is one the caller may change, or none is brought back. */
   const refuseUneditable = (keys: readonly string[], by: PromptEditor) => {
     refuseInternal(keys);
-    for (const key of keys) if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("没有修改这段 Prompt 的权限，这次没有导回任何一条", { key });
+    for (const key of keys) if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("Prompt edit permission denied", { key: "workbench.prompt-overrides.error.denied" }, { key });
   };
   const viewOf = (ownerId: string, promptId: string): PromptView | undefined =>
     prompts().has(ownerId, promptId) ? prompts().view(`${ownerId}/${promptId}`) : undefined;
@@ -80,7 +80,7 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
       const rows: PreviewRow[] = [], kept: Held["rows"] = new Map();
       refuseInternal(input.file.overrides.map(override => `${override.owner_id}/${override.prompt_id}`));
       for (const override of input.file.overrides) {
-        if (!isPromptEditBody(override.body)) throw new ActionError("actions.input_invalid", "提示词改写的正文不能为空");
+        if (!isPromptEditBody(override.body)) throw new ActionError("actions.input_invalid", "Empty prompt override", { text_key: "workbench.settings-prompts.prompt-cannot-be-empty-use-restore-default-go" });
         const key = `${override.owner_id}/${override.prompt_id}`, row_id = randomUUID(), view = viewOf(override.owner_id, override.prompt_id);
         const status: Status = !view ? "prompt_missing" : view.body === override.body ? "same" : view.default_hash !== override.base_hash ? "default_changed" : "applicable";
         rows.push({ row_id, owner_id: override.owner_id, prompt_id: override.prompt_id, title: view?.title ?? override.title, status,
@@ -93,18 +93,18 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
       return { preview_id, rows };
     }),
     bindActionHandler(promptOverrideActions.confirm, async (input, caller) => {
-      if (!caller.user_action) throw new ActionError("actions.forbidden", "导回提示词改写只接受本人在界面上的操作");
+      if (!caller.user_action) throw new ActionError("actions.forbidden", "Prompt import requires a user action", { text_key: "workbench.prompt-overrides.error.personal" });
       const preview = held.get(input.preview_id);
       if (!preview || preview.actor_id !== caller.actor_id || preview.project_id !== (caller.project_id ?? null))
-        throw promptErrors.overrides_preview_unknown("这次导回预览不存在、用过了、已换成你更新的一次预览，或不是你在这个项目里做的，请重新预览");
+        throw promptErrors.overrides_preview_unknown("Prompt import preview is no longer valid", { key: "workbench.prompt-overrides.error.preview-expired" });
       const picked = new Map<string, { row_id: string; row: HeldRow }>();
       for (const row_id of input.row_ids) {
         const row = preview.rows.get(row_id);
         if (row?.status !== "applicable" && row?.status !== "default_changed")
-          throw promptErrors.overrides_row_not_applicable("只有能套用的行可以确认", { row_id, status: row?.status ?? "unknown" });
+          throw promptErrors.overrides_row_not_applicable("Prompt import row cannot be applied", { key: "workbench.prompt-overrides.error.inapplicable" }, { row_id, status: row?.status ?? "unknown" });
         const prior = picked.get(row.key)?.row;
         if (prior && (prior.body !== row.body || prior.base_hash !== row.base_hash))
-          throw new ActionError("actions.input_invalid", "Choose only one edit per prompt.");
+          throw new ActionError("actions.input_invalid", "One edit per prompt allowed", { text_key: "workbench.prompt-overrides.error.duplicate" });
         picked.set(row.key, { row_id, row });
       }
       const keys = [...picked.keys()], by = promptEditor(caller, permissions());

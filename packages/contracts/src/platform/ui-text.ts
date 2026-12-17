@@ -89,6 +89,24 @@ export type TextArgValue =
   | { readonly kind: "list"; readonly items: readonly string[] };
 export type TextArgs = Readonly<Record<string, TextArgValue>>;
 
+/** The arguments a failure or reference carried across a boundary, keeping each value `TextArgs` allows; a malformed one is dropped, so its placeholder stays unfilled. */
+export function readTextArgs(raw: unknown): TextArgs | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const kept = Object.entries(raw).filter(([, value]) => isTextArgValue(value));
+  return kept.length ? Object.fromEntries(kept) as TextArgs : undefined;
+}
+
+function isTextArgValue(value: unknown): value is TextArgValue {
+  if (typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const arg = value as Record<string, unknown>;
+  if (arg.kind === "list") return Array.isArray(arg.items) && arg.items.every(item => typeof item === "string");
+  if (arg.kind === "number") return typeof arg.number === "number" && Number.isFinite(arg.number) && (arg.style === undefined || (TEXT_NUMBER_STYLES as readonly unknown[]).includes(arg.style));
+  if (arg.kind === "date") return typeof arg.at === "string" && (TEXT_DATE_STYLES as readonly unknown[]).includes(arg.style);
+  return false;
+}
+
 export interface UiTextTool {
   /** The result can go straight into HTML text and attributes. */
   (key: string, args?: TextArgs): string;

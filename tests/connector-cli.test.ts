@@ -64,7 +64,7 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
     setIdentity(2, "Alex");
     const b = await connectCli(home, { serviceId: "github", displayName: "Second" });
     assert.notEqual(a.connection.connection_id, b.connection.connection_id);
-    await assert.rejects(inspectCliConnection(home, a.connection.connection_id), /账号已改变/u);
+    await assert.rejects(inspectCliConnection(home, a.connection.connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-changed" });
     setIdentity(1, "New display name");
     const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     try {
@@ -88,7 +88,7 @@ test("ASC-03 ASC-04: official CLI fixed commands bind separate account identitie
     assert.ok(requests.some(row => JSON.stringify(row) === '["api","notifications"]'));
     assert.ok(requests.every(row => row.length === 2 && row[0] === "api" && ["user", "notifications"].includes(row[1])));
     withConnectorConnections(home, store => store.disconnect(a.connection.connection_id));
-    await assert.rejects(inspectCliConnection(home, a.connection.connection_id), /断开/u);
+    await assert.rejects(inspectCliConnection(home, a.connection.connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.disconnected" });
     setIdentity(2, "Alex");
     await inspectCliConnection(home, b.connection.connection_id);
   } finally { process.env.PATH = prior; rmSync(home, { recursive: true, force: true }); }
@@ -106,7 +106,7 @@ if(fs.existsSync(gate)){fs.writeFileSync(${JSON.stringify(entered)},'entered');c
     const input = { serviceId: "github", displayName: "Work" };
     const connected = await connectCli(home, input), id = connected.connection.connection_id;
     writeFileSync(gate, "hold");
-    const pending = connectCli(home, input), rejected = assert.rejects(pending, /检查期间连接已变化/);
+    const pending = connectCli(home, input), rejected = assert.rejects(pending, { code: "connector.connection.invalid", text_key: "workbench.connectors.error.check-changed" });
     const deadline = Date.now() + 5000;
     while (!existsSync(entered)) { assert.ok(Date.now() < deadline, "CLI identity request must reach the barrier"); await new Promise(resolve => setTimeout(resolve, 20)); }
     withConnectorConnections(home, store => store.remove(id));
@@ -144,7 +144,8 @@ if(fs.existsSync(${JSON.stringify(hold)})) {
     for (const mode of ["caller", "connection"] as const) {
       const controller = new AbortController();
       const pending = inspectCliConnection(home, id, true, controller.signal);
-      const rejected = assert.rejects(pending, /stop-check|连接已改变/);
+      const rejected = assert.rejects(pending, mode === "caller" ? (error: unknown) => error === controller.signal.reason
+        : { code: "connector.request.changed", text_key: "workbench.connectors.error.request-changed" });
       await waitFor(entered);
       if (mode === "caller") controller.abort(new Error("stop-check"));
       else withConnectorConnections(home, store => { store.setEnabled(id, false); store.setEnabled(id, true); });
@@ -190,11 +191,11 @@ else process.exit(1);`, { mode: 0o755 });
     const org = await connectCli(home, { serviceId: "sentry", displayName: "Organization" });
     assert.equal(org.connection.account_label, "work");
     writeFileSync(organizations, JSON.stringify([{ slug: "work", id: "1" }]));
-    await assert.rejects(inspectCliConnection(home, org.connection.connection_id), /账号已改变/u);
+    await assert.rejects(inspectCliConnection(home, org.connection.connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-changed" });
     writeFileSync(organizations, "[]");
-    await assert.rejects(inspectCliConnection(home, org.connection.connection_id), /账号身份/u);
+    await assert.rejects(inspectCliConnection(home, org.connection.connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-identity" });
     writeFileSync(response, JSON.stringify({ loggedIn: true, authType: "API Token", accounts: [{ id: "account-1", name: "Account" }] }));
-    await assert.rejects(connectCli(home, { serviceId: "cloudflare", displayName: "Ambiguous" }), /账号身份/u);
+    await assert.rejects(connectCli(home, { serviceId: "cloudflare", displayName: "Ambiguous" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-identity" });
   } finally { process.env.PATH = prior; rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -285,10 +286,11 @@ test("RAC-2415 a service id that names a prototype member is no CLI this Host kn
     const error = await actions.invoke(caller, connectorCliActions.prepare, { service_id, display_name: "Prototype", version: "1.2.3" })
       .then(() => null, (failure: unknown) => failure);
     assert.ok(error instanceof ActionError, `a refusal, not ${String(error)}`);
-    return { code: error.code, message: error.message };
+    return { code: error.code, text_key: error.text_key, message: error.message };
   };
   const missing = await refusal("no-such-service");
   assert.equal(missing.code, "connector.connection.invalid", "an unconfigured CLI is refused by the setup rules, not by what the prototype answered");
+  assert.equal(missing.text_key, "workbench.connectors.error.cli-unavailable");
   assert.deepEqual(await refusal("constructor"), missing);
   assert.deepEqual(await refusal("__proto__"), missing);
 });
@@ -301,11 +303,14 @@ test("RAC-2730 a service id that names a prototype member is not a configured CL
   };
   const missing = refusal("no-such-service");
   assert.ok(missing instanceof ConnectorCliError, "an unregistered service is refused by the CLI table");
-  assert.equal(missing.message, "此服务没有已配置的官方 CLI");
+  assert.equal(missing.code, "connector.connection.invalid");
+  assert.equal(missing.text_key, "workbench.connectors.error.cli-unavailable");
   for (const service of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
     const error = refusal(service);
     assert.ok(error instanceof ConnectorCliError,
       `${service} is refused as a missing CLI, not ${error instanceof Error ? error.constructor.name : String(error)}`);
+    assert.equal(error.code, missing.code);
+    assert.equal(error.text_key, missing.text_key);
     assert.equal(error.message, missing.message, `${service} gets the same answer as a service that is not configured`);
   }
 });

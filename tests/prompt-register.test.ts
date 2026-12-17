@@ -115,7 +115,7 @@ test("save, import confirmation and sync reject blank edits before changing hist
   const before = snapshot();
   let revision = 0;
   for (const body of ["", "   ", "\r\n", "\t", "\uFEFF", "\u3000", " \n\t\uFEFF\u3000"]) {
-    assert.throws(() => register.save(key, body, by), code("prompts.invalid"));
+    assert.throws(() => register.save(key, body, by), { code: "prompts.invalid", text_key: "workbench.prompts.error.empty" });
     assert.deepEqual(snapshot(), before);
     const data = { format: "molis.prompt-overrides", format_version: 1, exported_at: "2026-12-11T00:00:00Z",
       overrides: [{ owner_id: PLUGIN, prompt_id: "receive", title: "Receive", base_hash, body }] };

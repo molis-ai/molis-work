@@ -103,16 +103,16 @@ test("APR-11: each Surface round gets a new target; delayed old close cannot cle
   f.holdClose(async id => { if (id === f.attached[0]!.id) { entered.resolve(); await release.promise; } });
   const ending = first.release("completed"); await entered.promise;
   assert.equal(f.host.current("run-1", "session", "browser"), false);
-  await assert.rejects(f.attached[0]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget), /原轮次的界面已释放/);
+  await assert.rejects(f.attached[0]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" });
   const next = await f.attach("session"); next.noteRun("run-2");
   await f.attached[1]!.surface.observe("dom", sdkTarget);
   const nextContext = page.reads[1]!;
   assert.notEqual(oldContext, nextContext); assert.notEqual(f.attached[0]!.id, f.attached[1]!.id);
   release.resolve(); await ending; await first.release("completed");
   assert.deepEqual(page.releases, [oldContext]); assert.equal(f.host.current("run-2", "session", "browser"), true);
-  assert.throws(() => first.noteRun("run-2"), /原轮次的界面已释放/);
+  assert.throws(() => first.noteRun("run-2"), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" });
   assert.throws(() => f.host.review("run-1", "session", { kind: "effect", id: f.attached[0]!.id, revision: 1 },
-    { surface: "browser", scope: sdkTarget.scope, action: "text" }), /原观察与这项审查/);
+    { surface: "browser", scope: sdkTarget.scope, action: "text" }), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-mismatch" });
   await f.attached[1]!.surface.perform({ what: "key", keys: ["Enter"] }, sdkTarget);
   assert.deepEqual(page.inputs, [nextContext]); assert.deepEqual(await f.host.redact(new Uint8Array([42])), new Uint8Array([42]));
 });
@@ -152,7 +152,7 @@ test("APR-11: an original authority lost during driver discovery attaches nothin
 test("APR-11: closing the Surface owner rejects a delayed discovery without creating a target", async t => {
   const page = driver(), f = assembly(t, page.surface), entered = deferred(), release = deferred();
   f.find(async () => { entered.resolve(); await release.promise; return page.surface; });
-  const started = f.attach("session"), refused = assert.rejects(started, /界面|原轮次/);
+  const started = f.attach("session"), refused = assert.rejects(started, { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" });
   await entered.promise; await f.host.close(); release.resolve(); await refused;
   assert.equal(f.attached.length, 0);
 });
@@ -172,7 +172,7 @@ for (const finish of ["release", "revoke"] as const) test(`APR-11: ${finish} dur
   const old = await f.attach("session", control.control); old.noteRun("old");
   f.read(async () => { entered.resolve(); await release.promise; return "private old body"; });
   const action = f.attached[0]!.surface.perform({ what: "text", body: { kind: "resource", id: "old-body", revision: 1 } }, sdkTarget);
-  const refused = assert.rejects(action, /原轮次|original authority/); await entered.promise;
+  const refused = assert.rejects(action, finish === "release" ? { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" } : /original authority expired/); await entered.promise;
   if (finish === "release") await old.release(); else control.expire();
   release.resolve(); await refused;
   await old.release(); const next = await f.attach("session"); next.noteRun("new");
@@ -198,7 +198,7 @@ test("APR-13: a delayed approval description remains tied to its original Run an
   page.surface.focusedField = async context => { described.push(context); entered.resolve(); await release.promise; return { label: "Old field", sensitive: false }; };
   const review = (runId: string, index: number) => f.host.review(runId, "session", { kind: "effect", id: f.attached[index]!.id, revision: 1 },
     { surface: "browser", scope: sdkTarget.scope, action: "text" });
-  const description = review("old", 0).describe("text", "type text", "old secret"), refused = assert.rejects(description, /原轮次/);
+  const description = review("old", 0).describe("text", "type text", "old secret"), refused = assert.rejects(description, { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-released" });
   await entered.promise; await first.release(); const second = await f.attach("session"); second.noteRun("new");
   release.resolve(); await refused; assert.equal(described.length, 1);
   assert.equal(f.host.current("old", "session", "browser"), false); assert.equal(f.host.current("new", "another-session", "browser"), false);
@@ -208,9 +208,10 @@ test("APR-13: a delayed approval description remains tied to its original Run an
 
 test("APR-11: failing cleanup stays retryable and does not report the shared driver as closed", async t => {
   const page = driver(), f = assembly(t, page.surface); let failure = true;
-  page.surface.release = async context => { page.releases.push(context); if (failure) throw new Error("original cleanup failed"); };
+  const cleanupFailure = new Error("original cleanup failed");
+  page.surface.release = async context => { page.releases.push(context); if (failure) throw cleanupFailure; };
   const first = await f.attach("session");
-  await assert.rejects(first.release(), /原轮次界面尚未完成释放/);
+  await assert.rejects(first.release(), (error: unknown) => error instanceof AggregateError && error.errors.length === 1 && error.errors[0] === cleanupFailure);
   assert.equal(f.targets.size, 1); failure = false; await first.release(); assert.equal(f.targets.size, 0);
   assert.equal(page.releases[0], page.releases[1]);
   const next = await f.attach("session"); next.noteRun("new"); assert.equal(f.host.current("new", "session", "browser"), true);
@@ -429,7 +430,7 @@ test("APR-11 / BL-360: a failed stop save keeps the original Surface and waiter;
     () => f.adapter.control(run.ref, { kind: "stop" }));
   const failed = assert.rejects(stopping, error => error instanceof Error && "code" in error && error.code === "agent.control_failed" && error.cause === saveFailure);
   await entered.promise;
-  assert.throws(() => context.assertCurrent(), /正在停止/);
+  assert.throws(() => context.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.round-stopping" });
   assert.equal(page.releases.length, 0);
   const temporarily = await f.queue.decisions(review.review_id);
   assert.equal(temporarily.approve.available, false); assert.equal(temporarily.reject.available, true);

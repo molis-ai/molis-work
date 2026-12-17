@@ -62,13 +62,13 @@ test("AC-09: a person can permanently allow an in-boundary command in UPS; exact
 test("out-of-boundary commands, file edits and rejections cannot become standing rules", async () => {
   const { queue, executed, ask, command } = harness();
   await ask("escalated", "s1", command(["publish"], true));
-  await assert.rejects(queue.respond({ review_id: "escalated", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), /执行边界内的命令/);
+  await assert.rejects(queue.respond({ review_id: "escalated", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-review.error.remember-command" });
   await ask("unspecified", "s1", command(["run", "x"], "absent"));
-  await assert.rejects(queue.respond({ review_id: "unspecified", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), /执行边界内的命令/);
+  await assert.rejects(queue.respond({ review_id: "unspecified", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-review.error.remember-command" });
   await ask("edit", "s1", { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "a", after_text: "b" }, "text-edit");
-  await assert.rejects(queue.respond({ review_id: "edit", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), /执行边界内的命令/);
+  await assert.rejects(queue.respond({ review_id: "edit", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-review.error.remember-unsupported" });
   await ask("rejected", "s1", command(["test"]));
-  await assert.rejects(queue.respond({ review_id: "rejected", version: "proposal-1", decision: "reject", actor_id: "alice", remember: "permanent" }), /执行边界内的命令/);
+  await assert.rejects(queue.respond({ review_id: "rejected", version: "proposal-1", decision: "reject", actor_id: "alice", remember: "permanent" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-review.error.remember-unsupported" });
   assert.deepEqual(executed, [], "a refused rule request grants nothing, not even the single approval");
   for (const id of ["escalated", "unspecified", "edit", "rejected"]) assert.equal(queue.receipt(id)!.status, "pending");
   await ask("again", "s1", command(["test"]));
@@ -81,7 +81,7 @@ test("a command that names extra paths or the network is approved once, never as
   const widened = { ...command(["install"]), grants: { paths: [{ path: "/Users/me/.npmrc", access: "read" as const }], network: true } };
   await ask("granted", "s1", widened);
   assert.equal(queue.receipt("granted")!.status, "pending", "the efficient workspace never answers a command that names extra access");
-  await assert.rejects(queue.respond({ review_id: "granted", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), /执行边界内的命令/);
+  await assert.rejects(queue.respond({ review_id: "granted", version: "proposal-1", decision: "approve", actor_id: "alice", remember: "permanent" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-review.error.remember-command" });
   assert.equal(queue.receipt("granted")!.status, "pending");
   assert.equal((await queue.respond({ review_id: "granted", version: "proposal-1", decision: "approve", actor_id: "alice", lifespan: "once" })).status, "approved");
   await ask("plain", "s1", command(["install"]));
@@ -129,13 +129,13 @@ test("105-1a: the efficient workspace runs an in-boundary command in a working s
   // Back to cautious: the tier's answer no longer holds, and the next command is asked.
   const held = await queue.matchRule(permissionOf(command(["test"]))!, true);
   await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
-  assert.throws(() => held!.assertCurrent(), /不再按高效工作区自动执行/);
+  assert.throws(() => held!.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" });
   await ask("after", "s1", command(["test"]));
   assert.equal(queue.receipt("after")!.status, "pending");
 
   // Efficient again: the new tier is a new grant. The answer held under the old one stays void; only a new request is answered.
   await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
-  assert.throws(() => held!.assertCurrent(), /不再按高效工作区自动执行/);
+  assert.throws(() => held!.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" });
   await ask("regranted", "s1", command(["test"]));
   assert.equal(queue.receipt("regranted")!.status, "approved");
   assert.equal(queue.receipt("after")!.status, "pending", "a request already waiting for the person is not answered by the new grant");
@@ -151,7 +151,7 @@ test("105-1a: a write into the round's read-write folder is answered by the fold
   assert.equal(byDefault?.source.id, "dir:write:work", "with no switch stored, the folder itself is the source");
   assert.equal(await queue.matchRule(folderWritePermission(owner, "work", false), true), undefined, "a round with its own work selection asks");
   await permissions.setDirectoryAccess(PERSON, BOARD, "work", "read-only");
-  assert.throws(() => byDefault!.assertCurrent(), /只读/, "switched to read-only, the answer no longer holds before the write");
+  assert.throws(() => byDefault!.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.folder-read-only" }, "switched to read-only, the answer no longer holds before the write");
   assert.equal(await queue.matchRule(folderWritePermission(owner, "work", true), true), undefined, "a read-only folder is asked");
   await permissions.setDirectoryAccess(PERSON, BOARD, "work", "read-write");
   const switched = await queue.matchRule(folderWritePermission(owner, "work", true), true);

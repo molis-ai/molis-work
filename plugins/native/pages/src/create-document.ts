@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { PagesRecord } from "./contract.js";
 import type { NewDocument } from "./action-schema.js";
 import type { PagesStore } from "./store.js";
+import { pagesErrors } from "./error.js";
 
 /** What `pages.create` answers: the document, and the one-time creation token only when this call made it. */
 export interface CreatedPagesDocument {
@@ -24,8 +25,8 @@ export function createPagesDocument(store: PagesStore, fields: NewDocument, requ
   const request_hash = createHash("sha256").update(JSON.stringify(fields)).digest("hex");
   let creation_token: string | undefined;
   const replay = {
-    changed: "同一个请求的内容已改变，请重新发起",
-    removed: "这个请求已完成，但其中的文档已被删除；不会重新创建",
+    changed: () => pagesErrors.unavailable("Document content changed on creation replay", { key: "pages.error.creation-changed" }),
+    removed: () => pagesErrors.unavailable("Created document was deleted before replay", { key: "pages.error.creation-removed" }),
     onCreate: (made: readonly PagesRecord[]) => { creation_token = store.keepCreation(made[0]!); },
   };
   const [made] = store.importDocuments({ request_id: requestId, request_hash, ...(folder_id === undefined ? {} : { folder_id }), documents: [document], replay });

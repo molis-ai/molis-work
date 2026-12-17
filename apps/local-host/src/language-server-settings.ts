@@ -1,3 +1,5 @@
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { readWorkbenchText } from "./ui-error-words.js";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { BUILTIN_LANGUAGE_SERVERS, languageServerSettings } from "@molis-ai/molis-work-service-agent-host";
@@ -23,8 +25,8 @@ export function codeIntelligenceConfig(homeDirectory: string | undefined): {
   const toolsRoot = path.join(homeDirectory, "tools", "language-servers");
   // Without the person's file, the built-in servers found on this machine still answer (A4); nothing is downloaded.
   if (!existsSync(file)) return { servers: BUILTIN_LANGUAGE_SERVERS, downloadsAllowed: false, toolsRoot };
+  let parsed: unknown;
   try {
-    let parsed: unknown;
     parsed = JSON.parse(readFileSync(file, "utf8"));
     const settings = languageServerSettings(parsed);
     return {
@@ -35,11 +37,15 @@ export function codeIntelligenceConfig(homeDirectory: string | undefined): {
       toolsRoot,
       ...(settings.registry === undefined ? {} : { registry: settings.registry }),
     };
-  } catch (error) {
+  } catch {
     /*
      * The file is optional and hand-written: a typo in it disables code intelligence and says why, but must not stop the
      * whole Agent Host — every other action would be unavailable until the person found and fixed it.
      */
-    return { servers: [], downloadsAllowed: false, toolsRoot, problem: `language-servers.json 读不了：${(error as Error).message}` };
+    // The readiness port takes display text. Never echo a parser exception containing the file's contents.
+    const problem = isRecord(parsed) && parsed.downloads === "allow" && parsed.registry === undefined
+      ? readWorkbenchText("workbench.language-server.error.download-source")
+      : readWorkbenchText("workbench.language-server.error.settings-invalid");
+    return { servers: [], downloadsAllowed: false, toolsRoot, problem };
   }
 }

@@ -3,6 +3,7 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialLabel, methodLabel } from "./material-labels.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
+import { codingTimelineWords } from "./timeline-words.js";
 import { codingReportInputsMarkdown } from "./report-inputs.js";
 import { roundRequest, type CodingRunView } from "./rounds.js";
 import { activeLeafSteps } from "./recovery-parts.js";
@@ -11,7 +12,7 @@ import type { PluginArtifactClient, PluginStartContext } from "@molis-ai/molis-w
 import type { AgentCommandOutput, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingUsageSummary } from "./usage.js";
 import { codingGoalVersionLabel } from "./goal-versions.js";
-import { childStepLabel, codingLocalFailure, codingText } from "./words.js";
+import { childStepLabel, codingErrors, codingText } from "./words.js";
 import { CODING_REPORT_TYPE, type CodingReport } from "./artifacts.js";
 
 import { readCodingChangeSet } from "./changeset.js";
@@ -73,7 +74,7 @@ export function readCodingExecutionReport(artifacts: PluginArtifactClient, sessi
     || artifact.version !== 1 || artifact.artifact_type_id !== CODING_REPORT_TYPE || artifact.schema_version !== 1
     || !report || report.source?.session_id !== sessionId || report.run_id !== runId
     || typeof report.body_markdown !== "string" || typeof report.title !== "string") {
-    throw codingLocalFailure("coding.server.report-mismatch", "保存的报告与当前会话或执行不匹配，不能替换成另一轮结果");
+    throw codingErrors.invalid("Saved report belongs to another session or run", { key: "coding.server.report-mismatch" });
   }
   return { report, reference, version: artifact.version, saved_at: artifact.created_at };
 }
@@ -97,11 +98,13 @@ export function createCodingExecutionReport(input: {
 }): CodingExecutionReport {
   const { run } = input;
   if (!isTerminalAgentPhase(run.phase)) {
-    throw codingLocalFailure("coding.server.report-not-ready", "这一轮尚未结束或仍需核对结果，暂不能保存报告");
+    throw codingErrors.invalid("Cannot save a report until the round settles", { key: "coding.server.report-not-ready" });
   }
   const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
   // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.
   const task = roundRequest(run) || codingText("coding.turn.request-unavailable");
+  // Why the round ended, in the same words its card says; the run's `stop_reason` is for developers.
+  const failure = run.phase === "completed" ? null : codingTimelineWords(codingText).explainFailure(run);
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
   const supplemental = codingReportInputsMarkdown(run, literal);
   const commandEvidence = input.commands.map(({ call_id, output }) => {
@@ -172,7 +175,7 @@ export function createCodingExecutionReport(input: {
     ...(input.goal_source_error ? { goal_source_error: structuredClone(input.goal_source_error) } : {}),
     frozen: structuredClone(frozen), usage: structuredClone(run.usage), commands: structuredClone(input.commands),
     body_markdown: [
-      section(codingText("coding.report.doc.status"), `${codingText("coding.report.doc.status-body", { phase: phase(run.phase) })}\n${codingText("coding.report.doc.status-ended", { ended: run.ended_at ?? codingText("coding.report.doc.ended-unrecorded") })}${run.stop_reason ? `\n${literal(run.stop_reason)}` : ""}`),
+      section(codingText("coding.report.doc.status"), `${codingText("coding.report.doc.status-body", { phase: phase(run.phase) })}\n${codingText("coding.report.doc.status-ended", { ended: run.ended_at ?? codingText("coding.report.doc.ended-unrecorded") })}${failure ? `\n${failure.title}${codingText("coding.timeline.colon")}${failure.hint}` : ""}`),
       section(codingText("coding.report.doc.delivered-heading"), deliveredSummary),
       section(codingText("coding.report.doc.verified-heading"), verifiedSummary),
       section(codingText("coding.report.doc.remaining-heading"), remainingSummary),

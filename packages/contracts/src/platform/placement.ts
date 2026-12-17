@@ -245,7 +245,7 @@ export interface PlacementRelationOptions {
 export function definePlacementRelationAction<R extends PlacementRelationRole>(relation: string, role: R, capabilityId: string, 
   options: PlacementRelationOptions): ActionDefinition<RelationInput<R>, RelationOutput<R>> {
   const reads = role === "list" || role === "candidates";
-  if (role === "list" && !options.target) throw new ActionError("actions.definition_invalid", "关联的 list 一步要写明另一端是什么");
+  if (role === "list" && !options.target) throw new ActionError("actions.definition_invalid", "Link listing requires a target kind", { text_key: "common.error.invalid" });
   return { capability_id: capabilityId, operation: reads ? "query" : "command", action: { title: options.title, description: options.description,
     kind: reads ? "query" : "operation", scope: "project", scheduling: "concurrent", effect: reads ? "read" : "local_write",
     audiences: [...options.audiences ?? (reads ? ["user", "agent", "workflow", "mcp"] : ["user", "agent", "mcp"])], permissions: [...options.permissions], subject_kinds: [...options.kinds],
@@ -256,8 +256,8 @@ export function definePlacementRelationAction<R extends PlacementRelationRole>(r
 
 /** The source partition is the caller's project; moving to where it already is has nothing to do. */
 export function placementSourceProject(caller: ActionCallContext, to: string): string {
-  if (!caller.project_id) throw new ActionError("actions.project_required", "请在对象所在的位置里移动或复制");
-  if (caller.project_id === to) throw new ActionError("placement.same_location", "它已经在这个位置");
+  if (!caller.project_id) throw new ActionError("actions.project_required", "Move or copy requires the source project", { text_key: "workbench.placement.error.source-required" });
+  if (caller.project_id === to) throw new ActionError("placement.same_location", "Source and destination are the same", { text_key: "workbench.index.s-already-here" });
   return caller.project_id;
 }
 
@@ -269,7 +269,7 @@ export function bindObjectMoveHandler(definition: ActionDefinition<PlacementMove
 export function bindObjectCopyHandler(definition: ActionDefinition<PlacementCopyInput, PlacementResult>,
   copy: (input: PlacementCopyInput & { from_project_id: string }, caller: ActionExecutionContext) => PlacementResult | Promise<PlacementResult>): ActionHandlerBinding {
   return bindActionHandler(definition, (input, caller) => {
-    if (!caller.project_id) throw new ActionError("actions.project_required", "请在对象所在的位置里复制");
+    if (!caller.project_id) throw new ActionError("actions.project_required", "Copy requires the source project", { text_key: "workbench.placement.error.source-required" });
     return copy({ ...input, from_project_id: caller.project_id }, caller);
   });
 }

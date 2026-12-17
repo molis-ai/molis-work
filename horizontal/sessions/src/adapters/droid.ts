@@ -28,7 +28,7 @@ export const droidAdapter: ExternalSessionSourceAdapter = {
     }
     const res = await context.ports.commands.run(context.entry_id, spec.argv, signal);
     if (res.exit_code !== 0) {
-      throw sessionSourceFailure("read_error", res.stderr || "droid search exited with error", true);
+      throw sessionSourceFailure("read_error", "Droid session discovery failed", true);
     }
     let parsed: unknown;
     try {
@@ -84,7 +84,7 @@ export const droidAdapter: ExternalSessionSourceAdapter = {
     const argv = spec.argv.map(part => (part === "{query}" ? trimmed : part));
     const res = await context.ports.commands.run(context.entry_id, argv, signal);
     if (res.exit_code !== 0) {
-      throw sessionSourceFailure("read_error", res.stderr || "droid search failed", true);
+      throw sessionSourceFailure("read_error", "Droid session search failed", true);
     }
     let parsed: unknown;
     try {

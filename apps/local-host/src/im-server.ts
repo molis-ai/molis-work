@@ -3,13 +3,17 @@ import { cloudImHttp } from "./cloud-im-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
-import { openServerDatabase, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
+import { ImError, openServerDatabase, Identity, ServerEvents, ContinuityService, createServerRequestHandler, createImDomain, type ServerOptions } from "@molis-ai/molis-work-module-local-collab";
 import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { DISCUSSION_HOME_STORE } from "./home-table-schemas.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussion-surfaces.js";
 import { platformChanged } from "./platform-changes.js";
-import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sendLocalWebRefusal } from "./web-http.js";
+
+const imErrors = defineErrorCodes("im", { stopping: "unavailable" });
+const serverErrors = defineErrorCodes("im.server", { host_denied: "forbidden", catalog_unavailable: "internal" });
 
 /** Only the IM surface is mounted here; the shared server owns identity and transport. */
 export function createLocalImServer(homeDirectory: string, projectFor?: DiscussionProjectLookup, localHost?: MolisWorkLocalHost, cloud?: CloudImClient, teamSpace=false) {
@@ -40,13 +44,11 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
       const connect = url.pathname.match(/^\/projects\/([^/]+)\/api\/im\/connect$/);
       if (!connect && url.pathname !== "/im" && !url.pathname.startsWith("/im/")) return false;
       if (teamSpace && (connect || url.pathname.startsWith("/im/api"))) {
-        response.writeHead(403, {"content-type":"application/json","cache-control":"no-store"});
-        response.end(JSON.stringify({error:readErrorWord("common.error.forbidden")}));
+        sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Local discussion is disabled in team spaces", { text_key: "common.error.forbidden" }));
         return true;
       }
       if (stopping) {
-        response.writeHead(503, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        response.end(JSON.stringify({ code: "im.stopping", error: readErrorWord("common.error.service-stopping") }));
+        sendLocalWebRefusal(response, imErrors.stopping("Discussion service is stopping", { key: "common.error.service-stopping" }));
         return true;
       }
       const host = request.headers.host;
@@ -57,8 +59,7 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
           || (address.port || "80") !== (listening.port || "80")) throw new Error("host mismatch");
         origin = address.origin;
       } catch {
-        response.writeHead(403, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
-        response.end(JSON.stringify({ code: "im.server.host_denied", error: readErrorWord("common.error.forbidden") }));
+        sendLocalWebRefusal(response, serverErrors.host_denied("Discussion request host mismatch", { key: "common.error.forbidden" }));
         return true;
       }
       const current = resources ??= initialize();
@@ -66,12 +67,15 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
       // operator bridge is unavailable on the shared/public Server transport.
       if (connect) {
         try {
-          if (request.method !== 'POST' || !projectFor) throw new Error(readErrorWord("common.error.method-not-allowed"));
+          if (request.method !== 'POST' || !projectFor) throw new ActionError("actions.forbidden", "Discussion connection is not allowed on this route", { text_key: "common.error.forbidden" });
           let project: { id: string; title: string } | null;
           // A catalog that cannot be read is the service's failure (written where it was read), not a project the caller may not join.
           try { project = await projectFor(decodeURIComponent(connect[1]!)); }
-          catch { response.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); response.end(JSON.stringify({ code: 'im.server.catalog_unavailable', error: readErrorWord("common.error.unavailable") })); return true; }
-          if (!project) throw new Error(readErrorWord("common.error.not-found"));
+          catch {
+            sendLocalWebRefusal(response, serverErrors.catalog_unavailable("Discussion project catalog unavailable", { key: "common.error.internal" }));
+            return true;
+          }
+          if (!project) throw new ActionError("actions.forbidden", "Discussion project not found", { text_key: "common.error.not-found" });
           let session = current.identity.session(request);
           const stored = current.continuity.projectOwner(project.id);
           // Possession of the host control token authorizes this local operator.
@@ -90,8 +94,9 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
           response.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});
           response.end(JSON.stringify({ok:true}));
         } catch (error) {
-          response.writeHead(403,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});
-          response.end(JSON.stringify({error:localizeWebErrorMessage(error, "common.error.forbidden")}));
+          sendLocalWebRefusal(response, error instanceof ImError
+            ? new ActionError(error.code, "Discussion connection refused", { kind: "forbidden", text_key: "common.error.forbidden", cause: error })
+            : error);
         }
         return true;
       }

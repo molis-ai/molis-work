@@ -1,5 +1,5 @@
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { sessionsErrors, type ExternalSessionActivity, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import { sessionsErrors as errors, type ExternalSessionActivity, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import {
   sessionSourceFailure,
@@ -33,9 +33,9 @@ function isGhPermissionOrLoginFailure(stderr: string): boolean {
 
 function classifyGhFailure(stderr: string): ActionError {
   if (isGhPermissionOrLoginFailure(stderr)) {
-    return sessionSourceFailure("login_expired", stderr || "GitHub CLI login expired or missing repo scope", false);
+    return sessionSourceFailure("login_expired", "GitHub CLI login expired or repository access denied", false);
   }
-  return sessionSourceFailure("read_error", stderr || "GitHub CLI agent-task command failed", true);
+  return sessionSourceFailure("read_error", "GitHub CLI agent-task command failed", true);
 }
 
 function mapCopilotState(raw: unknown): ExternalSessionActivity {
@@ -201,14 +201,14 @@ export const copilotCodingAgentAdapter: ExternalSessionSourceAdapter = {
 
   async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
     if (!isValidNativeId(nativeId)) {
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("Invalid native session ID", { key: "common.error.not-found" });
     }
     if (!context.connection_id) {
-      throw sessionsErrors.needs_login("云端来源尚未连接账号");
+      throw errors.needs_login("Cloud session source has no account connection", { key: "workbench.sessions.error.login-required" });
     }
     const readSpec = context.tool.sessions.read;
     if (readSpec.via !== "command") {
-      throw sessionsErrors.source_unsupported("该来源暂不支持读取对话内容");
+      throw errors.source_unsupported("Source does not support reading session history", { key: "workbench.sessions.error.history-unsupported" });
     }
     const argv = readSpec.argv.map(part => (part === "{session_id}" ? nativeId : part));
     const result = await context.ports.connections.command(context.connection_id, context.entry_id, argv, signal);
@@ -217,12 +217,12 @@ export const copilotCodingAgentAdapter: ExternalSessionSourceAdapter = {
       const lower = result.stderr.toLowerCase();
       // Decision 90 fallback: GitHub CLI stderr has no structured error code for this read. Only selects the refusal shown.
       if (lower.includes("not found") || lower.includes("could not find") || lower.includes("http 404")) {
-        throw sessionsErrors.not_found("外部会话不存在或已被移除");
+        throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
       }
       if (isGhPermissionOrLoginFailure(result.stderr)) {
-        throw sessionSourceFailure("login_expired", "GitHub CLI 登录状态已失效，或缺少 repo 权限", false);
+        throw sessionSourceFailure("login_expired", "GitHub CLI login expired or repository access denied", false);
       }
-      throw sessionsErrors.read_failed("读取 Copilot 编码 Agent 任务日志失败");
+      throw errors.read_failed("Failed to read the Copilot coding task log", { key: "workbench.sessions.read-failed" });
     }
 
     const entries = parseCopilotLogEntries(result.stdout);

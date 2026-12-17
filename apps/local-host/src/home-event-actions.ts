@@ -47,7 +47,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
     const display = typeof recentOnly === "object" ? recentOnly : undefined;
     const sources = directory.filter(view => isSource(view) && (!recentOnly || !!view.action.recent_event_kinds?.length)
       && (!display || display.select(view)) && (!pinned || same(pinned, { ...view, provider_id: view.provider.provider_id })));
-    if (pinned && sources.length !== 1) throw new ActionError("actions.event_source_changed", "原事项提供方已不可访问，请重新读取首页");
+    if (pinned && sources.length !== 1) throw new ActionError("actions.event_source_changed", "Original home event source unavailable", { text_key: "workbench.home.error.source-changed" });
     const events: HomeEventView[] = [], issues: string[] = [];
     // A source that failed while reading is not reported again as withdrawn: the same reference is one line, by its exact identity.
     const issue = (view: ActionView, message: string) => { issues.push(message); display?.issue(view, message); };
@@ -101,7 +101,7 @@ export function createHomeEventReader(client: HostActionClient, recommendations?
     const current = await matchingActions(client, caller, isSource);
     // Only sources that were read can have been withdrawn during the read; ones unavailable from the start were handled above.
     const withdrawn = sources.filter(source => source.availability.available && !current.some(view => view.capability_id === source.capability_id && view.provider.provider_id === source.provider.provider_id && view.availability.available));
-    if (pinned && withdrawn.length) throw new ActionError("actions.event_source_changed", "事项提供方在读取期间已失效");
+    if (pinned && withdrawn.length) throw new ActionError("actions.event_source_changed", "Home event source withdrawn during read", { text_key: "workbench.home.error.source-changed" });
     for (const source of withdrawn) if (!reported.has(sourceKey(source))) {
       issue(source, uiText.text("common.punctuation.label-value", { label: source.action.title, value: uiText.text("workbench.home-event-actions.source-unavailable") }));
     }
@@ -116,10 +116,10 @@ export function createHomeEventHandlers(client: HostActionClient, recommendation
     bindActionHandler(homeEventActions.events, (input, caller) => collect(caller, input)),
     bindActionHandler(homeEventActions.openEvent, async (input, caller) => {
       const event = (await collect(caller, input.window, input.source)).events.find(event => event.event_id === input.event_id);
-      if (!event?.open || !isDeepStrictEqual(event.open, input.target)) throw new ActionError("actions.event_changed", "事项或打开目标已变化，请重新读取后选择");
+      if (!event?.open || !isDeepStrictEqual(event.open, input.target)) throw new ActionError("actions.event_changed", "Home event or open target changed", { text_key: "workbench.home.error.item-changed" });
       await caller.validate_authority?.(input.source);
       if (!(await matchingActions(client, caller, isSource)).some(view => same(input.source, { ...view, provider_id: view.provider.provider_id }) && view.availability.available)) {
-        throw new ActionError("actions.event_source_changed", "原事项提供方已失效，请重新读取首页");
+        throw new ActionError("actions.event_source_changed", "Original home event source unavailable", { text_key: "workbench.home.error.source-changed" });
       }
       return { target: event.open };
     }),

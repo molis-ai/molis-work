@@ -62,7 +62,7 @@ function inspectTools(value: unknown, path: string, parse: (value: unknown) => u
   try {
     parse(value);
     // The parsers bound the lists. JSON validation also refuses sparse arrays and objects with a custom prototype.
-    assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); });
+    assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason, { key: "common.error.invalid" }); });
   } catch (error) {
     return [{ path, reason: error instanceof Error ? error.message : "工具列表无效" }];
   }

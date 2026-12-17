@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // W3-01 F: 设置 › 诊断 looks a call up by its 诊断编号, and the call history shows the id of each row. The pages are served by the real Host
@@ -87,7 +88,9 @@ test("the diagnostics page lists the rows of the operation whose 诊断编号 is
     // A call of no project is found too, and says so; it links to the call history of Home.
     const home = rowsOf(await read("/settings/diagnostics?call=d4e5f607"))[0]!;
     assert.match(home, /写入磁盘/);
-    assert.match(home, /失败原因：磁盘已满/, "a command that ran and failed keeps the line of what went wrong");
+    assert.match(home, /test\.disk_full/);
+    assert.ok(home.includes(`失败原因：${readErrorWord("common.error.internal", "zh")}`));
+    assert.doesNotMatch(home, /磁盘已满/, "the developer diagnostic stays in the log");
     assert.match(home, /不属于任何项目/);
     assert.match(home, /href="\/settings\/history"/);
   });
@@ -229,7 +232,8 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
     const failed = { ok: false, code: "test.sync_failed", message: "无法读取 <目录>" };
     record(E1, "test.fixture.sync", "保存配置", failed);
     t.mock.timers.tick(2000);
-    record(E2, "test.fixture.sync", "保存配置", failed);
+    record(E2, "test.fixture.sync", "保存配置", { ...failed, message: "Another diagnostic for the same failure" });
+    record(C, "test.fixture.run", "运行", { ok: false, code: "actions.model_required", message: "No configured model" });
 
     // VUX-52 / VUX-56 / VUX-58: the actual HTTP entry points share the same view and expose the diagnostic copy hook.
     for (const path of ["/settings/diagnostics", `/settings/history?project=${projectId}`]) {
@@ -258,12 +262,16 @@ test("B27-UI-05/06 · F-01/F-02: both call views show local time and keep techni
           assert.match(time?.[2] ?? "", /^11\/3\/2026, 10:19:43 PM$/);
           assert.match(folded!, /Same result 2 times in a row, first at 11\/3\/2026, 10:19:41 PM/);
           // English takes its label separator from common.punctuation.label-separator (": ") since #2035.
-          assert.match(folded!, /Reason for failure: 无法读取 &lt;目录&gt;/);
+          assert.match(folded!, /Reason for failure: /);
         } else {
           assert.match(time?.[2] ?? "", /^2026\/11\/3 22:19:43$/);
           assert.match(folded!, /连续 2 次相同结果，最早 2026\/11\/3 22:19:41/);
-          assert.match(folded!, /失败原因：无法读取 &lt;目录&gt;/);
+          assert.match(folded!, /失败原因：/);
         }
+        assert.ok(folded!.includes(readErrorWord("common.error.internal", locale)));
+        assert.doesNotMatch(byId(E2), /无法读取|&lt;目录&gt;|<目录>|Another diagnostic/);
+        assert.ok(byId(C).includes(readErrorWord("common.error.model-required", locale)));
+        assert.doesNotMatch(byId(C), /No configured model/);
         assert.doesNotMatch(folded!, /test\.sync_failed/);
         assert.match(foldedDetails!, /test\.sync_failed/);
       }

@@ -31,7 +31,7 @@ export function homeObjectClick(target: Record<string, unknown>, owner: string, 
   if (Object.keys(target).length !== (placement ? 4 : 3) || placement && (!revision || revision.length > 200)
     || !placement && Object.hasOwn(target, "revision") || !isRecord(subject) || Object.keys(subject).length !== 2
     || typeof subject.id !== "string" || !subject.id.length || subject.id.length > 1000
-    || typeof subject.kind !== "string" || !subject.kind.length || subject.kind.length > 200) throw new ActionError("actions.input_invalid", "首页对象无效");
+    || typeof subject.kind !== "string" || !subject.kind.length || subject.kind.length > 200) throw new ActionError("actions.input_invalid", "Invalid home subject", { text_key: "common.error.invalid" });
   const entry = sample.catalog.entries.find(entry => entry.plugin.plugin_id === owner && entry.record.state === "running"
     && canonicalJsonText(entry.installation, "null") === canonicalJsonText(target.installation, "null"));
   if (!entry) throw homeChanged();
@@ -94,8 +94,8 @@ export async function rereadSurfaceFallback(reader: ActionView, subject: ActionS
     current();
     // A read that ran out of time or was cancelled says so, in the platform's own words (never the owner's message or details); any other
     // refusal by the owner proves nothing, as before.
-    if (control.signal?.aborted || actionErrorKind(error) === "cancelled") throw new ActionError("actions.cancelled", "读取已取消");
-    if (actionErrorKind(error) === "timeout") throw new ActionError("actions.timeout", "读取超时");
+    if (control.signal?.aborted || actionErrorKind(error) === "cancelled") throw new ActionError("actions.cancelled", "Read cancelled", { text_key: "common.error.cancelled" });
+    if (actionErrorKind(error) === "timeout") throw new ActionError("actions.timeout", "Read timed out", { text_key: "common.error.timeout" });
     throw homeChanged();
   }
   current();

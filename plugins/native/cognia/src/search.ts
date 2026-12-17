@@ -33,7 +33,7 @@ export function createCogniaSearchHandlers(withStore: <T>(run: (store: CogniaSto
       let material: Material;
       try { material = store.read(input.subject_id); }
       catch (error) {
-        if ((error as { code?: string })?.code === "cognia.not_found") throw cogniaErrors.not_found("资料已删除");
+        if ((error as { code?: string })?.code === "cognia.not_found") throw cogniaErrors.not_found("Material not found", { key: "cognia.error.material-not-found" });
         throw error;
       }
       return subjectContextPage({ subject: { kind: "cognia_material", id: material.id }, revision: revisionOf(material), title: titleOf(material),

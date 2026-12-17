@@ -23,16 +23,16 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   const { context, actor_id } = input;
   const { manifest } = input;
   if (manifest.plugin_uuid !== context.plugin_id) {
-    throw pluginArtifactErrors.plugin_denied("Host 的 Plugin Manifest 与安装上下文不匹配");
+    throw pluginArtifactErrors.plugin_denied("Artifact manifest and installation do not match", { key: "common.error.forbidden" });
   }
   const permissions = manifest.permissions.map(item => item.permission);
   const denied = (reason: string): ActionAvailability => {
-    const error = pluginArtifactErrors.plugin_denied(reason);
-    return { available: false, code: error.code, kind: error.kind, reason: error.message };
+    const error = pluginArtifactErrors.plugin_denied(reason, { key: "common.error.forbidden" });
+    return { available: false, code: error.code, kind: error.kind, reason, text_key: error.text_key };
   };
   const available = (permission: string): ActionAvailability => {
     try { context.requireGrant(permission); return { available: true }; }
-    catch (error) { return denied((error as Error).message); }
+    catch { return denied("Artifact permission not granted"); }
   };
   const operations = createPluginArtifactOperations({ api: input.api, process: input.process, manifest,
     project_id: input.project_id, actor_id, author: input.author, assertInput: input.assertInput, assertCallerCurrent: input.assertCallerCurrent,
@@ -69,11 +69,11 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
       kind: "system", project_id: input.actions.project_id },
     definitions,
     availability: call => call.actor_id === actor_id && call.plugin_install_id === context.install_id
-      ? { available: true } : denied("成果 SDK 属于其他安装实例或用户"),
+      ? { available: true } : denied("Artifact client belongs to another installation or actor"),
     handlers,
   }) : () => {};
   const invoke = (definition: ActionDefinition | undefined, value: unknown) => {
-    if (!definition) throw pluginArtifactErrors.plugin_denied("Manifest 未声明该成果权限");
+    if (!definition) throw pluginArtifactErrors.plugin_denied("Undeclared artifact permission", { key: "common.error.forbidden" });
     // Also guards retained clients after a provider is replaced with the same stable identity.
     context.requireGrant(definition.action.permissions[0]!);
     return input.actions.client.invokeSync(caller, definition, value);

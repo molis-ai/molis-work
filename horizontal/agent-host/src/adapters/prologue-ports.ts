@@ -83,10 +83,17 @@ export interface PrologueRunPort {
   cancel(): Promise<void>;
 }
 
+/** The Host stopped a round itself (`watchRoundLifecycle`): which kind of stop, for the person's words, and a diagnostic for developers. */
+export interface PrologueHostStop {
+  readonly category: Extract<import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory,
+    "question-unreadable" | "suggestion-unreadable" | "supplement-unavailable">;
+  readonly reason: string;
+}
+
 export interface PrologueControlPort extends RoundInputs {
   state: PrologueControlState;
   stop(reason: "stopped" | "cancelled"): void | Promise<void>;
-  /** Why the Host itself stopped this round, in the person's words; absent when the person or the runtime stopped it. */ readonly stopReason?: string;
+  /** Why the Host itself stopped this round: its category and a diagnostic; absent when the person or the runtime stopped it. */ readonly hostStop?: PrologueHostStop;
   pause(): void;
   resume(): void;
   /** Revalidate the original invocation after model-selection waits. */ beforeModelSwitch?(): Promise<void>;

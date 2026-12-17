@@ -6,7 +6,7 @@ export function accountProviderStartUrl(config: AccountEnvironmentConfig, method
   if (url.origin !== config.authOrigin || url.username || url.password || url.hash ||
       url.pathname !== `/api/v1/auth/external/${method.toLowerCase()}/browser-start` ||
       [...url.searchParams.keys()].join() !== "ticket" || !url.searchParams.get("ticket"))
-    throw accountErrors.upstream_invalid("Invalid provider start URL");
+    throw accountErrors.upstream_invalid("Invalid provider start URL", { key: "common.error.upstream" });
   return url.href;
 }
 interface ProviderAttempt { id: string; state: string; purpose: string; method: string; nextStep: string }
@@ -18,5 +18,5 @@ export function assertAccountProviderCallback<T extends ProviderAttempt>(config:
       !["VERIFIED", "CANCELLED", "FAILED"].includes(params.get("result") ?? "") ||
       !attempt || attempt.id !== params.get("transactionId") || attempt.state !== params.get("state") ||
       !["LOGIN", "REAUTH", "BIND", "REPLACE"].includes(attempt.purpose) || !["GOOGLE", "GITHUB"].includes(attempt.method) || attempt.nextStep !== "WAIT_PROVIDER")
-    throw accountErrors.forbidden("Invalid account callback");
+    throw accountErrors.forbidden("Invalid account callback", { key: "common.error.forbidden" });
 }

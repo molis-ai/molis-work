@@ -1,7 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type BoundActionClient, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
+import { sendLocalWebRefusal, sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
 import { parseSceneFunctionKey } from "./judgment-rules-host.js";
 import { homeActions } from "./home-actions.js";
 import type { HomeOfferExecutionInput } from "./home-offer-actions.js";
@@ -20,8 +19,7 @@ export async function handleHomeDockJudgmentHttp(request: IncomingMessage, respo
       if (url.pathname.endsWith("/execute")) options.invalidateWebView();
       sendJson(response, 200, result);
     } catch (error) {
-      const failure = actionErrorResponse(error);
-      sendJson(response, failure.status, failure.body);
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }
@@ -29,14 +27,13 @@ export async function handleHomeDockJudgmentHttp(request: IncomingMessage, respo
   try {
     if (request.method === "POST") {
       const functionKey = parseSceneFunctionKey(await readBody(request));
-      if (functionKey === undefined) throw new ActionError("actions.input_invalid", "请选择已发布函数，或留空");
+      if (functionKey === undefined) throw new ActionError("actions.input_invalid", "Expected a published function or an empty selection", { text_key: "workbench.home.error.choose-function" });
       await options.actions.invoke(homeActions.writeJudgment, { function_key: functionKey });
       options.invalidateWebView();
     }
     sendJson(response, 200, await options.actions.invoke(homeActions.readJudgment, {}));
   } catch (error) {
-    const failure = actionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   }
   return true;
 }

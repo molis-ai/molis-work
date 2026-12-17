@@ -25,7 +25,9 @@ interface Entry {
   readonly project: LocalHostProjectReference;
   readonly vote?: ProtectedReviewEntry["vote"];
 }
-const door = webEntryDoor<Entry>("project:approvals", () => "当前操作需要受保护的项目审批入口");
+const door = webEntryDoor<Entry>("project:approvals", () => {
+  throw new ActionError("actions.forbidden", "Project approval requires a protected entry", { text_key: "workbench.agent-review.entry-refused" });
+});
 
 /** Resolve the person's authority once in the project that owns the review. */
 export function projectReviewPerson({ host, project }: Entry, signal: AbortSignal | undefined, assertCurrent: () => void) {
@@ -39,7 +41,7 @@ export function projectReviewPerson({ host, project }: Entry, signal: AbortSigna
 async function controls({ host, project, vote }: Entry, exposed: ActionExecutionContext): Promise<ProtectedReviewEntry> {
   const assertCurrent = () => { exposed.signal?.throwIfAborted(); requireSynchronous(exposed.assert_authority_current?.()); };
   const action = exposed.user_action;
-  if (action?.source !== "web") throw new ActionError("actions.forbidden", "原决定入口已关闭");
+  if (action?.source !== "web") throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" });
   const caller = await projectReviewPerson({ host, project }, exposed.signal, assertCurrent);
   // A nested dispatch must carry the identical audit locator that the protected entry originally issued.
   return { caller, action: action as ProtectedReviewEntry["action"], assertCurrent, vote };
@@ -61,7 +63,7 @@ function managementEntryOf(caller: ActionCallContext): ManagementReview | undefi
   const held = caller.user_action ? managementIssued.get(caller.user_action) : undefined;
   if (!held) return undefined;
   if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.host_plugin || caller.delegated_by
-    || caller.project_id !== held.project.project_id) throw new ActionError("actions.forbidden", "原决定入口已关闭");
+    || caller.project_id !== held.project.project_id) throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" });
   return held;
 }
 
@@ -91,7 +93,7 @@ export const projectReviewEntryActions = {
 };
 
 /** `door.define` gives the definition; the handler is `reviewEntryAction`'s, which serves both entries. */
-function unreachable(): never { throw new ActionError("actions.forbidden", "原决定入口已关闭"); }
+function unreachable(): never { throw new ActionError("actions.forbidden", "Original approval entry closed", { text_key: "workbench.project.error.review-expired" }); }
 
 const projectRuleEntries = {
   read: door.define({ ...projectApprovalRuleActions.read, scope: "project", effect: "read", title: "查看项目审批规则",
@@ -129,7 +131,7 @@ export async function handleProjectReviewHttp(request: IncomingMessage, response
   if (!read && (request.method !== "POST" || url.pathname !== "/api/project-approvals/decide")) return false;
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
-    if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "需要当前页面的本人身份");
+    if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Missing authenticated page identity", { text_key: "common.error.forbidden" });
     control.assertCurrent();
     const vote: ProtectedReviewEntry["vote"] = lease && shellPageRead(request, "http://" + requestHost(request))
       ? (team, command, signal) => castTeamApproval(lease, team, command, control.assertCurrent, signal) : undefined;
@@ -150,7 +152,7 @@ export async function invokeProjectReviewManagement(host: MolisWorkLocalHost, pr
   const assertCurrent = () => {
     signal?.throwIfAborted();
     requireSynchronous(accountCurrent?.());
-    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "管理入口所在的宿主正在关闭");
+    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Management host is closing", { text_key: "common.error.unavailable" });
   };
   assertCurrent();
   const action = Object.freeze({ ...entryUserAction("management", project.project_id, { id: callId }), source: "management" as const });

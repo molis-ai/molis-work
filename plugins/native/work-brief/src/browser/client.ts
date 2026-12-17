@@ -204,6 +204,8 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   const page = briefPage(host, view => draw(view, placed));
   if (!page) return;
   const { scope, body, state } = page;
+  // Not quiet: a check that cannot read says so, with its own retry, rather than leaving the old view as if checked.
+  page.recheck = () => loadHead(page, { finishWrite: true });
   scope.listen(body, "click", event => {
     const target = event.target as Element;
     const button = target.closest<HTMLElement>("[data-wb-act]");

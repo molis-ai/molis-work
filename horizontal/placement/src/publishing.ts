@@ -65,7 +65,7 @@ export interface PublishingPorts {
 }
 
 export const publishingErrors = defineErrorCodes("placement", {
-  publish_not_supported: "invalid", publish_from_personal_only: "invalid", publish_not_allowed: "forbidden", publish_target_archived: "conflict", publish_target_invalid: "invalid",
+  publish_not_supported: "invalid", publish_not_allowed: "forbidden", publish_target_archived: "conflict", publish_target_invalid: "invalid",
   publish_plugin_off: "conflict", publish_version_mismatch: "internal", publish_withdrawn: "conflict", reference_missing: "not_found", reference_unreadable: "forbidden",
 });
 
@@ -80,22 +80,22 @@ export class PublishingService {
 
   async publish(caller: ActionExecutionContext, input: PushPublishInput): Promise<PushPublishResult> {
     const { subject } = input, partitions = [...new Set(input.to_partition_ids)];
-    if (!partitions.length || partitions.includes(PERSONAL_SPACE_PROJECT_ID)) throw publishingErrors.publish_target_invalid("请选择要发布到的项目");
-    if (partitions.some(partition => !this.ports.grants.mayPublish(caller, partition))) throw publishingErrors.publish_not_allowed("只有本人，或本人允许的助理，可以把个人空间的内容发布到项目");
+    if (!partitions.length || partitions.includes(PERSONAL_SPACE_PROJECT_ID)) throw publishingErrors.publish_target_invalid("Publication requires a target project", { key: "workbench.placement.error.publish-target" });
+    if (partitions.some(partition => !this.ports.grants.mayPublish(caller, partition))) throw publishingErrors.publish_not_allowed("Caller cannot publish from personal space", { key: "workbench.placement.error.publish-not-allowed" });
     const publisher = this.ports.publisher(subject.kind);
-    if (!publisher) throw publishingErrors.publish_not_supported("这类内容还不能发布到项目");
+    if (!publisher) throw publishingErrors.publish_not_supported("No publisher for this subject kind", { key: "workbench.placement.error.publish-unsupported" });
     const ready: string[] = [], results = new Map<string, PushPublishTargetResult>();
     for (const partition of partitions) {
       const error = await this.unready(caller, partition, publisher.plugin_uuid, input.enable_plugin === true).catch(failed);
       if (error) results.set(partition, { partition_id: partition, reference_id: null, error_code: error }); else ready.push(partition);
     }
-    if (!ready.length) throw new ActionError([...results.values()][0]!.error_code!, "选中的项目现在都不能接收这份内容");
+    if (!ready.length) throw new ActionError([...results.values()][0]!.error_code!, "No selected project can receive the publication", { text_key: "workbench.placement.error.publish-unavailable" });
     const personal = await this.ports.scope(PERSONAL_SPACE_PROJECT_ID);
     const pinned = await pinActionSubject(personal.client, { ...personal.caller, beforeEffect: caller.beforeEffect }, subject);
     const publication = this.publicationOf(publisher.plugin_uuid, subject, pinned.artifact.version_uuid);
     await caller.beforeEffect();
     // Asked again: the switch may have been turned off while the plugin was fixing the version (C-09).
-    if (ready.some(partition => !this.ports.grants.mayPublish(caller, partition))) throw publishingErrors.publish_not_allowed("发布权限已收回，内容没有发布");
+    if (ready.some(partition => !this.ports.grants.mayPublish(caller, partition))) throw publishingErrors.publish_not_allowed("Publication permission revoked before publishing", { key: "workbench.placement.error.publish-revoked" });
     const targets = this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => {
       this.assertNotWithdrawn(db, publication.version.asset_uuid);
       return ready.map(partition => publishingTargets(db).publish(partition, publication, caller.audit_actor_id ?? caller.actor_id));
@@ -127,10 +127,10 @@ export class PublishingService {
 
   /** Takes one version back from every project it went to. Copies already saved there are their own objects and stay. */
   async withdraw(caller: ActionExecutionContext, versionUuid: string): Promise<PushWithdrawResult> {
-    if (!isDirectHuman(caller)) throw publishingErrors.publish_not_allowed("只有本人可以撤回发布");
+    if (!isDirectHuman(caller)) throw publishingErrors.publish_not_allowed("Withdrawal requires a direct human caller", { key: "workbench.placement.error.withdraw-person-only" });
     await caller.beforeEffect();
     const targets = this.ports.write(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).withdraw(versionUuid, this.ports.now().toISOString()));
-    if (!targets.length) throw publishingErrors.reference_missing("这一版没有发布到任何项目");
+    if (!targets.length) throw publishingErrors.reference_missing("Version has no publication targets", { key: "workbench.placement.error.not-published" });
     // Every project loses the read before anything else is tidied, so one that fails does not leave another reading.
     const readable = new Set<string>(), unfinished = new Set<string>();
     for (const { partition_id } of targets) await this.ports.grants.withdraw(partition_id, versionUuid, caller).catch(() => { readable.add(partition_id); });
@@ -145,7 +145,7 @@ export class PublishingService {
   reference(partitionId: string, referenceId: string): { reference: PushReference; versions: PushReferenceVersion[] } {
     return this.ports.read(partitionId, db => {
       const references = publishingReferences(db, partitionId), reference = references.get(referenceId);
-      if (!reference) throw publishingErrors.reference_missing("这个项目里没有这条引用");
+      if (!reference) throw publishingErrors.reference_missing("Project reference not found", { key: "workbench.placement.error.reference-missing" });
       return { reference, versions: references.versions(referenceId) };
     });
   }
@@ -154,8 +154,8 @@ export class PublishingService {
   choose(partitionId: string, referenceId: string, versionUuid: string): PushReference {
     const reference = this.ports.write(partitionId, db => {
       const references = publishingReferences(db, partitionId);
-      if (!references.get(referenceId)) throw publishingErrors.reference_missing("这个项目里没有这条引用");
-      if (!references.choose(referenceId, versionUuid, this.ports.now().toISOString())) throw publishingErrors.publish_withdrawn("这一版没有发布到这个项目，或已被撤回");
+      if (!references.get(referenceId)) throw publishingErrors.reference_missing("Project reference not found", { key: "workbench.placement.error.reference-missing" });
+      if (!references.choose(referenceId, versionUuid, this.ports.now().toISOString())) throw publishingErrors.publish_withdrawn("Version is not published to this project or was withdrawn", { key: "workbench.placement.error.version-unavailable" });
       return references.get(referenceId)!;
     });
     this.ports.changed([partitionId]);
@@ -198,18 +198,18 @@ export class PublishingService {
     const { reference, version, publisher, artifact } = this.ports.write(partitionId, db => {
       const references = publishingReferences(db, partitionId);
       const bound = references.copyVersion(referenceId, requestId);
-      if (bound && versionUuid && bound !== versionUuid) throw new ActionError("actions.input_invalid", "这次另存请求已指定另一版");
+      if (bound && versionUuid && bound !== versionUuid) throw new ActionError("actions.input_invalid", "Save request is bound to another version", { text_key: "workbench.placement.error.save-version-changed" });
       const offered = this.offered(references, referenceId, bound ?? versionUuid);
       if (!bound) references.rememberCopy(referenceId, requestId, offered.version.version.asset_uuid);
       return offered;
     });
     const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.continue_action);
-    if (!owner) throw publishingErrors.publish_plugin_off("这个项目没有启用能另存这类内容的插件");
+    if (!owner) throw publishingErrors.publish_plugin_off("No enabled provider can save this content in the project", { key: "workbench.placement.error.save-plugin-required" });
     const { open } = await owner.client.invoke(owner.caller, owner.action, { artifact, request_id: requestId }) as ArtifactContinueResult;
     // Re-check after crossing IPC (C-09): a cancelled, revoked, or expired call writes nothing to the ledger.
     await caller.beforeEffect();
     caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成");
+    requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous");
     const object = { kind: reference.kind, id: open.id, project_id: partitionId };
     this.ports.derived(object, { reference_id: referenceId, version_uuid: version.version.asset_uuid }, caller);
     this.ports.changed([partitionId]);
@@ -219,12 +219,12 @@ export class PublishingService {
   /** A version this reference offers and this project may read; the reference alone, which anyone in the project could have written, is not enough. */
   private offered(references: ReturnType<typeof publishingReferences>, referenceId: string, versionUuid?: string) {
     const reference = references.get(referenceId);
-    if (!reference) throw publishingErrors.reference_missing("这个项目里没有这条引用");
+    if (!reference) throw publishingErrors.reference_missing("Project reference not found", { key: "workbench.placement.error.reference-missing" });
     const partitionId = reference.partition_id;
     const version = references.versions(referenceId).find(item => item.version.asset_uuid === (versionUuid ?? reference.version.asset_uuid));
-    if (!version) throw publishingErrors.reference_missing("这条引用没有这一版");
-    if (version.withdrawn_at !== null) throw publishingErrors.publish_withdrawn("发布人已撤回这一版");
-    if (!this.ports.grants.readable(partitionId, version.version.asset_uuid)) throw publishingErrors.reference_unreadable("这一版没有发布到这个项目，或还没同步到这台电脑");
+    if (!version) throw publishingErrors.reference_missing("Version not found in reference", { key: "workbench.placement.error.version-missing" });
+    if (version.withdrawn_at !== null) throw publishingErrors.publish_withdrawn("Publisher withdrew this version", { key: "workbench.placement.error.version-withdrawn" });
+    if (!this.ports.grants.readable(partitionId, version.version.asset_uuid)) throw publishingErrors.reference_unreadable("Version is not published here or not synced yet", { key: "workbench.placement.error.version-unreadable" });
     const publisher = this.ports.publisher(reference.kind);
     return { reference, version, publisher: publisher?.plugin_uuid === reference.version.owner ? publisher : null,
       // The project's plugin is told of the original by its lineage only.
@@ -292,7 +292,7 @@ export class PublishingService {
 
   private assertNotWithdrawn(db: PublishingDatabase, versionUuid: string): void {
     // The owner's record may still have to be marked, so the same content can come back as this version for a moment.
-    if (publishingTargets(db).isWithdrawn(versionUuid)) throw publishingErrors.publish_withdrawn("这一版刚撤回，还在处理，请稍后再发布");
+    if (publishingTargets(db).isWithdrawn(versionUuid)) throw publishingErrors.publish_withdrawn("Version withdrawal is pending", { key: "workbench.placement.error.withdrawal-pending" });
   }
 
   /** Why this project cannot take it, as an error code; null once it can. */
@@ -311,7 +311,7 @@ export class PublishingService {
   private publicationOf(owner: string, subject: PushPublishInput["subject"], versionUuid: string): PushPublication {
     const facts = this.ports.version(PERSONAL_SPACE_PROJECT_ID, owner, versionUuid);
     if (!facts || facts.ref.owner !== owner || facts.object.kind !== subject.kind || facts.object.id !== subject.id || facts.withdrawn_at !== null) {
-      throw publishingErrors.publish_version_mismatch("插件给出的固定版本与要发布的内容不符，没有发布");
+      throw publishingErrors.publish_version_mismatch("Pinned version does not match the publication subject", { key: "workbench.placement.error.publish-version-mismatch" });
     }
     return { lineage_id: lineageIdOf(this.ports.spaceId(), { owner, ...facts.object }), kind: subject.kind, version: facts.ref, published_at: this.ports.now().toISOString() };
   }

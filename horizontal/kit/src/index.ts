@@ -78,7 +78,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
   caller.signal?.throwIfAborted();
   const answers = await Promise.all(reporters.map(async (reporter): Promise<Answer> => {
     const { view } = reporter;
-    if (!view.availability.available) return { reporter, issue: issue(view, view.availability.reason) };
+    if (!view.availability.available) return { reporter, issue: issue(view, view.availability.code) };
     // Decision 88 / D8: no platform wall-clock timeout; waits until the reporter answers, fails, or the caller's signal cancels the gather.
     caller.signal?.throwIfAborted();
     const controller = new AbortController();
@@ -97,18 +97,18 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
       });
       caller.signal?.throwIfAborted();
       if (!matchesKitReportSchema(report, KIT_REPORT_OUTPUT_SCHEMA)) {
-        throw kitErrors.report_invalid("上报内容不符合能力包合同或包含未声明字段");
+        throw kitErrors.report_invalid("Invalid kit report or undeclared fields", { key: "common.error.invalid" });
       }
       const ids = new Set<string>();
       for (const entry of report.entries) {
-        if (ids.has(entry.entry_id)) throw kitErrors.report_invalid(`重复的条目 ${entry.entry_id}`);
+        if (ids.has(entry.entry_id)) throw kitErrors.report_invalid("Duplicate kit entry ID", { key: "common.error.invalid" });
         ids.add(entry.entry_id);
       }
       return { reporter, report };
     } catch (error) {
       caller.signal?.throwIfAborted();
       if (error instanceof Error && error.name === "AbortError") throw error;
-      return { reporter, issue: issue(view, error instanceof ActionError ? error.message : "暂时读不到") };
+      return { reporter, issue: issue(view, error instanceof ActionError ? error.code : "actions.unavailable") };
     } finally {
       caller.signal?.removeEventListener("abort", onAbort);
     }
@@ -118,11 +118,11 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
   let reportedScenes = false;
   for (const { reporter, report } of answers) {
     if (report?.packs?.length) {
-      if (!reporter.system?.headers) issue(reporter.view, "只有插件安装服务能给出包头");
+      if (!reporter.system?.headers) issue(reporter.view, "Only the installer can report pack headers");
       else for (const pack of report.packs) headers.set(pack.source.install_id, pack);
     }
     if (report?.scenes !== undefined) {
-      if (!reporter.system?.scenes) issue(reporter.view, "只有技能服务能给出可用场景");
+      if (!reporter.system?.scenes) issue(reporter.view, "Only the skill service can report scenes");
       else {
         reportedScenes = true;
         for (const scene of report.scenes) if (!scenes.has(scene.scene)) scenes.set(scene.scene, scene);
@@ -131,7 +131,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
   }
   const entries = answers.flatMap(({ reporter, report }) => (report?.entries ?? []).flatMap(entry => {
     const stamped = stamp(reporter, entry, headers, titleOf);
-    if (typeof stamped === "string") { issue(reporter.view, `${entry.name}：${stamped}`); return []; }
+    if (typeof stamped === "string") { issue(reporter.view, stamped); return []; }
     return [stamped];
   }));
   return assemble(systemWords, headers, entries, answers, issues, reportedScenes ? [...scenes.values()] : undefined);
@@ -151,22 +151,22 @@ function stamp({ view, system, install }: Reporter, entry: KitReportedEntry, hea
   const { source: claimed, pack: claimedPack, ...reported } = entry;
   const key = `${reporter.provider_id}/${entry.entry_id}`;
   if (install) {
-    if (!PLUGIN_KINDS.includes(entry.kind)) return "插件不能上报这一类";
+    if (!PLUGIN_KINDS.includes(entry.kind)) return "Unsupported plugin entry kind";
     const header = headers.get(install.id);
-    if (!header) return "它的安装不在包头里";
-    if (!ownedByPlugin(entry, install.plugin_id)) return "引用了别的主人的角色或提示词";
+    if (!header) return "Missing header for the installation";
+    if (!ownedByPlugin(entry, install.plugin_id)) return "Role or prompt belongs to another provider";
     const manage = entry.manage && pluginSurface(entry.manage.href, install.plugin_id) ? { manage: entry.manage } : {};
     const { manage: _manage, ...rest } = reported as KitReportedEntry;
     return { ...rest, ...manage, key, reporter, source: header.source, pack: `plugin:${install.id}` } as KitEntry;
   }
-  if (!system!.kinds.includes(entry.kind)) return "这个提供方不能上报这一类";
-  if (!claimed || !system!.sources.includes(claimed.kind)) return "来源不在它能给的范围里";
-  if (!claimedPack) return "没有说属于哪个包";
+  if (!system!.kinds.includes(entry.kind)) return "Entry kind outside reporter scope";
+  if (!claimed || !system!.sources.includes(claimed.kind)) return "Source outside reporter scope";
+  if (!claimedPack) return "Missing pack reference";
   if (claimedPack.startsWith("plugin:")) {
     const header = headers.get(claimedPack.slice("plugin:".length));
-    if (!system!.packs.includes("plugin") || !header) return "包不在它能放的范围里";
-    if (claimed.kind === "plugin" && (claimed.plugin_id !== header.source.plugin_id || claimed.install_id !== header.source.install_id)) return "来源与包的安装不符";
-  } else if (!system!.packs.includes(claimedPack as PackRule)) return "包不在它能放的范围里";
+    if (!system!.packs.includes("plugin") || !header) return "Pack outside reporter scope";
+    if (claimed.kind === "plugin" && (claimed.plugin_id !== header.source.plugin_id || claimed.install_id !== header.source.install_id)) return "Source does not match the pack installation";
+  } else if (!system!.packs.includes(claimedPack as PackRule)) return "Pack outside reporter scope";
   const manage = entry.manage && hostSettings(entry.manage.href) ? { manage: entry.manage } : {};
   const { manage: _manage, ...rest } = reported as KitReportedEntry;
   return { ...rest, ...manage, key, reporter, source: claimed, pack: claimedPack } as KitEntry;
@@ -256,10 +256,10 @@ function fill(pack: KitPack, own: readonly KitEntry[], shared: { assistant?: Kit
   const forAssistant = pack.kind === "plugin" ? promptsOf(ASSISTANT) : [];
   if (forAssistant.length) {
     if (assistant) pack.roles.push({ role: assistant.key, prompts: forAssistant });
-    else issues.push({ provider_id: "system.kit", title: pack.name, message: "个人助理没有读到，归它的提示词不显示" });
+    else issues.push({ provider_id: "system.kit", title: pack.name, message: "Assistant unavailable for prompt assignment" });
   }
   const hung = new Set(pack.roles.flatMap(row => row.prompts));
-  for (const prompt of prompts) if (!hung.has(prompt.key)) issues.push({ provider_id: prompt.reporter.provider_id, title: prompt.reporter.title, message: `${prompt.name}：挂的角色不在这个包里` });
+  for (const prompt of prompts) if (!hung.has(prompt.key)) issues.push({ provider_id: prompt.reporter.provider_id, title: prompt.reporter.title, message: "Prompt role missing from pack" });
   pack.skills = own.filter(entry => entry.kind === "skill").map(entry => entry.key);
   pack.mcp = own.filter(entry => entry.kind === "mcp").map(entry => entry.key);
   // Tools are the system's: the built-in pack has them all; another pack has those its roles name (§4.3).

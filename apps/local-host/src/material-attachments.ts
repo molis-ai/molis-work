@@ -65,13 +65,13 @@ export function imageTypeOf(bytes: Uint8Array): ConversationAttachmentImageType 
 /** The upload's name and bytes, checked before anything is allocated beyond the transport bound. */
 function decoded(upload: MaterialUpload): { name: string; bytes: Buffer } {
   const name = typeof upload?.file_name === "string" ? upload.file_name.trim() : "";
-  if (!name || [...name].length > CONVERSATION_ATTACHMENT_LIMITS.title_chars || /[\\/\u0000-\u001f\u007f]/u.test(name) || name === "." || name === "..") throw attachmentErrors.invalid_name("文件名无效，不能包含路径");
+  if (!name || [...name].length > CONVERSATION_ATTACHMENT_LIMITS.title_chars || /[\\/\u0000-\u001f\u007f]/u.test(name) || name === "." || name === "..") throw attachmentErrors.invalid_name("Invalid attachment filename", { key: "workbench.material.error.filename" });
   const encoded = upload.data_base64;
-  if (typeof encoded !== "string" || !encoded || encoded.length > Math.ceil(CONVERSATION_ATTACHMENT_LIMITS.document_bytes / 3) * 4) throw attachmentErrors.too_large("文件超过 25 MB，请只带需要的部分");
-  if (encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(encoded)) throw attachmentErrors.invalid_data("文件内容编码无效");
+  if (typeof encoded !== "string" || !encoded || encoded.length > Math.ceil(CONVERSATION_ATTACHMENT_LIMITS.document_bytes / 3) * 4) throw attachmentErrors.too_large("Attachment exceeds the 25 MB limit", { key: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need" });
+  if (encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(encoded)) throw attachmentErrors.invalid_data("Invalid attachment base64", { key: "common.error.invalid" });
   const bytes = Buffer.from(encoded, "base64");
-  if (!bytes.length || bytes.toString("base64") !== encoded) throw attachmentErrors.invalid_data("文件为空或编码无效");
-  if (bytes.length > CONVERSATION_ATTACHMENT_LIMITS.document_bytes) throw attachmentErrors.too_large("文件超过 25 MB，请只带需要的部分");
+  if (!bytes.length || bytes.toString("base64") !== encoded) throw attachmentErrors.invalid_data("Empty attachment or invalid base64", { key: "workbench.material.error.empty-data" });
+  if (bytes.length > CONVERSATION_ATTACHMENT_LIMITS.document_bytes) throw attachmentErrors.too_large("Attachment exceeds the 25 MB limit", { key: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need" });
   return { name, bytes };
 }
 
@@ -85,7 +85,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       "material-office-worker.js",
       { bytes: new Uint8Array(bytes), type: office },
       { signal },
-      "文档",
+      "Document",
     );
     const text = cutHead(body, max);
     const truncated = text.length < body.length;
@@ -107,9 +107,9 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
     } catch (error) {
       if (error instanceof OoxmlExtractionError) {
         if (error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries") {
-          throw attachmentErrors.too_large(error.message);
+          throw attachmentErrors.too_large("Office attachment exceeds archive limits", { key: "workbench.material.error.split" });
         }
-        throw attachmentErrors.invalid_data(error.message);
+        throw attachmentErrors.invalid_data("Invalid Office attachment", { key: "workbench.material.error.bad-document" });
       }
       throw error;
     }
@@ -127,7 +127,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
     };
   }
   const type = materialTypeOf(name);
-  if (type === null) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word、Excel、PowerPoint 或文字；音视频不转写");
+  if (type === null) throw attachmentErrors.unsupported("Unsupported attachment format", { key: "workbench.material.error.attachment-format" });
   const source = { file_name: name, bytes };
   // The upload has already passed the byte bound. Keep the whole text for the attachment's range reader.
   const read = type === "text" || type === "data" || type === "html"
@@ -193,8 +193,8 @@ export async function keepConversationFile(home: string, owner: AttachmentOwner,
   options: AttachmentWrite = {}): Promise<KeptAttachment> {
   const { name, bytes } = decoded(upload);
   const image = imageTypeOf(bytes);
-  if (options.expected_kind === "image" && !image) throw attachmentErrors.not_image("请添加图片");
-  if (image && bytes.length > CONVERSATION_ATTACHMENT_LIMITS.image_bytes) throw attachmentErrors.too_large("图片超过 5 MB，请压缩或截取需要的部分");
+  if (options.expected_kind === "image" && !image) throw attachmentErrors.not_image("Image attachment required", { key: "workbench.material.error.image-required" });
+  if (image && bytes.length > CONVERSATION_ATTACHMENT_LIMITS.image_bytes) throw attachmentErrors.too_large("Attachment image exceeds 5 MB", { key: "workbench.material.error.image-size" });
   options.signal?.throwIfAborted();
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   // Concurrent offers of the same bytes by this owner share its first successful extraction. Each offer keeps its own authority.
@@ -303,20 +303,20 @@ export async function readConversationAttachment(home: string, owner: Attachment
   request.signal?.throwIfAborted();
   const sha256 = digestOf(ref);
   const row = sha256 ? ownedRow(home, owner, sha256) : undefined;
-  if (!sha256 || !row) throw attachmentErrors.not_found("找不到这个附件");
+  if (!sha256 || !row) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
   const attachment = attachmentOf(row);
   const blob = path.join(blobsOf(home), sha256);
   if (request.as === "text") {
-    if (!existsSync(blob)) throw attachmentErrors.unreadable(`附件「${row.title}」读不到了，请重新添加`);
+    if (!existsSync(blob)) throw attachmentErrors.unreadable("Cannot read attachment blob", { key: "workbench.material.error.attachment-unreadable", args: { title: row.title } });
     return { attachment, ...(row.text !== null ? { text: row.text } : {}) };
   }
-  if (request.as === "image" && row.kind !== "image") throw attachmentErrors.not_image(`「${row.title}」不是图片`);
+  if (request.as === "image" && row.kind !== "image") throw attachmentErrors.not_image("Attachment is not an image", { key: "workbench.material.error.not-image", args: { title: row.title } });
   let bytes: Buffer;
   try { bytes = await readFile(blob, { signal: request.signal }); }
-  catch { request.signal?.throwIfAborted(); throw attachmentErrors.unreadable(`附件「${row.title}」读不到了，请重新添加`); }
+  catch { request.signal?.throwIfAborted(); throw attachmentErrors.unreadable("Cannot read attachment blob", { key: "workbench.material.error.attachment-unreadable", args: { title: row.title } }); }
   request.signal?.throwIfAborted();
-  if (!ownedRow(home, owner, sha256)) throw attachmentErrors.not_found("找不到这个附件");
-  if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw attachmentErrors.unreadable(`附件「${row.title}」已损坏，请重新添加`);
+  if (!ownedRow(home, owner, sha256)) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
+  if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw attachmentErrors.unreadable("Attachment digest mismatch", { key: "workbench.material.error.attachment-damaged", args: { title: row.title } });
   return request.as === "original" ? { attachment, original: bytes } : { attachment, image: { media_type: row.media_type as ConversationAttachmentImageType, bytes } };
 }
 

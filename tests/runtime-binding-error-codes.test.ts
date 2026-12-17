@@ -248,7 +248,7 @@ test("SRB-16 context_unbind leaves the person's directory relation in place and 
       assert.equal(refusedUnbind.changed, false);
       assert.equal(refusedUnbind.unbound_project, null);
       assert.equal(refusedUnbind.kept?.code, "work.context.person_relation_kept");
-      assert.match(refusedUnbind.kept?.message ?? "", /项目设置/u);
+      assert.partialDeepStrictEqual(refusedUnbind.kept, { text_key: "workbench.private-work-context.error.person-kept" });
     }
     // (b) the relation, the read scope and the Session binding are as they were.
     assert.deepEqual(record(own.workspace_id)?.person_project_ids, [alpha.project_id]);

@@ -19,7 +19,7 @@ export const workspaceFileReader = (
   context: PluginStartContext,
   control?: Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current">,
 ): ReadFile => async query => {
-  if (!context.services?.actions) throw new ActionError("actions.unredeemed", "宿主未提供系统动作调用入口");
+  if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
   control?.signal?.throwIfAborted();
   return context.services.actions.invoke(workspaceReadActions.file, query, control);
 };

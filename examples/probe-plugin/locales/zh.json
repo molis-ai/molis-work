@@ -9,6 +9,8 @@
     "probe.service": "同步和搜索笔记",
     "probe.token": "令牌",
     "probe.name": "探针笔记",
+    "probe.error.note-missing": "这条笔记已不存在。",
+    "probe.error.note-changed": "这条笔记后来改过，这次没有撤销。请先查看最新内容。",
     "probe.notebook": "默认笔记本",
     "probe.notes.list": "读笔记",
     "probe.notes.create": "记一条笔记",

@@ -75,14 +75,14 @@ export interface PrologueSubagentProjection {
 interface ChildLedgerFacts {
   /** `sealed`: the attempt's ledger has the SDK's terminal event, so it takes no more events. */
   attempts: { ref: ExactRef<"run">; sealed: boolean; terminal?: "completed" | "failed" | "cancelled"; usage?: AgentSubagentView["usage"]; stop_reason?: string }[];
-  latest: Pick<PrologueStreamState, "activity" | "usage" | "stop_reason" | "error_code" | "stop_category"> & { result: string | null };
+  latest: Pick<PrologueStreamState, "activity" | "usage" | "stop_reason" | "error_code" | "stop_category" | "model_failure"> & { result: string | null };
   /** The first attempt's one caller opening; shown as the task only once the parent's provenance proves that generation. */
   opening: string | undefined;
 }
 
 async function readChildLedger(runtime: Runtime, child: SubagentHandle) {
   const session = await runtime.sessions.open(child.session);
-  if (!session) throw new Error("子任务原始会话不可读取，不能当作空结果");
+  if (!session) throw agentErrors.session_unknown("Cannot read original subtask session", { key: "workbench.prologue.error.session-missing" });
   const attempts: PrologueSubagentProjection["attempts"] = [];
   for (const ref of child.attempts?.length ? child.attempts : [child.run]) attempts.push({ ref, events: await originalRunEvents(session, ref) });
   return { session, attempts };
@@ -101,6 +101,7 @@ function childLedgerFacts(attempts: PrologueSubagentProjection["attempts"]): Chi
   return {
     attempts: summaries,
     latest: { activity: latest.activity, usage: latest.usage, stop_reason: latest.stop_reason, error_code: latest.error_code, stop_category: latest.stop_category,
+      model_failure: latest.model_failure,
       result: latest.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n") || null },
     opening: canonicalCallerOpening(attempts[0]!.events),
   };
@@ -124,9 +125,9 @@ function childView(
   });
 
   const role = childGrant(roles, child.character);
-  if (!role) throw new Error("原子角色来源不可读取，不能猜测其权限与身份");
+  if (!role) throw new Error("Original subtask role provenance unavailable");
   const root = child.workspace && provenance.roots?.find(entry => entry.id === child.workspace!.id && sameRoot(entry.rootRef, child.workspace!.rootRef));
-  if (child.workspace && !root || provenance.roots?.length && !root) throw new Error("子任务原目录来源不可读取，不能显示为主工作区");
+  if (child.workspace && !root || provenance.roots?.length && !root) throw new Error("Original subtask directory provenance unavailable");
   const task = childGeneration(provenance.child_openings ?? [], run.run_id, child.session, attempts[0]!.ref) ? opening : undefined;
   const maxAttempts = Math.max(1, provenance.budgets?.[child.ref.id]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS);
   const usedAttempts = attempts.length;
@@ -173,7 +174,9 @@ function childView(
     },
     ...(provenance.errors?.[child.run.id] || latest.stop_reason ? { error: provenance.errors?.[child.run.id] ?? latest.stop_reason } : {}),
     ...(latest.error_code ? { error_code: latest.error_code } : {}),
-    ...(latest.stop_category ? { stop_category: latest.stop_category } : {}),
+    // A subtask the Host stopped because it could not review or record what it did ended with an outcome nobody has checked.
+    ...(provenance.errors?.[child.run.id] ? { stop_category: "outcome-unknown" as const } : latest.stop_category ? { stop_category: latest.stop_category } : {}),
+    ...(latest.model_failure ? { model_failure: latest.model_failure } : {}),
   };
 }
 
@@ -188,7 +191,7 @@ export function createPrologueSubagents(
 
   const childOf = (run: AgentRunRef, id: string) => {
     const child = owned(run).find(one => one.ref.id === id);
-    if (!child) throw agentErrors.collaboration_unknown("子任务不属于这一轮执行");
+    if (!child) throw agentErrors.collaboration_unknown("Subtask does not belong to this run", { key: "common.error.invalid" });
     return child;
   };
   // A child whose every attempt has its terminal event has a final ledger. The SDK hands out a new frozen handle whenever a child
@@ -248,8 +251,8 @@ export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string,
     const child = runtime.subagents.list().find(child => child.parentSession.id === parentSession.id && child.parentRun.id === parentRun.id
       && child.session.id === childSession.ref.id && child.run.id === run.ref.id);
     const role = child && childGrant(roles, child.character);
-    if (!role) throw new Error("本轮没有授权这个子角色，未开始子任务模型请求");
-    if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw new Error("本轮没有授权这个子目录，未开始子任务模型请求");
+    if (!role) throw new Error("Run does not authorize this subagent role");
+    if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw new Error("Run does not authorize this subdirectory");
   };
 }
 

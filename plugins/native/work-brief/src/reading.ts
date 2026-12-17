@@ -1,6 +1,6 @@
 import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { compareCodeUnits, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, findSubjectReader, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, findSubjectReader, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { providerTextOwner, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -96,7 +96,7 @@ export async function readBriefSources(directory: BriefDirectory, views: readonl
     const failed = (read: "unreadable" | "unauthorized"): SourceRow => read === "unreadable" && old && (old.read === "ok" || old.read === "stale") && old.read_at
       ? { ...old, name, read: "stale", turn: "idle" } : { plugin_id: pluginId, name, read, subjects: [], turn: "idle" };
     if (matches.length !== 1) return failed("unreadable");
-    if (!view.availability.available) return failed(actionErrorKind(new ActionError(view.availability.code, view.availability.reason)) === "forbidden" ? "unauthorized" : "unreadable");
+    if (!view.availability.available) return failed(actionErrorKind(actionErrorFromAvailability(view.availability)) === "forbidden" ? "unauthorized" : "unreadable");
     try {
       const words = providerTextOwner(view.provider);
       const overview = words && overviewOf(await readPresentationOverview(page => directory.invoke<PresentationOverviewPage>(exact(view), { ...page }), signal), words);

@@ -1,3 +1,5 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -53,7 +55,13 @@ test("APR-07/12: absent source recovery retries only its original history and co
     return { request: r, decision: { status: "approved", decided_by: "original-person", decided_at: "2026-11-12T00:00:00Z", note: "original decision",
       source: { kind: "person", actor_id: "forged-old-field" } } };
   });
-  await f.queue.refresh(owner.project_id); assert.ok(f.queue.receipt(r.review_id)?.decision_save_error);
+  await f.queue.refresh(owner.project_id);
+  const notices = ["en", "ja"].map(locale => withPagePacks(locale, [shippedPagePack("workbench", locale)], () => {
+    const notice = f.queue.receipt(r.review_id)?.decision_save_error;
+    assert.equal(notice, uiText.text("workbench.agent-review.error.decision-unreadable"));
+    return notice;
+  }));
+  assert.notEqual(notices[0], notices[1], "the same receipt is read in each reader's language");
   fail = false;
   const first = f.queue.refresh(owner.project_id); await entered.promise;
   f.queue.restoreUnreadableDecision(r, async () => { assert.fail("repeat recovery registration must not replace the original claim"); });
@@ -177,7 +185,9 @@ test("one guarded SDK transaction releases independent answers and never repeats
   const results = await queue.respondMany(batch);
   assert.deepEqual(results.map(result => "receipt" in result && result.receipt.status), ["approved", "rejected", "approved"]);
   assert.equal(queue.receipt(a.review_id)?.effect_settled, true);
-  assert.equal(queue.receipt(c.review_id)?.delivery_error, "delivery unknown");
+  // The executor's own error is a diagnostic: the receipt reads the platform's words for an unknown delivery.
+  assert.equal(withPagePacks("zh", [shippedPagePack("workbench", "zh")], () => queue.receipt(c.review_id)?.delivery_error),
+    withPagePacks("zh", [shippedPagePack("workbench", "zh")], () => uiText.text("workbench.agent-review.error.delivery-unknown")));
   assert.equal(queue.receipt(later.review_id)?.status, "pending");
   assert.equal(await store.read(later.reference), undefined);
   for (const item of batch.items) {
@@ -201,7 +211,7 @@ test("a stale selection returns only that row and does not strand the other owne
   for (const review of [a, b, c]) f.admit(review);
   const results = await f.queue.respondMany(submission(choice(a), { ...choice(b), version: "previous" }, choice(c)));
   assert.deepEqual(results.map(item => "receipt" in item ? item.receipt.effect_settled : item.code), [true, "agent.review_version_changed", true]);
-  assert.deepEqual(results[1], { review_id: "B", code: "agent.review_version_changed", reason: { owner: "workbench", key: "common.error.conflict" } });
+  assert.deepEqual(results[1], { review_id: "B", code: "agent.review_version_changed", reason: { owner: "workbench", key: "workbench.agent-review.error.proposal-changed" } });
   assert.deepEqual(f.transactions, [[reviewDecisionKey(a.reference), reviewDecisionKey(c.reference)]]);
   assert.equal(f.answers(), 2); assert.equal(f.queue.receipt("B")?.status, "pending");
 });

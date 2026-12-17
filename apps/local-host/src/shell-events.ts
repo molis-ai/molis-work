@@ -70,13 +70,13 @@ function* topicBatches(topics: readonly InvalidateTopic[]) {
 export function invalidationTarget(input: unknown): InvalidateTarget {
   if (input === undefined) return {};
   if (input && typeof input === "object" && !Array.isArray(input)) {
-    if ("plugin_uuid" in input || "partition_id" in input) throw new ActionError("actions.forbidden", "刷新范围由当前插件授权决定");
+    if ("plugin_uuid" in input || "partition_id" in input) throw new ActionError("actions.forbidden", "Refresh scope is determined by the plugin grant", { text_key: "common.error.forbidden" });
     const { topics, subjects, revision, reason } = input as Record<string, unknown>;
     if ((topics === undefined || Array.isArray(topics) && topics.every(isInvalidateTopic))
       && (subjects === undefined || Array.isArray(subjects) && subjects.every(s => s && typeof s.kind === "string" && typeof s.id === "string"))
       && (revision === undefined || typeof revision === "string") && (reason === undefined || typeof reason === "string")) {
       if (reason !== undefined && (reason.length > LOCAL_JSON_CONTROL_BYTES || jsonBytes({ reason }) > LOCAL_JSON_CONTROL_BYTES))
-        throw new ActionError("actions.input_too_large", "请求内容过大", { kind: "too_large" });
+        throw new ActionError("actions.input_too_large", "Refresh request exceeds limit", { kind: "too_large", text_key: "common.error.too-large" });
       const unique = new Set<InvalidateTopic>();
       let whole = false;
       for (const topic of topics ?? ["self"]) {
@@ -86,7 +86,7 @@ export function invalidationTarget(input: unknown): InvalidateTarget {
       return whole ? { topics: [...unique] } : boundedTarget([...unique], revision, subjects);
     }
   }
-  throw new ActionError("actions.input_invalid", "刷新目标无效");
+  throw new ActionError("actions.input_invalid", "Invalid refresh target", { text_key: "common.error.invalid" });
 }
 
 /** One Home's transport history. Oversize subject lists invalidate the entire matching topic. */

@@ -33,7 +33,7 @@ test("S-continuation-start the runtime's start ask names the owner the session i
   assert.equal(starts.starting.size, 0);
   unavailable = false;
   // A session nobody owns on the record is refused before any starter is asked.
-  assert.deepEqual(await host.startContinuation!(asked("gone")), { refused: { code: "agent.continuation_unknown", note: "接着做的会话已经不在了" } });
+  assert.deepEqual(await host.startContinuation!(asked("gone")), { refused: { code: "agent.continuation_unknown" } });
   assert.equal(heard.length, 0, "the starter was not asked for a session the index does not know");
   assert.deepEqual(await host.startContinuation!(asked()), { run: { kind: "run", id: "r9", revision: 1 } });
   assert.deepEqual(heard, [{ runtime_id: "prologue", project_id: "p", session_id: "s1", owner: { plugin_id: OWNER.plugin_id, install_id: OWNER.install_id },

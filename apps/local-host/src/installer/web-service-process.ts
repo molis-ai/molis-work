@@ -1,7 +1,6 @@
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
-import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { HOST_PORT_SPAN } from "../host-endpoint.js";
+import { servicePortsBusy } from "./web-service-detection.js";
 
 import { WebServiceEnvironment, commandError, delay, launchAgentProcessId } from "./web-service-platform.js";
 
@@ -18,7 +17,7 @@ export class WebServiceProcess {
     authority.effect();
     const result = await this.environment.launchctl(["kickstart", "-k", this.environment.serviceTarget()]);
     authority.current();
-    if (result.code !== 0) throw commandError("重启", result);
+    if (result.code !== 0) throw commandError("restart", result);
   }
   async start(authority: ConfirmationAuthority = unboundConfirmation): Promise<void> {
     authority.current();
@@ -50,14 +49,14 @@ export class WebServiceProcess {
     }
     if (bootstrap.code !== 0) {
       // launchctl also reports already-loaded jobs as EIO. Confirm the exact registered target before restarting it.
-      if (bootstrap.code !== 5) throw commandError("启动", bootstrap);
+      if (bootstrap.code !== 5) throw commandError("start", bootstrap);
       const status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
       authority.current();
-      if (status.code !== 0) throw commandError("启动", bootstrap);
+      if (status.code !== 0) throw commandError("start", bootstrap);
       authority.effect();
       const kickstart = await this.environment.launchctl(["kickstart", "-k", this.environment.serviceTarget()]);
       authority.current();
-      if (kickstart.code !== 0) throw commandError("启动", kickstart);
+      if (kickstart.code !== 0) throw commandError("start", kickstart);
     }
     await this.waitForRunning(authority);
     authority.current();
@@ -72,7 +71,7 @@ export class WebServiceProcess {
       const status = await this.environment.launchctl(["print", this.environment.serviceTarget()]);
       authority.current();
       // launchctl print returns 113 for a missing target. Other failures leave the stop unconfirmed.
-      if (status.code !== 113) throw commandError("停止", result);
+      if (status.code !== 113) throw commandError("stop", result);
     }
     if (result.code === 0) await this.waitForUnloaded(authority);
     authority.current();
@@ -89,7 +88,7 @@ export class WebServiceProcess {
       authority.current();
     }
     if (status.code === 0) {
-      throw installerErrors["installer.service.command_failed"]("launchctl 停止超时：旧 Molis Work Web 服务仍在卸载中，请稍后重试");
+      throw installerErrors["installer.service.command_failed"]("Timed out unloading the LaunchAgent", { key: "workbench.installer.error.service-stop-timeout" });
     }
   }
 
@@ -104,7 +103,7 @@ export class WebServiceProcess {
       authority.current();
     }
     if (launchAgentProcessId(status) == null) {
-      throw installerErrors["installer.service.command_failed"](`launchctl 启动后未进入运行状态（${status.code}）：${status.stderr.trim() || "请查看 Molis Work Web 错误日志"}`);
+      throw installerErrors["installer.service.command_failed"](`No running process after startup (launchctl status ${status.code})`, { key: "workbench.installer.error.service-not-running" });
     }
   }
 
@@ -127,7 +126,7 @@ export class WebServiceProcess {
         authority.current();
       }
     }
-    throw installerErrors["installer.service.command_failed"](`Molis Work Web 已有 LaunchAgent 进程，但当前实例的进程身份健康检查仍未通过；请查看错误日志：${this.environment.stderrLog}`);
+    throw installerErrors["installer.service.command_failed"]("Managed web service failed its identity check", { key: "workbench.installer.error.service-health", args: { path: this.environment.stderrLog } });
   }
 
   async restoreRunningState(authority: ConfirmationAuthority = unboundConfirmation): Promise<void> {
@@ -145,6 +144,6 @@ export class WebServiceProcess {
     authority.current();
     if (!await this.environment.portCheck()) return;
     authority.current();
-    throw installerErrors["installer.service.conflict"](`${LOOPBACK_BIND_HOST}:${HOST_PORT_SPAN} 均已有进程监听；Molis Work 不会接管或终止现有监听`);
+    throw installerErrors["installer.service.conflict"]("All web service ports are occupied", servicePortsBusy);
   }
 }

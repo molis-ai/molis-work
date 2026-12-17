@@ -159,11 +159,11 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
   child.stdout?.on("data", collect(out));
   child.stderr!.on("data", collect(err));
   child.stdin!.on("error", () => undefined);
-  child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("这台电脑找不到这个程序") : error)));
+  child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("VCS executable was not found", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: request.program } }) : error)));
   child.on("close", exitCode => settle(() => {
-    if (stopped === "timeout") return reject(vcsErrors.timeout("运行超时，已停止"));
-    if (stopped === "size") return reject(vcsErrors.output_too_large(`子进程输出超过本机 ${limit} 字节的内存缓冲容量，已停止`, { max_bytes: limit }));
-    if (stopped === "cancelled") return reject(vcsErrors.cancelled("调用已取消，已停止"));
+    if (stopped === "timeout") return reject(vcsErrors.timeout("VCS process stopped at its deadline", { key: "workbench.plugin-vcs.error.timeout" }));
+    if (stopped === "size") return reject(vcsErrors.output_too_large("VCS process exceeded the output buffer limit", { key: "workbench.plugin-vcs.error.output-too-large", args: { limit } }, { max_bytes: limit }));
+    if (stopped === "cancelled") return reject(vcsErrors.cancelled("VCS process stopped on cancellation", { key: "common.error.cancelled" }));
     const stdout = Buffer.concat(out);
     resolve({ exit_code: exitCode ?? -1, stdout: stdout.toString("utf8"), ...(!isUtf8(stdout) ? { stdout_utf8_invalid: true as const } : {}), stderr: Buffer.concat(err).toString("utf8") });
   }));
@@ -317,10 +317,10 @@ class VcsExecutor {
   }
 
   private alive(call: VcsCall): void {
-    if (this.disposed) throw vcsErrors.not_given("这个插件实例已停止");
+    if (this.disposed) throw vcsErrors.not_given("VCS installation was disposed", { key: "workbench.plugins.error.access-lost" });
     this.options.assertInstall();
-    if (call.signal?.aborted) throw vcsErrors.cancelled("调用已取消");
-    if (!call.open()) throw vcsErrors.call_unbound("这次调用已经结束");
+    if (call.signal?.aborted) throw vcsErrors.cancelled("VCS call was cancelled", { key: "common.error.cancelled" });
+    if (!call.open()) throw vcsErrors.call_unbound("VCS call has ended", { key: "workbench.plugin-vcs.error.call-ended" });
     call.check();
   }
 
@@ -368,15 +368,15 @@ class VcsExecutor {
 
   /** Resolves a directory form to a place, from the library and the files, every time it is used (design §2(a)「目录与父仓库」). */
   private async place(call: VcsCall, directory: unknown, writing: boolean): Promise<VcsPlace> {
-    if (!plain(directory)) throw vcsErrors.directory_denied("目录要写成 {workspace_id}、{workspace_id, derived} 或 {source_run}");
+    if (!plain(directory)) throw vcsErrors.directory_denied("Invalid VCS directory descriptor", { key: "common.error.forbidden" });
     if ("source_run" in directory) {
-      if (!exactKeys(directory, ["source_run"])) throw vcsErrors.directory_denied("source_run 不和别的目录字段同写");
-      if (writing) throw vcsErrors.directory_denied("运行位置只能读");
+      if (!exactKeys(directory, ["source_run"])) throw vcsErrors.directory_denied("Source run cannot be combined with other directory fields", { key: "common.error.forbidden" });
+      if (writing) throw vcsErrors.directory_denied("Source run directory is read-only", { key: "workbench.plugin-vcs.error.source-read-only" });
       const run = sourceRunOf(directory.source_run);
       const port = this.options.sourceRuns;
-      if (!port) throw vcsErrors.unavailable("这台宿主还读不到运行位置");
+      if (!port) throw vcsErrors.unavailable("Source run resolver is unavailable", { key: "common.error.unavailable" });
       // The run's session must be the calling plugin's (plugin and installation, from the call), never the executor's own installation.
-      if (!call.calling) throw vcsErrors.source_foreign("运行位置只能由拥有那个会话的插件经动作读取", { reason: "installation" });
+      if (!call.calling) throw vcsErrors.source_foreign("Reading a source run requires its owning plugin as caller", { key: "workbench.plugin-reviews.error.other-plugin" }, { reason: "installation" });
       const { directory: frozen } = await port.resolveSourceRun({ plugin_id: call.calling.plugin_id, install_id: call.calling.install_id, project_id: call.project_id }, run);
       this.alive(call);
       const root = await sameRealDirectory(frozen);
@@ -384,13 +384,13 @@ class VcsExecutor {
       return { kind: "source_run", root, gitdir, output, workspace_id: null, derived: null };
     }
     if (!exactKeys(directory, ["workspace_id", "derived"]) || typeof directory.workspace_id !== "string" || !directory.workspace_id || directory.workspace_id.length > 200) {
-      throw vcsErrors.directory_denied("目录要写成 {workspace_id} 或 {workspace_id, derived}");
+      throw vcsErrors.directory_denied("Invalid workspace directory descriptor", { key: "common.error.forbidden" });
     }
     const derived = directory.derived;
-    if (derived !== undefined && (typeof derived !== "string" || !DERIVED_NAME.test(derived))) throw vcsErrors.directory_denied("派生目录名不合规");
+    if (derived !== undefined && (typeof derived !== "string" || !DERIVED_NAME.test(derived))) throw vcsErrors.directory_denied("Invalid derived directory name", { key: "common.error.forbidden" });
     const workspaceId = directory.workspace_id;
-    if (writing && call.review?.workspace_id !== workspaceId) throw vcsErrors.directory_denied("写只在这次审查的目录里");
-    if (!call.project_id) throw vcsErrors.directory_denied("项目目录只在项目里的调用中可用");
+    if (writing && call.review?.workspace_id !== workspaceId) throw vcsErrors.directory_denied("Write targets a workspace outside the review", { key: "workbench.plugin-vcs.error.review-folder" });
+    if (!call.project_id) throw vcsErrors.directory_denied("Workspace directory requires a project call", { key: "common.error.forbidden" });
     const folder = await this.options.directories.workspace(call.project_id, workspaceId, writing ? "write" : "read");
     this.alive(call);
     const root = await sameRealDirectory(folder.path);
@@ -398,7 +398,7 @@ class VcsExecutor {
       const { gitdir } = await repositoryOf(root, { kind: "workspace", output: root });
       return { kind: "workspace", root, gitdir, output: folder.writable ? root : null, workspace_id: workspaceId, derived: null };
     }
-    if (!folder.writable) throw vcsErrors.directory_denied("派生目录只在可读写的目录下");
+    if (!folder.writable) throw vcsErrors.directory_denied("Derived directories require a writable workspace", { key: "workbench.plugin-vcs.error.writable-folder" });
     const place = await derivedDirectory(root, this.options.install_id, derived as string);
     const { gitdir } = await repositoryOf(place, { kind: "derived", output: root });
     return { kind: "derived", root: place, gitdir, output: root, workspace_id: workspaceId, derived: derived as string };
@@ -415,9 +415,9 @@ class VcsExecutor {
   /** The real top level is the place itself: a repository found above it, or one whose configuration moves the work tree, is refused. */
   private async topLevel(call: VcsCall, place: VcsPlace): Promise<void> {
     const result = await this.probe(call, place, ["rev-parse", "--show-toplevel"]);
-    if (result.exit_code !== 0) throw vcsErrors.not_a_repository("这个目录不是 Git 仓库");
+    if (result.exit_code !== 0) throw vcsErrors.not_a_repository("Git could not resolve the repository root", { key: "workbench.plugin-vcs.error.not-repository" });
     const top = await realpath(result.stdout.replace(/\n$/u, "")).catch(() => null);
-    if (top !== place.root) throw vcsErrors.parent_repository("这个目录不是仓库的根目录，不能用到未授权的父仓库");
+    if (top !== place.root) throw vcsErrors.parent_repository("Repository root differs from the authorized folder", { key: "workbench.plugin-vcs.error.repository-root" });
   }
 
   // ── The S-53 checks of a place, once per call ──
@@ -469,7 +469,7 @@ class VcsExecutor {
     const fixed = configFiles(place, locations);
     const before = await fingerprintOf(fixed);
     const listing = await this.probe(call, place, ["config", "--null", "--list", "--show-origin"]);
-    if (listing.exit_code !== 0 && listing.exit_code !== 1) throw vcsErrors.unavailable("读不到仓库的过滤器配置");
+    if (listing.exit_code !== 0 && listing.exit_code !== 1) throw vcsErrors.unavailable("Failed to list repository filters", { key: "workbench.plugin-vcs.error.settings-unreadable" });
     const facts = configFacts(listing.stdout, place.root);
     await this.topLevel(call, place);
     const watched = [...fixed, ...facts.files.filter(file => !fixed.includes(file))];
@@ -575,14 +575,14 @@ class VcsExecutor {
 
   private async remotes(call: VcsCall, place: VcsPlace): Promise<string[]> {
     const result = await this.probe(call, place, ["remote"]);
-    if (result.exit_code !== 0) throw vcsErrors.unavailable("读不到仓库的远端");
+    if (result.exit_code !== 0) throw vcsErrors.unavailable("Failed to list repository remotes", { key: "workbench.plugin-vcs.error.remotes-unreadable" });
     return result.stdout.split("\n").filter(Boolean);
   }
 
   private async configured(call: VcsCall, place: VcsPlace, key: string): Promise<string[]> {
     const result = await this.probe(call, place, ["config", "--get-all", key]);
     if (result.exit_code === 1) return [];
-    if (result.exit_code !== 0) throw vcsErrors.unavailable("读不到仓库配置");
+    if (result.exit_code !== 0) throw vcsErrors.unavailable("Failed to read repository configuration", { key: "workbench.plugin-vcs.error.settings-unreadable" });
     return result.stdout.split("\n").filter(Boolean);
   }
 
@@ -591,10 +591,10 @@ class VcsExecutor {
    * matches another rewrite stays as resolved), with the remote's own fetch rules and transport settings (`workspace-git-operations.ts`'s push).
    */
   private async pinnedRemote(call: VcsCall, place: VcsPlace, remote: string): Promise<{ alias: string; configuration: Array<readonly [string, string]> }> {
-    if (!(await this.remotes(call, place)).includes(remote)) throw vcsErrors.remote_refused("没有这个已配置的远端");
+    if (!(await this.remotes(call, place)).includes(remote)) throw vcsErrors.remote_refused("Pinned push remote is not configured", { key: "workbench.plugin-vcs.error.remote-missing" });
     const urls = await this.probe(call, place, ["remote", "get-url", "--push", "--all", "--", remote]);
     const targets = urls.exit_code === 0 ? urls.stdout.split("\n").filter(Boolean) : [];
-    if (!targets.length) throw vcsErrors.remote_refused("这个远端没有可推送的地址");
+    if (!targets.length) throw vcsErrors.remote_refused("Remote has no usable push URL", { key: "workbench.plugin-vcs.error.remote-address" });
     const alias = `molis-reviewed-${randomUUID()}`;
     const configuration: Array<readonly [string, string]> = [];
     targets.forEach((url, index) => {
@@ -611,19 +611,19 @@ class VcsExecutor {
 
   private async objectFormat(call: VcsCall, place: VcsPlace): Promise<40 | 64> {
     const result = await this.probe(call, place, ["rev-parse", "--show-object-format"]);
-    if (result.exit_code !== 0) throw vcsErrors.not_a_repository("读不到仓库的对象格式");
+    if (result.exit_code !== 0) throw vcsErrors.not_a_repository("Could not read the repository object format", { key: "common.error.unavailable" });
     return result.stdout.trim() === "sha256" ? 64 : 40;
   }
 
   private scratchOf(call: VcsCall, scratchId: unknown): ScratchArea {
     const area = typeof scratchId === "string" ? this.scratches.get(scratchId) : undefined;
-    if (!area || area.call !== call) throw vcsErrors.scratch_invalid("这个临时区不属于这次调用");
+    if (!area || area.call !== call) throw vcsErrors.scratch_invalid("Scratch area does not belong to this call", { key: "common.error.invalid" });
     return area;
   }
 
   private scratchIndexPath(call: VcsCall, index: unknown): string | undefined {
     if (index === undefined) return undefined;
-    if (!plain(index) || !exactKeys(index, ["scratch_id", "name"]) || !validScratchName(index.name)) throw vcsErrors.scratch_invalid("scratch_index 要写成 {scratch_id, name}");
+    if (!plain(index) || !exactKeys(index, ["scratch_id", "name"]) || !validScratchName(index.name)) throw vcsErrors.scratch_invalid("Invalid scratch index reference", { key: "common.error.invalid" });
     return path.join(this.scratchOf(call, index.scratch_id).directory, index.name);
   }
 
@@ -634,7 +634,7 @@ class VcsExecutor {
     let plan: VcsPlan | undefined, started = false;
     try {
       this.alive(call);
-      if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index", "stdout_to"])) throw vcsErrors.value_invalid("运行参数只认 program、args、directory、stdin、presets、scratch_index、stdout_to");
+      if (!plain(input) || !exactKeys(input, ["program", "args", "directory", "stdin", "presets", "scratch_index", "stdout_to"])) throw vcsErrors.value_invalid("Invalid VCS run fields", { key: "common.error.invalid" });
       const document = call.review?.document, stdin = input.stdin;
       // Hashing a large conflict resolution is limited to the exact bytes of a file the person approved in this execution.
       const reviewedBlob = typeof stdin === "string" && stdin.length > VCS_LIMITS.stdin
@@ -645,15 +645,15 @@ class VcsExecutor {
       if (stdout !== undefined) {
         // S-git-plugin-command-scope: only these read commands may stream, and only into a file owned by this call.
         if (plan.subcommand !== "merge-file" && !(plan.subcommand === "cat-file" && plan.argv[1] === "blob"))
-          throw vcsErrors.value_invalid("stdout_to 只用于 cat-file blob 和 merge-file -p");
+          throw vcsErrors.value_invalid("stdout_to requires cat-file blob or merge-file -p", { key: "common.error.invalid" });
         if (!plain(stdout) || !exactKeys(stdout, ["scratch_id", "name"]) || !validScratchName(stdout.name))
-          throw vcsErrors.scratch_invalid("stdout_to 要写成 {scratch_id, name}");
+          throw vcsErrors.scratch_invalid("Invalid stdout scratch file reference", { key: "common.error.invalid" });
         stdoutPath = path.join(this.scratchOf(call, stdout.scratch_id).directory, stdout.name);
       }
-      if (!(await this.available(plan.program))) throw vcsErrors.unavailable("这台电脑上的程序不可用或版本太低");
+      if (!(await this.available(plan.program))) throw vcsErrors.unavailable("VCS program is unavailable or too old", { key: "workbench.plugin-vcs.error.program-unavailable", args: { program: plan.program } });
       const writing = plan.mode === "write";
       const place = await this.place(call, input.directory, writing);
-      if (plan.program === "gh" && place.kind !== "workspace") throw vcsErrors.directory_denied("gh 只在项目目录里运行");
+      if (plan.program === "gh" && place.kind !== "workspace") throw vcsErrors.directory_denied("gh requires a project workspace", { key: "common.error.forbidden" });
       const indexFile = this.scratchIndexPath(call, input.scratch_index);
       const argv = [...plan.argv];
       const configuration: Array<readonly [string, string]> = [];
@@ -684,7 +684,7 @@ class VcsExecutor {
         const target = argv[plan.derived.index]!;
         const { gitdir } = await repositoryOf(target, { kind: "derived", output: place.output });
         const index = await this.probe(call, { root: target }, ["ls-files", "--stage", "-z"]);
-        if (index.exit_code !== 0) throw vcsErrors.directory_denied("无法核对工作树中的子模块");
+        if (index.exit_code !== 0) throw vcsErrors.directory_denied("Could not check the worktree for submodules", { key: "workbench.plugin-vcs.error.submodules-unverified" });
         await assertNoPopulatedSubmodules(target, gitdir, index.stdout);
         await this.gate(call);
       }
@@ -710,7 +710,7 @@ class VcsExecutor {
       // A writing run stopped after it started (deadline, size, a cancelled call) may have changed the repository: its outcome is uncertain.
       if (started && plan?.mode === "write" && error instanceof ActionError && ["vcs.timeout", "vcs.cancelled", "vcs.output_too_large"].includes(error.code)) {
         this.record(call, { program: record.program, args: record.args, mode, outcome: "unknown", refusal: error.code });
-        throw vcsErrors.uncertain("写入命令被停止，结果不明，请核对后再继续");
+        throw vcsErrors.uncertain("VCS write was interrupted after dispatch", { key: "workbench.plugin-vcs.error.write-uncertain" });
       }
       const refusal = error instanceof ActionError ? error.code : "internal";
       this.record(call, { program: record.program, args: record.args, mode, outcome: refusal === "vcs.cancelled" || call.signal?.aborted ? "cancelled" : "refused", refusal });
@@ -721,7 +721,7 @@ class VcsExecutor {
   private async recheck(place: VcsPlace): Promise<void> {
     await sameRealDirectory(place.root);
     const again = await repositoryOf(place.root, { kind: place.kind, output: place.output });
-    if (again.gitdir !== place.gitdir) throw vcsErrors.parent_repository("仓库在运行前变了");
+    if (again.gitdir !== place.gitdir) throw vcsErrors.parent_repository("Repository directory changed before execution", { key: "workbench.plugin-vcs.error.repository-changed" });
   }
 
   /** Replaces what the plan names by the platform's own values, after checking them against the repository and the call. */
@@ -729,12 +729,12 @@ class VcsExecutor {
     if (plan.subcommand === "worktree remove") {
       const removal = call.review?.remove_derived;
       if (!removal || removal.name !== plan.derived?.name || plan.argv.includes("--force") && !removal.discard_changes)
-        throw vcsErrors.outside_review("移除目标或丢弃修改确认不属于本次审查");
+        throw vcsErrors.outside_review("Worktree removal or discard was not approved", { key: "workbench.plugin-vcs.error.removal-unapproved" });
     }
     if (plan.derived) {
-      if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在可读写的目录里加或移除");
+      if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("Worktree changes require a writable workspace", { key: "workbench.plugin-vcs.error.writable-folder" });
       if (plan.derived.allocated) {
-        if (!call.allocated.has(plan.derived.name)) throw vcsErrors.directory_denied("这个派生目录没有在这次审查里分配");
+        if (!call.allocated.has(plan.derived.name)) throw vcsErrors.directory_denied("Derived directory was not allocated in this review", { key: "common.error.forbidden" });
         argv[plan.derived.index] = path.join(derivedNamespace(place.output, this.options.install_id), plan.derived.name);
       } else argv[plan.derived.index] = await derivedDirectory(place.output, this.options.install_id, plan.derived.name);
     }
@@ -742,19 +742,19 @@ class VcsExecutor {
       const area = this.scratchOf(call, file.scratch_id);
       argv[file.index] = path.join(area.directory, file.name);
     }
-    if (pinned !== undefined && plan.pushRemote?.name !== pinned) throw vcsErrors.remote_refused("pinned_push_remote 只配这次推送的远端");
+    if (pinned !== undefined && plan.pushRemote?.name !== pinned) throw vcsErrors.remote_refused("Pinned remote does not match the push target", { key: "common.error.forbidden" });
     if (plan.pushRemote) {
       if (pinned !== undefined) {
         const { alias, configuration: pinning } = await this.pinnedRemote(call, place, pinned);
         configuration.push(...pinning);
         argv[plan.pushRemote.index] = alias;
-      } else if (!(await this.remotes(call, place)).includes(plan.pushRemote.name)) throw vcsErrors.remote_refused("只推到已配置的远端");
+      } else if (!(await this.remotes(call, place)).includes(plan.pushRemote.name)) throw vcsErrors.remote_refused("Push remote is not configured", { key: "workbench.plugin-vcs.error.remote-missing" });
     }
     if (plan.configWrite) {
       const { key, value } = plan.configWrite;
-      if (place.kind !== "workspace" || !place.output) throw vcsErrors.config_refused("只在可读写目录的仓库里写配置");
-      if (key.endsWith(".remote") && !(await this.remotes(call, place)).includes(value)) throw vcsErrors.config_refused("branch.<b>.remote 只能是已配置的远端名");
-      if (key.endsWith(".molisWorkOrigin") && !validOrigin(value, place.output)) throw vcsErrors.config_refused("来源记录要写 {version:1, owner:<所在目录>, base:<提交>}");
+      if (place.kind !== "workspace" || !place.output) throw vcsErrors.config_refused("Config writes require a writable workspace", { key: "workbench.plugin-vcs.error.writable-folder" });
+      if (key.endsWith(".remote") && !(await this.remotes(call, place)).includes(value)) throw vcsErrors.config_refused("Branch remote is not configured", { key: "workbench.plugin-vcs.error.remote-missing" });
+      if (key.endsWith(".molisWorkOrigin") && !validOrigin(value, place.output)) throw vcsErrors.config_refused("Invalid branch origin record", { key: "common.error.forbidden" });
     }
   }
 
@@ -773,28 +773,28 @@ class VcsExecutor {
       scratch_id: id,
       async write(name: string, text: string) {
         executor.alive(call);
-        if (!validScratchName(name) || typeof text !== "string") throw vcsErrors.scratch_invalid("临时区的名字只能是一段，内容要是文本");
+        if (!validScratchName(name) || typeof text !== "string") throw vcsErrors.scratch_invalid("Invalid scratch file name or non-string content", { key: "common.error.invalid" });
         const handle = await open(path.join(area().directory, name), constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o600);
         try { await handle.writeFile(text); } finally { await handle.close(); }
       },
       async read(name: string) {
         executor.alive(call);
-        if (!validScratchName(name)) throw vcsErrors.scratch_invalid("临时区的名字只能是一段");
-        const handle = await open(path.join(area().directory, name), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => { throw vcsErrors.scratch_invalid("临时区里没有这个文件"); });
+        if (!validScratchName(name)) throw vcsErrors.scratch_invalid("Invalid scratch file name", { key: "common.error.invalid" });
+        const handle = await open(path.join(area().directory, name), constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => { throw vcsErrors.scratch_invalid("Could not open the scratch file", { key: "common.error.invalid" }); });
         try {
           return await handle.readFile({ encoding: "utf8" });
         } catch (error) {
           // L5-11: Node must be able to represent the entire scratch file as one string.
           const code = (error as NodeJS.ErrnoException).code;
           if (code === "ERR_FS_FILE_TOO_LARGE" || code === "ERR_STRING_TOO_LONG")
-            throw vcsErrors.output_too_large("临时文件超过 Node 可读取为单块文本的容量");
+            throw vcsErrors.output_too_large("Scratch file exceeds the single string read limit", { key: "workbench.plugin-owner-files.error.too-large" });
           throw error;
         } finally { await handle.close(); }
       },
       async index(input: { readonly directory: PluginVcsDirectory; readonly from: "live" | "empty"; readonly name: string }): Promise<PluginVcsScratchIndex> {
         executor.alive(call);
         if (!plain(input) || !exactKeys(input, ["directory", "from", "name"]) || !validScratchName(input.name) || (input.from !== "live" && input.from !== "empty")) {
-          throw vcsErrors.scratch_invalid("scratch 索引要写 {directory, from, name}");
+          throw vcsErrors.scratch_invalid("Invalid scratch index request", { key: "common.error.invalid" });
         }
         const place = await executor.place(call, input.directory, false);
         const target = path.join(area().directory, input.name);
@@ -810,7 +810,7 @@ class VcsExecutor {
 
   private async emptyIndex(call: VcsCall, place: VcsPlace, target: string) {
     const result = await this.probe(call, place, ["read-tree", "--empty"], { indexFile: target });
-    if (result.exit_code !== 0) throw vcsErrors.not_a_repository("建不了空的暂存区");
+    if (result.exit_code !== 0) throw vcsErrors.not_a_repository("Failed to create an empty scratch index", { key: "common.error.unavailable" });
   }
 
   /** Removes the scratch areas of calls that ended; runs while any is held. */
@@ -850,20 +850,20 @@ class VcsExecutor {
 
   async readFile(call: VcsCall, input: unknown): Promise<PluginVcsFile> {
     this.alive(call);
-    if (!plain(input) || !exactKeys(input, ["directory", "path", "max_bytes"])) throw vcsErrors.value_invalid("readFile 要写目录、路径，可选 max_bytes");
+    if (!plain(input) || !exactKeys(input, ["directory", "path", "max_bytes"])) throw vcsErrors.value_invalid("Invalid readFile request", { key: "common.error.invalid" });
     // R8 / L5-16: one buffered result uses the VCS output budget unless the caller specifies its own.
     const maxBytes = input.max_bytes === undefined ? VCS_OUTPUT_LIMIT : input.max_bytes;
-    if (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1) throw vcsErrors.value_invalid("max_bytes 必须是正整数");
+    if (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1) throw vcsErrors.value_invalid("max_bytes must be a positive safe integer", { key: "common.error.invalid" });
     const place = await this.place(call, input.directory, false);
     // A project directory is read through `projects.workspace.files.read`, which answers the same fingerprint.
-    if (place.kind === "workspace") throw vcsErrors.directory_denied("项目目录经 projects.workspace.files.read 读");
+    if (place.kind === "workspace") throw vcsErrors.directory_denied("Workspace files must go through projects.workspace.files.read", { key: "common.error.forbidden" });
     await this.gate(call);
     return Object.freeze(await readPlaceFile(place.root, input.path as string, maxBytes));
   }
 
   async indexState(call: VcsCall, input: unknown): Promise<{ readonly checksum: string | null; readonly locked: boolean }> {
     this.alive(call);
-    if (!plain(input) || !exactKeys(input, ["directory"])) throw vcsErrors.value_invalid("indexState 要写 {directory}");
+    if (!plain(input) || !exactKeys(input, ["directory"])) throw vcsErrors.value_invalid("Invalid indexState request", { key: "common.error.invalid" });
     const place = await this.place(call, input.directory, false);
     await this.gate(call);
     const bytes = await indexBytes(path.join(place.gitdir, "index"));
@@ -877,16 +877,16 @@ class VcsExecutor {
   async publishIndex(call: VcsCall, input: unknown): Promise<void> {
     this.alive(call);
     if (!plain(input) || !exactKeys(input, ["directory", "scratch_index", "expected"]) || (input.expected !== null && typeof input.expected !== "string")) {
-      throw vcsErrors.value_invalid("publishIndex 要写 {directory, scratch_index, expected}");
+      throw vcsErrors.value_invalid("Invalid publishIndex request", { key: "common.error.invalid" });
     }
     const place = await this.place(call, input.directory, true);
     const scratchIndex = this.scratchIndexPath(call, input.scratch_index)!;
     const live = path.join(place.gitdir, "index");
     const liveBytes = await indexBytes(live);
     const expected = input.expected;
-    if ((liveBytes === null ? null : vcsFingerprint(liveBytes)) !== expected) throw vcsErrors.index_changed("暂存区在审查后变了，没有覆盖它");
+    if ((liveBytes === null ? null : vcsFingerprint(liveBytes)) !== expected) throw vcsErrors.index_changed("Index checksum changed after review", { key: "workbench.plugin-vcs.error.index-changed" });
     const next = await indexBytes(scratchIndex);
-    if (!next) throw vcsErrors.scratch_invalid("准备好的暂存区不存在");
+    if (!next) throw vcsErrors.scratch_invalid("Prepared scratch index is missing", { key: "common.error.invalid" });
     // The bytes that are published are the ones checked: a copy no run can name, so another run of this execution writing the scratch index
     // between the check and the replace cannot slip an unreviewed path in.
     const copy = await mkdtemp(path.join(tmpdir(), "molis-vcs-index-"));
@@ -898,8 +898,8 @@ class VcsExecutor {
       for (const file of new Set([...before.keys(), ...after.keys()])) {
         const was = before.get(file) ?? [], now = after.get(file) ?? [];
         if (was.join("\n") === now.join("\n")) continue;
-        if (!reviewed.has(file)) throw vcsErrors.outside_review("准备好的暂存区改了审查之外的路径", { path: file.slice(0, 256) });
-        if (now.length > 1 || (now.length === 1 && !/^(?:100644|100755) [0-9a-f]+ 0$/u.test(now[0]!))) throw vcsErrors.file_invalid("审查路径在暂存区里只能是普通文件或删除");
+        if (!reviewed.has(file)) throw vcsErrors.outside_review("Prepared index changes an unreviewed path", { key: "workbench.plugin-vcs.error.unreviewed-file" }, { path: file.slice(0, 256) });
+        if (now.length > 1 || (now.length === 1 && !/^(?:100644|100755) [0-9a-f]+ 0$/u.test(now[0]!))) throw vcsErrors.file_invalid("Reviewed index entry must be a regular file or a deletion", { key: "workbench.plugin-vcs.error.regular-file-only" });
       }
     } finally { await rm(copy, { recursive: true, force: true }); }
     await this.effect(call, () => replaceIndex(live, next, expected, async () => {
@@ -912,7 +912,7 @@ class VcsExecutor {
     const map = new Map<string, string[]>();
     if (!exists) return map;
     const result = await this.probe(call, place, ["ls-files", "--stage", "-z"], { indexFile });
-    if (result.exit_code !== 0) throw vcsErrors.file_invalid("暂存区读不出来");
+    if (result.exit_code !== 0) throw vcsErrors.file_invalid("Failed to read index entries", { key: "workbench.plugin-vcs.error.index-unreadable" });
     for (const record of result.stdout.split("\0").filter(Boolean)) {
       const tab = record.indexOf("\t");
       const file = record.slice(tab + 1);
@@ -928,27 +928,27 @@ class VcsExecutor {
   async writeReviewedFiles(call: VcsCall, input: unknown): Promise<void> {
     this.alive(call);
     if (!plain(input) || !exactKeys(input, ["directory", "files"]) || !Array.isArray(input.files) || !input.files.length || input.files.length > 2048) {
-      throw vcsErrors.value_invalid("writeReviewedFiles 要写 {directory, files}");
+      throw vcsErrors.value_invalid("Invalid writeReviewedFiles request", { key: "common.error.invalid" });
     }
     const place = await this.place(call, input.directory, true);
-    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("只写这次审查的可读写目录");
+    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("Reviewed writes require the approved writable workspace", { key: "workbench.plugin-vcs.error.review-folder" });
     const document = call.review?.document;
     const reviewedFiles = document?.shape === "file-changes" ? document.files : [];
     const seen = new Set<string>();
     const files = (input.files as unknown[]).map(item => {
-      if (!plain(item) || !exactKeys(item, ["path", "before_fingerprint", "after_text", "after_mode"])) throw vcsErrors.value_invalid("每个文件要写 {path, before_fingerprint, after_text, after_mode}");
+      if (!plain(item) || !exactKeys(item, ["path", "before_fingerprint", "after_text", "after_mode"])) throw vcsErrors.value_invalid("Invalid reviewed file fields", { key: "common.error.invalid" });
       const { path: name, before_fingerprint: before, after_text: text, after_mode: mode } = item;
-      if (!validRepoPath(name) || seen.has(name)) throw vcsErrors.path_invalid("路径不合规或重复");
+      if (!validRepoPath(name) || seen.has(name)) throw vcsErrors.path_invalid("Invalid or duplicate reviewed file path", { key: "common.error.invalid" });
       seen.add(name);
       const reviewed = reviewedFiles.find(entry => entry.path === name);
-      if (!reviewed) throw vcsErrors.outside_review("这个路径不在批准的审查里");
-      if (before !== null && (typeof before !== "string" || !/^[0-9a-f]{64}$/u.test(before))) throw vcsErrors.value_invalid("before_fingerprint 不合规");
-      if (text !== null && typeof text !== "string") throw vcsErrors.value_invalid("after_text 要是文本或 null");
+      if (!reviewed) throw vcsErrors.outside_review("File path was not approved in this review", { key: "workbench.plugin-vcs.error.unreviewed-file" });
+      if (before !== null && (typeof before !== "string" || !/^[0-9a-f]{64}$/u.test(before))) throw vcsErrors.value_invalid("Invalid before_fingerprint", { key: "common.error.invalid" });
+      if (text !== null && typeof text !== "string") throw vcsErrors.value_invalid("after_text must be a string or null", { key: "common.error.invalid" });
       const afterMode = mode === "100644" || mode === "100755" ? mode : mode === null ? null : undefined;
-      if (afterMode === undefined || (text === null ? afterMode !== null || before === null : afterMode === null)) throw vcsErrors.value_invalid("after_mode 只认 100644、100755，删除写 null");
+      if (afterMode === undefined || (text === null ? afterMode !== null || before === null : afterMode === null)) throw vcsErrors.value_invalid("Invalid after_mode for the reviewed file change", { key: "common.error.invalid" });
       // Exactly what the person saw: the same text (by fingerprint) and the same mode.
       const same = reviewed.after_text === null ? text === null : text !== null && vcsFingerprint(reviewed.after_text) === vcsFingerprint(text);
-      if (!same || reviewed.after_mode !== afterMode) throw vcsErrors.outside_review("内容或模式与批准的审查不一致");
+      if (!same || reviewed.after_mode !== afterMode) throw vcsErrors.outside_review("File content or mode differs from the approved review", { key: "workbench.plugin-vcs.error.review-mismatch" });
       const file: PluginVcsReviewedFile = { path: name, before_fingerprint: before, after_text: text, after_mode: afterMode };
       return file;
     });
@@ -960,9 +960,9 @@ class VcsExecutor {
 
   async allocate(call: VcsCall, input: unknown): Promise<PluginVcsDirectory> {
     this.alive(call);
-    if (!plain(input) || !exactKeys(input, ["workspace_id", "name"]) || typeof input.name !== "string" || !DERIVED_NAME.test(input.name)) throw vcsErrors.value_invalid("allocate 要写 {workspace_id, name}，名字是小写字母、数字和连字符");
+    if (!plain(input) || !exactKeys(input, ["workspace_id", "name"]) || typeof input.name !== "string" || !DERIVED_NAME.test(input.name)) throw vcsErrors.value_invalid("Invalid workspace or derived directory name for allocation", { key: "common.error.invalid" });
     const place = await this.place(call, { workspace_id: input.workspace_id }, true);
-    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("派生目录只在可读写的目录下");
+    if (place.kind !== "workspace" || !place.output) throw vcsErrors.directory_denied("Derived directories require a writable workspace", { key: "workbench.plugin-vcs.error.writable-folder" });
     await this.gate(call);
     const name = input.name, output = place.output;
     await this.effect(call, () => allocateDerived(output, this.options.install_id, name, () => this.alive(call)));
@@ -1021,7 +1021,7 @@ async function fingerprintOf(files: readonly string[]): Promise<string[]> {
 function sourceRunOf(value: unknown): PluginVcsSourceRun {
   const token = (item: unknown) => typeof item === "string" && /^[A-Za-z0-9_.:-]{1,200}$/u.test(item);
   if (!plain(value) || !exactKeys(value, ["session_id", "run_id", "subagent_id"]) || !token(value.session_id) || !token(value.run_id)
-    || (value.subagent_id !== undefined && !token(value.subagent_id))) throw vcsErrors.directory_denied("source_run 要写 {session_id, run_id, subagent_id?}");
+    || (value.subagent_id !== undefined && !token(value.subagent_id))) throw vcsErrors.directory_denied("Invalid source run reference", { key: "common.error.forbidden" });
   return Object.freeze({ session_id: value.session_id as string, run_id: value.run_id as string, ...(value.subagent_id === undefined ? {} : { subagent_id: value.subagent_id as string }) });
 }
 
@@ -1029,13 +1029,13 @@ function sourceRunOf(value: unknown): PluginVcsSourceRun {
 function presetsOf(value: unknown): { hooks: boolean; filters: boolean; pinned: string | undefined } {
   const chosen = { hooks: false, filters: false, pinned: undefined as string | undefined };
   if (value === undefined) return chosen;
-  if (!Array.isArray(value) || value.length > 3) throw vcsErrors.value_invalid("presets 只能是平台给的预设");
+  if (!Array.isArray(value) || value.length > 3) throw vcsErrors.value_invalid("Invalid VCS preset list", { key: "common.error.invalid" });
   for (const preset of value as unknown[]) {
     if (preset === "no-hooks") chosen.hooks = true;
     else if (preset === "no-content-filters") chosen.filters = true;
     else if (plain(preset) && exactKeys(preset, ["pinned_push_remote"]) && typeof preset.pinned_push_remote === "string" && validRemoteName(preset.pinned_push_remote) && chosen.pinned === undefined) {
       chosen.pinned = preset.pinned_push_remote;
-    } else throw vcsErrors.value_invalid("presets 只能是 no-hooks、no-content-filters 或 {pinned_push_remote}");
+    } else throw vcsErrors.value_invalid("Unsupported VCS preset", { key: "common.error.invalid" });
   }
   return chosen;
 }
@@ -1066,7 +1066,7 @@ export interface VcsReadCall {
 
 function executorOf(install: VcsInstall): VcsExecutor {
   const executor = installs.get(install);
-  if (!executor) throw vcsErrors.not_given("不是平台建的执行服务");
+  if (!executor) throw vcsErrors.not_given("VCS installation has no platform executor", { key: "common.error.forbidden" });
   return executor;
 }
 
@@ -1118,9 +1118,9 @@ export interface VcsWriteClientInput {
 export function createVcsWriteClient(input: VcsWriteClientInput): PluginVcsWriteClient & { close(): Promise<void> } {
   const executor = executorOf(input.install);
   const { review } = input;
-  if (!plain(review) || typeof review.workspace_id !== "string" || !Array.isArray(review.paths) || !plain(review.document)) throw vcsErrors.value_invalid("审查绑定不完整");
+  if (!plain(review) || typeof review.workspace_id !== "string" || !Array.isArray(review.paths) || !plain(review.document)) throw vcsErrors.value_invalid("Incomplete VCS review binding", { key: "common.error.invalid" });
   const reviewed = new Set<string>([...review.paths, ...(review.document.shape === "file-changes" ? review.document.files.map(file => file.path) : [])]);
-  if (![...reviewed].every(validRepoPath)) throw vcsErrors.path_invalid("审查里的路径不合规");
+  if (![...reviewed].every(validRepoPath)) throw vcsErrors.path_invalid("Review contains an invalid repository path", { key: "common.error.invalid" });
   let closed = false;
   const call: VcsCall = Object.freeze({
     mode: "write" as const, signal: input.signal, project_id: input.install.project_id,
@@ -1165,10 +1165,10 @@ export function catalogVcsDirectories(home: string, pluginUuid?: string): VcsDir
   return {
     async workspace(projectId, workspaceId, mode) {
       const catalog = pluginCatalogFor(home);
-      if (!catalog) throw vcsErrors.unavailable("项目目录暂时读不到");
+      if (!catalog) throw vcsErrors.unavailable("Project directory catalog is unavailable", { key: "common.error.unavailable" });
       return catalog({ homeDirectory: home }, projects => {
         const folder = projects.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId);
-        if (!folder || !folder.realpath_verified || folder.state !== "ok") throw vcsErrors.directory_denied("不是本项目已关联且核实过的目录");
+        if (!folder || !folder.realpath_verified || folder.state !== "ok") throw vcsErrors.directory_denied("Workspace is missing or unverified", { key: "workbench.plugin-reviews.error.folder-missing" });
         const permissions = activePermissionService(home);
         if (permissions && pluginUuid) {
           const explicitMode = permissions.directoryAccess(projectId, workspaceId);
@@ -1181,7 +1181,7 @@ export function catalogVcsDirectories(home: string, pluginUuid?: string): VcsDir
             effect: mode === "write" && explicitMode !== undefined ? "local_write" : "read",
             resourcePath: folder.canonical_path,
           });
-          if (decision.verdict === "deny" && decision.floorId === "C-03") throw vcsErrors.directory_denied("目录未通过 C-03 路径边界核验");
+          if (decision.verdict === "deny" && decision.floorId === "C-03") throw vcsErrors.directory_denied("Workspace failed the C-03 path check", { key: "workbench.agent-host.error.folder-unauthorized" });
         }
         const writable = folder.access === "read_write";
         // Writing only in a read-write folder (S-directory-read-only): a read-only one is refused with the library's own code.
@@ -1208,7 +1208,7 @@ export function pluginVcsFor(options: {
   // `vcs:run` alone lets the plugin drive actions that run git or gh, and gives it no service of its own; the programs it runs itself are
   // its `vcs` declaration, which needs `vcs:run` (batch 113 #2627, coordinator ruling 12-05, not the user's words).
   if (manifest.vcs === undefined) return undefined;
-  if (!holds) throw pluginErrors.declaration_invalid(`插件 ${manifest.plugin_uuid} 声明了 vcs，还要声明 ${PLUGIN_VCS_PERMISSION}`);
+  if (!holds) throw pluginErrors.declaration_invalid(`Plugin ${manifest.plugin_uuid} declared vcs without ${PLUGIN_VCS_PERMISSION}`, { key: "common.error.invalid" });
   const assertInstall = () => {
     try {
       options.assertActive();
@@ -1216,7 +1216,7 @@ export function pluginVcsFor(options: {
       // The lasting allow the person's install or enable recorded, asked at each run: taken back, the next run is refused (user decision 130).
       whileStoredServiceAllowed(options.storedAllows, manifest.plugin_uuid, options.project_id, PLUGIN_VCS_PERMISSION, "exec", () => {})();
     }
-    catch (error) { throw error instanceof ActionError && error.code.startsWith("vcs.") ? error : vcsErrors.not_given("这个插件实例已停止或不再持有 vcs:run"); }
+    catch (error) { throw error instanceof ActionError && error.code.startsWith("vcs.") ? error : vcsErrors.not_given("Plugin stopped or lost vcs:run", { key: "workbench.plugins.error.access-lost" }); }
   };
   const sourceRuns = options.sourceRuns;
   const install = createVcsInstall({
@@ -1229,12 +1229,12 @@ export function pluginVcsFor(options: {
   const bind = (): VcsReadCall => {
     const scope = currentPluginInvocation();
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || !pluginInvocationOpen(scope)) {
-      throw vcsErrors.call_unbound("版本控制只能在这个插件正在运行的动作里调用");
+      throw vcsErrors.call_unbound("VCS client requires an active action of its plugin", { key: "common.error.forbidden" });
     }
     // The running action names vcs:run itself, so whoever calls it must hold it too: no caller runs a program on the provider's holding
     // (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review), as `terminal:run`, the materials and the source pulls already ask.
     if (!scope.definition.action.permissions.includes(PLUGIN_VCS_PERMISSION)) {
-      throw vcsErrors.not_given(`动作 ${scope.definition.capability_id} 没有声明 ${PLUGIN_VCS_PERMISSION}，不能运行 git 或 gh`);
+      throw vcsErrors.not_given(`Action ${scope.definition.capability_id} did not declare ${PLUGIN_VCS_PERMISSION}`, { key: "common.error.forbidden" });
     }
     return {
       ...(scope.signal ? { signal: scope.signal } : {}), project_id: scope.caller.project_id ?? options.project_id, origin: scope.caller,
@@ -1247,7 +1247,7 @@ export function pluginVcsFor(options: {
     const scope = currentPluginInvocation() as object | undefined;
     const known = scope ? bound.get(scope) : undefined;
     if (known) {
-      if (!known.open()) throw vcsErrors.call_unbound("这次调用已经结束");
+      if (!known.open()) throw vcsErrors.call_unbound("VCS call has ended", { key: "workbench.plugin-vcs.error.call-ended" });
       return known;
     }
     const read = bind();

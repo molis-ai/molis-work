@@ -30,10 +30,10 @@ export interface ReminderActionPorts {
 export function createReminderActionHandlers(projectId: string, ports: ReminderActionPorts,
   write: ScheduleActionWrite = async (caller, operation) => { await caller.beforeEffect(); return operation(); }): ActionHandlerBinding[] {
   const identity = (context: ActionExecutionContext): ReminderIdentity => {
-    if (context.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "提醒不属于这个项目");
-    if (context.audience !== "plugin" || !context.plugin_install_id) throw new ActionError("actions.forbidden", "提醒需要真实的插件安装身份");
+    if (context.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Reminder belongs to a different project", { text_key: "common.error.forbidden" });
+    if (context.audience !== "plugin" || !context.plugin_install_id) throw new ActionError("actions.forbidden", "Reminder requires a plugin caller with an installation", { text_key: "common.error.forbidden" });
     const pluginId = ports.pluginId(context.plugin_install_id);
-    if (!pluginId) throw new ActionError("actions.forbidden", "调用的插件安装不存在");
+    if (!pluginId) throw new ActionError("actions.forbidden", "Calling plugin installation not found", { text_key: "common.error.forbidden" });
     return { projectId, pluginId, installationId: context.plugin_install_id };
   };
   return [

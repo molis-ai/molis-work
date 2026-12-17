@@ -1,4 +1,4 @@
-import { ActionError, bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type EffectClass, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type EffectClass, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { CharactersActionHandlers } from "./action-handlers.js";
 import { charactersActions } from "./actions.js";
 
@@ -11,14 +11,14 @@ export interface CharacterCallGuard { beforeWrite(): Promise<void>; current(): v
 export function characterCallGuard(caller: ActionExecutionContext): CharacterCallGuard {
   const current = () => {
     caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成");
+    requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
   };
   return { current, beforeWrite: async () => { caller.signal?.throwIfAborted(); await caller.beforeEffect(); current(); } };
 }
 
 /** Originals and project roles are the person's own: another caller is refused, never served as that person. */
 const ownerAvailability = (actorId: string) => (caller: ActionCallContext): ActionAvailability => caller.actor_id === actorId ? { available: true }
-  : { available: false, code: "actions.owner_mismatch", reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份" };
+  : { available: false, code: "actions.owner_mismatch", reason: "Character actions require the local owner", text_key: "common.error.forbidden" };
 
 /**
  * Every Characters action bound for its owner, for the Host's provider: a command makes its write checks before the handler runs
@@ -30,7 +30,7 @@ export function bindCharactersActions(actorId: string, handlersFor: (caller: Act
   const own = <I, O>(definition: ActionDefinition<I, O>, handle: (handlers: CharactersActionHandlers, input: I, guard: CharacterCallGuard, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding =>
     bindActionHandler(definition, async (input, caller) => {
       const owner = availability(caller);
-      if (!owner.available) throw new ActionError(owner.code, owner.reason);
+      if (!owner.available) throw actionErrorFromAvailability(owner);
       const guard = characterCallGuard(caller);
       guard.current();
       const handlers = handlersFor(caller, guard, definition.action.effect);

@@ -1,5 +1,6 @@
 import type { UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
-import { elementOf, failureOf } from "./dom.js";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { elementOf } from "./dom.js";
 import { type CanvasView, momentumViewport } from "./momentum-viewport.js";
 import type { GoalCollection, Route, SetWorkspaceMode } from "./types.js";
 
@@ -230,12 +231,13 @@ export function momentumClient(host: MomentumHost) {
       } catch (error) {
         if (signal?.aborted) return false;
         const message = graph.querySelector<HTMLElement>("[data-goal-momentum-status]");
-        const failure = failureOf(error);
         if (message) {
           message.hidden = false;
-          message.textContent = (failure.status ? "" : failure.message) || globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry");
+          molisWorkRequest.show(message, error, globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry"), {
+            retry: () => { void loadGoalGraph(true); },
+          });
         }
-        graph.querySelector("[data-retry-goal-momentum]")?.removeAttribute("hidden");
+        if (!stepOf(error)) graph.querySelector("[data-retry-goal-momentum]")?.removeAttribute("hidden");
         return false;
       } finally {
         if (!signal?.aborted) graph.removeAttribute("aria-busy");

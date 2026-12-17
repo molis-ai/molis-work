@@ -79,12 +79,12 @@ export function responseAbortSignal(response: ServerResponse): AbortSignal {
 }
 
 /** `scope` names the door in the call's audit locator (`web:<scope>`); it grants nothing. */
-export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEntryDoor<Entry> {
+export function webEntryDoor<Entry>(scope: string, _refusal: () => string): WebEntryDoor<Entry> {
   const issued = new WeakMap<ActionUserAction, { readonly entry: Entry; readonly project_id: string | null }>();
   const entryOf = (caller: ActionCallContext): Entry => {
     const held = caller.user_action ? issued.get(caller.user_action) : undefined;
     if (!held || caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.host_plugin || caller.delegated_by
-      || caller.project_id !== held.project_id) throw new ActionError("actions.forbidden", refusal());
+      || caller.project_id !== held.project_id) throw new ActionError("actions.forbidden", `Web entry authority mismatch for ${scope}`, { text_key: "common.error.forbidden" });
     return held.entry;
   };
   function define<const S extends ActionSchema, Output>(spec: WebEntryActionSpec<S>,
@@ -121,7 +121,7 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
         sessionCurrent();
         call.assertCurrent?.();
         call.signal?.throwIfAborted();
-        if (target && (target.capability_id !== definition.capability_id)) throw new ActionError("actions.forbidden", refusal());
+        if (target && (target.capability_id !== definition.capability_id)) throw new ActionError("actions.forbidden", `Web entry authority mismatch for ${scope}`, { text_key: "common.error.forbidden" });
       };
       assertAuthority();
       // Called by the provider that registered it (batch 113 W1-f): a same-named action of anyone else is neither reached nor in the way.

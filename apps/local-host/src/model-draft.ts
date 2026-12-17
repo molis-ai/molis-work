@@ -23,16 +23,16 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
       readonly declaration: HostPluginCaller["declaration"] & Pick<PluginDefinition, "methods">;
     };
   } = {}): Promise<AgentDraftTextResult> {
-  if (typeof input.material !== "string" || !input.material.trim()) throw new ActionError("actions.input_invalid", "起草的材料为空");
-  if (typeof input.prompt !== "string" || !/^[a-z0-9][a-z0-9.-]*$/u.test(input.prompt)) throw new ActionError("actions.input_invalid", "起草需要一份已登记的指令");
-  if (!execution.plugin) throw new ActionError("actions.host_context_missing", "登记指令需要原插件调用身份");
+  if (typeof input.material !== "string" || !input.material.trim()) throw new ActionError("actions.input_invalid", "Empty drafting material", { text_key: "workbench.model-draft.error.material-required" });
+  if (typeof input.prompt !== "string" || !/^[a-z0-9][a-z0-9.-]*$/u.test(input.prompt)) throw new ActionError("actions.input_invalid", "Draft prompt is not registered", { text_key: "common.error.invalid" });
+  if (!execution.plugin) throw new ActionError("actions.host_context_missing", "Missing originating plugin identity", { text_key: "common.error.unavailable" });
   const { plugin_id, install_id, declaration } = execution.plugin;
   // Only the caller's cancellation or revocation ends this lifetime (Decision 88 / D8: no platform wall-clock timer).
   const lifetime = createExecutionLifetime({ signal: execution.signal });
   try {
     lifetime.assertActive();
     const home = options.homeDirectory;
-    if (!home) throw new ActionError("actions.host_context_missing", "起草需要已登记指令的 Home");
+    if (!home) throw new ActionError("actions.host_context_missing", "Missing Home for draft prompt", { text_key: "common.error.unavailable" });
     const materials: AgentOnDemandTextMaterial[] = [];
     const deliver = (text: string, title: string) => {
       if (text.length <= AGENT_TEXT_MATERIAL_CHARS) return text;
@@ -52,7 +52,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     await lifetime.wait(Promise.resolve(execution.beforeDispatch?.()));
     lifetime.assertActive();
     const generate = hostTextGeneration({ ...options, ...(input.model_selection ? { selection: input.model_selection } : {}) });
-    if (!generate) throw new ActionError("actions.connection_required", "没有可用文字模型，请检查模型设置后重试");
+    if (!generate) throw new ActionError("actions.model_required", "No usable text model for drafting", { text_key: "common.error.model-required" });
     const result = await generate(prompt.user, promptRequest(prompt,
       { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress,
         ...(materials.length ? { text_materials: materials } : {}), ...(structured && { structured }) }));

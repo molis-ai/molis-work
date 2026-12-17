@@ -81,5 +81,5 @@ function validateCitedSubjects(value: ProjectReplicaRow[string]): void {
   }
 }
 
-function invalid(): never { throw errors.replica_invalid('Goal 同步记录的关联无效'); }
+function invalid(): never { throw errors.replica_invalid("Invalid links in synced goal records", { key: "common.error.invalid" }); }
 

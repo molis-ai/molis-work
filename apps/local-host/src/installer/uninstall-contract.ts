@@ -1,3 +1,4 @@
+import type { InstallerFailure } from "./errors.js";
 import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { HomeStoreRegistry } from "@molis-ai/molis-work-storage";
 import type { RuntimeIntegrationService } from "./runtime-integration.js";
@@ -70,7 +71,7 @@ export interface UninstallReceipt {
   completed_steps: string[];
   removed_paths: string[];
   state: "in_progress" | "complete" | "failed";
-  error: string | null;
+  error: InstallerFailure | null;
   updated_at: string;
 }
 

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { memoryPreferenceMarkerPrefix } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryCandidateRecord, MemoryChangeRecord, MemoryForgettingFacts, MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
+import { memoryErrors } from "../errors.js";
 
 /** Purge ledger copies and fence late receipts in the ledger's existing transaction. */
 export function createMemoryLedgerRetention(db: ReturnType<typeof openHomeSqliteDatabase>, transaction: MemoryLedgerPort["transaction"],
@@ -19,7 +20,7 @@ export function createMemoryLedgerRetention(db: ReturnType<typeof openHomeSqlite
   const isForgotten = (memoryId: string, facts?: MemoryForgettingFacts) => mode(memoryId, facts) !== undefined
     || !!(forgottenMarker ??= db.prepare("SELECT 1 FROM memory_markers WHERE actor_id='' AND key=?")).get(forgottenKey(memoryId));
   const assertNotForgotten = (memoryId: string) => {
-    if (isForgotten(memoryId)) throw Object.assign(new Error("这条记忆已经删除，不能补回旧正文或使用记录"), { code: "memory.conflict" });
+    if (isForgotten(memoryId)) throw memoryErrors.conflict("Cannot restore a deleted memory or its usage", { key: "workbench.memory.error.forgotten" });
   };
   return {
     assertNotForgotten,
@@ -42,7 +43,7 @@ export function createMemoryLedgerRetention(db: ReturnType<typeof openHomeSqlite
       const previous = row ? JSON.parse(String(row.body)) as MemoryCandidateRecord : undefined;
       if (accepted?.().decisions.some(one => [previous, record].some(candidate => candidate && one.scope === candidate.scope && one.owner === candidate.owner
         && one.candidates.some(item => item.candidate_id === candidate.candidate_id))))
-        throw Object.assign(new Error("这条候选已被遗忘，不能补回旧正文"), { code: "memory.conflict" });
+        throw memoryErrors.conflict("Cannot restore a forgotten suggestion", { key: "workbench.memory.error.suggestion-missing" });
       // Only an unselected candidate's already-settled exact history may remain unchanged.
       // Related forgetting and a first late acceptance keep their original closed write gate.
       for (const memoryId of [previous?.memory_id, record.memory_id]) {

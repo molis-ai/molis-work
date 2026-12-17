@@ -30,7 +30,7 @@ export function createFeedNotificationHandlers(projectId: string, ports: FeedNot
   // (the wrong caller, a cancelled call) is thrown, not returned, and rolls the whole write back.
   return [bindActionHandler(feedNotificationActions.receive, (input, caller) => {
     if (caller.actor_id !== PLUGIN_NOTIFICATION_DELIVERY_ACTOR || caller.audience !== "workflow") {
-      throw new ActionError("actions.forbidden", "只有平台的通知服务能向 Feed 投递通知");
+      throw new ActionError("actions.forbidden", "Only the platform notification service may deliver to Feed", { text_key: "common.error.forbidden" });
     }
     const feed = ports.feed(caller);
     const sourceId = "plugin-notifications:" + input.sender_plugin_id;

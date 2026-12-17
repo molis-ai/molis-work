@@ -26,7 +26,7 @@ export interface ServiceCall {
 }
 
 function refuse(reason: Failure, details?: Record<string, unknown>): never {
-  throw errors[reason]("Service request refused: " + reason, details, { key: SERVICE_REFUSAL_KEYS[reason] });
+  throw errors[reason]("Service request refused: " + reason, { key: SERVICE_REFUSAL_KEYS[reason] }, details);
 }
 
 function checkRead({ status, headers }: PluginConnectionResponse) {

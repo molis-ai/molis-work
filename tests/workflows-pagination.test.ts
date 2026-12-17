@@ -14,7 +14,7 @@ import {
 } from "@molis-ai/molis-work-plugin-workflows";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
-import { workflowChoices } from "./fixtures/workflows-actions.js";
+import { noWorkflowModel, workflowChoices } from "./fixtures/workflows-actions.js";
 
 type ActionStepPage = Awaited<ReturnType<typeof invokeActionSteps>>;
 type JudgmentPage = Awaited<ReturnType<typeof invokeJudgments>>;
@@ -93,7 +93,7 @@ test("a saved station refuses a replacement action or provider, and reports the 
     provider: { ...stub.view.provider, provider_id } } })));
   assert.equal((await changedProvider.resolveStation(station)).content?.provider_id, provider_id);
 
-  await assert.rejects(changedProvider.resolveStation(saved), { code: "workflows.unavailable" });
+  await assert.rejects(changedProvider.resolveStation(saved), { code: "workflows.unavailable", text_key: "workflows.content-client.saved-role-unavailable" });
 
   for (const locale of ["zh", "en", "ja"]) {
     const packs = [shippedPagePack("workflows", locale)];
@@ -101,7 +101,8 @@ test("a saved station refuses a replacement action or provider, and reports the 
     try {
       await assert.rejects(changedAction.resolveStation(saved), {
         code: "workflows.unavailable",
-        message: words("workflows.content-client.saved-role-unavailable", { role: words("workflows.content-client.role-read") }),
+        text_key: "workflows.content-client.saved-role-unavailable",
+        text_args: { role: words("workflows.content-client.role-read") },
       });
     } finally { restore(); }
   }
@@ -176,7 +177,7 @@ function mountWorkflows(options: {
               invoke: (ref, args) => runtime.actions.invoke(ref as unknown as ActionDefinition<unknown, unknown>, args),
               check: async () => {},
             }),
-            textModel: () => ({ available: false, code: "actions.connection_required", reason: "no model" }),
+            textModel: () => noWorkflowModel,
           });
           for (const binding of bindings) {
             handlers.set(binding.capability_id, binding.handle as (c: ActionExecutionContext, i: unknown) => Promise<unknown>);
@@ -229,13 +230,13 @@ test("workflows.stations.items cursor-paginates deterministically, preserves can
   for (const badCursor of ["not-json", "", "[]", '["only-one"]', '[123, "id-1"]', '{"a":1}']) {
     await assert.rejects(
       harness.boundActions.invoke(w.stationItems, { plugin: "stub-notes", cursor: badCursor }),
-      { code: "workflows.invalid" },
+      { code: "workflows.invalid", text_key: "common.error.invalid" },
       `bad cursor ${badCursor}`,
     );
   }
   await assert.rejects(
     harness.boundActions.invoke(w.stationItems, { plugin: "stub-notes", page_size: 0 }),
-    { code: "workflows.invalid" },
+    { code: "workflows.invalid", text_key: "common.error.invalid" },
   );
 
   // Unmounted sibling actions stay physically blocked by the isolated harness.
@@ -243,6 +244,22 @@ test("workflows.stations.items cursor-paginates deterministically, preserves can
     () => harness.actions.invoke(callerContext() as unknown as ActionCallContext, { capability_id: "unmounted.other.list" }, {}),
     (error: unknown) => error instanceof IsolatedHostBoundaryError && error.code === "ISOLATED_HOST_CROSS_PLUGIN_DENIED",
   );
+});
+
+test("step and rule pickers show shared or workflow words without a provider's diagnostic", async () => {
+  const step = stepStub("stub.step.draft", "Draft", "prov-a", "Group A").view;
+  const rule = judgmentStub("functions.rule.review", "Review", ["go", "stop"]).view;
+  const harness = mountWorkflows({ getDynamicViews: () => [
+    { ...step, availability: noWorkflowModel },
+    { ...rule, availability: { available: false, code: "fixture.unavailable", reason: "Rule not registered", text_key: "fixture.error.private" } },
+  ] });
+  const packs = [shippedPagePack("workbench", "ja"), shippedPagePack("workflows", "ja")];
+  const words = pageTextForPacks("ja", packs);
+  const restore = installTextForTest({ locale: "ja", packs });
+  try {
+    assert.equal((await harness.boundActions.invoke(w.actionSteps, {})).items[0]!.reason, words(noWorkflowModel.text_key));
+    assert.equal((await harness.boundActions.invoke(w.judgments, {})).items[0]!.reason, words("workflows.ready.rule-unavailable"));
+  } finally { restore(); }
 });
 
 test("workflows.steps.actions and workflows.judgments.list cursor-paginate and survive deleted boundary choices", async () => {
@@ -302,7 +319,7 @@ test("workflows.steps.actions and workflows.judgments.list cursor-paginate and s
 
   // Invalid cursors rejected cleanly on both actionSteps and judgments.
   for (const bad of ["{", '["a","b"]', '["Alpha","prov-a","stub.step.alpha","not-a-number"]']) {
-    await assert.rejects(harness.boundActions.invoke(w.actionSteps, { cursor: bad }), { code: "workflows.invalid" });
-    await assert.rejects(harness.boundActions.invoke(w.judgments, { cursor: bad }), { code: "workflows.invalid" });
+    await assert.rejects(harness.boundActions.invoke(w.actionSteps, { cursor: bad }), { code: "workflows.invalid", text_key: "common.error.invalid" });
+    await assert.rejects(harness.boundActions.invoke(w.judgments, { cursor: bad }), { code: "workflows.invalid", text_key: "common.error.invalid" });
   }
 });

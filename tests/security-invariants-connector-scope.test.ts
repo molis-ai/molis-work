@@ -313,13 +313,17 @@ test("S-37 an unknown or someone else's request is refused the same way on read 
   const home = await openTestHome(t), actions = home.host.homeActionClient();
   const prepared = await actions.invoke(preparer, connectorSetupAction, { service_id: "github", method: "token", display_name: "Work account" }) as Request;
   const otherSession = { ...preparer, runtime_session_id: "another-session" };
-  const answer = async (run: () => Promise<unknown>) => { try { await run(); } catch (error) { return error as { code?: string; message?: string }; } assert.fail("a request of another session was reached"); };
+  const answer = async (run: () => Promise<unknown>) => { try { await run(); } catch (error) { return error as { code?: string; message?: string; text_key?: string; text_args?: unknown }; } assert.fail("a request of another session was reached"); };
   const refusal = async (step: typeof connectorManagementActions.authorization, id: string) => (await answer(() => actions.invoke(otherSession, step, { authorization_id: id })))!;
   const foreignRead = await refusal(connectorManagementActions.authorization, prepared.authorization_id);
   const unknownRead = await refusal(connectorManagementActions.authorization, randomUUID());
   const foreignCancel = await refusal(connectorManagementActions.cancel, prepared.authorization_id);
   const unknownCancel = await refusal(connectorManagementActions.cancel, randomUUID());
-  for (const refused of [foreignRead, unknownRead, foreignCancel, unknownCancel]) assert.equal(refused.code, "connector.setup.foreign_request");
+  for (const refused of [foreignRead, unknownRead, foreignCancel, unknownCancel]) {
+    assert.equal(refused.code, "connector.setup.foreign_request");
+    assert.equal(refused.text_key, "workbench.connectors.error.foreign-request");
+    assert.equal(refused.text_args, undefined);
+  }
   for (const refused of [unknownRead, foreignCancel, unknownCancel]) {
     assert.equal(refused.message, foreignRead.message, "a request that is not the caller's is refused the same way whatever the id names");
     assert.doesNotMatch(String(refused.message), new RegExp(prepared.authorization_id));

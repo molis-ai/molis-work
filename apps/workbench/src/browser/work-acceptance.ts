@@ -50,7 +50,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
   column.className = "work-reqs"; column.hidden = true; column.dataset.acceptanceColumn = ""; column.setAttribute("aria-label", uiText.text("workbench.acceptance.title"));
   document.body.append(column);
   let open: string | null = null, opener: HTMLElement | null = null, back = false, watched = false, drawn = "", drawnForm = "", openSeq = 0, reviewSeq = 0;
-  let ui: RequirementColumnUi = { returning: null, editing: null, adding: false, busy: false, error: "" };
+  let ui: RequirementColumnUi & { failure?: unknown } = { returning: null, editing: null, adding: false, busy: false, error: "" };
   const formKey = () => open ? `${open}\u001f${ui.returning ?? ""}\u001f${ui.editing ?? ""}\u001f${ui.adding ? "1" : "0"}` : "";
   // The column stands where the work surface stands: between whatever chrome this width puts above and below it.
   const place = () => {
@@ -75,6 +75,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     drawn = html;
     drawnForm = nextForm;
     column.innerHTML = html;
+    if (now && ui.error) request.show(column.querySelector("[role=alert]")!, ui.failure, ui.error);
     const list = column.querySelector(".work-reqs-list");
     if (list) list.scrollTop = at;
     const nextField = column.querySelector<HTMLTextAreaElement>("textarea");
@@ -129,9 +130,8 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
       known.set(targetKey, { target: now.target, view: updated });
       if (open === targetKey && openSeq === session) ui = { returning: null, editing: null, adding: false, busy: false, error: "" };
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
       await read(now.target).catch(() => undefined);
-      if (open === targetKey && openSeq === session) ui = { ...ui, busy: false, error: message };
+      if (open === targetKey && openSeq === session) ui = { ...ui, busy: false, error: uiText.text("common.request-client.can-t-do-that-right-now-try-again"), failure: error };
     }
     if (open === targetKey && openSeq === session) draw();
     paintSlots();

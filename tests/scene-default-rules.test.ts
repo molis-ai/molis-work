@@ -99,7 +99,7 @@ test("RAC-501 the keys the Host's own scenes declare are reserved: any other plu
   const declaring = (key: string, uuid = base.manifest.plugin_uuid): PluginDefinition => ({ ...base, manifest: { ...base.manifest, plugin_uuid: uuid,
     permissions: [...base.manifest.permissions, ...["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Scene fixture" }))], action_scenes: [scene("reservedkeys.pick", rule(key))] } });
   assert.throws(() => runtime.install({ definition: declaring(reserved[0]!), deployment: "local", grants: [] }),
-    (error: { code?: string }) => error.code === "plugin.rule_key_reserved");
+    { code: "plugin.rule_key_reserved", kind: "invalid", text_key: "workbench.plugin-runtime.error.rule-conflict", text_args: { count: 1 } });
   assert.deepEqual(repository.list(), [], "a refused install leaves no record");
   runtime.install({ definition: declaring("example_not_reserved"), deployment: "local" });
   assert.equal(repository.list().length, 1, "a key nobody owns installs");

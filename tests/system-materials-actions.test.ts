@@ -139,15 +139,15 @@ test("BSH-05 a refused capture writes no process item, no port value and no even
   const quiet = () => ({ items: m.processItems().length, before: m.graph.outputReference(MATERIALS_PROVIDER_ID, "before"), events: events() });
   const start = quiet();
   const input = { workspace_id: m.output.workspace_id, path: ["notes.md"], fingerprint: sha(text), port: "before" };
-  const refused = async (what: string, run: () => Promise<unknown>, code: string) => {
-    await assert.rejects(run(), (error: unknown) => (error as ActionError).code === code, what);
+  const refused = async (what: string, run: () => Promise<unknown>, code: string, text_key?: string) => {
+    await assert.rejects(run(), text_key ? { code, text_key } : { code }, what);
     assert.deepEqual(quiet(), start, `${what}: nothing written`);
   };
-  await refused("a fingerprint the person did not see", () => m.call(materialsActions.capture, { ...input, fingerprint: sha("other") }), "actions.subject_changed");
-  await refused("a folder not in this project", () => m.call(materialsActions.capture, { ...input, workspace_id: "workspace-elsewhere" }), "actions.subject_unavailable");
+  await refused("a fingerprint the person did not see", () => m.call(materialsActions.capture, { ...input, fingerprint: sha("other") }), "actions.subject_changed", "workbench.materials-stage.error.snapshot-changed");
+  await refused("a folder not in this project", () => m.call(materialsActions.capture, { ...input, workspace_id: "workspace-elsewhere" }), "actions.subject_unavailable", "workbench.materials-stage.error.folder-missing");
   await refused("a path outside the folder", () => m.call(materialsActions.capture, { ...input, path: ["..", "secret"] }), "work.workspace.invalid_path");
-  await refused("a range past the text", () => m.call(materialsActions.capture, { ...input, port: "selection", start: 0, end: text.length + 1 }), "actions.input_invalid");
-  await refused("a selection port without a range", () => m.call(materialsActions.capture, { ...input, port: "selection" }), "actions.input_invalid");
+  await refused("a range past the text", () => m.call(materialsActions.capture, { ...input, port: "selection", start: 0, end: text.length + 1 }), "actions.input_invalid", "workbench.materials-stage.error.selection-stale");
+  await refused("a selection port without a range", () => m.call(materialsActions.capture, { ...input, port: "selection" }), "actions.input_invalid", "common.error.invalid");
   await refused("no workspace:read", () => m.call(materialsActions.capture, input, person([], m.project.project_id)), "actions.forbidden");
   // A folder read alone is not a write: fixing a version, handing it to Diff or moving the reading folder asks what Files asked.
   await refused("only workspace:read", () => m.call(materialsActions.capture, input, person(reading, m.project.project_id)), "actions.forbidden");

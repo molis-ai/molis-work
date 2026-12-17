@@ -56,7 +56,7 @@ function readPlainFile(file: string): Uint8Array {
       const size = readSync(fd, part);
       if (!size) break;
       total += size;
-      if (total > bufferConstants.MAX_LENGTH) throw ownerFileErrors.owner_file_invalid("文件超过运行环境可表示的字节长度");
+      if (total > bufferConstants.MAX_LENGTH) throw ownerFileErrors.owner_file_invalid("Predecessor file exceeds the buffer size limit", { key: "workbench.plugin-owner-files.error.too-large" });
       parts.push(part.subarray(0, size));
     }
     return Buffer.concat(parts, total);
@@ -182,13 +182,13 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
   const assertPermitted = () => {
     if (disposed || revoked || options.lifetime.aborted) {
       closeAllDatabases();
-      throw new ActionError("actions.forbidden", "前代插件数据的只读权限已撤销");
+      throw new ActionError("actions.forbidden", "Predecessor read access ended", { text_key: "workbench.plugin-predecessor.error.no-access" });
     }
     options.assertActive();
     if (!checkGrant()) {
       revoked = true;
       closeAllDatabases();
-      throw new ActionError("actions.forbidden", "未获授权读取前代插件数据");
+      throw new ActionError("actions.forbidden", "Predecessor read grant is no longer held", { text_key: "workbench.plugin-predecessor.error.no-access" });
     }
   };
 
@@ -256,7 +256,7 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
       const expected = readStorageSpace(options.home);
       const actual = readDatabaseSpace(db);
       if (!expected || !actual || JSON.stringify(expected) !== JSON.stringify(actual)) {
-        throw new ActionError("actions.forbidden", "前代插件数据没有当前空间的有效归属，不能读取");
+        throw new ActionError("actions.forbidden", "Predecessor database is not bound to the current space", { text_key: "common.error.forbidden" });
       }
       db.exec(`PRAGMA query_only = ON; PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
       openedDatabases.add(db);
@@ -269,7 +269,7 @@ export function pluginPredecessorFor(options: PluginPredecessorOptions): PluginP
 
     const runRead = <Result>(sql: string, run: () => Result): Result => {
       assertPermitted();
-      if (!openedDatabases.has(db)) throw new ActionError("actions.forbidden", "前代插件只读数据库连接已关闭");
+      if (!openedDatabases.has(db)) throw new ActionError("actions.forbidden", "Predecessor database reader is closed", { text_key: "common.error.forbidden" });
       assertReadStatement(sql);
       return run();
     };

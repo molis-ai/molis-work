@@ -7,19 +7,19 @@ import { ContinuityActions, type ResolvedContinuityActions } from "./actions.js"
 import type { ActionFactory, ArtifactVersionRecord, WorkItemProjection, ProgressCommand, ProjectScope } from "./types.js";
 
 function count(value: unknown): number {
-  if (!Number.isSafeInteger(value) || Number(value) < 0) throw new ImError("im.continuity.invalid_version", "缺少有效的工作项版本");
+  if (!Number.isSafeInteger(value) || Number(value) < 0) throw new ImError("im.continuity.invalid_version", "Invalid work item version", 400, { text_key: "common.error.invalid" });
   return Number(value);
 }
 export function progressInput(value: Record<string, unknown>, projectId: string): ProgressCommand {
   const allowed = ["command_id", "project_id", "item_id", "cursor", "summary", "next_step", "next_actor"];
-  if (Object.keys(value).some(k => !allowed.includes(k)) || value.project_id !== projectId) throw new ImError("im.continuity.invalid_input", "操作不属于此项目或包含不支持的字段");
-  const optional = (v: unknown) => v === "" || v === undefined ? "" : textInput(v, "后续说明");
+  if (Object.keys(value).some(k => !allowed.includes(k)) || value.project_id !== projectId) throw new ImError("im.continuity.invalid_input", "Progress input has unexpected fields or a different project", 400, { text_key: "common.error.invalid" });
+  const optional = (v: unknown) => v === "" || v === undefined ? "" : textInput(v, "followup");
   return {
     command_id: clientId(value.command_id),
     project_id: projectId,
-    item_id: textInput(value.item_id, "工作项", 128),
+    item_id: textInput(value.item_id, "id", 128),
     cursor: count(value.cursor),
-    summary: textInput(value.summary, "进展"),
+    summary: textInput(value.summary, "progress"),
     next_step: optional(value.next_step),
     next_actor: optional(value.next_actor),
   };
@@ -30,15 +30,15 @@ export class ContinuityService {
   private readonly active = new Set<{session:Session;projectId:string;controller:AbortController}>();
   constructor(readonly db: ServerDatabase, readonly identity: Identity, readonly events: ServerEvents, factory: ActionFactory) { this.actions = new ContinuityActions(factory); }
   static validateProject(scope: ProjectScope) {
-    if (!scope || typeof scope !== "object") throw new ImError("im.continuity.invalid_scope", "请选择工作项和成果");
-    textInput(scope.id, "项目", 128);
-    textInput(scope.title, "项目名称");
+    if (!scope || typeof scope !== "object") throw new ImError("im.continuity.invalid_scope", "Missing or malformed project sharing scope", 400, { text_key: "workbench.local-collab.error.scope-required" });
+    textInput(scope.id, "id", 128);
+    textInput(scope.title, "project");
     if (!Array.isArray(scope.item_ids) || !Array.isArray(scope.artifacts)) {
-      throw new ImError("im.continuity.invalid_scope", "请选择工作项和成果");
+      throw new ImError("im.continuity.invalid_scope", "Missing or malformed project sharing scope", 400, { text_key: "workbench.local-collab.error.scope-required" });
     }
-    scope.item_ids.forEach(id => textInput(id, "工作项", 128));
+    scope.item_ids.forEach(id => textInput(id, "id", 128));
     return scope.artifacts.map(ref => {
-      if (!isUuid(ref?.version_uuid)) throw new ImError("im.continuity.invalid_version","请选择有效的成果版本编号");
+      if (!isUuid(ref?.version_uuid)) throw new ImError("im.continuity.invalid_version", "Invalid shared artifact version UUID", 400, { text_key: "common.error.invalid" });
       return {version_uuid:ref.version_uuid};
     });
   }
@@ -47,7 +47,7 @@ export class ContinuityService {
     const artifacts = ContinuityService.validateProject(scope);
     transaction(this.db, () => {
       const old = this.db.prepare("SELECT owner_id FROM mw_projects WHERE id=?").get(scope.id) as {owner_id:string}|undefined;
-      if (old && old.owner_id !== ownerId) throw new ImError("im.continuity.owner_conflict","项目已属于另一位成员",409);
+      if (old && old.owner_id !== ownerId) throw new ImError("im.continuity.owner_conflict", "Project belongs to another member", 409, { text_key: "workbench.local-collab.error.owner-conflict" });
       this.db.prepare("INSERT INTO mw_projects VALUES (?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,scope_json=excluded.scope_json").run(scope.id,scope.title,ownerId,JSON.stringify({item_ids:scope.item_ids,artifacts}));
       this.db.prepare("INSERT OR IGNORE INTO mw_access VALUES (?,?,'owner')").run(scope.id,ownerId);
     });
@@ -76,7 +76,7 @@ export class ContinuityService {
   }
   scope(projectId: string): ProjectScope {
     const row = this.db.prepare("SELECT title,scope_json FROM mw_projects WHERE id=?").get(projectId) as {title:string;scope_json:string}|undefined;
-    if (!row) throw new ImError("im.continuity.not_found","项目不存在",404);
+    if (!row) throw new ImError("im.continuity.not_found", "Shared project not found", 404, { text_key: "workbench.index.project-not-found" });
     return { ...JSON.parse(row.scope_json), id: projectId, title: row.title };
   }
   projects(session: Session) {
@@ -88,7 +88,7 @@ export class ContinuityService {
   }
   private async authorized<T>(session: Session, projectId: string, minimum: Role, operation: (bound: ResolvedContinuityActions, validate: () => void) => Promise<T>): Promise<T> {
     const member = this.identity.requireMember(session), controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(new ImError("im.continuity.timeout","等待桌面响应超时，请核对后重试",503)),20000);
+    const timeout = setTimeout(() => controller.abort(new ImError("im.continuity.timeout", "Desktop request timed out", 503, { text_key: "workbench.local-collab.error.desktop-timeout" })),20000);
     timeout.unref();
     const validate = () => { controller.signal.throwIfAborted(); this.identity.access(session,projectId,minimum); };
     const active = {session,projectId,controller}; this.active.add(active);
@@ -99,14 +99,14 @@ export class ContinuityService {
   }
   private items(itemIds: string[]): WorkItemProjection[] {
     if (!itemIds.length) return [];
-    throw new ImError("im.continuity.progress_unavailable", "此项目尚未启用可用的工作进展插件", 503);
+    throw new ImError("im.continuity.progress_unavailable", "No progress provider enabled for this project", 503, { text_key: "workbench.local-collab.error.progress-unavailable" });
   }
   private async artifacts(bound: ResolvedContinuityActions, scope: ProjectScope, team: boolean): Promise<ArtifactVersionRecord[]> {
     const records: ArtifactVersionRecord[] = [];
     for (const reference of scope.artifacts) {
       const result = await this.actions.invoke<{selected:ArtifactVersionRecord|null}>(bound,"artifacts.read",{reference,with_content:true});
-      if (!result.selected || result.selected.version_uuid !== reference.version_uuid) throw new ImError("im.continuity.artifact_missing","共享成果的固定版本暂不可读取",503);
-      if (team && result.selected.scope !== "team_project") throw new ImError("im.continuity.private_artifact","成果仍是私人版本。请在桌面明确共享后再邀请成员。",403);
+      if (!result.selected || result.selected.version_uuid !== reference.version_uuid) throw new ImError("im.continuity.artifact_missing", "Shared artifact version unavailable", 503, { text_key: "workbench.local-collab.error.artifact-unavailable" });
+      if (team && result.selected.scope !== "team_project") throw new ImError("im.continuity.private_artifact", "Shared version is still private", 403, { text_key: "workbench.local-collab.error.artifact-private" });
       records.push(result.selected);
     }
     return records;
@@ -134,7 +134,7 @@ export class ContinuityService {
     });
   }
   async invite(session: Session, projectId: string, role: unknown) {
-    if (role !== "viewer" && role !== "editor") throw new ImError("im.continuity.invalid_role","请选择只读或协作权限");
+    if (role !== "viewer" && role !== "editor") throw new ImError("im.continuity.invalid_role", "Invalid invitation role", 400, { text_key: "workbench.local-collab.error.role-required" });
     return this.authorized(session,projectId,"owner",async (bound,validate) => {
       await this.artifacts(bound,this.scope(projectId),true); validate();
       return this.identity.code("invite",session.member_id!,{projectId,role,session});
@@ -142,24 +142,24 @@ export class ContinuityService {
   }
   revoke(session: Session, projectId: string, memberId: string): void {
     this.identity.access(session,projectId,"owner");
-    if (memberId === session.member_id) throw new ImError("im.continuity.owner_required","项目所有者不能在此撤回自己",409);
+    if (memberId === session.member_id) throw new ImError("im.continuity.owner_required", "Project owner cannot revoke their own access", 409, { text_key: "workbench.local-collab.error.owner-required" });
     transaction(this.db, () => {
       this.db.prepare("DELETE FROM mw_access WHERE project_id=? AND member_id=? AND role!='owner'").run(projectId,memberId);
       // Outstanding project invites are invalidated too; an old link cannot restore access.
       this.db.prepare("UPDATE mw_codes SET consumed=1 WHERE project_id=? AND kind='invite'").run(projectId);
       this.events.append({scopeKind:"project",scopeId:projectId,kind:"access",entityId:memberId});
     });
-    for (const active of this.active) if (active.projectId === projectId && active.session.member_id === memberId) active.controller.abort(new ImError("im.identity.forbidden","项目访问已撤回",403));
+    for (const active of this.active) if (active.projectId === projectId && active.session.member_id === memberId) active.controller.abort(new ImError("im.identity.forbidden", "Project access revoked", 403, { text_key: "workbench.local-collab.error.access-revoked" }));
     this.events.notify();
   }
   deviceRevoked(deviceId: string): void {
-    for (const active of this.active) if (active.session.id === deviceId) active.controller.abort(new ImError("im.identity.unauthenticated","设备已断开",401));
+    for (const active of this.active) if (active.session.id === deviceId) active.controller.abort(new ImError("im.identity.unauthenticated", "Device disconnected", 401, { text_key: "workbench.local-collab.error.device-expired" }));
     this.events.notify();
   }
   async progress(session: Session, input: ProgressCommand): Promise<{saved:true;event_id:string;replayed:boolean}> {
     return this.authorized(session, input.project_id, "editor", async () => {
-      if (!this.scope(input.project_id).item_ids.includes(input.item_id)) throw new ImError("im.continuity.item_denied", "此工作项未在共享范围内", 403);
-      throw new ImError("im.continuity.progress_unavailable", "此项目尚未启用可用的工作进展插件", 503);
+      if (!this.scope(input.project_id).item_ids.includes(input.item_id)) throw new ImError("im.continuity.item_denied", "Work item outside the sharing scope", 403, { text_key: "workbench.local-collab.error.item-denied" });
+      throw new ImError("im.continuity.progress_unavailable", "No progress provider enabled for this project", 503, { text_key: "workbench.local-collab.error.progress-unavailable" });
     });
   }
   async assets(session: Session, projectId: string) {

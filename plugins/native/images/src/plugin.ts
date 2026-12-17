@@ -16,21 +16,21 @@ export function createImagesPlugin(): PluginDefinition {
   const services = new WeakMap<Parameters<PluginDefinition["start"]>[0], ImagesService>();
   return { manifest: imagesManifest,
     syncProjection(_id, scope) {
-      if (!scope.files) throw new ActionError("actions.unredeemed", "图片文件服务未提供");
+      if (!scope.files) throw new ActionError("actions.unredeemed", "Images sync needs the file service", { text_key: "common.error.unavailable" });
       return { records: imagesCollection(scope.files, scope.projectId), content: createImagesSyncContent(scope, scope.files) };
     },
     async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const { database, ownerFiles, imageGeneration, background, personSettings, due, ui, fixedVersions } = context.services ?? {};
-    if (!database || !ownerFiles || !imageGeneration || !background || !personSettings || !fixedVersions) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
+    if (!database || !ownerFiles || !imageGeneration || !background || !personSettings || !fixedVersions) throw new ActionError("actions.unredeemed", "Images is missing required runtime services", { text_key: "common.error.unavailable" });
     const connections = new ImagesConnections(personSettings);
-    if (!context.project_id) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
+    if (!context.project_id) throw new ActionError("actions.unredeemed", "Images needs a project at startup", { text_key: "common.error.unavailable" });
     const current = new ImagesService({ installationGeneration: context.installation_generation, projectId: context.project_id, database, connections, ...(due ? { due } : {}), files: ownerFiles, imageGeneration, background, ui, sync:context.sync, syncClient:context.services?.sync });
     services.set(context, current);
     let recovering = true;
     const control = (...needed: string[]) => {
       const check = () => {
-        if (!recovering || services.get(context) !== current) throw new ActionError("actions.plugin_unavailable", "图片启动恢复已结束");
+        if (!recovering || services.get(context) !== current) throw new ActionError("actions.plugin_unavailable", "Images startup recovery has ended", { text_key: "common.error.unavailable" });
         for (const permission of needed) context.requireGrant(permission);
       };
       return { beforeEffect: async () => check(), assert_authority_current: check };

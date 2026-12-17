@@ -1,3 +1,4 @@
+import { agentErrors } from "../errors.js";
 import type { ExactRef, PurgePreview, Runtime } from "@prologue/sdk";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 
@@ -48,7 +49,7 @@ export async function purgeConversations(deps: PurgeDeps, indexes: readonly Sess
   }
   const handed = targets.filter(target => target.preview);
   const mismatched = handed.find(target => target.preview!.sessionRef.id !== target.ref.id);
-  if (mismatched) throw new Error(`会话 ${mismatched.ref.id} 存着的清除决定属于别的会话，这一步留着不清`);
+  if (mismatched) throw agentErrors.history_invalid(`Stored purge decision belongs to another session: ${mismatched.ref.id}`, { key: "common.error.invalid" });
   if (handed.length) await deps.runtime.sessions.purgeMany(handed.map(target => target.preview!));
   for (const index of indexes) await deps.index.remove(index.ref.id);
   return targets.map(target => target.ref.id);

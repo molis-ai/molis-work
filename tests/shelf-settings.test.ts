@@ -39,9 +39,14 @@ test("a fresh device carries DropAgent's defaults: wheel on, panel keys, recipe 
 });
 
 test("the settings route refuses a half-written action and takes a good one", () => {
-  assert.deepEqual(parseSettingsWriteBody({ shortcuts: [{ name: "", prompt: "写点什么" }] }), { error: "给这个动作起个名字" });
-  assert.deepEqual(parseSettingsWriteBody({ shortcuts: [{ name: "摘要", prompt: "" }] }), { error: "写一句话说明要做什么" });
-  assert.deepEqual(parseSettingsWriteBody({}), { error: "请提供要保存的设置" });
+  const refusal = (body: unknown) => {
+    const parsed = parseSettingsWriteBody(body);
+    assert.ok("error" in parsed);
+    return [parsed.error.code, parsed.error.text_key];
+  };
+  assert.deepEqual(refusal({ shortcuts: [{ name: "", prompt: "写点什么" }] }), ["shelf.invalid", "workbench.shelf.error.shortcut-name-required"]);
+  assert.deepEqual(refusal({ shortcuts: [{ name: "摘要", prompt: "" }] }), ["shelf.invalid", "workbench.shelf.error.shortcut-prompt-required"]);
+  assert.deepEqual(refusal({}), ["shelf.invalid", "workbench.shelf.error.settings-empty"]);
   const good = parseSettingsWriteBody({ shortcuts: [{ name: "抽联系人", prompt: "把联系人写成一张表。", kinds: ["pdf", "nope"] }] });
   assert.ok("ok" in good);
   assert.equal(good.ok.shortcuts?.[0]?.name, "抽联系人");
@@ -86,11 +91,11 @@ test("a saved shortcut action runs on the copy and writes 原名-动作.md", asy
     const image = await store.admit({ filename: "图.png", bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47]), mime: "image/png" });
     await assert.rejects(
       store.runJob({ recipe: "shortcut", item_id: image.item_id, shortcut_id: "act1" }),
-      (error: Error) => error.message === "选中的材料不能用「抽联系人」",
+      { code: "shelf.recipe_unavailable", text_key: "workbench.shelf.error.shortcut-unsupported", text_args: { name: "抽联系人" } },
     );
     await assert.rejects(
       store.runJob({ recipe: "shortcut", item_id: item.item_id, shortcut_id: "gone" }),
-      (error: Error) => error.message === "这个快捷动作已经不在了",
+      { code: "shelf.recipe_unavailable", text_key: "workbench.shelf.error.shortcut-missing" },
     );
   });
 });
@@ -227,7 +232,7 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
   await withHome(async home => {
     // The model service as Shelf sees it, with one model that can be switched off.
     const ai = shelfTestAi(); let offlineModel: string | null = null;
-    const status: typeof ai.status = selection => selection?.model_id === offlineModel ? { ...ai.status(selection), available: false, reason: "offline" } : ai.status(selection);
+    const status: typeof ai.status = selection => selection?.model_id === offlineModel ? { ...ai.status(selection), available: false, code: "actions.model_required", reason: "offline", text_key: "common.error.model-required" } : ai.status(selection);
     const store = openTestShelfStore(home, {}, { ...ai, status });
     const declaration = shelfManifest.settings_entries!;
     const ref = (id: string) => shelfManifest.actions!.find(action => action.capability_id === id)!;
@@ -271,7 +276,8 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
     const catalog=join(home,"plugin-files", "system.shelf","catalog.json"), before=readFileSync(catalog,"utf8");
     for(const [key,value] of [["shelf.model",{provider_id:"missing",model_id:"no-model"}],["shelf.action_bar",{hidden:[]}]] as const) {
       const current=await result(key);
-      await assert.rejects(async () => write.handle(caller,{key,layer:"personal",expected_revision:current.revision,request_id:"invalid",change:{set:value}}),{code:"shelf.invalid"});
+      await assert.rejects(async () => write.handle(caller,{key,layer:"personal",expected_revision:current.revision,request_id:"invalid",change:{set:value}}),
+        key === "shelf.model" ? { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" } : { code: "shelf.invalid" });
     }
     assert.equal(readFileSync(catalog,"utf8"),before);
     // SPC-04/07: a saved model that has gone offline stays the saved value (flagged unavailable); it can be replaced, and undoing the

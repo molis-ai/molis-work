@@ -72,7 +72,7 @@ export function splitStepsHandler(model: PluginModelClient | undefined, window: 
     const replay = () => {
       const record = journal.getIdempotency(projectId, actorId, action.capability_id, key);
       if (!record) return;
-      if (record.request_hash !== hash) throw new ActionError("goals.request.idempotency_key_reused", t.text("goals.split.request-changed"));
+      if (record.request_hash !== hash) throw new ActionError("goals.request.idempotency_key_reused", "Split request key reused with different input", { text_key: "goals.split.request-changed" });
       const receipt = record.outcome as Receipt;
       return "json_invalid" in receipt ? receipt : { proposal: readProposal(receipt.proposal_id), observed_event_cursor: receipt.observed_event_cursor, replayed: true };
     };
@@ -101,7 +101,7 @@ export function splitStepsHandler(model: PluginModelClient | undefined, window: 
           return interruptedCall(error);
         }
       } else {
-        if (!model) throw new ActionError("actions.connection_required", t.text("goals.split.model-required"));
+        if (!model) throw new ActionError("actions.model_required", "Splitting goal steps requires a text model", { text_key: "common.error.model-required" });
         const passages = input.fragment.targets.map(target => target.text);
         const answer = await model.complete({ prompt_id: "goals.fragment.split", data: "", materials: { source: "selection", passages } },
           { output, signal, retain_for_retry: true }).catch(interruptedCall);

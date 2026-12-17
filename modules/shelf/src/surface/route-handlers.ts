@@ -29,7 +29,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
   // The panel repaints from the shelf it gets back, so every write answers with it.
   const withShelf = async (body: object): Promise<ShelfPluginRouteResponse> => ({ status: 200, body: { ...body, snapshot: await snapshot() } });
   const project = () => {
-    if (!options.project) throw shelfErrors.invalid("请在项目中打开 Shelf，再保存项目材料");
+    if (!options.project) throw shelfErrors.invalid("Saving a Shelf item needs a project", { key: "workbench.shelf.error.project-required" });
     return options.project;
   };
   return {
@@ -71,7 +71,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.folder": async ({ request }) => {
       const name = stringValue(request.body.name);
       const raw = Array.isArray(request.body.entries) ? request.body.entries : [];
-      if (!name || !raw.length) return { status: 400, body: { error: "请选择要加入的文件夹" } };
+      if (!name || !raw.length) throw shelfErrors.invalid("No folder selected", { key: "workbench.shelf.error.folder-required" });
       const entries = raw.flatMap((entry) => {
         if (!entry || typeof entry !== "object") return [];
         const record = entry as Record<string, unknown>;
@@ -81,26 +81,26 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         const mime = stringValue(record.mime);
         return [{ relative, bytes_base64: encoded, ...(mime ? { mime } : {}) }];
       });
-      if (!entries.length) return { status: 400, body: { error: "这个文件夹里没有可以加入的文件" } };
+      if (!entries.length) throw shelfErrors.empty_file("Folder has no eligible files", { key: "workbench.shelf.error.folder-empty" });
       return withShelf(await call(shelfActions.admitFolder, { name, entries, ...(request.body.sensitive === true ? { sensitive: true } : {}) }));
     },
     "shelf.hide": async ({ params }) => {
-      if (!params.item_id) return { status: 404, body: { error: "这份材料不在架子上" } };
+      if (!params.item_id) throw shelfErrors.item_not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
       await call(shelfActions.hide, { item_id: params.item_id });
       return withShelf({});
     },
     "shelf.delete": async ({ params }) => {
-      if (!params.item_id) return { status: 404, body: { error: "这份材料不在架子上" } };
+      if (!params.item_id) throw shelfErrors.item_not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
       await call(shelfActions.delete, { item_id: params.item_id });
       return withShelf({});
     },
     "shelf.useMaterial": async ({ params }) => {
-      if (!params.item_id) return { status: 404, body: { error: "这份材料不在架子上" } };
+      if (!params.item_id) throw shelfErrors.item_not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
       return withShelf(await call(shelfActions.useAsMaterial, { item_id: params.item_id }));
     },
     "shelf.edit": async ({ params, request }) => {
-      if (!params.item_id) return { status: 404, body: { error: "这份材料不在架子上" } };
-      if (typeof request.body.text !== "string") return { status: 400, body: { error: "请输入要保存的文字" } };
+      if (!params.item_id) throw shelfErrors.item_not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
+      if (typeof request.body.text !== "string") throw shelfErrors.invalid("Missing text for Shelf edit", { key: "workbench.shelf.error.text-required" });
       const expectedHash = stringValue(request.body.expected_content_hash);
       return withShelf(await call(shelfActions.edit, {
         item_id: params.item_id,
@@ -122,18 +122,18 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       // Validate required recipe & materials synchronously BEFORE enqueuing an async job or returning 202.
       const button = recipe && recipe !== "shortcut" ? SHELF_BUTTONS.find((entry) => entry.recipe === recipe) : undefined;
       if (!recipe || (recipe !== "shortcut" && !button)) {
-        return failWithShelf(shelfErrors.recipe_unavailable("Unknown Shelf action", undefined, { key: "shelf.recipe.unsupported-kind" }));
+        return failWithShelf(shelfErrors.recipe_unavailable("Unknown Shelf action", { key: "shelf.recipe.unsupported-kind" }));
       }
       if (recipe === "shortcut" && !shortcutId) {
-        return failWithShelf(shelfErrors.recipe_unavailable("这个快捷动作已经不在了"));
+        return failWithShelf(shelfErrors.recipe_unavailable("Shelf shortcut not found", { key: "workbench.shelf.error.shortcut-missing" }));
       }
       const selectedIds = itemIds.length ? itemIds : itemId ? [itemId] : [];
       if (!selectedIds.length) {
-        return failWithShelf(shelfErrors.empty_selection("请先选择一份材料"));
+        return failWithShelf(shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" }));
       }
       const minimumCount = button?.minimum_count ?? 1;
       if (selectedIds.length < minimumCount) {
-        return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, undefined, { key: "shelf.bar.combine-needs-at-least-two" }));
+        return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, { key: "shelf.bar.combine-needs-at-least-two" }));
       }
       const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
       const jobInput: ShelfRunJobInput = {
@@ -156,34 +156,34 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       }
     },
     "shelf.job.read": async ({ params }) => {
-      if (!params.job_id) return { status: 404, body: { error: "这个任务不存在" } };
+      if (!params.job_id) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
       const tracked = jobs.read(params.job_id);
-      if (!tracked) return { status: 404, body: { error: "这个任务不存在" } };
+      if (!tracked) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
       return withShelf(tracked);
     },
     "shelf.job.cancel": async ({ params }) => {
-      if (!params.job_id) return { status: 404, body: { error: "这个任务不存在" } };
+      if (!params.job_id) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
       const tracked = jobs.cancel(params.job_id);
       if (tracked) return withShelf({ job: tracked });
       return withShelf(await call(shelfActions.cancelJob, { job_id: params.job_id }));
     },
     "shelf.clipboard": async ({ request }) => {
       const text = stringValue(request.body.text);
-      if (!text) return { status: 400, body: { error: "剪贴板是空的" } };
+      if (!text) throw shelfErrors.empty_file("Clipboard is empty", { key: "shelf.rows.clipboard-is-empty" });
       const types = Array.isArray(request.body.types) ? request.body.types.map(String) : [];
       return withShelf(await call(shelfActions.clip, { text, concealed: request.body.concealed === true, types }));
     },
     "shelf.clipboard.delete": async ({ params }) => {
-      if (!params.clip_id) return { status: 404, body: { error: "这条剪贴板不存在" } };
+      if (!params.clip_id) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "workbench.shelf.error.clip-missing" });
       await call(shelfActions.deleteClip, { clip_id: params.clip_id });
       return withShelf({});
     },
     "shelf.clipboard.join": async ({ params }) => {
-      if (!params.clip_id) return { status: 404, body: { error: "这条剪贴板不存在" } };
+      if (!params.clip_id) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "workbench.shelf.error.clip-missing" });
       return withShelf(await call(shelfActions.clipToMaterial, { clip_id: params.clip_id }));
     },
     "shelf.file": async ({ params, request }) => {
-      if (!params.item_id) return { status: 404, body: { error: "这份材料不在架子上" } };
+      if (!params.item_id) throw shelfErrors.item_not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
       const child = request.query.get("child")?.trim();
       const file = await call(shelfActions.file, { item_id: params.item_id, ...(child ? { child } : {}) });
       const bytes = Buffer.from(file.bytes_base64, "base64");

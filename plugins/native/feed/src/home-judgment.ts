@@ -24,7 +24,7 @@ export interface FeedHomeJudgmentOptions {
  */
 export function feedHomeJudgmentTrigger(options: FeedHomeJudgmentOptions) {
   return async (subject: { kind: "feed_item" | "inbox_entry"; id: string; project_id: string }, caller?: ActionCallContext): Promise<void> => {
-    if (subject.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "首页事件不属于当前项目");
+    if (subject.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "Home event belongs to another project", { text_key: "common.error.forbidden" });
     const directory = options.directory(caller);
     const available = async () => (await directory.discover()).some(view => view.capability_id === HOME_JUDGMENT_EVALUATE.capability_id
       && view.availability.available);

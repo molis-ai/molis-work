@@ -1,8 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { searchActions, type SearchOpenRequest, type SearchQueryRequest, type SearchReferencesRequest, type SearchScope } from "@molis-ai/molis-work-contracts/services/search";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 
 /**
@@ -13,7 +13,7 @@ export async function handleSearchHttp(request: IncomingMessage, response: Serve
   const routes: Record<string, "query" | "open" | "status" | "references"> = { "/api/search/query": "query", "/api/search/open": "open", "/api/search/status": "status", "/api/search/references": "references" };
   const route = routes[url.pathname];
   if (!route) return false;
-  if (request.method !== (route === "status" ? "GET" : "POST")) { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+  if (request.method !== (route === "status" ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
   try {
     const client = actions(responseAbortSignal(response));
     if (route === "status") {
@@ -28,8 +28,8 @@ export async function handleSearchHttp(request: IncomingMessage, response: Serve
       sendJson(response, 200, await client.invoke(searchActions.query, await readBody(request) as unknown as SearchQueryRequest));
     }
   } catch (error) {
-    const failure = actionErrorResponse(error);
-    if (!response.destroyed) sendJson(response, failure.status, failure.body);
+    const failure = localizeActionErrorResponse(error);
+    if (!response.destroyed) writeLocalJson(response, failure.status, failure.body);
   }
   return true;
 }

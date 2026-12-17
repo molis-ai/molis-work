@@ -12,9 +12,9 @@ export const imagePortErrors = defineErrorCodes("host", {
 /** Same accepted endpoint boundary as image providers: no userinfo, query or fragment. */
 export function imageBaseUrl(value: string): string {
   let url: URL;
-  try { url = new URL(value); } catch { throw imagePortErrors.image_target_invalid("图片服务地址无效"); }
+  try { url = new URL(value); } catch { throw imagePortErrors.image_target_invalid("Invalid image service URL", { key: "workbench.plugin-image.error.invalid-address" }); }
   if (url.username || url.password || url.search || url.hash || url.protocol !== "https:") {
-    throw imagePortErrors.image_target_invalid("图片服务地址必须是 HTTPS，不含凭据、查询参数或片段");
+    throw imagePortErrors.image_target_invalid("Image endpoint requires HTTPS without credentials, query or fragment", { key: "workbench.plugin-image.error.invalid-address" });
   }
   return url.href.replace(/\/+$/u, "");
 }
@@ -36,8 +36,7 @@ export function imageConnectionSnapshot(home: string, namespace: string, target:
   const authorization_id = available ? connectorBindingUseId(home, selected.connection_id, { scope_id: "home", plugin_id: namespace, slot_id: target.slot_id }) : null;
   const revision = createHash("sha256").update(JSON.stringify([binding?.connection_id ?? null, selected?.updated_at ?? null,
     selected?.enabled ?? null, selected?.disconnected_at ?? null, targetOrigin, sealed, authorization_id])).digest("hex");
-  return { connection_id: binding?.connection_id ?? null, available, has_key: available, revision, authorization_id,
-    ...(!available ? { reason: "所选图像连接不可用，请检查服务连接" } : {}) };
+  return { connection_id: binding?.connection_id ?? null, available, has_key: available, revision, authorization_id };
 }
 
 /** Discovery only checks sealed-key presence, as the Images picker has always done. */

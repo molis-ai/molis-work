@@ -47,7 +47,7 @@ export function defineDueRemindersAction(capabilityId: string, kinds: string[], 
 /** Providers return reminders with `from <= due_at < to`; the window itself is checked here. */
 export function assertDueReminderWindow(window: DueReminderWindow): void {
   const [from, to] = [window.from, window.to].map(Date.parse);
-  if (!Number.isFinite(from) || !Number.isFinite(to) || from! >= to!) throw new ActionError("actions.input_invalid", "提醒时间窗口无效");
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from! >= to!) throw new ActionError("actions.input_invalid", "Invalid reminder time window", { text_key: "common.error.invalid" });
 }
 export function withinDueReminderWindow(value: string, window: DueReminderWindow): boolean {
   const instant = Date.parse(value); return instant >= Date.parse(window.from) && instant < Date.parse(window.to);

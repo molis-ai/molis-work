@@ -48,7 +48,7 @@ export class GoalEventStateAgreement {
       const currentOutcome = current?.outcome?.trim() || goal.outcome.trim();
       const change = compactChange(normalizeAgreementChange(input.outcome != null ? { outcome: input.outcome } : {}), currentOutcome);
       if (isEmptyChange(change, currentOutcome)) {
-        throw goalErrors["goals.event_agreement.no_changes"]("需要写出新的结果说明；要求在平台的要求栏里改");
+        throw goalErrors["goals.event_agreement.no_changes"]("Agreement change has no new outcome", { key: "goals.error.event-agreement.no-changes" });
       }
       if (isProtectedAgreementChange(change, currentOutcome)) {
         this.assertProtectedChangeAuthorized(goal, input, actorKind, change, currentOutcome);
@@ -102,25 +102,25 @@ export class GoalEventStateAgreement {
     if (actorKind === "user") return;
     const citedId = input.cited_decision_id?.trim();
     if (!citedId) {
-      throw goalErrors["goals.event_agreement.unauthorized_change"]("替换已有结果需要引用针对这一份变化的可信用户授权");
+      throw goalErrors["goals.event_agreement.unauthorized_change"]("Replacing an outcome requires authorization for this change", { key: "goals.error.event-agreement.unauthorized-change" });
     }
     const existing = this.records.decisions.getAppliedDecision(goal.goal_id, citedId)
       ?? this.records.decisions.getAppliedDecisionByGovernanceId(goal.goal_id, citedId);
     if (!existing) {
-      throw goalErrors["goals.event_decision.not_found"]("只能引用当前 Goal 已持久化的可信决定");
+      throw goalErrors["goals.event_decision.not_found"]("Stored decision not found on goal", { key: "goals.error.event-decision.not-found" });
     }
     if (!existing.effects.some((effect) => effect.kind === "authorize_agreement_change") || !existing.authorized_change) {
-      throw goalErrors["goals.event_agreement.unauthorized_change"]("任意动作授权或结论文本不能代替针对这一份约定变化的批准");
+      throw goalErrors["goals.event_agreement.unauthorized_change"]("Decision does not authorize this agreement change", { key: "goals.error.event-agreement.unauthorized-change" });
     }
     if (!agreementChangeEquals(existing.authorized_change, change)) {
-      throw goalErrors["goals.event_agreement.change_mismatch"]("引用的决定批准的是另一份变化，不能套用到这次约定修改");
+      throw goalErrors["goals.event_agreement.change_mismatch"]("Decision authorizes a different agreement change", { key: "goals.error.event-agreement.change-mismatch" });
     }
     if (!agreementChangeCommitmentCurrent(existing.commitment, currentOutcome)) {
-      throw goalErrors["goals.event_decision.stale_commitment"]("原约定或受影响要求已经变化，不能把旧决定套用到新约定");
+      throw goalErrors["goals.event_decision.stale_commitment"]("Agreement or affected requirements changed since approval", { key: "goals.error.event-decision.stale-commitment" });
     }
     const later = laterComparableDecision(this.records.decisions.listAppliedDecisions(goal.goal_id), existing);
     if (later) {
-      throw goalErrors["goals.event_decision.superseded"]("已有更新的决定覆盖了这个授权，不能把旧决定当作当前有效结果");
+      throw goalErrors["goals.event_decision.superseded"]("Authorization superseded by a later decision", { key: "goals.error.event-decision.superseded" });
     }
   }
 }

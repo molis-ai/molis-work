@@ -13,11 +13,11 @@ export const projectDirectoryErrors = defineErrorCodes("projects", {
   /**
    * The person set the folder to read-only in this project: nothing writes in it and nothing runs in it — no terminal, no Character, no
    * Agent write, no Git stage or commit (batch 113 D-10: each folder of a project is 「只读」 or 「可读写」, the person's switch, kept in the
-   * unified permission service). details: workspace_id. Message: 这个目录设为只读，改成可读写后才能写入或在里面运行.
+   * unified permission service). details: workspace_id.
    */
   directory_read_only: "forbidden",
 });
 
 /** `directory_read_only` with the same words and details wherever a write or a run in a read-only folder is refused. */
 export const directoryReadOnly = (workspaceId: string) =>
-  projectDirectoryErrors.directory_read_only("这个目录设为只读，改成可读写后才能写入或在里面运行", { workspace_id: workspaceId });
+  projectDirectoryErrors.directory_read_only("Workspace directory is read-only", { key: "workbench.projects.error.directory-read-only" }, { workspace_id: workspaceId });

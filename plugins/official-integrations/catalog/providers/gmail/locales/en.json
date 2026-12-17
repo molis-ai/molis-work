@@ -14,6 +14,8 @@
     "gmail.connection.send-mail": "Send mail",
     "gmail.connection.summary": "Connect your account on this computer. Feed reads mail without modifying it.",
     "gmail.connection.purpose": "Bring email into a project to organize conversations and tasks.",
+    "gmail.error.enable-mail": "Enable the Gmail API in Google Cloud Console, then sync again.",
+    "gmail.error.resync": "Sync can’t pick up where it left off. Start a full sync manually.",
     "gmail.guide.mcp-connected-note": "Access to the Google Workspace Developer Preview is required.",
     "gmail.guide.mcp-link": "View the official Gmail MCP (Developer Preview)",
     "gmail.guide.mcp-note": "Access to the Google Workspace Developer Preview is required. Molis Work hasn’t integrated this service yet.",

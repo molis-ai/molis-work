@@ -109,7 +109,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
     const host = ports.requireHost(callContext);
     const actorId = ports.actorFor(host, callContext);
     const projectId = arguments_.project_id;
-    if (typeof projectId !== "string" || !projectId || projectId !== projectId.trim()) throw new ActionError("actions.input_invalid", "Invalid project ID");
+    if (typeof projectId !== "string" || !projectId || projectId !== projectId.trim()) throw new ActionError("actions.input_invalid", "Invalid project ID", { text_key: "common.error.invalid" });
     return ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
       const resolution = catalog.bindRuntimeContext({
         context: host.runtimeContext,

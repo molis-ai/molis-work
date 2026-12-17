@@ -33,10 +33,10 @@ const declaration: SettingsDeclaration = {
 };
 export const assistantSettingOwner = { provider_id: "system.assistant-settings", settings_entries: declaration };
 
-const refusal = assistantErrors.scope("只有本人能管理助理偏好");
+const refusal = assistantErrors.scope("Only the person may manage assistant preferences", { key: "workbench.assistant.error.preferences-owner" });
 function availability(caller: ActionCallContext) {
   if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || caller.delegated_by || caller.host_plugin || caller.principal.kind !== "human")
-    return { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message } as const;
+    return { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message, text_key: refusal.text_key } as const;
   return { available: true } as const;
 }
 
@@ -47,7 +47,7 @@ export function assistantSettingsProvider(store: () => AssistantStore): ActionPr
     transaction: (scope, run) => store().preferences.transaction(scope, run),
   });
   const handlers: ActionHandlerBinding[] = Object.values(bound).map(binding => ({
-    ...binding, availability, handle(caller, input) { if (!availability(caller).available) throw assistantErrors.scope(refusal.message); return binding.handle(caller, input); },
+    ...binding, availability, handle(caller, input) { if (!availability(caller).available) throw refusal; return binding.handle(caller, input); },
   }));
   return { provider: { provider_id: assistantSettingOwner.provider_id, kind: "system", title: "助理偏好", title_text: { owner: "workbench", key: "workbench.provider.assistant-settings" } },
     definitions: Object.values(assistantSettingActions), handlers };

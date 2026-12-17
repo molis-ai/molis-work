@@ -1,3 +1,4 @@
+import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { serviceInstance, startService } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -69,7 +70,7 @@ test("S-69 RAC-346 a slot naming a service without Manifest request origins is r
   // Malformed service_id syntax is still refused when reading the Manifest.
   for (const invalid of ["Example_Mail", "123bad", "has space", ""]) {
     assert.throws(() => parsePluginManifest(manifest(invalid)),
-      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /service_id/.test(error.message), invalid);
+      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && /service_id/.test(declarationIssues(error)), invalid);
   }
   const { home } = await openTestHome(t);
   await homeIntegrationRegistry(home);

@@ -119,24 +119,24 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
    * installed, or is not enabled in this partition: a partition never runs a plugin it did not choose.
    */
   async acquire(pluginId: string, partitionId: string, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
-    if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
+    if (!this.options.partitioned(pluginId)) throw new ActionError("actions.plugin_unavailable", "Plugin does not run per partition", { text_key: "common.error.unavailable" });
     const key = keyOf(pluginId, partitionId);
     const read = { plugin_id: pluginId, partition_id: partitionId, stale: false };
     this.reads.add(read);
     try {
       for (let attempt = 0; attempt < MEMBERSHIP_READS; attempt++) {
-        if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
+        if (this.closed) throw new ActionError("actions.plugin_unavailable", "Partition plugin host closed", { text_key: "common.error.unavailable" });
         read.stale = false;
         const record = this.options.installation(pluginId);
-        if (!record) throw new ActionError("actions.plugin_unavailable", "这个插件没有安装");
+        if (!record) throw new ActionError("actions.plugin_unavailable", "Plugin not installed", { text_key: "workbench.installed.error.not-installed" });
         const members = await this.options.members(partitionId);
-        if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "这个插件没有在这里启用");
+        if (!members.includes(pluginId)) throw new ActionError("actions.plugin_unavailable", "Plugin not enabled in partition", { text_key: "workbench.partition.error.not-enabled" });
         const stopping = this.stopping.get(key);
         if (stopping) await stopping.done.catch(() => {});
         if (read.stale || this.closed) continue;
         return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
       }
-      throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+      throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
     } finally {
       this.reads.delete(read);
     }
@@ -156,7 +156,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
   ): Promise<{ readonly handle: Handle; readonly lease: PartitionPluginLease }> {
     const key = keyOf(pluginId, partitionId);
     for (let attempt = 0; ; attempt += 1) {
-      if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
+      if (this.closed) throw new ActionError("actions.plugin_unavailable", "Partition plugin host closed", { text_key: "common.error.unavailable" });
       const stopping = this.stopping.get(key);
       if (stopping) {
         await stopping.done.catch(() => {});
@@ -166,7 +166,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       if (existing) {
         if (existing.scope.install_id !== installId) {
           await this.stopPlugin(pluginId, partitionId);
-          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
           continue;
         }
         existing.pending += 1;
@@ -177,7 +177,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
           existing.pending -= 1;
         }
         if (this.running.get(key) !== existing) {
-          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
           continue;
         }
         existing.handle ??= handle;
@@ -217,7 +217,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       } finally {
         created.pending -= 1;
       }
-      if (this.running.get(key) !== created) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+      if (this.running.get(key) !== created) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
       created.handle ??= handle;
       created.leases += 1;
       created.lastUsed = this.now();
@@ -261,7 +261,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
       entry.pending -= 1;
     }
     // Stopped while it was starting (disabled, uninstalled, its partition gone): no lease on an instance that is no longer running.
-    if (this.running.get(key) !== entry) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+    if (this.running.get(key) !== entry) throw new ActionError("actions.plugin_unavailable", "Partition plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
     entry.handle ??= await entry.ready;
     entry.leases += 1;
     entry.lastUsed = this.now();
@@ -299,7 +299,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
   /** Stop one partition or all matching partitions, leaving the one making an installation change running. */
   async stopPlugin(pluginId: string, partitionId?: string, reason: PartitionStopReason = "plugin", except?: string): Promise<void> {
     await this.stopMatching(scope => scope.plugin_id === pluginId && scope.partition_id !== except
-      && (partitionId === undefined || scope.partition_id === partitionId), reason, except === undefined ? undefined : "插件实例停止失败");
+      && (partitionId === undefined || scope.partition_id === partitionId), reason, except === undefined ? undefined : "Failed to stop plugin instances");
   }
 
   /** Stops every instance in a partition, before the partition is deleted or recycled. */
@@ -325,7 +325,7 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     await this.stopEntries([...this.running.values()].filter(entry => matches(entry.scope)), reason, pending, failureMessage);
   }
 
-  private async stopEntries(entries: readonly Running<Handle>[], reason: PartitionStopReason, stops: Promise<void>[] = [], failureMessage = "分区插件实例停止失败"): Promise<number> {
+  private async stopEntries(entries: readonly Running<Handle>[], reason: PartitionStopReason, stops: Promise<void>[] = [], failureMessage = "Failed to stop partition plugin instances"): Promise<number> {
     let stopped = 0;
     for (const entry of entries) {
       if (this.running.get(entry.key) !== entry) continue;
@@ -394,11 +394,11 @@ export function standalonePartitionPluginScope(rootDirectory: string, partitionI
 }
 
 function scopedPartitionRoot(root: string, partitionId: string, pluginId: string, installId: string): PartitionPluginScope {
-  if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "安装 ID 不是一个普通的目录名");
+  if (!SEGMENT.test(installId)) throw new ActionError("actions.plugin_unavailable", "Invalid installation directory name", { text_key: "common.error.unavailable" });
   const inside = (candidate: string): string => {
     const resolved = resolveExisting(candidate);
     if (resolved !== root && !resolved.startsWith(root + path.sep)) {
-      throw new ActionError("actions.forbidden", "插件只能读写它所在分区的库和文件");
+      throw new ActionError("actions.forbidden", "Plugin storage access outside its partition", { text_key: "common.error.forbidden" });
     }
     return resolved;
   };
@@ -412,7 +412,7 @@ function scopedPartitionRoot(root: string, partitionId: string, pluginId: string
 /** A library's files: its SQLite sidecars first, the database last, so a partial removal never leaves a journal or WAL beside a fresh database. */
 const LIBRARY_FILES = ["-journal", "-wal", "-shm", ""] as const;
 
-const libraryRefused = () => pluginErrors.declaration_invalid("存它数据的文件夹指向这个空间之外，为稳妥没有动；处理好后可以重试");
+const libraryRefused = () => pluginErrors.declaration_invalid("Unsafe plugin data directory", { key: "workbench.partition.error.unsafe-folder" });
 
 /**
  * Every partition root on disk (`partitionRootsOnDisk`) where a plugin's library may sit, each checked before any is touched (S-partition-isolation,
@@ -422,7 +422,7 @@ const libraryRefused = () => pluginErrors.declaration_invalid("存它数据的�
  */
 function checkedPartitionLibraryRoots(home: string, pluginUuid: string): string[] {
   // Only an installed package's library is cleaned up this way, and a package installs under a UUID only.
-  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("只清理按插件 UUID 存放的分区库");
+  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("Expected a plugin UUID for partition database removal", { key: "common.error.invalid" });
   const roots = partitionRootsOnDisk(realpathSync(home)).filter(root => lstatSync(root, { throwIfNoEntry: false })?.isSymbolicLink() === false);
   for (const root of roots) {
     const libraries = path.join(root, PLUGIN_LIBRARIES_DIRECTORY);

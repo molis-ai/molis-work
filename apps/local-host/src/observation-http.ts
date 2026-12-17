@@ -50,7 +50,7 @@ export async function handleObservationHttp(
 ): Promise<boolean> {
   if (!url.pathname.startsWith("/api/observation/") || url.pathname === "/api/observation/ui") return false;
   const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "工作记录请求已经结束"));
+  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Observation request closed", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel);
   response.once("close", disconnected);
@@ -62,7 +62,7 @@ export async function handleObservationHttp(
         const definition = routeDefinition(method, pathname);
         if (!definition) return null;
         if (pluginPageRequest(request)) {
-          throw new ActionError("actions.forbidden", "插件页面不能代本人读取或管理工作记录");
+          throw new ActionError("actions.forbidden", "Plugin pages cannot manage personal observations", { text_key: "common.error.forbidden" });
         }
         const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, {
           signal: controller.signal,

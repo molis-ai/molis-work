@@ -294,7 +294,7 @@ export function createNotices({
   noticeBtn?.addEventListener("click", () => setNotices(noticePop!.hidden || noticeTrigger !== noticeBtn, undefined, noticeBtn));
   if (barNotices) matchMedia("(max-width:959px)").addEventListener("change", () => { setNotices(false); paintAttention(); });
   document.addEventListener("molis-work:attention-refresh", () => readBadge());
-  document.addEventListener("molis-work:model-ready", () => { if (session.problem && session.problem.action_kind === "open_model_settings") { session.problem = null; renderer.render(); } });
+  document.addEventListener("molis-work:model-ready", () => { if (session.problem && session.problem.recovery === "open_model_settings") { session.problem = null; renderer.render(); } });
   document.addEventListener("molis-work:plugin-events", (event) => { pluginHeldSince = performance.now(); pluginWaiting = Number((event as CustomEvent<{ pending?: number }>).detail?.pending) || 0; paintAttention(); });
   const openAttention = (from: HTMLElement, only?: Subject[]) => {
     lookOnly = new Set((only || []).map(one => one.kind + ":" + one.id));

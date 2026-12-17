@@ -2,13 +2,14 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
 import { workPartition } from "./assistant-service-shared.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
+import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { failedStep } from "./activity-failure.js";
 import type { AssistantActivity, AssistantRecovery, AssistantWorkState, AssistantWorkObject, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { desktopVerb } from "./desktop-activity.js";
-import { localizeWebErrorMessage, readWorkbenchText } from "../ui-error-words.js";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** How a work's state, rounds and activity read to the person and on the diagnostics page: pure functions, no Host. */
@@ -85,17 +86,9 @@ export function describeObjects(objects: readonly AssistantWorkObject[]): string
 
 const SIMPLE_STOP_KEYS = {
   "memory-permission": "workbench.assistant-stop.memory-permission",
-  "context-overflow": "workbench.assistant-stop.context-overflow",
   "model-idle": "workbench.assistant-stop.model-idle",
   "time-limit": "workbench.assistant-stop.time-limit",
   budget: "workbench.assistant-stop.turn-budget",
-  auth: "workbench.assistant-stop.auth",
-  "rate-limit": "workbench.assistant-stop.rate-limit",
-  "service-unavailable": "workbench.assistant-stop.service-unavailable",
-  "request-refused": "workbench.assistant-stop.request-refused",
-  network: "workbench.assistant-stop.network",
-  refused: "workbench.assistant-stop.refused",
-  "output-truncated": "workbench.assistant-stop.output-truncated",
   interrupted: "workbench.assistant-stop.interrupted",
   "compaction-failed": "workbench.assistant-stop.compaction-failed",
   "compaction-cancelled": "workbench.assistant-stop.compaction-cancelled",
@@ -108,21 +101,24 @@ const SIMPLE_STOP_KEYS = {
   "storage-unavailable": "workbench.assistant-stop.storage-unavailable",
   "room-full": "workbench.assistant-stop.room-full",
   "model-error": "workbench.assistant-stop.model-error",
-} as const satisfies Readonly<Record<Exclude<AgentStopCategory, "turn-limit">, string>>;
+  "question-unreadable": "workbench.assistant-stop.question-unreadable",
+  "suggestion-unreadable": "workbench.assistant-stop.suggestion-unreadable",
+  "supplement-unavailable": "workbench.assistant-stop.supplement-unavailable",
+} as const satisfies Readonly<Record<Exclude<AgentStopCategory, "turn-limit" | "model-failed">, string>>;
 
 /**
- * Why a round stopped, in the person's words. A limit is a boundary the round kept, not a crash: what it did stays,
- * and the person can let it go on. Technical codes stay in diagnostics logs and never leak into user-facing text.
+ * Why a round stopped, in the person's words, from what the run says about its end: its category and, for a model call the provider
+ * failed, the provider's reason, in the same words a single call gets. A limit is a boundary the round kept, not a crash: what it did
+ * stays, and the person can let it go on. The run's `stop_reason` is for developers and is never read here.
  */
-export function stopInWords(reason: string, known?: AgentStopCategory, maxTurns?: number): string {
-  // The run says what kind of stop it was when it knows; only a reason the runtime gave as bare text is read for it.
-  const category = known ?? classifyPrologueStopReason(reason);
+export function stopInWords(stop: Pick<AgentRunView, "stop_category" | "model_failure">, maxTurns?: number): string {
+  const category = stop.stop_category;
   if (category === "turn-limit") {
     if (maxTurns === undefined) return readWorkbenchText("workbench.assistant-stop.turn-budget");
     return readWorkbenchText("workbench.assistant-stop.turn-limit", undefined, [{ name: "count", kind: "number", number: maxTurns, style: "decimal" }]);
   }
-  if (category !== null) return readWorkbenchText(SIMPLE_STOP_KEYS[category]);
-  return localizeWebErrorMessage(reason.trim(), "common.error.internal");
+  if (category === "model-failed") return readWorkbenchText(stop.model_failure ? MODEL_FAILURE_TEXT_KEYS[stop.model_failure] : "workbench.assistant-stop.model-error");
+  return readWorkbenchText(category ? SIMPLE_STOP_KEYS[category] : "common.error.internal");
 }
 
 /** A returned Memory tool can mean a pending candidate or no change; only its whole receipt says which, so a cut one is not read. */
@@ -134,12 +130,12 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   if (!result || typeof result !== "object" || Array.isArray(result)) return { state: "unknown" };
   if (item.name === "forget-memory") {
     if ("forgotten" in result && result.forgotten === true) return {};
-    if ("forgotten" in result && result.forgotten === false) return { state: "failed", detail: "这条记忆当前不可用或已不存在，没有停用。" };
+    if ("forgotten" in result && result.forgotten === false) return { state: "failed", detail: readWorkbenchText("workbench.assistant.error.memory-not-disabled") };
     return { state: "unknown" };
   }
   if (item.name === "erase-from-memory") {
     if ("erased" in result && result.erased === true) return {};
-    if ("erased" in result && result.erased === false) return { state: "failed", detail: "这条记忆当前不可用或已不存在，没有抹掉。" };
+    if ("erased" in result && result.erased === false) return { state: "failed", detail: readWorkbenchText("workbench.assistant.error.memory-not-erased") };
     return { state: "unknown" };
   }
   const candidate = "candidate_id" in result && typeof result.candidate_id === "string" && result.candidate_id.length > 0;

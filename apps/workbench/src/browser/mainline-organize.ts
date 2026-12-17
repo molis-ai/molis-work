@@ -1,3 +1,4 @@
+import { toastFailure } from "./failure-toast.js";
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
 import { escapeHtml as e, icon, renderButton, t as uiText } from "./mainline-ui.js";
 import { runBusy } from "./busy.js";
@@ -83,6 +84,10 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
     if (label) label.textContent = uiText.text("workbench.mainline.move-selected-to", { n: selected.size });
   };
 
+  const showFailure = (error: unknown) => toastFailure(error, uiText.text("common.request-client.can-t-do-that-right-now-try-again"), {
+    check_result: () => { void ports.refresh().then(paint, reason => toastFailure(reason, uiText.text("workbench.mainline.error.items-unavailable"))); },
+  });
+
   const runEdit = async (
     path: string,
     body: Record<string, unknown>,
@@ -100,7 +105,7 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
       if (toastMsg) ports.toast(toastMsg);
       return true;
     } catch (error) {
-      ports.toast(error instanceof Error ? error.message : String(error), true);
+      showFailure(error);
       return false;
     }
   };
@@ -138,9 +143,9 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
         await ports.notifyChanged();
         paint();
       } catch (error) {
-        await ports.refresh();
-        paint();
-        ports.toast(error instanceof Error ? error.message : String(error), true);
+        // The batch may have moved some items. A second read failure must not hide the failed operation.
+        await ports.refresh().then(paint, () => {});
+        showFailure(error);
       }
       return;
     }

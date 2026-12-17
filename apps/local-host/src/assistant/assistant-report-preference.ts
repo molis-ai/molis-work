@@ -17,10 +17,10 @@ export function defaultReportSchedule() {
 }
 
 export function validateReportSchedule(value: JsonValue) {
-  assertJsonMatches(reportScheduleSchema, value, (_kind, message) => { throw assistantErrors.setting_invalid(message); });
+  assertJsonMatches(reportScheduleSchema, value, () => { throw assistantErrors.setting_invalid("Report schedule schema validation failed", { key: "common.error.invalid" }); });
   const record = value as Record<string, JsonValue>;
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(record.time))) throw assistantErrors.setting_invalid("报告时间需要 24 小时制时刻");
-  if (!isTimeZone(String(record.time_zone))) throw assistantErrors.setting_invalid("无法识别报告的时区");
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(record.time))) throw assistantErrors.setting_invalid("Invalid 24-hour report time", { key: "workbench.assistant.error.report-time" });
+  if (!isTimeZone(String(record.time_zone))) throw assistantErrors.setting_invalid("Unknown report time zone", { key: "workbench.assistant.error.report-zone" });
   if ((record.frequency === "weekly") !== Object.hasOwn(record, "weekday") || (record.frequency === "monthly") !== Object.hasOwn(record, "month_day"))
-    throw assistantErrors.setting_invalid("周报需要指定星期几，月报需要指定每月几号，其他周期不填写该项");
+    throw assistantErrors.setting_invalid("Report day does not match frequency", { key: "workbench.assistant.error.report-day" });
 }

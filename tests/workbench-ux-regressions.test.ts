@@ -1,4 +1,5 @@
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { showFailureWords } from "./fixtures/page-request.js";
 import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -942,11 +943,11 @@ test("R3-6c browser account script marks inline errors with data-error and shows
       clearInterval: () => {},
       setTimeout: () => 1,
       clearTimeout: () => {},
-      molisWorkRequest: async (path: string) => {
+      molisWorkRequest: Object.assign(async (path: string) => {
         if (path === "/api/account/session") return { data: { state: "ANONYMOUS" } };
         if (path === "/api/account/auth/capabilities") return { data: { methods: options.methods } };
         throw new Error(`unexpected request ${path}`);
-      },
+      }, { show: showFailureWords }),
     };
     ctx.globalThis = ctx;
     runInNewContext(bundle, ctx);

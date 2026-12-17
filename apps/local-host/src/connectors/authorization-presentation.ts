@@ -20,7 +20,7 @@ interface StoredPresentation extends ConnectorAuthorizationPresentation {
 const presentationKey = (id: string): string => `connector-authorization:${id}:presentation`;
 
 function reference(id: string): string {
-  if (!isUuid(id)) throw connectorErrors["connector.connection.invalid"]("接入请求标识无效");
+  if (!isUuid(id)) throw connectorErrors["connector.connection.invalid"]("Invalid setup request ID", { key: "common.error.invalid" });
   return presentationKey(id);
 }
 
@@ -51,10 +51,10 @@ export function saveConnectorAuthorizationPresentation(home: string, id: string,
     try {
       url = new URL(value.authorization_url);
     } catch {
-      throw connectorErrors["connector.connection.invalid"]("服务返回的授权地址无效");
+      throw connectorErrors["connector.connection.invalid"]("Invalid authorization URL from service", { key: "workbench.connectors-settings.service-returned-invalid-authorization-address-please-retry" });
     }
     if ((url.protocol !== "https:" && !isLoopbackHttpUrl(url)) || url.username || url.password) {
-      throw connectorErrors["connector.connection.invalid"]("服务返回的授权地址无效");
+      throw connectorErrors["connector.connection.invalid"]("Invalid authorization URL from service", { key: "workbench.connectors-settings.service-returned-invalid-authorization-address-please-retry" });
     }
   }
   const key = reference(id);

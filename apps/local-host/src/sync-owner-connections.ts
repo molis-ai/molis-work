@@ -11,12 +11,12 @@ const current = new AsyncLocalStorage<Scope>();
 export async function withSyncOwnerConnections<T>(home: string, signal: AbortSignal, run: () => Promise<T>): Promise<T> {
   signal.throwIfAborted();
   const scope: Scope = { connections: new Set(), closed: false };
-  const errors: unknown[] = [];
+  const closeErrors: unknown[] = [];
   const close = () => {
     if (scope.closed) return;
     scope.closed = true;
     for (const db of scope.connections) {
-      try { db.close(); } catch (error) { errors.push(error); }
+      try { db.close(); } catch (error) { closeErrors.push(error); }
     }
     scope.connections.clear();
   };
@@ -26,7 +26,7 @@ export async function withSyncOwnerConnections<T>(home: string, signal: AbortSig
   try { return await current.run(scope, run); }
   finally {
     signal.removeEventListener('abort', abort); release(); close();
-    if (errors.length) throw new AggregateError(errors, 'Closing sync owner databases failed');
+    if (closeErrors.length) throw new AggregateError(closeErrors, 'Closing sync owner databases failed');
   }
 }
 

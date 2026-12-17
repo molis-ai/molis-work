@@ -40,17 +40,17 @@ function integrationProblems(manifest: PluginManifest, contribution: PluginContr
   ] as const) {
     const expected = new Set(manifest.integrations?.filter(entry => entry.kind === kind).map(entry => entry.integration_id));
     for (const id of Object.keys(delivered ?? {})) {
-      if (!expected.has(id)) problems.push(`${kind} ${id} 没有在 Manifest 里声明`);
+      if (!expected.has(id)) problems.push(`Undeclared ${kind} integration ${id}`);
     }
     for (const id of expected) {
       const implementation = kind === "source" ? delivered?.[id] : kind === "web_search" ? delivered?.[id]?.search : delivered?.[id]?.read;
       if (!delivered || !Object.hasOwn(delivered, id) || typeof implementation !== "function") {
-        problems.push(`声明的 ${kind} ${id} 没有兑现`);
+        problems.push(`Missing ${kind} integration ${id}`);
       }
     }
   }
   if (Boolean(manifest.source_presentations?.length) !== (typeof contribution.presentSource === "function")) {
-    problems.push("source_presentations 声明与 presentSource 必须一同兑现");
+    problems.push("source_presentations and presentSource must be supplied together");
   }
   return problems;
 }
@@ -63,22 +63,22 @@ function assertViews(manifest: PluginManifest, contribution: PluginContribution)
   for (const view of contribution.views ?? []) {
     const contributionId = view.descriptor.contribution_id;
     if (declaresOwner(view.descriptor)) {
-      problems.push(`视图 ${contributionId} 自己写了插件身份，插件身份由平台按 Manifest 填写`);
+      problems.push(`View ${contributionId} supplied its own plugin identity`);
       continue;
     }
     if (!expected.has(contributionId)) {
-      problems.push(`视图 ${contributionId} 没有在 Manifest 里声明`);
+      problems.push(`Undeclared view ${contributionId}`);
       continue;
     }
     if (delivered.has(contributionId)) {
-      problems.push(`视图 ${contributionId} 重复提供`);
+      problems.push(`Duplicate view ${contributionId}`);
       continue;
     }
     delivered.set(contributionId, true);
   }
   for (const [contributionId, viewId] of expected) {
     if (!delivered.has(contributionId)) {
-      problems.push(`声明的视图 ${viewId} 没有兑现`);
+      problems.push(`Missing view ${viewId}`);
     }
   }
   return problems;
@@ -90,17 +90,17 @@ function assertRoutes(manifest: PluginManifest, contribution: PluginContribution
   const delivered = new Set<string>();
   for (const binding of contribution.routes ?? []) {
     if (!declared.has(binding.route_id)) {
-      problems.push(`路由 ${binding.route_id} 没有在 Manifest 里声明`);
+      problems.push(`Undeclared route ${binding.route_id}`);
       continue;
     }
     if (delivered.has(binding.route_id)) {
-      problems.push(`路由 ${binding.route_id} 重复提供`);
+      problems.push(`Duplicate route ${binding.route_id}`);
       continue;
     }
     delivered.add(binding.route_id);
   }
   for (const routeId of declared) {
-    if (!delivered.has(routeId)) problems.push(`声明的路由 ${routeId} 没有兑现`);
+    if (!delivered.has(routeId)) problems.push(`Missing route ${routeId}`);
   }
   return problems;
 }
@@ -109,20 +109,20 @@ function assertHandlers(manifest: PluginManifest, contribution: PluginContributi
   const problems: string[] = [];
   const subscribes = manifest.events?.subscribes ?? [];
   if (contribution.onEvent && subscribes.length === 0) {
-    problems.push("提供了 onEvent 但 Manifest 没有声明任何订阅");
+    problems.push("onEvent has no declared subscription");
   }
   if (!contribution.onEvent && subscribes.length > 0) {
-    problems.push("声明了事件订阅但没有提供 onEvent");
+    problems.push("Event subscriptions require onEvent");
   }
   // Due entries only reach a plugin the per-partition assembly runs (batch 108).
-  if (contribution.onDue && !manifest.databases?.partition) problems.push("提供了 onDue 但 Manifest 没有声明 databases.partition");
+  if (contribution.onDue && !manifest.databases?.partition) problems.push("onDue requires databases.partition");
 
   const inputs = manifest.ports?.inputs ?? [];
   if ((contribution.onUpstreamReady || contribution.onUpstreamUnavailable) && inputs.length === 0) {
-    problems.push("提供了上游输入回调但 Manifest 没有声明输入端口");
+    problems.push("Upstream callbacks require input ports");
   }
   if (inputs.length > 0 && !contribution.onUpstreamReady) {
-    problems.push("声明了输入端口但没有提供 onUpstreamReady");
+    problems.push("Input ports require onUpstreamReady");
   }
   return problems;
 }
@@ -141,10 +141,10 @@ export function assertContributionMatchesManifest(
     ...syncContributionProblems(manifest, contribution),
   ];
   if (manifest.overview_projection?.rolling_window && typeof contribution.onDue !== "function") {
-    problems.push("声明了滚动总览窗口但没有提供 onDue");
+    problems.push("Rolling overview window requires onDue");
   }
   if (problems.length > 0) {
-    throw pluginErrors.contribution_unredeemed(problems.join("；"));
+    throw pluginErrors.contribution_unredeemed(problems.join(". "), { key: "common.error.invalid" });
   }
 }
 
@@ -181,22 +181,22 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
   const declared = new Map((manifest.state_machines ?? []).map(machine => [machine.machine_id, machine]));
   const delivered = contribution.state_machines;
   if (delivered === undefined) return [];
-  if (!Array.isArray(delivered)) return ["运行时的 state_machines 不是有效清单"];
+  if (!Array.isArray(delivered)) return ["Expected an array of state machines"];
   const problems: string[] = [], seen = new Set<string>();
   for (const [index, machine] of delivered.entries()) {
     const id = isRecord(machine) && typeof machine.machine_id === "string" ? machine.machine_id : undefined;
     try { inspectStateMachineDeclarations([machine], manifest.plugin_uuid); }
-    catch (error) {
-      problems.push(`状态机 ${id ?? index}：${error instanceof Error ? error.message : "声明无效"}`);
+    catch {
+      problems.push(`Invalid state machine declaration ${id ?? index}`);
       continue;
     }
     const expected = declared.get(machine.machine_id);
-    if (seen.has(machine.machine_id)) problems.push(`状态机 ${id} 重复兑现`);
-    else if (!expected) problems.push(`状态机 ${id} 未声明`);
-    else if (!sameMachine(expected, machine)) problems.push(`状态机 ${id} 与 Manifest 声明的版本、状态或家族不一致`);
+    if (seen.has(machine.machine_id)) problems.push(`Duplicate state machine ${id}`);
+    else if (!expected) problems.push(`Undeclared state machine ${id}`);
+    else if (!sameMachine(expected, machine)) problems.push(`Version, states or family mismatch for state machine ${id}`);
     seen.add(machine.machine_id);
   }
-  for (const id of declared.keys()) if (!seen.has(id)) problems.push(`声明的状态机 ${id} 没有兑现`);
+  for (const id of declared.keys()) if (!seen.has(id)) problems.push(`Missing state machine ${id}`);
   return problems;
 }
 
@@ -206,21 +206,21 @@ function assertActions(manifest: PluginManifest, contribution: PluginContributio
   const actions = new Set<string>();
   for (const h of contribution.actions ?? []) {
     const key = `${h.capability_id}`;
-    if (!expectedActions.has(key) || actions.has(key) || typeof h.handle !== "function") problems.push(`能力 ${key} 未声明、重复或缺少处理器`);
-    if ("owner_only" in h && !expectedActions.get(key)?.owner_only) problems.push(`能力 ${key} 的 owner_only 必须在 Manifest 中声明`);
+    if (!expectedActions.has(key) || actions.has(key) || typeof h.handle !== "function") problems.push(`Undeclared, duplicate or missing action handler ${key}`);
+    if ("owner_only" in h && !expectedActions.get(key)?.owner_only) problems.push(`Action ${key} must declare owner_only`);
     actions.add(key);
   }
-  for (const key of expectedActions.keys()) if (!actions.has(key)) problems.push(`声明的能力 ${key} 没有兑现`);
+  for (const key of expectedActions.keys()) if (!actions.has(key)) problems.push(`Missing action ${key}`);
   const expectedScenes = new Set((manifest.action_scenes ?? []).map(d => `${d.scene_id}@${d.version}`));
   const scenes = new Set<string>();
   for (const h of contribution.action_scenes ?? []) {
     const key = `${h.scene_id}@${h.version}`;
     if (!expectedScenes.has(key) || scenes.has(key) || [h.bindings, h.bind, h.consume].some(f => typeof f !== "function")) {
-      problems.push(`消费场景 ${key} 未声明、重复或缺少绑定/消费实现`);
+      problems.push(`Undeclared, duplicate or incomplete scene handler ${key}`);
     }
     scenes.add(key);
   }
-  for (const key of expectedScenes) if (!scenes.has(key)) problems.push(`声明的消费场景 ${key} 没有兑现`);
+  for (const key of expectedScenes) if (!scenes.has(key)) problems.push(`Missing scene handler ${key}`);
   return problems;
 }
 

@@ -21,26 +21,26 @@ import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { isValidFibonacciStoryPoints } from "./plan-content.js";
-import { codingFailure, codingText } from "./words.js";
+import { codingErrors, codingRefusalText, codingText } from "./words.js";
 
 /** Coding routes for a session's timeline: its rounds as they run and as recorded, the TaskBoard, recovery and rewind, messages and background commands. */
 
 /** The supplement a new step is for, as the page names it; the Host checks it is the round's own (stage 3d-3). */
 function origin(value: unknown): { origin?: string } {
   if (value === undefined) return {};
-  if (typeof value !== "string" || !value || value.length > 200) throw codingFailure("coding.server.supplement-ref");
+  if (typeof value !== "string" || !value || value.length > 200) throw codingErrors.invalid("Invalid supplement reference", { key: "common.error.invalid" });
   return { origin: value };
 }
 
 /** A person's plan change, checked before it reaches the Host. */
 function stepAmendment(value: unknown): AgentStepAmendment {
   const entry = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  const id = (key: string) => { const found = entry[key]; if (typeof found !== "string" || !/^(step|user)-\d{1,3}$/.test(found)) throw codingFailure("coding.server.step-ref"); return found; };
+  const id = (key: string) => { const found = entry[key]; if (typeof found !== "string" || !/^(step|user)-\d{1,3}$/.test(found)) throw codingErrors.invalid("Invalid step reference", { key: "common.error.invalid" }); return found; };
   const words = (key: string, label: string) => filled(entry[key], label);
   const optionalWords = (key: string, label: string) => {
     const found = entry[key];
     if (found === undefined || found === null) return undefined;
-    if (typeof found !== "string") throw codingFailure("coding.server.field-empty", { label: { key: label } });
+    if (typeof found !== "string") throw codingErrors.invalid("Required field is empty", { key: "coding.server.field-empty", args: { label: codingText(label) } });
     const trimmed = found.trim();
     return trimmed || undefined;
   };
@@ -55,19 +55,19 @@ function stepAmendment(value: unknown): AgentStepAmendment {
     }
     case "estimate": {
       const points = entry.story_points === null ? null : entry.story_points;
-      if (points !== null && !isValidFibonacciStoryPoints(points)) throw codingFailure("coding.server.plan-story-points", { step: 1 });
+      if (points !== null && !isValidFibonacciStoryPoints(points)) throw codingErrors.invalid("Invalid Fibonacci estimate", { key: "coding.server.plan-story-points" });
       const reason = typeof entry.reason === "string" && entry.reason.trim() ? entry.reason.trim() : undefined;
       return { kind: "estimate", node: id("node"), story_points: points, ...(reason ? { reason } : {}) };
     }
     case "progress": {
       const progress = Number(entry.progress);
-      if (!Number.isFinite(progress) || progress < 0 || progress > 1) throw codingFailure("coding.server.plan-change");
+      if (!Number.isFinite(progress) || progress < 0 || progress > 1) throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });
       const basis = optionalWords("basis", "coding.field.result-note") ?? "用户更新进度";
       return { kind: "progress", node: id("node"), progress, basis };
     }
     case "insert": {
       const points = entry.story_points === undefined || entry.story_points === null ? undefined : entry.story_points;
-      if (points !== undefined && !isValidFibonacciStoryPoints(points)) throw codingFailure("coding.server.plan-story-points", { step: 1 });
+      if (points !== undefined && !isValidFibonacciStoryPoints(points)) throw codingErrors.invalid("Invalid Fibonacci estimate", { key: "coding.server.plan-story-points" });
       const estimateReason = typeof entry.estimate_reason === "string" && entry.estimate_reason.trim() ? entry.estimate_reason.trim() : undefined;
       const parentId = entry.parent_id === undefined ? undefined : id("parent_id");
       return {
@@ -82,19 +82,19 @@ function stepAmendment(value: unknown): AgentStepAmendment {
       const note = optionalWords("note", "coding.field.decision") ?? "用户决定继续";
       return { kind: "unblock", node: id("node"), note };
     }
-    case "move": if (entry.direction !== "up" && entry.direction !== "down") throw codingFailure("coding.server.move-direction"); return { kind: "move", node: id("node"), direction: entry.direction };
-    case "assign": if (entry.to !== "me" && entry.to !== "session") throw codingFailure("coding.server.reassign-target"); return { kind: "assign", node: id("node"), to: entry.to };
+    case "move": if (entry.direction !== "up" && entry.direction !== "down") throw codingErrors.invalid("Unknown step direction", { key: "common.error.invalid" }); return { kind: "move", node: id("node"), direction: entry.direction };
+    case "assign": if (entry.to !== "me" && entry.to !== "session") throw codingErrors.invalid("Unknown step assignee", { key: "common.error.invalid" }); return { kind: "assign", node: id("node"), to: entry.to };
     case "resolve": {
-      if (entry.state !== "succeeded" && entry.state !== "failed") throw codingFailure("coding.server.result");
+      if (entry.state !== "succeeded" && entry.state !== "failed") throw codingErrors.invalid("Unknown step result", { key: "common.error.invalid" });
       const note = optionalWords("note", "coding.field.result-note") ?? (entry.state === "succeeded" ? "用户标记完成" : "用户标记失败");
       return { kind: "resolve", node: id("node"), state: entry.state, note };
     }
     case "reconcile": {
-      if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingFailure("coding.server.plan-change");
+      if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });
       const note = optionalWords("note", "coding.field.result-note") ?? (entry.action === "confirm-done" ? "用户确认已完成" : "用户决定重新运行");
       return { kind: "reconcile", node: id("node"), action: entry.action, note };
     }
-    default: throw codingFailure("coding.server.plan-change");
+    default: throw codingErrors.invalid("Invalid plan amendment", { key: "common.error.invalid" });
   }
 }
 
@@ -116,7 +116,7 @@ const subagentGroups = async (a: CodingActivation, beforeWrite: CodingBeforeWrit
         const saved = context.services!.storage!.get(`subagent-verdict:${sessionId}:${run.ref.run_id}:${child.subagent_id}`);
         return { ...child, integration_available: run.frozen.role_id === "writers" && Boolean(run.frozen.subagent_workspaces?.some(workspace => workspace.directory.canonical_path === child.workspace_path)), verdict: typeof saved === "string" ? JSON.parse(saved) : null };
       }) });
-    } catch (error) { groups.push({ run_id: run.ref.run_id, children: [], error: error instanceof Error ? error.message : codingText("coding.server.subtasks-unreadable") }); }
+    } catch (error) { groups.push({ run_id: run.ref.run_id, children: [], error: codingRefusalText(error, "coding.server.subtasks-unreadable") }); }
   }
   return groups;
 };
@@ -128,18 +128,18 @@ const ROUTES: RouteMaker[] = [
     const { context, route } = a;
     return route("coding.evaluate-step", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution), body = bodyOf(request);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-record");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution record", { key: "coding.server.session-no-record" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
       const ref = snapshot.runs.find(run => run.run_id === request.params.runId);
-      if (!ref || snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-original-first");
+      if (!ref || snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Original execution needs reconciliation", { key: "coding.server.check-original-first" });
       const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
-      if (!isTerminalAgentPhase(run.phase)) throw codingFailure("coding.server.rate-after-turn");
+      if (!isTerminalAgentPhase(run.phase)) throw codingErrors.invalid("Step review requires a settled round", { key: "coding.server.rate-after-turn" });
       const entry = codingTaskBoardPlans(context, record.session_id, [run]).find(entry => entry.board);
       const board = entry?.board, node = board?.nodes.find(node => node.id === request.params.stepId);
-      if (!board || !node || entry?.board_error || !node.reports.length) throw codingFailure("coding.server.step-no-report");
-      if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingFailure("coding.server.step-report-changed");
-      if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingFailure("coding.server.accept-succeeded-only");
+      if (!board || !node || entry?.board_error || !node.reports.length) throw codingErrors.invalid("Step has no report to review", { key: "coding.server.step-no-report" });
+      if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingErrors.invalid("Step report changed before review", { key: "coding.server.step-report-changed" });
+      if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingErrors.invalid("Only a successful step report can be accepted", { key: "coding.server.accept-succeeded-only" });
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
       await beforeWrite(); beforeWrite.assert_current();
       const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
@@ -179,7 +179,7 @@ const ROUTES: RouteMaker[] = [
         // With a window, a refresh costs the same however long the session is: the latest rounds in full, the earlier
         // ones as summaries that are only resent when they changed. Without one, every round is read, as before.
         const size = request.query?.window === undefined ? undefined : Number(request.query.window);
-        if (size !== undefined && (!Number.isSafeInteger(size) || size < 1 || size > 50)) throw codingFailure("coding.server.page-size");
+        if (size !== undefined && (!Number.isSafeInteger(size) || size < 1 || size > 50)) throw codingErrors.invalid("Invalid round page size", { key: "common.error.invalid" });
         const offset = size === undefined ? 0 : Math.max(0, snapshot.runs.length - size);
         const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset).map((run) => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, run]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
         // A round the page already holds unchanged travels as its fingerprint alone.
@@ -213,7 +213,7 @@ const ROUTES: RouteMaker[] = [
     const { route } = a;
     return route("coding.live", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const since = typeof request.query?.since === "string" && request.query.since ? request.query.since : null;
       const wait = Math.min(Math.max(Math.trunc(Number(request.query?.timeout ?? 20_000)) || 0, 0), 25_000);
@@ -226,7 +226,7 @@ const ROUTES: RouteMaker[] = [
     const { context, route } = a;
     return route("coding.read-runs", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (request.query?.history_before !== undefined && request.query.before !== undefined) throw codingFailure("coding.server.read-range");
+      if (request.query?.history_before !== undefined && request.query.before !== undefined) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
       if (request.query?.history_before !== undefined) {
         return { saved_history: codingSavedHistoryPage(execution, a.projectId, record.session_id, request.query.history_before, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], taskboard_plans: [] };
       }
@@ -234,7 +234,7 @@ const ROUTES: RouteMaker[] = [
         if (request.query?.before !== undefined) {
           const before = request.query.before === "" ? Number.NaN : Number(request.query.before);
           const limit = Number(request.query?.limit ?? SESSION_PAGE);
-          if (!Number.isSafeInteger(before) || before !== 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingFailure("coding.server.read-range");
+          if (!Number.isSafeInteger(before) || before !== 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
           return { runs: [], runs_offset: 0, run_count: 0, subagents: [], taskboard_plans: [] };
         }
         return { saved_history: codingSavedHistoryPage(execution, a.projectId, record.session_id, undefined, Number(request.query?.limit ?? 20)), runs: [], runs_offset: 0, subagents: [], taskboard_plans: [] };
@@ -242,7 +242,7 @@ const ROUTES: RouteMaker[] = [
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
       const before = Number(request.query?.before ?? snapshot.runs.length), limit = Number(request.query?.limit ?? SESSION_PAGE);
-      if (!Number.isSafeInteger(before) || before < 0 || before > snapshot.runs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingFailure("coding.server.read-range");
+      if (!Number.isSafeInteger(before) || before < 0 || before > snapshot.runs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw codingErrors.invalid("Invalid history range", { key: "common.error.invalid" });
       const offset = Math.max(0, before - limit);
       const runs = await a.writeChecks.attach(session.session_id, await runsWithCards(context, record, await Promise.all(snapshot.runs.slice(offset, before).map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view)))), beforeWrite), (runId, ids) => codingActions(a.context, beforeWrite).invoke(agent.readWriteChecks, [session, runId, ids]));
       return { runs: runs.map(run => codingRunForDisplay(run, execution.locale)), runs_offset: offset, run_count: snapshot.runs.length, subagents: await subagentGroups(a, beforeWrite, record.session_id, session, runs, execution.locale), taskboard_plans: codingTaskBoardPlans(context, record.session_id, runs) };
@@ -268,7 +268,7 @@ const ROUTES: RouteMaker[] = [
     const { route } = a;
     return route("coding.recovery", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.no-run-record");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
       return codingActions(a.context, beforeWrite).invoke(agent.inspectRecovery, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]);
     });
   },
@@ -276,11 +276,11 @@ const ROUTES: RouteMaker[] = [
     const { context, route } = a;
     return route("coding.plan-amendments", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
       const ref = snapshot.runs.find(entry => entry.run_id === request.params.runId);
-      if (!ref) throw codingFailure("coding.server.run-elsewhere");
+      if (!ref) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
       const body = bodyOf(request), amendment = stepAmendment(body.amendment);
       const before = (await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])).step_board;
       const { board } = await context.services!.actions!.invoke(agentCollaborationActions.revise, {
@@ -300,25 +300,25 @@ const ROUTES: RouteMaker[] = [
       const note = codingData("plan_amendment", { amendment: facts, affected_title: (before ?? board).nodes.find(node => node.id === affected)?.title,
         taskboard_id: board.taskboard_id, version: board.version, refresh: "board-read" });
       try { await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: ref.run_id, source: "host", ...note }, codingActionControl(beforeWrite)); return { board, steered: true }; }
-      catch (error) { return { board, steered: false, steer_error: error instanceof Error ? error.message : String(error) }; }
+      catch (error) { return { board, steered: false, steer_error: codingRefusalText(error, "coding.error.round-unreachable") }; }
     });
   },
   (a) => {
     const { context, route } = a;
     return route("coding.continuation", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
-      if (snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-before-continue");
+      if (snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Recovery must finish before resuming", { key: "coding.server.check-before-continue" });
       const index = snapshot.runs.findIndex(ref => ref.run_id === request.params.runId);
-      if (index < 0) throw codingFailure("coding.server.run-elsewhere");
+      if (index < 0) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
       const ref = snapshot.runs[index]!, run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       // Only the newest round picks up again, with one exception: the latest plan round's unfinished graph, when the
       // rounds after it were only conversation (a question, say) and have ended. Nothing else is continued out of order.
       if (index !== snapshot.runs.length - 1) {
         const later = await Promise.all(snapshot.runs.slice(index + 1).map(entry => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, entry]).then(view => withRound(a.context, view))));
-        if (!planContinuesAfterTalk(run, later)) throw codingFailure("coding.server.continue-latest");
+        if (!planContinuesAfterTalk(run, later)) throw codingErrors.invalid("Only the latest round can resume", { key: "coding.server.continue-latest" });
       }
       const reviews = await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]);
       // A receipt that cannot be read is reported as such, never skipped: the continuation must not overstate what ran.
@@ -346,9 +346,9 @@ const ROUTES: RouteMaker[] = [
     const { route } = a;
     return route("coding.recover-run", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.no-run-record");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
       const expectedVersion = bodyOf(request).expected_version;
-      if (typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw codingFailure("coding.server.check-version-stale");
+      if (typeof expectedVersion !== "number" || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw codingErrors.invalid("Invalid reconciliation version", { key: "coding.server.check-version-stale" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       return codingActions(a.context, beforeWrite).invoke(agent.recoverRun, [session, { session_id: session.session_id, run_id: text(request.params.runId, "coding.field.run") }, expectedVersion]);
     });
@@ -365,10 +365,10 @@ const ROUTES: RouteMaker[] = [
     const { route } = a;
     return route("coding.prepare-rewind", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
       const intent = bodyOf(request).intent;
       const role = intent === "edit" ? "writer" : intent === "execute" ? "builder" : null;
-      if (!role) throw codingFailure("coding.server.rollback-needs-edit");
+      if (!role) throw codingErrors.invalid("Rewind requires a writable mode", { key: "coding.server.rollback-needs-edit" });
       return { review: await codingActions(a.context, beforeWrite).invoke(agent.prepareRewind, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }, text(request.params.checkpointId, "coding.field.checkpoint"), role]) };
     });
   },
@@ -376,11 +376,11 @@ const ROUTES: RouteMaker[] = [
     const { route } = a;
     return route("coding.command-output", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
       const run = snapshot.runs.find(entry => entry.run_id === request.params.runId);
-      if (!run) throw codingFailure("coding.server.run-elsewhere");
+      if (!run) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
       return codingActions(a.context, beforeWrite).invoke(agent.readCommandOutput, [session, { run_id: run.run_id, call_id: text(request.params.callId, "coding.field.command") }]);
     });
   },

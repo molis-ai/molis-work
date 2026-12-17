@@ -110,9 +110,16 @@ test("a workflow step runs any registered action — even one the Host never hea
     const pass = { kind: "function", title_template: "", body_template: "{body}", instructions: "" };
     const chain = (ticketMapping: Record<string, unknown>) => ({ stations: [{ plugin: "feed" }, station(ticketStep, ticketMapping),
       station(scheduleStep, { title: { from: "title" }, instructions: { from: "body" }, time: { value: "09:00" } })], links: [template, pass] });
-    await assert.rejects(actions.invoke(w.create, { title: "缺字段", chain: chain({ title: { from: "title" } }) }), (error: { message?: string }) => /priority/.test(error.message ?? ""));
-    await assert.rejects(actions.invoke(w.create, { title: "越界", chain: chain({ title: { from: "title" }, priority: { value: "urgent" } }) }), /可选范围/);
-    await assert.rejects(actions.invoke(w.create, { title: "动作不能开头", chain: { stations: [station(ticketStep, { title: { from: "title" }, priority: { value: "low" } }), { plugin: "feed" }], links: [pass] } }), /第一站/);
+    const priority = { action: ticketStep.title, field: "priority" };
+    await assert.rejects(actions.invoke(w.create, { title: "缺字段", chain: chain({ title: { from: "title" } }) }),
+      { code: "workflows.not_ready", text_key: "workflows.error.action-field-required", text_args: priority });
+    await assert.rejects(actions.invoke(w.create, { chain: { stations: [{ plugin: "feed" },
+      { plugin: "action", action: { ref: ticketStep.ref, mapping: { title: { from: "title" } } } }], links: [pass] } }),
+      { code: "workflows.not_ready", text_key: "workflows.error.action-field-required", text_args: priority }, "use the action title from the directory when the step has none");
+    await assert.rejects(actions.invoke(w.create, { title: "越界", chain: chain({ title: { from: "title" }, priority: { value: "urgent" } }) }),
+      { code: "workflows.not_ready", text_key: "workflows.error.action-field-choice", text_args: priority });
+    await assert.rejects(actions.invoke(w.create, { title: "动作不能开头", chain: { stations: [station(ticketStep, { title: { from: "title" }, priority: { value: "low" } }), { plugin: "feed" }], links: [pass] } }),
+      { code: "workflows.invalid", text_key: "workflows.step.start-with-picker" });
     const { workflow } = await actions.invoke(w.create, { title: "反馈建单并提醒", chain: chain({ title: { from: "title" }, detail: { from: "body" }, priority: { value: "high" } }) });
 
     const item = (await actions.invoke(w.stationItems, { plugin: "feed" })).items[0]!;
@@ -158,7 +165,10 @@ test("a workflow step runs any registered action — even one the Host never hea
       store.saveInstance(raw, { ...raw, steps: raw.steps.map((step, index) => index === 0 ? { ...step, pending: { key: `${raw.instance_id}:0`, kind: "function" as const, actor: "function" as const,
         at: new Date().toISOString(), input: preview.input, output: { ...preview.input, title: "工单：导出失败" }, attempted_at: new Date().toISOString() } } : step), updated_at: new Date().toISOString() });
     } finally { store.close(); }
-    await assert.rejects(actions.invoke(w.continue, { id: second.instance_id }), { code: "workflows.uncertain" });
+    await assert.rejects(actions.invoke(w.continue, { id: second.instance_id }), {
+      code: "workflows.uncertain", text_key: "workflows.error.action-unconfirmed", recovery: "check_result",
+      text_args: { action: ticketStep.title, place: ticketStep.group },
+    });
     assert.equal(tickets.length, 1);
     await actions.invoke(w.continue, { id: second.instance_id, retry_action: true });
     assert.equal(tickets.length, 2);
@@ -205,7 +215,10 @@ test("a workflow step runs any registered action — even one the Host never hea
     failNext = true;
     const failing = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;
     await assert.rejects(actions.invoke(w.continue, { id: failing.instance_id }), /工单系统超时/);
-    await assert.rejects(actions.invoke(w.continue, { id: failing.instance_id }), (error: { code?: string; message?: string }) => error.code === "workflows.uncertain" && /工单系统超时/.test(error.message ?? ""));
+    await assert.rejects(actions.invoke(w.continue, { id: failing.instance_id }), {
+      code: "workflows.uncertain", text_key: "workflows.error.action-failed", recovery: "check_result",
+      text_args: { action: ticketStep.title, place: ticketStep.group },
+    });
     const unconfirmed = (await actions.invoke(w.instance, { id: failing.instance_id })).instance;
     assert.ok(unconfirmed.steps[0]!.pending?.attempted_at);
     assert.equal(unconfirmed.steps[0]!.pending?.attempt_error, "工单系统超时");

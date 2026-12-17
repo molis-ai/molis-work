@@ -1,4 +1,13 @@
+import { actionErrorBody, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+
+/** Receipts keep the refusal, never the diagnostic, configuration contents or the writer's language. */
+export type InstallerFailure = Pick<ActionErrorBody, "code" | "text_key" | "text_args">;
+
+export function installerFailure(error: unknown): InstallerFailure {
+  const failure = actionErrorBody(error);
+  return { code: failure.code, text_key: failure.text_key, text_args: failure.text_args };
+}
 
 const runtimeErrors = defineErrorCodes("installer", {
   config_invalid: "invalid",

@@ -28,14 +28,14 @@ export function homeStoreRegistry<Store extends HomeStore>(stores: readonly Stor
   for (const store of stores) {
     const segments = store.path.split("/");
     if (!segments.every(segment => SEGMENT.test(segment)) || segments.length > 2 || (segments.length === 2 && segments[0] !== "config")) {
-      throw new Error(`Home 存储的路径 ${JSON.stringify(store.path)} 必须是 Home 下的一个名字，或 config/ 下的一个文件`);
+      throw new Error(`Invalid Home store path: ${JSON.stringify(store.path)}`);
     }
-    if (store.library && segments.length !== 1) throw new Error(`Home 存储 ${store.path} 是库，库要占一个顶层目录`);
+    if (store.library && segments.length !== 1) throw new Error(`Home library ${store.path} requires a top-level directory`);
     const taken = byPath.get(store.path);
-    if (taken) throw new Error(`Home 存储 ${store.path} 被登记了两次（${taken.owner}、${store.owner}）`);
+    if (taken) throw new Error(`Duplicate Home store ${store.path} (${taken.owner}, ${store.owner})`);
     byPath.set(store.path, Object.freeze({ ...store }));
   }
-  if (byPath.has("config")) throw new Error("config 里还有安装器自己的文件，只能登记其中的单个文件");
+  if (byPath.has("config")) throw new Error("Only individual files can be registered under config/");
   const registered = Object.freeze([...byPath.values()]);
   return {
     stores: registered,

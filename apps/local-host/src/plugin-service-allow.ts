@@ -45,7 +45,7 @@ export function createStoredServiceAllows(service: UnifiedPermissionService): St
         allowed = false;
       }
     }
-    if (!allowed) throw pluginErrors.grant_denied(`插件没有 ${permission} 授权`);
+    if (!allowed) throw pluginErrors.grant_denied(`Plugin lacks the stored grant for ${permission}`, { key: "workbench.plugin-runtime.error.permission-required" });
   };
   return {
     whileAllowed(pluginUuid, projectId, permission, effect, end) {
@@ -63,11 +63,11 @@ export function createStoredServiceAllows(service: UnifiedPermissionService): St
       const key = allowKey(event.scopeKey, event.subjectKey, event.capability), ends = running.get(key);
       if (!ends) return;
       running.delete(key);
-      const failures: unknown[] = [];
+      const endErrors: unknown[] = [];
       for (const end of ends) {
-        try { end(); } catch (error) { failures.push(error); }
+        try { end(); } catch (error) { endErrors.push(error); }
       }
-      if (failures.length) throw failures[0];
+      if (endErrors.length) throw endErrors[0];
     },
     close() { closed = true; },
   };
@@ -84,6 +84,6 @@ export function whileStoredServiceAllowed(allows: StoredServiceAllowsOf, pluginU
 
 function storedAllowsOrRefuse(allows: StoredServiceAllowsOf, permission: string): StoredServiceAllows {
   const current = allows();
-  if (!current) throw pluginErrors.grant_denied(`插件没有 ${permission} 授权`);
+  if (!current) throw pluginErrors.grant_denied(`Stored service grants unavailable for ${permission}`, { key: "common.error.invalid" });
   return current;
 }

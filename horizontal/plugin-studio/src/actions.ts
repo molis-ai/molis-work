@@ -2,8 +2,8 @@ import type { ActionAudience, ActionDefinition, ActionMetadata, ActionProviderRe
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createActionDefinition, defineAction, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { StudioBuildResult } from "./build.js";
+import { activeUiLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { StudioBuildMessage, StudioBuildResult } from "./build.js";
 import { realpathSync } from "node:fs";
 import type { ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunControl, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -81,7 +81,7 @@ export const pluginStudioActions = {
     "Permanently delete one of the person's plugin drafts. Return removed: false if it no longer exists.",
     buildUuid, { type: "object", properties: { removed: { type: "boolean" } }, required: ["removed"] }),
   // Building waits on esbuild; it runs beside other calls and commits its output only after `beforeEffect` (cancel, revoke: nothing is swapped in).
-  build: define<StudioBuildResult>(EVERY_CALLER, "concurrent")("plugin_builder.build", "local_write", "Build a plugin draft",
+  build: define<StudioBuildResult<StudioBuildMessage>>(EVERY_CALLER, "concurrent")("plugin_builder.build", "local_write", "Build a plugin draft",
     "Bundle the draft with esbuild into its adjacent build directory and return outputs, errors and notices. Never execute scripts declared by the draft.",
     buildUuid, { type: "object", properties: {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
@@ -193,7 +193,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   }
   const sandbox = () => {
     const port = ports.sandbox?.();
-    if (!port) throw studioErrors.sandbox_unavailable("隔离沙箱在这个运行环境里不可用");
+    if (!port) throw studioErrors.sandbox_unavailable("Studio sandbox service unavailable", { key: "common.error.unavailable" });
     return port;
   };
   const sandboxed = (buildUuid: string, locale: string | null) => {
@@ -202,7 +202,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   };
   const agent = () => {
     const port = ports.agent?.();
-    if (!port) throw studioErrors.agent_unavailable("创作助理在这个运行环境里不可用");
+    if (!port) throw studioErrors.agent_unavailable("Studio agent service unavailable", { key: "common.error.unavailable" });
     return port;
   };
   const settings = new StudioSettingsStore(home);
@@ -230,7 +230,15 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       caller.signal?.throwIfAborted();
       const result = await drafts.build(input.build_uuid, { signal: caller.signal, beforeEffect: caller.beforeEffect });
       // Keep the reference in build-result.json; resolve it for the person reading this action's response.
-      return { ...result, warnings: result.warnings.map(item => {
+      const errors = result.errors.map(item => ({
+        code: item.code,
+        ...(item.file !== undefined && { file: item.file }),
+        ...(item.line !== undefined && { line: item.line }),
+        text: activeUiLocale() === null ? item.code : say.text({
+          owner: "workbench", key: item.text_key, ...(item.text_args && { args: textArgs(item.text_args) }),
+        }, { locale: caller.locale ?? null }),
+      }));
+      return { ...result, errors, warnings: result.warnings.map(item => {
         if (!("message" in item)) return item;
         try { return { ...item, text: say.text(item.message, { locale: caller.locale ?? null }) }; }
         catch { return item; } // Headless authors can resolve the same reference with their own language pack.
@@ -266,16 +274,16 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sessionControl, async (caller, input) => {
       caller.signal?.throwIfAborted();
       const sessionId = drafts.session(drafts.get(input.build_uuid).build_uuid);
-      if (!sessionId) throw studioErrors.draft_missing("这份草稿还没有对话", { build_uuid: input.build_uuid });
+      if (!sessionId) throw studioErrors.draft_missing("Draft has no builder session", { key: "workbench.plugin-studio.error.no-conversation" }, { build_uuid: input.build_uuid });
       const given = input.control;
       // An answer is the person's word to the builder's question; no workflow or external tool answers for them.
-      if (given.kind === "answer" && caller.audience !== "user") throw studioErrors.answer_person_only("只有本人能回答创作助理的提问");
+      if (given.kind === "answer" && caller.audience !== "user") throw studioErrors.answer_person_only("Builder question requires a direct user answer", { key: "workbench.plugin-studio.error.person-only" });
       let control: AgentRunControl;
       if (given.kind === "switch-model") {
-        if (!given.provider_id || !given.model_id) throw studioErrors.control_invalid("换模型要写明提供方和模型");
+        if (!given.provider_id || !given.model_id) throw studioErrors.control_invalid("Model switch requires a provider and model", { key: "workbench.plugin-studio.error.select-model" });
         control = { kind: "switch-model", provider_id: given.provider_id, model_id: given.model_id };
       } else if (given.kind === "answer") {
-        if (!given.pending_id) throw studioErrors.control_invalid("回答要写明是哪个提问");
+        if (!given.pending_id) throw studioErrors.control_invalid("Missing question reference", { key: "workbench.plugin-studio.error.question-required" });
         // Each answer is checked by the runtime against the question it saved (`agent.answer_invalid`), not here.
         control = { kind: "answer", pending_id: given.pending_id, ...(given.pending_revision === undefined ? {} : { pending_revision: given.pending_revision }),
           ...(given.text === undefined ? {} : { text: given.text }), ...(given.answers === undefined ? {} : { answers: given.answers as AgentAnswerControl["answers"] }) };

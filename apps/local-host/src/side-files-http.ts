@@ -6,7 +6,8 @@ import {
   type ActionSubjectContext, type ActionView, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { writeNativePluginJsonResponse } from "./native-plugin-http.js";
-import { localizeActionErrorResponse, localizeWebErrorMessage } from "./ui-error-words.js";
+import { projectActionLocaleReaders } from "./web-capabilities.js";
+import { localizeActionErrorResponse, localizeWebErrorMessage, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -81,9 +82,16 @@ const FIRST_PAGE = { cursor: null, limit: 500 };
  * run under the person's authority as it is now; one that fails says so without hiding the others, and one that cannot run here
  * (it is listed but not set up) is reported and never called.
  */
-async function firstPages(listed: readonly ActionView[], read: (view: ActionView) => Promise<unknown>) {
+async function firstPages(ports: SideFilesPorts, listed: readonly ActionView[], read: (view: ActionView) => Promise<unknown>) {
+  const readers = listed.some(view => !view.availability.available && view.availability.text_key && view.provider.kind === "plugin")
+    ? await projectActionLocaleReaders(ports.localHost, ports.reference) : undefined;
   return Promise.all(listed.map(async view => {
-    if (!view.availability.available) return { ...described(view), state: "unavailable" as const, reason: view.availability.reason };
+    if (!view.availability.available) {
+      const reason = !view.availability.text_key ? view.availability.reason
+        : (view.provider.kind === "system" ? resolveActionErrorText(view.availability)
+          : pluginRefusalWords(view.availability, readers?.get(view.provider.plugin_id ?? view.provider.provider_id))) ?? readErrorWord("common.error.unavailable");
+      return { ...described(view), state: "unavailable" as const, reason };
+    }
     try { return { ...described(view), state: "ready" as const, page: await read(view) as FileEntriesPage }; } catch (error) {
       return { ...described(view), state: "failed" as const, error: localizeWebErrorMessage(error, "common.error.unavailable"), code: (error as { code?: string })?.code ?? "" };
     }
@@ -94,14 +102,15 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
   const route = /^\/api\/side\/files\/(sources|entries|content|raw)$/u.exec(url.pathname)?.[1];
   if (!route) return false;
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
-  if (request.method !== "GET") { json(405, { error: "不支持这个请求" }); return true; }
-  const unknownSource = () => { json(404, { error: "这个文件来源已经不在了（插件可能已停用）" }); return true; };
-  const missingPreview = () => { json(400, { error: "没有说明要预览哪个文件" }); return true; };
+  if (request.method !== "GET") { json(405, { error: "Method not allowed" }); return true; }
+  const unknownSource = () => new ActionError("actions.subject_unavailable", "File source missing", { text_key: "workbench.side-files.error.source-missing" });
+  const missingPreview = () => new ActionError("actions.input_invalid", "Invalid preview subject", { text_key: "common.error.invalid" });
+  const noRaw = () => new ActionError("actions.subject_unavailable", "File has no raw preview", { text_key: "workbench.side-files.error.preview-missing" });
   const sourceKey = url.searchParams.get("source");
   const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
   try {
-    if (route !== "sources" && !sourceKey) return unknownSource();
-    if ((route === "content" || route === "raw") && (!kind || !id)) return missingPreview();
+    if (route !== "sources" && !sourceKey) throw unknownSource();
+    if ((route === "content" || route === "raw") && (!kind || !id)) throw missingPreview();
     // The panel lists the project's folders too, so it carries the folder read the materials service asks (BSH-08).
     const caller = await localWebActionContext(ports.localHost, ports.reference, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS]);
     const client = ports.localHost.actionClient(ports.reference);
@@ -118,12 +127,12 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     const listed = views.filter(view => isFileEntriesSource(view.action) && view.action.file_source?.kinds.length);
     const sources = listed.filter(view => view.availability.available);
     if (route === "sources") {
-      if (url.searchParams.get("first_pages") === "1") { json(200, { sources: await firstPages(listed, view => client.invoke(caller, referenceOf(view), FIRST_PAGE)) }); return true; }
+      if (url.searchParams.get("first_pages") === "1") { json(200, { sources: await firstPages(ports, listed, view => client.invoke(caller, referenceOf(view), FIRST_PAGE)) }); return true; }
       json(200, { sources: sources.map(described) });
       return true;
     }
     const source = sources.find(view => sourceId(view) === sourceKey);
-    if (!source) return unknownSource();
+    if (!source) throw unknownSource();
     if (route === "entries") {
       const cursor = url.searchParams.get("cursor");
       const page = await client.invoke(caller, referenceOf(source), { cursor: cursor || null, limit: 500 }) as FileEntriesPage;
@@ -132,14 +141,19 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     }
     const sendRaw = (file: FileContent) => {
       // Only kinds the panel shows in a frame or an image, never a document that could run in this origin.
-      if (file.encoding !== "base64" || !RAW_TYPES.has(file.media_type)) { json(415, { error: "这种文件不能直接显示" }); return true; }
+      if (file.encoding !== "base64" || !RAW_TYPES.has(file.media_type)) {
+        // The raw file endpoint reports an unsupported media type as HTTP 415.
+        const refusal = new ActionError("actions.subject_incompatible", "Unsupported raw preview format", { text_key: "workbench.side-files.error.unsupported" });
+        json(415, localizeActionErrorResponse(refusal).body);
+        return true;
+      }
       // nosniff pins the declared type, so the bytes are only ever shown as an image or by the PDF viewer (a sandboxed
       // frame would stop the viewer from rendering at all).
       response.writeHead(200, { "content-type": file.media_type, "content-disposition": "inline", "cache-control": "no-store", "x-content-type-options": "nosniff" });
       response.end(Buffer.from(file.data, "base64"));
       return true;
     };
-    if (!source.action.file_source!.kinds.some(entry => entry.kind === kind)) return missingPreview();
+    if (!source.action.file_source!.kinds.some(entry => entry.kind === kind)) throw missingPreview();
     const provider = source.provider.provider_id;
     // A 成果 version previews through its type's owner (artifact-positioning A4b), the same as in the 成果库.
     const owned = kind === ARTIFACT_SUBJECT_KIND ? await ownerPreview(id, views, (view, input) => client.invoke(caller, referenceOf(view), input), ports) : null;
@@ -151,7 +165,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     if (content) {
       const file = safeFileContent(await client.invoke(caller, referenceOf(content), { subject: { kind, id } }));
       if (!file) {
-        if (route === "raw") { json(404, { error: "这个文件没有可直接显示的内容" }); return true; }
+        if (route === "raw") throw noRaw();
         json(200, { content: null, via: "none" });
         return true;
       }
@@ -159,7 +173,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
       json(200, { content: file, via: "content" });
       return true;
     }
-    if (route === "raw") { json(404, { error: "这个文件没有可直接显示的内容" }); return true; }
+    if (route === "raw") throw noRaw();
     // No preview action: the plugin's own subject reader gives the text the Assistant and search read too.
     const reader = views.find(view => isReader(view) && view.availability.available && view.provider.provider_id === provider && view.action.subject_kinds.includes(kind));
     if (!reader) { json(200, { content: null, via: "none" }); return true; }

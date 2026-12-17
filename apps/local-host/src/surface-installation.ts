@@ -76,7 +76,7 @@ function installedActions(catalog: SurfaceInstallCatalog, candidate: PluginManif
     const kept = storedPackage && keptPackage(packages, record);
     if (kept === null) return [];
     if (!kept || !hasRelease(kept.packaged.manifest, record)) {
-      throw pluginErrors.declaration_invalid(`读不到已装插件 ${record.plugin_id} 的呈现动作声明`);
+      throw pluginErrors.declaration_invalid(`Cannot read presentation declarations for plugin ${record.plugin_id}`, { key: "common.error.invalid" });
     }
     // A code package's actions are the ones its Manifest declares, as any plugin's.
     return (kept.packaged.manifest.actions ?? []).filter(action => action.action.scope === scope);
@@ -95,7 +95,7 @@ export function assertSurfacePresentation(candidate: PluginManifest, catalog: Su
   pending.delete(candidate.plugin_uuid);
   const declared = [...pending.values()].flatMap(manifest => (manifest.actions ?? []).filter(action => action.action.scope === scope));
   const problems = validatePresentationDeclaration(candidate, presentationCatalog([...system, ...installed, ...declared, ...(candidate.actions ?? [])], true));
-  if (problems.length) throw pluginErrors.declaration_invalid(problems.join("\n"));
+  if (problems.length) throw pluginErrors.declaration_invalid("Invalid installed presentation declarations", { key: "common.error.invalid" });
 }
 
 export function withSurfacePresentationCheck<Result>(candidate: PluginManifest, catalog: SurfaceInstallCatalog, operation: () => Promise<Result>): Promise<Result> {

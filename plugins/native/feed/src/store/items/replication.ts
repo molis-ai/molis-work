@@ -44,4 +44,4 @@ function validate(rows:ProjectReplicaRows):void{
  const events=['created','updated','read','restored','saved','promoted','archived','inbox','deleted'].map(v=>'feed_item.'+v);
  for(const r of rows.feed_item_events!){if(!id(r.event_id)||!id(r.item_id)||!events.includes(String(r.type))||!date(r.at))invalid();jsonObject(r.payload_json);}
 }
-function invalid():never{throw feedErrors.request_invalid('消息同步的身份、材料、状态或历史无效');}
+function invalid():never{throw feedErrors.request_invalid('Invalid replicated Feed item, material, state or history', { key: 'common.error.invalid' });}

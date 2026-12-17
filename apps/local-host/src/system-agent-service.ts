@@ -31,7 +31,7 @@ type WorkspacePorts = Pick<AgentHostCompositionOptions, "workspacesFor" | "direc
 export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDirectory: string, withCatalog?: LocalWebCatalogRunner, workspaces: WorkspacePorts = {}) {
   const storageHome = resolveConfiguredHome(homeDirectory);
   const owner = owners.get(localHost) ?? { home: storageHome, withCatalog };
-  if (owner.home !== storageHome) throw new ActionError("actions.home_mismatch", "Agent 服务与 Host 必须属于同一个 Home");
+  if (owner.home !== storageHome) throw new ActionError("actions.home_mismatch", "Agent service belongs to another Home", { text_key: "common.error.forbidden" });
   if (withCatalog) owner.withCatalog = withCatalog;
   const models = async <T>(operation: (store: ModelProviderStore | undefined) => T | Promise<T>): Promise<T> => {
     if (owner.withCatalog) return owner.withCatalog({ homeDirectory: storageHome }, catalog => operation(catalog.models));
@@ -42,7 +42,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
     prepareMemoryHome(storageHome, storageOwner);
     const connectors = createAgentConnectorPorts(storageHome);
     const projectReference = async (projectId: string) => {
-      if (!owner.withCatalog) throw new Error("项目连接目录尚未装配");
+      if (!owner.withCatalog) throw new Error("Project connection catalog not configured");
       return owner.withCatalog({ homeDirectory: storageHome }, catalog => {
         const project = catalog.getProject(projectId);
         return molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -99,7 +99,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
         permissions: (() => {
           const service = localHost.permissions?.service;
-          if (!service) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动 Agent 服务");
+          if (!service) throw new ActionError("actions.unavailable", "Permission service required to start Agent service", { text_key: "common.error.unavailable" });
           return service;
         })(),
         boardPermission: hostBoardPermission(localHost.permissions?.service),

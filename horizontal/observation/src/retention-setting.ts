@@ -66,7 +66,7 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
             return;
           }
           const value = "set" in change ? change.set : DEFAULT_RETENTION_MODE;
-          if (!OBSERVATION_RETENTION_MODES.includes(value as ObservationRetentionMode)) throw observationErrors.setting_invalid("清理期限无效");
+          if (!OBSERVATION_RETENTION_MODES.includes(value as ObservationRetentionMode)) throw observationErrors.setting_invalid("Invalid retention period", { key: "workbench.observation.error.retention-invalid" });
           writeStoredSettings(db, { ...readStoredSettings(db), retention_mode: value as ObservationRetentionMode }, { retention: "set" in change });
           retentionChanged = true;
         },
@@ -85,8 +85,8 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
     },
   };
   const bound = bindSettingsHandlers(retentionActions, declaration, owner);
-  const refusal = observationErrors.forbidden("只有本人能管理工作记录设置与清理");
-  const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message } as const;
+  const refusal = observationErrors.forbidden("Observation management requires the direct user", { key: "workbench.observation.error.manage-person-only" });
+  const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message, text_key: refusal.text_key } as const;
   const availability = (caller: ActionCallContext): ActionAvailability => {
     try {
       assertPersonCaller(caller);

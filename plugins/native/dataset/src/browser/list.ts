@@ -59,7 +59,7 @@ export function installList(page: DatasetPage): void {
       more.type = "button"; more.className = "mw-btn mw-btn--ghost"; more.textContent = uiText.text("dataset.list.more");
       more.addEventListener("click", () => {
         more.disabled = true;
-        void page.loadList(undefined, true).catch(error => { more.disabled = false; page.showNote((error as Error).message, true); });
+        void page.loadList(undefined, true).catch(error => { more.disabled = false; page.showFailure(error); });
       });
       el.rowsEl.append(more);
     }

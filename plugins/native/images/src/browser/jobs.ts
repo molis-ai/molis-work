@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { IMAGES_PAGE_SIZE } from "../limits.js";
 import { syncParameters } from "./connections.js";
@@ -126,8 +125,9 @@ export function loadJobs(page: ImagesPage, signal = page.life.signal, options: {
         else await readHistory(page, signal, current, options.older === true);
       } catch (error) {
         if (!current()) continue;
-        page.say(`${messageOf(error) || uiText.text("images.error.history")} ${uiText.text("images.history.retry")}`, true, "[data-images-list-note]");
-        if (s.jobId) page.say(`${uiText.text("images.error.progress")} ${uiText.text("images.history.retry")}`, true);
+        const retry = () => { if (current()) void loadJobs(page, signal, options).catch(() => undefined); };
+        page.showFailure(error, uiText.text("images.error.history"), "[data-images-list-note]", { retry });
+        if (s.jobId) page.showFailure(error, uiText.text("images.error.progress"), undefined, { retry });
         throw error;
       }
       if (current()) {

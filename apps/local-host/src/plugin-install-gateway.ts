@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { actionGatewayHomeId } from "./action-gateway.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
 import type { PluginInstallPreviewResult } from "./plugin-install-service.js";
@@ -9,7 +8,7 @@ import { projectOrNull } from "./catalog-lookup.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { requestAbortSignal, sendLocalWebJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 
 const ref = (action: { capability_id: string }): ActionReference => ({ capability_id: action.capability_id });
 
@@ -21,17 +20,17 @@ const ref = (action: { capability_id: string }): ActionReference => ({ capabilit
  */
 export async function servePluginInstall(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, home: string,
   host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "安装调用连接已断开"));
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Plugin install request disconnected", { text_key: "common.error.cancelled" }));
   try {
     const fields = ["operation", "home_id", "project_id", "bundle"];
     if (Object.keys(body).some(key => !fields.includes(key))
       || typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.bundle !== "object" || body.bundle === null) {
-      throw new ActionError("actions.input_invalid", "安装传输参数无效");
+      throw new ActionError("actions.input_invalid", "Invalid plugin installation request", { text_key: "common.error.invalid" });
     }
-    if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "安装调用属于另一个 Home");
+    if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "Plugin install request belongs to another Home", { text_key: "common.error.forbidden" });
     const projectId = body.project_id;
     const project = await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, projectId));
-    if (!project) throw new ActionError("actions.scope_mismatch", "这个 Home 里没有这个项目");
+    if (!project) throw new ActionError("actions.scope_mismatch", "Install project not found in this Home", { text_key: "workbench.plugin-slots.error.project-not-found" });
     const reference = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
     const client = host.actionClient(reference, false);
     // The person at this computer, by the command they ran: the Host fixes who acts and where it came from. One context serves the
@@ -45,11 +44,11 @@ export async function servePluginInstall(request: IncomingMessage, response: Ser
       return;
     }
     if (preview.auth_pins?.length && !preview.already_installed) {
-      throw new ActionError("plugin.consent_required", "请在工作台打开安装单，确认此连接器的授权源站和回调地址");
+      throw new ActionError("plugin.consent_required", "Connector authorization origins require approval in the workbench", { text_key: "workbench.plugin-install.error.confirm-addresses" });
     }
     const installed = await client.invoke(person("confirm"), ref(pluginInstallActions.confirm),
       { preview_id: preview.preview_id, consent: true });
     sendJson(response, 200, { preview, installed });
-  } catch (error) { const refused = actionErrorResponse(error); if (!response.destroyed) sendJson(response, refused.status, refused.body); }
+  } catch (error) { if (!response.destroyed) sendLocalWebRefusal(response, error); }
   finally { disconnected.dispose(); }
 }

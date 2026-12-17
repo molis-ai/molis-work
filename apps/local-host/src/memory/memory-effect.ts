@@ -28,14 +28,14 @@ export function memoryEditCheck(permissions: RevocationTrackedPermissionService,
   const held = new Map<string, () => boolean>();
   return (id, effect) => {
     if (context.actor_id !== LOCAL_PERSON_ACTOR_ID || (principal.kind === "human" && !isMemoryPerson(context)))
-      throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+      throw memoryErrors.forbidden("Caller cannot edit this memory", { key: "workbench.memory.error.edit-forbidden" });
     const key = `${effect}\u0000${id}`;
     let check = held.get(key);
     if (!check) {
       check = hold(id, context, effect, principal);
       held.set(key, check);
     }
-    if (!check()) throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+    if (!check()) throw memoryErrors.forbidden("Caller cannot edit this memory", { key: "workbench.memory.error.edit-forbidden" });
   };
 }
 
@@ -52,16 +52,16 @@ export function isMemoryPerson(context: ActionCallContext): boolean {
 
 export function memoryCaller(context: ActionCallContext, work?: { work_id: string; title: string } | null): MemoryCaller {
   const agent = context.audience === "agent" || (context.audience === "user" && context.principal.kind !== "human"), run = agent ? context.runtime_memory : undefined;
-  if (agent && (!run || !context.runtime_session_id)) throw new ActionError("memory.unavailable", "原 Run 的记忆权限快照不可用，请新开一轮");
+  if (agent && (!run || !context.runtime_session_id)) throw new ActionError("memory.unavailable", "Run memory permissions are unavailable", { text_key: "workbench.memory.error.run-expired" });
   if (context.memory_context_selection) {
-    if (!agent || !run || !context.runtime_session_id) throw new ActionError("memory.unavailable", "记忆选择缺少当前 Run");
+    if (!agent || !run || !context.runtime_session_id) throw new ActionError("memory.unavailable", "Memory selection requires an active run", { text_key: "common.error.unavailable" });
     context.memory_context_selection.assert_current();
   }
   const consumer = agent ? "agent" : context.audience === "plugin" ? "plugin" : context.audience === "mcp" ? "mcp" : context.audience === "user" && context.principal.kind === "human" ? "ui" : "agent";
   const person = isMemoryPerson(context);
   const session = context.memory_session;
   if (session && !person)
-    throw new ActionError("memory.forbidden", "会话管理绑定只属于本人的原业务入口");
+    throw new ActionError("memory.forbidden", "Session memory management requires the original human caller", { text_key: "workbench.memory.error.session-only" });
   session?.assertCurrent();
   const pluginId = run?.plugin_id ?? context.host_plugin?.plugin_id ?? null;
   const declaredScene = context.host_plugin?.declaration.manifest.memory_scene;
@@ -84,18 +84,18 @@ export function memoryCommandBody(input: Record<string, unknown>): { body: Recor
   const { operation_id, ...body } = input;
   if (operation_id === undefined) return { body };
   if (!isUuid(operation_id)) {
-    throw new ActionError("memory.invalid", "记忆操作号无效，请重新发起操作");
+    throw new ActionError("memory.invalid", "Invalid memory operation ID", { text_key: "common.error.invalid" });
   }
   return { body, operation_id };
 }
 
 function memoryExecutionControl(context: ActionExecutionContext, alive: () => boolean): AgentMemoryExecutionControl {
   const assert_current = () => {
-    if (!alive()) throw new ActionError("actions.expired", "原记忆服务已关闭");
+    if (!alive()) throw new ActionError("actions.expired", "Memory service closed", { text_key: "common.error.conflict" });
     context.signal?.throwIfAborted();
     context.memory_context_selection?.assert_current();
     context.memory_session?.assertCurrent();
-    requireSynchronous(context.assert_authority_current?.(), "最终授权检查必须同步完成");
+    requireSynchronous(context.assert_authority_current?.(), "Memory authorization check must be synchronous");
   };
   return { beforeEffect: async () => { await context.beforeEffect(); await context.memory_session?.beforeEffect(); assert_current(); }, assert_current };
 }

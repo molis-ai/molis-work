@@ -47,7 +47,7 @@ const routedControls = new WeakMap<PluginExecutionControl, { readonly client: Ac
 /** Whether `value` is a Host-issued routed request control (`projectRouteControl`), used to preserve identity across the ExtensionHost IPC bridge. */
 export const isRoutedControl = (value: unknown): value is PluginExecutionControl =>
   typeof value === "object" && value !== null && routedControls.has(value as PluginExecutionControl);
-const ended = () => new ActionError("actions.cancelled", "这次请求已经结束，不能再在这个项目里调用");
+const ended = () => new ActionError("actions.cancelled", "The project request has ended", { text_key: "common.error.cancelled" });
 
 /**
  * Notes on the control the Host made for a route request the one original file the person gave the Host's entry in it. Only the entry
@@ -140,7 +140,7 @@ function callScope(instanceProject: string | undefined, instanceClient: ActionCl
   const routed = control ? routedControls.get(control) : undefined;
   if (!routed) return { project_id: instanceProject ?? null, client: instanceClient };
   if (routed.ended) throw ended();
-  if (instanceProject !== undefined && instanceProject !== control?.project_id) throw new ActionError("actions.forbidden", "调用所在的项目与插件实例不一致");
+  if (instanceProject !== undefined && instanceProject !== control?.project_id) throw new ActionError("actions.forbidden", "Call project does not match the plugin instance", { text_key: "common.error.forbidden" });
   // Both envelopes bind to the first own action the route calls with either one present; every other call gets neither.
   const bound = (action: ActionReference) => {
     if (routed.ended) throw ended();
@@ -189,7 +189,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
       for (const permission of requiredPermissions ?? []) context.requireGrant(permission);
       if (reference) {
         const action = manifest.actions?.find(item => sameAction(item, reference));
-        if (!action) throw new ActionError("actions.forbidden", "插件未声明提供此动作");
+        if (!action) throw new ActionError("actions.forbidden", "Plugin did not declare this action", { text_key: "common.error.forbidden" });
         for (const permission of action.action.permissions) context.requireGrant(permission);
       }
       assertCapturedPluginActionCurrent(outer, context);
@@ -285,7 +285,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
     return bindActionClient(scope.client, () => ({ ...caller, ...artifactReadCallers(caller, options.pluginCaller), ...offered(scope, { capability_id: definition.capability_id, provider_id: ownProvider }), query_only: pluginInvocationReadOnly(outer) ?? caller.query_only,
       validate_authority: async reference => {
         check();
-        if (definition.action.scope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
+        if (definition.action.scope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" });
         await caller.validate_authority?.(reference); check();
       },
       assert_authority_current: (reference, permissions) => { check(permissions); requireSynchronous(caller.assert_authority_current?.(reference, permissions)); },
@@ -294,8 +294,8 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
   return {
     availability: reference => {
       const check = options.dependencyCheck;
-      if (!check) return { available: false, code: "actions.dependency_unknown", reason: "宿主未提供依赖状态检查" };
-      try { options.assertActive(); } catch { return { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" }; }
+      if (!check) return { available: false, code: "actions.dependency_unknown", reason: "Dependency check is not configured", text_key: "common.error.unavailable" };
+      try { options.assertActive(); } catch { return { available: false, code: "actions.provider_stopped", reason: "Plugin instance stopped", text_key: "common.error.plugin-unavailable" }; }
       return check(reference);
     },
     discover: async () => {
@@ -319,7 +319,7 @@ export function pluginHostActions(context: PluginStartContext, manifest: PluginM
     invoke: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: PluginExecutionControl, transport?: ActionInvokeTransport) => withPluginPermissionChecks(context, async () => {
       const outer = currentPluginInvocation(), job = outer && "job" in outer ? outer : undefined;
       // A job's calls are the installation's own, in the job's project (PG-038): never a request's, whose control names its person.
-      if (job && control && routedControls.has(control)) throw new ActionError("actions.forbidden", "后台作业不能用请求的 control 调用动作");
+      if (job && control && routedControls.has(control)) throw new ActionError("actions.forbidden", "Background job cannot use request controls", { text_key: "common.error.forbidden" });
       // A nested call keeps the captured project and actor, while its grants and allowed actions remain the plugin's own.
       const scope = job ? { project_id: job.caller.project_id, client: options.client } : outer
         ? { project_id: outer.caller.project_id, client: options.client }
@@ -370,7 +370,7 @@ export function homePluginActions(host: Pick<import("./local-host.js").LocalHost
   const client = (caller: ActionCallContext) => {
     if (!caller.project_id) return host.homeActionClient();
     const project = host.projects().find(row => row.project_id === caller.project_id && row.state !== "closing");
-    if (!project) throw new ActionError("actions.scope_mismatch", "查询委托缺少已打开的项目运行环境");
+    if (!project) throw new ActionError("actions.scope_mismatch", "Delegated query has no open project runtime", { text_key: "common.error.forbidden" });
     return host.actionClient(project);
   };
   return {

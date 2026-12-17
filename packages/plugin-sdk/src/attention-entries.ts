@@ -51,7 +51,7 @@ function attentionDetailProblem(detail: unknown): string | null {
 
 function assertAttentionDetail(detail: unknown): asserts detail is Record<string, unknown> {
   const problem = attentionDetailProblem(detail);
-  if (problem) throw attentionErrors.invalid_reference(`条目的 ${problem}`, undefined, { key: "common.error.invalid" });
+  if (problem) throw attentionErrors.invalid_reference("Invalid attention entry detail", { key: "common.error.invalid" });
 }
 
 /** Whether `subjectType` and `reason` are among what the owner declared (`attention.subjects`). */
@@ -68,7 +68,7 @@ function attentionDeclares(declaration: PluginAttentionDeclaration | undefined, 
  */
 export function assertAttentionEntryInput(input: object): void {
   for (const field of ["owner_plugin_uuid", "owner_plugin_id", "project_id"]) {
-    if (Object.hasOwn(input, field)) throw new ActionError("actions.forbidden", "条目的主人和所在项目由写入的位置决定，不能写在输入里");
+    if (Object.hasOwn(input, field)) throw new ActionError("actions.forbidden", "Attention entry owner and project cannot be supplied as input", { text_key: "common.error.forbidden" });
   }
 }
 
@@ -132,23 +132,23 @@ export function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTran
     const row = tx.get(`SELECT ${COLUMNS.join(", ")} FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`, [entryId]);
     if (!row) return null;
     const checked = checkAttentionEntry(row, declaration);
-    if ("problem" in checked) throw attentionErrors.invalid_reference(`读回的条目不合格：${checked.problem}`, undefined, { key: "common.error.invalid" });
+    if ("problem" in checked) throw attentionErrors.invalid_reference("Invalid attention entry readback", { key: "common.error.invalid" });
     return checked.entry;
   };
   return Object.freeze<PluginAttentionEntriesWriter>({
     create(input: PluginAttentionEntryInput) {
       assertAttentionEntryInput(input);
-      if (!isAttentionName(input.subject_type) || !isAttentionId(input.subject_id)) throw attentionErrors.invalid_reference("条目必须引用一个有效对象", undefined, { key: "common.error.invalid" });
-      if (!attentionDeclares(declaration, input.subject_type)) throw new ActionError("actions.forbidden", "插件没有在 Manifest 里声明这种对象");
-      if (!attentionDeclares(declaration, input.subject_type, input.reason)) throw new ActionError("actions.forbidden", "插件没有为这种对象声明这个原因");
+      if (!isAttentionName(input.subject_type) || !isAttentionId(input.subject_id)) throw attentionErrors.invalid_reference("Invalid attention subject", { key: "common.error.invalid" });
+      if (!attentionDeclares(declaration, input.subject_type)) throw new ActionError("actions.forbidden", "Undeclared attention subject type", { text_key: "common.error.forbidden" });
+      if (!attentionDeclares(declaration, input.subject_type, input.reason)) throw new ActionError("actions.forbidden", "Undeclared reason for this attention subject", { text_key: "common.error.forbidden" });
       const detail = input.detail ?? {};
       assertAttentionDetail(detail);
       const existing = tx.get(`SELECT entry_id FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = ? AND subject_id = ? AND reason = ?`,
         [input.subject_type, input.subject_id, input.reason]) as { entry_id: string } | undefined;
       if (existing) return { entry: read(existing.entry_id)!, created: false };
       if (input.entry_id !== undefined) {
-        if (!isAttentionId(input.entry_id)) throw attentionErrors.invalid_reference("条目标识无效", undefined, { key: "common.error.invalid" });
-        if (tx.get(`SELECT 1 AS found FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`, [input.entry_id])) throw new ActionError("actions.forbidden", "条目 ID 已用于另一个对象");
+        if (!isAttentionId(input.entry_id)) throw attentionErrors.invalid_reference("Invalid attention entry ID", { key: "common.error.invalid" });
+        if (tx.get(`SELECT 1 AS found FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`, [input.entry_id])) throw new ActionError("actions.forbidden", "Attention entry ID is bound to another subject", { text_key: "common.error.forbidden" });
       }
       const at = input.at ?? new Date().toISOString();
       const entry: AttentionOwnedEntry = {
@@ -163,17 +163,17 @@ export function attentionEntries(tx: AttentionEntriesWriter | PluginDatabaseTran
     // A local write, so the last one wins (Decision 88 / D6): no revision is compared.
     setStatus(entryId: string, status: AttentionStatus) {
       const current = read(entryId);
-      if (!current) throw attentionErrors.entry_not_found("找不到这个条目", undefined, { key: "common.error.not-found" });
+      if (!current) throw attentionErrors.entry_not_found("Attention entry not found", { key: "workbench.attention.error.entry-missing" });
       assertAttentionTransition(current.status, status);
       const revision = current.revision + 1;
-      if (!Number.isSafeInteger(revision)) throw attentionErrors.revision_conflict("条目修订号超出范围", undefined, { key: "common.error.conflict" });
+      if (!Number.isSafeInteger(revision)) throw attentionErrors.revision_conflict("Attention revision exceeds the safe integer range", { key: "common.error.conflict" });
       const at = new Date().toISOString(), completedAt = status === "done" || status === "dismissed" ? at : null;
       tx.run(`UPDATE ${ATTENTION_ENTRIES_TABLE} SET status = ?, revision = ?, updated_at = ?, completed_at = ? WHERE entry_id = ?`, [status, revision, at, completedAt, entryId]);
       return { ...current, status, revision, updated_at: at, completed_at: completedAt };
     },
     deleteSubject(subjectType: AttentionSubjectType, subjectId: string) {
-      if (!isAttentionName(subjectType) || !isAttentionId(subjectId)) throw attentionErrors.invalid_reference("条目必须引用一个有效对象", undefined, { key: "common.error.invalid" });
-      if (!attentionDeclares(declaration, subjectType)) throw new ActionError("actions.forbidden", "插件没有在 Manifest 里声明这种对象");
+      if (!isAttentionName(subjectType) || !isAttentionId(subjectId)) throw attentionErrors.invalid_reference("Invalid attention subject", { key: "common.error.invalid" });
+      if (!attentionDeclares(declaration, subjectType)) throw new ActionError("actions.forbidden", "Undeclared attention subject type", { text_key: "common.error.forbidden" });
       const where = `FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = ? AND subject_id = ?`;
       const count = Number((tx.get(`SELECT count(*) AS total ${where}`, [subjectType, subjectId]) as { total: number }).total);
       if (count > 0) tx.run(`DELETE ${where}`, [subjectType, subjectId]);

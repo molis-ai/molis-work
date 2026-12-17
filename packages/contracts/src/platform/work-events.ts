@@ -73,6 +73,6 @@ export function withinWorkEventWindow(value: string, window: WorkEventWindow): b
 export function assertWorkEventWindow(window: WorkEventWindow): void {
   const [from, to, now] = [window.from, window.to, window.now].map(Date.parse);
   if (![from, to, now].every(Number.isFinite) || from! >= to! || now! < from! || now! >= to!) {
-    throw new ActionError("actions.input_invalid", "时间窗口无效，请重新载入");
+    throw new ActionError("actions.input_invalid", "Invalid work event time window", { text_key: "workbench.work-events.error.window" });
   }
 }

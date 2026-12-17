@@ -56,10 +56,7 @@ export class PrologueCredentialBridge {
     channel: CredentialChannel, credentialRef: string, resolve = this.#resolve, signal?: AbortSignal, control?: AgentMcpOperationControl,
   ): Promise<ExactRef<"credential">> {
     if (resolve === undefined) {
-      throw new Error(
-        `没有配置凭据解析，${credentialRef} 在 Prologue 那边解析不了：`
-        + "两边的密钥库是分开的，密钥必须交接一次",
-      );
+      throw agentErrors.model_credential_unavailable("Credential resolver is not configured", { key: "common.error.unavailable" });
     }
     const check = () => { signal?.throwIfAborted(); control?.assertCurrent?.(); };
     check();
@@ -67,9 +64,9 @@ export class PrologueCredentialBridge {
     if (control) await control.beforeDispatch?.();
     check();
     if (credentialRef === "" || plaintext === null || plaintext.trim() === "") {
-      const missing = agentErrors.model_credential_unavailable("凭据不可用，请重新连接");
+      const missing = agentErrors.model_credential_unavailable("Credential is unavailable", { key: "workbench.agent-host.error.credential-missing" });
       // The reference stays in the cause for local diagnostics: words and `details` both reach the caller (C-02).
-      missing.cause = new Error(`密钥库里没有 ${credentialRef} 对应的密钥`);
+      missing.cause = new Error(`No key for credential reference ${credentialRef}`);
       throw missing;
     }
     const digest = createHash("sha256").update(plaintext).digest("hex");
@@ -78,7 +75,7 @@ export class PrologueCredentialBridge {
     if (cached?.digest === digest) {
       const ref = await cached.result;
       check();
-      if (await resolve(credentialRef, channel, control) !== plaintext) throw agentErrors.model_credential_changed("凭据在交接期间已改变");
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw agentErrors.model_credential_changed("Credential changed during exchange", { key: "workbench.agent-host.error.credential-changed" });
       check();
       return ref;
     }
@@ -90,7 +87,7 @@ export class PrologueCredentialBridge {
     try {
       const ref = await result;
       check();
-      if (await resolve(credentialRef, channel, control) !== plaintext) throw agentErrors.model_credential_changed("凭据在交接期间已改变");
+      if (await resolve(credentialRef, channel, control) !== plaintext) throw agentErrors.model_credential_changed("Credential changed during exchange", { key: "workbench.agent-host.error.credential-changed" });
       check();
       return ref;
     } catch (error) {
@@ -113,10 +110,10 @@ export function prepareInferenceCredential(credentials: PrologueCredentialBridge
     signal.throwIfAborted();
     const assertCurrent = async () => {
       signal.throwIfAborted();
-      if (normalize(await input.resolveCredential(input.credential_ref)) !== snapshot) throw agentErrors.model_credential_changed("模型凭据或配置已改变");
+      if (normalize(await input.resolveCredential(input.credential_ref)) !== snapshot) throw agentErrors.model_credential_changed("Model credential or configuration changed", { key: "workbench.agent-host.error.credential-changed" });
       signal.throwIfAborted();
     };
-    if (snapshot === null) throw agentErrors.model_credential_unavailable("模型凭据不可用");
+    if (snapshot === null) throw agentErrors.model_credential_unavailable("Credential is unavailable", { key: "workbench.agent-host.error.credential-missing" });
     const ref = await credentials.prologueRefFor(input.credential_ref, async () => { await assertCurrent(); return snapshot; }, signal);
     return { ref, assertCurrent };
   };

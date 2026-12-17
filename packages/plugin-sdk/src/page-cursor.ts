@@ -19,7 +19,7 @@ type Position<T extends readonly Field[]> = { -readonly [K in keyof T]: T[K] ext
   T[K] extends "boolean" ? boolean : number };
 
 const processKey = randomBytes(32);
-const invalid = () => new ActionError("actions.input_invalid", "翻页位置已失效，请从第一页重新读取");
+const invalid = () => new ActionError("actions.input_invalid", "Invalid page cursor", { text_key: "common.error.invalid" });
 
 /** Only the issuer interprets a position. A durable owner can supply its persisted 256-bit key. */
 export function pageCursor<const T extends readonly Field[]>(fields: T, reader: string, resource: readonly unknown[], key: Uint8Array = processKey) {

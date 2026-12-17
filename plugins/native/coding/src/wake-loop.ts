@@ -6,7 +6,7 @@
  * should not start on its own (specs/prologue-adoption §4.6.10).
  */
 import { setTimeout as rest } from "node:timers/promises";
-import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorKind, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginKeptJob, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -46,21 +46,18 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   const noteOf = (waitId: string) => {
     const raw = storage()?.get(noteKey(waitId));
     if (!raw) return undefined;
-    if (raw.startsWith("{")) {
-      try {
-        const parsed = JSON.parse(raw) as { key?: unknown; reason?: unknown };
-        if (parsed.key === "coding.wait.auto-start-failed" && typeof parsed.reason === "string") {
-          return tryUiText("coding.wait.auto-start-failed", { reason: parsed.reason }) ?? `自动开始没有成功：${parsed.reason}`;
-        }
-      } catch { /* plain text note */ }
-    }
-    return raw;
+    const failure = JSON.parse(raw) as Pick<ActionError, "code" | "text_key" | "text_args">;
+    const reason = (failure.text_key && pluginMayNameTextKey(failure.text_key, "coding") ? tryUiText(failure.text_key, failure.text_args) : undefined)
+      ?? tryUiText("coding.server.answer-followup-unknown") ?? failure.code;
+    return tryUiText("coding.wait.auto-start-failed", { reason }) ?? reason;
   };
-  const hold = (waitId: string, note: string) => storage()!.set(noteKey(waitId), note);
-  const holdChecked = async (control: PluginJobControl, waitId: string, note: string): Promise<"held" | "refused"> => {
+  const holdChecked = async (control: PluginJobControl, waitId: string, failure: unknown): Promise<"held" | "refused"> => {
     try {
       await control.beforeEffect();
-      hold(waitId, note);
+      const note = failure instanceof ActionError
+        ? { code: failure.code, text_key: failure.text_key, text_args: failure.text_args }
+        : { code: "actions.execution_failed" };
+      storage()!.set(noteKey(waitId), JSON.stringify(note));
       return "held";
     } catch (error) {
       if (refused(error, control.signal)) return "refused";
@@ -70,7 +67,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   /** The round the person queued, kept here by the wait that starts it. */
   const queuedOf = (waitId: string) => { const saved = storage()?.get(`queued:${waitId}`); return saved ? JSON.parse(saved) as { body: Record<string, unknown> } : undefined; };
   const hostActions = () => {
-    if (!context.services?.actions) throw Object.assign(new Error("宿主未提供系统动作调用入口"), { code: "actions.unredeemed" });
+    if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
     return context.services.actions;
   };
   /** The project's open waits, by runtime session. */
@@ -110,11 +107,10 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       return "started";
     } catch (error) {
       const code = (error as { code?: unknown } | undefined)?.code;
-      const message = error instanceof Error ? error.message : String(error);
       // The round it waited in may still be closing: try again shortly rather than give up.
       if (code === "agent.session_busy" || code === "coding.session_busy") return "later";
       if (refused(error, control.signal)) return "refused";
-      return holdChecked(control, view.wait.wait_id, JSON.stringify({ key: "coding.wait.auto-start-failed", reason: message }));
+      return holdChecked(control, view.wait.wait_id, error);
     } finally { deps.busy.delete(found.session_id); }
   };
   /** The Host's word that one of this installation's sessions may go on (`host.agent.continuation.ready@1`), by runtime. */

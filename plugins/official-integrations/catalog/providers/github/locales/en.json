@@ -5,6 +5,9 @@
   "messages": {
     "github.pull.search": "GitHub · Search pull requests",
     "github.pull.search.help": "Search GitHub pull requests visible to this account.",
+    "github.error.notifications": "To read notifications, reconnect your account or use a classic personal access token with notification access.",
+    "github.error.auto-retry": "Requests are temporarily limited. Sync will retry automatically.",
+    "github.error.auto-retry-at": "Requests are temporarily limited. Sync will retry automatically after {at}.",
     "github.issue.read": "GitHub · Read an issue or pull request",
     "github.issue.read.help": "Read the description and conversation comments on GitHub.",
     "github.file.read": "GitHub · Read a repository file",

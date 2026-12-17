@@ -2,7 +2,7 @@ import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupControl } 
 import type { PluginAgentRunResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { nextDailyLocalDue } from "./calendar.js";
-import { isScheduleJobNotFound } from "./error.js";
+import { isScheduleJobNotFound, scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./manifest.js";
 import type { ScheduleRoundReport } from "./action-schema.js";
 import {
@@ -62,7 +62,7 @@ export async function handleScheduleTaskWakeup(
   const assertCurrent = () => {
     control?.beforeEffect();
     const current = getScheduleConversationTask(db, objectRef);
-    if (!current || !current.enabled) throw new Error("定时任务已暂停，本轮结果未保存");
+    if (!current || !current.enabled) throw scheduleErrors.task_invalid("Task stopped before the round could be saved", { key: "schedule.error.task-stopped" });
     return current;
   };
   const writeTurn = async (operation: () => ScheduleConversationTurnRecord | undefined) => {

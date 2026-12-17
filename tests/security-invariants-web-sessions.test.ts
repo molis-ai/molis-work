@@ -6,6 +6,7 @@ import test from "node:test";
 import { EventEmitter, once } from "node:events";
 import { WebSocket } from "ws";
 import { WebSessions, authorizeLocalWebRequest, bindSocketAuthority, bindWebSocketAuthority, type AuthoritySocket } from "@molis-ai/molis-work-app-local-host";
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import { deferred, grantHomeProbe, homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const HEADER = "x-molis-work-page-session";
@@ -290,9 +291,19 @@ test("WAS-04 WAS-05 all real socket entries require the paired cookie and close 
   };
   const live: WebSocket[] = [];
   for (const path of ["/pty", "/browser", "/computer"]) {
-    const refused = await open(path, b.cookie, a.proof); assert.equal(refused.message.type, "error", path);
+    const refused = await open(path, path === "/computer" ? cookieJar(b.cookie, "molis_work_locale=ja") : b.cookie, a.proof);
+    assert.equal(refused.message.type, "error", path);
+    if (path === "/computer") {
+      assert.equal(refused.message.code, "actions.unauthenticated");
+      assert.equal(refused.message.text_key, "workbench.computer.error.authentication");
+      assert.equal(refused.message.message, resolveActionErrorText(refused.message, "ja"));
+    }
     const accepted = await open(path, a.cookie, a.proof);
-    if (path === "/computer" && accepted.message.type === "error") assert.equal(accepted.message.message, "这个进程没有电脑助手");
+    if (path === "/computer" && accepted.message.type === "error") {
+      assert.equal(accepted.message.code, "computer.driver_unavailable");
+      assert.equal(accepted.message.text_key, "workbench.side-panel-computer.computer-helper-unavailable-right-now");
+      assert.equal(accepted.message.message, resolveActionErrorText(accepted.message, "zh"));
+    }
     else { assert.equal(accepted.message.type, "ready", path); live.push(accepted.socket); }
   }
   const combined = await open("/pty", cookieJar(a.cookie, b.cookie), a.proof);

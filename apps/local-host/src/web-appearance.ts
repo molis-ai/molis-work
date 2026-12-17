@@ -9,7 +9,7 @@ import { bindLocalWebAction } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { APPEARANCE_STYLESHEET_HREF } from "./web-assets.js";
-import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import { readLocalWebBody, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { appearanceLocale, type WebLocale } from "./web-locale.js";
 import { webPageToken, webRequestAuthenticated } from "./web-sessions.js";
 import { platformChanged } from "./platform-changes.js";
@@ -57,7 +57,7 @@ export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: Mo
     assertAccountCurrent?.();
     const cancel = new AbortController();
     const entry = { signal: cancel.signal, assertCurrent: assertAccountCurrent };
-    const disconnected = () => { if (!response.writableFinished) cancel.abort(new ActionError("actions.cancelled", "外观请求连接已断开")); };
+    const disconnected = () => { if (!response.writableFinished) cancel.abort(new ActionError("actions.cancelled", "Appearance request disconnected", { text_key: "common.error.cancelled" })); };
     response.once("close", disconnected);
     try {
       if (request.method === "GET") {
@@ -70,7 +70,7 @@ export function createAppearanceHttp(owner: AppearanceOwner<WebLocale>, host: Mo
         const { snapshot } = owner.preview(selection, appearanceLocale());
         if (!response.destroyed) sendLocalWebJson(response, 200, { current: documentAppearance(snapshot, selection) });
       } else {
-        sendLocalWebJson(response, 405, { error: "不支持此操作。" });
+        writeLocalJson(response, 405, { error: "Method not allowed" });
       }
     } catch (error) {
       if (!response.destroyed) sendLocalWebRefusal(response, error);

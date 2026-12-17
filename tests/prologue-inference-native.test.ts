@@ -461,13 +461,13 @@ test("SLIM-20-L1s the requested token budget bounds both text and stream events;
       credential_ref: "test", resolveCredential: () => "test", prompt: "reply", timeout_ms: 10_000 };
     try {
       for (const invalid of [NaN, Infinity, 0, 0.5]) {
-        await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens" });
+        await assert.rejects(inference.completeText({ ...input, max_output_tokens: invalid }), { code: "agent.inference.invalid_output_tokens", text_key: "common.error.invalid" });
       }
       const truncated = inference.completeTextResult({ ...input, max_output_tokens: 1 });
       if (mode === "text") {
         const kept = await truncated;
         assert.equal(kept.kept, "truncated"); assert.ok(kept.value.length > 0 && kept.value.length <= 128 && /^a+$/.test(kept.value));
-      } else await assert.rejects(truncated, { code: "agent.inference.empty" }, "only empty deltas came before the budget ran out: no text to keep");
+      } else await assert.rejects(truncated, { code: "agent.inference.empty", text_key: "common.error.model-failed" }, "only empty deltas came before the budget ran out: no text to keep");
       assert.equal(cancelled, 1); assert.equal(archived, 1);
       assert.equal(await inference.completeText({ ...input, max_output_tokens: 512 }), mode === "text" ? "a".repeat(512) : "ok");
       assert.equal(cancelled, 1); assert.equal(archived, 2);

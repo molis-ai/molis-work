@@ -24,7 +24,7 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
     const check = AsyncResource.bind((_reference?: ActionReference) => {
       options.assertActive(); context.requireGrant(permission);
       if (!scope || "scene" in scope || !inPluginInstance(scope, context) || options.project_id !== undefined && scope.caller.project_id !== options.project_id) {
-        throw new ActionError("actions.forbidden", "动态动作只能由当前安装的动作或后台作业调用");
+        throw new ActionError("actions.forbidden", "Dynamic actions require an action or job of this installation", { text_key: "common.error.forbidden" });
       }
       assertCapturedPluginActionCurrent(scope, context);
       control?.signal?.throwIfAborted(); requireSynchronous(control?.assert_authority_current?.());

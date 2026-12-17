@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 
-export type CliTextFn = (key: string, values?: Readonly<Record<string, string | number>>) => string;
+export type CliTextFn = (key: string, values?: TextArgs) => string;
 
 const cliTextStore = new AsyncLocalStorage<CliTextFn>();
 
@@ -34,7 +35,7 @@ export function withCliText<T>(say: CliTextFn, run: () => T): T {
 export const cliText: CliTextFn = (key, values) => {
   const active = cliTextStore.getStore();
   if (active) return active(key, values);
-  return [key, ...Object.entries(values ?? {}).map(([name, value]) => `${name}=${String(value)}`)].join(" ");
+  return [key, ...Object.entries(values ?? {}).map(([name, value]) => `${name}=${typeof value === "object" ? JSON.stringify(value) : String(value)}`)].join(" ");
 };
 
 export function cliFlagValue(args: string[], name: string): string | undefined {

@@ -91,9 +91,11 @@ for (const mode of ["output", "thinking", "total", "turns", "duration"] as const
 
 test("Agent budgets reject malformed limits before any Runtime work and snapshot valid input", () => {
   for (const field of ["max_turns", "max_output_tokens", "max_total_tokens", "max_duration_ms"] as const) {
-    for (const value of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1, "8"]) assert.throws(() => parseAgentRunBudget({ [field]: value } as any), /预算/);
+    for (const value of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1, "8"]) assert.throws(() => parseAgentRunBudget({ [field]: value } as any),
+      { code: "actions.input_invalid", text_key: "common.error.invalid", message: new RegExp(field) });
   }
-  assert.throws(() => parseAgentRunBudget({ max_duration_ms: 2_147_483_648 }), /预算/);
+  assert.throws(() => parseAgentRunBudget({ max_duration_ms: 2_147_483_648 }),
+    { code: "actions.input_invalid", text_key: "common.error.invalid", message: /max_duration_ms/ });
   const original = { max_output_tokens: 5000 }, parsed = parseAgentRunBudget(original); original.max_output_tokens = 2;
   assert.equal(parsed!.max_output_tokens, 5000);
 });

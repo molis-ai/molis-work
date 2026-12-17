@@ -147,7 +147,7 @@ export function matchPageRoute(routes: readonly UiPageRouteDeclaration[], pathna
 export function stageRequestParams(input: readonly string[] | undefined, params: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
   const request: Record<string, string> = {};
   for (const name of input ?? []) {
-    if (TRUSTED_PARAMS.includes(name)) throw pluginErrors.declaration_invalid(`stage_data.input 不能声明可信字段 ${name}`);
+    if (TRUSTED_PARAMS.includes(name)) throw pluginErrors.declaration_invalid(`stage_data.input cannot declare trusted field ${name}`, { key: "common.error.invalid" });
     if (Object.hasOwn(params, name)) request[name] = params[name]!;
   }
   return Object.freeze(request);

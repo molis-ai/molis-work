@@ -29,12 +29,12 @@ export function callSignal(definition: { action?: { scheduling?: string } }, ent
 /** A scene keeps the Host's real closing fence across its asynchronous owner checks. */
 export function hostAuthorityContext(caller: ActionCallContext, current: () => boolean): ActionCallContext {
   const assertActive = () => {
-    if (!current()) throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
+    if (!current()) throw new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" });
     caller.signal?.throwIfAborted();
   };
   return { ...caller, assert_authority_current: (reference, requiredPermissions) => {
     assertActive();
-    requireSynchronous(caller.assert_authority_current?.(reference, requiredPermissions), "最终授权检查必须同步完成");
+    requireSynchronous(caller.assert_authority_current?.(reference, requiredPermissions), "Final authority check must be synchronous");
     assertActive();
   } };
 }

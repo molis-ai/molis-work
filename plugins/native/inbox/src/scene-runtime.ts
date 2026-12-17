@@ -45,9 +45,9 @@ const stagedContent = new AsyncLocalStorage<StagedFeedScope>();
 
 function awaitOrAbort(wait: Promise<void>, signal?: AbortSignal): Promise<void> {
   if (!signal) return wait;
-  if (signal.aborted) return Promise.reject(signal.reason ?? new ActionError("actions.cancelled", "请求已取消"));
+  if (signal.aborted) return Promise.reject(signal.reason ?? new ActionError("actions.cancelled", "Inbox judgment wait cancelled", { text_key: "common.error.cancelled" }));
   return new Promise<void>((resolve, reject) => {
-    const onAbort = () => { reject(signal.reason ?? new ActionError("actions.cancelled", "请求已取消")); };
+    const onAbort = () => { reject(signal.reason ?? new ActionError("actions.cancelled", "Inbox judgment wait cancelled", { text_key: "common.error.cancelled" })); };
     signal.addEventListener("abort", onAbort, { once: true });
     wait.then(
       () => { signal.removeEventListener("abort", onAbort); resolve(); },
@@ -140,11 +140,11 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
     const als = stagedContent.getStore();
     const staged = stagingId !== undefined ? activeRunByStagingId.get(stagingId) : activeRunByEntry.get(entryKey);
     if (stagingId !== undefined && (!staged || staged.entryKey !== entryKey)) {
-      throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
+      throw new ActionError("actions.subject_unavailable", "No matching staged run for the Inbox entry", { text_key: "inbox.error.evaluate-in-inbox" });
     }
     if ((entry.owner_plugin_uuid && entry.owner_plugin_uuid !== FEED_PLUGIN_ID) || entry.subject_type !== "feed_item") return { ...subjectOf(entry, null), ...(staged ? { staging_id: staged.stagingId } : {}) };
     const item = (stagingId !== undefined ? staged!.content : (als?.content ?? staged?.content))?.get(entry.subject_id);
-    if (!item) throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
+    if (!item) throw new ActionError("actions.subject_unavailable", "No item content staged for the Inbox judgment", { text_key: "inbox.error.evaluate-in-inbox" });
     return { ...subjectOf(entry, item), ...(staged ? { staging_id: staged.stagingId } : {}) };
   };
   /** In an action: the resolved entry and a fresh read of the item's text. */
@@ -169,7 +169,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
       if (subject.staging_id !== undefined) {
         const staged = activeRunByStagingId.get(subject.staging_id);
         if (!staged || staged.entryKey !== subject.entry_key) {
-          throw new ActionError("actions.subject_unavailable", "请通过 Inbox 的“判断下一步”运行这个场景");
+          throw new ActionError("actions.subject_unavailable", "Inbox judgment has no matching run at record time", { text_key: "inbox.error.evaluate-in-inbox" });
         }
         await staged.effect();
       } else {
@@ -260,7 +260,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
         if (current) await scenes.bind({ ...current, enabled: false });
       } else {
         const rule = publishedRules(await options.judgmentActions()).find(rule => rule.function_key === key);
-        if (!rule) throw new ActionError("actions.binding_invalid", "请选择判断规则");
+        if (!rule) throw new ActionError("actions.binding_invalid", "Selected Inbox judgment rule not found", { text_key: "inbox.error.rule-required" });
         await scenes.bind(bindingFor(rule));
       }
       return { function_key: key };
@@ -273,7 +273,7 @@ export function createInboxSceneRuntime(options: InboxSceneRuntimeOptions): {
         ? new Map(options.entries().map(entry => [entry.entry_key, entry]))
         : undefined;
       const entries = uniqueKeys.map(key => entryMap?.get(key) ?? options.entry(key));
-      if (entries.some(entry => !OPEN(entry.status))) throw new ActionError("actions.subject_unavailable", "已完成或已忽略的事项请先重新打开");
+      if (entries.some(entry => !OPEN(entry.status))) throw new ActionError("actions.subject_unavailable", "Inbox judgment includes a closed entry", { text_key: "inbox.error.reopen-required" });
       caller.signal?.throwIfAborted();
       const reads = await Promise.all(entries.map(entry => fetched(entry)));
       const content = new Map<string, InboxFeedContent>();

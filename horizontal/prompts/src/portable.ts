@@ -18,6 +18,6 @@ export function promptRecord(prompt: { owner_id: string; prompt_id: string; titl
 export function promptSyncBlock(record: PromptOverridesFile): PromptSyncBlock | null {
   const problem = portableConfigProblem({ space_id: SPACE_ROOM, data: record }, PROMPT_RECORD_BYTES);
   // The record's shape is fixed by `promptRecord`, so this is a mistake in building it, not something the person wrote.
-  if (problem === "shape") throw promptErrors.invalid("The prompt sync record is not plain data");
+  if (problem === "shape") throw promptErrors.invalid("The prompt sync record is not plain data", { key: "common.error.invalid" });
   return problem;
 }

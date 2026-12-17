@@ -3,7 +3,7 @@ import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage'
 import type {SyncAuthority} from './index.js';
 import {isTransportBackoff,type syncTransportBackoff} from './transport-backoff.js';
 import {syncQuotaError,syncResponseCode,syncResponseDetails} from './quota.js';
-import {syncError} from './sync-errors.js';
+import {syncError, syncResponseKeys} from './sync-errors.js';
 
 /**
  * Stop waiting the moment the request is cancelled, whatever the injected `fetch` does with its signal: a device stop or
@@ -24,7 +24,7 @@ function untilAborted<T>(pending:Promise<T>,signal:AbortSignal):Promise<T>{
 // A rejected atomic batch has no committed members. Isolate its item-level error on retry.
 export class RejectedChangeBatch extends Error {}
 export class TeamPolicyDenied extends RejectedChangeBatch {
-  constructor(){super('TEAM_POLICY_DENIED');}
+  constructor(){super('Team policy rejected the sync change');}
 }
 
 export function syncTransport(ports:{
@@ -110,7 +110,7 @@ export function syncTransport(ports:{
     const {response,signal,team}=await send(route,body,method,'application/json',check,after,signalOverride);
     const text=await untilAborted(response.text(),signal);
     check();
-    if(text.length>4*1024*1024)throw new ActionError('sync.response_too_large', 'SYNC_RESPONSE_TOO_LARGE', {kind: 'internal'});
+    if(text.length>4*1024*1024)throw new ActionError('sync.response_too_large', 'Sync response exceeds the size limit', { kind: 'internal', text_key: 'common.error.internal' });
     let result:Record<string,unknown>;
     try{
       const parsed:unknown=JSON.parse(text);
@@ -128,14 +128,14 @@ export function syncTransport(ports:{
         throw syncError('scope','sync.maintenance',details);
       }
       if(team&&method==='POST'&&(route==='/v1/changes'||route==='/v1/changes/check')&&response.status===403&&result.error==='TEAM_POLICY_DENIED')throw new TeamPolicyDenied();
-      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch(syncResponseCode(result.error));
+      if(isolateRejection && [400,409,413].includes(response.status))throw new RejectedChangeBatch('Sync change batch rejected: ' + syncResponseCode(result.error));
       if(result.error==='SYNC_ITEM_PURGED'||result.error==='SYNC_ITEM_EXPIRED')throw syncError('invalid','sync.item_purged',details);
       if(result.error==='SYNC_BLOB_MISSING'||result.error==='SYNC_BLOB_CORRUPT')throw syncError('invalid',syncResponseCode(result.error),details);
       if(result.error==='SYNC_QUOTA_EXCEEDED')throw syncQuotaError(response.status);
       // One item above the server's single-item bound stays local and is parked, so the rest of the queue keeps syncing.
       if(result.error==='ITEM_TOO_LARGE')throw syncError('limit',syncResponseCode(result.error),details);
       const reason = syncResponseCode(result.error, response.status);
-      throw new ActionError(reason, reason, {kind: 'upstream', details});
+      throw new ActionError(reason, 'Sync request failed with HTTP ' + response.status, { kind: 'upstream', details, text_key: syncResponseKeys[reason] });
     }
     return result as T;
   };

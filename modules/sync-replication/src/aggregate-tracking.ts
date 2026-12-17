@@ -1,7 +1,7 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { replicaMarkSql } from '@molis-ai/molis-work-sync-journal';
 import type { SyncAggregateDeclaration } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
-const identifier = (value: string): string => { if (!/^[a-z][a-z0-9_]*$/u.test(value)) throw new ActionError('sync.invalid_aggregate_identifier', 'INVALID_AGGREGATE_IDENTIFIER', {kind: 'internal'}); return value; };
+const identifier = (value: string): string => { if (!/^[a-z][a-z0-9_]*$/u.test(value)) throw new ActionError('sync.invalid_aggregate_identifier', 'Invalid aggregate tracking identifier', { kind: 'internal', text_key: 'common.error.internal' }); return value; };
 const prefix = (namespace?: string) => namespace ? `${identifier(namespace)}_` : '';
 /**
  * A root row names its project in a library shared by every project. A partition's own library (`databases.partition`) is that
@@ -10,7 +10,7 @@ const prefix = (namespace?: string) => namespace ? `${identifier(namespace)}_` :
 export const aggregateNamesProject = (d: Pick<SyncAggregateDeclaration, 'columns'>): boolean => d.columns.includes('project_id');
 const projectOf = (d: SyncAggregateDeclaration, row: string | undefined, namespace?: string) => {
   if (aggregateNamesProject(d)) return row ? `${row}.project_id` : 'project_id';
-  if (!namespace) throw new ActionError('sync.invalid_aggregate_scope', 'INVALID_AGGREGATE_SCOPE', {kind: 'internal'});
+  if (!namespace) throw new ActionError('sync.invalid_aggregate_scope', 'Aggregate tracking needs a partition namespace', { kind: 'internal', text_key: 'common.error.internal' });
   return `(SELECT project_id FROM ${prefix(namespace)}context WHERE id=1)`;
 };
 /** Compile the aggregate journal alongside the complete library baseline, before a plugin can run. */

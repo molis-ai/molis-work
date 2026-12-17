@@ -9,7 +9,7 @@
  * the confirmation, the preview only pre-selecting it from the source (spec §9, 2026-11-08 用户定). The Host never fills it in itself.
  */
 import { SkillImportDirectories } from "./skill-import-directory.js";
-import { readWorkbenchText } from "./ui-error-words.js";
+import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
 import { externalTool } from '@molis-ai/molis-work-contracts/platform/external-tools';
 import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync } from 'node:fs';
@@ -70,7 +70,7 @@ const bytesOf = (file: CharacterImportSkill['files'][number]) => Buffer.from(fil
  * stands alone, so one that cannot leaves the others importable.
  */
 function folderSkill(skill: CharacterImportSkill, suggested: SkillAppliesTo): HeldSkill | string {
-  if (lstatSync(skill.path, { throwIfNoEntry: false })?.isSymbolicLink()) return '技能目录是一个符号链接：导入只读来源目录之内，请从它实际所在的目录导入';
+  if (lstatSync(skill.path, { throwIfNoEntry: false })?.isSymbolicLink()) return readWorkbenchText("workbench.skill-import.error.symlink");
   const files = new Map(skill.files.map((file): [string, Uint8Array] => [file.path, bytesOf(file)]));
   try {
     const read = skillFromFolder(files, { applies_to: suggested });
@@ -80,7 +80,11 @@ function folderSkill(skill: CharacterImportSkill, suggested: SkillAppliesTo): He
   catch (error) {
     if (!(error instanceof ActionError)) throw error;
     const problems = (error.details as { problems?: Array<{ path?: string; reason: string }> } | undefined)?.problems;
-    return problems?.length ? problems.map(problem => problem.path ? `${problem.path}：${problem.reason}` : problem.reason).join('；') : error.message;
+    if (!problems?.length) return localizeWebErrorMessage(error, "common.error.invalid");
+    const reasons = problems.map(problem => problem.path ? readWorkbenchText("workbench.skill-import.error.problem-at", undefined, [
+      { name: "file", kind: "text", text: problem.path }, { name: "reason", kind: "text", text: problem.reason },
+    ]) : problem.reason);
+    return reasons.length === 1 ? reasons[0]! : readWorkbenchText("workbench.skill-import.error.problems", undefined, [{ name: "problems", kind: "list", items: reasons }]);
   }
 }
 
@@ -95,7 +99,7 @@ export class SkillImportService {
     const source = input.source;
     const found = source.kind === "runtime" ? this.ports.scan(source.runtime_id) : this.directories.read(source.directory_id, who);
     const sourceName = source.kind === "runtime" ? externalTool(source.runtime_id).display_name : readWorkbenchText("workbench.settings-skills.project-directory");
-    if (!found) throw skillErrors.import_source_unavailable(readWorkbenchText("workbench.settings-skills.no-skills-found-in-this-source"));
+    if (!found) throw skillErrors.import_source_unavailable('Skill source unavailable', { key: 'workbench.settings-skills.no-skills-found-in-this-source' });
     // The source's kind and root name the plugin, so importing the same source again is its upgrade: its UUID is derived from them
     // (an RFC 9562 version 8 UUID over their SHA-256), not minted.
     const plugin_id = sourcePluginUuid(createHash('sha256').update(`${source.kind}\0${source.kind === "runtime" ? source.runtime_id : ""}\0${found.root}`).digest('hex'));
@@ -105,7 +109,7 @@ export class SkillImportService {
     const applies_to = suggestedAppliesTo(input.source), skills = new Map<string, HeldSkill>(), candidates: SkillImportCandidate[] = [];
     for (const skill of found.skills) {
       const read = folderSkill(skill, applies_to), id = typeof read === 'string' ? skill.name : read.read.declaration.skill_id;
-      const refused = typeof read === 'string' ? read : skills.has(id) ? `与前面一个技能同名（${id}）：一个包里的技能名不能重复` : undefined;
+      const refused = typeof read === 'string' ? read : skills.has(id) ? readWorkbenchText("workbench.skill-import.error.duplicate", undefined, [{ name: "skill", kind: "text", text: id }]) : undefined;
       if (!refused) skills.set(id, read as HeldSkill);
       const folder = typeof read === 'string' ? undefined : read.read, declaration = folder?.declaration;
       candidates.push({ skill_id: id, name: declaration?.name ?? skill.name, description: declaration?.description ?? skill.description, file_count: skill.files.length,
@@ -130,26 +134,26 @@ export class SkillImportService {
    */
   async confirm(input: SkillImportConfirmRequest, who: Who, caller: ActionExecutionContext): Promise<SkillImportConfirmResult> {
     if (input.scope === 'project' && who.project_id === PERSONAL_SPACE_PROJECT_ID) {
-      throw skillErrors.scope_mismatch('个人空间没有项目层，导入的技能请放到全局个人层（home）');
+      throw skillErrors.scope_mismatch('Cannot import to project scope in personal space', { key: 'workbench.skill-authoring.error.personal-scope' });
     }
     const held = this.held.get(input.preview_id);
     if (!held || held.who.actor_id !== who.actor_id || held.who.project_id !== who.project_id) {
-      throw skillErrors.import_preview_unknown('这次导入预览不存在、已用过或不是你在这个项目里做的，请重新预览');
+      throw skillErrors.import_preview_unknown('Skill preview missing, used or outside scope', { key: 'workbench.skill-import.error.preview-expired' });
     }
     this.held.delete(input.preview_id);
-    const found = input.skill_ids.map(id => [id, held.skills.get(id) ?? (() => { throw skillErrors.import_skill_unknown(`${id} 不是这次预览里能导入的技能`); })()] as const);
+    const found = input.skill_ids.map(id => [id, held.skills.get(id) ?? (() => { throw skillErrors.import_skill_unknown('Skill not in this import preview', { key: 'workbench.skill-import.error.not-in-preview', args: { skill: id } }); })()] as const);
     const choices = new Map<string, SkillAppliesTo>();
     for (const item of input.applies_to ?? []) {
-      if (choices.has(item.skill_id) || !input.skill_ids.includes(item.skill_id)) throw skillErrors.import_applies_to_invalid(`${item.skill_id} 不是这次选中的技能，或给谁用写了两次`);
+      if (choices.has(item.skill_id) || !input.skill_ids.includes(item.skill_id)) throw skillErrors.import_applies_to_invalid('Duplicate target or unselected skill', { key: 'workbench.skill-import.error.target-duplicate', args: { skill: item.skill_id } });
       choices.set(item.skill_id, item.applies_to);
     }
     const chosen = found.map(([id, skill]) => {
       const choice = choices.get(id);
       if (skill.read.applies_to_written) {
-        if (choice) throw skillErrors.import_applies_to_invalid(`${id} 的 SKILL.md 自己写了给谁用（${skill.read.declaration.applies_to}），导入不改它`);
+        if (choice) throw skillErrors.import_applies_to_invalid('Skill declares its own audience', { key: 'workbench.skill-import.error.target-fixed', args: { skill: id } });
         return skill.read;
       }
-      if (!choice) throw skillErrors.import_applies_to_invalid(`${id} 的 SKILL.md 没写给谁用：请为它选一个`);
+      if (!choice) throw skillErrors.import_applies_to_invalid('Skill import requires an audience', { key: 'workbench.skill-import.error.target-required', args: { skill: id } });
       const selected = skillFromFolder(skill.files, { applies_to: choice });
       if (skill.read.declaration.native_only_reason) selected.declaration.native_only_reason = skill.read.declaration.native_only_reason;
       return selected;
@@ -158,7 +162,7 @@ export class SkillImportService {
     await caller.beforeEffect();
     for (const skill of chosen) {
       if (!skillAudienceActive(skill.declaration.applies_to, active)) {
-        throw skillErrors.import_applies_to_invalid(`${skill.declaration.skill_id} 的给谁用（${skill.declaration.applies_to}）对应的场景当前不可用，请改选其他对象`);
+        throw skillErrors.import_applies_to_invalid('Selected skill scene unavailable', { key: 'workbench.skill-import.error.target-unavailable', args: { skill: skill.declaration.skill_id } });
       }
     }
     const packageFields = { plugin_uuid: held.plugin_id, name: held.name, scope: input.scope };

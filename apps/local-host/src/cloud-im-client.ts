@@ -25,10 +25,14 @@ export function revokeCachedTeamIm(home: string, tenant: string): void {
 }
 
 export function cloudImFailure(status: number) {
-  return actionErrorFromResponse(status, { error: "Discussion request failed", details: { upstreamStatus: status } });
+  return actionErrorFromResponse(status, {
+    error: "Discussion request failed", details: { upstreamStatus: status },
+    text_key: status === 403 ? "common.error.forbidden" : status === 404 ? "common.error.not-found"
+      : status === 400 ? "common.error.invalid" : "common.error.unavailable",
+  });
 }
 export function cloudImStatus(error: unknown) {
-  if (!(error instanceof ActionError)) return actionHttpStatus(new ActionError("actions.unavailable", "Discussion service unavailable"));
+  if (!(error instanceof ActionError)) return actionHttpStatus(new ActionError("actions.unavailable", "Discussion service unavailable", { text_key: "common.error.unavailable" }));
   const upstream = error.details?.upstreamStatus;
   return typeof upstream === "number" ? upstream : actionHttpStatus(error);
 }

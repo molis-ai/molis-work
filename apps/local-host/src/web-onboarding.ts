@@ -1,4 +1,3 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindLocalWebAction, bindLocalWebActions, bindLocalWebProjectAiActions } from "./local-web-actions.js";
 import { SESSIONS_HISTORY_PERMISSION, SESSIONS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -63,12 +62,12 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
     // “空白开始”不必先建项目：进入个人空间，之后随时建项目、把内容移过去。
     if (request.method === "POST" && url.pathname === "/api/onboarding/personal") {
       const sessionCurrent = captureWebSessionAuthority();
-      const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "引导操作已取消"));
+      const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Onboarding cancelled", { text_key: "common.error.cancelled" }));
       const assertCurrent = () => {
         disconnected.signal.throwIfAborted();
         sessionCurrent();
         accountCurrent?.();
-        if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭");
+        if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host closing", { text_key: "common.error.unavailable" });
       };
       try {
         assertCurrent();
@@ -88,12 +87,12 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
     }
     if (request.method === "POST" && url.pathname === "/api/onboarding/dismiss") {
       const sessionCurrent = captureWebSessionAuthority();
-      const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "引导操作已取消"));
+      const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Onboarding cancelled", { text_key: "common.error.cancelled" }));
       const assertCurrent = () => {
         disconnected.signal.throwIfAborted();
         sessionCurrent();
         accountCurrent?.();
-        if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭");
+        if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host closing", { text_key: "common.error.unavailable" });
       };
       try {
         assertCurrent();
@@ -101,7 +100,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         assertCurrent();
         const kind = body.kind === "first_run" || body.kind === "update" ? body.kind : null;
         if (!kind) {
-          sendJson(response, 400, { error: uiText.text("workbench.onboarding.confirm-which-onboarding-section-want-dismiss") });
+          sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid onboarding section", { text_key: "workbench.onboarding.confirm-which-onboarding-section-want-dismiss" }));
           return true;
         }
         sendJson(response, 200, {

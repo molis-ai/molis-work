@@ -19,6 +19,8 @@
     "notes.attach.noun": "示例便笺",
     "notes.clear.choice": "清空",
     "notes.error.result-missing": "这条示例结果已经不在了，请重新保存后再试。",
+    "notes.error.note-missing": "这条笔记已不存在。",
+    "notes.error.greeting-invalid": "请输入不超过 {limit} 个字符的问候语。",
     "notes.main.title": "本地插件样例",
     "notes.permission.artifact-read.reason": "读取先前保存的示例结果版本",
     "notes.permission.artifact-write.reason": "将示例结果保存到成果库",

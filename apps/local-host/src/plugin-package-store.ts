@@ -13,7 +13,7 @@ import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
 export const BUNDLE_FILE = 'bundle.json';
 type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>;
 const missingOr = (error: unknown, message: string) => (error as NodeJS.ErrnoException)?.code === 'ENOENT'
-  ? pluginErrors.package_missing(message) : pluginErrors.package_invalid(message);
+  ? pluginErrors.package_missing(message, { key: 'workbench.plugin-package.error.missing' }) : pluginErrors.package_invalid(message, { key: 'common.error.invalid' });
 
 function keptCode(pkg: KeptPackage): Array<readonly [string, Uint8Array]> {
   if (!isCodePackage(pkg)) return [];
@@ -46,7 +46,7 @@ const fileIdentity = (stats: BigIntStats) => [stats.dev, stats.ino, stats.size, 
 function identityOf(file: string, message: string): { identity: string; stats: BigIntStats } {
   let stats: BigIntStats;
   try { stats = lstatSync(file, { bigint: true }); } catch (error) { throw missingOr(error, message); }
-  if (!stats.isFile()) throw pluginErrors.package_invalid(message);
+  if (!stats.isFile()) throw pluginErrors.package_invalid(message, { key: 'common.error.invalid' });
   return { identity: fileIdentity(stats), stats };
 }
 /** Shared by every reader of the same file, so nobody may change it. Code bytes are compared, never handed out to be changed. */
@@ -80,11 +80,11 @@ export class PluginPackageStore {
   }
 
   private directory(id: string, digest: string): string {
-    if (!isPluginUuid(id) || !/^[0-9a-f]{64}$/u.test(digest)) throw pluginErrors.package_invalid('无效的插件 UUID 或内容摘要');
+    if (!isPluginUuid(id) || !/^[0-9a-f]{64}$/u.test(digest)) throw pluginErrors.package_invalid('Invalid plugin UUID or package digest', { key: 'common.error.invalid' });
     const root = join(this.home, 'plugin-packages'), owner = join(root, id), directory = join(owner, digest);
     for (const path of [root, owner, directory]) {
       const stat = lstatSync(path, { throwIfNoEntry: false });
-      if (stat && !stat.isDirectory()) throw pluginErrors.package_invalid('插件包的留存位置无效');
+      if (stat && !stat.isDirectory()) throw pluginErrors.package_invalid('Package storage path is not a directory', { key: 'common.error.invalid' });
     }
     return directory;
   }
@@ -112,37 +112,37 @@ export class PluginPackageStore {
 
   private envelope(value: unknown, id: string, digest: string) {
     const bundle = parsePluginPackage(value);
-    if (bundle.payload.manifest.plugin_uuid !== id || pluginPackageDigest(bundle.payload) !== digest) throw pluginErrors.package_invalid('插件包内容与原安装不符');
+    if (bundle.payload.manifest.plugin_uuid !== id || pluginPackageDigest(bundle.payload) !== digest) throw pluginErrors.package_invalid('Package identity or digest differs from the installation', { key: 'common.error.invalid' });
     return { bundle, pkg: readKeptPackage(bundle.payload) };
   }
 
   private read(id: string, digest: string, checkCode = true) {
     const directory = this.directory(id, digest), file = join(directory, BUNDLE_FILE);
     let checked = checkedPackages.get(file), current: ReturnType<typeof identityOf>;
-    try { current = identityOf(file, '找不到已安装的插件包'); } catch (error) { checkedPackages.delete(file); throw error; }
+    try { current = identityOf(file, 'Cannot read the installed plugin package'); } catch (error) { checkedPackages.delete(file); throw error; }
     const { identity, stats } = current;
     if (checked?.identity !== identity) {
       checkedPackages.delete(file);
       let bytes: Buffer;
       try { bytes = readSnapshotFile(file, 64 * 1024 * 1024); }
-      catch (error) { throw missingOr(error, '找不到已安装的插件包'); }
+      catch (error) { throw missingOr(error, 'Cannot read the installed plugin package'); }
       let raw: unknown;
-      try { raw = JSON.parse(bytes.toString('utf8')); } catch { throw pluginErrors.package_invalid('留存包无法解析'); }
+      try { raw = JSON.parse(bytes.toString('utf8')); } catch { throw pluginErrors.package_invalid('Stored package is not valid JSON', { key: 'common.error.invalid' }); }
       const { bundle, pkg } = this.envelope(raw, id, digest);
       checked = { identity, bundle: frozen(bundle), pkg: frozen(pkg) };
       checkedPackages.set(file, checked);
     }
     const { bundle, pkg } = checked;
     if (checkCode) {
-      const files = keptCode(pkg).map(([name, expected]) => ({ path: join(directory, name), expected, ...identityOf(join(directory, name), '无法读取已安装插件的代码') }));
+      const files = keptCode(pkg).map(([name, expected]) => ({ path: join(directory, name), expected, ...identityOf(join(directory, name), 'Cannot read the installed plugin code') }));
       const code = files.map(item => item.identity).join('|');
       if (checked.code !== code) {
         checked.code = undefined;
         for (const { path, expected } of files) {
           let actual: Buffer;
           try { actual = readSnapshotFile(path, expected.length + 1); }
-          catch (error) { throw missingOr(error, '无法读取已安装插件的代码'); }
-          if (!actual.equals(Buffer.from(expected))) throw pluginErrors.package_invalid('留存代码与安装包不符');
+          catch (error) { throw missingOr(error, 'Cannot read the installed plugin code'); }
+          if (!actual.equals(Buffer.from(expected))) throw pluginErrors.package_invalid('Installed code differs from the stored package', { key: 'common.error.invalid' });
         }
         checked.code = code;
       }
@@ -151,7 +151,7 @@ export class PluginPackageStore {
   }
 
   load(id: string, digest = this.record(id)?.package_digest): InstalledRelease {
-    if (!digest) throw pluginErrors.package_missing('找不到已安装的插件包');
+    if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
     const { pkg, directory, publishedAt } = this.read(id, digest);
     return packagedRelease(pkg, directory, publishedAt, digest);
   }
@@ -181,24 +181,24 @@ export class PluginPackageStore {
 
   repair(record: PluginInstanceRecord, replacement?: unknown): void {
     const { plugin_id: id, package_digest: digest } = record;
-    if (!digest) throw pluginErrors.package_invalid('这项安装没有留存包');
+    if (!digest) throw pluginErrors.package_invalid('Installation has no stored package', { key: 'workbench.plugin-package.error.missing' });
     const source = replacement === undefined ? this.read(id, digest, false) : this.envelope(replacement, id, digest);
     this.save(source.bundle, source.pkg);
   }
 
   keptText(id: string, digest: string | undefined): string {
-    if (!digest) throw pluginErrors.package_missing('找不到已安装的插件包');
+    if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
     return JSON.stringify(this.read(id, digest).bundle);
   }
 
   skillResource(pluginId: string, skillId: string, resourcePath: string): Uint8Array {
     const digest = this.record(pluginId)?.package_digest;
-    if (!digest) throw pluginErrors.package_missing('找不到已安装的插件包');
+    if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
     const { pkg, bundle } = this.read(pluginId, digest);
     const declaration = pkg.manifest.methods?.find(skill => skill.skill_id === skillId)?.resources?.find(resource => resource.path === resourcePath);
-    if (!declaration) throw pluginErrors.package_invalid("技能没有声明这个附带文件");
+    if (!declaration) throw pluginErrors.package_invalid("Skill resource is not declared", { key: "common.error.invalid" });
     const file = bundle.payload.files.find(item => item.path === resourcePath);
-    if (!file) throw pluginErrors.package_invalid("技能的附带文件缺失");
+    if (!file) throw pluginErrors.package_invalid("Declared skill resource is missing from the package", { key: "common.error.invalid" });
     return Buffer.from(file.content_base64, "base64");
   }
 }

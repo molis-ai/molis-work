@@ -21,7 +21,7 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
       ...(caller.artifact_read_callers ?? []).map(installation => installation.plugin_id), caller.delegated_by, setOffByPluginPage(caller), ...(caller.enclosing_plugins ?? [])])].filter(isPluginUuid);
     if (!consumers.length) return;
     const value = input && typeof input === "object" ? (input as { reference?: Partial<ArtifactReference> }).reference : undefined;
-    if (!value || !isUuid(value.version_uuid)) throw new ActionError("actions.input_invalid", "正文读取需要确切的成果版本");
+    if (!value || !isUuid(value.version_uuid)) throw new ActionError("actions.input_invalid", "Artifact read requires an exact version", { text_key: "common.error.invalid" });
     const ref: ArtifactReference = { version_uuid: value.version_uuid };
     // The provider receives input and can edit it. The final check stays bound to the originally requested fixed version.
     const projectId = caller.project_id;
@@ -32,17 +32,17 @@ export function artifactDocumentAuthority(stores: (projectId: string) => Project
       const record = item || artifact;
       if (!record || record.project_id !== projectId || record.producer_plugin_id !== provider.plugin_id
         || record.lifecycle_state !== "active" || record.availability !== "available") {
-        throw pluginArtifactErrors.plugin_denied("原成果在当前项目不可读取，或提供方不属于这份成果");
+        throw pluginArtifactErrors.plugin_denied("Artifact or provider unavailable in this project", { key: "workbench.artifacts.error.read-denied" });
       }
       for (const pluginId of consumers) {
         if (pluginId === record.producer_plugin_id) continue;
         const installations = [...new Set([...(caller.artifact_read_callers ?? []), ...(caller.host_plugin ? [caller.host_plugin] : [])])]
           .filter(installation => installation.plugin_id === pluginId);
-        if (!installations.length) throw pluginArtifactErrors.plugin_denied("成果读取缺少原插件安装身份");
+        if (!installations.length) throw pluginArtifactErrors.plugin_denied("Missing artifact installation identity", { key: "common.error.forbidden" });
         for (const installation of installations) assertIssuedArtifactReader(installation, projectId!);
         if (installations.some(({ declaration: { manifest } }) => !(artifact ? manifest.artifacts.consumes : manifest.process_items?.consumes)
           ?.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version))) {
-          throw pluginArtifactErrors.plugin_denied("插件未声明消费这份成果的类型与版本");
+          throw pluginArtifactErrors.plugin_denied("Undeclared artifact type or version", { key: "common.error.forbidden" });
         }
       }
     } };

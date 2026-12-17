@@ -44,11 +44,11 @@ export async function prepareDispatchFence(control: DispatchControl | undefined)
 export function createCommandDispatchGuard(guards: DispatchGuards): CommandDispatchGuard {
   return async (context) => {
     if (context.kind === "run" && !context.commandId) {
-      throw agentErrors.review_not_permitted("命令缺少原调用标识或正在准备同一条命令");
+      throw agentErrors.review_not_permitted("Command call identity is missing or already in use", { key: "common.error.forbidden" });
     }
     const control = guards.getStore();
     if (!control) {
-      throw agentErrors.review_not_permitted("执行缺少原调用的授权检查");
+      throw agentErrors.review_not_permitted("Dispatch lacks its original authorization check", { key: "common.error.forbidden" });
     }
     if (context.kind === "interactive") {
       const transport = control.mcp?.maintenance;

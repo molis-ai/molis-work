@@ -22,7 +22,7 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
     const id = tracked.document.id;
     store.comments.append({ page_id: id, thread_id: "discussion", request_id: "send", body: "别删这条评论", anchor: { kind: "document" } });
     assert.equal(store.get(id).version, tracked.document.version);
-    assert.throws(() => store.discard(id, tracked.creation_token), { code: "pages.conflict" });
+    assert.throws(() => store.discard(id, tracked.creation_token), { code: "pages.conflict", text_key: "pages.error.discard-comments" });
     assert.equal(store.comments.get(id, "discussion").messages[0]!.body, "别删这条评论");
     store.delete(id);
     assert.throws(() => store.get(id), { code: "pages.not_found" });
@@ -33,9 +33,9 @@ test("PAS-02 PAS-09: Pages persists scoped threads, preserves annotations and no
     assert.equal(first.messages[0]!.body, "保留原批注");assert.equal(first.anchor.excerpt, "可定位的原文");
     assert.deepEqual(pagesBodyContent(store.get(page.id).body), body(true));
     assert.deepEqual(store.comments.append(input), first);
-    assert.throws(() => store.comments.append({ ...input, body: "不同内容" }), /内容已改变/);
+    assert.throws(() => store.comments.append({ ...input, body: "不同内容" }), { code: "pages.invalid", text_key: "pages.error.comment-changed" });
     const elsewhere = openPagesStore(home, "b");
-    try { assert.throws(() => elsewhere.comments.list(page.id), /不存在|找不到/, "another partition's library has no such document"); } finally { elsewhere.close(); }
+    try { assert.throws(() => elsewhere.comments.list(page.id), { code: "pages.not_found", text_key: "pages.error.not-found" }, "another partition's library has no such document"); } finally { elsewhere.close(); }
     // The paragraph went away before the comment landed: it is kept on the words the person picked, shown as 「原文已不在」.
     const late = store.comments.append({ ...input, thread_id: "missing-mark", anchor: { kind: "text", mark_id: "absent", excerpt: "选中时的原文" } });
     assert.deepEqual([late.anchor.excerpt, late.detached, late.messages.at(-1)!.body], ["选中时的原文", true, "请比较这段"]);
@@ -68,15 +68,16 @@ test("PAS-08 PAS-10: real action dispatcher refuses forged authorship, wrong tar
     const context = await service.invoke(caller, pagesCommentActions.context, contextInput) as AssistantThreadContext;
     assert.match(context.text, /用户明确附上的未保存草稿/);assert.match(context.text, /未保存内容/);
     assert.doesNotMatch(context.text, /可定位的原文/);assert.deepEqual(pagesBodyContent(store.get(page.id).body), body(true));
-    await assert.rejects(service.invoke(caller, pagesCommentActions.context, { ...contextInput, draft: { ...contextInput.draft, revision: "99" } }), /正文已改变/);
+    await assert.rejects(service.invoke(caller, pagesCommentActions.context, { ...contextInput, draft: { ...contextInput.draft, revision: "99" } }), { code: "pages.conflict", text_key: "pages.comments.doc-changed" });
     // Another partition is another library (batch 107): the host hands partition b its own store, where this thread does not exist.
     const other = openPagesStore(home, "b"), elsewhere = new ActionService(new CapabilityRegistry<ActionCallContext>());
     elsewhere.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(other))) });
-    try { await assert.rejects(elsewhere.invoke({ ...caller, project_id: "b" }, pagesCommentActions.context, contextInput), /不存在|找不到/); } finally { other.close(); }
-    await assert.rejects(service.invoke(caller, pagesCommentActions.reply, target), /只能由宿主/);
+    try { await assert.rejects(elsewhere.invoke({ ...caller, project_id: "b" }, pagesCommentActions.context, contextInput), { code: "pages.not_found", text_key: "pages.error.not-found" }); } finally { other.close(); }
+    await assert.rejects(service.invoke(caller, pagesCommentActions.reply, target), { code: "actions.forbidden", text_key: "common.error.forbidden" });
     const delivery = { target: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", subject_kind: "pages_document", ...target, title: "原评论" }, message_id: thread.messages[0]!.message_id, request_id: "send", work_id: "work", run_id: "run", body: "助理回答" };
-    await assert.rejects(service.invoke({ ...caller, assistant_reply: { ...delivery, target: { ...delivery.target, thread_id: "wrong" } } }, pagesCommentActions.reply, target), /只能由宿主/);
-    await assert.rejects(service.invoke({ ...caller, assistant_reply: delivery, permissions: ["pages:read"] }, pagesCommentActions.reply, target), /权限|不可|需要/);
+    await assert.rejects(service.invoke({ ...caller, assistant_reply: { ...delivery, target: { ...delivery.target, thread_id: "wrong" } } }, pagesCommentActions.reply, target), { code: "actions.forbidden", text_key: "common.error.forbidden" });
+    await assert.rejects(service.invoke({ ...caller, assistant_reply: delivery, permissions: ["pages:read"] }, pagesCommentActions.reply, target),
+      { code: "actions.forbidden", text_key: "common.error.forbidden" });
     const abort = new AbortController();
     await assert.rejects(service.invoke({ ...caller, assistant_reply: delivery, signal: abort.signal, validate_authority: async () => { abort.abort(new Error("revoked")); } }, pagesCommentActions.reply, target), /revoked/);
     assert.equal(store.comments.get(page.id, thread.thread_id).messages.length, 1);
@@ -109,7 +110,7 @@ test("RAC-1632: a comment, its quote and a block note are kept as typed, however
     assert.equal(thread.anchor.excerpt, long, "the quoted words are kept whole");
     const reread = store.comments.get(page.id, "wide");
     assert.deepEqual([reread.messages.map(message => message.body), reread.anchor.excerpt], [[long], long], "the stored thread reads back whole");
-    assert.throws(() => store.comments.append({ ...input, thread_id: "blank", request_id: "send-2", body: " \n " }), /评论不能是空的/, "a blank comment is still refused");
+    assert.throws(() => store.comments.append({ ...input, thread_id: "blank", request_id: "send-2", body: " \n " }), { code: "pages.invalid", text_key: "pages.error.comment-empty" }, "a blank comment is still refused");
   } finally { store.close();await rm(home, { recursive: true, force: true }); }
 });
 

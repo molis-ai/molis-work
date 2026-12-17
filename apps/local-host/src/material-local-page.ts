@@ -32,13 +32,13 @@ interface MaterialLocalPageOptions {
  * Plain HTTP to a loopback name, no credentials, and not a port this Host serves or owns. Nothing is resolved or sent before this
  * passes, and every redirect target is held to it again. The loopback judgment itself is the shared module's alone (S-09).
  */
-function localPageUrl(value: string, reason: (message: string) => Error = materialErrors.url): URL {
+function localPageUrl(value: string, reason = materialErrors.url): URL {
   let url: URL;
-  try { url = new URL(value); } catch { throw reason("网页地址无效"); }
+  try { url = new URL(value); } catch { throw reason("Invalid local page URL", { key: "workbench.material.error.url" }); }
   if (url.protocol !== "http:" || url.username || url.password || !isLoopbackHostname(url.hostname)) {
-    throw materialLocalPageErrors.not_local("只能读取本机的页面：没有内嵌凭据、地址是 127.0.0.1、[::1] 或 localhost 的 HTTP 链接");
+    throw materialLocalPageErrors.not_local("Expected a loopback HTTP URL without credentials", { key: "workbench.material.error.local-only" });
   }
-  if (isHostEndpointPort(Number(url.port || 80))) throw materialLocalPageErrors.own_endpoint("不能读取 Molis Work 自己的服务端口");
+  if (isHostEndpointPort(Number(url.port || 80))) throw materialLocalPageErrors.own_endpoint("Refusing the local service endpoint", { key: "workbench.material.error.own-address" });
   return url;
 }
 
@@ -47,9 +47,9 @@ async function loopbackAddresses(url: URL, lookup: NonNullable<MaterialLocalPage
   const host = url.hostname.replace(/^\[|\]$/gu, "");
   if (host !== "localhost") return [{ address: host, family: host.includes(":") ? 6 : 4 }];
   let answers: readonly LoopbackAddress[];
-  try { answers = await lookup(host); } catch { throw materialLocalPageErrors.not_local("localhost 没有解析到本机地址"); }
+  try { answers = await lookup(host); } catch { throw materialLocalPageErrors.not_local("Localhost did not resolve to a loopback address", { key: "workbench.material.error.local-unresolved" }); }
   if (!answers.length || answers.some(answer => !isLoopbackHostname(answer.address, { numeric: true }))) {
-    throw materialLocalPageErrors.not_local("localhost 没有解析到本机地址");
+    throw materialLocalPageErrors.not_local("Localhost did not resolve to a loopback address", { key: "workbench.material.error.local-unresolved" });
   }
   return answers;
 }
@@ -99,17 +99,17 @@ export async function readMaterialLocalPage(input: string, options: MaterialLoca
       if (![301, 302, 303, 307, 308].includes(response.statusCode ?? 0)) break;
       const location = response.headers.location;
       response.destroy(); response = undefined;
-      if (!location || hop >= MATERIAL_PAGE_LIMITS.maxRedirects) throw materialErrors.redirect("网页跳转次数过多或缺少目标地址");
+      if (!location || hop >= MATERIAL_PAGE_LIMITS.maxRedirects) throw materialErrors.redirect("Page redirect limit reached or target missing", { key: "workbench.material.error.redirect" });
       let target: string;
-      try { target = new URL(location, url).href; } catch { throw materialErrors.redirect("网页跳转地址无效"); }
+      try { target = new URL(location, url).href; } catch { throw materialErrors.redirect("Invalid page redirect URL", { key: "workbench.material.error.redirect" }); }
       url = localPageUrl(target, materialErrors.redirect);
     }
     const status = response.statusCode ?? 0;
-    if (status < 200 || status > 299) throw materialErrors.http("网页暂时无法读取");
+    if (status < 200 || status > 299) throw materialErrors.http("Local page returned an unsuccessful status", { key: "workbench.material.error.unreadable-page" });
     const type = response.headers["content-type"]?.split(";", 1)[0]!.trim().toLowerCase() ?? "";
     assertReadablePageType(type);
     const bytes = await lifetime.wait(readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", MATERIAL_PAGE_LIMITS.maxBytes)
-      .catch(error => { throw isMaterialSourceFailure(error) && error.code === "material.source.too_large" ? materialErrors.too_large("网页正文超过 4 MiB，未保存正文") : error; }));
+      .catch(error => { throw isMaterialSourceFailure(error) && error.code === "material.source.too_large" ? materialErrors.too_large("Page body exceeds 4 MiB", { key: "workbench.material.error.page-limit" }) : error; }));
     return await extractMaterialPage(type, bytes, signal);
   } finally {
     lifetime.dispose();

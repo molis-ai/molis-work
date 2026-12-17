@@ -1,3 +1,4 @@
+import { toastFailure } from "../failure-toast.js";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ExternalSessionAttributionInput, ExternalSessionRow, ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
 import { copyPlainText, sessionsApi } from "./api.js";
@@ -60,7 +61,7 @@ function runAttributionAction(
   guards.busyAttr.add(row.session_key);
   if (button) button.disabled = true;
   void act.applyAttribution(row, decision)
-    .catch((err) => act.toast((err as Error)?.message || uiText.text("workbench.sessions.read-failed"), true))
+    .catch((err) => toastFailure(err, uiText.text("workbench.sessions.read-failed")))
     .finally(() => {
       guards.busyAttr.delete(row.session_key);
       if (button) button.disabled = false;
@@ -90,7 +91,7 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
       act.kickPoller();
       return act.loadList();
     })
-      .catch((err) => act.toast((err as Error)?.message || uiText.text("workbench.sessions.read-failed"), true))
+      .catch((err) => toastFailure(err, uiText.text("workbench.sessions.read-failed")))
       .finally(() => {
         guards.refreshing = false;
         refreshBtn.disabled = false;
@@ -208,7 +209,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     if (submitBtn) submitBtn.disabled = true;
     void act.applyAttribution(detail.row, decision).then(() => ctx.attrDialog.close()).catch((err: Error) => {
       const errEl = ctx.attrDialog.querySelector<HTMLElement>("[data-sessions-attr-error]");
-      if (errEl) { errEl.hidden = false; errEl.textContent = err.message; }
+      if (errEl) { errEl.hidden = false; molisWorkRequest.show(errEl, err, uiText.text("common.request-client.can-t-do-that-right-now-try-again")); }
     }).finally(() => {
       guards.busyAttr.delete(detail.row.session_key);
       if (submitBtn) submitBtn.disabled = false;

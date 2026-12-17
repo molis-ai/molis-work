@@ -41,8 +41,7 @@ export class RuntimeProjectBindingCommands {
       const current = this.contextResolution.resolveRuntimeContext(normalized, true);
       const suggestion = current.status === "suggested" && current.suggested_projects.find(candidate => candidate.project_id === projectId);
       if (!suggestion) {
-        throw bindingErrors.suggestion_not_available("这个项目不是当前 Runtime Session 的候选项目，不能把它标记为已拒绝",
-        );
+        throw bindingErrors.suggestion_not_available("Project is not a suggestion for this session", { key: "workbench.private-work-context.error.suggestion-unavailable" });
       }
       const changed = this.workContexts.rejectSuggestion({
         runtime_id: normalized.runtime_id,
@@ -74,10 +73,10 @@ export class RuntimeProjectBindingCommands {
       : this.validation.requireRoutableRuntimeWorkContext(input.context);
     const actorId = this.validation.requiredActorId(input.actor_id);
     if (!projectId) {
-      throw projectCatalogErrors.project_not_found("绑定时必须选择一个 Molis Work 项目");
+      throw projectCatalogErrors.project_not_found("No project selected for binding", { key: "workbench.project-navigation.choose-molis-work-project-first" });
     }
     if (projectId !== PERSONAL_SPACE_PROJECT_ID && input.binding_scope === "workspace_default" && !normalized.workspace) {
-      throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
+      throw bindingErrors.workspace_required("A folder default requires a workspace", { key: "workbench.private-work-context.error.workspace-required" });
     }
 
     return this.transaction(() => {
@@ -97,8 +96,7 @@ export class RuntimeProjectBindingCommands {
     return this.transaction(() => {
       if (input.binding_scope === "workspace") {
         if (!normalized.workspace) {
-          throw bindingErrors.workspace_required("解除目录关联时，Runtime 必须提供当前项目目录",
-          );
+          throw bindingErrors.workspace_required("Unbinding a folder requires a workspace", { key: "workbench.private-work-context.error.workspace-required" });
         }
         const projectId = this.validation.requiredProjectId(input.project_id ?? "");
         const removedDefault = this.workContexts.removeWorkspaceDefault(normalized.workspace.canonical_path, projectId);
@@ -152,13 +150,13 @@ export class RuntimeProjectBindingCommands {
   }, authorizeProject?: (projectId: string) => void): MolisWorkRuntimeContextResolution {
     const project = this.projects.query.getProject(input.projectId);
     if (project.project_id === PERSONAL_SPACE_PROJECT_ID && (input.bindingScope === "workspace_default" || !input.normalized.stable_work_context_id)) {
-      throw bindingErrors.personal_session_only("Bind the personal space to a stable Runtime session. It cannot be a working folder’s default.");
+      throw bindingErrors.personal_session_only("Personal space cannot be the default for a folder", { key: "workbench.private-work-context.error.personal-session-only" });
     }
     // MCP checks its client against the resolved partition after validation and before the first binding or membership write.
     authorizeProject?.(project.project_id);
     if (input.bindingScope === "workspace_default") {
       if (!input.normalized.workspace) {
-        throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
+        throw bindingErrors.workspace_required("A folder default requires a workspace", { key: "workbench.private-work-context.error.workspace-required" });
       }
       // Directory membership uses the existing tool-bound path (stays read-only per SUP-03 until the person toggles it in project settings).
       this.projects.lifecycle.upsertWorkspaceMembership(input.normalized.workspace, project.project_id, input.actorId);
@@ -185,8 +183,7 @@ export class RuntimeProjectBindingCommands {
     }
 
     if (!input.normalized.stable_work_context_id) {
-      throw bindingErrors.stable_identity_required("只切换当前 Session 时需要 Runtime 提供稳定 Session 标识",
-      );
+      throw bindingErrors.stable_identity_required("Session binding requires a stable session ID", { key: "workbench.private-work-context.error.session-required" });
     }
     // Only an omitted scope also links the folder. Personal space never does (S-mcp-personal-binding).
     if (!input.bindingScope && input.normalized.workspace && project.project_id !== PERSONAL_SPACE_PROJECT_ID) {

@@ -36,7 +36,7 @@ export class InboxSceneBindings {
       : expectedRevision === null ? this.sql.run(`${insert} ON CONFLICT(scene_id) DO NOTHING`, binding.scene_id, json, revision, at)
         : this.sql.run("UPDATE inbox_scene_bindings SET action_binding_json = ?, binding_revision = ?, updated_at = ? WHERE scene_id = ? AND binding_revision = ?",
           json, revision, at, binding.scene_id, expectedRevision);
-    if (Number(written.changes) !== 1) throw inboxErrors.revision_conflict("配置已变化，请刷新后再试");
+    if (Number(written.changes) !== 1) throw inboxErrors.revision_conflict("Inbox scene binding revision changed", { key: "inbox.error.rule-changed" });
     return { ...stored, revision };
   }
 }

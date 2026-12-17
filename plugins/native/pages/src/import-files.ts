@@ -1,4 +1,3 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody } from "./contract.js";
 import type { MaterialDocumentBatch } from "@molis-ai/molis-work-contracts/services/materials";
 import { pagesErrors } from "./error.js";
@@ -10,15 +9,11 @@ export interface PreparedPagesImport { documents: PreparedPagesImportDocument[];
 /** Host owns archive/DOCX parsing; Pages owns editor structure, titles and degradation rules. */
 export function preparePagesImport(materials: MaterialDocumentBatch): PreparedPagesImport {
   return { warnings: materials.warnings, documents: materials.documents.map((document, index) => {
-    try {
-      if (document.coverage.truncated) throw pagesErrors.invalid("提取正文已截断，请拆分材料后重新导入");
-      const converted = convertImportContent(document);
-      return { key: `document-${index + 1}`, name: document.name, title: converted.title, body: converted.body,
-        warnings: [...new Set([...document.coverage.issues, ...converted.warnings])] };
-    } catch (error) {
-      if (error instanceof ActionError && error.code === "pages.invalid") throw pagesErrors.invalid(
-        error.message.startsWith(`${document.name}：`) ? error.message : `${document.name}：${error.message}`);
-      throw error;
-    }
+    if (document.coverage.truncated) throw pagesErrors.invalid("Extracted document was truncated", {
+      key: "pages.error.import-truncated", args: { name: document.name },
+    });
+    const converted = convertImportContent(document);
+    return { key: `document-${index + 1}`, name: document.name, title: converted.title, body: converted.body,
+      warnings: [...new Set([...document.coverage.issues, ...converted.warnings])] };
   }) };
 }

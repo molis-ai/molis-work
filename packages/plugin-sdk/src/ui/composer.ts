@@ -26,6 +26,8 @@ export interface MwComposerStatus {
   action?: string;
   /** Its hook (`data-composer-status-action="<actionId>"`), so the page or the client knows which action was pressed. */
   actionId?: string;
+  /** A same-origin path the action opens instead (the model settings, the service connections); a link rather than a button. */
+  href?: string;
   /** Default: the state's own (sending and running in progress, failed blocked, unknown attention, unavailable on hold). */
   tone?: MwStatusTone;
   ring?: StateRingState;
@@ -170,7 +172,8 @@ function statusRow(status: MwComposerStatus | undefined, state: ShellState | und
   const look = state ? STATE_LOOK[state] : undefined;
   const ring = status.ring ?? look?.ring;
   return `<div class="mw-composer__status" role="status">${renderStatusMark({ label: status.caption, tone: status.tone ?? look?.tone ?? "quiet", ...(ring ? { state: ring } : {}) })}<span>${escapeHtml(status.text)}</span>${
-    status.action ? renderButton({ label: status.action, variant: "link", attrs: { "data-composer-status-action": status.actionId ?? "" } }) : ""}</div>`;
+    status.action ? renderButton({ label: status.action, variant: "link", ...(status.href ? { href: status.href } : {}),
+      attrs: { "data-composer-status-action": status.actionId ?? "" } }) : ""}</div>`;
 }
 
 /** A scene control, drawn with the board's own: a small select, a pressed-or-not button, or a plain one; held while the page holds it. */

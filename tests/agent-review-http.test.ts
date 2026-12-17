@@ -301,7 +301,7 @@ test("105-1: a tier-answered record offers 「改回谨慎」 while the tier is 
   assert.equal(answer.status, 200);
   assert.equal((await answer.json() as { tier: string }).tier, "cautious", "the card only ever turns the tier off, whatever it is sent");
   assert.equal(tierOn(), false);
-  assert.throws(() => rule.assertCurrent(), /不再按高效工作区自动执行/, "the turn the tier answered no longer holds (C-09)");
+  assert.throws(() => rule.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" }, "the turn the tier answered no longer holds (C-09)");
   assert.equal(await offered(), false, "a cautious space's records offer nothing to switch back");
 });
 
@@ -483,7 +483,9 @@ test('SUP-04: recovery enforces project ownership and Host identity, closes not-
     assert.deepEqual(seenActions.at(-1), { action: 'undo', reason: undefined });
     revokeWhileReading = true;
     const refused = await post({ review_id: 'mine', action: 'not-happened', reason: 'actual evidence', revision: 'host-version' });
-    assert.equal(refused.status, 403); assert.match(await refused.text(), /original account revoked/u);
+    assert.equal(refused.status, 403);
+    // The raise's message ("original account revoked") never reaches the person: the body carries the shared words for the code.
+    assert.deepEqual(await refused.json(), { error: pageText("zh")("common.error.forbidden"), code: "actions.forbidden" });
     assert.equal(reads, 5); assert.equal(resolves, 1);
   } finally { item.server.close(); }
 });

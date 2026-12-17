@@ -61,9 +61,9 @@ export function createFeedCaptureSceneHandler(ports: FeedCaptureScenePorts): Act
   const checked = async (state: unknown, binding: ActionSceneBinding, caller: ActionCallContext): Promise<CaptureState & { current: boolean }> => {
     const original = state as CaptureState;
     const rule = ports.rules().find(rule => rule.rule_id === original.rule.rule_id);
-    if (binding.binding_id !== feedSceneBindingId(original.rule.rule_id)) throw new ActionError("actions.binding_invalid", "消息事件与捕捉规则不符");
-    if (!rule) throw new ActionError("actions.binding_changed", "捕捉规则已删除");
-    if (rule.admission === "inbox" && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "自动入箱需要 Inbox 写入权限");
+    if (binding.binding_id !== feedSceneBindingId(original.rule.rule_id)) throw new ActionError("actions.binding_invalid", "Feed item event does not match the capture rule", { text_key: "common.error.invalid" });
+    if (!rule) throw new ActionError("actions.binding_changed", "Capture rule was deleted", { text_key: "feed.factory.original-capture-rule-doesn-t-exist-may-have" });
+    if (rule.admission === "inbox" && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "Automatic admission requires inbox:write", { text_key: "feed.error.admission-permission" });
     const item = await ports.resolve(original.item.item_id);
     const current = rule.revision === original.rule.revision && feedOutRuleMatches(rule, item)
       && item.revision === original.item.revision && feedCaptureContent(item) === original.content;
@@ -75,21 +75,22 @@ export function createFeedCaptureSceneHandler(ports: FeedCaptureScenePorts): Act
     targets: caller => ports.rules().map(rule => ({ binding_id: feedSceneBindingId(rule.rule_id), title: rule.name,
       href: objectLink(ports.projectId, { surface: FEED_PLUGIN_ID, params: { feedRule: rule.rule_id } }), revision: rule.revision ?? null,
       ...(rule.admission === "inbox" ? { activation_permissions: ["inbox:write"],
-        ...(!caller.permissions.includes("inbox:write") ? { activation_availability: { available: false as const, code: "actions.forbidden", reason: modelReadsAction(caller) ? "actions.forbidden" : "启用自动入箱需要 Inbox 写入权限" } } : {}) } : {}) })),
+        ...(!caller.permissions.includes("inbox:write") ? { activation_availability: { available: false as const, code: "actions.forbidden",
+          reason: modelReadsAction(caller) ? "actions.forbidden" : "Automatic admission requires inbox:write", text_key: "feed.error.admission-permission" } } : {}) } : {}) })),
     bind: (caller, binding, options) => {
-      if (!caller.permissions.includes("feed:write")) throw new ActionError("actions.forbidden", "缺少 Feed 规则配置权限");
+      if (!caller.permissions.includes("feed:write")) throw new ActionError("actions.forbidden", "Configuring capture rules requires feed:write", { text_key: "feed.error.rule-permission" });
       const rule = ports.rules().find(rule => feedSceneBindingId(rule.rule_id) === binding.binding_id);
-      if (!rule) throw new ActionError("actions.binding_missing", "捕捉规则不存在");
-      if (binding.enabled && rule.admission === "inbox" && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "启用自动入箱需要 Inbox 写入权限");
+      if (!rule) throw new ActionError("actions.binding_missing", "Capture rule not found", { text_key: "feed.factory.original-capture-rule-doesn-t-exist-may-have" });
+      if (binding.enabled && rule.admission === "inbox" && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "Automatic admission requires inbox:write", { text_key: "feed.error.admission-permission" });
       return ports.save(rule, binding, options, caller);
     },
     prepare: async (caller, event) => {
-      if (!caller.permissions.includes("feed:write")) throw new ActionError("actions.forbidden", "缺少 Feed 处理权限");
+      if (!caller.permissions.includes("feed:write")) throw new ActionError("actions.forbidden", "Processing Feed items requires feed:write", { text_key: "feed.error.item-permission" });
       const { item_id, rule_id } = event as { item_id: string; rule_id: string };
       const item = await ports.resolve(item_id);
       const rule = ports.rules().find(rule => rule.rule_id === rule_id);
-      if (!rule || !feedOutRuleMatches(rule, item)) throw new ActionError("actions.subject_unavailable", "消息不再匹配捕捉规则");
-      if (rule.admission === "inbox" && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "自动入箱需要 Inbox 写入权限");
+      if (!rule || !feedOutRuleMatches(rule, item)) throw new ActionError("actions.subject_unavailable", "Feed item no longer matches the capture rule", { text_key: "feed.error.rule-no-match" });
+      if (rule.admission === "inbox" && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "Automatic admission requires inbox:write", { text_key: "feed.error.admission-permission" });
       const content = feedCaptureContent(item);
       return { input: { content }, state: { item, rule, content } satisfies CaptureState };
     },
@@ -112,7 +113,7 @@ export function createFeedCaptureTrigger(options: {
   stage?<T>(itemId: string, run: () => Promise<T>): Promise<T>;
 }) {
   return async (event: { project_id: string; item_id: string; rule_ids: string[] }, explicitCaller?: ActionCallContext): Promise<void> => {
-    if (event.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "Feed 事件不属于当前项目");
+    if (event.project_id !== options.projectId) throw new ActionError("actions.scope_mismatch", "Feed event belongs to another project", { text_key: "common.error.forbidden" });
     if (!event.rule_ids.length) return;
     const caller = explicitCaller ?? options.context();
     const usages = await options.scenes.usages(caller);
@@ -120,8 +121,9 @@ export function createFeedCaptureTrigger(options: {
       const usage = usages.find(usage => usage.scene_id === feedCaptureScene.scene_id && usage.scene_version === feedCaptureScene.version && usage.binding_id === feedSceneBindingId(ruleId));
       if (!usage || !usage.availability.available) {
         if (explicitCaller) throw usage && !usage.availability.available
-          ? new ActionError("actions.binding_invalid", usage.availability.reason, { text_key: usage.availability.text_key, text_args: usage.availability.text_args })
-          : new ActionError("actions.binding_invalid", "捕捉规则的判断绑定不可用，请检查配置");
+          ? new ActionError("actions.binding_invalid", `Capture judgment unavailable (${usage.availability.code})`,
+            { text_key: usage.availability.text_key ?? "feed.error.judgment-missing", text_args: usage.availability.text_args })
+          : new ActionError("actions.binding_invalid", "Capture rule has no judgment binding", { text_key: "feed.error.judgment-missing" });
         continue;
       }
       if (!usage.enabled) continue;

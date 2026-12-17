@@ -106,7 +106,7 @@ async function assertOpenConfiguredAgentRefused(home: string) {
         task: "Must not dispatch without an active origin-pinned model-api connection",
         role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [] },
       }),
-      (error: unknown) => error instanceof ActionError && error.code === "agent.model_not_configured",
+      (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required" && error.recovery === "open_model_settings",
       "Agent start must refuse when the model-api connection is disabled, mismatched, or missing",
     );
   } finally {

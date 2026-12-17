@@ -1,10 +1,10 @@
 import {
-  ActionError, type ActionAvailability, type ActionCallContext, type ActionSceneDefinition, type ActionSceneExecutionContext, type ActionSceneHandlerBinding,
+  type ActionAvailability, type ActionCallContext, type ActionSceneDefinition, type ActionSceneExecutionContext, type ActionSceneHandlerBinding,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import { pluginCallCaller, pluginSceneBeforeEffect, runInPluginScene, type PluginInstance } from "./action-scope.js";
 import { pluginCallbackContext } from "./callback-context.js";
-import type { PluginRefusalDoor } from "./plugin-refusal-door.js";
+import { refusalFromAvailability, type PluginRefusalDoor } from "./plugin-refusal-door.js";
 
 /** Every plugin scene callback has its own declared purpose; only the Kernel supplies its execution control. */
 export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: ActionSceneHandlerBinding, instance: PluginInstance,
@@ -60,7 +60,7 @@ export function pluginSceneHandler(declaration: ActionSceneDefinition, handler: 
     ...(handler.prepare ? { prepare: (caller: ActionCallContext, event: unknown) => within(caller, true, copy => handler.prepare!(copy, event)) } : {}),
     bind: (caller, binding, options) => {
       const state = grantAvailability(options?.required_permissions ?? declaration.configuration_permissions ?? [])(caller);
-      if (!state.available) throw new ActionError(state.code, state.reason);
+      if (!state.available) throw refusalFromAvailability(state);
       return within(caller, false, copy => handler.bind(copy, binding, options));
     },
     consume: (caller, input, result, execution) => within(caller, false, copy => handler.consume(copy, input, result, execution)),

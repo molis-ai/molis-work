@@ -1,7 +1,9 @@
+import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
+import { assistantFailureWords } from "./assistant-error.js";
 import { realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { onHeldHomeSqliteReleased, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -33,7 +35,7 @@ export interface AssistantPersonDecision {
 
 export function assertPersonDecisionProject(projectId: string | null, decision?: AssistantPersonDecision): void {
   if (!projectId || projectId !== decision?.project_id || !decision.entry) {
-    throw assistantErrors.scope("请在建议所属的项目里本人确认操作");
+    throw assistantErrors.scope("Suggestion must be confirmed in its project by the person", { key: "workbench.assistant.error.confirm-in-project" });
   }
   decision.assertCurrent();
 }
@@ -75,25 +77,29 @@ export function executorProviders(views: readonly ActionView[]): ExecutorProvide
   });
 }
 
-/** Why a provider cannot be used now (a role's own availability reason), or null. */
-export function unavailableReason(provider: ExecutorProvider): string | null {
-  for (const view of Object.values(provider.roles)) if (!view.availability.available) return view.availability.reason;
+/** Keep the full availability until the call or view needs the reason. */
+function blockedRole(provider: ExecutorProvider) {
+  for (const view of Object.values(provider.roles)) if (!view.availability.available) return view.availability;
   return null;
 }
 
-/**
- * Why a work's executor is not in the directory, from what the person can see (CHO-04): the plugin still publishes actions but not all
- * six roles (a version without the executor protocol), it is not in the project at all, or it is in the project and not running
- * (stopped, or it failed to start). One read of the project's plugin membership, only when the actions say nothing.
- */
-async function missingReason(actions: BoundActionClient, views: readonly ActionView[], pluginId: string): Promise<string> {
-  if (views.some(view => view.provider.plugin_id === pluginId)) return uiText.text("workbench.assistant-executor.executor-incomplete");
+const executorHelp = () => ({ action: readWorkbenchText("workbench.assistant-executor.check-plugin-management") });
+
+/** A directory missing a role, a plugin absent from this project, or a plugin that has not started (CHO-04). */
+async function missingExecutor(actions: BoundActionClient, views: readonly ActionView[], pluginId: string) {
+  if (views.some(view => view.provider.plugin_id === pluginId))
+    return assistantErrors.executor_unavailable("Incomplete executor protocol", { key: "workbench.assistant-executor.executor-incomplete" }, executorHelp());
   const membership = await actions.invoke({ ...projectPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, {}).catch(() => null);
-  return membership && !membership.plugins.includes(pluginId) ? uiText.text("workbench.assistant-executor.executor-not-in-project")
-    : uiText.text("workbench.assistant-executor.executor-not-running");
+  return membership && !membership.plugins.includes(pluginId)
+    ? assistantErrors.executor_unavailable("Executor not installed in project", { key: "workbench.assistant-executor.executor-not-in-project" }, executorHelp())
+    : assistantErrors.executor_unavailable("Executor not running", { key: "workbench.assistant-executor.executor-not-running" }, executorHelp());
 }
 
-const unavailable = (reason?: string) => assistantErrors.executor_unavailable(reason || uiText.text("workbench.assistant-executor.executor-cannot-be-used-right-now"), { action: uiText.text("workbench.assistant-executor.check-plugin-management") });
+function executorRefusal(blocked: NonNullable<ReturnType<typeof blockedRole>>) {
+  if (blocked.code === "actions.model_required") return refusalFromAvailability(blocked);
+  if (blocked.code === "actions.not_granted") return assistantErrors.executor_unavailable("Executor grant revoked", { key: "workbench.assistant.error.executor-revoked" }, executorHelp());
+  return assistantErrors.executor_unavailable("Executor role unavailable", { key: "workbench.assistant-executor.executor-cannot-be-used-right-now" }, executorHelp());
+}
 
 /**
  * A plugin as the executor of a work, driven only through the six actions of the work-executor protocol it publishes. The session is the
@@ -105,9 +111,9 @@ export class WorkExecutor {
   /** The provider a work is kept with, found again in the current directory: stopped, uninstalled, without a grant or short of a role, it is refused and no other one is used. */
   static async bind(actions: BoundActionClient, pluginId: string, dispatch?: ExecutorControl): Promise<WorkExecutor> {
     const views = await actions.discover(), provider = executorProviders(views).find(row => row.plugin_id === pluginId);
-    if (!provider) throw unavailable(await missingReason(actions, views, pluginId));
-    const reason = unavailableReason(provider);
-    if (reason !== null) throw unavailable(reason);
+    if (!provider) throw await missingExecutor(actions, views, pluginId);
+    const blocked = blockedRole(provider);
+    if (blocked) throw executorRefusal(blocked);
     return new WorkExecutor(actions, provider, dispatch);
   }
 
@@ -173,7 +179,7 @@ export interface ExecutorOfferScope {
 interface ExecutorObservation {
   readonly plugin_id: string;
   readonly install_id: string | null;
-  readonly problem: string | null;
+  readonly failed: boolean;
 }
 
 interface PartitionObservation {
@@ -272,7 +278,7 @@ function recordExecutorOffers(
   }
   const byProvider = new Map<string, ExecutorObservation>();
   for (const entry of entries) {
-    byProvider.set(entry.provider_id, { plugin_id: entry.plugin_id, install_id: entry.install_id, problem: entry.problem });
+    byProvider.set(entry.provider_id, { plugin_id: entry.plugin_id, install_id: entry.install_id, failed: entry.failed });
   }
   held.projects.set(scope.projectId, { pluginRevision, consentRev, providers: byProvider });
 }
@@ -300,22 +306,25 @@ export async function offerExecutors(actions: BoundActionClient, scope?: Executo
   const rows = await Promise.all(providers.map(async (provider): Promise<{ provider: ExecutorProvider; offer: AssistantExecutorOffer; stateChecked: boolean }> => {
     const base = { plugin_id: provider.plugin_id, title: provider.title, session_kind: provider.session_kind,
       capability_ids: { "session.update": provider.roles["session.update"].capability_id, "run.start": provider.roles["run.start"].capability_id } };
-    const reason = unavailableReason(provider);
-    if (reason !== null) return { provider, offer: { ...base, modes: [], default_mode: "", problem: reason }, stateChecked: false };
+    const blocked = blockedRole(provider);
+    if (blocked) {
+      const problem = blocked.text_key ? assistantFailureWords(refusalFromAvailability(blocked)) : assistantFailureWords(executorRefusal(blocked));
+      return { provider, offer: { ...base, modes: [], default_mode: "", problem }, stateChecked: false };
+    }
     try {
       const state = await new WorkExecutor(actions, provider).state();
       return { provider, offer: { ...base, modes: state.modes.map(mode => ({ id: mode.id, title: mode.title })), default_mode: state.default_mode }, stateChecked: true };
     } catch (error) {
-      return { provider, offer: { ...base, modes: [], default_mode: "", problem: error instanceof Error ? error.message : String(error) }, stateChecked: true };
+      return { provider, offer: { ...base, modes: [], default_mode: "", problem: assistantFailureWords(error) }, stateChecked: true };
     }
   }));
   if (scope && pluginManifestRevision === pluginRevBefore && consentRevision() === consentRevBefore && offerStateRevision === stateRevBefore) {
-    // Only cache live `state()` outcomes; `unavailableReason` is already evaluated live on every `artifactHandoffExecutors` read.
+    // Only cache live `state()` outcomes; `blockedRole` is already evaluated live on every `artifactHandoffExecutors` read.
     recordExecutorOffers(scope, pluginRevBefore, consentRevBefore, rows.filter(row => row.stateChecked).map(({ provider, offer }) => ({
       provider_id: provider.provider_id,
       plugin_id: provider.plugin_id,
       install_id: installIdOf(provider),
-      problem: offer.problem ?? null,
+      failed: offer.problem !== undefined,
     })));
   }
   return rows.map(row => row.offer);
@@ -333,9 +342,9 @@ export async function artifactHandoffExecutors(
   const observations = scope ? observedExecutorOffers(scope) : undefined;
   return executorProviders(await actions.discover().catch(() => []))
     .filter(provider => {
-      if (unavailableReason(provider) !== null) return false;
+      if (blockedRole(provider)) return false;
       const observed = observations?.get(provider.provider_id);
-      if (observed && observed.plugin_id === provider.plugin_id && observed.install_id === installIdOf(provider) && observed.problem !== null) {
+      if (observed && observed.plugin_id === provider.plugin_id && observed.install_id === installIdOf(provider) && observed.failed) {
         return false;
       }
       return true;

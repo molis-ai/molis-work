@@ -42,7 +42,7 @@ export class LocalHost<Runtime> {
   private readonly reports: CallReports = { settled: (caller, action, outcome) => this.options.actionSettled?.(caller, action, outcome),
     observed: (caller, action, observation) => this.options.actionObserved?.(caller, action, observation) };
   private readonly actionService = new ActionService(this.capabilities, { assertCurrent: () => {
-    if (this.state !== "running" || this.line.scopeClosing()) throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
+    if (this.state !== "running" || this.line.scopeClosing()) throw new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" });
   }, beforeEffect: (caller, reference) => this.availability.check(caller, reference),
     admit: (caller, reference) => this.availability.check(caller, reference),
     inputAuthority: (caller, definition, provider, input) => this.options.inputAuthority?.(caller, definition, provider, input),
@@ -88,10 +88,10 @@ export class LocalHost<Runtime> {
       provider: definition.action_provider ?? { provider_id: HOST_PROVIDER_ID, title: "Molis Work", title_text: { owner: "workbench", key: "workbench.provider.host" }, kind: "system" }, definitions: [definition],
       handlers: [bindActionHandler(definition, (input, caller) => {
         const scope = this.line.currentScope();
-        if (!scope?.active || scope.entry.reference.project_id !== caller.project_id) throw new ActionError("actions.host_context_missing", "此能力需要 Host 的项目运行环境");
+        if (!scope?.active || scope.entry.reference.project_id !== caller.project_id) throw new ActionError("actions.host_context_missing", "Missing project host context", { text_key: "common.error.unavailable" });
         return handler(scope.runtime, input, { ...(caller.signal ? { signal: caller.signal } : {}), ...(caller.host_plugin ? { plugin: caller.host_plugin, consumer: "plugin" as const } : {}),
           ...(hostBoundSession(caller) ? { runtime_session_id: hostBoundSession(caller) } : {}), call_id: caller.call_id, beforeEffect: caller.beforeEffect,
-          assertAuthorityCurrent: () => { requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成"); } });
+          assertAuthorityCurrent: () => { requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); } });
       })],
     });
   }
@@ -99,27 +99,27 @@ export class LocalHost<Runtime> {
   /** Composition-only registration. Project authority comes from the owner, never the Plugin; project Catalog actions keep project scope while the Home owns their lifetime. */
   actionRegistry(reference?: LocalHostProjectReference, routing?: "project-catalog"): SurfaceInstallRegistry {
     const project = reference ? normalizeReference(reference) : undefined;
-    if (project && routing) throw new ActionError("actions.scope_mismatch", "项目目录动作由 Home 登记");
+    if (project && routing) throw new ActionError("actions.scope_mismatch", "Project catalog actions must be registered by Home", { text_key: "common.error.forbidden" });
     const entry = project ? this.line.ensureEntry(project) : undefined;
     const registerProvider = (registration: ActionProviderRegistration) => {
       this.assertRunning();
       if (entry && !this.line.isLive(entry)) {
-        throw hostErrors.project_closing("能力来源所属项目已关闭");
+        throw hostErrors.project_closing("Action provider project closed", { key: "workbench.local.error.project-closed" });
       }
       if (registration.provider.project_id && registration.provider.project_id !== project?.project_id) {
-        throw new ActionError("actions.scope_mismatch", "能力来源不能注册到其他项目");
+        throw new ActionError("actions.scope_mismatch", "Cannot register provider in another project", { text_key: "common.error.forbidden" });
       }
       if (routing && (registration.provider.kind !== "system" || registration.provider.plugin_id !== undefined
         || registration.provider.plugin_install_id !== undefined || registration.provider.project_id !== undefined || registration.scenes?.length
         || registration.definitions.some(definition => definition.action.scope !== "project"))) {
-        throw new ActionError("actions.scope_mismatch", "目录登记只接受系统提供的项目动作");
+        throw new ActionError("actions.scope_mismatch", "Catalog registration requires system project actions", { text_key: "common.error.forbidden" });
       }
       const bound = { ...registration.provider, ...(project ? { project_id: project.project_id } : {}) };
       this.options.admitActionProvider?.(bound, registration.scenes);
       const remove = this.actionService.registerProvider({ ...withSceneConfigurationActions(registration, this.sceneClient(project)),
         provider: bound,
         availability: caller => this.state !== "running" || entry?.state === "closing"
-          ? { available: false, code: "actions.host_closed", reason: "能力所在运行环境已关闭" }
+          ? { available: false, code: "actions.host_closed", reason: "Action host closed", text_key: "common.error.unavailable" }
           : registration.availability?.(caller) ?? { available: true },
       });
       if (routing) {
@@ -147,7 +147,7 @@ export class LocalHost<Runtime> {
   private metadataCaller(caller: ActionCallContext, reference?: LocalHostProjectReference): ActionCallContext {
     this.assertRunning(); caller.signal?.throwIfAborted();
     const project = reference ? normalizeReference(reference) : undefined;
-    if (caller.project_id !== (project?.project_id ?? null)) throw new ActionError("actions.scope_mismatch", "目录上下文与项目不一致");
+    if (caller.project_id !== (project?.project_id ?? null)) throw new ActionError("actions.scope_mismatch", "Directory context project mismatch", { text_key: "common.error.forbidden" });
     if (project) this.line.assertCompatibleReference(project);
     return snapshotCaller(caller);
   }
@@ -165,7 +165,7 @@ export class LocalHost<Runtime> {
     this.assertRunning();
     this.line.assertCompatibleReference(reference);
     this.options.assertProjectAvailable?.(reference.project_id);
-    if (this.line.isClosing(reference.storage_key)) throw new ActionError("actions.host_closed", "原项目正在关闭");
+    if (this.line.isClosing(reference.storage_key)) throw new ActionError("actions.host_closed", "Project runtime closing", { text_key: "workbench.local.error.project-closing" });
   }
 
   /** System capabilities share the registry but do not create a fictitious project Runtime. */
@@ -210,7 +210,7 @@ export class LocalHost<Runtime> {
     const other = related && this.actionService.holdReviewRegistration(bound, related);
     const assertCurrent = () => {
       this.assertRunning();
-      if (project) { this.line.assertCompatibleReference(project); if (this.line.isClosing(project.storage_key)) throw new ActionError("actions.host_closed", "原项目正在关闭"); }
+      if (project) { this.line.assertCompatibleReference(project); if (this.line.isClosing(project.storage_key)) throw new ActionError("actions.host_closed", "Project runtime closing", { text_key: "workbench.local.error.project-closing" }); }
       held.assertCurrent();
       other?.assertCurrent();
     };
@@ -232,7 +232,7 @@ export class LocalHost<Runtime> {
     this.assertRunning();
     caller.signal?.throwIfAborted();
     const project = reference ? normalizeReference(reference) : undefined;
-    if (caller.project_id !== (project?.project_id ?? null)) throw new ActionError("actions.scope_mismatch", "目录上下文与项目不一致");
+    if (caller.project_id !== (project?.project_id ?? null)) throw new ActionError("actions.scope_mismatch", "Directory context project mismatch", { text_key: "common.error.forbidden" });
     const bound = snapshotCaller(caller);
     if (project && prepareRuntime) await this.withRuntime(project, () => undefined);
     caller.signal?.throwIfAborted();
@@ -247,7 +247,7 @@ export class LocalHost<Runtime> {
   homeActionClient(step = false): HostActionClient {
     const contextFor = (caller: ActionCallContext) => {
       this.assertRunning();
-      if (caller.project_id) throw new ActionError("actions.scope_mismatch", "系统入口不能伪造项目上下文");
+      if (caller.project_id) throw new ActionError("actions.scope_mismatch", "System entry cannot supply a project context", { text_key: "common.error.forbidden" });
       return verifiedCaller(snapshotCaller(caller));
     };
     return {
@@ -282,11 +282,11 @@ export class LocalHost<Runtime> {
     const callerFor = (caller: ActionCallContext) => {
       this.line.assertCompatibleReference(project);
       caller.signal?.throwIfAborted();
-      if (caller.project_id !== project.project_id) throw new ActionError("actions.scope_mismatch", "调用上下文与项目不一致");
+      if (caller.project_id !== project.project_id) throw new ActionError("actions.scope_mismatch", "Caller project mismatch", { text_key: "common.error.forbidden" });
       return verifiedCaller(snapshotCaller(caller));
     };
     const ready = async (caller: ActionCallContext, checkRouting = true) => {
-      if (checkRouting && routing) throw new ActionError("actions.forbidden", "此入口只接受精确目录动作调用");
+      if (checkRouting && routing) throw new ActionError("actions.forbidden", "Exact directory action required", { text_key: "common.error.forbidden" });
       const bound = callerFor(caller);
       await this.withRuntime(project, () => undefined);
       caller.signal?.throwIfAborted();
@@ -299,7 +299,7 @@ export class LocalHost<Runtime> {
       discoverOne: async (caller, ref) => this.availability.lookupOne(await ready(caller), ref, "offered"),
       resolveForCall: async (caller, ref) => this.availability.lookupOne(await ready(caller), ref, "call"),
       discoverRetained: async caller => {
-        if (!caller.retainAuthority) throw new ActionError("actions.host_context_missing", "组合需要原调用的授权");
+        if (!caller.retainAuthority) throw new ActionError("actions.host_context_missing", "Original caller authority required for composition", { text_key: "common.error.unavailable" });
         return this.availability.discoverRetained(await ready(caller, false), caller.retainAuthority);
       },
       invoke: async (caller, capability, input) => {
@@ -308,12 +308,12 @@ export class LocalHost<Runtime> {
           bound = callerFor(caller);
           const catalog = this.projectCatalogActionDescriptor(capability);
           if (routing && (!catalog || capability.provider_id !== catalog.action_provider?.provider_id)) {
-            throw new ActionError("actions.forbidden", "此入口只接受精确目录动作调用");
+            throw new ActionError("actions.forbidden", "Exact directory action required", { text_key: "common.error.forbidden" });
           }
           if (catalog) {
             const signal = callSignal(catalog, () => this.line.existingObservation(project), bound.signal);
             const context = hostAuthorityContext({ ...bound, ...signal }, () => {
-              if (this.capabilities.descriptor(capability) !== catalog) throw new ActionError("actions.provider_changed", "能力已重新加载，不能继续原副作用");
+              if (this.capabilities.descriptor(capability) !== catalog) throw new ActionError("actions.provider_changed", "Action reloaded before effect", { text_key: "workbench.local.error.provider-changed" });
               return this.state === "running" && !this.line.isClosing(project.storage_key);
             });
             return this.homeLine.run(() => this.actionService.invoke(context, capability, input), runsBesideLine(catalog) ? "concurrent" : step ? "step" : "serial");
@@ -342,14 +342,14 @@ export class LocalHost<Runtime> {
       host_instance_id: this.instanceId,
       project,
       availability: (capability, options) => {
-        if (this.state !== "running" || this.line.isClosing(project.storage_key)) return { available: false, code: "actions.host_closed", reason: "能力所在运行环境已关闭" };
+        if (this.state !== "running" || this.line.isClosing(project.storage_key)) return { available: false, code: "actions.host_closed", reason: "Action host closed", text_key: "common.error.unavailable" };
         const resolution = resolveAction(this.capabilities, { project_id: project.project_id }, capability);
         if (resolution.kind !== "found") {
           if (providerReplaced(this.capabilities, { project_id: project.project_id }, capability, resolution)) {
-            return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化" };
+            return { available: false, code: "actions.provider_changed", reason: "Required action provider changed", text_key: "workbench.local.error.provider-changed" };
           }
           return resolution.kind === "refused" && resolution.code === "actions.missing"
-            ? { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}` }
+            ? { available: false, code: "actions.dependency_missing", reason: `Host dependency not registered: ${capability.capability_id}`, text_key: "common.error.unavailable" }
             : resolutionAvailability(resolution);
         }
         const definition = resolution.descriptor;
@@ -426,7 +426,7 @@ export class LocalHost<Runtime> {
   }
 
   private assertRunning(): void {
-    if (this.state !== "running") throw hostErrors.closed("Local Host 已关闭");
+    if (this.state !== "running") throw hostErrors.closed("Local Host closed", { key: "common.error.invalid" });
   }
 }
 

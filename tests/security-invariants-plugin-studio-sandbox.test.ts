@@ -81,7 +81,7 @@ test("S-studio-sandbox-contained: a builder round may call only the Studio's own
   const { client, tools } = starts[0]!.role!.actions!;
   assert.ok(tools.every(view => view.provider.provider_id === PLUGIN_STUDIO_PROVIDER_ID && view.capability_id !== "plugin_builder.drafts.delete"));
   const build = { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" };
-  await assert.rejects(client.invoke(build, { build_uuid: theirs.build_uuid }), (error: { code?: string }) => error.code === "plugin_builder.draft_missing");
+  await assert.rejects(client.invoke(build, { build_uuid: theirs.build_uuid }), { code: "plugin_builder.draft_missing", text_key: "workbench.plugin-studio.error.round-draft" });
   assert.equal(existsSync(drafts.folders(theirs.build_uuid).build), false, "the other draft was not built");
   await assert.rejects(client.invoke({ ...build, capability_id: "plugin_builder.drafts.delete" }, { build_uuid: own.build_uuid }),
     (error: { code?: string }) => error.code === "actions.missing");
@@ -205,6 +205,9 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
 
     // C-11: invoke endpoint routes exclusively to sandbox instance.
     const invokePath = `/api/plugin-studio/sandbox-preview/${draft.build_uuid}/invoke?i=${encodeURIComponent(preview.instance_id)}&k=${new URL(origin + preview.preview_url).searchParams.get("k")}`;
+    const invalid = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+    assert.equal(invalid.status, 400);
+    assert.partialDeepStrictEqual(await invalid.json(), { ok: false, error: { code: "actions.input_invalid", text_key: "common.error.invalid" } });
     const invoked = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: { text: "hello-sandbox" } }) });
     assert.equal(invoked.status, 200);
     assert.deepEqual((await invoked.json() as StudioSandboxCall).output, { echoed: "hello-sandbox" });
@@ -213,7 +216,13 @@ test("S-studio-sandbox-contained: sandbox_preview guards client.mjs (C-01), isol
     await sandbox.reset(draft.build_uuid);
     assert.equal((await fetch(origin + preview.preview_url)).status, 404, "C-09: preview page 404 immediately after reset");
     assert.equal((await fetch(origin + preview.client_url, { headers: { origin: "null", "sec-fetch-dest": "script" } })).status, 404, "C-09: client.mjs 404 immediately after reset");
-    assert.equal((await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: {} }) })).status, 404, "C-09: invoke 404 immediately after reset");
+    const expired = await fetch(origin + invokePath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ capability_id: "probe.echo", input: {} }) });
+    assert.equal(expired.status, 404, "C-09: invoke 404 immediately after reset");
+    const refusal = await expired.json() as StudioSandboxCall;
+    assert.equal(refusal.ok, false);
+    assert.partialDeepStrictEqual(refusal.error, { code: "sandbox-not-running", text_key: "workbench.plugin-studio.error.sandbox-stopped" });
+    assert.ok(refusal.error?.text);
+    assert.deepEqual(refusal.invalidated, []);
   } finally {
     server?.closeAllConnections();
     if (server) await new Promise<void>(resolve => server!.close(() => resolve()));

@@ -40,10 +40,10 @@ export const workspaceArtifactErrors = /* @__PURE__ */ defineErrorCodes("work.wo
 });
 
 function requiredText(value: unknown, field: string, maxLength: number): string {
-  if (typeof value !== "string") throw workspaceArtifactErrors.invalid_payload(`${field} 必须是字符串`);
+  if (typeof value !== "string") throw workspaceArtifactErrors.invalid_payload(`${field} must be a string`, { key: "common.error.invalid" });
   const text = value.trim();
-  if (text === "") throw workspaceArtifactErrors.invalid_payload(`${field} 不能为空`);
-  if (text.length > maxLength) throw workspaceArtifactErrors.invalid_payload(`${field} 超出上限`);
+  if (text === "") throw workspaceArtifactErrors.invalid_payload(`${field} is empty`, { key: "common.error.invalid" });
+  if (text.length > maxLength) throw workspaceArtifactErrors.invalid_payload(`${field} exceeds its length limit`, { key: "common.error.invalid" });
   return text;
 }
 
@@ -79,12 +79,12 @@ function hasControlCharacter(segment: string): boolean {
 }
 
 export function parseFilePath(value: unknown, allowRoot = false): string[] {
-  if (!Array.isArray(value)) throw workspaceArtifactErrors.invalid_path("path 不是数组");
-  if (!allowRoot && value.length === 0) throw workspaceArtifactErrors.invalid_path("path 不能为空");
-  if (value.length > FILE_PATH_MAX_SEGMENTS) throw workspaceArtifactErrors.invalid_path("path 超出上限");
+  if (!Array.isArray(value)) throw workspaceArtifactErrors.invalid_path("File path must be an array", { key: "common.error.invalid" });
+  if (!allowRoot && value.length === 0) throw workspaceArtifactErrors.invalid_path("File path is empty", { key: "common.error.invalid" });
+  if (value.length > FILE_PATH_MAX_SEGMENTS) throw workspaceArtifactErrors.invalid_path("File path has too many segments", { key: "common.error.invalid" });
   return value.map((segment, index) => {
     if (typeof segment !== "string") {
-      throw workspaceArtifactErrors.invalid_path(`path[${index}] 必须是字符串`);
+      throw workspaceArtifactErrors.invalid_path(`Path segment ${index} must be a string`, { key: "common.error.invalid" });
     }
     // Refused rather than normalised: a payload trying to climb out of the
     // workspace is a bad payload, and quietly rewriting it would hide that from
@@ -98,7 +98,7 @@ export function parseFilePath(value: unknown, allowRoot = false): string[] {
       || hasControlCharacter(segment)
       || segment.length > FILE_SEGMENT_MAX_LENGTH
     ) {
-      throw workspaceArtifactErrors.invalid_path(`path[${index}] 无效`);
+      throw workspaceArtifactErrors.invalid_path(`Invalid path segment at index ${index}`, { key: "common.error.invalid" });
     }
     return segment;
   });
@@ -189,9 +189,9 @@ export interface FileSnapshot {
 }
 
 export function parseFileSnapshot(content: unknown): FileSnapshot {
-  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_payload("FileSnapshot 不是对象");
-  if (!isRecord(content.workspace)) throw workspaceArtifactErrors.invalid_payload("workspace 不是对象");
-  if (typeof content.text !== "string") throw workspaceArtifactErrors.invalid_payload("text 必须是字符串");
+  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_payload("File snapshot must be an object", { key: "common.error.invalid" });
+  if (!isRecord(content.workspace)) throw workspaceArtifactErrors.invalid_payload("Snapshot workspace must be an object", { key: "common.error.invalid" });
+  if (typeof content.text !== "string") throw workspaceArtifactErrors.invalid_payload("Snapshot text must be a string", { key: "common.error.invalid" });
   return {
     workspace: {
       workspace_id: requiredText(content.workspace.workspace_id, "workspace.workspace_id", WORKSPACE_HANDLE_MAX_LENGTH),
@@ -228,7 +228,7 @@ export function parseTextSelectionRange(start: unknown, end: unknown): { start: 
     || start < 0
     || end <= start
   ) {
-    throw workspaceArtifactErrors.invalid_payload("选区范围无效，必须是一段非空文本");
+    throw workspaceArtifactErrors.invalid_payload("Expected a nonempty text range", { key: "workbench.workspace.error.empty-selection" });
   }
   return { start, end };
 }
@@ -240,7 +240,7 @@ export function parseFileTextSelection(content: unknown): FileTextSelection {
   if (end - start !== snapshot.text.length) {
     // A range that does not match the captured text would let a consumer cite a
     // quotation that never existed at those offsets.
-    throw workspaceArtifactErrors.invalid_payload("选区范围与捕获的文本长度不一致");
+    throw workspaceArtifactErrors.invalid_payload("Selection range does not match the captured text length", { key: "workbench.materials-stage.error.selection-stale" });
   }
   return { ...snapshot, start, end };
 }
@@ -308,20 +308,20 @@ export interface ChangeSet {
 }
 
 export function parseChangeSet(content: unknown): ChangeSet {
-  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_payload("ChangeSet 不是对象");
-  if (!isRecord(content.workspace)) throw workspaceArtifactErrors.invalid_payload("workspace 不是对象");
+  if (!isRecord(content)) throw workspaceArtifactErrors.invalid_payload("Change set must be an object", { key: "common.error.invalid" });
+  if (!isRecord(content.workspace)) throw workspaceArtifactErrors.invalid_payload("Change set workspace must be an object", { key: "common.error.invalid" });
   if (typeof content.before_exists !== "boolean") {
-    throw workspaceArtifactErrors.invalid_payload("before_exists 必须是布尔值");
+    throw workspaceArtifactErrors.invalid_payload("before_exists must be a boolean", { key: "common.error.invalid" });
   }
   if (typeof content.after_exists !== "boolean") {
-    throw workspaceArtifactErrors.invalid_payload("after_exists 必须是布尔值");
+    throw workspaceArtifactErrors.invalid_payload("after_exists must be a boolean", { key: "common.error.invalid" });
   }
-  if (typeof content.before !== "string") throw workspaceArtifactErrors.invalid_payload("before 必须是字符串");
-  if (typeof content.after !== "string") throw workspaceArtifactErrors.invalid_payload("after 必须是字符串");
+  if (typeof content.before !== "string") throw workspaceArtifactErrors.invalid_payload("before must be a string", { key: "common.error.invalid" });
+  if (typeof content.after !== "string") throw workspaceArtifactErrors.invalid_payload("after must be a string", { key: "common.error.invalid" });
   if (!content.before_exists && !content.after_exists) {
     // A change from nothing to nothing is not a change; rendering one would
     // show an empty comparison that reads as "no difference".
-    throw workspaceArtifactErrors.invalid_payload("before_exists 与 after_exists 不能同时为假");
+    throw workspaceArtifactErrors.invalid_payload("Both sides of the change set are absent", { key: "common.error.invalid" });
   }
   return {
     workspace: {
@@ -340,13 +340,13 @@ export function parseChangeSet(content: unknown): ChangeSet {
 }
 
 function parseFileMeta(value: unknown, beforeExists: boolean, afterExists: boolean): NonNullable<ChangeSet["file_meta"]> {
-  if (!isRecord(value)) throw workspaceArtifactErrors.invalid_payload("文件元数据无效");
+  if (!isRecord(value)) throw workspaceArtifactErrors.invalid_payload("Invalid file metadata", { key: "common.error.invalid" });
   const mode = (input: unknown, exists: boolean): GitFileMode | null => {
     if (exists ? input === "100644" || input === "100755" : input === null) return input as GitFileMode | null;
-    throw workspaceArtifactErrors.invalid_payload("文件权限与存在状态不一致");
+    throw workspaceArtifactErrors.invalid_payload("File mode does not match file existence", { key: "common.error.invalid" });
   };
   if (value.previous_path !== undefined && (!beforeExists || !afterExists)) {
-    throw workspaceArtifactErrors.invalid_payload("重命名必须保留两侧文件");
+    throw workspaceArtifactErrors.invalid_payload("Rename requires both files", { key: "common.error.invalid" });
   }
   return { before_mode: mode(value.before_mode, beforeExists), after_mode: mode(value.after_mode, afterExists),
     ...(value.previous_path === undefined ? {} : { previous_path: parseFilePath(value.previous_path) }) };
@@ -354,7 +354,7 @@ function parseFileMeta(value: unknown, beforeExists: boolean, afterExists: boole
 
 function parseChangeSetSource(value: unknown): ChangeSetSource {
   if (!isRecord(value) || typeof value.kind !== "string") {
-    throw workspaceArtifactErrors.invalid_payload("source 无效");
+    throw workspaceArtifactErrors.invalid_payload("Invalid change source", { key: "common.error.invalid" });
   }
   if (value.kind === "run") return { kind: "run", run_id: requiredText(value.run_id, "source.run_id", 256) };
   if (value.kind === "comparison") {
@@ -363,7 +363,7 @@ function parseChangeSetSource(value: unknown): ChangeSetSource {
   if (value.kind === "operation") {
     return { kind: "operation", operation_id: requiredText(value.operation_id, "source.operation_id", 256) };
   }
-  throw workspaceArtifactErrors.invalid_payload("source.kind 无效");
+  throw workspaceArtifactErrors.invalid_payload("Invalid change source kind", { key: "common.error.invalid" });
 }
 
 /* ------------------------------------------------------------------ *
@@ -424,22 +424,22 @@ export type { DiffLine, DiffOp, TextDiff, TextDiffRow, SplitPair } from "./works
 export function parseCodingChangeSet(value: unknown): CodingChangeSet {
   if (!isRecord(value) || value.scope !== "run-frozen"
     || typeof value.run_id !== "string" || !value.run_id || typeof value.applied !== "boolean"
-    || !Array.isArray(value.files)) throw new Error("固定变更格式无效");
+    || !Array.isArray(value.files)) throw workspaceArtifactErrors.invalid_payload("Invalid frozen change set", { key: "common.error.invalid" });
   const files = value.files.map((file): CodingFileChange => {
     if (!isRecord(file) || typeof file.path !== "string" || !["added", "modified", "deleted"].includes(String(file.kind))
       || !Number.isSafeInteger(file.added_lines) || Number(file.added_lines) < 0
-      || !Number.isSafeInteger(file.removed_lines) || Number(file.removed_lines) < 0) throw new Error("固定文件变更格式无效");
+      || !Number.isSafeInteger(file.removed_lines) || Number(file.removed_lines) < 0) throw workspaceArtifactErrors.invalid_payload("Invalid frozen file change", { key: "common.error.invalid" });
     parseFilePath(file.path.split("/"));
     const review = file.review;
     if (!isRecord(review) || typeof review.review_id !== "string" || !review.review_id
       || !(review.before_text === null || typeof review.before_text === "string") || typeof review.after_text !== "string"
       || !["pending", "approved", "rejected", "cancelled"].includes(String(review.decision))
-      || !["applied", "failed", "unknown", "not-applied"].includes(String(review.execution))) throw new Error("原审查内容无效");
+      || !["applied", "failed", "unknown", "not-applied"].includes(String(review.execution))) throw workspaceArtifactErrors.invalid_payload("Invalid original file review", { key: "common.error.invalid" });
     return structuredClone(file) as unknown as CodingFileChange;
   });
   const origin = value.origin;
-  if (!isRecord(origin) || !["session_id", "runtime_session_id", "workspace_id", "workspace_name"].every(key => typeof origin[key] === "string" && origin[key])) throw new Error("固定变更来源无效");
-  if (value.coverage !== "text-reviews") throw new Error("变更覆盖范围无效");
+  if (!isRecord(origin) || !["session_id", "runtime_session_id", "workspace_id", "workspace_name"].every(key => typeof origin[key] === "string" && origin[key])) throw workspaceArtifactErrors.invalid_payload("Invalid change set origin", { key: "common.error.invalid" });
+  if (value.coverage !== "text-reviews") throw workspaceArtifactErrors.invalid_payload("Invalid change set coverage", { key: "common.error.invalid" });
   return { ...structuredClone(value), files } as unknown as CodingChangeSet;
 }
 

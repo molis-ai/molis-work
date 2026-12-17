@@ -208,7 +208,7 @@ test("MEM-10 MEM-19 bounded 20-revision history window prunes older versions, al
   // Restoring a pruned version (<= pruned_through_version) is rejected with memory.conflict and leaves current version untouched.
   await assert.rejects(
     service.change(caller("restore-pruned-v2"), { action: "restore", memory_id: created.memory_id, expected_version: 24, version: 2 }),
-    { code: "memory.conflict", message: /保留窗口/ },
+    { code: "memory.conflict", text_key: "workbench.memory.error.revision-expired" },
   );
   const current = (await service.list(caller("list-after-pruned"), { scope: "project" })).items.find(item => item.memory_id === created.memory_id)!;
   assert.equal(current.version, 24);

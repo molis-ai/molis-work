@@ -1,4 +1,5 @@
-import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { contextFailure, contextOnboardingErrors } from "./context-onboarding-errors.js";
+import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_SESSION_LIST_MAX, sessionsActions, sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { ContextOnboardingPorts } from "./context-onboarding-service.js";
 import type { ContextJourney, ContextSource, ImportFile } from "./context-onboarding-store.js";
@@ -14,7 +15,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
   ports: Pick<ContextOnboardingPorts, "sessions" | "readSource">, save: () => void, assertCurrent: () => void): Promise<SessionReadGuard | undefined> {
   let boundSessions: Promise<BoundActionClient> | undefined;
   const sessionClient = async () => {
-    if (!ports.sessions) throw new Error("这里读不了外部会话");
+    if (!ports.sessions) throw new ActionError("actions.service_unavailable", "External session reader unavailable", { text_key: "workbench.context-onboarding.error.session-access" });
     return boundSessions ??= ports.sessions(home, journey.project_id, signal);
   };
   let readScope: string | undefined;
@@ -23,7 +24,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
     const client = await sessionClient();
     readScope = (await client.invoke(sessionsActions.historyAuthorize, { session_keys: [] })).scope_revision;
     const read = await readOnboardingSessions(client, signal, async bytes => (await stageContextUpload(home, journey.id, bytes, beforePublish)).sha256);
-    if ("refused" in read) throw new Error(read.refused);
+    if ("refused" in read) throw new ActionError(read.refused.code, "Session read refused", read.refused);
     return read;
   };
   // Bytes, not files, say how far reading has come (2026-10-22): one large file can be most of the wait. Staged files are counted
@@ -42,10 +43,10 @@ export async function readContextMaterials(home: string, journey: ContextJourney
     if (source.references && !source.sessions_interrupted) continue;
     // A new project has no sessions filed to it and no permit yet: the person chose them for the step after the project is made.
     if (source.kind === "sessions" && !journey.existing) continue;
-    source.error = undefined; save();
+    source.failure = undefined; save();
     try {
       const sessions = source === sessionSource ? await readSessionsSource() : null;
-      source.error = sessions?.notice;
+      source.failure = sessions?.notice;
       const titles: Record<string, string> = sessions?.titles ?? {};
       const input = sessions ?? await (ports.readSource ?? readContextSource)(home, source, signal);
       const current = "current" in input ? input.current : undefined;
@@ -72,7 +73,7 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       let saved = Date.now();
       for (const file of input.files.slice(reading.done)) {
         signal.throwIfAborted();
-        const prevRef = !file.bytes && !file.reason ? reusedByPath.get(file.path) : undefined;
+        const prevRef = !file.bytes && !file.failure && !file.reason ? reusedByPath.get(file.path) : undefined;
         const canReuse = prevRef
           && (!file.staged || prevRef.original.sha256 === file.staged)
           && await hasStagedText(home, journey.id, prevRef.text);
@@ -104,19 +105,19 @@ export async function readContextMaterials(home: string, journey: ContextJourney
       if (signal.aborted) throw error;
       assertCurrent();
       // The disk is full: the whole round stops at this file, and 继续整理 goes on from it.
-      if (diskFull(error)) throw new Error("磁盘空间不足，已读取的材料仍在。腾出空间后点「继续整理」，会从这份文件接着读。");
+      if (diskFull(error)) throw contextOnboardingErrors.disk_full("Disk full while staging materials", { key: "workbench.context-onboarding.error.disk-full" });
       if (source.kind === "mail") source.reading = undefined;
-      source.error = sessionReadRefusal(error) ?? (error instanceof Error ? error.message : "读取失败，请重试");
+      source.failure = sessionReadRefusal(error) ?? contextFailure(error);
     }
     save();
   }
   bytes.done = bytes.total;
   let sessionGuard: SessionReadGuard | undefined;
-  if (sessionSource?.references?.length && !sessionSource.sessions_interrupted && (!readScope || !sessionSource.error)) {
+  if (sessionSource?.references?.length && !sessionSource.sessions_interrupted && (!readScope || !sessionSource.failure)) {
     try {
       const client = await sessionClient();
       const keys = [...new Set(sessionSource.references.map(ref => {
-        if (!ref.session_key) throw sessionsErrors.scope_changed("已读材料缺少会话来源");
+        if (!ref.session_key) throw sessionsErrors.scope_changed("Missing session origin for material", { key: "common.error.forbidden" });
         return ref.session_key;
       }))];
       // Each authorization covers at most one list page. Check every batch against the same scope, including on resume.
@@ -130,20 +131,20 @@ export async function readContextMaterials(home: string, journey: ContextJourney
           signal.throwIfAborted();
           assertCurrent();
           readScope ??= current.scope_revision;
-          if (current.scope_revision !== readScope) throw sessionsErrors.scope_changed("外部会话读取许可已变化");
+          if (current.scope_revision !== readScope) throw sessionsErrors.scope_changed("External session read scope changed", { key: "workbench.context-onboarding.error.session-changed" });
           revisions.push(current.revision);
         }
         return JSON.stringify(revisions);
       };
       const revision = await authorize();
       sessionGuard = { revision, check: async () => {
-        if (await authorize() !== revision) throw sessionsErrors.scope_changed("外部会话读取许可已变化");
+        if (await authorize() !== revision) throw sessionsErrors.scope_changed("External session read scope changed", { key: "workbench.context-onboarding.error.session-changed" });
       } };
-      sessionSource.error = undefined;
+      sessionSource.failure = undefined;
     } catch (error) {
       signal.throwIfAborted();
       assertCurrent();
-      sessionSource.error = sessionReadRefusal(error) ?? (error instanceof Error ? error.message : "读不了外部会话");
+      sessionSource.failure = sessionReadRefusal(error) ?? contextFailure(error);
     }
   }
   return sessionGuard;

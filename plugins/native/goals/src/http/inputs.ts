@@ -19,7 +19,7 @@ export function goalInputRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
       return { status: 200, body: await context.actions.invoke(goalsActions.inputsBind, { goal_id: goalId, ref: body.ref as MaterialRef, ...title }) };
     }
     if (typeof body.binding_id !== "string" || !body.binding_id || (body.action !== "accept" && body.action !== "remove")) {
-      return goalsFailure(new ActionError("actions.input_invalid", "binding_id 必须是输入的编号，action 必须是 accept 或 remove"));
+      return goalsFailure(new ActionError("actions.input_invalid", "Input binding or accept/remove action is invalid", { text_key: "common.error.invalid" }));
     }
     const result = body.action === "accept"
       ? await context.actions.invoke(goalsActions.inputsAccept, { goal_id: goalId, binding_id: body.binding_id })

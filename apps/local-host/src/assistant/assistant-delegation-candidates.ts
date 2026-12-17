@@ -1,3 +1,4 @@
+import { unavailableWords } from "./assistant-error.js";
 import { workReference } from "./assistant-service-shared.js";
 import { actionReasonForModel, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDeepStrictEqual } from "node:util";
@@ -144,7 +145,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
   const assertCurrent = () => { for (const check of checks) check(); };
   if (!choices.length) return { candidates: [], scopes, assertCurrent, displayCandidates: async () => [], modelCandidates: () => [] };
   const permissions = host.permissions?.service;
-  if (!permissions) throw assistantErrors.authority("权限服务尚未装配，无法解析助理授权候选项");
+  if (!permissions) throw assistantErrors.authority("Assistant candidate permission service missing", { key: "common.error.invalid" });
   const base = assistantActionContext(work, { call_id: caller.call_id, locale: caller.locale, signal: caller.signal });
   const project = workReference(work);
   const metadata = await host.inspectPreparedActionMetadata(base, project);
@@ -159,7 +160,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
     if (!view || view.operation !== "command" || view.action.effect === "read") return { candidate, ...refusal("action-unavailable") };
     if (!view.availability.available) {
       const blocked = view.availability;
-      return { candidate, reason: actionReasonForModel(view.provider, blocked), explain: () => blocked.reason };
+      return { candidate, reason: actionReasonForModel(view.provider, blocked), explain: () => unavailableWords(blocked) };
     }
     if (confirmation.has(actionKey(choice.action)) || view.action.delegation === "confirmation-only") return { candidate, ...refusal("confirmation-required") };
     let inputJson: string | undefined;
@@ -175,7 +176,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
           checks.add(() => {
             original.assertCurrent(); mcp.assertCurrent(); policy();
             if (store.disabledActions(work.actor_id).has(actionKey(choice.action)) || store.confirmAlways(work.actor_id).has(actionKey(choice.action)))
-              throw assistantErrors.action_revoked("这项操作已关闭或改为每次确认");
+              throw assistantErrors.action_revoked("Action disabled or confirmation required", { key: "workbench.assistant.error.action-restricted" });
           });
           return { candidate, binding: { scope: { ...mcp.scope, input_json: inputJson } } };
         }
@@ -187,11 +188,11 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
     const assertPolicy = store.policies.hold(work.actor_id, actionKey(identity.action), true);
     const registered = () => {
       const latest = host.inspectActionMetadata(base, project).find(row => actionKey(actionReference(row)) === actionKey(identity.action));
-      if (latest?.action !== view.action || latest.provider !== view.provider) throw assistantErrors.action_revoked("原能力提供方已变化，请重新查看权限范围");
+      if (latest?.action !== view.action || latest.provider !== view.provider) throw assistantErrors.action_revoked("Action or provider changed", { key: "workbench.assistant.error.action-changed" });
     };
     const fence = () => {
       assertPolicy(); registered();
-      if (store.disabledActions(work.actor_id).has(actionKey(identity.action)) || store.confirmAlways(work.actor_id).has(actionKey(identity.action))) throw assistantErrors.action_revoked("这项操作已关闭或改为每次确认");
+      if (store.disabledActions(work.actor_id).has(actionKey(identity.action)) || store.confirmAlways(work.actor_id).has(actionKey(identity.action))) throw assistantErrors.action_revoked("Action disabled or confirmation required", { key: "workbench.assistant.error.action-restricted" });
       provider.assertCurrent();
     };
     let binding: Binding | Refusal;
@@ -206,7 +207,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
         const held = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, project);
         checks.add(held.assertCurrent);
         binding = { scope: { kind: "action-exact", ...identity, input_json: inputJson } };
-      } catch (error) { binding = error instanceof Error ? { reason: "unverified-parameters", explain: () => error.message } : refusal("unverified-parameters"); }
+      } catch { binding = refusal("unverified-parameters"); }
     }
     if ("reason" in binding) return { candidate, ...binding };
     checks.add(fence);

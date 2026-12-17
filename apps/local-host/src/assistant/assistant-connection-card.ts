@@ -25,7 +25,7 @@ export type AssistantConnectionCardView = { state: "link" }
  */
 export async function assistantConnectionCard(host: MolisWorkLocalHost, home: string, work: StoredWork, card: AssistantCard, step: "read" | "cancel", say: Say, control?: { signal?: AbortSignal; assertCurrent?: () => void }): Promise<AssistantConnectionCardView> {
   const id = card.status === "done" ? card.presentation?.pending_connection?.authorization_id : undefined;
-  if (!id) throw assistantErrors.not_found("这张卡没有待完成的接入");
+  if (!id) throw assistantErrors.not_found("Card has no pending connection", { key: "workbench.assistant.error.no-connection" });
   const reference = workReference(work);
   const caller = { ...await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS, control?.signal, control?.assertCurrent ? { assertCurrent: control.assertCurrent } : {}), ...(work.session_id ? { runtime_session_id: work.session_id } : {}) };
   const client = host.actionClient(reference);

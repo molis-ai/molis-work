@@ -23,7 +23,7 @@ export class MemoryManagementPages {
   constructor(private readonly ports: PagePorts) {
     this.limits = { ...DEFAULT_PAGE_LIMITS, ...ports.limits };
     if (Object.values(this.limits).some(value => !Number.isSafeInteger(value) || value < 1))
-      throw memoryErrors.invalid("管理页大小必须为正整数");
+      throw memoryErrors.invalid("Memory page size must be a positive integer", { key: "common.error.invalid" });
   }
   /** Changes in a bound page are selected by current canonical identities, not historical ledger text. */
   async changes(caller: MemoryCaller, filter: { scope?: MemoryScope | "all"; work_id?: string; limit?: number } = {}): Promise<MemoryChange[]> {
@@ -68,19 +68,19 @@ export class MemoryManagementPages {
   }
 
   async page(caller: MemoryCaller, request: MemoryPageRequest = {}): Promise<MemoryPageResponse> {
-    personOnly(caller, "只有本人能查看记忆管理页");
+    personOnly(caller, "Only the person can view the memory management page");
     const { signal, ...identity } = caller;
     caller = Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) });
     caller.signal?.throwIfAborted();
     const characterId = request.character_id, suppliedCursor = request.cursor;
     const scope = request.scope ?? (caller.project_id ? "project" : "personal");
-    if (!["personal", "project", "character"].includes(scope)) throw memoryErrors.invalid("管理页范围不支持");
+    if (!["personal", "project", "character"].includes(scope)) throw memoryErrors.invalid("Invalid memory page scope", { key: "common.error.invalid" });
     if (characterId !== undefined && (scope !== "character" || !characterId || characterId.length > 200))
-      throw memoryErrors.invalid("角色筛选需要明确角色范围");
+      throw memoryErrors.invalid("Character filter requires character scope", { key: "common.error.invalid" });
     let limit: number;
     try { limit = pageSize(request.limit, this.limits.defaultLimit); }
-    catch { throw memoryErrors.invalid("页大小必须为正整数"); }
-    if (request.query !== undefined && typeof request.query !== "string") throw memoryErrors.invalid("搜索内容必须是文字");
+    catch { throw memoryErrors.invalid("Memory page size must be a positive integer", { key: "common.error.invalid" }); }
+    if (request.query !== undefined && typeof request.query !== "string") throw memoryErrors.invalid("Memory search query must be a string", { key: "common.error.invalid" });
     const query = request.query?.trim().toLowerCase() ?? "";
     const filter = pageFilter(request.filter);
     const targets = () => {
@@ -90,7 +90,7 @@ export class MemoryManagementPages {
         .sort((left, right) => Number(right.scope === "project") - Number(left.scope === "project") || left.owner.localeCompare(right.owner));
     };
     const scopes = targets();
-    if (characterId !== undefined && scopes.length === 0) throw memoryErrors.scope("角色不属于当前项目");
+    if (characterId !== undefined && scopes.length === 0) throw memoryErrors.scope("Character does not belong to this project", { key: "workbench.memory.error.character-project" });
     const view = JSON.stringify({ project: caller.project_id, consumer: caller.consumer, plugin: caller.plugin_id ?? null,
       session: caller.session_id ?? null, scene: caller.current_scene ?? null, purpose: caller.purpose ?? "management", character: caller.character?.id ?? null,
       memory_session: caller.memory_session ?? null,
@@ -98,9 +98,9 @@ export class MemoryManagementPages {
     const continuation = pageCursor(["text", "integer", "nullableText"], caller.actor_id, ["memory.management"]);
     let position: ReturnType<typeof continuation.decode>;
     try { position = continuation.decode(suppliedCursor); }
-    catch { throw memoryErrors.invalid("分页游标无效"); }
+    catch { throw memoryErrors.invalid("Invalid memory page cursor", { key: "common.error.invalid" }); }
     // A changed authorized owner set or filter makes the management view stale.
-    if (position && position[0] !== view) throw memoryErrors.conflict("分页范围或筛选已改变，请重新查看第一页");
+    if (position && position[0] !== view) throw memoryErrors.conflict("Memory page scope or filters changed", { key: "workbench.memory.error.page-changed" });
     const index = position?.[1] ?? 0, token = position?.[2];
     const where = scopes[index];
     if (!where) return { items: [], exhausted: true, stopped: "end", total: { kind: "exact", value: 0 }, scanned: 0,
@@ -111,7 +111,7 @@ export class MemoryManagementPages {
       limit, scan_limit: this.limits.scanLimit, ...(token == null ? {} : { cursor: token }),
       ...(caller.signal ? { signal: caller.signal } : {}) });
     caller.signal?.throwIfAborted();
-    if (JSON.stringify(scopes) !== JSON.stringify(targets())) throw memoryErrors.conflict("管理范围已改变，请重新查看第一页");
+    if (JSON.stringify(scopes) !== JSON.stringify(targets())) throw memoryErrors.conflict("Memory management scope changed during paging", { key: "workbench.memory.error.page-changed" });
     const items: MemoryManagementItem[] = [];
     let omitted = false;
     const now = this.ports.now();
@@ -148,12 +148,12 @@ function pageFilter(input: MemoryPageRequest["filter"] = {}): NonNullable<Memory
     const values = input[key];
     if (values !== undefined) {
       if (!Array.isArray(values) || values.some(value => typeof value !== "string" || !value))
-        throw memoryErrors.invalid("管理筛选需要非空文字");
+        throw memoryErrors.invalid("Memory filter requires a nonempty string", { key: "common.error.invalid" });
       Object.assign(out, { [key]: [...new Set(values)].sort() });
     }
   }
   for (const key of ["expired", "unclassified"] as const) if (input[key] !== undefined) {
-    if (typeof input[key] !== "boolean") throw memoryErrors.invalid("管理筛选需要明确的是或否");
+    if (typeof input[key] !== "boolean") throw memoryErrors.invalid("Memory filter requires a boolean", { key: "common.error.invalid" });
     out[key] = input[key];
   }
   return out;

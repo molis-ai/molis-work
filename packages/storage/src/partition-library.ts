@@ -16,7 +16,7 @@ import { bindDatabaseSpace, ensureStorageSpace } from "./space.js";
  */
 export function pluginLibraryFile(root: string, pluginUuid: string): string {
   if (!isPluginUuid(pluginUuid)) {
-    throw new ActionError("actions.input_invalid", "插件库只按插件的 UUID 命名", { kind: "invalid" });
+    throw new ActionError("actions.input_invalid", "Plugin library name requires a plugin UUID", { kind: "invalid", text_key: "common.error.invalid" });
   }
   const file = join(root, pluginLibraryPath(pluginUuid));
   assertInsidePartition(root, file);
@@ -42,7 +42,7 @@ export interface PartitionLibrary {
 
 function assertInsidePartition(partitionRoot: string, target: string): void {
   if (!isPathInsideRoot(partitionRoot, target)) {
-    throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Plugin library path escapes its directory", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
 }
 
@@ -58,7 +58,7 @@ function assertNotLink(file: string): void {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
     throw error;
   }
-  if (isLink) throw new ActionError("actions.forbidden", "插件库文件不能是链接", { kind: "forbidden" });
+  if (isLink) throw new ActionError("actions.forbidden", "Plugin library file is a link", { kind: "forbidden", text_key: "workbench.storage.error.linked-file" });
 }
 
 /**
@@ -95,7 +95,7 @@ function precreateOwnerOnly(file: string): void {
 export function openPartitionLibrary(input: PartitionLibraryOpenInput): PartitionLibrary {
   // The partition must already exist: a removed or revoked partition is never recreated by opening one of its libraries (C-09).
   if (!statSync(input.partitionRoot, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new ActionError("actions.forbidden", "分区不存在，不能打开它的库", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Plugin library partition missing", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   return openLibraryFile(input.homeDirectory, input.partitionRoot, pluginLibraryFile(input.partitionRoot, input.pluginUuid), input.initialize);
 }

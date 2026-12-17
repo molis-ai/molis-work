@@ -32,7 +32,7 @@ export function hasReplicaBodies(db:ReplicaDatabase):boolean {
     EXISTS(SELECT 1 FROM replica_conflicts) OR EXISTS(SELECT 1 FROM replica_resolutions)`).get();
 }
 export function namespacedReplicaDatabase(db:ReplicaDatabase,namespace:string):ReplicaDatabase {
-  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
+  if(!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
   const sql=(text:string)=>text.replace(/\breplica_/g,namespace+'_replica_');
   return {exec:text=>db.exec(sql(text)),prepare:text=>db.prepare(sql(text))};
 }
@@ -50,7 +50,7 @@ const REPLICA_SCHEMA_SQL = `
   `;
 /** Complete journal fragment, included in its owner's versioned baseline. */
 export function replicaSchemaSql(namespace?:string):string {
- if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
+ if(namespace&&!/^[a-z][a-z0-9_]{0,40}$/.test(namespace))throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
  return namespace?REPLICA_SCHEMA_SQL.replace(/\breplica_/g,namespace+'_replica_'):REPLICA_SCHEMA_SQL;
 }
 
@@ -64,14 +64,14 @@ export function initializeReplica(db: ReplicaDatabase,initialize=true): boolean 
 
 /** Owner supplies an SQL key expression; identifiers/expressions must never come from user input. */
 export function replicaMarkSql(keyExpression: string, condition = '1=1', namespace?: string): string {
-  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
+  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
   const prefix = namespace ? namespace + '_' : '';
   return `INSERT INTO ${prefix}replica_changes(key) SELECT ${keyExpression} WHERE (SELECT applying FROM ${prefix}replica_state WHERE id=1)=0 AND (${condition});`;
 }
 
 /** Trusted owner SELECT returns a column named key. Enqueue all affected keys in the business transaction. */
 export function replicaMarkRowsSql(selectKeys: string, namespace?: string): string {
-  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'INVALID_REPLICA_NAMESPACE', {kind: 'internal'});
+  if (namespace !== undefined && !/^[a-z][a-z0-9_]{0,40}$/.test(namespace)) throw new ActionError('sync.invalid_replica_namespace', 'Invalid replica namespace', { kind: 'internal', text_key: 'common.error.internal' });
   const prefix = namespace ? namespace + '_' : '';
   return `INSERT INTO ${prefix}replica_changes(key) SELECT key FROM (${selectKeys}) WHERE (SELECT applying FROM ${prefix}replica_state WHERE id=1)=0;`;
 }
@@ -165,7 +165,7 @@ export interface SqliteReplica extends SyncReplicaAdapter {
   nextConflictedUpload(excludeKeys:readonly string[]):SyncMutation|null;
 }
 function receiveDecision(db: ReplicaDatabase, serial: ReturnType<typeof replicaSerialization>, event: SyncEvent, options?: {retry?: boolean}, mergesConcurrent=false, ownedLocally?: (key:string)=>boolean): {kind: ReplicaReceiveDisposition; through?: number} {
-  if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new ActionError('sync.invalid_event', 'SYNC_INVALID_EVENT', {kind: 'internal'});
+  if(!Number.isSafeInteger(event.revision)||event.revision<1||typeof event.key!=='string')throw new ActionError('sync.invalid_event', 'Invalid sync event revision or key', { kind: 'internal', text_key: 'common.error.internal' });
   const cursor=Number(db.prepare('SELECT cursor FROM replica_state WHERE id=1').get()!.cursor);
   const head=Number(db.prepare('SELECT revision FROM replica_heads WHERE key=?').get(event.key)?.revision??0);
   if(event.revision<=cursor&&(!options?.retry||event.revision<=head))return {kind:'ignore'};
@@ -287,7 +287,8 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     try{authorizeReplicaValue(scope,key);const value=load();authorizeReplicaValue(scope,key,value);return value;}catch(error){owner.authorize();
       const kind=error&&typeof error==='object'?(('kind' in error?error.kind:undefined)??('code' in error&&typeof error.code==='string'?platformErrorKind(error.code):undefined)):undefined;
       const reason=kind==='too_large'?'limit':kind==='forbidden'?'scope':kind&&kind!=='invalid'?'busy':'invalid';
-      throw syncError(reason,syncFailureCode(error,'sync.apply_failed'),{sync_key:key});}
+      const text = error instanceof ActionError && error.text_key ? { key: error.text_key, args: error.text_args } : undefined;
+      throw syncError(reason,syncFailureCode(error,'sync.apply_failed'),{sync_key:key},text);}
   };
   // `read` is for what may be sent; `readHeld` for what is only compared or kept here.
   const read=(key:string,load:()=>unknown=()=>owner.read(key))=>readIn(owner,key,load);
@@ -454,12 +455,12 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
     resolve(key,choice,expectedRevision,expectedState){replicaTransaction(db,()=>{
       owner.authorize();
       const row=db.prepare('SELECT key,event,waiting FROM replica_conflicts WHERE key=?').get(key);
-      if(!row)throw new ActionError('sync.conflict_changed', 'SYNC_CONFLICT_MISSING', {kind: 'internal'});
-      if(row.waiting)throw new ActionError('sync.dependency_pending','sync.dependency_pending',{kind:'conflict'});
+      if(!row)throw new ActionError('sync.conflict_changed', 'Sync conflict no longer exists', { kind: 'internal', text_key: 'workbench.sync-error.conflict-changed' });
+      if(row.waiting)throw new ActionError('sync.dependency_pending','Sync conflict still waiting for a dependency', { kind: 'conflict', text_key: 'workbench.sync-error.dependency-pending' });
       const event=serial.read(row.event,String(row.key),'conflict') as SyncEvent;authorizeReplicaValue(owner,key,event.value);
       if(expectedRevision!==undefined&&event.revision!==expectedRevision)throw syncError('conflict','sync.conflict_version_changed');
       if(expectedState!==undefined&&comparison(key,event,readHeld(key))!==expectedState)throw syncError('conflict','sync.comparison_changed');
-      if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'SYNC_INVALID_CHOICE', {kind: 'internal'});
+      if(choice!=='local'&&choice!=='remote')throw new ActionError('sync.conflict_choice_invalid', 'Invalid sync conflict resolution choice', { kind: 'internal', text_key: 'workbench.sync-error.conflict-choice-invalid' });
       db.prepare('INSERT INTO replica_resolutions(key,choice,local_json,remote_json) VALUES (?,?,?,?)').run(key,choice,serial.write(readHeld(key),key,'recovery_local'),serial.write(event,key,'recovery_remote'));
       if(choice==='remote')apply(event,true);
       db.prepare('DELETE FROM replica_changes WHERE key=?').run(key);

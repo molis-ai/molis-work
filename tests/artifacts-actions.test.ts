@@ -63,7 +63,7 @@ test("Artifacts share real records through Host and production MCP, preserving f
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         // W3-02-G1-05: the subject reader accepts only an exact version; the refused input changes no saved artifact.
         await assert.rejects(bound.invoke(a.subject, { subject_id: first.artifact_id }), {
-          code: "actions.input_invalid", message: "成果事项必须提供准确的成果版本编号",
+          code: "actions.input_invalid", text_key: "common.error.invalid",
         });
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await assert.rejects(client.invoke({ ...caller, permissions: ["artifacts:read"] }, a.importFile, input), { code: "actions.forbidden" });
@@ -79,7 +79,8 @@ test("Artifacts share real records through Host and production MCP, preserving f
         assert.equal((await bound.invoke(a.browser, {})).versions.length, 1);
         await writeFile(join(home, "result.txt"), "原始文件字节\n");
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt" })).content_base64, "base64").toString(), "原始文件字节\n");
-        await assert.rejects(bound.invoke(a.projectReference, { reference: "project://../outside.txt" }), /路径|目录|引用/);
+        await assert.rejects(bound.invoke(a.projectReference, { reference: "project://../outside.txt" }),
+          { code: "host.project_reference_invalid", text_key: "workbench.project.error.relative-path" });
         // A root named in the input is dropped: the reference still resolves inside the project's own folder.
         assert.equal(Buffer.from((await bound.invoke(a.projectReference, { reference: "project://result.txt", projectRoot: "/" } as never)).content_base64, "base64").toString(), "原始文件字节\n");
         await host.closeProject(ref);

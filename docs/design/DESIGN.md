@@ -107,6 +107,7 @@ Remove a line and look again. If the groups still read clearly and the action is
 | --- | --- |
 | First use or no matches | Offer a real first action for a new collection. Keep active filters visible and easy to change or clear when nothing matches. Leave out optional suggestions when none fit |
 | Unavailable | Explain missing access. Mark stale offline content. If a requested action fails, show what happened and offer a safe retry when it can help |
+| Write interrupted | Keep the draft, attachments and later edits in place. If the result is unknown, offer a way to check it before resending. When only saving failed and the answer is still available, offer to save that answer again. Label the button with the exact step it repeats |
 | Saving | Acknowledge the action immediately. Use [`molisBusy`](../../packages/design-system/src/browser/feedback.ts) on the affected action. It delays the spinner for short writes. Prevent duplicate submission, keep the rest usable and distinguish saved from saving |
 | Reversible change | Apply directly. Offer Undo when restoration is real, then verify it restores the original object |
 | Irreversible or external action | Show the target, destination and impact. Keep required confirmation, with Cancel on the left and the specific action on the right. Use danger treatment for destructive actions. Cancellation writes nothing. For file approval keep the [complete change review](../system/SECURITY-INVARIANTS.md) available |

@@ -1,3 +1,4 @@
+import { platformRefusal } from "./plugin-refusal-door.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginDefinition, PluginExecutor, PluginInstanceRecord, PluginRuntimeApi, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { beginPluginActivation, endPluginActivation, outsidePluginAction, requirePluginPermission } from "./action-scope.js";
@@ -14,6 +15,10 @@ export type PluginServicePermits = (record: Pick<PluginInstanceRecord, "plugin_i
  * explicit refusal still refuses (总规范 §5.9 统筹口径二十四). What runs a program or sends out is never asked this way.
  */
 export interface PluginServiceUse { readonly read?: true }
+
+export const missingGrant = (permission: string) => platformRefusal(
+  pluginErrors.grant_denied(`Plugin lacks the ${permission} grant`, { key: "workbench.plugin-runtime.error.permission-required" }),
+);
 
 /** Each activation's read-only check, for the platform's own gates (`requirePluginReadGrant`); a plugin's code is never handed it. */
 const readChecks = new WeakMap<PluginStartContext, (permission: string) => void>();
@@ -56,20 +61,20 @@ export function createActivationContext(record: PluginInstanceRecord, definition
     grants,
     requireGrant(permission: string) {
       if (!active || !holds(permission)) {
-        throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+        throw missingGrant(permission);
       }
       requirePluginPermission(context, permission, () => undefined);
     },
   });
   holdChecks.set(context, permission => active && holds(permission));
   readChecks.set(context, permission => {
-    if (!active || !holds(permission, { read: true })) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+    if (!active || !holds(permission, { read: true })) throw missingGrant(permission);
   });
   beginPluginActivation(context, record.plugin_id);
   return { context, definition, capturePermission(permission: string) {
-    if (!active || !holds(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+    if (!active || !holds(permission)) throw missingGrant(permission);
     return () => {
-      if (!active || !holds(permission)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+      if (!active || !holds(permission)) throw missingGrant(permission);
     };
   }, revoke() { active = false; endPluginActivation(context); }, revoked() { return !active; } };
 }
@@ -115,5 +120,5 @@ export async function releaseUnrecorded(activation: { context: PluginStartContex
   revoke();
   // A failing stop hook has nothing left to mark crashed: the missing record is the failure reported either way.
   // The contract only says the hook returns a promise; an executor may throw before it does, and that must not escape the letting-go step.
-  return await releaseRejectedActivation(activation, executor, pluginErrors.definition_missing("Plugin installation 不存在"));
+  return await releaseRejectedActivation(activation, executor, pluginErrors.definition_missing("Plugin installation not found", { key: "workbench.plugin-runtime.error.not-installed" }));
 }

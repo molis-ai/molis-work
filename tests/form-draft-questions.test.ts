@@ -76,8 +76,10 @@ test("AC-09 AC-26 a request that does not say enough is asked about first, in qu
 test("AC-09 AC-26 the answer is checked against the questions asked, each field on its own, and then drafting goes on with it", async t => {
   const f = await fixture(t, [ASK, DONE]);
   const { interaction } = await f.call({});
-  await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: { picked: ["0"] }, q1: [] } } }), (error: { code?: string; details?: { problems?: unknown } }) =>
-    error.code === "form.answer_invalid" && JSON.stringify(error.details?.problems) === JSON.stringify([{ question: 1, id: "size", reason: "required" }]));
+  await assert.rejects(f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: { picked: ["0"] }, q1: [] } } }), {
+    code: "form.answer_invalid", text_key: "form.error.follow-up-answers", text_args: { count: 1 },
+    details: { problems: [{ question: 1, id: "size", reason: "required" }] },
+  });
   assert.equal(f.heard.length, 1, "a refused answer does not call the model");
   const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: { picked: [], other: "合作伙伴" }, q1: ["1"] } } });
   assert.equal(done.status, "done");
@@ -113,7 +115,7 @@ test("AC-26 B-F1 a form changed while the person answered still gets the questio
   const done = await f.call({ interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } });
   assert.equal(done.status, "done", "the asked questions and the person's answer are not thrown away");
   assert.deepEqual([done.form.title, done.form.questions.length, done.form.version], ["试用反馈（改）", 3, edited.version + 1], "the questions land on the edited form");
-  await assert.rejects(f.call({ interaction: { interaction_id: "draft-made-up", values: {} } }), (error: { code?: string }) => error.code === "form.invalid");
+  await assert.rejects(f.call({ interaction: { interaction_id: "draft-made-up", values: {} } }), { code: "form.invalid", text_key: "form.error.follow-up-expired" });
   assert.equal(f.heard.length, 2);
 });
 
@@ -340,7 +342,7 @@ test("two submissions of the same follow-up generate and store one set of questi
   const { interaction } = await f.call({});
   const input = { interaction: { interaction_id: interaction.interaction_id, values: { q0: ["0"], q1: ["0"] } } };
   const first = f.call(input);
-  await assert.rejects(f.call(input), { code: "form.conflict" });
+  await assert.rejects(f.call(input), { code: "form.conflict", text_key: "form.error.drafting" });
   reply.resolve(DONE);
   assert.equal((await first).status, "done");
   assert.equal(f.heard.length, 2);

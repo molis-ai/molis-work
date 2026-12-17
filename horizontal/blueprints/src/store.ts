@@ -67,7 +67,7 @@ type StoredStep = { part_id: string; plan_json: string; apply_json: string; undo
 // A personal adoption follows its actor. A newly created project may resume the specific adoption that created it.
 const visible = "actor_id=? AND ((origin_project IS ? AND origin_detached=0) OR (adoption_id IS NOT NULL AND project_id=?) OR json_extract(preview_json,'$.target.kind')='personal')";
 const scopeArgs = (scope: Scope) => [scope.actor_id, scope.project_id, scope.project_id] as const;
-const missing = () => new ActionError("actions.missing", "在当前范围找不到这份场景记录");
+const missing = () => new ActionError("actions.missing", "Blueprint record not found in this scope", { text_key: "workbench.blueprints.error.record-missing" });
 /** The library's default page; a reader asks for another size with `page_size`. */
 const LIBRARY_PAGE_SIZE = 50;
 type LibraryRow = Record<string, SQLOutputValue>;
@@ -80,7 +80,6 @@ function newestFirst(db: ReturnType<typeof openHomeBlockDatabase>, scope: Scope,
     .all(...parameters, ...(after === undefined ? [] : [after]), BigInt(size) + 1n) as LibraryRow[];
   return finishCursorPage(rows, size, last => position.encode(Number(last.rowid)));
 }
-const conflict = (message: string) => blueprintsErrors.step_conflict(message);
 
 export class AdoptionStore {
   constructor(private readonly home: string) {}
@@ -202,11 +201,11 @@ export class AdoptionStore {
         .get(preview.preview_id, ...scopeArgs(scope)) as Pick<StoredAdoption, "origin_project" | "adoption_id" | "apply_request" | "selection_json"> | undefined;
       if (!current) throw missing();
       if (current.adoption_id) {
-        if (current.apply_request !== request || current.selection_json !== choice) throw conflict("此预览已按另一组选择采用");
+        if (current.apply_request !== request || current.selection_json !== choice) throw blueprintsErrors.step_conflict("Preview already applied with other choices", { key: "workbench.blueprints.error.already-applied" });
         return current.adoption_id;
       }
       if (db.prepare("SELECT 1 FROM adoptions WHERE actor_id=? AND origin_project IS ? AND origin_detached=0 AND apply_request=?").get(scope.actor_id, current.origin_project, request))
-        throw conflict("这次请求已用于其他预览");
+        throw blueprintsErrors.step_conflict("Request ID reused for another preview", { key: "common.error.conflict" });
       const adoptionId = randomUUID();
       const project = preview.target.kind === "new_project" ? "project-onboarding-" + randomUUID()
         : preview.target.kind === "current_project" ? scope.project_id : null;
@@ -252,7 +251,7 @@ export class AdoptionStore {
       const row = db.prepare(`SELECT undo_operation, undo_request FROM adoptions WHERE adoption_id=? AND ${visible}`)
         .get(adoptionId, ...scopeArgs(scope)) as Pick<StoredAdoption, "undo_operation" | "undo_request"> | undefined;
       if (!row) throw missing();
-      if (row.undo_request === request && row.undo_operation !== op) throw conflict("这次请求已用于另一种操作");
+      if (row.undo_request === request && row.undo_operation !== op) throw blueprintsErrors.step_conflict("Request ID reused for another operation", { key: "common.error.conflict" });
       db.prepare("UPDATE adoptions SET undo_operation=?, undo_request=? WHERE adoption_id=?").run(op, request, adoptionId);
     });
   }

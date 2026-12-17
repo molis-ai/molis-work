@@ -48,12 +48,12 @@ export function requireArtifactAnalysisRecord(
   record: ArtifactVersionRecord | null,
   access: { project_id: string; reference: ArtifactReference },
 ): ArtifactVersionRecord {
-  if (!record || record.project_id !== access.project_id || record.version_uuid !== access.reference.version_uuid) throw new ActionError("actions.subject_unavailable", "当前项目中找不到这个成果版本");
+  if (!record || record.project_id !== access.project_id || record.version_uuid !== access.reference.version_uuid) throw new ActionError("actions.subject_unavailable", "Artifact version not found in this project", { text_key: "common.artifact.artifact-version-not-found" });
   if (record.lifecycle_state !== "active" || record.availability !== "available") {
-    throw new ActionError("actions.subject_unavailable", "这个成果版本已归档或不可用");
+    throw new ActionError("actions.subject_unavailable", "Artifact version archived or unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
   }
   if (!isOwnerKeptVersion(record) && (record.content_kind !== "inline" || record.payload === null)) {
-    throw new ActionError("actions.subject_unavailable", "这个成果版本没有可供分析的正文，请选择文本成果");
+    throw new ActionError("actions.subject_unavailable", "Artifact has no inline content for analysis", { text_key: "workbench.artifacts.error.text-required" });
   }
   return record;
 }
@@ -99,7 +99,7 @@ export function matchArtifactBrowserRoute(pathname: string): ArtifactBrowserRout
   if (pathname === "/artifacts") return { kind: "index", reference: null };
   const match = pathname.match(/^\/(api\/)?artifacts\/versions\/([^/]+)(\/export|\/file)?$/);
   if (!match || (Boolean(match[1]) !== Boolean(match[3]))) return null;
-  if (!isUuid(match[2])) throw artifactsErrors.reference_invalid("成果版本编号无效");
+  if (!isUuid(match[2])) throw artifactsErrors.reference_invalid("Invalid artifact version UUID", { key: "common.error.invalid" });
   // `/file` hands back an imported file's original bytes (A3); `/export` the version's JSON record.
   return { kind: match[3] === "/file" ? "file" : match[1] ? "export" : "detail", reference: { version_uuid: match[2]! } };
 }
@@ -129,6 +129,6 @@ export function artifactVersionPath(reference: ArtifactReference): string {
 
 /** Read-only local interchange; no publication, registration or state change. */
 export function exportArtifactVersion(artifact: ArtifactVersionRecord | null): string {
-  if (!artifact) throw artifactsErrors.version_not_found("当前项目中找不到这个成果版本");
+  if (!artifact) throw artifactsErrors.version_not_found("Artifact version not found in this project", { key: "common.artifact.artifact-version-not-found" });
   return `${JSON.stringify(artifact, null, 2)}\n`;
 }

@@ -144,13 +144,13 @@ export interface SkillAuthoring {
 }
 
 function directInstallPerson(caller: Parameters<ActionHandlerBinding["handle"]>[0]): string {
-  if (!caller.user_action || !isDirectHuman(caller)) throw new ActionError("actions.forbidden", "安装插件只接受本人在界面或命令行里的操作");
+  if (!caller.user_action || !isDirectHuman(caller)) throw new ActionError("actions.forbidden", "Plugin installation requires a direct user action", { text_key: "workbench.plugin-install.error.person-required" });
   return caller.actor_id;
 }
 
 export function pluginInstallPerson(caller: Parameters<ActionHandlerBinding["handle"]>[0]): { project_id: string; actor_id: string } {
   const actor_id = directInstallPerson(caller);
-  if (!caller.project_id) throw new ActionError("actions.project_required", "请选择要安装到的项目");
+  if (!caller.project_id) throw new ActionError("actions.project_required", "Plugin installation requires a target project", { text_key: "workbench.blueprints.error.target-project-required" });
   return { project_id: caller.project_id, actor_id };
 }
 
@@ -195,7 +195,7 @@ export function pluginInstallHandlers(service: PluginInstallService, imports?: S
     }),
     bindActionHandler(pluginInstallActions.homeInstalled, async (_input, caller) => ({ plugins: await service.homeInstalled(caller.locale) })),
     bindActionHandler(pluginInstallActions.installed, async (_input, caller) => {
-      if (!caller.project_id) throw new ActionError("actions.project_required", "请选择一个项目");
+      if (!caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" });
       return { plugins: await service.installed(caller.project_id, caller.locale) };
     }),
     // The person's own, as installing is: a Skill imported here is a package installed here.

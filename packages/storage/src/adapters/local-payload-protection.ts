@@ -12,9 +12,9 @@ export function createLocalPayloadProtection(options:{
   authorize():void;
   hasProtectedData():boolean;
 }):SyncLocalProtection {
-  if(!options.keyRef.trim()||!options.scope.trim()) throw localPayloadErrors.local_payload_invalid('本机正文保护缺少可信作用域');
+  if(!options.keyRef.trim()||!options.scope.trim()) throw localPayloadErrors.local_payload_invalid('Local payload protection lacks a key reference or scope', { key: 'common.error.invalid' });
   const check=()=>options.authorize();
-  const unavailable=():never=>{throw localPayloadErrors.local_payload_key_unavailable('本机同步密钥不可用，原数据已保留');};
+  const unavailable=():never=>{throw localPayloadErrors.local_payload_key_unavailable('Local sync key unavailable', { key: 'workbench.sync-error.key-unavailable' });};
   const identityRef=options.keyRef+':identity',fingerprint=(key:Uint8Array)=>createHash('sha256').update(key).digest('hex');
   const readState=()=>{
     check();const raw=options.secrets.get(options.keyRef);check();const identity=options.secrets.get(identityRef);check();
@@ -45,7 +45,7 @@ export function createLocalPayloadProtection(options:{
     },
     open(sealed,binding){
       check();const {key,identity}=readState();if(!key||!identity)return unavailable();
-      let encrypted:string;try{encrypted=new TextDecoder('utf-8',{fatal:true}).decode(sealed);}catch{throw localPayloadErrors.local_payload_invalid('本机同步密文无效');}
+      let encrypted:string;try{encrypted=new TextDecoder('utf-8',{fatal:true}).decode(sealed);}catch{throw localPayloadErrors.local_payload_invalid('Encrypted local payload is not UTF-8', { key: 'common.error.invalid' });}
       const value=openLocalAead(PREFIX,{key,aad:aad(binding),encrypted});check();return value;
     },
   };

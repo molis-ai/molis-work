@@ -55,7 +55,7 @@ export function grantSurfaceHomeText(sample: HomeReadSample, display: SurfaceHom
     const ref = pages.grantText(scope.project_id, { plugin_id: owner, project_id, actor_id: scope.actor_id, install_id: installation.install_id,
       installation_generation: installation.installation_generation }, keys, () => {
       const now = scope.record(installation);
-      if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(installation, now)) throw new ActionError("actions.forbidden", "首页文字的来源已变化");
+      if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(installation, now)) throw new ActionError("actions.forbidden", "Home text provider changed", { text_key: "workbench.surfaces.error.home-changed" });
     });
     if (ref) text.push({ ref, owner, positions, partition_id: project_id });
   }

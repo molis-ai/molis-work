@@ -37,7 +37,7 @@ export function pageConfirmBox(scope: FrameScope, _L: Translate): ConfirmBox {
       try { await run(); if (scope.alive) dialog.close(accepted); }
       catch (error) {
         if (signal.aborted) return;
-        bad.textContent = error instanceof Error && error.message ? error.message : uiText.text("common.confirm-box.action-failed");
+        molisWorkRequest.show(bad, error, uiText.text("common.confirm-box.action-failed"));
         bad.hidden = false; ok.focus();
       } finally { if (!signal.aborted) working(false); }
     }, { signal });

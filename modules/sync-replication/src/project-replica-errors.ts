@@ -16,5 +16,7 @@ const codes = defineErrorCodes('storage', {
   replica_journal_invalid: 'invalid',
 });
 export function replicaError(reason: keyof typeof codes) {
-  return codes[reason]('storage.' + reason);
+  const key = reason === 'replica_scope_mismatch' || reason === 'replica_identity_scope_mismatch'
+    ? 'common.error.forbidden' : 'common.error.invalid';
+  return codes[reason]('Project replica validation failed: ' + reason, { key });
 }

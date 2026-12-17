@@ -1,3 +1,4 @@
+import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerChip, ComposerCommand, ComposerControl, ComposerFileFact, ComposerHandle, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerSnapshot, ComposerSourcePickItem, ComposerUp } from "./composer-bridge.js";
@@ -246,7 +247,13 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
           // What is missing is the page's to say at the moment of sending, not as the bar last heard it.
           const missing = ai.required?.();
           if (missing) return { state: "failed", message: missing } as ComposerCalls[Op][1];
-          const outcome: ComposerOutcome = await ai.submit(arg as ComposerCalls["submit"][0], signal, acknowledge);
+          let outcome: ComposerOutcome;
+          // A thrown failure crosses as the failed outcome the bar's composer makes of one, keeping the step it names.
+          try { outcome = await ai.submit(arg as ComposerCalls["submit"][0], signal, acknowledge); }
+          catch (error) {
+            const recovery = (error as { recovery?: unknown } | null)?.recovery;
+            return { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}) } as ComposerCalls[Op][1];
+          }
           if (outcome.state !== "unknown") return { ...outcome, ...(outcome.state === "failed" && outcome.unreadable ? { unreadable: [...outcome.unreadable] } : {}) } as ComposerCalls[Op][1];
           const token = ++sequence; checks.set(token, outcome.check);
           return { state: "unknown", check: token } as ComposerCalls[Op][1];

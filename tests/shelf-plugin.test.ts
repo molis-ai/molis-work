@@ -149,13 +149,11 @@ test("admitting a local file copies bytes and refuses to write if the original h
     await writeFile(originPath, createExtractablePdf("changed original"));
     await assert.rejects(
       store.runJob({ recipe: "extract_text", item_id: item.item_id }),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.origin_changed",
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.origin_changed" && error.text_key === "workbench.shelf.error.original-changed",
     );
     await assert.rejects(
       store.runJob({ recipe: "summarize", item_id: item.item_id }),
-      (error: unknown) => isShelfFailure(error)
-        && error.code === "shelf.no_model"
-        && /AI 模型/u.test(error.message),
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" },
     );
   });
 });
@@ -165,7 +163,7 @@ test("a folder over 32 MB is refused whole with a message that says how to split
     const store = openTestShelfStore(home, { extract: extractMaterial });
     const half = Buffer.alloc(16 * 1024 * 1024, 0x61);
     await assert.rejects(store.admitFolder({ name: "big", entries: [{ relative: "a.txt", bytes: half }, { relative: "b.txt", bytes: half }, { relative: "c.txt", bytes: Buffer.from("x") }] }),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large" && error.message === "这个文件夹超过 32 MB，请把它拆成几个小一点的文件夹再放进来");
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large" && error.text_key === "workbench.desktop-shelf.folder-too-large");
     assert.equal((await store.snapshot()).materials.length, 0, "nothing of a refused folder lands on the shelf");
     const fits = await store.admitFolder({ name: "fits", entries: [{ relative: "a.txt", bytes: half }, { relative: "b.txt", bytes: half }] });
     assert.equal(fits.size_bytes, 32 * 1024 * 1024);
@@ -395,7 +393,8 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.equal(host.list()[0]?.contribution_id, SHELF_UI_CONTRIBUTION_ID);
   // Shelf has one surface, its tab in the side panel; the work area has no Shelf stage or directory to render.
   for (const surface of ["directory", "workbench"]) {
-    assert.throws(() => host.render({ contribution_id: SHELF_UI_CONTRIBUTION_ID, surface, model: { primitives } }), /不存在/);
+    assert.throws(() => host.render({ contribution_id: SHELF_UI_CONTRIBUTION_ID, surface, model: { primitives } }),
+      { name: "Error", message: new RegExp(`Unknown .*surface ${surface}$`, "u") });
   }
   const side = drawShelf(() => host.render({ contribution_id: SHELF_UI_CONTRIBUTION_ID, surface: "side", model: { primitives } satisfies ShelfUiModel }));
   assert.match(side, /data-shelf-stage-shell/);
@@ -701,7 +700,9 @@ test("the Shelf plugin routes admit, extract, and do not expose origin paths", a
     headers: headers(),
     body: JSON.stringify({ recipe: "summarize", item_id: first.materials[0]!.item_id }),
   });
-  assert.equal(denied.status, 503, "no model configured is the platform's actions.connection_required, as at Jelly, Todo, Form and Dataset");
+  assert.equal(denied.status, 503);
+  const refusal = await denied.json() as { code: string; text_key: string };
+  assert.deepEqual([refusal.code, refusal.text_key], ["actions.model_required", "common.error.model-required"]);
   const clipResponse = await fetch(`${origin}/api/platform/shelf/clipboard`, {
     method: "POST",
     headers: headers(),
@@ -1048,7 +1049,8 @@ test("Wave 2C Shelf: writeCopy reverts B->A past stale expectedContentHash, enfo
     // L5-16: writeCopy rejects >2,000,000 characters upfront without modifying stored copy.
     await assert.rejects(
       store.writeCopy(item.item_id, "x".repeat(2_000_001)),
-      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large",
+      (error: unknown) => isShelfFailure(error) && error.code === "shelf.too_large"
+        && error.text_key === "workbench.shelf.error.text-too-long" && error.text_args?.limit === 2_000_000,
     );
     assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "alpha");
 

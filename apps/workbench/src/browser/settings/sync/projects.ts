@@ -62,7 +62,7 @@ export function bindProjects({ root, space, request, error }: SyncPage, { sheet,
                 if (row.isConnected) renderRow(row, next);
                 root.querySelector<HTMLElement>("[data-sync-reload]")!?.click();
               } catch (failure) {
-                problem.textContent = (failure as Error).message;
+                molisWorkRequest.show(problem, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
                 problem.hidden = false;
               }
             },
@@ -81,7 +81,7 @@ export function bindProjects({ root, space, request, error }: SyncPage, { sheet,
       sheet("workbench.settings-sync-projects.project-recycle-bin", body, []);
     } catch (failure) {
       error.hidden = false;
-      error.textContent = (failure as Error).message;
+      molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
     }
   });
 }

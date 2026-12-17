@@ -18,23 +18,23 @@ const date=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.pa
 const id=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$/u.test(v);
 
 export function validateProjectSyncKey(key:string,options:ProjectReplicationOptions):void {
-  options.authorize();if(!id(key)||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('此项目不属于可同步的项目资料');
+  options.authorize();if(!id(key)||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('Project is outside the replication scope', { key: 'common.error.forbidden' });
 }
 
 /** Validation is pure: it never creates a project, reads paths, installs plugins or grants access. */
 export function validatePortableProject(key:string,value:unknown,options:ProjectReplicationOptions):PortableProject|PortableTeamProject {
   options.authorize();
-  if(!id(key)||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('此项目不属于可同步的项目资料');
-  if(value===null)throw errors.sync_project_lifecycle('项目删除必须经过项目删除服务，原件已保留');
+  if(!id(key)||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('Project is outside the replication scope', { key: 'common.error.forbidden' });
+  if(value===null)throw errors.sync_project_lifecycle('Project deletion requires lifecycle authorization', { key: 'common.error.conflict' });
   if(!record(value)||!exact(value,options.team?['format','spaceId','project','plugins']:['format','spaceId','project'])||value.format!==1||value.spaceId!==options.spaceId
     ||!record(value.project)||!exact(value.project,['id','title','created_at','updated_at'])||value.project.id!==key
     ||typeof value.project.title!=='string'||!value.project.title.trim()
-    ||!date(value.project.created_at)||!date(value.project.updated_at))throw errors.sync_project_invalid('项目资料格式无效，原件已保留');
+    ||!date(value.project.created_at)||!date(value.project.updated_at))throw errors.sync_project_invalid('Invalid replicated project record', { key: 'common.error.invalid' });
   const project:PortableProject={format:1,spaceId:options.spaceId,project:{id:key,title:value.project.title,created_at:value.project.created_at,updated_at:value.project.updated_at}};
   if(!options.team)return project;
   const plugins=value.plugins;
   if(!Array.isArray(plugins)||!plugins.every(isPluginUuid)||plugins.some((plugin,i)=>i>0&&plugins[i-1]>=plugin))
-    throw errors.sync_project_invalid('项目插件清单格式无效，原件已保留');
+    throw errors.sync_project_invalid('Invalid replicated project plugin list', { key: 'common.error.invalid' });
   return {...project,plugins:[...plugins]};
 }
 
@@ -53,21 +53,21 @@ export function projectReplicationOwner(db:ProjectsSqliteDatabase,options:Projec
     read(key:string):PortableProject|null {
       options.authorize();const p=db.prepare('SELECT project_id,display_name,created_at,updated_at,data_class FROM projects WHERE project_id=?').get(key) as {project_id:string;display_name:string;created_at:string;updated_at:string;data_class:string}|undefined;
       if(!p||db.prepare("SELECT 1 FROM project_recycle WHERE project_id=? AND recycled=1").get(key))return null;
-      if(p.data_class!=='user'||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('此项目不属于可同步的项目资料');
+      if(p.data_class!=='user'||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('Project is outside the replication scope', { key: 'common.error.forbidden' });
       return validatePortableProject(key,{format:1,spaceId:options.spaceId,project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at},
         ...(options.team?{plugins:teamPartitionMembers(db,key)}:{})},options);
     },
     apply(key:string,value:unknown){
       if(value===null){
-        if(!id(key)||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('此项目不属于可同步的项目资料');
-        if(!options.authorizeLifecycle)throw errors.sync_project_lifecycle('项目删除必须经过项目删除服务，原件已保留');
+        if(!id(key)||options.excludedProjectIds.includes(key))throw errors.sync_project_scope('Project is outside the replication scope', { key: 'common.error.forbidden' });
+        if(!options.authorizeLifecycle)throw errors.sync_project_lifecycle('Project deletion requires lifecycle authorization', { key: 'common.error.conflict' });
         options.authorizeLifecycle(key,true);applySyncedProjectRecycle(db,key,true,options.authorize);return;
       }
       const v=validatePortableProject(key,value,options);
       const p=db.prepare('SELECT data_class FROM projects WHERE project_id=?').get(key) as {data_class:string}|undefined;
-      if(!p||p.data_class!=='user')throw errors.sync_project_scope('项目尚未由可信宿主准备，原件已保留');
+      if(!p||p.data_class!=='user')throw errors.sync_project_scope('Project was not prepared for replication', { key: 'common.error.forbidden' });
       if(db.prepare('SELECT 1 FROM project_recycle WHERE project_id=? AND recycled=1').get(key)){
-        if(!options.authorizeLifecycle)throw errors.sync_project_scope('项目恢复必须经过项目删除服务，原件已保留');
+        if(!options.authorizeLifecycle)throw errors.sync_project_scope('Project restoration requires lifecycle authorization', { key: 'common.error.forbidden' });
         options.authorizeLifecycle(key,false);applySyncedProjectRecycle(db,key,false,options.authorize);
       }
       options.authorize();

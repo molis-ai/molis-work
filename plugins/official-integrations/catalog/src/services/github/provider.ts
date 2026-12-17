@@ -1,5 +1,9 @@
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { catalogAction } from "../../fallback-text.js";
+import { providerWords } from "../../provider-words.js";
+import { githubIntegrationManifest } from "./index.js";
 import { githubAccountIdentity, grantedScopes, type GithubAccountIdentity } from "./account-identity.js";
 /**
  * GitHub Connector — live mode by default.
@@ -20,6 +24,8 @@ type ConnectorPort = IntegrationProviderPort;
 type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }>;
 type ConnectorSyncResult = IntegrationProviderSyncResult;
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;
+
+const githubSays = providerWords(() => githubIntegrationManifest, "github");
 
 const FIXTURE_ISSUES: ConnectorIngestItem[] = [
   {
@@ -139,8 +145,8 @@ export function createGithubProvider(opts?: {
           return {
             ok: false,
             status: "disconnected",
-            message: "GitHub 未绑定凭据",
-            action: "在设置中绑定 GitHub Token 或完成 Device Flow",
+            message: "GitHub credentials missing",
+            action: catalogAction("catalog.error.connect"),
           };
         }
         return {
@@ -189,15 +195,15 @@ export function createGithubProvider(opts?: {
         if (!allowFixture) {
           return integrationLiveFailure(
             "needs_auth",
-            "GitHub 未绑定凭据",
-            { action: "在设置中绑定 GitHub Token 或完成 Device Flow" },
+            "GitHub credentials missing",
+            { action: catalogAction("catalog.error.connect") },
           );
         }
         return fixtureSuccess(fixture);
       }
       if (!fetchImpl) {
         return integrationLiveFailure("provider", "GitHub fetch unavailable", {
-          action: "检查本机网络能力后重试",
+          action: catalogAction("catalog.error.network"),
         });
       }
       const previous = githubCursor(cursor);
@@ -215,7 +221,7 @@ export function createGithubProvider(opts?: {
           throw new GithubLiveError(
             "needs_auth",
             403,
-            "请使用带 notifications scope 的 classic PAT 或 OAuth 授权；该端点不支持 fine-grained PAT / GitHub App token",
+            githubSays("github.error.notifications"),
           );
         }
         const synced = await liveSyncNotifications(fetchImpl, token, previous, syncAt);
@@ -257,7 +263,7 @@ function classifyGithubLiveError(e: unknown): ConnectorSyncFailure {
         "needs_auth",
         `GitHub reauth required HTTP ${err.status ?? 401}`,
         {
-          action: err.action || "重新连接带 notifications scope 的 classic PAT 或 OAuth 授权",
+          action: err.action || githubSays("github.error.notifications"),
           httpStatus: err.status,
         },
       );
@@ -265,9 +271,9 @@ function classifyGithubLiveError(e: unknown): ConnectorSyncFailure {
     if (err.kind === "rate_limited") {
       return integrationLiveFailure(
         "rate_limited",
-        "GitHub 暂时限制轮询频率",
+        "GitHub polling rate limited",
         {
-          action: err.action || "等待 GitHub 指定的时间后自动重试",
+          action: err.action || githubSays("github.error.auto-retry"),
           httpStatus: err.status,
           retryAfterAt: err.retryAfterAt,
         },
@@ -277,15 +283,15 @@ function classifyGithubLiveError(e: unknown): ConnectorSyncFailure {
       return integrationLiveFailure(
         "provider",
         `GitHub notifications HTTP ${err.status ?? 0}`.replace(/ HTTP 0$/, " error"),
-        { httpStatus: err.status, action: err.action || "稍后重试同步" },
+        { httpStatus: err.status, action: err.action || catalogAction("catalog.error.retry") },
       );
     }
     return integrationLiveFailure("network", "GitHub notifications network error", {
-      action: "网络恢复后重试",
+      action: catalogAction("catalog.error.network"),
     });
   }
   return integrationLiveFailure("network", "GitHub notifications network error", {
-    action: "网络恢复后重试",
+    action: catalogAction("catalog.error.network"),
   });
 }
 
@@ -335,7 +341,7 @@ function throwGithubResponseError(response: Response, at: Date): never {
     throw new GithubLiveError(
       "rate_limited",
       response.status,
-      `等待到 ${retryAt} 后自动重试`,
+      githubSays("github.error.auto-retry-at", { at: dateArg(retryAt, "datetime-with-seconds") }),
       retryAt,
     );
   }
@@ -343,7 +349,7 @@ function throwGithubResponseError(response: Response, at: Date): never {
     throw new GithubLiveError(
       "needs_auth",
       response.status,
-      "重新连接带 notifications scope 的 classic PAT 或 OAuth 授权",
+      githubSays("github.error.notifications"),
     );
   }
   throw new GithubLiveError("provider", response.status);
@@ -367,7 +373,7 @@ export async function githubWhoami(input: {
 }): Promise<GithubWhoamiResult> {
   const fetchImpl = input.fetchImpl ?? globalThis.fetch?.bind(globalThis);
   if (!fetchImpl) {
-    return { ok: false, failure: "network", message: "GitHub 请求不可用" };
+    return { ok: false, failure: "network", message: "GitHub fetch unavailable" };
   }
   try {
     const identity = await fetchGithubIdentity(fetchImpl, input.token, input.now?.() ?? new Date());

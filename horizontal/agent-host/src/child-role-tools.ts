@@ -27,5 +27,5 @@ export function childRoleToolsFit(execution: AgentRoleExecution, tools: readonly
 
 /** Refuse a child role that reaches past what its own workspace and its parent's tools allow (BL-305: one cap, one message). */
 export function assertChildRoleTools(execution: AgentRoleExecution, tools: readonly string[], hasOwnWorkspace: boolean, parentTools: readonly string[], business = false): void {
-  if (!childRoleToolsFit(execution, tools, hasOwnWorkspace, parentTools, business)) throw agentErrors.role_execution_exceeded("子角色请求了当前父任务未开放的工具与目录");
+  if (!childRoleToolsFit(execution, tools, hasOwnWorkspace, parentTools, business)) throw agentErrors.role_execution_exceeded("Child role exceeds the parent tool or directory scope", { key: "workbench.agent-host.error.child-tools" });
 }

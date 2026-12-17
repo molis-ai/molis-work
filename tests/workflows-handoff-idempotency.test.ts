@@ -15,6 +15,7 @@ import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/mol
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const PROJECT = "project-handoff";
 
@@ -268,10 +269,12 @@ for (const truncated of [false, true]) test(`QEA-64 · a real ${truncated ? "tru
 
   // A fresh unprepared AI link still requires an enabled model and cannot continue.
   const freshFail = await f.request(`${path}/instances/${fresh.instance_id}/continue`, { method: "POST", body: {} });
-  assert.ok(freshFail.status >= 400, `unprepared AI link must fail when model is disabled (${freshFail.status})`);
-  const freshBody = await freshFail.json() as { code?: string; error?: string };
-  assert.equal(freshBody.code, "workflows.not_ready");
-  assert.match(String(freshBody.error ?? ""), /模型/u);
+  assert.equal(freshFail.status, 503, "an unprepared AI link needs an enabled model");
+  const freshBody = await freshFail.json() as { code?: string; text_key?: string; error?: string; recovery?: string };
+  assert.equal(freshBody.code, "actions.model_required");
+  assert.equal(freshBody.text_key, "common.error.model-required");
+  assert.equal(freshBody.recovery, "open_model_settings");
+  assert.equal(freshBody.error, pageText("zh")(freshBody.text_key));
   assert.equal(store.instance(fresh.instance_id).steps[0]!.pending, undefined);
   assert.equal(model.requests.length, calls);
   assert.equal(pages.list().length, 1);

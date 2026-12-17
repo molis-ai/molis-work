@@ -16,7 +16,7 @@ export { isItemPart, isPresentationOverviewReader, isPresentationValuesReader, p
 export { assertSurfaceDescription, type CheckedSurfaceDescription, type SurfaceDrop } from "./surface-description.js";
 
 // The message names the part that is wrong and never echoes a value: a reference can carry another owner's id or a local path.
-const refused = (part: string) => new ActionError("actions.input_invalid", `资料引用无效：${part}`);
+const refused = (part: string) => new ActionError("actions.input_invalid", `Invalid material reference at ${part}`, { text_key: "common.error.invalid" });
 
 /** An object with only these keys. A key outside the contract is refused, so a reference cannot claim an owner, a project or an installation. */
 function closed(value: unknown, part: string, keys: readonly string[]): Record<string, unknown> {

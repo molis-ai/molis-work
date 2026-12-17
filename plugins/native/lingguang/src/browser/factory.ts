@@ -5,7 +5,6 @@ import { installList } from "./list.js";
 import { installLoad } from "./load.js";
 import { installMaterial } from "./material.js";
 import { createPage } from "./page.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountLingguangWorkbench } from "./workbench.js";
 import type { LingguangHost, Spark } from "./types.js";
 
@@ -41,5 +40,5 @@ export default function mountLingguang(host: LingguangHost): void {
     }
   }));
   life.whenVisible(() => () => { if (life.alive && !document.hidden) void page.leaveBlank().catch(() => {}); });
-  void page.loadList().catch((error: unknown) => { page.listFailed(error); throw error; }).then(page.openWanted).catch((error: unknown) => page.showNote(messageOf(error), true));
+  void page.loadList().catch((error: unknown) => { page.listFailed(error); throw error; }).then(page.openWanted).catch((error: unknown) => page.showFailure(error));
 }

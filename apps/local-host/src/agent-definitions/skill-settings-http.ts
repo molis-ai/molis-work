@@ -22,7 +22,7 @@ const FORM_ROUTES = new Set(["/api/skills/trial", "/api/skills/revise", "/api/sk
 export async function handleSkillSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   host: MolisWorkLocalHost, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/skills/")) return false;
-  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "技能设置请求已经结束"));
+  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   // Every other skills request names Skills and states, and gets no room the form needs (MR21-13).
@@ -32,7 +32,7 @@ export async function handleSkillSettingsHttp(request: IncomingMessage, response
       const definition = pathname === "/api/skills/list" ? skillCatalogActions.list : pathname === "/api/skills/set" ? skillCatalogActions.setState : pathname === "/api/skills/body" ? skillCatalogActions.readBodies
         : pathname === "/api/skills/source" ? skillAuthoringActions.read : WORKSHOP_ROUTES.get(pathname);
       if (!definition || method !== "POST") return null;
-      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人管理技能");
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot manage skills", { text_key: "workbench.skill-catalog.error.personal" });
       const caller = { ...await localWebActionContext(host, project, [...new Set([...SKILLS_PERMISSIONS, ...definition.action.permissions])], controller.signal),
         user_action: { source: "web" as const, conversation_ref: `web:${project?.project_id ?? "home"}`, message_ref: `web:${randomUUID()}` } };
       const client = project ? host.actionClient(project) : host.homeActionClient();

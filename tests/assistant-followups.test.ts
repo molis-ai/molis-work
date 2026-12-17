@@ -95,7 +95,7 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     assert.equal((await service.read(sent.work.work_id)).rounds.length, 2);
     assert.match(noticeText(service.notices.notices(null).find(notice => notice.work_id === sent.work.work_id && /错过/.test(noticeText(notice)))!), /错过了「每天六点汇总」/);
     assert.ok(Date.parse(missed!.next_at!) > Date.now(), "the next time is in the future");
-    await assert.rejects(service.followUps.save({ work_id: sent.work.work_id, text: "x", at: "2026-09-01T00:00:00.000Z", label: "过去" }), /之后/);
+    await assert.rejects(service.followUps.save({ work_id: sent.work.work_id, text: "x", at: "2026-09-01T00:00:00.000Z", label: "过去" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.schedule-time" });
     // Decision 91: what the person asks a timed round to do, and what they call it, are kept as written, including when the request exceeds one inline context item.
     const long = `每天看一眼 🟢\n${"细节🟢\n".repeat(6_000)}到此为止`, longLabel = `每天看一眼 🟢${"说法".repeat(200)}`;
     const kept = await service.followUps.save({ work_id: sent.work.work_id, text: `  ${long}  `, at: new Date(Date.now() + 3600_000).toISOString(), label: longLabel });
@@ -208,7 +208,7 @@ test("archiving a work puts its timed rounds away: queued times are cancelled, a
     hold = new Promise(resolve => { release = resolve; });
     await service.send({ work_id: workId, text: "再补一句", request_id: "req-followups-archive-2" }, {});
     await until(async () => (await service.read(workId)).work.state === "running", "a round in progress");
-    await assert.rejects(service.archive(workId, true), (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.kind === "conflict" && /先停止/.test(error.message));
+    await assert.rejects(service.archive(workId, true), (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.kind === "conflict" && error.text_key === "workbench.assistant.error.archive-running");
     assert.equal(store.get("web-user", workId).archived, false);
     hold = null; release!();
     await until(async () => (await service.read(workId)).work.state === "completed", "that round ends");

@@ -69,11 +69,11 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
   const declared = (permission: string) => manifest.permissions.some(item => item.permission === permission);
   const enter = (permissions: readonly string[], writes: boolean, concurrent: boolean) => {
     const scope = currentPluginInvocation();
-    if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.source_pull_call_required("取数与证据读取只能在本插件自己的动作或后台作业里使用");
+    if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw errors.source_pull_call_required("Source pulls and evidence reads require an action or job of this plugin", { key: "common.error.forbidden" });
     const permission = permissions.find(item => scope.caller.permissions.includes(item) && ("definition" in scope ? scope.definition.action.permissions.includes(item) : true));
-    if (!permission) throw errors.source_pull_permission_undeclared(`这次调用没有声明并持有 ${permissions.join(" 或 ")}`);
-    if ("definition" in scope && concurrent && scope.definition.action.scheduling !== "concurrent") throw errors.source_pull_action_not_concurrent("取数的动作必须声明 scheduling: concurrent");
-    if (writes && pluginInvocationReadOnly(scope)) throw errors.source_pull_read_only("只读调用里不能取数");
+    if (!permission) throw errors.source_pull_permission_undeclared("Caller lacks a declared and granted source permission", { key: "common.error.forbidden" });
+    if ("definition" in scope && concurrent && scope.definition.action.scheduling !== "concurrent") throw errors.source_pull_action_not_concurrent("Source pulls require a concurrent action", { key: "common.error.forbidden" });
+    if (writes && pluginInvocationReadOnly(scope)) throw errors.source_pull_read_only("A read-only call cannot pull source data", { key: "common.error.forbidden" });
     return { scope, permission };
   };
   const currentFor = (scope: InvocationScope, permission: string, signal?: AbortSignal) => () => {
@@ -92,7 +92,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
       return { intent_fingerprint: port.plan(checked).intent_fingerprint };
     };
     client.pull = async (request: SourcePullRequest, options: SourcePullOptions): Promise<SourcePullResult> => {
-      if (!options || typeof options.hold !== "function") throw errors.source_pull_hold_invalid("取数必须带 hold：正文写下之前先登记");
+      if (!options || typeof options.hold !== "function") throw errors.source_pull_hold_invalid("A hold is required before writing source content", { key: "common.error.invalid" });
       const { checked, scope, permission } = entered(request, true);
       const signal = AbortSignal.any([scope.signal, options.signal].filter((item): item is AbortSignal => item !== undefined));
       const current = currentFor(scope, permission, signal);
@@ -102,7 +102,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
         signal, current, beforeEffect,
         async hold(content_refs) {
           if (!Array.isArray(content_refs) || content_refs.length === 0 || content_refs.length > 100 || !content_refs.every(ref => typeof ref === "string" && EVIDENCE_REF.test(ref))) {
-            throw errors.source_pull_hold_invalid("登记的正文引用不合法");
+            throw errors.source_pull_hold_invalid("Invalid content reference in source hold", { key: "common.error.invalid" });
           }
           current();
           await options.hold(Object.freeze([...new Set(content_refs)]));
@@ -117,9 +117,9 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     // Pure and read-only: any call of this installation may ask, its action declaring the permission or not, and the permission service is
     // asked as for a read (总规范 §5.9 统筹口径二十四); the person turning the permission off refuses it. Each answer is a copy of plain data.
     const vocabulary = port.vocabulary;
-    const reading = () => enterPluginRead(gate, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, message => errors.source_pull_call_required(message));
+    const reading = () => enterPluginRead(gate, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, message => errors.source_pull_call_required(message, { key: "common.error.forbidden" }));
     const word = (value: unknown, max = 2_048): string => {
-      if (typeof value !== "string" || value.length === 0 || value.length > max) throw errors.source_pull_request_invalid(`参数必须是 1 到 ${max} 个字符的文本`);
+      if (typeof value !== "string" || value.length === 0 || value.length > max) throw errors.source_pull_request_invalid(`Source argument must be text between 1 and ${max} characters`, { key: "common.error.invalid" });
       return value;
     };
     client.vocabulary = Object.freeze<PluginSourceVocabulary>({
@@ -135,7 +135,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
   if (declared(PLUGIN_EVIDENCE_READ_PERMISSION)) {
     client.evidence = Object.freeze({
       async read(content_ref: string): Promise<string | null> {
-        if (typeof content_ref !== "string" || !EVIDENCE_REF.test(content_ref)) throw errors.source_pull_request_invalid("证据正文的引用不合法");
+        if (typeof content_ref !== "string" || !EVIDENCE_REF.test(content_ref)) throw errors.source_pull_request_invalid("Invalid evidence content reference", { key: "common.error.invalid" });
         const { scope, permission } = enter([PLUGIN_EVIDENCE_READ_PERMISSION], false, false);
         currentFor(scope, permission, scope.signal)();
         return port.readEvidence(content_ref);
@@ -147,16 +147,16 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
 }
 
 function checkedRequest(request: unknown): SourcePullRequest {
-  if (!request || typeof request !== "object" || Array.isArray(request)) throw errors.source_pull_request_invalid("取数请求必须是对象");
+  if (!request || typeof request !== "object" || Array.isArray(request)) throw errors.source_pull_request_invalid("Source request must be an object", { key: "common.error.invalid" });
   const value = request as Record<string, unknown>, kind = value.kind;
-  if (typeof kind !== "string" || !Object.hasOwn(REQUEST_FIELDS, kind)) throw errors.source_pull_request_invalid("取数请求的 kind 不认识");
+  if (typeof kind !== "string" || !Object.hasOwn(REQUEST_FIELDS, kind)) throw errors.source_pull_request_invalid("Unknown source request kind", { key: "common.error.invalid" });
   const allowed = REQUEST_FIELDS[kind as SourcePullKind];
   const extra = Object.keys(value).filter(key => !allowed.includes(key));
-  if (extra.length > 0) throw errors.source_pull_request_invalid(`取数请求不认这些字段：${extra.join("、")}`);
-  if (typeof value.operation_id !== "string" || !OPERATION_ID.test(value.operation_id)) throw errors.source_pull_request_invalid("operation_id 不合法");
-  if (typeof value.source_name !== "string" || !value.source_name.length) throw errors.source_pull_request_invalid("source_name 必须是非空文本");
+  if (extra.length > 0) throw errors.source_pull_request_invalid("Source request contains unknown fields", { key: "common.error.invalid" });
+  if (typeof value.operation_id !== "string" || !OPERATION_ID.test(value.operation_id)) throw errors.source_pull_request_invalid("Invalid source operation ID", { key: "common.error.invalid" });
+  if (typeof value.source_name !== "string" || !value.source_name.length) throw errors.source_pull_request_invalid("Source name must be a nonempty string", { key: "common.error.invalid" });
   const base = { operation_id: value.operation_id, source_name: value.source_name };
-  if (typeof value.query !== "string" || !value.query.length) throw errors.source_pull_request_invalid("query 必须是非空文本");
-  if (!Number.isSafeInteger(value.read_pages) || (value.read_pages as number) < 1) throw errors.source_pull_request_invalid("read_pages 必须是正整数");
+  if (typeof value.query !== "string" || !value.query.length) throw errors.source_pull_request_invalid("Source query must be a nonempty string", { key: "common.error.invalid" });
+  if (!Number.isSafeInteger(value.read_pages) || (value.read_pages as number) < 1) throw errors.source_pull_request_invalid("read_pages must be a positive integer", { key: "common.error.invalid" });
   return { kind: "web_query", ...base, query: value.query, read_pages: value.read_pages as number };
 }

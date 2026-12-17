@@ -50,15 +50,15 @@ export function assistantWorkConnections(home: string, store: Choices, work: Sto
       const requested = "connector_category" in input ? input.connector_category : undefined;
       const matching = [...active].filter(category => accounts.get(category)?.some(account => account.connection_id === input.connection_id));
       if (requested !== undefined && !matching.includes(String(requested)))
-        throw assistantErrors.action_revoked("所选账号当前不能用于这个技能需要的连接类别");
+        throw assistantErrors.action_revoked("Account does not match the skill connection category", { key: "workbench.assistant.error.account-mismatch" });
       for (const category of requested === undefined ? matching : [String(requested)]) {
         const candidates = accounts.get(category)!;
         const selected = chosen[category];
         if (selected === input.connection_id || !selected && candidates.length === 1) continue;
         if (selected && candidates.some(account => account.connection_id === selected))
-          throw assistantErrors.action_revoked(JSON.stringify({ reason: "account_already_selected", category, connection_id: selected }));
+          throw assistantErrors.action_revoked("Account already selected for this category", { key: "workbench.assistant.error.account-selected" }, { reason: "account_already_selected", category, connection_id: selected });
         const question = accountQuestion(category, candidates);
-        throw assistantErrors.action_revoked(JSON.stringify({ reason: "account_choice_required", category, question_id: question.id, choices: question.choices }));
+        throw assistantErrors.action_revoked("Account selection required for this work", { key: "workbench.assistant.error.account-required" }, { reason: "account_choice_required", category, question_id: question.id, choices: question.choices });
       }
     }
     return invoke();
@@ -73,23 +73,23 @@ export async function prepareWorkConnectionAnswer(home: string, store: Choices, 
   if (questions.length !== 1 || answers?.length !== 1 || !question || !isAccountQuestionId(question.id)
     || question.type !== "choice" || !question.required || question.multiple
     || answer?.question !== question.index || answer.indexes?.length !== 1 || answer.other !== undefined || answer.value !== undefined) {
-    throw assistantErrors.invalid("请用本工作的账号单选题选择一个账号");
+    throw assistantErrors.invalid("Account selection required for this work", { key: "workbench.assistant.error.account-required" });
   }
   const accounts = await homeCategoryAccounts(home);
   const matched = [...accounts].map(([category, candidates]) => ({ category, current: accountQuestion(category, candidates) }))
     .find(row => row.current.id === question.id);
-  if (!matched) throw assistantErrors.stale("账号候选已变化，请从当前目录重新选择");
+  if (!matched) throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
   const { category, current } = matched;
   const option = question.options.find(row => row.index === answer.indexes![0]);
   const choice = current.choices.find(row => row.label === option?.label);
   if (!choice || !isDeepStrictEqual(current.choices.map(row => row.label), question.options.map(row => row.label))) {
-    throw assistantErrors.stale("账号候选已变化，请从当前目录重新选择");
+    throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
   }
   return () => {
     const chosen = choicesOf(store, work), prior = chosen[category];
     if (prior === choice.connection_id) return;
     if (prior && current.choices.some(row => row.connection_id === prior))
-      throw assistantErrors.conflict("本工作已经选定这个类别的账号");
+      throw assistantErrors.conflict("Account already selected for this category", { key: "workbench.assistant.error.account-selected" });
     store.setSetting(work.actor_id, workConnectionsKey(work.work_id), JSON.stringify({ ...chosen, [category]: choice.connection_id }));
   };
 }

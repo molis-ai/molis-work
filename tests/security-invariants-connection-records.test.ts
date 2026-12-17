@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { withConnectorsStore } from "../apps/local-host/dist/connectors/store.js";
 import assert from "node:assert/strict";
@@ -90,7 +91,7 @@ const port = (count: { sent: number }): PluginConnectionsPort => ({
 test("S-71 RAC-347 the SDK reads a slot's binding only as installation or per_record", () => {
   assert.deepEqual(parsePluginManifest(manifest).connections, manifest.connections);
   for (const binding of ["project", "record", 1, null]) {
-    assert.throws(() => parsePluginManifest({ ...manifest, connections: { slots: [{ slot_id: "feed", service_id: "github", reason: "按来源读取", binding }] } }), /binding/u, String(binding));
+    assert.throws(() => parsePluginManifest({ ...manifest, connections: { slots: [{ slot_id: "feed", service_id: "github", reason: "按来源读取", binding }] } }), declarationRefusal(/binding/u), String(binding));
   }
 });
 

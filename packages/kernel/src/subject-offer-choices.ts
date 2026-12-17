@@ -39,7 +39,7 @@ export interface SubjectOfferChoiceView extends SubjectOfferChoice {
 
 /** Fixed identity fits Jev's 64-character option key; titles and current object inputs are not identity. */
 export function subjectOfferChoiceKey(source: ActionReference, choice: SubjectOfferChoice): string {
-  if (!source.provider_id) throw new ActionError("actions.offer_invalid", "推荐选项必须固定原提供方");
+  if (!source.provider_id) throw new ActionError("actions.offer_invalid", "Offer choice lacks a provider ID", { text_key: "common.error.conflict" });
   return "offer." + createHash("sha256").update(JSON.stringify([source.provider_id, source.capability_id,
     choice.offer_id, choice.action.capability_id])).digest("hex").slice(0, 58);
 }
@@ -55,9 +55,9 @@ export function subjectOfferChoices(directory: readonly ActionView[], subjectKin
       const target = targets.get(JSON.stringify([source.provider_id, action.capability_id]));
       const kinds = choice.subject_kinds ?? view.action.subject_kinds;
       const availability: ActionAvailability = !view.availability.available ? view.availability : !target
-        ? { available: false, code: "actions.missing", reason: "原执行能力尚未注册或当前授权不可访问" }
+        ? { available: false, code: "actions.missing", reason: "Offer action missing or inaccessible", text_key: "common.error.not-found" }
         : target.action.subject_kinds.length && kinds.some(kind => !target.action.subject_kinds.includes(kind))
-          ? { available: false, code: "actions.subject_incompatible", reason: "原执行能力不支持声明的事项类型" } : target.availability;
+          ? { available: false, code: "actions.subject_incompatible", reason: "Offer action does not support the subject kind", text_key: "common.error.invalid" } : target.availability;
       return { ...choice, key: subjectOfferChoiceKey(source, choice), source, action, provider_title: view.provider.title,
         subject_kinds: kinds, availability };
     });

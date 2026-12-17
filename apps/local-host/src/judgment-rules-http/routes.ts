@@ -55,7 +55,7 @@ export class FunctionsHttpRouteTable {
   constructor(handlers: Readonly<Record<string, FunctionsHttpRouteHandler>>) {
     this.bindings = FUNCTIONS_HTTP_ROUTES.map((definition) => {
       const handle = handlers[definition.route_id];
-      if (!handle) throw new Error(`Functions route ${definition.route_id} 没有 Host binding`);
+      if (!handle) throw new Error(`Missing Host binding for functions route ${definition.route_id}`);
       return { ...definition, handle };
     });
   }

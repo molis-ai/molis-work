@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import { pagesActions as actions, pagesContentActions as content, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
-import { bindActionClient, type ActionCallContext, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -125,10 +125,12 @@ test("a new document can be taken back only while unchanged: create names its un
     assert.equal((await bound.invoke(actions.list, {})).items.some(doc => doc.id === created.document.id), false, "taken back while unchanged");
     // Reusing a consumed token is refused with zero rows deleted.
     await assert.rejects(bound.invoke(actions.discard, { id: created.document.id, creation_token: created.creation_token! }), { code: "pages.not_found" });
-    const edited = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
+    const title = "Plan  {version} 📄";
+    const edited = await bound.invoke(actions.create, { title, body: body("v1") });
     assert.ok(edited.creation_token && edited.creation_token !== created.creation_token, "each creation issues a distinct token");
     await bound.invoke(actions.update, { id: edited.document.id, body: body("v2 by the person"), read_version: edited.document.version });
-    await assert.rejects(bound.invoke(actions.discard, { id: edited.document.id, creation_token: edited.creation_token! }), { code: "pages.conflict" });
+    await assert.rejects(bound.invoke(actions.discard, { id: edited.document.id, creation_token: edited.creation_token! }),
+      { code: "pages.conflict", text_key: "pages.error.discard-changed", text_args: { title, version: edited.document.version + 1 } });
     assert.equal((await bound.invoke(actions.get, { id: edited.document.id })).document.version, edited.document.version + 1, "the edited document stays");
   });
 });
@@ -198,7 +200,8 @@ test("an edit an agent made can be taken back while nothing changed since; the p
     // Edited again after the agent's change: the revert refuses and the newer text stays.
     const again = await client.invoke(agent, actions.update, { id: document.id, body: body("v5 by the assistant"), read_version: back.document.version }) as { document: { version: number }; change_id: string };
     await bound.invoke(actions.update, { id: document.id, body: body("v6 by the person"), read_version: again.document.version });
-    await assert.rejects(bound.invoke(actions.revert, { change_id: again.change_id }), { code: "pages.conflict" });
+    await assert.rejects(bound.invoke(actions.revert, { change_id: again.change_id }),
+      { code: "pages.conflict", text_key: "pages.error.revert-changed", text_args: { title: document.title, version: again.document.version + 1 } });
     assert.match(JSON.stringify((await bound.invoke(actions.get, { id: document.id })).document.body), /v6 by the person/);
   });
 });
@@ -210,7 +213,14 @@ test("what an agent writes is what the editor can show: Markdown is converted by
     // Seen with MiniMax-M3: list and table nodes named the way another editor names them. Saved, it opened as an empty page.
     const foreign = { type: "doc" as const, content: [{ type: "bulletList", content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "项目创建于 9 月 28 日" }] }] }] }] };
     await assert.rejects(client.invoke(agent, actions.create, { title: "现状报告", body: foreign }),
-      (error: { code?: string; message?: string }) => error.code === "pages.invalid" && /bullet_list/.test(error.message ?? "") && /markdown/.test(error.message ?? ""));
+      (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "pages.invalid");
+        assert.equal(error.text_key, "pages.error.body-format");
+        assert.match(error.message, /bullet_list/);
+        assert.match(error.message, /markdown/);
+        return true;
+      });
     assert.equal((await typed.invoke(caller, actions.list, {})).items.length, 0, "nothing was saved");
     const { document } = await typed.invoke(agent, actions.create, { markdown: "# Q4 plan 项目现状报告\n\n## 目标清单\n\n| 目标 | 状态 |\n| --- | --- |\n| 卡片测试 | 待开始 |\n\n- 进展一\n- 进展二" });
     assert.equal(document.title, "Q4 plan 项目现状报告", "the Markdown's own heading names the page");
@@ -335,7 +345,7 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     const [other] = (await bound.invoke(actions.intakeOffers, selection({}, "x".repeat(160) + "other"))).offers;
     assert.notEqual((await bound.invoke(actions.create, other!.input as never)).document.id, first.document.id);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
-    await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), body: body("别的内容") } as never), { code: "pages.unavailable", message: /同一个请求的内容已改变，请重新发起/u });
+    await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), body: body("别的内容") } as never), { code: "pages.unavailable", text_key: "pages.error.creation-changed" });
     // Without a request id, create behaves as it always did and issues a one-time creation token.
     const withoutId = await bound.invoke(actions.create, { title: "无请求号" });
     assert.equal(typeof withoutId.creation_token, "string");
@@ -343,7 +353,7 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     assert.equal((await bound.invoke(actions.list, {})).items.length, 3);
     // A request whose document has been deleted since is not made again, and says so in create's own words.
     await bound.invoke(actions.delete, { id: first.document.id });
-    await assert.rejects(bound.invoke(actions.create, offer!.input as never), { code: "pages.unavailable", message: /这个请求已完成，但其中的文档已被删除；不会重新创建/u });
+    await assert.rejects(bound.invoke(actions.create, offer!.input as never), { code: "pages.unavailable", text_key: "pages.error.creation-removed" });
     await assert.rejects(client.invoke({ ...caller, permissions: ["pages:write"] }, actions.intakeOffers, selection({})), { code: "actions.forbidden" });
   });
 });
@@ -405,8 +415,16 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
         // A document edited or deleted while the model writes still returns the paid candidate (decision 70); nothing is written.
         const outcome = mode === "edit" || mode === "delete"
           ? pending.then(result => assert.deepEqual(result, { text: "Actual candidate", command: "rewrite", style: undefined }))
-          : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
-            : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /模型没有返回文字/
+          : mode === "failure" ? assert.rejects(pending, (error: unknown) => {
+            assert.ok(error instanceof ActionError);
+            assert.equal(error.code, "plugin.model_failed");
+            assert.equal(error.kind, "upstream");
+            assert.ok(error.message.trim());
+            assert.doesNotMatch(error.message, /Fixture model failure/);
+            return true;
+          })
+          : assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" }
+            : mode === "empty" ? { code: "pages.invalid", text_key: "pages.error.no-text" }
             : { name: "AbortError" });
         if (!["missing", "failure", "empty"].includes(mode)) {
           await entered;

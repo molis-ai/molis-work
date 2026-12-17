@@ -18,7 +18,7 @@ export async function* subtaskInputSessions(work: StoredWork, ports: {
   const accept = async (sessionId: string, pluginId: string, installId: string | undefined) => {
     const owner = (await adapter.sessionLifecycle?.read({ runtime_id: "prologue", session_id: sessionId }))?.owner;
     if (!installId || !owner || owner.actor_id !== ports.actorId || owner.project_id !== ownerOf(work)
-      || owner.plugin_id !== pluginId || owner.install_id !== installId) throw assistantErrors.scope("原输入会话不属于这项工作的当前授权主人");
+      || owner.plugin_id !== pluginId || owner.install_id !== installId) throw assistantErrors.scope("Input session outside current authority", { key: "common.error.forbidden" });
     sessions.add(sessionId);
   };
   if (work.session_id) { await accept(work.session_id, ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID); yield work.session_id; }

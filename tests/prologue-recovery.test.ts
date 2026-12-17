@@ -177,7 +177,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
     assert.equal(restored.latest_run?.ended_at, before.ended_at);
     assert.deepEqual(restored.latest_run?.turns, before.turns);
     assert.deepEqual(restored.latest_run?.activity, before.activity);
-    await assert.rejects(adapter.control(handle.ref, { kind: "resume" }), /历史执行没有活动控制句柄/);
+    await assert.rejects(adapter.control(handle.ref, { kind: "resume" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
     const next = await adapter.start({ ...request, task: "这是明确的新一轮" });
     assert.notEqual(next.ref.run_id, handle.ref.run_id);
     assert.equal(next.ref.session_id, session.session_id);
@@ -185,7 +185,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
     // A delayed stop aimed at an older run must not overwrite the newer run's
     // persisted start index with the old control closure's captured snapshot.
     // This older handle was restored and correctly refuses control.
-    await assert.rejects(adapter.control(handle.ref, { kind: "stop" }), /历史执行没有活动控制句柄/);
+    await assert.rejects(adapter.control(handle.ref, { kind: "stop" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -283,8 +283,8 @@ test("incomplete SDK recovery remains readable but refuses a blind restart or st
   assert.deepEqual(first.queued_inputs?.map(input => input.text), ["顺便看注册接口"], "RC-18: a round stopped for checking is not live; what waits shows beside 核对并继续");
   assert.equal(first.latest_run?.ended_at, null);
   assert.equal(first.latest_run?.turns[0]?.text, "原始要求");
-  await assert.rejects(adapter.start({ session } as AgentStartRequest), /结果未知/);
-  await assert.rejects(adapter.control(ref, { kind: "stop" }), /历史执行没有活动控制句柄/);
+  await assert.rejects(adapter.start({ session } as AgentStartRequest), { code: "agent.session_busy", text_key: "workbench.prologue.error.session-recovery" });
+  await assert.rejects(adapter.control(ref, { kind: "stop" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
   assert.equal(starts, 0);
 });
 
@@ -326,7 +326,7 @@ test("durable interrupted prefix retains content, settled tools and one closed q
       assert.equal(view?.awaiting_input[0]?.answerable, false);
       assert.equal(view!.usage.unavailable_reason, "interrupted");
       if (closed) assert.match(view!.turns.at(-1)!.text, /已保存的正文/);
-      await assert.rejects(adapter.control(ref, { kind: "resume" }), /历史执行没有活动控制句柄/);
+      await assert.rejects(adapter.control(ref, { kind: "resume" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
     } finally { await adapter.close(); }
   }
 });
@@ -346,7 +346,11 @@ test("replay maps user stop intent only after an actual SDK cancellation, never 
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
     const view = await adapter.readSession({ session_id: ref.session_id, runtime_id: "prologue" });
     assert.equal(view.latest_run?.phase, terminal === "cancelled" ? "stopped" : terminal === "unknown" ? "reconcile-required" : terminal);
-    if (terminal === "cancelled") assert.equal(view.latest_run?.stop_reason, "已停止");
+    if (terminal === "cancelled") {
+      // The person's own stop: the page reads the category, and the developer words only say so.
+      assert.equal(view.latest_run?.stop_category, "stopped");
+      assert.equal(view.latest_run?.stop_reason, "Stopped");
+    }
   }
 });
 
@@ -473,7 +477,7 @@ for (const persistence of ["delayed", "failed"] as const) {
     assert.equal(final.turns[1]?.at, holding.turns[1]?.at);
     assert.deepEqual(timing?.turns, final.turns.map(({ turn_id, at }) => ({ turn_id, at })));
     if (persistence === "failed") {
-      assert.match(final.stop_reason!, /显示时间未能保存/);
+      assert.match(final.stop_reason!, /Display timing was not saved/);
       assert.doesNotMatch(final.stop_reason!, /private storage/);
     }
     await adapter.close();
@@ -571,11 +575,11 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
     assert.equal((await adapter.readSession(session)).latest_run?.phase, "reconcile-required");
     assert.equal((await adapter.read(ref)).awaiting_input[0]?.answerable, false);
     assert.equal((await adapter.read(ref)).awaiting_input[0]?.prompt, "是否执行测试？");
-    await assert.rejects(adapter.recovery!.close(session, "another-run", 1), /不属于/);
+    await assert.rejects(adapter.recovery!.close(session, "another-run", 1), { code: "agent.run_unknown", text_key: "workbench.agent-host.error.round-wrong-session" });
     const closing = adapter.recovery!.close(session, ref.run_id, 1);
     await atClose;
-    await assert.rejects(adapter.recovery!.close(session, ref.run_id, 1), /仍在执行/);
-    await assert.rejects(adapter.start({ session } as AgentStartRequest), /需要核对/);
+    await assert.rejects(adapter.recovery!.close(session, ref.run_id, 1), { code: "agent.session_busy", text_key: "workbench.agent-host.error.round-still-busy" });
+    await assert.rejects(adapter.start({ session } as AgentStartRequest), { code: "agent.session_busy", text_key: "workbench.prologue.error.session-recovery" });
     release(); await closing;
     const view = await adapter.readSession(session);
     assert.equal(view.recovery, undefined);

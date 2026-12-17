@@ -1,7 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { ActionCard } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionCard, ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 
 /** Identifier lengths: a format, not a cap on what a brief holds (decision 70 keeps no business limit on sentences, cites or versions). */
 export const BRIEF_LIMITS = { id: 200, request_id: 200 } as const;
@@ -72,7 +72,9 @@ export interface ProposalConflict { claim_id: string; mine: string | null; their
 export interface BriefProposal { proposal_id: string; base_version: number; created_at: string; produced_by: ProducedBy; body: BriefBody; conflicts: ProposalConflict[] }
 /** `unknown`: the run ended without a result this brief could record (cancelled, the page closed, the target did not confirm). The person checks at the owner's and clears it. */
 export type NextMarkState = "later" | "handed" | "running" | "done" | "failed" | "stale" | "unknown";
-export interface NextMark { option_id: string; state: NextMarkState; card?: ActionCard; actor_id: string; at: string }
+/** Keep the called action's refusal with its card. The brief page reads the card's outcome in its own language. */
+export type NextCard = ActionCard & { failure?: Pick<ActionErrorBody, "code" | "text_key" | "text_args"> };
+export interface NextMark { option_id: string; state: NextMarkState; card?: NextCard; actor_id: string; at: string }
 
 /** One line of the comparison of two versions: nothing here is stored, it is computed from the two bodies. */
 export type BriefChange =

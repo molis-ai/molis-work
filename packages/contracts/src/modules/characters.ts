@@ -254,11 +254,11 @@ export interface CharactersCommand {
 }
 
 export function parseCharacterContent(value: unknown): CharacterContent {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Character 内容无效");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a character object");
   const x = value as Record<string, unknown>;
   if (typeof x.character_id !== "string" || !x.character_id.trim() || x.character_id.length > 200
     || typeof x.title !== "string" || !x.title.trim()
-    || typeof x.instructions !== "string") throw new Error("Character 正文或来源不完整");
+    || typeof x.instructions !== "string") throw new Error("Missing character content or source");
   return { character_id: x.character_id, title: x.title, instructions: x.instructions,
     host_tools: parseCharacterTools(x.host_tools),
     ...(x.action_tools === undefined ? {} : { action_tools: x.action_tools === null ? null : parseExactActionReferences(x.action_tools) }),
@@ -269,6 +269,6 @@ export function parseCharacterContent(value: unknown): CharacterContent {
 export function parseCharacterTools(value: unknown): string[] | null {
   if (value === null) return null;
   if (!Array.isArray(value) || value.some(tool => typeof tool !== "string"
-    || !/^[a-z][a-z0-9-]{0,79}$/.test(tool)) || new Set(value).size !== value.length) throw new Error("Character 工具范围无效或重复");
+    || !/^[a-z][a-z0-9-]{0,79}$/.test(tool)) || new Set(value).size !== value.length) throw new Error("Invalid or duplicate character tool");
   return [...value] as string[];
 }

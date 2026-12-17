@@ -7,22 +7,25 @@ import { importSkipped, requireCognia, requireImportFile, type ImportFile, type 
 import { SKIP_REASON } from "./import-reasons.js";
 export const contentHash = (data: Uint8Array | string): string => createHash("sha256").update(data).digest("hex");
 export function safeRelativePath(value: unknown): string {
-  requireCognia(typeof value === "string" && value.length > 0 && [...value].length <= 1000 && !/[\x00-\x1f\\]/u.test(value), "资料路径无效");
-  requireCognia(!posix.isAbsolute(value) && !/^[a-z]:/iu.test(value) && value.split("/").every(p => p && p !== "." && p !== ".."), "资料路径不能越过来源目录"); return value;
+  requireCognia(typeof value === "string" && value.length > 0 && [...value].length <= 1000 && !/[\x00-\x1f\\]/u.test(value),
+    "Invalid material path", { key: "cognia.error.path-invalid" });
+  requireCognia(!posix.isAbsolute(value) && !/^[a-z]:/iu.test(value) && value.split("/").every(p => p && p !== "." && p !== ".."),
+    "Material path must be relative to the source folder", { key: "cognia.error.path-outside-source" });
+  return value;
 }
 export function decodeFile(file: ImportFile): { bytes: Buffer; body: string; mime: string; text: boolean } {
   const type = fileType(file.path);
-  requireImportFile(type, SKIP_REASON.unsupported, "暂不支持此文件类型");
-  requireImportFile(typeof file.data === "string", SKIP_REASON.unreadable, "文件编码无效");
-  requireImportFile(file.data.length <= Math.ceil(type.limit / 3) * 4, SKIP_REASON.tooLarge, "文件超过大小限制");
-  requireImportFile(file.data.length % 4 === 0 && !/[^A-Za-z0-9+/=]/u.test(file.data), SKIP_REASON.unreadable, "文件编码无效");
+  requireImportFile(type, SKIP_REASON.unsupported, "Unsupported import file type", { key: "cognia.skip.unsupported" });
+  requireImportFile(typeof file.data === "string", SKIP_REASON.unreadable, "Missing encoded file data", { key: "common.error.invalid" });
+  requireImportFile(file.data.length <= Math.ceil(type.limit / 3) * 4, SKIP_REASON.tooLarge, "Encoded file exceeds the size limit", { key: "cognia.skip.too-large" });
+  requireImportFile(file.data.length % 4 === 0 && !/[^A-Za-z0-9+/=]/u.test(file.data), SKIP_REASON.unreadable, "Invalid base64 file data", { key: "common.error.invalid" });
   const bytes = Buffer.from(file.data, "base64");
-  requireImportFile(bytes.toString("base64") === file.data, SKIP_REASON.unreadable, "文件编码无效");
-  requireImportFile(bytes.length <= type.limit, SKIP_REASON.tooLarge, "文件超过大小限制");
+  requireImportFile(bytes.toString("base64") === file.data, SKIP_REASON.unreadable, "Noncanonical base64 file data", { key: "common.error.invalid" });
+  requireImportFile(bytes.length <= type.limit, SKIP_REASON.tooLarge, "Decoded file exceeds the size limit", { key: "cognia.skip.too-large" });
   let body = "";
   if (type.text) {
     try { body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-    catch { throw importSkipped(SKIP_REASON.unreadable, "正文不是有效 UTF-8"); }
+    catch { throw importSkipped(SKIP_REASON.unreadable, "File text is not valid UTF-8", { key: "cognia.skip.unreadable" }); }
   }
   return { bytes, body, ...type };
 }

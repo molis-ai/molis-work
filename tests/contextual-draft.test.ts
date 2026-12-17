@@ -1,3 +1,4 @@
+import { textModelUnavailable } from "../apps/local-host/dist/host-complete-text.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SHELF_PLUGIN_ID } from "@molis-ai/molis-work-module-shelf/surface";
@@ -358,9 +359,20 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
   const gone = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"), { scope: "draft-b", actor_id: "user", actions: () => recorder(off).actions }); });
   await new Promise<void>(resolve => gone.listen(0, "127.0.0.1", resolve));
   try {
-    const response = await fetch(`http://127.0.0.1:${(gone.address() as AddressInfo).port}/api/contextual/draft`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request_id: "r7", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "x" }) });
-    assert.deepEqual([response.status, (await response.json() as { code: string }).code], [409, "contextual.unavailable"], "a disabled plugin has no entry to draft for");
+    const ask = (request_id: string) => fetch(`http://127.0.0.1:${(gone.address() as AddressInfo).port}/api/contextual/draft`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ request_id, action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "x" }),
+    });
+    const response = await ask("r7");
+    const disabled = await response.json() as { code: string; text_key: string };
+    assert.deepEqual([response.status, disabled.code, disabled.text_key],
+      [409, "contextual.unavailable", "workbench.contextual.error.unavailable"], "a disabled plugin has no entry to draft for");
+    const missing = textModelUnavailable("起草");
+    off[0] = { ...off[0]!, availability: missing };
+    const model = await ask("r8");
+    const refusal = await model.json() as { code: string; text_key: string; text_args: unknown; recovery: string };
+    assert.deepEqual([model.status, refusal.code, refusal.text_key, refusal.text_args, refusal.recovery],
+      [503, "actions.model_required", missing.text_key, missing.text_args, "open_model_settings"]);
   } finally { gone.close(); }
 });
 

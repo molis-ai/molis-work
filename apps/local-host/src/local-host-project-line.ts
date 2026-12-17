@@ -61,14 +61,14 @@ export function normalizeReference(reference: LocalHostProjectReference): LocalH
     storage_key: reference.storage_key.trim(),
   };
   if (!normalized.project_id || !normalized.storage_key) {
-    throw hostErrors.project_invalid("Local Host Project reference 不能为空");
+    throw hostErrors.project_invalid("Empty project reference", { key: "common.error.invalid" });
   }
   return normalized;
 }
 
 function assertSameIdentity(current: LocalHostProjectReference, next: LocalHostProjectReference): void {
   if (current.project_id !== next.project_id || current.storage_key !== next.storage_key) {
-    throw hostErrors.project_identity_conflict(`同一 storage_key 不能映射到不同 Project: ${current.project_id} / ${next.project_id}`);
+    throw hostErrors.project_identity_conflict("Storage key maps to different projects", { key: "common.error.invalid" });
   }
 }
 
@@ -179,7 +179,7 @@ export class ProjectLine<Runtime> {
   observeActivity(reference: LocalHostProjectReference, owner: AbortSignal): AbortSignal {
     this.host.assertRunning();
     const normalized = normalizeReference(reference), entry = this.entries.get(normalized.storage_key);
-    if (!entry || !this.isReady(entry)) throw hostErrors.project_closing("这个 Project 的 Local Host runtime 不可用");
+    if (!entry || !this.isReady(entry)) throw hostErrors.project_closing("Project runtime unavailable", { key: "workbench.local.error.project-closed" });
     assertSameIdentity(entry.reference, normalized);
     const lifetime = AbortSignal.any([owner, entry.observing.signal]);
     lifetime.throwIfAborted();
@@ -208,7 +208,7 @@ export class ProjectLine<Runtime> {
     this.host.assertProjectAvailable?.(normalized.project_id);
     this.assertCompatibleReference(normalized);
     if (this.closingKeys.has(normalized.storage_key)) {
-      throw hostErrors.project_closing("这个 Project 的 Local Host runtime 正在关闭");
+      throw hostErrors.project_closing("Project runtime closing", { key: "workbench.local.error.project-closing" });
     }
     const existing = this.entries.get(normalized.storage_key);
     if (inLanguagePreview() && existing?.state !== "ready") throw languagePreviewUnavailable();
@@ -246,7 +246,7 @@ export class ProjectLine<Runtime> {
     this.host.assertRunning();
     const sameProject = [...this.entries.values()].find(entry => entry.reference.project_id === reference.project_id);
     if (sameProject && sameProject.reference.storage_key !== reference.storage_key) {
-      throw hostErrors.project_identity_conflict("同一 Project 不能同时使用两个存储位置");
+      throw hostErrors.project_identity_conflict("Project already bound to another storage location", { key: "common.error.invalid" });
     }
     const existing = this.entries.get(reference.storage_key);
     if (existing) assertSameIdentity(existing.reference, reference);
@@ -367,7 +367,7 @@ export class ProjectLine<Runtime> {
   }
 
   private async closeEntry(storageKey: string, entry: RuntimeEntry<Runtime>): Promise<boolean> {
-    entry.state = "closing"; entry.observing.abort(this.host.running() ? hostErrors.project_closing("这个 Project 的 Local Host runtime 正在关闭") : new ActionError("actions.host_closed", "能力所在运行环境已关闭"));
+    entry.state = "closing"; entry.observing.abort(this.host.running() ? hostErrors.project_closing("Project runtime closing", { key: "workbench.local.error.project-closing" }) : new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" }));
     this.closingKeys.add(storageKey);
     try {
       await entry.operationTail;

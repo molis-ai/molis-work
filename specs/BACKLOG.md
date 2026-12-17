@@ -54,6 +54,8 @@
 
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）与 [BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）；原 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测已满足并移入[移除记录](../docs/backlog-removed.md)。
 
+第 `91B-1` 批（工作台整体设计落地）合入后登记的三项交接余项见 [BL-b91b1-characters-edit-permission-actions](backlog/BL-b91b1-characters-edit-permission-actions.md)（Characters「谁能修改」单角色编辑权后端查询/授权/撤权动作）、[BL-b91b1-side-files-binary-original-export](backlog/BL-b91b1-side-files-binary-original-export.md)（侧栏文件截断二进制原件宿主受控下载/系统打开动作）与 [BL-b91b1-sessions-workbench-organize-entry](backlog/BL-b91b1-sessions-workbench-organize-entry.md)（Sessions 工作台内「开始整理」入口）。
+
 ### 状态与状态机
 
 

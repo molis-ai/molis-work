@@ -161,6 +161,22 @@ test("writing in a page, the frame recedes until the focus leaves the page", san
   await b.waitFor("!document.body.hasAttribute('data-writing')");
 });
 
+test("when undo expires the current plugin tab keeps focus and Tab reaches its close button", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click(`[data-titlebar-tabs] [data-plugin="${PAGES}"] [data-tab-close]`);
+  const current = `[data-titlebar-tabs] [data-plugin="${TODO}"][aria-current]`;
+  const focused = `document.activeElement.matches('${current} .tab-item-trigger')`;
+  assert.ok(await b.evaluate(focused));
+  assert.ok(await b.evaluate("document.querySelector('[data-tab-undo]')?.checkVisibility()"));
+  await b.waitFor("!document.querySelector('[data-tab-undo]')");
+  assert.ok(await b.evaluate(focused), "the selected tab is still focused after the undo button leaves");
+  await b.key("Tab");
+  assert.ok(await b.evaluate(`document.activeElement.matches('${current} [data-tab-close]')`));
+});
+
 test("a split stands in the top strip: each pane's tabs over its own sheet, clear of the keys at both ends", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

@@ -117,8 +117,6 @@ export const createPluginGroups = ({
         undoLabel(record),
     );
     if (closed.length > 10) closed.shift();
-    clearTimeout(undoTimer);
-    undoTimer = setTimeout(() => apply(), UNDO_MS + 20);
     return record;
   };
   /** Something closed elsewhere in the workspace (a tab of the right side) joins the same way back; it says how it reopens. */
@@ -140,9 +138,11 @@ export const createPluginGroups = ({
   };
   const recent = () => closed.slice(-5).reverse();
   /** The way back after closing a group, at the end of the strip it was closed in: a pane's, or the right side's ("side"). */
-  const undoChip = (paneId: string) => {
+  const undoChip = (paneId: string, expire: (chip: HTMLButtonElement) => void) => {
     const last = closed.at(-1);
-    if (!last || last.until < Date.now() || last.record.paneId !== paneId) return null;
+    if (!last || last.record.paneId !== paneId) return null;
+    const remaining = last.until - Date.now();
+    if (remaining <= 0) return null;
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "tab-undo-chip";
@@ -156,6 +156,11 @@ export const createPluginGroups = ({
       event.stopPropagation();
       reopen();
     });
+    // A split or merge can move the chip to a new strip. Keep the original deadline.
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => {
+      if (chip.isConnected) expire(chip);
+    }, remaining);
     return chip;
   };
   /** The plugin tab's own menu entries. */

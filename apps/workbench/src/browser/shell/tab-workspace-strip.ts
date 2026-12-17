@@ -415,7 +415,14 @@ export function createStrip(
     scrollArea.append(pad);
     // What stays at the visible end of the strip, never scrolled away (07-1 S3, scheme A): the way back after a group closed,
     // the way out of 独看, and 全部标签, which appears once the tabs no longer fit (shareTabStrip says when; a phone always shows it).
-    const undo = workspace.pluginGroups.undoChip(pane.id);
+    const undo = workspace.pluginGroups.undoChip(pane.id, (chip) => {
+      // Redrawing the strip would detach the tab the person is using.
+      const focused = document.activeElement;
+      chip.remove();
+      shareTabStrip(scrollArea);
+      if (focused === chip || (focused === all && all.hidden))
+        strip.querySelector<HTMLElement>('[data-cover-close], .tab-item-trigger[aria-selected="true"]')?.focus();
+    });
     if (undo) fragment.append(undo);
     if (workspace.state.solo?.paneId === pane.id)
       fragment.append(

@@ -404,6 +404,8 @@ The person’s project page can collect a full `source_context` from each visibl
 
 用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 
+`readData` 请求失败时，框内可读取 `message`、`code`、`status`、`callId`、`recovery`。把错误交给 SDK 的失败提示，用 `stepOf(error)` 核对可用操作。保留已显示的内容，等人选择重试。HTTP 响应正文留在框外。
+
 ## 状态与状态机
 
 手写插件在 Manifest 申报 `state_machines`；主人的代码通过 SDK 的 `/state-machine` 声明业务转换。校验只读静态声明，输出申报的机器、状态和家族。现行 Manifest 格式允许省略此字段。状态的家族从 UI 合同取，落库仍走普通写动作的授权与 CAS。Manifest 写法见 [elements.md](../../skills/molis-plugin-dev/elements.md)，平台能力的现行取值见[平台词表](../../packages/contracts/src/platform/state-vocabulary.ts)。代码在 `start` 的返回值里用 `state_machines: [machine.describe()]` 交出自己运行的状态机时，平台在启动前把它和 Manifest 逐台核对（编号、版本、状态与家族、起始与终止状态），不一致就不启动并指出是哪一台；随宿主发布的插件必须交出，本地开发的插件交出才核对，模板已带这一行。已申报的状态机可用 `state_machines.list`、`state_machines.get` 查询，插件停用或没启动也读得到。

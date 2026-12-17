@@ -1,6 +1,6 @@
 {
   "revision": "a81f8d5740cbe57a4d9d72dabd2ba4076ea314aa",
-  "generatedAt": "2026-12-17T23:06:08Z",
+  "generatedAt": "2026-12-17T23:24:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6655,15 +6655,17 @@
         "3374",
         "3377",
         "3365",
-        "3378"
+        "3378",
+        "3379"
       ],
       "openPrs": [
         "3365",
-        "3378"
+        "3378",
+        "3379"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2、#3378 codex/129-2-deliver-split-tab-v2。此前创作台隔离预览与正式页面统一默认函数入口。剩余主区、设置、弹层和宿主渲染清理继续推进。",
+      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2、#3378 codex/129-2-deliver-split-tab-v2、#3379 codex/129-2-deliver-goals-list。此前创作台隔离预览与正式页面统一默认函数入口。剩余主区、设置、弹层和宿主渲染清理继续推进。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

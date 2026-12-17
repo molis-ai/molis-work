@@ -501,6 +501,15 @@
     "code": "actions.input_invalid",
     "error": "请填写「object」。"
   },
+  "POST <project>/api/publishing/preview": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "items",
+      "kinds",
+      "projects"
+    ]
+  },
   "GET <project>/api/contextual/surfaces": {
     "status": 200,
     "type": "application/json",

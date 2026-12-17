@@ -1,10 +1,11 @@
-import datetime,json,os,re,sys,collections
+import collections,datetime,json,os,re,subprocess,sys
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 from data import FINAL
 DATA,TPL,OUT=sys.argv[1:4]
 d=json.load(open(DATA));N={n['id']:n for n in d['nodes']};T=d['batches']
 MOVED=set(d['moved']);STEP_BATCHES=set(d['step_batches'])
 from pathlib import Path
+from fetch_prs import parse_iso_utc
 from progress import progress_for
 from projection import project_status
 roadmap=Path(sys.argv[4])
@@ -94,14 +95,30 @@ for b in out:
     for item in b['items']:
         if item['anchor'] in titles:
             item['display']=titles[item['anchor']]
-now_utc=datetime.datetime.now(datetime.timezone.utc)
-generated_at=now_utc.strftime('%Y-%m-%dT%H:%M:%SZ')
-generated_short=now_utc.strftime('%Y-%m-%d %H:%M UTC')
-foot=f'路线书 {revision[:9]} · 更新于 {generated_short} · 进展依据为基线状态表、合入 main 的 PR 回执和开放 PR。'
+# Derive a deterministic timestamp from the inputs so unchanged runs produce identical output
+# and never spam gh-pages commits or exhaust GitHub Pages build quotas.
+timestamps=[]
+rev_proc=subprocess.run(['git','show','-s','--format=%cI',revision],cwd=roadmap,text=True,capture_output=True,check=False)
+if rev_proc.returncode==0 and rev_proc.stdout.strip():
+    ts=parse_iso_utc(rev_proc.stdout.strip())
+    if ts:timestamps.append(ts)
+for pr in open_prs:
+    ts=parse_iso_utc(pr.get('updatedAt'))
+    if ts:timestamps.append(ts)
+for pr in merged_receipts:
+    ts=parse_iso_utc(pr.get('updatedAt') or pr.get('mergedAt'))
+    if ts:timestamps.append(ts)
+if timestamps:
+    latest=max(timestamps)
+    updated_at=latest.strftime('%Y-%m-%dT%H:%M:%SZ')
+    foot=f'路线书 {revision[:9]} · 数据截至 {latest.strftime("%Y-%m-%d %H:%M UTC")} · 进展依据为基线状态表、合入 main 的 PR 回执和开放 PR。'
+else:
+    updated_at=''
+    foot=f'路线书 {revision[:9]} · 进展依据为基线状态表、合入 main 的 PR 回执和开放 PR。'
 progress=progress_for(roadmap,out,open_prs,merged_prs,merged_receipts)
 data=dict(final=FINAL,batches=out,edges=edges,state={},order={b:i for i,b in enumerate(B)},
           topics=stage_topics(out,N.values(),d['lanes']),foot=foot,revision=revision,
-          generatedAt=generated_at,progress=progress)
+          updatedAt=updated_at,progress=progress)
 linked={int(n) for entry in data['progress'].values() for n in entry.get('openPrs',())}
 data['otherPrs']=[dict(number=pr['number'], title=pr.get('title','')) for pr in open_prs if pr['number'] not in linked]
 encoded=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')
@@ -111,7 +128,7 @@ for asset in ('delivery-order.css','delivery-order.js'):
 html=html.replace('/*DATA*/null',encoded)
 document='<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
 open(OUT,'w').write(document+html+'</body></html>\n')
-status_payload=project_status(out,progress,revision,generated_at,data['otherPrs'],cutoff)
+status_payload=project_status(out,progress,revision,updated_at,data['otherPrs'],cutoff)
 status_out=Path(OUT).with_name('status.json')
 status_out.write_text(json.dumps(status_payload,ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
 print('批次',len(out),'边',len(edges),'有子项拆分',sum(x['split'] for x in out),'有开工条件',sum(bool(x['cond']) for x in out),'字节',len(html.encode()))

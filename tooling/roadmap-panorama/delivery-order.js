@@ -171,10 +171,11 @@ function goalCloseout(r,record){
   const parts=[...new Set(deliveries.flatMap(row=>row.i.display?.requires?.[r.code]||[]))];
   const block=[
     '<!-- delivery',
+    '# status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）',
     'item: '+r.code,
-    'status: done   # done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）',
-    ...(parts.length?['# parts: '+parts.join(', ')+'   # 仅 status: partial 且下游只等指定分片时取消注释']:[]),
-    'note: 一句话说明本次交付与剩余项',
+    'status: done',
+    ...(parts.length?['# 仅 status: partial 且下游只等指定分片时取消下一行注释（可选：'+parts.join('、')+'）','# parts: '+parts.join(', ')]:[]),
+    'note: 本次完成内容（partial 时写清剩余项）',
     '-->'
   ].join('\n');
   const lines=[

@@ -23,7 +23,8 @@ export const WORKTREES_REL_DIR = path.join(".claude", "worktrees");
 export const BUILD_CACHE_REL_DIR = path.join("node_modules", ".cache", "molis-work-build");
 
 const LANE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
-const CLAIM_ID_RE = /^(?:[0-9]+[A-Za-z]?|(?:SRV|REL)-[0-9]+)-(?:[0-9]+[A-Za-z]?(?:-[0-9]+)?|[A-Za-z]+(?:-[0-9]+)?)$/;
+const CLAIM_ID_RE =
+  /^(?:(?:[0-9]+[A-Za-z]?|(?:SRV|REL)-[0-9]+)-(?:[0-9]+[A-Za-z]?(?:[/-][0-9A-Za-z]+)?|[A-Za-z]+(?:-[0-9]+)?)|(?:57|76|90|REL-5|SRV-1))$/;
 const TSCONFIG_FILE_RE = /^tsconfig(?:\.[^/\\]+)?\.json$/;
 
 const USAGE = [
@@ -115,9 +116,10 @@ export function buildDraftPrBody(claimId, title) {
     "",
     "```markdown",
     "<!-- delivery",
+    "# status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）",
     `item: ${claimId}`,
     "status: done",
-    "note: 一句话说明本次交付与剩余项",
+    "note: 本次完成内容（partial 时写清剩余项）",
     "-->",
     "```",
   ].join("\n");
@@ -494,7 +496,8 @@ function main() {
     } else {
       const pushCode = runCommand("git", ["push", "-u", "origin", plan.branch], plan.worktreePath);
       if (pushCode !== 0) {
-        status.draftPr = `push failed (run \`git push -u origin ${plan.branch}\` and \`gh pr create --draft --base main --title "${plan.draftPr.title}"\` once online)`;
+        const quotedTitle = JSON.stringify(plan.draftPr.title);
+        status.draftPr = `push failed (run \`git push -u origin ${plan.branch}\` and \`gh pr create --draft --base main --title ${quotedTitle}\` once online)`;
       } else {
         const prRes = spawnSync(
           "gh",
@@ -513,12 +516,14 @@ function main() {
           ],
           { cwd: plan.worktreePath, encoding: "utf8" },
         );
-        if (prRes.status === 0) {
+        if (!prRes.error && prRes.status === 0) {
           const url = (prRes.stdout || "").trim().split("\n").pop() || "created";
           status.draftPr = `ok (${url})`;
         } else {
-          const detail = (prRes.stderr || prRes.stdout || "").trim();
-          status.draftPr = `pushed branch; gh pr create failed (${detail || `exit ${prRes.status}`})`;
+          const detail = prRes.error
+            ? prRes.error.message
+            : (prRes.stderr || prRes.stdout || "").trim() || `exit ${prRes.status}`;
+          status.draftPr = `pushed branch; gh pr create failed (${detail})`;
         }
       }
     }

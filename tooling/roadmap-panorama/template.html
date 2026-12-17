@@ -800,7 +800,7 @@ function showPop(a){
 }
 function itemBody(i,free,hasSource=false){
   const out=[];
-  if(i.unrecordedPrs.length)out.push(el('p','ib-n','合入前在交付 PR 中核对状态表。当前主干尚未登记 '+i.unrecordedPrs.map(n=>'#'+n).join('、')+'。'));
+  if(i.unrecordedPrs.length)out.push(el('p','ib-n','合入前请在 PR 正文补齐交付回执块（<!-- delivery ... -->），合入 main 后自动结算：'+i.unrecordedPrs.map(n=>'#'+n).join('、')+'。'));
   if(i.dependencyReview)out.push(el('p','ib-n',i.dependencyReview));
   for(const r of i.externalPrereqs||[]){
     const p=el('div','ib-n');

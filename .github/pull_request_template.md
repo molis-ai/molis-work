@@ -80,9 +80,11 @@ CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）�
 
 ```markdown
 <!-- delivery
+# status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）
 item: <交付号，如 91-3>
-status: done   # done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）
-# parts: 127-2a   # 仅 status: partial 且下游只等指定分片时填写
-note: 一句话说明本次交付与剩余项
+status: done
+# 仅 status: partial 且下游只等指定分片时取消下一行注释：
+# parts: 127-2a
+note: 本次完成内容（partial 时写清剩余项）
 -->
 ```

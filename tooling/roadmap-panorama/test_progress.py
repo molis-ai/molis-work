@@ -232,6 +232,33 @@ class ProgressTest(unittest.TestCase):
         self.assertEqual((row['s'], row['prs']), ('部分合入', ['4201']))
         self.assertIn('未附交付回执', row['note'])
 
+    def test_open_pr_opt_out_does_not_claim_and_unverified_baseline_is_not_cleared_by_receipt(self):
+        a = item('91', '3', '`91-3` · 助理')
+        a['display'] = {'code': '91-3'}
+        b = item('91', '4', '`91-4` · Coding')
+        b['display'] = {'code': '91-4'}
+        batch = {'id': '91', 'items': [a, b], 'nodes': []}
+        open_prs = [
+            dict(pr(4300, 'lane/91-3-docs', 'docs(91-3): 仅说明'), body='<!-- delivery\nnone\n-->'),
+        ]
+        records = {'batch-91-item-4': {'s': '已合入', 'prs': [9999]}}
+        receipts = [{
+            'number': 4301,
+            'title': 'feat(91-4): Coding',
+            'branch': 'lane/91-4',
+            'mergedAt': '2026-12-18T02:00:00Z',
+            'body': '<!-- delivery\nitem: 91-4\nstatus: done\nnote: 补交\n-->',
+        }]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / STATUS_FILE
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(records, ensure_ascii=False))
+            mapped = progress_for(tmp, [batch], open_prs, {4301}, merged_receipts=receipts)
+        self.assertEqual(mapped[a['anchor']]['s'], '待认领')
+        self.assertNotIn('openPrs', mapped[a['anchor']])
+        self.assertEqual(mapped[b['anchor']]['s'], '待核实')
+        self.assertIn('4301', mapped[b['anchor']]['prs'])
+
 
 if __name__ == '__main__':
     unittest.main()

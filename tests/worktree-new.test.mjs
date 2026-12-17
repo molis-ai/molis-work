@@ -269,7 +269,7 @@ test("parseArgs, validateClaimId, planWorktree, and buildDraftPrBody support --c
   assert.throws(() => parseArgs(["91-3-assistant", "--title", "缺少 claim"]), /--title requires --claim/);
   assert.throws(() => parseArgs(["91-3-assistant", "--claim"]), /--claim requires a value/);
 
-  for (const good of ["91-3", "91B-2", "62-4A", "62-4B-1", "REL-2-1", "SRV-3-A"]) {
+  for (const good of ["91-3", "91B-2", "62-4A", "62-4B-1", "62-2/3", "57", "76", "90", "REL-5", "SRV-1", "REL-2-1", "SRV-3-A"]) {
     assert.equal(validateClaimId(good).ok, true, `expected ${good} to be valid`);
   }
   for (const bad of ["", "91", "bad id", "../91-3", "--flag"]) {

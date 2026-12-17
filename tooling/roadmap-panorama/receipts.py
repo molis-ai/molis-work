@@ -4,15 +4,11 @@ A pull request targeting main declares its roadmap delivery outcome once inside
 an HTML comment outside fenced code blocks:
 
     <!-- delivery
+    # status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）
     item: 91-3
     status: done
     note: 助理流式回答、任务板与输入合入，CUI-14～23 验收通过
     -->
-
-Supported statuses:
-- done:     marks the delivery 已合入
-- partial:  marks the delivery 部分合入 (optional `parts` lists verified slices)
-- followup: appends the PR and note without changing an already-merged status
 
 Use `<!-- delivery\nnone\n-->` for PRs whose title or branch mentions a delivery
 code but should not update roadmap progress.
@@ -24,7 +20,9 @@ VALID_STATUSES = {'done', 'partial', 'followup'}
 ALLOWED_KEYS = {'item', 'status', 'note', 'parts'}
 BLOCK_RE = re.compile(r'<!--\s*delivery(?:\s*\r?\n|\s+)(.*?)-->', re.S | re.I)
 KEY_LINE_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\s*[:：]\s*(.*)$')
+INLINE_COMMENT_RE = re.compile(r'\s+#.*$')
 PLACEHOLDER_RE = re.compile(r'<[^>\n]+>')
+TEMPLATE_NOTE_PREFIX = '一句话说明本次交付'
 FENCE_RE = re.compile(r'^\s*(`{3,}|~{3,})')
 
 
@@ -54,8 +52,12 @@ def strip_fenced_code(text):
     return ''.join(out)
 
 
+def _strip_inline_comment(raw):
+    return INLINE_COMMENT_RE.sub('', raw).strip()
+
+
 def _split_parts(raw):
-    cleaned = raw.strip()
+    cleaned = _strip_inline_comment(raw)
     if cleaned.startswith('[') and cleaned.endswith(']'):
         cleaned = cleaned[1:-1].strip()
     if not cleaned:
@@ -85,8 +87,8 @@ def _parse_section(lines):
         fields[key] = value
         current_key = key
 
-    item = fields.get('item', '').strip().strip('`')
-    status = fields.get('status', '').strip().strip('`').lower()
+    item = _strip_inline_comment(fields.get('item', '')).strip('`')
+    status = _strip_inline_comment(fields.get('status', '')).strip('`').lower()
     note = fields.get('note', '').strip()
     parts_raw = fields.get('parts', '')
 
@@ -96,8 +98,8 @@ def _parse_section(lines):
         raise ReceiptError(f'交付项 {item} 缺少有效的 status（可选 done / partial / followup）')
     if status not in VALID_STATUSES:
         raise ReceiptError(f'交付项 {item} 的 status {status!r} 无效，仅允许 done / partial / followup')
-    if PLACEHOLDER_RE.search(note):
-        raise ReceiptError(f'交付项 {item} 的 note 仍含占位符，请填写真实说明')
+    if note.startswith(TEMPLATE_NOTE_PREFIX):
+        raise ReceiptError(f'交付项 {item} 的 note 仍是模板占位文案，请填写真实说明')
 
     parts = _split_parts(parts_raw) if parts_raw else []
     if parts and status != 'partial':
@@ -154,11 +156,17 @@ def parse_receipts(body):
     return {'present': True, 'opt_out': opt_out, 'entries': entries}
 
 
-def resolve_delivery_item(raw_item, anchors, owners, aliases):
-    """Resolve a delivery code or anchor to a single canonical anchor."""
+def resolve_delivery_item(raw_item, anchors, owners, aliases, codes=None):
+    """Resolve a delivery code, display.code, alias, or anchor to a single canonical anchor."""
     key = raw_item.strip().lower()
     if key in anchors:
         return key
+    if codes and key in codes:
+        candidates = codes[key]
+        if len(candidates) == 1:
+            return next(iter(candidates))
+        if len(candidates) > 1:
+            raise ReceiptError(f'交付项 {raw_item!r} 对应多个锚点 {sorted(candidates)}，请改写精确编号或锚点')
     candidates = owners.get(key) or aliases.get(key) or ()
     if len(candidates) == 1:
         return next(iter(candidates))
@@ -171,13 +179,15 @@ def format_receipt_template(item_code, parts=()):
     """Render a copyable delivery receipt block for prompts and gate errors."""
     lines = [
         '<!-- delivery',
+        '# status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）',
         f'item: {item_code}',
-        'status: done   # done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）',
+        'status: done',
     ]
     if parts:
-        lines.append(f'# parts: {", ".join(parts)}   # 仅 status: partial 且下游只等指定分片时取消注释')
+        lines.append(f'# 仅 status: partial 且下游只等指定分片时取消下一行注释（可选：{", ".join(parts)}）')
+        lines.append(f'# parts: {", ".join(parts)}')
     lines.extend([
-        'note: 一句话说明本次交付内容（partial 时写清剩余项）',
+        'note: 本次完成内容（partial 时写清剩余项）',
         '-->',
     ])
     return '\n'.join(lines)

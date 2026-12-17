@@ -45,12 +45,16 @@ def _behind_origin_main(repo_root):
 
 
 def _extract_ref(repo_root, ref, dest):
+    dest.mkdir(parents=True, exist_ok=True)
     archive = subprocess.run(
         ['git', 'archive', ref, '--', 'tooling/roadmap-panorama', 'specs/post-anticorruption-roadmap'],
         cwd=repo_root,
         capture_output=True,
-        check=True,
+        check=False,
     )
+    if archive.returncode != 0:
+        detail = archive.stderr.decode('utf-8', errors='replace').strip()
+        raise ValueError(f'无法读取 Git 引用 {ref!r}：{detail}')
     subprocess.run(['tar', '-x', '-C', str(dest)], input=archive.stdout, check=True)
     rev = subprocess.run(['git', 'rev-parse', ref], cwd=repo_root, text=True, capture_output=True, check=True).stdout.strip()
     return dest, rev
@@ -120,6 +124,8 @@ def compute_live_status(repo_root, *, ref=None, offline=False, verify_baseline=F
         tools_dir = work_root / 'tooling/roadmap-panorama'
         roadmap_dir = work_root / 'specs/post-anticorruption-roadmap'
         cutoff_path = tools_dir / 'receipt-cutoff.json'
+        if not cutoff_path.exists():
+            cutoff_path = TOOLS / 'receipt-cutoff.json'
         cutoff = json.loads(cutoff_path.read_text(encoding='utf-8')).get('mergedAfter', '') if cutoff_path.exists() else ''
 
         batches = _assemble_batches(tools_dir, roadmap_dir, revision, scratch)
@@ -130,7 +136,8 @@ def compute_live_status(repo_root, *, ref=None, offline=False, verify_baseline=F
         if not offline:
             repo = repo_slug or detect_repo(repo_root)
             open_prs = fetch_open_prs(repo)
-            merged_receipts = fetch_merged_receipts(repo, cutoff)
+            if cutoff:
+                merged_receipts = fetch_merged_receipts(repo, cutoff)
             if verify_baseline:
                 merged_prs = {row['number'] for row in fetch_merged_numbers(repo)}
             else:
@@ -147,7 +154,15 @@ def compute_live_status(repo_root, *, ref=None, offline=False, verify_baseline=F
         linked = {int(n) for entry in progress.values() for n in entry.get('openPrs', ())}
         other_prs = [{'number': pr['number'], 'title': pr.get('title', '')} for pr in open_prs if pr['number'] not in linked]
         generated_at = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        return project_status(batches, progress, revision, generated_at, other_prs, cutoff)
+        status = project_status(batches, progress, revision, generated_at, other_prs, cutoff)
+        alias_map = {}
+        for b in batches:
+            for item in b['items']:
+                disp = item.get('display') or {}
+                code = disp.get('code') or f"{b['id']}-{item['id']}"
+                for alias in disp.get('aliases', ()):
+                    alias_map.setdefault(alias.lower(), []).append(code)
+        return status, alias_map
 
 
 GROUP_LABELS = {
@@ -195,7 +210,7 @@ def _print_detail(entry):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('codes', nargs='*', help='可选：指定交付号查看详情（如 91-3 91B-2 128-1）')
+    parser.add_argument('codes', nargs='*', help='可选：指定交付号、分片号或锚点查看详情（如 91-3 127-2a 62-2/3）')
     parser.add_argument('--json', action='store_true', help='输出机器可读 JSON')
     parser.add_argument('--ref', help='按指定 Git 引用读取路线书（如 origin/main）')
     parser.add_argument('--offline', action='store_true', help='跳过 GitHub 拉取，仅按本地基线计算')
@@ -207,19 +222,25 @@ def main(argv=None):
     parser.add_argument('--repo', help='覆盖 GitHub 仓库（owner/name）')
     args = parser.parse_args(argv)
 
-    repo_root = _repo_root()
-    if not args.ref and not args.json:
-        behind = _behind_origin_main(repo_root)
-        if behind > 0:
-            print(f'提示：当前分支落后 origin/main {behind} 个提交，可用 --ref origin/main 查看最新主干。', file=sys.stderr)
+    try:
+        repo_root = _repo_root()
+        if not args.ref and not args.json:
+            behind = _behind_origin_main(repo_root)
+            if behind > 0:
+                print(f'提示：当前分支落后 origin/main {behind} 个提交，可用 --ref origin/main 查看最新主干。', file=sys.stderr)
 
-    status = compute_live_status(
-        repo_root,
-        ref=args.ref,
-        offline=args.offline,
-        verify_baseline=args.verify_baseline,
-        repo_slug=args.repo,
-    )
+        status, alias_map = compute_live_status(
+            repo_root,
+            ref=args.ref,
+            offline=args.offline,
+            verify_baseline=args.verify_baseline,
+            repo_slug=args.repo,
+        )
+    except (RuntimeError, ValueError, OSError, subprocess.CalledProcessError) as err:
+        print(f'roadmap:status 失败：{err}', file=sys.stderr)
+        if not args.offline:
+            print('提示：请确认已登录 gh CLI 且网络可达，或传 --offline 仅查看本地基线。', file=sys.stderr)
+        return 1
 
     if args.codes:
         lookup = {k.lower(): v for k, v in status['deliveries'].items()}
@@ -229,6 +250,8 @@ def main(argv=None):
         for raw in args.codes:
             key = raw.strip().lower()
             hit = lookup.get(key) or anchor_lookup.get(key)
+            if not hit and key in alias_map and len(alias_map[key]) == 1:
+                hit = lookup.get(alias_map[key][0].lower())
             if hit:
                 found.append(hit)
             else:

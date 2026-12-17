@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pr_gate import check_delivery_pr, check_no_new_reviews
 from progress import STATUS_FILE
-from receipts import ReceiptError, parse_receipts
+from receipts import ReceiptError, format_receipt_template, parse_receipts
 
 
 def make_batch(batch_id, deliveries):
@@ -68,6 +68,26 @@ class ReceiptsParserTest(unittest.TestCase):
         self.assertTrue(opt['opt_out'])
         self.assertEqual(opt['entries'], [])
 
+    def test_parses_inline_comments_and_technical_angle_brackets_in_note(self):
+        body = (
+            "<!-- delivery\n"
+            "item: 91-3  # inline hint\n"
+            "status: partial   # done | partial | followup\n"
+            "parts: 127-2a, 127-2c  # optional slices\n"
+            "note: 补齐 <Home>/tools、<iframe> 与 Map<string, number>（见 #3290）\n"
+            "-->\n"
+        )
+        parsed = parse_receipts(body)
+        entry = parsed['entries'][0]
+        self.assertEqual(entry['item'], '91-3')
+        self.assertEqual(entry['status'], 'partial')
+        self.assertEqual(entry['parts'], ['127-2a', '127-2c'])
+        self.assertIn('<Home>/tools', entry['note'])
+        self.assertIn('#3290', entry['note'])
+
+        tpl = format_receipt_template('91-3').replace('本次完成内容（partial 时写清剩余项）', '完成流式回答')
+        self.assertEqual(parse_receipts(tpl)['entries'][0]['status'], 'done')
+
     def test_rejects_invalid_receipts(self):
         bad_bodies = [
             "<!-- delivery\n-->",
@@ -77,6 +97,7 @@ class ReceiptsParserTest(unittest.TestCase):
             "<!-- delivery\nitem: 91-3\nstatus: followup\n-->",
             "<!-- delivery\nitem: 91-3\nstatus: done\nparts: 91-3a\n-->",
             "<!-- delivery\nitem: 91-3\nstatus: done\nextra: x\n-->",
+            "<!-- delivery\nitem: 91-3\nstatus: done\nnote: 一句话说明本次交付与剩余项\n-->",
             "<!-- delivery\nnone\n-->\n<!-- delivery\nitem: 91-3\nstatus: done\n-->",
             "<!-- delivery\nitem: 91-3\nstatus: done\n---\nitem: 91-3\nstatus: done\n-->",
         ]
@@ -91,6 +112,9 @@ class PrGateTest(unittest.TestCase):
             make_batch('91', [('3', '`91-3` · 助理', {'code': '91-3'})]),
             make_batch('104', [('2', '`104-2` · 报错', {'code': '104-2'})]),
             make_batch('127', [('2', '`127-2` · 提示词', {'code': '127-2', 'aliases': ['127-2a', '127-2c']})]),
+            make_batch('62', [('2', '`62-2/3` · 组合目录', {'code': '62-2/3'})]),
+            make_batch('57', [('1', '个人工作走通', {'code': '57'})]),
+            make_batch('130', [('1', '行业规划技能', {'code': '130-1'})]),
         ]
 
     def run_gate(self, records, *, pr_number=4000, title='feat(91-3): 助理流式回答', branch='lane/91-3-assistant',
@@ -199,6 +223,31 @@ class PrGateTest(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn('128.1', errors[0])
         self.assertIn('--common 128', errors[0])
+
+    def test_resolves_composite_and_single_gate_display_codes_and_rejects_duplicate_anchors(self):
+        for code, title, branch in [
+            ('62-2/3', 'feat(62-2/3): 项目模型与出站边界', 'lane/62-2-3'),
+            ('57', 'gate(57): 个人工作验收', 'gate/57-closeout'),
+        ]:
+            body = f'<!-- delivery\nitem: {code}\nstatus: done\nnote: 全部完成\n-->'
+            errors, _ = self.run_gate({}, title=title, branch=branch, body=body)
+            self.assertEqual(errors, [], code)
+
+        dup = '<!-- delivery\nitem: 91-3\nstatus: done\nnote: a\n---\nitem: batch-91-item-3\nstatus: done\nnote: b\n-->'
+        errors, _ = self.run_gate({}, body=dup)
+        self.assertTrue(any('重复指向同一交付锚点' in e for e in errors))
+
+    def test_rejects_receipts_against_paused_or_unverified_deliveries_using_base_state(self):
+        paused_base = {'batch-130-item-1': {'s': '暂停', 'note': '本期暂停'}}
+        body = '<!-- delivery\nitem: 130-1\nstatus: done\nnote: 强行合入\n-->'
+        errors, _ = self.run_gate({}, title='feat(130-1): x', branch='lane/130-1',
+                                  body=body, base_records=paused_base)
+        self.assertTrue(any('已暂停' in e for e in errors))
+
+        unverified_base = {'batch-91-item-3': {'s': '已合入', 'prs': [9999]}}
+        body_91 = '<!-- delivery\nitem: 91-3\nstatus: done\nnote: 补交\n-->'
+        errors, _ = self.run_gate(unverified_base, body=body_91, merged_prs=set(), base_records=unverified_base)
+        self.assertTrue(any('待核实' in e for e in errors))
 
 
 if __name__ == '__main__':

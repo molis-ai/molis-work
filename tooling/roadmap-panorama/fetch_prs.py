@@ -1,12 +1,26 @@
 """Fetch open PRs, merged PR numbers, and post-cutoff merged PR receipts from GitHub."""
 
 import argparse
+import datetime
 import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+
+def parse_iso_utc(raw):
+    """Parse an ISO-8601 timestamp into a timezone-aware UTC datetime, or None if empty."""
+    if not raw:
+        return None
+    text = raw.strip()
+    if text.endswith('Z'):
+        text = text[:-1] + '+00:00'
+    dt = datetime.datetime.fromisoformat(text)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(datetime.timezone.utc)
 
 
 def detect_repo(cwd=None):
@@ -36,7 +50,7 @@ def _gh_api(endpoint, extra_args=()):
 
 
 def fetch_open_prs(repo):
-    rows = []
+    seen = {}
     page = 1
     while True:
         raw = _gh_api(f'repos/{repo}/pulls?state=open&base=main&per_page=100&page={page}')
@@ -44,21 +58,24 @@ def fetch_open_prs(repo):
         if not items:
             break
         for pr in items:
-            rows.append({
+            seen[pr['number']] = {
                 'number': pr['number'],
                 'title': pr.get('title') or '',
                 'branch': (pr.get('head') or {}).get('ref') or '',
                 'login': (pr.get('user') or {}).get('login') or '',
                 'isDraft': bool(pr.get('draft', False)),
-            })
+                'body': pr.get('body') or '',
+                'updatedAt': pr.get('updated_at') or '',
+            }
         if len(items) < 100:
             break
         page += 1
-    return rows
+    return [seen[n] for n in sorted(seen)]
 
 
 def fetch_merged_receipts(repo, cutoff_iso):
     """Fetch PRs merged into main after cutoff_iso, stopping once updated_at <= cutoff_iso."""
+    cutoff_dt = parse_iso_utc(cutoff_iso) if cutoff_iso else None
     seen = {}
     page = 1
     while True:
@@ -70,23 +87,25 @@ def fetch_merged_receipts(repo, cutoff_iso):
             break
         stop = False
         for pr in items:
-            updated = pr.get('updated_at') or ''
-            if cutoff_iso and updated and updated <= cutoff_iso:
+            updated_dt = parse_iso_utc(pr.get('updated_at'))
+            if cutoff_dt and updated_dt and updated_dt <= cutoff_dt:
                 stop = True
                 break
             merged_at = pr.get('merged_at')
-            if merged_at and (not cutoff_iso or merged_at > cutoff_iso):
+            merged_dt = parse_iso_utc(merged_at)
+            if merged_dt and (cutoff_dt is None or merged_dt > cutoff_dt):
                 seen[pr['number']] = {
                     'number': pr['number'],
                     'title': pr.get('title') or '',
                     'branch': (pr.get('head') or {}).get('ref') or '',
                     'body': pr.get('body') or '',
                     'mergedAt': merged_at,
+                    'updatedAt': pr.get('updated_at') or merged_at,
                 }
         if stop or len(items) < 100:
             break
         page += 1
-    return sorted(seen.values(), key=lambda pr: (pr['mergedAt'], pr['number']))
+    return sorted(seen.values(), key=lambda pr: (parse_iso_utc(pr['mergedAt']), pr['number']))
 
 
 def fetch_merged_numbers(repo):

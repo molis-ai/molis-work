@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+import tempfile
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
@@ -49,6 +50,31 @@ def _load_batches_for_gate(data_path, titles_path):
     return batches
 
 
+def _settled_from_base(roadmap_dir, batches, merged, merged_receipts, base_status_path, verify_baseline):
+    if base_status_path and Path(base_status_path).exists():
+        with tempfile.TemporaryDirectory() as tmp:
+            base_root = Path(tmp)
+            target = base_root / STATUS_FILE
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(Path(base_status_path).read_text(encoding='utf-8'), encoding='utf-8')
+            return progress_for(
+                base_root,
+                batches,
+                open_prs=(),
+                merged_prs=merged,
+                merged_receipts=merged_receipts,
+                verify_baseline=verify_baseline,
+            )
+    return progress_for(
+        roadmap_dir,
+        batches,
+        open_prs=(),
+        merged_prs=merged,
+        merged_receipts=merged_receipts,
+        verify_baseline=verify_baseline,
+    )
+
+
 def check_delivery_pr(
     roadmap_dir,
     batches,
@@ -69,20 +95,14 @@ def check_delivery_pr(
     """
     errors = []
     notes = []
-    anchors, owners, aliases = index_deliveries(batches)
+    anchors, owners, aliases, codes = index_deliveries(batches)
     merged = {int(n) for n in merged_prs}
 
-    # Compute current settled state (baseline + already-merged receipts, no open PR overlay).
-    settled = progress_for(
-        roadmap_dir,
-        batches,
-        open_prs=(),
-        merged_prs=merged,
-        merged_receipts=merged_receipts,
-        verify_baseline=verify_baseline,
-    )
+    # Compute current settled state against base delivery-status.json + already-merged receipts
+    # so in-PR edits to delivery-status.json cannot mask state transition violations.
+    settled = _settled_from_base(roadmap_dir, batches, merged, merged_receipts, base_status_path, verify_baseline)
 
-    owned_anchor = match_pr_anchor({'title': pr_title, 'branch': pr_branch}, owners, aliases)
+    owned_anchor = match_pr_anchor({'title': pr_title, 'branch': pr_branch}, owners, aliases, codes)
 
     parsed = None
     try:
@@ -94,12 +114,18 @@ def check_delivery_pr(
         if parsed['opt_out']:
             notes.append('PR 已显式声明 `<!-- delivery none -->`，合入后不更新路线图交付状态。')
         else:
+            seen_anchors = set()
             for entry in parsed['entries']:
                 try:
-                    anchor = resolve_delivery_item(entry['item'], anchors, owners, aliases)
+                    anchor = resolve_delivery_item(entry['item'], anchors, owners, aliases, codes)
                 except ReceiptError as err:
                     errors.append(str(err))
                     continue
+                if anchor in seen_anchors:
+                    errors.append(f'同一个 PR 的回执重复指向同一交付锚点 {anchor}（{entry["item"]}）')
+                    continue
+                seen_anchors.add(anchor)
+
                 item_obj = anchors[anchor]
                 code = (item_obj.get('display') or {}).get('code') or entry['item']
                 allowed = allowed_parts_for(item_obj)
@@ -111,7 +137,15 @@ def check_delivery_pr(
                 cur_state = settled[anchor]['s']
                 cur_prs = settled[anchor]['prs']
                 action = entry['status']
-                if action == 'partial' and cur_state == '已合入':
+                if cur_state == '待核实':
+                    errors.append(
+                        f'交付项 {code} 当前为「待核实」，请先修清基线或前序回执问题再合入。'
+                    )
+                elif cur_state == '暂停' and action != 'followup':
+                    errors.append(
+                        f'交付项 {code} 当前已暂停，合入前请先解除暂停，或改用 status: followup / none。'
+                    )
+                elif action == 'partial' and cur_state == '已合入':
                     errors.append(
                         f'交付项 {code} 当前已合入，不能使用 status: partial；'
                         '已合入后的小修/验收整改/文档请改用 status: followup。'

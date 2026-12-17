@@ -9,7 +9,8 @@ claim board; decision 90 forbids reading our own prose back with patterns):
   from their structured `<!-- delivery ... -->` receipt block (no per-PR edit
   to delivery-status.json required);
 - the merged PR list from GitHub confirms every baseline PR really reached main;
-- open PRs whose branch or title names a delivery mark it in progress.
+- open PRs whose branch or title names a delivery mark it in progress (unless
+  they explicitly declare `<!-- delivery\nnone\n-->`).
 
 A delivery without a record or merged receipt is unclaimed. A baseline record
 whose PRs did not reach main, or a merged PR with a malformed receipt block,
@@ -28,7 +29,11 @@ STATUS_FILE = 'reference/delivery-status.json'
 RECORDED = {'已合入', '部分合入', '暂停', '无需处理', '待认领'}
 NEEDS_PRS = {'已合入', '部分合入'}
 NEEDS_NOTE = {'部分合入', '暂停', '无需处理'}
-DELIVERY_ID = r'(?:[0-9]+[a-z]?|srv-[0-9]+|rel-[0-9]+)-(?:[0-9]+[a-z]?(?:-[0-9]+)?|[a-z]+(?:-[0-9]+)?)'
+DELIVERY_ID = (
+    r'(?:[0-9]+[a-z]?|srv-[0-9]+|rel-[0-9]+)-'
+    r'(?:[0-9]+[a-z]?(?:[/-][0-9]+)?|[a-z]+(?:-[0-9]+)?)'
+)
+SINGLE_ITEM_GATE = r'(?:57|76|90|rel-5|srv-1)'
 
 
 def evidence(state, note, source, prs=(), who=''):
@@ -53,18 +58,20 @@ def own_pr_keys(pr):
     # Branch and PR titles are written by people opening the PR (third-party text
     # for this generator). Only the leading delivery id counts, so a number that
     # names a prerequisite elsewhere in the title never claims the delivery.
+    id_or_gate = f'(?:{DELIVERY_ID}|{SINGLE_ITEM_GATE})'
     patterns = (
-        (branch, r'^(?:(?:lane|batch|codex|claude|feat|fix)/)+(?:batch-)?(' + DELIVERY_ID + r')(?=$|[-/_])'),
-        (title, r'^(?:(?:feat|fix|refactor|chore|perf|test|docs)\(|\[|第?\s*)(?:batch[ /-]+)?('
-         + DELIVERY_ID + r')(?=\)|\]|\s|[：:·])'),
+        (branch, r'^(?:(?:lane|gate|batch|codex|claude|feat|fix)/)+(?:batch-)?(' + id_or_gate + r')(?=$|[-/_])'),
+        (title, r'^(?:(?:feat|fix|refactor|chore|perf|test|docs|gate)\(|\[|第?\s*)(?:batch[ /-]+)?('
+         + id_or_gate + r')(?=\)|\]|\s|[：:·])'),
     )
     return {match[1].lower() for text, pattern in patterns if (match := re.match(pattern, text, re.I))}
 
 
 def index_deliveries(batches):
-    """Build anchor, canonical owner, and alias lookup tables across all batches."""
+    """Build anchor, canonical owner, display.code, and alias lookup tables across all batches."""
     anchors = {}
     owners = defaultdict(set)
+    codes = defaultdict(set)
     aliases = defaultdict(set)
     for batch in batches:
         for item in batch['items']:
@@ -72,18 +79,21 @@ def index_deliveries(batches):
             anchors[anchor] = item
             for key in keys_for(batch['id'], item):
                 owners[key].add(anchor)
-            for key in item.get('display', {}).get('aliases', ()):
+            display = item.get('display') or {}
+            if display.get('code'):
+                codes[display['code'].lower()].add(anchor)
+            for key in display.get('aliases', ()):
                 aliases[key.lower()].add(anchor)
-    return anchors, owners, aliases
+    return anchors, owners, aliases, codes
 
 
-def match_pr_anchor(pr, owners, aliases):
+def match_pr_anchor(pr, owners, aliases, codes=None):
     """Return the unique canonical anchor owned by pr's branch/title, or None."""
     keys = own_pr_keys(pr)
     if len(keys) != 1:
         return None
     key = next(iter(keys))
-    candidates = owners.get(key) or aliases.get(key, ())
+    candidates = owners.get(key) or (codes.get(key) if codes else None) or aliases.get(key, ())
     return next(iter(candidates)) if len(candidates) == 1 else None
 
 
@@ -126,7 +136,17 @@ def _append_pr(prs, number):
         prs.append(s)
 
 
-def _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, merged_receipts, merged, verify_baseline):
+def _is_open_pr_opted_out(pr):
+    body = pr.get('body') or ''
+    if not body:
+        return False
+    try:
+        return parse_receipts(body)['opt_out']
+    except ReceiptError:
+        return False
+
+
+def _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, codes, merged_receipts, merged, verify_baseline):
     ordered = sorted(merged_receipts, key=lambda pr: (pr.get('mergedAt') or '', int(pr['number'])))
     for pr in ordered:
         number = int(pr['number'])
@@ -134,7 +154,7 @@ def _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, merge
             continue
         if not verify_baseline and not pr.get('mergedAt'):
             continue
-        fallback = match_pr_anchor(pr, owners, aliases)
+        fallback = match_pr_anchor(pr, owners, aliases, codes)
         try:
             parsed = parse_receipts(pr.get('body') or '')
         except ReceiptError as err:
@@ -150,9 +170,12 @@ def _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, merge
             continue
 
         if parsed['entries']:
+            resolved_entries = []
+            seen_anchors = set()
+            dup_error = None
             for entry in parsed['entries']:
                 try:
-                    anchor = resolve_delivery_item(entry['item'], anchors, owners, aliases)
+                    anchor = resolve_delivery_item(entry['item'], anchors, owners, aliases, codes)
                 except ReceiptError as err:
                     if fallback and fallback in states:
                         cur = states[fallback]
@@ -160,8 +183,27 @@ def _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, merge
                         cur['s'] = '待核实'
                         cur['parts'] = []
                         cur['note'] = f'已合入 PR #{number} 的交付回执有误：{err}。用 gh pr edit {number} 修正即可，无需重开 PR。'
-                    continue
+                    resolved_entries = None
+                    break
+                if anchor in seen_anchors:
+                    dup_error = f'同一个 PR 的回执重复指向同一交付锚点 {anchor}'
+                    break
+                seen_anchors.add(anchor)
+                resolved_entries.append((anchor, entry))
 
+            if dup_error:
+                target = fallback if (fallback and fallback in states) else (resolved_entries[0][0] if resolved_entries else None)
+                if target:
+                    cur = states[target]
+                    _append_pr(cur['prs'], number)
+                    cur['s'] = '待核实'
+                    cur['parts'] = []
+                    cur['note'] = f'已合入 PR #{number} 的交付回执有误：{dup_error}。用 gh pr edit {number} 修正即可，无需重开 PR。'
+                continue
+            if resolved_entries is None:
+                continue
+
+            for anchor, entry in resolved_entries:
                 if number in baseline_prs[anchor]:
                     continue
 
@@ -179,6 +221,18 @@ def _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, merge
                 _append_pr(cur['prs'], number)
                 action = entry['status']
                 note = entry['note']
+
+                # Preserve 待核实 until the broken baseline / earlier receipt is fixed.
+                if cur['s'] == '待核实':
+                    suffix = f'#{number} {note}' if note else f'#{number} 已合入'
+                    cur['note'] = (cur['note'] + '；' if cur['note'] else '') + suffix
+                    continue
+
+                if cur['s'] in ('暂停', '无需处理'):
+                    if note:
+                        cur['note'] = (cur['note'] + '；' if cur['note'] else '') + f'#{number} {note}'
+                    continue
+
                 if action == 'done':
                     cur['s'] = '已合入'
                     cur['note'] = note or cur['note'] or f'随 #{number} 合入 main'
@@ -186,8 +240,6 @@ def _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, merge
                 elif action == 'partial':
                     if cur['s'] == '已合入':
                         cur['note'] = (cur['note'] + '；' if cur['note'] else '') + f'#{number} 后续：{note}'
-                    elif cur['s'] in ('暂停', '无需处理', '待核实'):
-                        pass
                     else:
                         cur['s'] = '部分合入'
                         cur['note'] = note
@@ -221,12 +273,14 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs, merged_receipts=(),
     source is relative to roadmap_dir and points to the delivery itself.
     """
     merged = {int(n) for n in merged_prs}
-    anchors, owners, aliases = index_deliveries(batches)
+    anchors, owners, aliases, codes = index_deliveries(batches)
     records = load_records(roadmap_dir, anchors)
 
     open_by_anchor = defaultdict(list)
     for pr in open_prs:
-        anchor = match_pr_anchor(pr, owners, aliases)
+        if _is_open_pr_opted_out(pr):
+            continue
+        anchor = match_pr_anchor(pr, owners, aliases, codes)
         if anchor:
             open_by_anchor[anchor].append(pr)
 
@@ -271,7 +325,7 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs, merged_receipts=(),
 
     # Phase 2: replay post-cutoff merged PR receipts in chronological order.
     if merged_receipts:
-        _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, merged_receipts, merged, verify_baseline)
+        _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, codes, merged_receipts, merged, verify_baseline)
 
     # Phase 3: apply moved-item retirement and live open PR overlay.
     result = {}
@@ -288,7 +342,7 @@ def progress_for(roadmap_dir, batches, open_prs, merged_prs, merged_receipts=(),
 
         active = sorted(open_by_anchor[anchor], key=lambda pr: pr['number'])
         if active and status['s'] in ('部分合入', '待认领'):
-            nums = [str(pr['number']) for pr in active]
+            nums = [str(pr['number']) for pr in active if str(pr['number']) not in status['prs']]
             who = '、'.join(dict.fromkeys(pr['login'] for pr in active if pr.get('login')))
             scope = '、'.join(f"#{pr['number']} {pr['branch']}" for pr in active)
             state = '实施中' if all(pr.get('isDraft', False) for pr in active) else '待评审'

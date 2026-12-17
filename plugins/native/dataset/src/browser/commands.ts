@@ -76,9 +76,66 @@ async function onClick(page: DatasetPage, event: Event): Promise<void> {
 
 /** The page's own controls: clicks, typing in the table and changing a column's type. */
 export function installCommands(page: DatasetPage): void {
-  const { el, s } = page;
+  const { el, s, scope } = page;
   const { bench } = el;
-  const options = { signal: page.scope.signal };
+  const options = { signal: scope.signal };
+  // The directory can name a table outside the loaded rows. Only a later selection supersedes
+  // an open in flight. A save, import or confirmation runs to completion before changing tables.
+  let pending: string | null | undefined;
+  let opening: AbortController | undefined;
+  const select = (quiet = false) => {
+    if (s.busy || pending === undefined) return;
+    const id = pending;
+    pending = undefined;
+    if (id === null) {
+      if (s.selected && !s.saveRun && !s.saveError && s.editRev === s.savedRev) page.closeEditor();
+      return;
+    }
+    if (id === s.selected?.id && !el.workspace.hidden) return;
+    el.openError.hidden = true;
+    const request = new AbortController();
+    opening = request;
+    const signal = AbortSignal.any([scope.signal, request.signal]);
+    if (quiet) {
+      // A restored selection must leave the list usable, even while the saved table is still loading.
+      const cancel = (event: Event) => { if (event.isTrusted) { request.abort(); opening = undefined; } };
+      for (const name of ["pointerdown", "keydown"]) document.addEventListener(name, cancel, { capture: true, signal });
+    } else page.setBusy(true);
+    void record.openTable(page, id, signal, quiet).catch(error => {
+      if (!signal.aborted) page.showFailure(error);
+    }).finally(() => {
+      request.abort();
+      if (opening !== request) return;
+      opening = undefined;
+      if (!quiet) page.setBusy(false);
+    });
+  };
+  bench.addEventListener("molis-work:select-item", event => {
+    const { itemId: id, quiet, intent } = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string }>).detail ?? {};
+    if (id === null && intent === "restore") return;
+    if (id !== null && (typeof id !== "string" || !id)) return;
+    event.preventDefault();
+    if (quiet && (s.busy || s.selected)) return;
+    pending = id;
+    if (opening) {
+      opening.abort();
+      opening = undefined;
+      if (s.busy) return page.setBusy(false);
+    }
+    select(quiet);
+  }, options);
+
+  // Keep confirmation dialogs usable while preventing competing editor commands.
+  page.setBusy = (value) => {
+    if (!scope.alive) return;
+    s.busy = value;
+    el.workspace.inert = value;
+    el.list.inert = value;
+    el.bench.setAttribute("aria-busy", String(value));
+    if (s.selected) page.paintStatus(s.selected);
+    if (!value) select();
+  };
+
   bench.addEventListener("click", (event) => void onClick(page, event), options);
   bench.addEventListener("input", (event) => {
     if (s.busy) return;

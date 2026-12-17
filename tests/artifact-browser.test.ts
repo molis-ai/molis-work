@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
-import { readArtifactBrowser } from "@molis-ai/molis-work-module-artifacts";
+import { importArtifactDocument, readArtifactBrowser } from "@molis-ai/molis-work-module-artifacts";
 import { pinnedArtifact, titleOf } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import type { ArtifactJsonValue, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -15,12 +15,12 @@ import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/plat
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -250,6 +250,14 @@ test("Artifact navigation and export retain the selected catalog Project", async
   const library = openProjectVersionStores(store);
   installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.example.report"] });
   const original = library.artifacts.commands.registerVersion(registration({ project_id: alpha.project_id })).artifact;
+  const source = "catalog", url = "https://example.org/read?a=1&b=2";
+  const imported = await importArtifactDocument({ source, url }, {
+    projectId: alpha.project_id, actorId: "fixture-user", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: `/projects/${alpha.project_id}`,
+    artifacts: library.artifacts, externalSources: [source],
+    readHtml: () => { throw Error("plain text document"); },
+    readExternal: async () => ({ source, source_id: "record", source_url: url, title: "Catalog snapshot",
+      content: "<script>plain text</script>", format: "text", warnings: [] }),
+  });
   store.close();
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "artifact-project-test-control-token-0123456789" });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -293,6 +301,23 @@ test("Artifact navigation and export retain the selected catalog Project", async
   assert.equal(reading.version.version_uuid, original.version_uuid);
   assert.equal(reading.version.selected.title, "Original report");
   assert.match(renderFrameReading(reading), /data-frame-reading="artifact"/);
+  const response = await frame(prefix + exactPath(imported.version_uuid));
+  assert.equal(response.status, 200);
+  const documentBlock = await response.json();
+  const version = documentBlock.version.selected;
+  assert.equal(version.type_title, "导入的文件");
+  for (const key of ["producer_plugin_id", "artifact_type_id", "schema_version", "payload"]) assert.ok(!Object.hasOwn(version, key));
+  const card = runWithLocale("zh", () => renderFrameReading(documentBlock));
+  assert.ok(card.includes("第 1 版 · 导入的文件"));
+  assert.ok(card.includes('href="https://example.org/read?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">打开来源文档</a>'));
+  assert.ok(card.includes("&lt;script&gt;plain text&lt;/script&gt;"));
+  assert.ok(runWithLocale("en", () => renderFrameReading(documentBlock)).includes("Version 1 · "));
+  for (const address of ["javascript:void(0)", "file:///report", "/not-a-web-url"]) {
+    version.document.source_url = address;
+    const preview = renderFrameReading(documentBlock);
+    assert.ok(!preview.includes("<a ") && !preview.includes(address));
+    assert.ok(preview.includes("plain text"));
+  }
   assert.ok(checked.includes("artifacts:read"));
   for (const path of [prefix + "/api" + exactPath(original.version_uuid) + "/export", `/projects/${beta.project_id}` + exactPath(original.version_uuid)]) {
     const refusal = await frame(path);

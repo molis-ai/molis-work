@@ -30,9 +30,10 @@ export function stageArtifact(view: SubjectArtifactEmbed["view"], typeTitle?: st
     : document ? t.text("workbench.browser-ui.document-version-saved-import-later-changes-source-not")
     : reason === "consumer_missing" ? t.text("workbench.browser-ui.no-compatible-plugin-open-version-inspect-its-information")
     : t.text("workbench.browser-ui.pinned-version-later-changes-original-do-not-change");
-  const { artifact_id, title, version, artifact_type_id, schema_version, producer_plugin_id, created_at, unavailable_reason } = selected;
-  return { version_uuid, selected: { artifact_id, title, version, artifact_type_id, schema_version, producer_plugin_id, created_at,
-    type_title: typeTitle ?? (artifact_type_id.split(".").filter(Boolean).at(-1) || artifact_type_id), personal: selected.scope === "personal", notice,
+  const { artifact_id, title, version, created_at, unavailable_reason } = selected;
+  return { version_uuid, selected: { artifact_id, title, version, created_at,
+    type_title: typeTitle ?? t.text(isImportedDocumentVersion(selected) ? "workbench.browser-ui.imported-file-type" : "workbench.browser-ui.other-type"),
+    personal: selected.scope === "personal", notice,
     ...(unavailable_reason ? { unavailable_reason } : {}), ...(document ? { document } : {}) } };
 }
 

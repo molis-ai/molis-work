@@ -2,7 +2,7 @@ import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "../ui/html.js";
 import { format } from "../ui/text.js";
 import { renderArtifactReading } from "../ui/artifact.js";
-import { safeExternalHref } from "./markdown.js";
+import { safeExternalHref } from "../ui/external-href.js";
 
 export function frameReading(block: UiFrameBlock, richText: (body: string) => string): string {
   if (block.kind === "artifact") return renderArtifactReading(block.version);

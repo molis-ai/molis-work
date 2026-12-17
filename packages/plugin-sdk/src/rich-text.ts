@@ -1,5 +1,6 @@
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
-import { BLOCK_TAG_PATTERN, HELD_CR, markdown, safeExternalHref } from "./rich-text/markdown.js";
+import { BLOCK_TAG_PATTERN, HELD_CR, markdown } from "./rich-text/markdown.js";
+import { safeExternalHref } from "./ui/external-href.js";
 import { frameReading } from "./rich-text/reading.js";
 import sanitizeHtml from "sanitize-html";
 

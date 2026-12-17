@@ -13,16 +13,6 @@ type HtmlExtension = NonNullable<NonNullable<Parameters<typeof compile>[0]>["htm
 /** GFM as before, without footnotes (Marked never read them). */
 const SYNTAX = [gfm(), { disable: { null: ["gfmFootnoteDefinition", "gfmFootnoteCall", "gfmPotentialFootnoteCall"] } }];
 
-export function safeExternalHref(value: string | undefined): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * The code a fenced block holds, exactly as written: each line's own text and line ending, without the container prefixes and fence
  * indentation the parser took. The line ending right after the opening fence is structure, and so is one before a closing fence or

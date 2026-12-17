@@ -1,5 +1,6 @@
 import { UI_ITEM_TITLE_LIMIT, type UiStageArtifact, type UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "./html.js";
+import { safeExternalHref } from "./external-href.js";
 import { icon } from "./icon.js";
 import { format, t as uiText } from "./text.js";
 
@@ -28,12 +29,18 @@ export function renderArtifactReference(value: string, label = value): string {
 
 type Version = NonNullable<UiStageArtifact["selected"]>;
 
+/** Only a web source can be reopened. Imported metadata never grants access to the original file. */
+export function renderArtifactSourceLink(source: string | undefined): string {
+  const href = safeExternalHref(source);
+  return href ? `<p class="artifact-document-source"><a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${uiText("common.artifact.open-source-document")}</a></p>` : "";
+}
+
 function documentPreview(version: Version) {
   const doc = version.document;
   if (!doc) return "";
   const warnings = doc.warnings.map(text => `<li translate="no">${escapeHtml(text)}</li>`).join("");
   return `<section class="artifact-document-preview" aria-label="${uiText("common.artifact.document-body")}">
-    ${doc.source_url ? `<p class="artifact-document-source" translate="no">${escapeHtml(doc.source_url)}</p>` : ""}
+    ${renderArtifactSourceLink(doc.source_url)}
     ${warnings ? `<aside class="artifact-document-warnings"><h2>${uiText("common.artifact.import-notes")}</h2><ul>${warnings}</ul></aside>` : ""}
     ${doc.content ? `<h2>${uiText("common.artifact.document-body")}</h2><div class="artifact-document-body" translate="no">${escapeHtml(doc.content)}</div>` : ""}
   </section>`;
@@ -46,7 +53,7 @@ function renderOutput({ version_uuid, selected }: UiStageArtifact): string {
     <h3><a ${target}>${uiText("common.artifact.artifact-version-not-found")}</a></h3>
     <p>${uiText("common.artifact.linked-version-unavailable-missing-its-reference-retained-latest")}</p></article>`;
   const version = escapeHtml(selected.version);
-  const badge = `v${version} · ${uiText("common.artifact.deliverable")}`;
+  const badge = `${uiText("common.artifact.version-number", { version: selected.version })} · ${uiText("common.artifact.deliverable")}`;
   const title = escapeHtml(selected.title);
   const link = `${target} data-workbench-item-title="${selected.title.length <= UI_ITEM_TITLE_LIMIT ? title : badge}"`;
   return `<article class="artifact-detail artifact-embed" data-artifact-id="${escapeHtml(selected.artifact_id)}" data-artifact-version="${version}">
@@ -55,8 +62,7 @@ function renderOutput({ version_uuid, selected }: UiStageArtifact): string {
     ${selected.unavailable_reason ? `<p translate="no">${escapeHtml(selected.unavailable_reason)}</p>` : ""}
     ${documentPreview(selected)}
     <dl class="artifact-facts">
-      <div><dt>${uiText("common.artifact.result-type")}</dt><dd>${escapeHtml(selected.type_title)} · ${escapeHtml(selected.artifact_type_id)} · Schema ${escapeHtml(selected.schema_version)}</dd></div>
-      <div><dt>${uiText("common.artifact.source-plugin")}</dt><dd>${escapeHtml(selected.producer_plugin_id)}</dd></div>
+      <div><dt>${uiText("common.artifact.result-type")}</dt><dd>${escapeHtml(selected.type_title)}</dd></div>
       <div><dt>${uiText("common.artifact.scope")}</dt><dd>${uiText(selected.personal ? "common.artifact.personal" : "common.artifact.shared-team-project")}</dd></div>
       <div><dt>${uiText("common.artifact.published")}</dt><dd>${format.date(selected.created_at, "datetime-with-seconds")}</dd></div>
     </dl>
@@ -73,12 +79,12 @@ export function renderSubjectArtifacts(context: UiStageArtifactContext): string 
 
 export function renderArtifactReading({ selected }: UiStageArtifact): string {
   if (!selected) return `<article class="frame-reading" data-frame-reading="artifact"><p>${uiText("common.artifact.artifact-version-not-found")}</p></article>`;
-  const version = escapeHtml(selected.version), type = escapeHtml(selected.artifact_type_id);
+  const version = escapeHtml(selected.version);
   return `<article class="frame-reading" data-frame-reading="artifact" data-artifact-id="${escapeHtml(selected.artifact_id)}" data-artifact-version="${version}">
-    <p class="frame-reading-meta">v${version} · ${type}</p>
+    <p class="frame-reading-meta">${uiText("common.artifact.version-number", { version: selected.version })} · ${escapeHtml(selected.type_title)}</p>
     ${documentPreview(selected)}
     <div class="artifact-facts">
-      <p>${type} · Schema ${escapeHtml(selected.schema_version)} · ${escapeHtml(selected.producer_plugin_id)} · ${format.date(selected.created_at, "datetime-with-seconds")}</p>
+      <p>${format.date(selected.created_at, "datetime-with-seconds")}</p>
     </div>
   </article>`;
 }

@@ -115,10 +115,7 @@ export interface UiStageArtifact {
     readonly artifact_id: string;
     readonly title: string;
     readonly version: number;
-    readonly artifact_type_id: string;
     readonly type_title: string;
-    readonly schema_version: number;
-    readonly producer_plugin_id: string;
     readonly personal: boolean;
     readonly created_at: string;
     readonly notice: string;

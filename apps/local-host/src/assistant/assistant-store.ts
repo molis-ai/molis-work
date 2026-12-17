@@ -39,7 +39,9 @@ export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 
 /** A work as stored: the public record plus the project reference its actions and sessions are bound to. */
 export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
-  handoff?: { source: string; session_id: string; key: string; facts: import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffFact[] };
+  handoff?: { source: string; session_id: string; key: string;
+    facts: import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffFact[];
+    checks: (import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffCheck & { effect_id: string })[] };
   actor_id: string;
   thread_round?: AssistantThreadRound;
   /** Set only at Host creation. While waiting for the first round's receipts, keep its captions and dedupe keys, never its materials. */
@@ -347,7 +349,7 @@ export class AssistantStore {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {

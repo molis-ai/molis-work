@@ -170,9 +170,21 @@ export interface AgentSessionWriteObservation {
   dispose(): void;
 }
 
+/** Host-only reference. The revision binds the preview to its dispatch without exposing tool input. */
+export interface AgentHandoffWrite {
+  effect_id: string;
+  run_id: string;
+  call_id?: string;
+  review_id?: string;
+  summary: string;
+  revision: string;
+}
+
 export interface AgentSessionLifecycleCapability {
   /** Host-only, same owner. The SDK archives the predecessor and replays the same key to the same successor. */
-  handoff?(session: AgentSessionRef, key: string, title: string): Promise<AgentSessionRef>;
+  handoffWrites?(session: AgentSessionRef, inherited: readonly string[]): Promise<AgentHandoffWrite[]>;
+  handoff?(session: AgentSessionRef, key: string, title: string, writes?: readonly AgentHandoffWrite[]): Promise<AgentSessionRef & { checkFirst: string[] }>;
+  checkHandoffWrite?(effectId: string): Promise<"pending" | "completed" | "failed">;
   observeWrites?(sessions: readonly AgentSessionRef[]): AgentSessionWriteObservation;
   /** Original App owner only, including after SDK root removal. Missing is explicit; malformed index is an error.
    * This grants no read/write or model permission. Used only to reconcile an already accepted fixed deletion. */

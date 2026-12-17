@@ -110,6 +110,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const objects = await link.reads.workObjectPage(work, {});
     return { ...(assistant?.withdrawn_reviews ? { withdrawn_reviews: assistant.withdrawn_reviews } : {}),
       ...(shown.handoff ? { handoff: shown.handoff.facts,
+        ...(shown.handoff.checks.length ? { handoff_checks: shown.handoff.checks.map(({ title, state }) => ({ title, state })) } : {}),
         ...(shown.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: shown.handoff.source } : {}) } : {}), work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
       cards: store.cards(work.work_id).map(card => cardView(card)), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
       ...(scheduled.length ? { scheduled } : {}), ...(claim ? { schedule_survives_close: claim.survives_window_close } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),

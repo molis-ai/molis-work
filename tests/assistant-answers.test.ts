@@ -659,10 +659,9 @@ test("handoff keeps the latest correction to each ledger input and requires only
     provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "Send reminder" } } }));
   const view = await until(async () => { const live = await service.read(id); return live.reviews.length ? live : undefined; }, "live review");
   view.handoff = [{ kind: "approval", text: "Old reminder" }, { kind: "unknown", text: "Old mail" }];
-  view.unsettled = [{ change_id: "mail", work_id: id, state: "pending", title: "Venue mail", started_at: work.created_at }];
   view.rounds[0]!.steps = [{ id: "edit", text: "Edit the guide", state: "pending" }];
-  const facts = handoffFacts(view, new Set([run_id!]));
-  const preview = { revision: "test", busy: true, facts };
+  const facts = handoffFacts(view, new Set([run_id!]), ["Venue mail"]);
+  const preview = { revision: "test", busy: false, facts };
   assert.deepEqual(facts, [
     { kind: "correction", text: "Use Sunday" }, { kind: "correction", text: "Only check, no edits" },
     { kind: "history", text: "Old reminder" }, { kind: "history", text: "Old mail" },
@@ -671,6 +670,10 @@ test("handoff keeps the latest correction to each ledger input and requires only
   for (const index of [0, 1, 5, 6]) assert.throws(() => selectHandoff(preview, { revision: "test", omit: [index] }), { code: "assistant.invalid" });
   assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [2, 3, 4] }).map(f => f.kind), ["correction", "correction", "approval", "unknown"]);
   assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [] }), facts);
+  const sameTitle = handoffFacts(view, new Set([run_id!]), ["Venue mail", "Venue mail"]);
+  assert.deepEqual(sameTitle.filter(item => item.kind === "unknown"), [
+    { kind: "unknown", text: "Venue mail" }, { kind: "unknown", text: "Venue mail" },
+  ]);
   await service.control(id, { kind: "stop" });
 });
 
@@ -697,6 +700,7 @@ test("handoff withdraws the old review without execution and a new round needs a
   await assert.rejects(start([]), { code: "assistant.busy" });
   assert.deepEqual(await service.handoff.preview(source, project.project_id), preview);
   const next = await start([]);
+  assert.deepEqual(f.store.get("web-user", next.work_id).handoff!.checks, [], "a withdrawn approval has no dispatched write to check");
   const receipt = f.queue.receipt(old.review_id)!;
   assert.equal(receipt.status, "rejected");
   assert.ok(receipt.note?.includes("交接"));

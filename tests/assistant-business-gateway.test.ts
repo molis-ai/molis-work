@@ -1000,15 +1000,33 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
 });
 
 // PWA-136: an effect of unknown outcome is shown as not known and checked, never re-sent.
-test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect, then records its owner's late receipt for a freshly authorized round (PWA-136)", { timeout: 60_000 }, async t => {
+for (const carry of [false, true]) test(carry
+  ? "APR-08/11 ADH-12: a confirmed handoff carries one unknown write and checks its late receipt without redispatch"
+  : "APR-08/11 ADH-12: stopping a change preserves the original unknown effect, then records its owner's late receipt for a freshly authorized round (PWA-136)", { timeout: 60_000 }, async t => {
   const slow: ActionDefinition = { ...write, capability_id: "fixture.slow.write", action: { ...write.action, title: "Save slowly",
     subject_kinds: ["note"], result_subject: { id: "id", revision: "version" },
     output_schema: { type: "object", required: ["id", "version"], properties: { id: { type: "string" }, version: { type: "integer" } } } } };
   let finish!: () => void, entered!: () => void;
   const gate = new Promise<void>(resolve => { finish = resolve; }), reached = new Promise<void>(resolve => { entered = resolve; });
   const f = await fixture(t, [
-    () => reply({ name: "change-capability", input: { capability_id: "fixture.slow.write", provider_id: "4827fbc7-49e1-4763-b1a2-ef33b7036f57", input: { text: "slow" } } }),
+    () => reply({ name: "change-capability", input: { capability_id: "fixture.slow.write", provider_id: "4827fbc7-49e1-4763-b1a2-ef33b7036f57", input: { text: "private-tool-input" } } }),
+    ...(carry ? [
+      (body: object) => {
+        const { data } = roundParts(body);
+        assert.deepEqual(roundMaterial(data, "handoff-checks"), [{ title: "Slow · Save slowly", state: "pending" }]);
+        assert.ok(!JSON.stringify(body).includes("private-tool-input"));
+        return reply({ name: "change-capability", input: { capability_id: write.capability_id,
+          provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "different note" } } });
+      },
+      () => reply(undefined, "Waiting for the original receipt."),
+    ] : []),
     body => {
+      if (carry) {
+        assert.deepEqual(roundMaterial(roundParts(body).data, "handoff-checks"), [{ title: "Slow · Save slowly", state: "completed" }]);
+        assert.ok(!JSON.stringify(body).includes("private-tool-input"));
+        return reply({ name: "change-capability", input: { capability_id: write.capability_id,
+          provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "new after check" } } });
+      }
       // ADH-12: the round hears how the change ended, as a fact; not sending it again is the role's to say.
       const { data, role } = roundParts(body);
       assert.deepEqual(roundMaterial(data, "unsettled"), [{
@@ -1029,6 +1047,9 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
   try {
     const sent = await f.service.send({ text: "save slow", request_id: "req-00000022" }, { project_ref: f.project });
     const held = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
+    const source = sent.work.work_id, project = f.project.project_id;
+    const control = { beforeEffect() {}, assertCurrent() {} };
+    const before = await f.service.handoff.preview(source, project);
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     await reached;
     // The write is committed. The person stops while the original owner's receipt is still in flight.
@@ -1047,21 +1068,53 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
     assert.ok(f.queue.receipt(reviewId)?.effect_uncertain);
     const ended = (await f.adapter.delegations.list()).find(row => row.subject.kind === "work" && row.subject.work.id === sent.work.work_id)!;
     assert.equal(ended.lifecycle, "ended");
-    const preview = await f.service.handoff.preview(sent.work.work_id, f.project.project_id);
-    assert.equal(preview.busy, true);
-    const unknown = preview.facts.findIndex(item => item.kind === "unknown" && item.text === "Slow · Save slowly");
-    assert.ok(unknown >= 0);
-    const transfer = (omit: number[]) => f.service.handoff.start(sent.work.work_id, f.project.project_id, { revision: preview.revision, omit },
-      { beforeEffect() {}, assertCurrent() {} });
-    await assert.rejects(transfer([unknown]), { code: "assistant.invalid" });
-    await assert.rejects(transfer([]), { code: "assistant.busy" });
-    // This SDK can close an uncertain dispatch only on proof. Verify its own barrier separately.
-    await assert.rejects(f.adapter.withEffect!({ beforeEffect: async () => {}, assert_current() {} }, () =>
-      f.adapter.sessionLifecycle!.handoff!({ session_id: originalRun.session_id, runtime_id: "prologue" }, "check-unknown", "Check the note")),
-      { code: "SESSION_HANDOFF_BUSY" });
+    const original = { session_id: originalRun.session_id, runtime_id: "prologue" };
+    const lifecycle = f.adapter.sessionLifecycle!;
+    const asHost = <T>(operation: () => Promise<T>) => f.adapter.withEffect!({ beforeEffect: async () => {}, assert_current() {} }, operation);
+    // There was no unknown effect at preview time. Neither the old confirmation nor an empty SDK list can accept it.
+    await assert.rejects(f.service.handoff.start(source, project, { revision: before.revision, omit: [] }, control), { code: "assistant.stale" });
+    await assert.rejects(asHost(() => lifecycle.handoff!(original, "no-consent", "Check the note")), { code: "SESSION_HANDOFF_BUSY" });
+    assert.equal(f.store.successor("web-user", source), undefined);
     assert.equal((await f.adapter.read(originalRun)).phase, "reconcile-required");
     assert.equal(f.requests.length, 1);
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
+    let successor: string | undefined;
+    if (carry) {
+      const writes = await lifecycle.handoffWrites!(original, []);
+      assert.equal(writes.length, 1);
+      await assert.rejects(asHost(() => lifecycle.handoff!(original, "changed-dispatch", "Check the note",
+        [{ ...writes[0]!, revision: "changed" }])), { code: "actions.conflict" });
+      await assert.rejects(asHost(() => lifecycle.handoff!(original, "wrong-run", "Check the note",
+        [{ ...writes[0]!, run_id: "another-run" }])), { code: "SESSION_HANDOFF_BUSY" });
+      const preview = await f.service.handoff.preview(source, project);
+      assert.equal(preview.busy, false);
+      assert.deepEqual(preview.facts.filter(item => item.kind === "unknown"), [{ kind: "unknown", text: "Slow · Save slowly" }]);
+      assert.ok(!JSON.stringify(preview).includes("private-tool-input"));
+      const transfer = (omit: number[]) => f.service.handoff.start(source, project, { revision: preview.revision, omit }, control);
+      await assert.rejects(transfer([preview.facts.findIndex(item => item.kind === "unknown")]), { code: "assistant.invalid" });
+      const next = await transfer([]);
+      successor = next.work_id;
+      assert.deepEqual(await transfer([]), next);
+      assert.equal((await f.service.read(source)).work.archived, true);
+      const fresh = await f.service.read(successor);
+      assert.deepEqual(fresh.handoff_checks, [{ title: "Slow · Save slowly", state: "pending" }]);
+      assert.ok(!JSON.stringify(f.store.get("web-user", successor).handoff).includes("private-tool-input"));
+      assert.equal(fresh.problem, undefined);
+      await assert.rejects(f.service.handoff.check(successor, "wrong-project", 0, control), { code: "assistant.scope" });
+      await assert.rejects(f.service.handoff.check(successor, project, 1, control), { code: "assistant.stale" });
+      assert.deepEqual(await f.service.handoff.check(successor, project, 0, control), { state: "pending" });
+      assert.deepEqual((await f.service.read(successor)).handoff_checks, fresh.handoff_checks);
+      assert.equal(f.requests.length, 1, "handoff and checking do not start a model");
+      await f.service.send({ work_id: successor, text: "Write a different note", request_id: "try-write-paused" }, {});
+      const paused = await until(async () => {
+        const view = await f.service.read(next.work_id);
+        return view.rounds[0]?.ended_at || view.reviews.length ? view : undefined;
+      }, "paused write");
+      assert.equal(paused.reviews.length, 0, "SDK stopped a new write before approval");
+      assert.equal(paused.rounds[0]!.activity.some(item => item.verb === "change" && item.state === "failed"), true);
+      assert.deepEqual(f.seen, []);
+      assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
+    }
     // The owner finishes after all: it happened once, and the work says so.
     finish();
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");
@@ -1075,6 +1128,28 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
     assert.equal(receipt.effect_uncertain, undefined);
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
+    if (successor) {
+      const saved = f.store.get("web-user", successor).handoff!;
+      await f.reopen();
+      assert.deepEqual(await f.service.handoff.check(successor, project, 0, control), { state: "completed" });
+      assert.deepEqual(await f.service.handoff.check(successor, project, 0, control), { state: "completed" });
+      assert.deepEqual((await f.service.read(successor)).handoff_checks, [{ title: "Slow · Save slowly", state: "completed" }]);
+      const replay = await asHost(() => f.adapter.sessionLifecycle!.handoff!(original, saved.key, "Check the note"));
+      assert.equal(replay.session_id, saved.session_id);
+      assert.deepEqual(replay.checkFirst, saved.checks.map(check => check.effect_id));
+      assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "only the original write ran");
+      await f.service.send({ work_id: successor, text: "Save the second note", request_id: "after-check-write" }, {});
+      const review = await until(async () => (await f.service.read(successor!)).reviews[0], "new write allowed after check");
+      assert.notEqual(review.review_id, reviewId);
+      await f.service.outcomes.decide(successor, { review_id: review.review_id, version: review.version, decision: "approve" });
+      await until(() => f.seen.length === 1, "separate approved write");
+      assert.deepEqual(f.seen, [{ text: "new after check" }]);
+      assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes WHERE audit='slow'").get()!.n, 1);
+      return;
+    }
+    const refreshed = await f.service.handoff.preview(source, project);
+    assert.equal(refreshed.facts.some(item => item.kind === "unknown"), false);
+    assert.equal(refreshed.busy, false, "a settled receipt is no longer a handoff blocker");
     const nextRequest = { work_id: sent.work.work_id, text: "继续", request_id: "req-00000023" };
     await assert.rejects(f.service.send(nextRequest, {}), { code: "agent.delegation_ended" });
     assert.equal(f.requests.length, 1);

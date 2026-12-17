@@ -1,3 +1,4 @@
+import { acknowledgeWrites, checkHandoffWrite, handoffWrites } from "./prologue-handoff.js";
 import type { SavedRefusal } from "./prologue-refusals.js";
 import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
@@ -297,15 +298,21 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   };
   return {
     lifecycle: {
-      async handoff(ref, key, title) {
+      async handoffWrites(ref, inherited) {
+        const { index } = await open(ref);
+        return handoffWrites(deps.runtime, index.ref.id, inherited);
+      },
+      checkHandoffWrite: id => checkHandoffWrite(deps.runtime, id),
+      async handoff(ref, key, title, writes = []) {
         const { index } = await open(ref);
         // The SDK owns the chain and the quiescence check. No previous task board is a clean handoff fact.
-        const { sessionSuccessor: next } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key, boards: [] });
+        const { sessionSuccessor: next, checkFirst } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key,
+          boards: [], acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) });
         const saved = await deps.index.read(next.id);
         if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
         if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [] });
         deps.state.sessions.set(next.id, next);
-        return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id };
+        return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id, checkFirst: checkFirst.map(item => item.effect.id) };
       },
       async readOwner(ref) {
         if (ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id)

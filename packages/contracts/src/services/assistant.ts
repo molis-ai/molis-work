@@ -459,7 +459,14 @@ export function requiredHandoffFact({ kind }: AssistantHandoffFact) {
 export interface AssistantHandoffPreview { revision: string; facts: AssistantHandoffFact[]; busy: boolean }
 export interface AssistantHandoffChoice { revision: string; omit: number[] }
 
+export interface AssistantHandoffCheck {
+  title: string;
+  state: "pending" | "completed" | "failed";
+}
+
 export interface AssistantWorkView {
+  /** Receipt order is stable. The page can name a position, never an arbitrary effect. */
+  handoff_checks?: AssistantHandoffCheck[];
   handoff?: AssistantHandoffFact[];
   /** Read-only link to the source of withdrawn approvals, never supplied to the model. */
   handoff_source?: string;

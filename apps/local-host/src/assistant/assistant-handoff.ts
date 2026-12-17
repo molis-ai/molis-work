@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto";
 import { assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact,
   type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { sessionRef, workPartition } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const changed = () => assistantErrors.stale("Review the latest handoff facts", { key: "workbench.handoff.changed" });
@@ -22,7 +22,7 @@ function handoffReviews(view: AssistantWorkView) {
 }
 
 /** Use only attributed inputs, answered questions, effects and the current structured task list. No generated history digest. */
-export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<string>): AssistantHandoffFact[] {
+export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<string>, unknown: readonly string[]): AssistantHandoffFact[] {
   const facts: AssistantHandoffFact[] = [];
   const corrections = new Map<string, AssistantHandoffFact>();
   const put = (kind: AssistantHandoffFact["kind"], text: string) => {
@@ -49,15 +49,14 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
       else put("later", text);
     }
     for (const action of round.activity) {
-      if (action.state === "unknown") put("unknown", action.target);
       if (action.state !== "completed") continue;
       if (action.verb === "file-change") put("file", action.target);
       if (action.verb === "ask" && action.answer) put("decision", action.answer);
     }
   }
   for (const review of handoffReviews(view)) facts.push({ kind: "approval", text: review.summary });
-  for (const item of view.unsettled ?? []) if (item.state === "pending") put("unknown", item.title);
-  for (const card of view.cards) if (card.status === "unknown") put("unknown", card.title);
+  // Two different writes can have the very same title. Only SDK dispatches need a check.
+  for (const text of unknown) facts.push({ kind: "unknown", text });
   // A correction invalidates the old plan. Only a later round's current, still open steps can be carried.
   const latest = view.rounds.at(-1);
   if (latest && !latest.turns.some(turn => turn.steer?.about && turn.steer.state !== "withdrawn")) {
@@ -74,13 +73,32 @@ export function selectHandoff(preview: AssistantHandoffPreview, choice: Assistan
   return preview.facts.filter((_, index) => !omit.has(index));
 }
 
+function operationTitle(host: AgentHost, view: AssistantWorkView, write: AgentHandoffWrite): string {
+  // The original review keeps the provider, action and target even for a finished child run.
+  const review = write.review_id && host.reviews.get(write.review_id);
+  if (review && review.run?.run_id === write.run_id) {
+    const doc = review.document;
+    if (doc.kind === "tool-operation") return doc.summary;
+    if (doc.kind === "mcp") return doc.server + " · " + doc.tool;
+    if (doc.kind === "text-edit") return readWorkbenchText("workbench.assistant-process.file-change.bare") + " · " + doc.target_path;
+    if (doc.kind === "command") return readWorkbenchText("workbench.assistant-process.command.bare") + " · " + doc.command;
+  }
+  const action = view.rounds.find(row => row.run_id === write.run_id)?.activity.find(one => one.call_id === write.call_id);
+  if (!action?.target) return write.summary;
+  if (action.verb === "change") return action.target; // provider and human action title
+  const tool = action.verb === "file-change" ? readWorkbenchText("workbench.assistant-process.file-change.bare")
+    : action.verb === "command" ? readWorkbenchText("workbench.assistant-process.command.bare") : write.summary;
+  return tool === action.target ? tool : tool + " · " + action.target;
+}
+
 export interface SessionTransfer {
+  readonly checking: boolean;
   withdraw?(host: AgentHost, adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<StoredWork | undefined>;
   commit(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<void>;
 }
 
 export class AssistantHandoff {
-  constructor(private readonly store: AssistantStore, private readonly actor: string,
+  constructor(private readonly store: AssistantStore, private readonly actor: string, private readonly host: () => Promise<AgentHost>,
     private readonly source: Pick<AssistantService, "read" | "rounds" | "continuations">,
     private readonly archive: (id: string, control: AgentActionReviewControl, transfer?: SessionTransfer) => Promise<unknown>) {}
 
@@ -105,7 +123,12 @@ export class AssistantHandoff {
       before = page.earlier_rounds;
     }
     const originals = new Set(this.store.rounds(id).filter(row => !row.written_by && !row.opening && !row.handover).map(row => row.run_id));
-    const facts = handoffFacts(view, originals);
+    const host = await this.host(), lifecycle = host.adapter(RUNTIME).sessionLifecycle;
+    if (!lifecycle?.handoffWrites) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
+    const prior = new Map(work.handoff?.checks.map(check => [check.effect_id, check.title]));
+    const writes = await lifecycle.handoffWrites(sessionRef(work), [...prior.keys()]);
+    const titles = new Map(writes.map(write => [write.effect_id, prior.get(write.effect_id) ?? operationTitle(host, view, write)]));
+    const facts = handoffFacts(view, originals, [...titles.values()]);
     const state = view.work.state;
     const last = view.rounds.at(-1), children = view.sdk_subtasks;
     const reviews = view.reviews.map(({ review_id, version }) => ({ review_id, version }));
@@ -114,12 +137,32 @@ export class AssistantHandoff {
       (step ? last.phase !== "unknown" && isTerminalAgentPhase(last.phase) :
         last.phase === "awaiting-review" && reviews.length > 0 && view.reviews.every(row => row.kind !== "next-step" &&
           row.run_id === last.run_id && row.decisions.reject.available));
-    const revision = digest([work.session_id, last?.run_id, facts, handoffReviews(view).map(row => [row.review_id, row.version])]);
-    const blocked = work.archived || assistantStateUnknown(state) || (assistantUnderWay(state) && !canWithdraw) ||
+    const revision = digest([work.session_id, last?.run_id, facts, writes.map(w => [w.run_id, w.effect_id, w.revision]), handoffReviews(view).map(row => [row.review_id, row.version])]);
+    const checking = writes.length > 0;
+    const blocked = work.archived || assistantStateUnknown(state) || (assistantUnderWay(state) && !canWithdraw && !(checking && state === "needs-check")) ||
       !!view.queued_inputs?.length || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state)) ||
-      !!children && ("error" in children || children.children.some(child => child.state === "running" || child.state === "reconcile-required")) ||
-      view.rounds.some(row => row.phase === "unknown" || row.phase === "reconcile-required") || facts.some(item => item.kind === "unknown");
-    return { preview: { facts, revision, busy: blocked }, reviews, run_id: last?.run_id };
+      !!children && ("error" in children || children.children.some(child => child.state === "running")) ||
+      view.rounds.some(row => row.phase === "unknown" || row.phase === "reconcile-required" && !row.ended_at);
+    return { preview: { facts, revision, busy: blocked }, reviews, run_id: last?.run_id, writes, titles };
+  }
+
+  async check(id: string, project: string, index: unknown, caller: AgentActionReviewControl) {
+    const work = this.work(id, project);
+    if (typeof index !== "number" || !Number.isSafeInteger(index) || work.archived) throw changed();
+    const check = work.handoff?.checks[index];
+    if (!check) throw changed();
+    if (check.state !== "pending") return { state: check.state };
+    const adapter = (await this.host()).adapter(RUNTIME), lifecycle = adapter.sessionLifecycle;
+    if (!lifecycle?.checkHandoffWrite) throw assistantErrors.unsupported("Cannot check original dispatch", { key: "common.error.unavailable" });
+    const state = await inAssistantWorkEffect(adapter, caller, () => lifecycle.checkHandoffWrite!(check.effect_id));
+    caller.assertCurrent();
+    const current = this.work(id, project), handoff = current.handoff;
+    if (!handoff || current.archived || handoff.checks[index]?.effect_id !== check.effect_id) throw changed();
+    const item = handoff.checks[index]!;
+    if (item.state !== "pending" || state === "pending") return { state: item.state };
+    item.state = state;
+    this.store.update(this.actor, id, current.revision, { handoff });
+    return { state };
   }
 
   async start(id: string, project: string, choice: AssistantHandoffChoice, caller: AgentActionReviewControl) {
@@ -131,7 +174,7 @@ export class AssistantHandoff {
       if (!work.archived) await this.archive(id, caller);
       return { work_id: next.work_id };
     }
-    const { preview, reviews, run_id } = await this.snapshot(id, project);
+    const { preview, reviews, run_id, writes, titles } = await this.snapshot(id, project);
     const facts = selectHandoff(preview, choice);
     if (preview.busy) throw busy();
     const title = work.title;
@@ -173,17 +216,18 @@ export class AssistantHandoff {
       const fresh = await this.preview(id, project);
       if (fresh.busy || fresh.revision !== preview.revision) throw changed();
       const session = await adapter.withEffect({ beforeEffect: async () => { await control.beforeEffect(); }, assert_current: control.assertCurrent },
-        () => lifecycle.handoff!(sessionRef(work), key, title)).catch(error => {
+        () => lifecycle.handoff!(sessionRef(work), key, title, writes)).catch(error => {
           if (error?.code === "SESSION_HANDOFF_BUSY") throw busy();
           throw error;
         });
       // Record the SDK's acceptance even if the browser disconnects. A retry uses the same permanent successor.
+      const checks = session.checkFirst.map(effect_id => ({ effect_id, title: titles.get(effect_id)!, state: "pending" as const }));
       next = this.store.create({ actor_id: this.actor, title, origin: null, scope: work.scope.project_id,
         character: work.character, ask_each_step: work.ask_each_step,
         project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
-        handoff: { source: id, key, session_id: session.session_id, facts } });
+        handoff: { source: id, key, session_id: session.session_id, facts: facts.filter(item => item.kind !== "unknown"), checks } });
     };
-    await this.archive(id, caller, { commit, ...(reviews.length ? { withdraw } : {}) });
+    await this.archive(id, caller, { commit, checking: writes.length > 0, ...(reviews.length ? { withdraw } : {}) });
     if (!next) throw changed();
     return { work_id: (next as StoredWork).work_id };
   }

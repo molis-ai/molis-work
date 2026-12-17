@@ -45,11 +45,14 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   if (states.includes("running")) throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
   if (states.some(assistantStateUnknown)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
   // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
-  if (states.some(assistantUnderWay)) throw assistantErrors.state("Cannot archive a paused or waiting turn", { key: "workbench.assistant.error.archive-waiting" });
+  // Only the source's ended writes are transferable. Never relax normal archive or a delegated work's checks.
+  const carrying = transfer?.checking || sessionArchived && !!store.successor(actorId, workId)?.handoff?.checks.length;
+  if (states.some((state, i) => assistantUnderWay(state) && !(carrying && group[i]?.work_id === workId && state === "needs-check"))) throw assistantErrors.state("Cannot archive a paused or waiting turn", { key: "workbench.assistant.error.archive-waiting" });
   if (!archived && store.successor(actorId, workId)) throw assistantErrors.state("This session has a successor", { key: "workbench.handoff.closed" });
   if (adapter) {
     const view = await adapter.readSession(sessionRef(expected));
-    if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
+    const ended = carrying && view.latest_run?.phase === "reconcile-required" && view.latest_run.ended_at !== null;
+    if (view.checkpoint_busy || view.recovery && !carrying || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase) && !ended) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
   }
   current();
   if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("Archive still in progress", { key: "workbench.assistant.error.archiving" });

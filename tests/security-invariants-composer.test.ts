@@ -349,6 +349,7 @@ test("a plugin page cannot send or answer with a one-round folder or invoke work
     ["/api/assistant/send", { request_id: "send-folder", text: "Read it", workspace_id: "venue" }],
     [work + "/answer", { run_id: "run", pending_id: "question", pending_revision: 1, workspace_id: "venue" }],
     [work + "/handoff", { revision: "prior", omit: [] }],
+    [work + "/handoff-check", { index: 0 }],
   ] as const) {
     const response = await f.request(path, { method: "POST", body, headers });
     assert.equal(response.status, 403, path + " " + await response.text());

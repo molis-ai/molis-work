@@ -172,5 +172,5 @@ function patchChain(page: WorkflowsPage, chainEl: HTMLElement) {
     else if (was !== now) motion(node.querySelector(".wf-link__pill"), [{ transform: "scale(.86)", opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 250 });
   }
   if (arrived) (arrived as HTMLElement).scrollIntoView({ block: "nearest", inline: "nearest", behavior: calm() ? "auto" : "smooth" });
-  if (focusId) chainEl.querySelector<HTMLElement>(`[data-station-id="${focusId}"]`)?.focus({ preventScroll: true });
+  if (focusId) chainEl.querySelector<HTMLElement>(`[data-station-id="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });
 }

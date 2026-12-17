@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { pagePack } from "./fixtures/page-text.js";
+import { pagePack, pageText } from "./fixtures/page-text.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
 import { formTestPorts } from "./fixtures/form-actions.js";
 import { datasetTestPorts } from "./fixtures/dataset-actions.js";
@@ -287,4 +289,59 @@ test("问卷、数据表、演示稿按项目隔离", async () => {
     // A page asking Forms in one project for another project's forms is refused by the route: tests/form-runtime-routes.test.ts.
     for (const store of [forms, otherForms, datasets, otherDatasets, ppts, otherPpts]) store.close();
   });
+});
+
+test("PPT 挂载界面用色块单选组而非原生 type=color，且幻灯片标签同步转义动态选择器", () => {
+  const script = buildSync({
+    stdin: {
+      resolveDir: join(process.cwd(), "plugins/native/ppt/src/browser"),
+      contents: 'export { mountPptWorkbench } from "./workbench.ts"; export { installSlides } from "./slides.ts";',
+    },
+    bundle: true, platform: "browser", format: "iife", globalName: "pptBrowser", write: false,
+  }).outputFiles[0]!.text;
+
+  const word = pageText("zh", "ppt");
+  const cssEscape = (v: string) => v.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
+  const pptBrowser = runInNewContext(script + "\npptBrowser", {
+    t: Object.assign((key: string, args?: Record<string, string>) => word(key, args), { text: word }),
+    CSS: { escape: cssEscape },
+  }) as {
+    mountPptWorkbench: (root: { innerHTML: string; dataset: Record<string, string>; setAttribute: (k: string, v: string) => void; classList: { add: () => void } }) => void;
+    installSlides: (page: Record<string, unknown>) => void;
+  };
+
+  // 1. Behavioral DOM check: mounting PPT renders swatch radiogroups and never renders native <input type="color">.
+  const stageRoot = { innerHTML: "", dataset: {} as Record<string, string>, setAttribute() {}, classList: { add() {} } };
+  pptBrowser.mountPptWorkbench(stageRoot);
+  assert.match(stageRoot.innerHTML, /data-ppt-color-primary[^>]*role="radiogroup"/);
+  assert.match(stageRoot.innerHTML, /data-ppt-color-background[^>]*role="radiogroup"/);
+  assert.match(stageRoot.innerHTML, /data-ppt-color-text[^>]*role="radiogroup"/);
+  assert.match(stageRoot.innerHTML, /data-ppt-swatch="#/);
+  assert.doesNotMatch(stageRoot.innerHTML, /<input\b[^>]*\btype=["']?color\b/i, "PPT color controls must be custom swatch buttons, never native type=color inputs");
+
+  // 2. Behavioral CSS.escape check in slides.ts syncSlideLabel.
+  const slideId = 'slide"1]';
+  const indexMark = { textContent: "" };
+  const labelMark = { textContent: "" };
+  const button = {
+    querySelector: (sel: string) => sel === ".ppt-slide-index" ? indexMark : sel === ".ppt-slide-title" ? labelMark : null,
+  };
+  const queried: string[] = [];
+  const page: Record<string, unknown> = {
+    el: {
+      slideList: {
+        querySelector: (sel: string) => { queried.push(sel); return sel === `[data-slide-id="${cssEscape(slideId)}"] [data-slide-select]` ? button : null; },
+      },
+      slideTitle: { value: "封面页" },
+    },
+    s: {
+      slideKey: slideId,
+      selected: { slides: [{ id: slideId, title: "旧标题", bullets: [], notes: "", order: 1 }] },
+    },
+  };
+  pptBrowser.installSlides(page);
+  (page.syncSlideLabel as () => void)();
+  assert.equal(queried[0], `[data-slide-id="${cssEscape(slideId)}"] [data-slide-select]`, "syncSlideLabel must escape slideKey with CSS.escape");
+  assert.equal(indexMark.textContent, "1");
+  assert.equal(labelMark.textContent, "封面页");
 });

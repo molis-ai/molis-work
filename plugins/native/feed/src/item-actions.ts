@@ -90,6 +90,6 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
     bindActionHandler(feedItemActions.promote, async (input, caller) => {
       const { item, goal_id, created } = await ports.promote!({ projectId: board, routePrefix: "", itemId: input.item_id }, caller);
       return { item, goal_id, created };
-    }, ports.promote ? undefined : { availability: () => ({ available: false, code: "actions.connection_required", reason: "Goal promotion is unavailable in the project", text_key: "feed.error.goals-unavailable" }) }),
+    }, ports.promote ? undefined : { availability: () => ({ available: false, code: "actions.plugin_unavailable", reason: "Goal promotion is unavailable in the project", text_key: "feed.error.goals-unavailable" }) }),
   ];
 }

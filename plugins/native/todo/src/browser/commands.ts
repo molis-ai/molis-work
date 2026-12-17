@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { laterOptions } from "./reminders.js";
 import type { TodoBatch } from "../contract.js";
 import { arrive, closeMenu } from "./dom.js";
@@ -40,7 +41,7 @@ const listControls: Command = async (page, button) => {
       await page.loadList(undefined, true);
       if (state.listCursor === previous) break;
     }
-    const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${target.id}"]`);
+    const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(target.id)}"]`);
     row?.scrollIntoView({ block: "nearest" });
     arrive(row);
     return true;
@@ -235,6 +236,7 @@ export async function runCommand(page: TodoPage, button: HTMLButtonElement): Pro
   try {
     for (const command of CHAIN) if (await command(page, button)) return;
   } catch (error) {
+    if (isAbort(error)) return;
     if (page.state.selected && button.closest("[data-todo-stage-workspace]")) page.detailFailure(error);
     else page.showFailure(error);
     if (code(error) === "todo.conflict") void page.load().catch(() => undefined);

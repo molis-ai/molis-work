@@ -1,4 +1,5 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { TODO_SUBJECT_KIND } from "../contract.js";
 import { TODO_BATCH_SUBJECT_KIND } from "../batch-kind.js";
 import { renderLinks } from "./detail-panels.js";
@@ -12,16 +13,20 @@ const fieldAttribute = (name: string) => (name.startsWith("waiting.") ? "waiting
 
 /** The page's listeners: search, field edits, button clicks, and what other parts of the workbench tell it. */
 export function listen(page: TodoPage): void {
-  const { el, state } = page;
+  const { el, state, host } = page;
+  const { signal } = host.scope;
   let searchTimer = 0;
+  host.scope.own(() => { clearTimeout(searchTimer); searchTimer = 0; });
   el.search.addEventListener("input", () => {
     clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => {
+      searchTimer = 0;
+      if (signal.aborted) return;
       state.query = el.search.value.trim();
       state.picked.clear();
       void page.load().catch((error: Error) => page.showFailure(error));
     }, 250);
-  });
+  }, { signal });
 
   el.bench.addEventListener("change", (event) => {
     const target = targetElement(event);
@@ -64,7 +69,7 @@ export function listen(page: TodoPage): void {
       page.queueSave(fieldAttribute(field.dataset.todoField ?? ""));
       page.paintDraft();
     }
-  });
+  }, { signal });
   el.bench.addEventListener("input", (event) => {
     const field = targetElement(event)?.closest<HTMLInputElement>("[data-todo-field]");
     if (!field || !state.selected || ["checkbox", "date", "time", "datetime-local"].includes(field.type)) return;
@@ -77,19 +82,19 @@ export function listen(page: TodoPage): void {
     }
     page.queueSave(fieldAttribute(name));
     if (field.type === "hidden") page.paintDraft();
-  });
+  }, { signal });
   window.addEventListener("resize", () => {
     if (!state.selected) return;
     fitArea(page.field("title"));
     fitArea(page.field("notes"));
-  });
+  }, { signal });
   el.bench.addEventListener("click", (event) => {
     const target = targetElement(event);
     if (target && page.popClick(target)) return;
     const button = targetElement(event)?.closest("button");
     if (!button || button.matches("[data-molis-failure-step],[data-molis-call-id]") || button.closest("dialog") || button.disabled) return;
     void runCommand(page, button);
-  });
+  }, { signal });
 
   // Opening from search or another surface: the workbench names the item.
   el.bench.addEventListener("molis-work:select-item", (event) => {
@@ -103,10 +108,11 @@ export function listen(page: TodoPage): void {
     }
     // Saving the open draft and reading the requested item are separate failures.
     void page.flush().then(() => page.openDetail(name), () => undefined).catch((error: Error & { status?: number }) => {
+      if (isAbort(error)) return;
       if (error.status === 404 || error.status === 403) el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: name } }));
       page.showFailure(error);
     });
-  });
+  }, { signal });
   const unbindOpenRecord = page.host.onOpenRecord?.(async (request) => {
     const id = request.id;
     if (!id) return false;
@@ -124,15 +130,16 @@ export function listen(page: TodoPage): void {
       await page.openDetail(id);
       return true;
     } catch (error) {
+      if (isAbort(error)) return false;
       const err = error as Error & { status?: number };
       if (err.status === 404 || err.status === 403) el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
       page.showFailure(err);
       return false;
     }
   });
-  if (unbindOpenRecord) page.host.scope.own(unbindOpenRecord);
-  page.host.scope.own(page.host.onRefresh(event => refreshTodoPage(page, event)));
-  window.addEventListener("beforeunload", (event) => { if (state.dirtyKeys.size || state.saving) { event.preventDefault(); event.returnValue = ""; } });
+  if (unbindOpenRecord) host.scope.own(unbindOpenRecord);
+  host.scope.own(host.onRefresh(event => refreshTodoPage(page, event)));
+  window.addEventListener("beforeunload", (event) => { if (state.dirtyKeys.size || state.saving) { event.preventDefault(); event.returnValue = ""; } }, { signal });
 }
 
 /** Item changes can alter sorted membership and counts. Batches also depend on adopted and matched items. */

@@ -45,8 +45,7 @@ pbNew();
 
 const PROJ = () => ({
   river: { t: WS()["p:river"].t, ws: "p:river" }, boat: { t: WS()["p:boat"].t, ws: "p:boat" },
-  hill: { t: L("山野电影节", "Hillside festival", "山の映画祭"), no: ["Pages"] }, port: { t: L("港口露台", "Harbour terrace", "港のテラス"), no: ["Pages", "Dataset"] },
-  old: { t: L("夏夜试映", "Summer preview", "夏の試写会"), shut: 1 }, ...PB.made
+  hill: { t: L("山野电影节", "Hillside festival", "山の映画祭"), no: ["Pages"] }, port: { t: L("港口露台", "Harbour terrace", "港のテラス"), no: ["Pages", "Dataset"] }, ...PB.made
 });
 const V = n => L(`第 ${n} 版`, `Version ${n}`, `第 ${n} 版`), v = n => L(`第 ${n} 版`, `version ${n}`, `第 ${n} 版`);
 const vers = o => PB.v[o].slice().reverse(), ver = (o, n) => PB.v[o].find(x => x.n === n), newest = o => vers(o).find(x => !x.gone), used = (p, o) => PB.use[p]?.[o];
@@ -58,7 +57,7 @@ const here = () => Object.keys(PROJ()).find(k => PROJ()[k].ws === (WS()[S.m].p |
 /* 这个项目不用再发：这几份的这一版它都已经有了 */
 const has = p => PB.src.length > 0 && PB.src.every(o => same(o) && newest(o).to[p] === "ok");
 /* 默认勾上的：选中的每一份它都还在用。自己动过的照自己的，这次不再替人勾回来 */
-const picked = p => !PROJ()[p].shut && !has(p) && (PB.hand[p] ?? (PB.src.length > 0 && PB.src.every(o => used(p, o) && !ver(o, used(p, o)).gone)));
+const picked = p => !has(p) && (PB.hand[p] ?? (PB.src.length > 0 && PB.src.every(o => used(p, o) && !ver(o, used(p, o)).gone)));
 const going = () => Object.keys(PROJ()).filter(picked);
 const front = () => { const o = cur(); return ORIG()[o] && S.m === "p:me" ? o : null; };
 const reach = o => [...new Set(PB.v[o].filter(x => !x.gone).flatMap(x => Object.keys(x.to)))];
@@ -76,25 +75,25 @@ function FORM() {
   const P = PROJ(), src = PB.src, go = going(), f = front(), on = [...new Set(go.flatMap(p => needs(p)))], all = src.length && src.every(same);
   const what = src.map(o => {
     const x = ORIG()[o], l = vers(o)[0], s = !l ? L("还没发布过", "Never published", "まだ公開していません") : l.gone ? L(`${v(l.n)}撤回了`, `${V(l.n)} was withdrawn`, `${v(l.n)}は取り消しました`) : PB.dirty[o] ? L(`${v(l.n)}之后改过`, `Edited since version ${l.n}`, `${v(l.n)}のあとに変更あり`) : L(`和${v(l.n)}一样`, `Same as version ${l.n}`, `${v(l.n)}と同じ`);
-    return `<div class="pbo">${I(x.i)}<span class="nm"><button class="el" data-a="open" data-v="${o}">${x.t}</button><small>${s}</small></span><span class="num low sm">${V(nextN(o))}</span>${src.length > 1 ? ib("x", L(`不发「${x.t}」`, `Leave out ${x.t}`, `「${x.t}」を外す`), "pbsrc", o) : ""}</div>`;
+    return `<div class="pbo">${I(x.i)}<span class="nm"><button class="el" data-a="open" data-v="${o}">${x.t}</button><small>${s}</small></span>${src.length > 1 ? ib("x", L(`不发「${x.t}」`, `Leave out ${x.t}`, `「${x.t}」を外す`), "pbsrc", o) : ""}</div>`;
   }).join("");
   const state = p => {
-    if (P[p].shut) return L("已归档", "Archived", "アーカイブ済み"); if (has(p)) return src.every(o => used(p, o) === newest(o).n) ? L("在用这一版", "Using this version", "この版を使用中") : L("有了，还没换", "Has it, not switched", "届いている・未切替");
+    if (has(p)) return src.every(o => used(p, o) === newest(o).n) ? L("在用这一版", "Using this version", "この版を使用中") : L("有了，还没换", "Has it, not switched", "届いている・未切替");
     const u = src.filter(o => used(p, o));
     return src.length === 1 ? (u.length ? L(`在用${v(used(p, u[0]))}`, `Using version ${used(p, u[0])}`, `${v(used(p, u[0]))}を使用中`) : "") : u.length === src.length ? L("都在用", "Uses them all", "すべて使用中") : u.length ? L(`${src.length} 份里在用 ${u.length} 份`, `Uses ${u.length} of ${src.length}`, `${src.length} 件中 ${u.length} 件を使用中`) : "";
   };
   /* 这个项目还没打开要用的插件：写在名字下面，勾上就是同意一起打开 */
-  const adds = p => { const w = P[p].shut ? [] : needs(p); return w.length ? `<small>${L(`会一起打开「${w.map(PLUGN).join("」「")}」`, `Also turns on ${list(w.map(PLUGN))}`, `「${w.map(PLUGN).join("」「")}」も追加`)}</small>` : ""; };
+  const adds = p => { const w = needs(p); return w.length ? `<small>${L(`会一起打开「${w.map(PLUGN).join("」「")}」`, `Also turns on ${list(w.map(PLUGN))}`, `「${w.map(PLUGN).join("」「")}」も追加`)}</small>` : ""; };
   const others = Object.keys(ORIG()).filter(o => !src.includes(o));
   return `${what || `<p class="pbe">${L("先选要发布的。", "Choose what to publish.", "公開するものを選んでください。")}</p>`}
     ${PB.pick ? `<div class="pbk"><input class="tx" id="pbq" placeholder="${L("找一份", "Find one", "探す")}" aria-label="${L("找一份", "Find one", "探す")}"><div>${others.map(o => `<button class="rw" data-a="pbsrc" data-v="${o}">${I(ORIG()[o].i)}<span class="nm el">${ORIG()[o].t}</span><span class="r">${PLUGN(ORIG()[o].p)}</span></button>`).join("")}</div></div>`
       : others.length ? `<button class="pbl" data-a="${src.length && f && !src.includes(f) ? "pbsrc" : "pbpick"}" data-v="${f || ""}">${I("plus")}${src.length && f && !src.includes(f) ? L(`加上眼前的「${ORIG()[f].t}」`, `Add ${ORIG()[f].t}, open now`, `開いている「${ORIG()[f].t}」も`) : src.length ? L("一起发别的", "Publish more with it", "ほかも一緒に") : L("选一份", "Choose one", "選ぶ")}</button>` : ""}
     ${src.length ? `${gh(L("发给哪些项目", "Which projects get it", "どのプロジェクトへ"))}<div class="pbps" role="group" aria-label="${L("项目", "Projects", "プロジェクト")}">${Object.keys(P).map(p => {
-      const off = P[p].shut || has(p), c = picked(p);
+      const off = has(p), c = picked(p);
       return `<button class="pbp" role="checkbox" aria-checked="${c}" ${off ? 'aria-disabled="true"' : ""} data-a="pbto" data-v="${p}"><i>${c || has(p) ? I("check") : ""}</i><span class="nm"><span class="el">${P[p].t}</span>${adds(p)}</span><span class="low sm">${state(p)}</span></button>`;
     }).join("")}</div>
     ${PB.making ? `<form class="pbm"><input class="tx" id="pbnew" placeholder="${L("项目名，回车建好", "Project name, Return to create", "プロジェクト名（Enter で作成）")}" aria-label="${L("项目名", "Project name", "プロジェクト名")}"></form>` : `<button class="pbl" data-a="pbmake">${I("plus")}${L("新建项目", "New project", "新規プロジェクト")}</button>`}
-    ${note1(all && Object.keys(P).every(p => P[p].shut || has(p)) ? L("内容没变，这些项目都有这一版了。", "Nothing has changed. These projects already have this version.", "変更はありません。どのプロジェクトにもこの版が届いています。") : L("项目里只读。以后发新版，换不换由项目自己定。", "Read-only there. When you publish again, each project decides whether to switch.", "プロジェクトでは読み取り専用です。新しい版に切り替えるかは、各プロジェクトが決めます。"))}
+    ${note1(all && Object.keys(P).every(has) ? L("内容没变，这些项目都有这一版了。", "Nothing has changed. These projects already have this version.", "変更はありません。どのプロジェクトにもこの版が届いています。") : L("项目里只读。以后发新版，换不换由项目自己定。", "Read-only there. When you publish again, each project decides whether to switch.", "プロジェクトでは読み取り専用です。新しい版に切り替えるかは、各プロジェクトが決めます。"))}
     <div class="pbf go">${bt(on.length ? L("打开插件并发布", "Turn on and publish", "追加して公開") : go.length > 1 ? L(`发布给 ${go.length} 个项目`, `Publish to ${go.length} projects`, `${go.length} 件に公開`) : L("发布", "Publish", "公開"), "pbgo", "", "p", go.length ? "" : "disabled")}</div>` : ""}`;
 }
 /* 一件一件送。每一件是「哪一份、哪一版、给谁」，失败的只重来这一件，版本还是当时那一版 */
@@ -146,7 +145,7 @@ document.addEventListener("input", e => { if (e.target.id !== "pbq") return; con
 /* 第一次打开带上眼前这份；有草稿就不动它，换正文、开别的都不影响 */
 function take() { const f = front(); if (!PB.src.length && f && PB.step === "form") PB.src = [f]; }
 /* 原件页头的标注：去了几个项目、之后改没改 */
-const pbmark = o => { const n = reach(o).length; return n ? bt(I("share") + L(`在 ${n} 个项目里`, `In ${n} project${n > 1 ? "s" : ""}`, `${n} 件で公開中`) + (PB.dirty[o] ? `<span class="pbdot" title="${L("最近一版之后改过", "Edited since the last version", "最新版のあとに変更あり")}"></span>` : ""), "pbsee", o, "s q") : bt(I("share") + L("发布给项目", "Publish", "プロジェクトに公開"), "pbput", o, "s q"); };
+const pbmark = (o, dot = true) => { const n = reach(o).length; return n ? bt(I("share") + L(`在 ${n} 个项目里`, `In ${n} project${n > 1 ? "s" : ""}`, `${n} 件で公開中`) + (dot && PB.dirty[o] ? `<span class="pbdot" title="${L("最近一版之后改过", "Edited since the last version", "最新版のあとに変更あり")}"></span>` : ""), "pbsee", o, "s q") : bt(I("share") + L("发布给项目", "Publish", "プロジェクトに公開"), "pbput", o, "s q"); };
 A.pbsee = o => { Object.assign(PB, { tab: "went", of: o, ask: 0 }); if (PB.step !== "run") PB.step = "form"; open("publish"); };
 A.pbput = o => { if (PB.step === "form") { PB.tab = "pub"; if (PB.src.length < 2 && !Object.keys(PB.hand).length) PB.src = [o]; } open("publish"); };
 
@@ -168,7 +167,7 @@ const anyNew = () => S.m !== "p:me" && Object.keys(PB.use[here()] || {}).some(o 
 REG.refs = {
   meta: () => ({ t: L("引用", "References", "参照"), place: "side" }),
   render(id) {
-    const p = here(), all = Object.keys(PB.use[p] || {}), up = all.filter(o => newer(p, o)), row = o => { const n = used(p, o), g = ver(o, n).gone; return rw({ i: ORIG()[o].i, n: ORIG()[o].t, v: "rf:" + o, cur: cur() === "rf:" + o, x: g ? "data-dim" : "", r: g ? L("已撤回", "Withdrawn", "取り消し済み") : newer(p, o) ? L(`第 ${n} → ${newer(p, o)} 版`, `${n} → ${newer(p, o)}`, `第 ${n} → ${newer(p, o)} 版`) : V(n) }); };
+    const p = here(), all = Object.keys(PB.use[p] || {}), up = all.filter(o => newer(p, o)), row = o => { const n = used(p, o), g = ver(o, n).gone; return rw({ i: ORIG()[o].i, n: ORIG()[o].t, v: "rf:" + o, cur: cur() === "rf:" + o, x: g ? "data-dim" : "", r: g ? L("已撤回", "Withdrawn", "取り消し済み") : V(n) }); };
     if (F().rfs === "load") return `${hd(id)}<div class="sc" aria-busy="true">${[70, 48, 60].map(w => `<div class="sk" style="width:${w}%"></div>`).join("")}</div>`;
     if (F().rfs === "bad") return `${hd(id)}<div class="sc"><p class="pbe">${L("没读到引用。", "References could not be read.", "参照を読み込めませんでした。")}</p><div class="pbf">${bt(L("再试一次", "Try again", "再試行"), "set", "rfs=", "s")}</div></div>`;
     if (!all.length) return `${hd(id)}<div class="sc"><p class="pbe">${L("这里还没有引用。", "Nothing is referenced here yet.", "参照はまだありません。")}</p>${note1(L("在个人空间把写好的发布过来，项目里就能看到。", "Publish something from your personal space and it shows up here.", "個人スペースから公開すると、ここに表示されます。"))}<div class="pbf">${bt(L("去个人空间", "Go to personal space", "個人スペースへ"), "ws", "p:me", "s")}</div></div>`;
@@ -220,7 +219,7 @@ function ME_HOME() {
   const top = `<h1 class="pg" style="margin-top:34px">${WS()["p:me"].t}</h1><p class="sub">${L("只有你能看到。写好的，随时发布给项目。", "Only you can see this. Publish to a project when something is ready.", "自分だけに表示されます。できあがったものは、いつでもプロジェクトに公開できます。")}</p>`, half = F().half;
   if (F().fresh) return `<div class="sc">${top}<div class="card pbw"><div class="q">${half ? L("接着上次：周六的放映会", "Pick up: Saturday's screening", "続きから：土曜の上映会") : L("从哪件事开始？", "What do you want to start with?", "何から始めますか？")}</div><p class="low">${half ? L("名字和资料都还在，差最后一步。", "The name and material are still here. One step left.", "名前も資料も残っています。あと一歩です。") : L("说一句，半分钟帮你搭好能用的样子。", "Say it in a sentence and have something usable in half a minute.", "ひとこと伝えれば、30 秒ほどで使える形になります。")}</p><div class="fx wrap">${bt(half ? L("接着弄完", "Finish it", "続ける") : L("开始", "Start", "始める"), "resume", "", "p")}${bt(L("自己建个项目", "Create a project myself", "自分でプロジェクトを作る"), "newproj", "", "")}<span class="sp"></span>${bt(L("以后再说", "Later", "あとで"), "set", "fresh=", "q")}</div></div><div class="pbw">${jotline()}</div></div>`;
   const out = Object.keys(ORIG()).filter(o => reach(o).length);
-  return `<div class="sc">${top}${jotline()}<div class="h2">${L("最近", "Recent", "最近")}</div>${PB.noted.map(x => `<div class="rw">${I(JOT()[x.k][0])}<span class="nm el">${x.t}</span><span class="r">${NOW()}</span></div>`).join("")}${["doc:notes", "doc:films", "todos"].map(x => rw({ i: meta(x).i, n: meta(x).t, v: x, drag: 1 })).join("")}<div class="h2">${L("发布出去的", "Published", "公開中")}</div>${out.map(o => `<div class="rw pbu"><button class="nm" data-a="open" data-v="${o}">${I(ORIG()[o].i)}<span class="el">${ORIG()[o].t}</span></button>${pbmark(o)}</div>`).join("")}</div>`;
+  return `<div class="sc">${top}${jotline()}<div class="h2">${L("最近", "Recent", "最近")}</div>${PB.noted.map(x => `<div class="rw">${I(JOT()[x.k][0])}<span class="nm el">${x.t}</span><span class="r">${NOW()}</span></div>`).join("")}${["doc:notes", "doc:films", "todos"].map(x => rw({ i: meta(x).i, n: meta(x).t, v: x, drag: 1 })).join("")}<div class="h2">${L("发布出去的", "Published", "公開中")}</div>${out.map(o => `<div class="rw pbu"><button class="nm" data-a="open" data-v="${o}">${I(ORIG()[o].i)}<span class="el">${ORIG()[o].t}</span></button>${pbmark(o, false)}</div>`).join("")}</div>`;
 }
 A.resume = () => { F().ob = F().half ? 2 : 0; open("first"); };
 

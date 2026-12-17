@@ -365,10 +365,12 @@ test("P0-10: goals.fragment.split coalescing isolates caller aborts and re-check
   assert.equal(modelCalls, 4);
   const isRevoked = (error: unknown) => error instanceof ActionError
     && (error.code === "actions.forbidden" || error.code === "actions.plugin_permission" || error.code === "plugin.grant_denied");
-  await setServiceSwitch(host.permissions!.service, GOALS_PLUGIN_ID, project.project_id, "goals:write", false);
-  c5.abort();
-  await assert.rejects(p5, error => isAborted(error) || isRevoked(error));
-  await assert.rejects(p6, error => isAborted(error) || isRevoked(error));
+  // Revocation can reject either call before the switch finishes waiting for its workers.
+  await Promise.all([
+    assert.rejects(p5, error => isAborted(error) || isRevoked(error)),
+    assert.rejects(p6, error => isAborted(error) || isRevoked(error)),
+    setServiceSwitch(host.permissions!.service, GOALS_PLUGIN_ID, project.project_id, "goals:write", false).then(() => c5.abort()),
+  ]);
   assert.equal(modelCalls, 4, "revoked waiter must not start another model call");
   await setServiceSwitch(host.permissions!.service, GOALS_PLUGIN_ID, project.project_id, "goals:write", true);
   const proposals = (await client.invoke(caller, goalsActions.treeRead, {}) as { proposals: Array<{ summary: string }> }).proposals;

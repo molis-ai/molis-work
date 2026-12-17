@@ -37,9 +37,13 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     const height = panel.offsetHeight, extent = height + parseFloat(getComputedStyle(panel).bottom);
     if (!thread.scrollTop && thread.scrollHeight <= thread.clientHeight) {
       const lead = parseFloat(getComputedStyle(thread, "::before").marginTop);
+      // Actions after the last message can scroll out of view. Counting them towards the minimum
+      // would push the sentence up when a retry row appears. Keep the messages and their padding.
+      const rows = rounds(), last = rows[rows.length - 1];
+      const tail = last ? Math.max(0, thread.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom
+        - parseFloat(getComputedStyle(thread).paddingBottom)) : 0;
       thread.style.setProperty("--reading-lead", lead + "px");
-      // Only the unused part can give way. A tall draft still has to leave a readable conversation.
-      panel.style.setProperty("--reading-content", height - lead + "px");
+      panel.style.setProperty("--reading-content", height - lead - tail + "px");
     }
     // Long transcripts have no spare space, but the first/last board can still resize the sheet.
     if (extent > 0) panel.style.setProperty("--reading-extent", extent + "px");

@@ -208,6 +208,10 @@ for (const outcome of ["completed", "failed"]) test(`CUI-11/19: short work holds
   assert.equal(await evaluate(`document.querySelector('${dialog}').contains(document.activeElement)`), true);
   for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
   assert.equal(await evaluate("document.activeElement === material"), true);
+  assert.equal(await evaluate(`(() => {
+    const chip = material.getBoundingClientRect(), area = box.getBoundingClientRect();
+    return chip.top >= area.top && chip.bottom <= area.bottom && material.contains(document.elementFromPoint(chip.left + chip.width / 2, chip.bottom - 1));
+  })()`), true, "the whole touch target remains visible above the way back to the latest message");
   if (outcome === "failed") {
     const accessible = await evaluate<boolean>(`(() => {
       const retry=document.querySelector('[data-ix-step-id=retry]'), jump=document.querySelector('[data-assistant-jump]');

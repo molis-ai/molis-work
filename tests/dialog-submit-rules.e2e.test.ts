@@ -494,6 +494,12 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
   assert.equal(await covers(), 0, "a hidden frame leaves nothing covered");
   await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = false`);
 
+  // Showing the same frame again does not call showModal a second time.
+  await settle(true);
+  assert.equal(await view.evaluate("document.getElementById('vux29-cover').matches(':modal')"), true);
+  assert.ok(covered(await seen()), "returning to the open dialog covers the workbench again");
+  assert.equal(await evaluate("document.querySelector('[data-bar-menu=plugins]').closest('[inert]') !== null"), true);
+
   // Motion allowed: the cover fades in (an animation is running or has just run), as the backdrop of a dialog does.
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
   await close(); await open(); await settle(true);

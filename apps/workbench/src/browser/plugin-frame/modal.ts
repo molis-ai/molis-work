@@ -56,8 +56,6 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: u
   let aside: HTMLElement[] = [], cover: HTMLElement | null = null;
   let dimmed: Element | null = null;
   const release = () => { for (const element of aside) element.inert = false; aside = []; cover?.remove(); cover = null; dimmed?.removeAttribute("data-page-dialog"); dimmed = null; };
-  scope.own(release);
-  scope.whenVisible(() => release);
   /** A popover is in the top layer, so no stacking order of the workbench can put anything above it; it follows the frame's box. */
   const lay = () => {
     const shade = cover = Object.assign(document.createElement("div"), { className: "mw-modal-cover", popover: "manual" });
@@ -80,9 +78,7 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: u
     };
     follow();
   };
-  return (open) => {
-    release();
-    if (open !== true || !scope.visible) return;
+  const show = () => {
     // The page dims its whole frame: the sheet's rounding and its fade at the foot step aside meanwhile (styles/workbench-frame.ts).
     dimmed = frame.closest("[data-work-surface]");
     dimmed?.setAttribute("data-page-dialog", "");
@@ -92,5 +88,12 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: u
       }
     }
     lay();
+    return release;
+  };
+  // The child reports dialog transitions only. A hidden frame can return with the same dialog still open.
+  let stop: (() => void) | undefined;
+  return open => {
+    stop?.();
+    stop = open === true ? scope.whenVisible(show) : undefined;
   };
 }

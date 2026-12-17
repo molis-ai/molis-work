@@ -54,9 +54,12 @@ test("129-2 Git opens the directory's selected change and keeps the pinned diff 
   await frame.evaluate("document.querySelector('[data-git-path]').focus()");
   await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]') && document.activeElement.textContent === 'one.txt'");
   assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), "Keep my draft");
-  const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
-  await browser.command("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", ...enter }, browser.sessionId);
-  await browser.command("Input.dispatchKeyEvent", { type: "keyUp", ...enter }, browser.sessionId);
+  const enter = async () => {
+    const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await browser.command("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", ...key }, browser.sessionId);
+    await browser.command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, browser.sessionId);
+  };
+  await enter();
   await frame.waitFor("document.querySelector('[data-git-diff] .mw-diff-rows') && !document.querySelector('[data-git-index-action]').hidden", 30_000);
   assert.equal(await frame.evaluate("document.querySelector('[data-git-title]').textContent"), "one.txt");
   assert.ok(await frame.evaluate(`document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`));
@@ -98,11 +101,17 @@ test("129-2 Git opens the directory's selected change and keeps the pinned diff 
   await browser.click(row);
   await browser.waitFor(`${directory} === 'closed'`);
   await frame.waitFor("document.querySelector('[data-git-diff]').textContent.includes('changed later') && !document.querySelector('[data-git-index-action]').hidden");
-  assert.equal(await frame.evaluate("document.hasFocus() && document.activeElement.matches('[data-git-close]')"), true);
+  // The compact directory returns focus to its toggle. Once inside Git, Back and Enter stay with the selected file.
+  assert.equal(await browser.evaluate("document.activeElement.matches('[data-directory-toggle]')"), true,
+    await browser.evaluate<string>("document.activeElement.tagName + ' ' + document.activeElement.getAttributeNames().join(' ')"));
   assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), "Keep my draft");
   assert.deepEqual(reads, ["/state", "/diff"], "choosing a file pins its current contents exactly once");
   await frame.click("[data-git-close]");
   await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]') && document.activeElement.textContent === 'one.txt'");
+  await enter();
+  await frame.waitFor("document.querySelector('[data-git-diff]').textContent.includes('changed later') && !document.querySelector('[data-git-index-action]').hidden");
+  assert.equal(await frame.evaluate("document.hasFocus() && document.activeElement.matches('[data-git-close]')"), true);
+  assert.deepEqual(reads, ["/state", "/diff", "/diff"]);
 });
 
 for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the later file's diff and action when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{

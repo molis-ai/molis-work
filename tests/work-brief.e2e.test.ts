@@ -67,6 +67,17 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     assert.equal(await frame.evaluate("document.querySelector('.wb-claim__text').firstChild.textContent"), text);
     await frame.click("[data-wb-act=back]");
     await frame.waitFor("document.querySelector('.wb-claim__text')?.textContent.includes('Rescheduled for Friday')");
+    await page.viewport(390, 844);
+    const help = ".wb-head-actions [data-mw-help-trigger]";
+    await frame.waitFor(`innerWidth <= 390 && document.querySelector('${help}')?.checkVisibility()`);
+    assert.equal(await frame.evaluate(`[...document.querySelectorAll('.wb-head-actions button')].every(button => {
+      const r = button.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth;
+    })`), true);
+    await frame.click(help);
+    await frame.waitFor("document.querySelector('.mw-help-card')?.checkVisibility()");
+    for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await frame.waitFor(`!document.querySelector('.mw-help-card') && document.activeElement.matches('${help}')`);
     assert.deepEqual(await frame.evaluate("window.rejections"), [], "repainting must release outstanding references cleanly");
   } finally { await browser.close(); }
 });

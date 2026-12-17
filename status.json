@@ -1,6 +1,6 @@
 {
   "revision": "bf56978dc09984a6f4ef506eb444db9f731396b6",
-  "generatedAt": "2026-12-17T15:03:24Z",
+  "generatedAt": "2026-12-17T15:14:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6564,14 +6564,16 @@
         "3337",
         "3346",
         "3349",
-        "3350"
+        "3350",
+        "3355"
       ],
       "openPrs": [
-        "3350"
+        "3350",
+        "3355"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3350 codex/129-2-ship-cognia-nav。此前Dataset 从目录直达表格并保留切换前的编辑。余下插件主视图、设置页、弹层、清理和整体验收待完成。",
+      "note": "开放 PR：#3350 codex/129-2-ship-cognia-nav、#3355 codex/129-2-deliver-schedule。此前Dataset 从目录直达表格并保留切换前的编辑。余下插件主视图、设置页、弹层、清理和整体验收待完成。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

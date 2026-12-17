@@ -109,6 +109,7 @@ export interface UiTransferVisualSnapshot<Bitmap = unknown> {
   readonly layout: UiTransferLayout;
   readonly title: string;
   readonly subtitle?: string;
+  /** A platform icon name. The shell checks it against the icons the page carries; an unknown one shows the default. */
   readonly icon?: string;
   readonly hue?: UiViewHue;
   readonly thumbnail?: Bitmap;
@@ -121,11 +122,15 @@ export type UiTransferLook = Partial<Pick<UiTransferVisualSnapshot, "layout" | "
 export type UiTransferTone = "ask";
 
 /** Something of this page went somewhere. */
-export interface UiTransferSend<Element = unknown> {
-  /** The element in this page that went (the whole card or row: the one carrying `data-mw-transfer-source`, or this one). */
-  readonly from: Element;
+export interface UiTransferSend<Element = unknown, Bitmap = unknown> {
+  /**
+   * The element in this page that went (the whole card or row: the one carrying `data-mw-transfer-source`, or this one), or,
+   * for what has no element of its own (a text selection, a drop point), what it looks like and where.
+   */
+  readonly from: Element | UiTransferVisualSnapshot<Bitmap>;
   readonly to: UiTransferAnchor;
-  readonly look?: UiTransferLook;
+  /** What the source looks like, where the element does not say it. */
+  readonly snapshot?: UiTransferLook;
   /** How many went together (a multi-selection): the flight carries `+N` for the others. */
   readonly count?: number;
   /** Transfers with the same key and place within `coalesceMs` fly as one. Defaults to the source and the place. */
@@ -138,7 +143,7 @@ export interface UiTransferPull<Element = unknown, Bitmap = unknown> {
   readonly from: UiTransferAnchor;
   /** The element in this page where it arrived. */
   readonly to: Element;
-  readonly look: UiTransferLook & { readonly thumbnail?: Bitmap };
+  readonly snapshot: UiTransferLook & { readonly thumbnail?: Bitmap };
   readonly count?: number;
 }
 
@@ -148,7 +153,7 @@ export interface UiTransferPull<Element = unknown, Bitmap = unknown> {
  * still says what it did in its own words.
  */
 export interface UiPageTransfer<Element = unknown, Bitmap = unknown> {
-  send(request: UiTransferSend<Element>): void;
+  send(request: UiTransferSend<Element, Bitmap>): void;
   pull(request: UiTransferPull<Element, Bitmap>): void;
   /** Names a precise place in this page (`{ kind: "anchor", id }`, or a plugin's `anchor_id`); returns the release. */
   registerAnchor(id: string, element: Element): () => void;

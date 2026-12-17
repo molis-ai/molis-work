@@ -6,13 +6,18 @@ import { UI_TRANSFER_LIMITS, type UiTransferLayout, type UiTransferLook, type Ui
  * The source is the whole card or row: the nearest ancestor marked `data-mw-transfer-source`, or the element itself. Its title
  * is `data-mw-transfer-title` when given, else its heading's text; its picture is the element marked `data-mw-transfer-thumb`,
  * else the first loaded `<img>` or drawn `<canvas>`; its icon is the first sprite icon it shows. Everything is read, nothing is
- * kept or changed.
+ * kept or changed. A marked title element wins over a heading.
  */
 export interface TransferSource extends Omit<UiTransferVisualSnapshot<CanvasImageSource>, "thumbnail"> {
   readonly thumbnail?: HTMLImageElement | HTMLCanvasElement;
 }
 
-const clip = (text: string | null | undefined, chars: number) => (text ?? "").replace(/\s+/g, " ").trim().slice(0, chars);
+/**
+ * The words a flight shows. They repeat a label already drawn on screen, in one line, as the picture of it: whitespace folds and a
+ * long one is cut there too (by code point, never inside a character). Nothing here is stored, sent or shown as what someone
+ * wrote (decision 91 is about that).
+ */
+export const clipText = (text: string | null | undefined, chars: number) => Array.from((text ?? "").replace(/\s+/g, " ").trim()).slice(0, chars).join("");
 
 function pictureIn(source: Element): HTMLImageElement | HTMLCanvasElement | undefined {
   const marked = source.matches("[data-mw-transfer-thumb]") ? source : source.querySelector("[data-mw-transfer-thumb]");
@@ -27,9 +32,9 @@ function pictureIn(source: Element): HTMLImageElement | HTMLCanvasElement | unde
 export function readTransferSource(element: Element, point?: UiTransferPoint, look: UiTransferLook = {}): TransferSource {
   const source = element.closest("[data-mw-transfer-source]") ?? element;
   const box = source.getBoundingClientRect();
-  const heading = source.querySelector("h1, h2, h3, h4, strong, b, [data-mw-transfer-title]");
-  const title = clip(look.title ?? (source as HTMLElement).dataset?.mwTransferTitle ?? heading?.textContent ?? source.textContent, UI_TRANSFER_LIMITS.titleChars);
-  const small = clip(source.querySelector("small, p")?.textContent, UI_TRANSFER_LIMITS.subtitleChars);
+  const heading = source.querySelector("[data-mw-transfer-title]") ?? source.querySelector("h1, h2, h3, h4, strong, b");
+  const title = clipText(look.title ?? (source as HTMLElement).dataset?.mwTransferTitle ?? heading?.textContent ?? source.textContent, UI_TRANSFER_LIMITS.titleChars);
+  const small = clipText(source.querySelector("small, p")?.textContent, UI_TRANSFER_LIMITS.subtitleChars);
   const subtitle = look.subtitle ?? (small && small !== title ? small : undefined);
   const icon = look.icon ?? source.querySelector("svg use[href^='#icon-']")?.getAttribute("href")?.slice(6);
   const thumbnail = pictureIn(source);

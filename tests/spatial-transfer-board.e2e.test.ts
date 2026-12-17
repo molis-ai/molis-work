@@ -69,8 +69,18 @@ test("a transfer lifts the thing, gathers it into a token on the compositor and 
   await waitFor(`!document.querySelector(".craft-transfer")`);
 
   // No more than four fly at once; the rest only settle where they go.
-  await evaluate(`(() => { const from = document.querySelector('[data-transfer-from="chip"]'), to = document.querySelector('[data-ws-tool="shelf"]'); for (let i = 0; i < 6; i += 1) window.molisCraft.transfer(from, to, { key: "limit-" + i }); })()`);
+  await evaluate(`(() => { const from = document.querySelector('[data-transfer-from="chip"]'), to = document.querySelector('[data-ws-tool="shelf"]'); for (let i = 0; i < 6; i += 1) window.molisCraft.transfer(from, to, { coalesceKey: "limit-" + i }); })()`);
   assert.equal(await evaluate("document.querySelectorAll('.craft-transfer').length"), 4);
+  await evaluate("window.__land()");
+  await waitFor(`!document.querySelector(".craft-transfer")`);
+
+  // A source that has gone, or one that is not a source, has nothing to fly from; a pressed point that is not a number is
+  // ignored and the flight starts from the source's middle.
+  await evaluate(`(() => { const to = document.querySelector('[data-ws-tool="shelf"]'); window.molisCraft.transfer(document.createElement("div"), to); window.molisCraft.transfer({}, to); })()`);
+  assert.equal(await evaluate("window.__flights.length"), 0);
+  await evaluate(`window.molisCraft.transfer(document.querySelector('[data-transfer-from="chip"]'), document.querySelector('[data-ws-tool="shelf"]'), { point: { x: NaN, y: 0 } })`);
+  await waitFor("window.__flights.length === 1");
+  assert.ok(await evaluate<boolean>(`window.__flights[0].animations.every(animation => animation.effect.getKeyframes().every(frame => !String(frame.translate ?? "").includes("NaN")))`), "every frame is a number");
   await evaluate("window.__land()");
   await waitFor(`!document.querySelector(".craft-transfer")`);
 

@@ -72,12 +72,10 @@ export const MOTION_STYLES = `
     background: var(--ink); color: var(--paper); font-size: 11px; font-style: normal; font-weight: 600; line-height: 18px; text-align: center;
   }
   .craft-transfer__count:empty { display: none; }
-  /* The source breathes once while its picture leaves; a place no taller than a control catches it with one spring. */
-  [data-craft-transfer-source] { animation: craft-transfer-leave var(--dur-arrive, 420ms) var(--ease-quint); }
-  @keyframes craft-transfer-leave { 30% { opacity: .6; } }
+  /* A mark no larger than 32px catches it with one spring. */
   [data-craft-catch] { transform-origin: center; animation: craft-catch var(--dur-arrive, 420ms) var(--ease-spring); }
   @keyframes craft-catch { 40% { scale: var(--transfer-catch, 1.07); } }
-  @media (prefers-reduced-motion: reduce) { [data-craft-transfer-source], [data-craft-catch] { animation: none; } .craft-transfer { display: none; } }
+  @media (prefers-reduced-motion: reduce) { [data-craft-catch] { animation: none; } .craft-transfer { display: none; } }
 `;
 
 /** Plugin-frame motion vocabulary: same keyframes and data-craft-* animations without shell-only view transitions. */

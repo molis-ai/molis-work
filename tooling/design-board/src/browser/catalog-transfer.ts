@@ -121,7 +121,7 @@ export function wireCatalogTransfer(): void {
     const title = from?.querySelector("strong")?.textContent ?? say("workbench.catalog-board.tr.src-card");
     const { to, tone } = place(title, count);
     // The place may just have opened (the side column): measure once the frame has been laid out again.
-    requestAnimationFrame(() => window.molisCraft?.transfer(from, to, { ...(point ? { point } : {}), count, ...(key ? { key } : {}), ...(tone ? { tone } : {}) }));
+    requestAnimationFrame(() => window.molisCraft?.transfer(from, to, { ...(point ? { point } : {}), count, ...(key ? { coalesceKey: key } : {}), ...(tone ? { tone } : {}) }));
   };
 
   root.addEventListener("click", (event) => {

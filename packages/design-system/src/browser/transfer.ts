@@ -1,25 +1,27 @@
 /// <reference lib="dom" />
 import { UI_TRANSFER_LIMITS, type UiTransferLook, type UiTransferPoint, type UiTransferTone } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
-import { readTransferSource, type TransferSource } from "../transfer-snapshot.js";
+import { clipText, readTransferSource, type TransferSource } from "../transfer-snapshot.js";
 
 /**
  * Spatial transfer (`molisCraft.transfer`, specs/spatial-transfer §4.1): the thing that went lifts as it is, arcs toward where it
  * went while it gathers into a small token, and the place catches it. Three phases on the compositor only (`translate`, `scale`,
  * `opacity`, and the paper's `clip-path`), on the arrival clock and the quint curve. The flight is a picture drawn above the
- * page: it never moves, hides or changes the source or the place, takes no pointer and is hidden from assistive technology.
+ * page: it never moves, hides or changes the source or the place (the source only dims for a moment, an animation of its own
+ * opacity that leaves its markup alone), takes no pointer and is hidden from assistive technology.
  *
  * Its feel is read where the flight starts, so a page can try other values on a part of itself: `--dur-arrive` (the base,
  * longer with distance up to `--dur-moment`), `--transfer-arc` (how high it arcs, as a share of the distance), `--transfer-token`
  * (the token's size) and, on the place, `--transfer-catch` (how far a small place springs).
  */
 export interface TransferOptions {
-  readonly look?: UiTransferLook;
+  /** What the source looks like, where the element does not say it (or in place of an element). */
+  readonly snapshot?: UiTransferLook;
   /** Where the source was pressed: a wide row gathers around it. */
   readonly point?: UiTransferPoint;
   /** How many went together; the flight carries `+N` for the others. */
   readonly count?: number;
-  /** Transfers with the same key and place within `coalesceMs` fly as one. Defaults to the source's place and the place. */
-  readonly key?: string;
+  /** Transfers with the same key within `coalesceMs` fly as one. Defaults to the same source element and the same place. */
+  readonly coalesceKey?: string;
   readonly tone?: UiTransferTone;
 }
 
@@ -32,6 +34,9 @@ const RECOMMENDED = { arc: .2, token: 32 };
 const SAMPLES = 24;
 
 interface Flight { readonly at: number; count: number; readonly ghost: HTMLElement }
+
+/** An element of this document or of a frame of it (`instanceof` fails across realms). */
+const elementOf = (from: unknown): Element | null => typeof (from as Element | null)?.getBoundingClientRect === "function" ? from as Element : null;
 
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string) => Object.assign(document.createElement(tag), { className });
 
@@ -71,10 +76,12 @@ function pictureOf(source: CanvasImageSource, className: string, width: number, 
  */
 export function createTransfer(reduced: () => boolean, settle: (to: Element, tone?: UiTransferTone) => void): Transfer {
   const { coalesceMs, maxFlights, gatherAbove, gatherTo } = UI_TRANSFER_LIMITS;
+  /* The flights a new one may join, by key; and every flight still on screen, which the limit counts. */
   const flights = new Map<string, Flight>();
-  const places = new WeakMap<Element, number>();
-  let placeCount = 0;
-  const placeOf = (node: Element) => places.get(node) ?? (places.set(node, ++placeCount), placeCount);
+  const active = new Set<Flight>();
+  const ids = new WeakMap<object, number>();
+  let idCount = 0;
+  const idOf = (node: object) => ids.get(node) ?? (ids.set(node, ++idCount), idCount);
   const badge = (flight: Flight) => {
     flight.ghost.dataset.stack = String(Math.min(3, flight.count));
     flight.ghost.querySelector(".craft-transfer__count")!.textContent = flight.count > 1 ? `+${flight.count - 1}` : "";
@@ -84,20 +91,23 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     if (!to) return;
     const target = to.getBoundingClientRect();
     if (!from || reduced() || document.visibilityState !== "visible" || (!target.width && !target.height)) return settle(to, options.tone);
-    const source = from instanceof Element ? readTransferSource(from, options.point, options.look) : { ...from, ...options.look, ...(options.point ? { clickPoint: options.point } : {}) };
+    /* A source that has gone (removed, hidden) or a box that is not one has nothing to fly from: the place still answers. */
+    const element = elementOf(from), held = element ? element.closest("[data-mw-transfer-source]") ?? element : null;
+    const source = element ? readTransferSource(element, options.point, options.snapshot) : { ...from as TransferBox, ...options.snapshot, ...(options.point ? { clickPoint: options.point } : {}) };
     const { rect } = source;
-    if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return settle(to, options.tone);
-    const key = options.key ?? `${placeOf(to)}|${Math.round(rect.x / 48)}|${Math.round(rect.y / 48)}`;
+    if (!rect || ![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite) || (!rect.width && !rect.height)) return settle(to, options.tone);
+    const many = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count!)) : 1;
+    const key = options.coalesceKey ?? `${idOf(to)}|${held ? idOf(held) : `${Math.round(rect.x)},${Math.round(rect.y)}`}`;
     const now = performance.now();
     const joined = flights.get(key);
-    if (joined && now - joined.at < coalesceMs) {
-      joined.count += Math.max(1, options.count ?? 1);
+    if (joined && active.has(joined) && now - joined.at < coalesceMs) {
+      joined.count += many;
       badge(joined);
       return;
     }
-    if (flights.size >= maxFlights) return settle(to, options.tone);
+    if (active.size >= maxFlights) return settle(to, options.tone);
 
-    const tokens = getComputedStyle(from instanceof Element ? from : document.documentElement);
+    const tokens = getComputedStyle(element ?? document.documentElement);
     const read = (name: string, fallback: number) => {
       const value = tokens.getPropertyValue(name).trim(), number = parseFloat(value);
       return Number.isFinite(number) ? (value.endsWith("ms") || !value.endsWith("s") ? number : number * 1000) : fallback;
@@ -110,20 +120,22 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     const wide = rect.width > gatherAbove.width || rect.height > gatherAbove.height;
     const width = Math.max(size, wide ? Math.min(rect.width, gatherTo.width) : rect.width);
     const height = Math.max(size, wide ? Math.min(rect.height, gatherTo.height) : rect.height);
-    const pressed = source.clickPoint ?? { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    const within = (value: number, low: number, high: number) => Math.min(Math.max(value, low), Math.max(low, high));
+    const point = source.clickPoint, pressed = point && Number.isFinite(point.x) && Number.isFinite(point.y) ? point : { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    /* A source smaller than the token is centred on itself. */
+    const within = (value: number, low: number, high: number) => high < low ? (low + high) / 2 : Math.min(Math.max(value, low), high);
     const x0 = within(pressed.x - width / 2, rect.x, rect.x + rect.width - width) + width / 2;
     const y0 = within(pressed.y - height / 2, rect.y, rect.y + rect.height - height) + height / 2;
     /* A place wider than a token is caught near its start (an open list's first row), a small one at its middle. */
     const x1 = target.left + Math.min(target.width, 120) / 2, y1 = target.top + Math.min(target.height, 44) / 2;
     const distance = Math.hypot(x1 - x0, y1 - y0);
-    if (distance < 8) return settle(to, options.tone);
+    if (![x0, y0, x1, y1, distance].every(Number.isFinite) || distance < 8) return settle(to, options.tone);
     const duration = Math.min(longest, base * (1 + Math.min(.35, distance / 2600)));
     const lift = duration * .16, travel = duration - lift;
 
     const ghost = make("div", "craft-transfer");
     ghost.setAttribute("aria-hidden", "true");
     ghost.dataset.layout = source.layout;
+    /* Only a word can become a variable name here; one the look does not define falls back to the default ink. */
     if (source.hue && /^[a-z]{1,12}$/.test(source.hue)) ghost.style.setProperty("--transfer-hue", `var(--hue-${source.hue})`);
     const lane = make("div", "craft-transfer__lane");
     Object.assign(lane.style, { width: `${width}px`, height: `${height}px` });
@@ -131,8 +143,8 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     const card = make("div", "craft-transfer__card");
     const token = make("span", "craft-transfer__token");
     const words = make("span", "craft-transfer__words");
-    words.append(Object.assign(make("b", ""), { textContent: source.title }));
-    if (source.subtitle && source.layout !== "chip") words.append(Object.assign(make("small", ""), { textContent: source.subtitle }));
+    words.append(Object.assign(make("b", ""), { textContent: clipText(source.title, UI_TRANSFER_LIMITS.titleChars) }));
+    if (source.subtitle && source.layout !== "chip") words.append(Object.assign(make("small", ""), { textContent: clipText(source.subtitle, UI_TRANSFER_LIMITS.subtitleChars) }));
     const picture = source.thumbnail && (source.layout === "media"
       ? pictureOf(source.thumbnail, "craft-transfer__picture", width, Math.max(size, height - 40))
       : pictureOf(source.thumbnail, "craft-transfer__mark", 24, 24));
@@ -148,9 +160,10 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
     Object.assign(count.style, { left: `${(width + size) / 2 - 10}px`, top: `${(height - size) / 2 - 8}px` });
     lane.append(paper, count);
     ghost.append(lane);
-    const flight: Flight = { at: now, count: Math.max(1, options.count ?? 1), ghost };
+    const flight: Flight = { at: now, count: many, ghost };
     badge(flight);
     flights.set(key, flight);
+    active.add(flight);
     document.body.append(ghost);
 
     /* ② Thrown: across on the quint curve, while up and down is a parabola in time (rising above both ends by a share of the
@@ -162,7 +175,8 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
       fall.push({ translate: `0px ${y0 + (y1 - y0) * t - rise * 4 * t * (1 - t) - height / 2}px` });
     }
     const half = (value: number) => `${Math.max(0, value) / 2}px`;
-    const radius = source.radius ?? UI_TRANSFER_LIMITS.radius.max;
+    const { min, max } = UI_TRANSFER_LIMITS.radius;
+    const radius = Math.min(max, Math.max(min, Number(source.radius) || max));
     const timing = (delay: number, span: number, easing = "linear"): KeyframeAnimationOptions => ({ delay, duration: span, easing, fill: "both" });
     const flying = [
       ghost.animate([{ translate: `${x0 - width / 2}px 0px` }, { translate: `${x1 - width / 2}px 0px` }], timing(lift, travel, ease)),
@@ -177,17 +191,19 @@ export function createTransfer(reduced: () => boolean, settle: (to: Element, ton
       /* ③ Taken in: the last stretch shrinks it into the place. */
       lane.animate([{ scale: 1, opacity: 1 }, { scale: 1, opacity: 1, offset: .86 }, { scale: .3, opacity: 0 }], timing(0, duration)),
     ];
-    const held = from instanceof Element ? from.closest("[data-mw-transfer-source]") ?? from : null;
-    held?.setAttribute("data-craft-transfer-source", "");
-    setTimeout(() => held?.removeAttribute("data-craft-transfer-source"), duration);
+    /* The source breathes once while its picture leaves. */
+    held?.animate?.([{ opacity: 1 }, { opacity: .6, offset: .3 }, { opacity: 1 }], { duration, easing: ease });
     setTimeout(() => settle(to, options.tone), duration * .9);
+    let fallback = 0;
     const done = () => {
+      clearTimeout(fallback);
       flying.forEach((animation) => animation.cancel());
       ghost.remove();
+      active.delete(flight);
       if (flights.get(key) === flight) flights.delete(key);
     };
     flying[0]!.finished.then(done, done);
     /* A page whose frames stop (hidden, frozen) still lets the picture go. */
-    setTimeout(done, duration * 2 + 1000);
+    fallback = window.setTimeout(done, duration * 2 + 1000);
   };
 }

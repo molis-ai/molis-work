@@ -423,13 +423,14 @@ export interface MolisCraft {
 export type MolisCraftTransferBox = Omit<UiTransferVisualSnapshot<CanvasImageSource>, "thumbnail"> & { readonly thumbnail?: CanvasImageSource };
 
 export interface MolisCraftTransferOptions {
-  readonly look?: UiTransferLook;
+  /** What the source looks like, where the element does not say it (or in place of an element). */
+  readonly snapshot?: UiTransferLook;
   /** Where the source was pressed: a wide row gathers around it. */
   readonly point?: UiTransferPoint;
   /** How many went together; the flight carries `+N` for the others. */
   readonly count?: number;
-  /** Transfers with the same key and place within 250 ms fly as one. */
-  readonly key?: string;
+  /** Transfers with the same key within 250 ms fly as one; by default, the same source element to the same place. */
+  readonly coalesceKey?: string;
   readonly tone?: UiTransferTone;
 }
 

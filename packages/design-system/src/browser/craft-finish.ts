@@ -171,7 +171,7 @@ function craftFinish(): void {
     const mark = side <= 32.5 ? node : side <= 48 ? node.querySelector("svg") : null;
     if (!mark) return land(node);
     mark.setAttribute("data-craft-catch", "");
-    setTimeout(() => mark.removeAttribute("data-craft-catch"), 520);
+    setTimeout(() => mark.removeAttribute("data-craft-catch"), (parseFloat(getComputedStyle(mark).animationDuration) || 0) * 1000 + 100);
   };
   /* The flight itself comes with the documents that draw it (`transfer-client.ts`); without it, the place still answers. */
   let fly: Transfer | undefined;

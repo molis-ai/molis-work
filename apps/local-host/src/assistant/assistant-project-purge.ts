@@ -47,7 +47,7 @@ export async function purgeAssistantProject(home: string, projectId: string, liv
     db.exec(`PRAGMA busy_timeout = ${SQLITE_BUSY_TIMEOUT_MS};`);
     const works = (db.prepare("SELECT body FROM assistant_works WHERE json_extract(body, '$.project_ref.project_id') = ? OR json_extract(body, '$.scope.project_id') = ?")
       .all(projectId, projectId) as Array<{ body: string }>).map(row => readStoredWork(row.body));
-    if (works.length && !live) throw new ProjectDeletedDeferred("助理需要结束原工作及其权限，运行中的 Molis Work 会接着清理", true);
+    if (works.length && !live) throw new ProjectDeletedDeferred("Assistant cleanup awaits the running service", true);
     for (const work of works) {
       await live!.stop(work.work_id);
       if (live?.dropFollowUp) {

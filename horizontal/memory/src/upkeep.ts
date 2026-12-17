@@ -16,7 +16,7 @@ type StateAction = "disable" | "resume";
 const DISABLED_BY: Partial<Record<Count, MemoryDisabledReason>> = { expired: "expired", unused: "unused", basis_gone: "basis-gone" };
 const disabledReason = (step: { count: Count }): MemoryDisabledReason => {
   const reason = DISABLED_BY[step.count];
-  if (!reason) throw memoryErrors.invalid("维护停用缺少停用原因");
+  if (!reason) throw memoryErrors.invalid("Missing disable reason for memory upkeep", { key: "common.error.invalid" });
   return reason;
 };
 interface UpkeepSnapshot {
@@ -185,15 +185,15 @@ export class MemoryUpkeep {
   }
 
   private assertCapacity(caller: MemoryCaller): void {
-    if (this.pending(caller).length >= MAX_PENDING_STEPS) throw memoryErrors.conflict("已有在途维护步骤，请先完成原操作对账");
+    if (this.pending(caller).length >= MAX_PENDING_STEPS) throw memoryErrors.conflict("Another upkeep step is pending", { key: "workbench.memory.error.upkeep-pending" });
   }
 
   private assertOpen(caller: MemoryCaller, step: Step): void {
     caller.signal?.throwIfAborted();
-    if (!isDeepStrictEqual(step.authority, authority(caller))) throw memoryErrors.scope("维护原操作不属于当前调用身份或范围");
-    if (this.read(caller, step.operation_id)?.phase === "closed") throw memoryErrors.conflict("维护原操作已随删除关闭");
+    if (!isDeepStrictEqual(step.authority, authority(caller))) throw memoryErrors.scope("Upkeep operation actor or scope mismatch", { key: "common.error.forbidden" });
+    if (this.read(caller, step.operation_id)?.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
     for (const id of [step.memory_id, ...(step.drop ? [step.drop.memory_id] : [])]) {
-      if (this.ports.ledger.marker("", `memory-forgotten:${id}`)) throw memoryErrors.conflict("维护目标已被遗忘，不能补回历史");
+      if (this.ports.ledger.marker("", `memory-forgotten:${id}`)) throw memoryErrors.conflict("Upkeep target was forgotten", { key: "workbench.memory.error.forgotten" });
     }
   }
 
@@ -206,7 +206,7 @@ export class MemoryUpkeep {
       this.assertCapacity(caller);
       if (this.ports.ledger.revisions(step.memory_id).some(item => item.version > step.expected_version)
         || (step.drop && this.ports.ledger.revisions(step.drop.memory_id).some(item => item.version > step.drop!.expected_version)))
-        throw memoryErrors.conflict("目标已有后继历史，请重新读取后维护，不能登记过时计划");
+        throw memoryErrors.conflict("Newer memory revision supersedes the upkeep plan", { key: "workbench.memory.error.memory-changed" });
       this.ports.ledger.setMarker(caller.actor_id, keyOf(step.operation_id), step, step.at);
       this.ports.ledger.setMarker(caller.actor_id, INDEX, { plans: [...new Set([...pending, step.operation_id])] }, step.at);
       return step;
@@ -221,20 +221,20 @@ export class MemoryUpkeep {
   private async snapshot(caller: MemoryCaller, step: Step, id = step.memory_id, version = step.expected_version, exact?: UpkeepSnapshot): Promise<UpkeepSnapshot> {
     this.assertOpen(caller, step);
     const row = this.ports.ledger.revisions(id).find(item => item.version === version);
-    if (!row) throw memoryErrors.conflict("维护未执行：原版本没有可核对的安全历史快照");
+    if (!row) throw memoryErrors.conflict("No verifiable snapshot for memory upkeep", { key: "workbench.memory.error.upkeep-snapshot" });
     const history = await this.ports.backend.withCaller(caller).history({ scope: step.scope, owner: step.owner, memory_id: id, ...(caller.signal ? { signal: caller.signal } : {}) });
     const canonical = history.revisions.find(item => item.version === version);
     const facts = canonical ? fromEntryMeta({ memory_id: id, scope: step.scope, owner: step.owner, meta: canonical.meta, created_at_ms: 0, updated_at_ms: 0 }) : null;
     const loaded: UpkeepSnapshot | null = canonical && facts ? { version: canonical.version, text: canonical.text, kind: facts.kind, applies: facts.applies,
       snapshot: { origin: canonical.origin, meta: canonical.meta } } : null;
     if (!loaded || exact && !isDeepStrictEqual([loaded.text, loaded.kind, loaded.applies, loaded.snapshot], [exact.text, exact.kind, exact.applies, exact.snapshot]))
-      throw memoryErrors.conflict("维护未执行：原版本没有可核对的安全历史快照");
+      throw memoryErrors.conflict("No verifiable snapshot for memory upkeep", { key: "workbench.memory.error.upkeep-snapshot" });
     return loaded;
   }
 
   private facts(step: Step, entry: MemoryBackendEntry) {
     const facts = fromEntryMeta({ ...entry, scope: step.scope, owner: step.owner });
-    if (!facts) throw memoryErrors.conflict("维护目标的原事实不完整");
+    if (!facts) throw memoryErrors.conflict("Incomplete memory facts for upkeep", { key: "common.error.conflict" });
     return facts;
   }
 
@@ -258,7 +258,7 @@ export class MemoryUpkeep {
   }
 
   private stateMutation(step: Step): AgentMemoryPreviewMutation {
-    if (step.kind === "merge") throw memoryErrors.invalid("合并必须预检固定的更新与删除命令");
+    if (step.kind === "merge") throw memoryErrors.invalid("Merge lacks preflighted update and delete commands", { key: "common.error.invalid" });
     return step.kind === "resume" ? { kind: "resume" } : { kind: step.kind, reason: disabledReason(step) };
   }
 
@@ -269,7 +269,7 @@ export class MemoryUpkeep {
     if (step.kind === "merge") {
       const before = await this.snapshot(caller, step);
       if (!step.merge || !this.ports.ledger.revisions(step.drop!.memory_id).some(item => item.version === step.drop!.expected_version))
-        throw memoryErrors.conflict("维护未执行：原版本没有可核对的安全历史快照");
+        throw memoryErrors.conflict("No verifiable snapshot for memory upkeep", { key: "workbench.memory.error.upkeep-snapshot" });
       removed = step.merge.removed;
       const change = this.merged(step, before, removed);
       entry = await backend.update({ ...condition, change });
@@ -297,7 +297,7 @@ export class MemoryUpkeep {
       if (removed) {
         const meta = removed.snapshot.meta;
         const original = fromEntryMeta({ memory_id: step.drop!.memory_id, scope: step.scope, owner: step.owner, meta, created_at_ms: 0, updated_at_ms: 0 });
-        if (!original) throw memoryErrors.conflict("合并撤销缺少原记忆事实");
+        if (!original) throw memoryErrors.conflict("Merge undo lacks original memory facts", { key: "common.error.conflict" });
         undo = { action: "recreate", memory_id: step.drop!.memory_id, text: removed.text, kind: removed.kind, source: original.source, basis: original.basis, applies: removed.applies,
           snapshot: removed.snapshot, source_refs: this.ports.promotions.linked(caller.actor_id, step.drop!.memory_id) };
         this.ports.promotions.link(caller.actor_id, entry.memory_id, this.ports.promotions.linked(caller.actor_id, step.drop!.memory_id));

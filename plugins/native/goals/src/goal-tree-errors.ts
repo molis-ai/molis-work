@@ -73,7 +73,7 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   whole_confirmation_requires_pristine_proposal: "invalid",
 });
 
-const goals = defineErrorCodes("goals", {
+const goalErrors = defineErrorCodes("goals", {
   not_found: "invalid",
 });
 
@@ -151,7 +151,7 @@ export const treeErrors = {
   "goals.goal_tree_proposal.whole_confirmation_conflict": goals_goal_tree_proposal.whole_confirmation_conflict,
   "goals.goal_tree_proposal.whole_confirmation_mixed": goals_goal_tree_proposal.whole_confirmation_mixed,
   "goals.goal_tree_proposal.whole_confirmation_requires_pristine_proposal": goals_goal_tree_proposal.whole_confirmation_requires_pristine_proposal,
-  "goals.not_found": goals.not_found,
+  "goals.not_found": goalErrors.not_found,
   "goals.planning.dependency_cycle": goals_planning.dependency_cycle,
   "goals.planning.execution_cycle": goals_planning.execution_cycle,
   "goals.planning.part_of_cycle": goals_planning.part_of_cycle,

@@ -36,7 +36,7 @@ export function admitDeclaredRules(db: DatabaseSync, rules: readonly DeclaredSce
   for (const { declarer, rule } of rules) {
     const row = db.prepare("SELECT id FROM functions WHERE function_key = ?").get(rule.function_key) as { id: string } | undefined;
     const holder = row ? declarerOf(row.id, rule.function_key) : null;
-    if (holder !== null && holder !== declarer) throw functionsErrors.rule_key_taken(`默认规则 ${rule.function_key} 已由 ${holder} 声明，${declarer} 不能再声明同名规则`);
+    if (holder !== null && holder !== declarer) throw functionsErrors.rule_key_taken("Another plugin already declared this default rule key", { key: "common.error.conflict" });
   }
 }
 

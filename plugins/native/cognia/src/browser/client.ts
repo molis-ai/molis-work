@@ -1,9 +1,8 @@
 import { installActions, installAskReturns } from "./actions.js";
 import { closeDialog } from "./dialog.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { fold, openMaterial } from "./reading.js";
 import { load, reload } from "./list.js";
-import { cogniaPage, fail, q } from "./page.js";
+import { cogniaPage, failure, q } from "./page.js";
 import { installSubmit } from "./submit.js";
 import { mountCogniaWorkbench } from "./workbench.js";
 import type { CogniaClientHost } from "./types.js";
@@ -45,7 +44,7 @@ export function cogniaClient(host: CogniaClientHost): void {
   });
   page.dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
-    void closeDialog(page).catch((error: unknown) => fail(page, messageOf(error)));
+    void closeDialog(page).catch((error: unknown) => failure(page, error));
   });
   void reload(page);
   installAskReturns(page);

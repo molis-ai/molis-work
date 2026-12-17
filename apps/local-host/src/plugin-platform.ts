@@ -219,7 +219,7 @@ async function startPlatformEntries(ctx: {
   control?.assertCurrent?.();
   const listed = new Set<string>();
   for (const { definition } of entries) {
-    if (listed.has(definition.manifest.plugin_uuid)) throw new Error(`插件 ${definition.manifest.plugin_uuid} 在同一份启动名单里出现了两次`);
+    if (listed.has(definition.manifest.plugin_uuid)) throw new Error(`Duplicate plugin in startup list: ${definition.manifest.plugin_uuid}`);
     listed.add(definition.manifest.plugin_uuid);
   }
   assertHomeOnlyDeclarations(entries);
@@ -232,8 +232,8 @@ async function startPlatformEntries(ctx: {
 }
 
 export function createPluginPlatform(options: PluginPlatformOptions): PluginPlatform {
-  if (options.journal && options.journal.db !== options.db) throw new Error("插件 journal 必须使用当前项目连接");
-  if (options.home === undefined) throw new Error("插件平台要说明它的 Home：给出进程内的 Home，或明确给 null");
+  if (options.journal && options.journal.db !== options.db) throw new Error("Plugin journal.db must match the project database connection");
+  if (options.home === undefined) throw new Error("Plugin platform requires an explicit Home or null");
   const identity = pluginEntryIdentity();
   const consents = options.consents ?? options.home?.consents ?? null;
   // One install table in the Home (§4.2 第 1 条, batch 109): every (plugin, partition) instance
@@ -249,7 +249,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   // A per-partition instance reads the Home's one install table, and only for the partition it was started for.
   if (options.partitionScope && (!homeInstalls || homeInstalls === options.db || options.partitionScope.partition_id !== options.project_id)) {
     if (ownedInstalls?.isOpen) ownedInstalls.close();
-    throw new Error("分区插件实例要用 Home 的安装表，且只在它自己的分区里运行");
+    throw new Error("Partition plugin requires the Home install table and its own partition");
   }
   const instanceRecords = homeInstalls ? partitionInstanceInstallRecords(installDb) : null;
   const records: PluginRuntimeRepository = instanceRecords ?? pluginInstallRecords(installDb);
@@ -297,7 +297,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       live: () => current()?.state === "running" && supervisor.state(plugin_id)?.status === "running",
       granted: (permission: string) => pluginHoldsNow(activation, permission),
     };
-    if (!registry.attach(instance, reader, icons)) throw new ActionError("actions.plugin_unavailable", "插件启动时安装已变化");
+    if (!registry.attach(instance, reader, icons)) throw new ActionError("actions.plugin_unavailable", "Installation changed during plugin startup", { text_key: "workbench.plugin-platform.error.installation-changed" });
     const detach = () => {
       unwatch();
       integrations.delete(detach);
@@ -338,7 +338,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const abortDue = (pluginId?: string) => {
     for (const active of activeDue) {
       if (pluginId === undefined || active.pluginId === pluginId) {
-        active.controller.abort(new ActionError("actions.plugin_unavailable", "这个插件在这里已经停止"));
+        active.controller.abort(new ActionError("actions.plugin_unavailable", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
       }
     }
   };
@@ -377,11 +377,11 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       const state = supervisor.state(pluginId), contribution = supervisor.contribution(pluginId);
       const installId = state?.install_id;
       const current = () => !closed && supervisor.state(pluginId)?.status === "running" && supervisor.state(pluginId)?.install_id === installId;
-      if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "这个插件在这里没有运行");
+      if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
       if (!contribution.onDue) return undefined;
       const handler = contribution.onDue, controller = new AbortController();
       const beforeEffect = () => {
-        if (controller.signal.aborted || !current()) throw new ActionError("actions.plugin_unavailable", "这个插件在这里已经停止");
+        if (controller.signal.aborted || !current()) throw new ActionError("actions.plugin_unavailable", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
       };
       const context: PluginDueContext = { project_id: options.project_id, plugin_id: pluginId, install_id: installId, signal: controller.signal, beforeEffect };
       let resolveDone!: () => void;

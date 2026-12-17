@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
@@ -140,7 +141,7 @@ test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untr
   const retired = await fetch(resident.origin + "/api/internal/project-deletion", { method: "POST", headers: headers(),
     body: JSON.stringify({ home_id: homeId, client_id: "runtime:codex", ...input }) });
   assert.equal(retired.status, 400);
-  assert.deepEqual(await retired.json(), { error: "请先选择一个 Molis Work 项目" }, "the retired URL reaches the existing generic project guard, never a deletion handler");
+  assert.deepEqual(await retired.json(), { error: pageText("zh")("workbench.project-navigation.choose-molis-work-project-first"), code: "actions.project_required", text_key: "workbench.project-navigation.choose-molis-work-project-first" }, "the retired URL reaches the existing generic project guard, never a deletion handler");
   assert.deepEqual(homeStorageTree(resident.home), original, "every refusal preserved all Home business bytes and wrote no deletion receipt");
   const result = await post(envelope); assert.equal(result.status, 200);
   const response = await result.json() as { result: string };

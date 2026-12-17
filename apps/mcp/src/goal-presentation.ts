@@ -5,6 +5,6 @@ export function mcpWebUrl(path: string, baseUrl: string, createError: McpPresent
   try {
     return new URL(path, baseUrl).toString();
   } catch {
-    throw createError("mcp.url_invalid", `Invalid Molis Work web address: ${baseUrl}`);
+    throw createError("mcp.url_invalid", "Invalid Molis Work web address");
   }
 }

@@ -1,4 +1,4 @@
-import { LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { SettingLayer, SettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/settings";
 import { MEMORY_CONFIGURE_PERMISSION, MEMORY_PROVIDER_ID, memoryPreferenceMarkerPrefix, type MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
@@ -36,7 +36,7 @@ function profileKey(key: string, layer: SettingLayer, project: string | null): s
     if (layer === "personal") return PROJECT_DEFAULT_PREFS_KEY;
     if (layer === "project" && project) return projectPrefsKey(project);
   }
-  throw memoryErrors.setting_invalid("这项记忆偏好不适用于所选范围");
+  throw memoryErrors.setting_invalid("Memory preference is not available at this layer", { key: "workbench.memory.error.preference-scope" });
 }
 
 function snapshot(ledger: MemoryLedgerPort, scope: SettingsOwnerScope, key: string): SettingSnapshot {
@@ -48,7 +48,7 @@ function snapshot(ledger: MemoryLedgerPort, scope: SettingsOwnerScope, key: stri
   const ownLayer = ownKey ? preferenceLayer(ledger, scope.actor_id, ownKey, own !== null) : null;
   const revision = JSON.stringify(["reviewed-1", baseLayer.revision, ownLayer?.revision ?? 0]);
   if (!isCompletePrefs(base) || own !== null && !isCompletePrefs(own) || ownLayer && ownLayer.explicit !== (own !== null)) {
-    return { key, revision, state: "unavailable", reason: "缺少完整的现行记忆偏好" };
+    return { key, revision, state: "unavailable", reason: "Stored memory preferences are incomplete" };
   }
   return { key, state: "ok", revision, layer_revisions: { personal: String(baseLayer.revision), ...(ownLayer && { project: String(ownLayer.revision) }) }, layers: {
     provider_default: encodePreferenceSetting(defaultPrefs(target, "reviewed")),
@@ -72,7 +72,7 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
       return run({
         readCurrent(key) {
           const current = snapshot(ledger, scope, key);
-          if (current.state === "unavailable") throw memoryErrors.unavailable(current.reason);
+          if (current.state === "unavailable") throw memoryErrors.unavailable(current.reason, { key: "common.error.unavailable" });
           return current;
         },
         readReceipt: identity => ledger.marker(scope.actor_id, receiptKey(identity))?.body as SettingsWriteReceipt | undefined,
@@ -88,19 +88,19 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
     }),
   };
   const bound = bindSettingsHandlers(actions, declaration, owner);
-  const refusal = memoryErrors.forbidden("只有本人可以管理记忆偏好");
-  const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message } as const;
+  const refusal = memoryErrors.forbidden("Only the person can manage memory preferences", { key: "workbench.memory.error.person-only" });
+  const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message, text_key: refusal.text_key } as const;
   function availability(caller: ActionCallContext): ActionAvailability {
     return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && isDirectHuman(caller) && !caller.host_plugin && !caller.calling_plugin_uuid
       ? { available: true } : denied;
   }
   function forPerson(binding: ActionHandlerBinding): ActionHandlerBinding {
     return { ...binding, availability, handle(caller, input) {
-      if (!availability(caller).available) throw memoryErrors.forbidden(denied.reason);
+      if (!availability(caller).available) throw actionErrorFromAvailability(denied);
       const current = () => { assertActive(); caller.memory_session?.assertCurrent(); };
       current();
       return binding.handle({ ...caller, assert_authority_current(ref, required) {
-        requireSynchronous(caller.assert_authority_current?.(ref, required), "最终权限检查必须同步完成"); current();
+        requireSynchronous(caller.assert_authority_current?.(ref, required), "Memory preference authorization check must be synchronous"); current();
       } }, input);
     } };
   }

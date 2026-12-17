@@ -7,6 +7,10 @@ export const browserErrors = defineErrorCodes("browser", {
   profile_in_use: "invalid",
   load_failed: "invalid",
   blocked_scheme: "invalid",
+  invalid: "invalid",
+  project_missing: "not_found",
+  page_missing: "conflict",
+  download_missing: "not_found",
 });
 
 /** The original BrowserError domain, including codes the page state reports without raising. */

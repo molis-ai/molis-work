@@ -1,3 +1,4 @@
+import { toastFailure } from "../../failure-toast.js";
 import type { FrameHost, FramePack, FrameScope } from "../../plugin-frame/types.js";
 import type { SettingsContainer } from "../elements.js";
 
@@ -145,13 +146,13 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
               else if (mounted.scope !== rootScope) scopes.push(mounted.scope);
             },
             (error) => {
-              if (!disposed && frameRoot.isConnected) showToast(error?.message || String(error), true);
+              if (!disposed && frameRoot.isConnected) toastFailure(error);
             },
           );
         }
       },
       (error) => {
-        if (!disposed) showToast(error?.message || String(error), true);
+        if (!disposed) toastFailure(error);
       },
     );
   };

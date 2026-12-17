@@ -32,7 +32,7 @@ import type { EnsureMcpResidentHost } from "./mcp-resident-start.js";
 import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
 import { frozenRuntimeHost, type ContextCacheUpdate } from "./mcp-context-envelope.js";
 import { forwardMcpContext } from "./mcp-context-client.js";
-import { resolveActionErrorText } from "./ui-error-words.js";
+import { localizeWebErrorMessage, resolveActionErrorText } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
 export type MolisWorkMcpAudience = "runtime" | "management";
@@ -67,9 +67,9 @@ export class LocalMcpServer {
   get runtimeContextHost(): MolisWorkRuntimeContextHost | null { return this.currentRuntimeHost; }
   set runtimeContextHost(value: MolisWorkRuntimeContextHost | null) {
     if (value !== this.currentRuntimeHost) {
-      this.clearResidentAccount(mcpErrors.context_changed("The MCP caller changed"));
+      this.clearResidentAccount(mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }));
       this.catalogCache = undefined;
-      this.transportLifetime.abort(mcpErrors.context_changed("The MCP caller changed"));
+      this.transportLifetime.abort(mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }));
       this.transportLifetime = new AbortController();
       this.currentRuntimeHost = value ? frozenRuntimeHost(value) : null;
     }
@@ -169,7 +169,7 @@ export class LocalMcpServer {
     signal.throwIfAborted();
     let attempt = this.residentAccount;
     if (attempt && attempt.home !== home) {
-      this.clearResidentAccount(mcpErrors.context_changed("The MCP caller changed"));
+      this.clearResidentAccount(mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }));
       attempt = undefined;
     }
     if (!attempt) {
@@ -196,7 +196,7 @@ export class LocalMcpServer {
     } finally {
       attempt.waiters -= 1;
       if (attempt.waiters === 0 && !attempt.settled) {
-        attempt.controller.abort(new ActionError("actions.cancelled", "Nobody is waiting for this MCP's resident connection any more"));
+        attempt.controller.abort(new ActionError("actions.cancelled", "Nobody is waiting for this MCP's resident connection any more", { text_key: "common.error.cancelled" }));
         if (this.residentAccount === attempt) this.residentAccount = undefined;
       }
     }
@@ -232,11 +232,11 @@ export class LocalMcpServer {
     const checkContext = () => { signal.throwIfAborted();
       if (this.runtimeConnection !== connection || this.currentActions().context.actor_id !== current.context.actor_id
         || (sessionCall && sessionActor(sessionCall) !== auditActor))
-        throw mcpErrors.context_changed("The client or project connection changed while the call waited, or the session identity no longer matches; discover capabilities again");
+        throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
     };
     const home = this.runtimeContextHost?.homeDirectory;
     if (this.actionServiceUrl) {
-      if (!home) throw new ActionError("actions.home_required", "A cross-process action needs an explicit Runtime Home");
+      if (!home) throw new ActionError("actions.home_required", "A cross-process action needs an explicit Runtime Home", { text_key: "common.error.invalid" });
       const connected=await this.connectedResident(signal); checkContext();
       const service = new LocalActionGatewayClient({ url: this.actionServiceUrl, homeDirectory: connected.homeDirectory, controlToken:connected.controlToken,
         credentialHomeDirectory: home,
@@ -249,7 +249,7 @@ export class LocalMcpServer {
         ports: createActionMcpPorts({ service, context: () => context, serverInfo: SERVER_INFO, toolName: molisWorkActionToolName, known }) };
     }
     const reference = this.runtimeConnection ? molisWorkHostProjectReference(this.runtimeConnection) : undefined;
-    const { context } = await authorizeMcpActions(this.localHost, current.context, reference, checkContext, checkContext, () => { if (this.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "The original system service has closed"); });
+    const { context } = await authorizeMcpActions(this.localHost, current.context, reference, checkContext, checkContext, () => { if (this.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "The original system service has closed", { text_key: "common.error.unavailable" }); });
     return { ...current, context,
       ports: createActionMcpPorts({ service: current.service, context: () => context, serverInfo: SERVER_INFO, toolName: molisWorkActionToolName, known }) };
   }
@@ -342,7 +342,7 @@ export class LocalMcpServer {
       assertMcpToolAllowed({ audience: this.audience, connectionState: this.connectionState,
         runtimeConnection: this.runtimeConnection, runtimeContextHost: this.runtimeContextHost }, name, callContext);
       const result = await this.forwardContext("tool", callContext, { name, arguments: arguments_ });
-      if (result === null) throw new ActionError("actions.transport_invalid", "The resident connection tool returned no result");
+      if (result === null) throw new ActionError("actions.transport_invalid", "The resident connection tool returned no result", { text_key: "common.error.invalid" });
       return result;
     }
     const managementTool = !!this.ensureResident && this.audience === "management" && isPlatformMcpTool(name) && !isRuntimeContextMcpTool(name);
@@ -368,7 +368,7 @@ export class LocalMcpServer {
       const state = { audience: this.audience, connectionState: this.connectionState, runtimeConnection: this.runtimeConnection, runtimeContextHost: this.runtimeContextHost };
       if (connection && name.startsWith(MOLIS_WORK_ACTION_TOOL_PREFIX) && (pinned || !findAssembledMcpTool(current, name))) {
         const check = () => {
-          if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("The client's project connection changed; discover capabilities again");
+          if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
           assertMcpProjectConnected(state, callContext);
         };
         check();
@@ -384,10 +384,10 @@ export class LocalMcpServer {
     else if (!managementTool) await this.linkPanelSession(this.runtimeContextHost, callContext.runtimeSessionId);
     const entry = cachedEntry ?? findAssembledMcpTool(catalog, name);
     if (!entry) {
-      throw mcpErrors.tool_unknown(`Unknown MCP method: ${name}`);
+      throw mcpErrors.tool_unknown("Unknown MCP method", { key: "common.error.not-found" });
     }
     if (entry.source === "action") {
-      if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("The client's project connection changed; discover capabilities again");
+      if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
       // Every Runtime call carries its Session when there is one (a receipt query finds the write it made); an action whose
       // records are authored by a Session is refused at dispatch for a call without one, wrapped or not.
       // A Home action called from a bound project still runs in that project's context (e.g. a judgment records where it was asked).
@@ -406,7 +406,7 @@ export class LocalMcpServer {
         }
         if (error instanceof ActionError && error.code === "actions.mcp_unavailable") {
           this.catalogCache = undefined;
-          if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("The client's project connection changed; discover capabilities again");
+          if (this.runtimeConnection !== connection) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
           const fresh = await this.ensureCatalog(callContext);
           if (fresh.actionServiceError) throw fresh.actionServiceError;
           await checkTool(fresh, listed && { capability_id: listed.capability_id, provider_id: listed.provider.provider_id });
@@ -436,13 +436,13 @@ export class LocalMcpServer {
   private async forwardContext(operation: "tool" | "restore" | "alias", context: McpToolCallContext,
     tool?: { name: string; arguments: Record<string, unknown> }): Promise<string | null> {
     const host = this.runtimeContextHost;
-    if (!host) throw mcpErrors.context_host_missing("The MCP host provided no Runtime identity");
+    if (!host) throw mcpErrors.context_host_missing("The MCP host provided no Runtime identity", { key: "common.error.invalid" });
     const signal = mcpRequestSignal(this.transportLifetime.signal, this.connectionState.signal);
-    if (!host.homeDirectory) throw new ActionError("actions.home_required", "MCP auto-start needs an explicit Runtime Home");
+    if (!host.homeDirectory) throw new ActionError("actions.home_required", "MCP auto-start needs an explicit Runtime Home", { text_key: "common.error.invalid" });
     const connected=await this.connectedResident(signal);signal.throwIfAborted();
     const cacheContext = requireMcpRuntimeContextHost({ runtimeContextHost: host }, context).runtimeContext;
     return forwardMcpContext({ url: this.actionServiceUrl!, host:{...host,homeDirectory:connected.homeDirectory}, controlToken:connected.controlToken, context, operation, tool, signal,
-      checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("The MCP caller changed"); },
+      checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" }); },
       updateCache: (update: ContextCacheUpdate) => {
         this.catalogCache = undefined;
         if (update.kind === "clear") this.connectionState.clear(update.clearRefresh);
@@ -453,7 +453,7 @@ export class LocalMcpServer {
 
   async close(): Promise<void> {
     this.catalogCache = undefined;
-    const reason = new ActionError("actions.cancelled", "The MCP entry has closed");
+    const reason = new ActionError("actions.cancelled", "The MCP entry has closed", { text_key: "common.error.cancelled" });
     this.clearResidentAccount(reason);
     this.transportLifetime.abort(reason);
     if (this.ownsLocalHost) await this.localHost.close();
@@ -464,12 +464,10 @@ export class LocalMcpServer {
       tools: async context => {
         const { tools, actionServiceError } = await this.ensureCatalog(context);
         return actionServiceError?.code === "mcp.personal_confirmation_pending"
-          ? { tools, _meta: { "molis-work/personal-access": { code: actionServiceError.code, message: actionServiceError.message } } }
+          ? { tools, _meta: { "molis-work/personal-access": { code: actionServiceError.code, message: localizeWebErrorMessage(actionServiceError, "common.error.forbidden", lastUsedLocale(this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome())) } } }
           : { tools };
       },
       callTool: (name, input, context) => this.callToolResult(name, input, context),
-      // Only a failure that names its words is reworded; one without (an `mcp.*` refusal, the stock 104-2 keys) keeps its own text, which
-      // tells the client what to do; a generic sentence by kind would not.
       words: error => resolveActionErrorText(error, lastUsedLocale(this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome())),
     });
   }

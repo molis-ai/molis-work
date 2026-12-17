@@ -18,7 +18,7 @@ const errors = defineErrorCodes("storage.evidence_content", { key_unavailable: "
  * remains in this store's directory, so new bodies are refused until the original key is back (BL-1065).
  */
 const keyMissing = () => errors.key_unavailable(
-  "保存正文的钥匙找不到了。已有的正文原样保留；找回原钥匙之前，新的正文不会保存。请找回原来的钥匙后重启 Molis Work。",
+  "Evidence content key unavailable", { key: "workbench.storage.error.evidence-key" },
 );
 
 const CONTENT_KEY_REF = "system:evidence:content-key:v1";

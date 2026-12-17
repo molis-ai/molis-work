@@ -100,14 +100,14 @@ test("unknown SDK plugin prepares real actions, Home revalidates exact input and
   ]) {
     const invalid = { ...offers, action: { ...offers.action, subject_offer_choices } };
     assert.throws(() => service.registerProvider({ provider: { provider_id: "invalid-choices", title: "Bad choices", kind: "plugin" }, definitions: [invalid, write],
-      handlers: [{ ...invalid, handle: () => ({ offers: [] }) }, { ...write, handle: () => ({ revision: 1, text: "" }) }] }), { code: "actions.definition_invalid", message: shape });
+      handlers: [{ ...invalid, handle: () => ({ offers: [] }) }, { ...write, handle: () => ({ revision: 1, text: "" }) }] }), { code: "actions.definition_invalid", text_key: "common.error.invalid", cause: [shape] });
   }
   // An option whose target is not registered with it is refused for that, whatever else is right about it.
   assert.throws(() => service.registerProvider({ provider: { provider_id: "missing-target", title: "No target", kind: "plugin" }, definitions: [offers],
     handlers: [{ ...offers, handle: () => ({ offers: [] }) }] }), { code: "actions.definition_invalid",
-    message: "能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不在同一提供方的声明里，或范围不同" });
+    text_key: "common.error.invalid", cause: ["能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不在同一提供方的声明里，或范围不同"] });
   const elsewhere = { ...write, action: { ...write.action, subject_kinds: ["page"] } };
   assert.throws(() => service.registerProvider({ provider: { provider_id: "other-kind", title: "Other kind", kind: "plugin" }, definitions: [offers, elsewhere],
     handlers: [{ ...offers, handle: () => ({ offers: [] }) }, { ...elsewhere, handle: () => ({ revision: 1, text: "" }) }] }), { code: "actions.definition_invalid",
-    message: "能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不支持声明的事项类型" });
+    text_key: "common.error.invalid", cause: ["能力 unknown.note.offers 的事项选项 notes.replace 的目标动作 unknown.note.replace 不支持声明的事项类型"] });
 });

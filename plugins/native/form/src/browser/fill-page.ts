@@ -52,7 +52,7 @@ export const openFillPage = (page: FormPage, record: FormRecord) => {
       try {
         await request("POST", "/" + encodeURIComponent(record.id) + "/submit", { answers, request_id: attempt, source: "fill" });
         await thanks();
-      } catch (failure) { error.textContent = (failure as Error).message || uiText.text("form.fill.failed"); submit.disabled = false; }
+      } catch (failure) { molisWorkRequest.show(error, failure, uiText.text("form.fill.failed")); submit.disabled = false; }
     };
     requestAnimationFrame(() => sheet.querySelector<HTMLElement>("input, select, textarea")?.focus());
   };

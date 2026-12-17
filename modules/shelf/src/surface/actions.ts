@@ -162,7 +162,7 @@ export interface ShelfActionPorts {
 
 function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
   if (item?.sensitive && !isDirectShelfHuman(caller)) {
-    throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+    throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
   }
 }
 
@@ -178,7 +178,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     for (const targetId of targetIds) {
       const target = await resolveItem(ports, targetId);
       if (target?.sensitive) {
-        throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", { floor: "C-03" });
+        throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
       }
     }
     const beforeEffect = () => caller.beforeEffect();
@@ -188,13 +188,13 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
   const MAX_BASE64_LENGTH = 45_000_000;
   const MAX_FOLDER_ENTRIES = 10_000;
   const bytes = (encoded: string) => {
-    if (encoded.length > MAX_BASE64_LENGTH) throw shelfErrors.too_large("文件超过 32 MB");
+    if (encoded.length > MAX_BASE64_LENGTH) throw shelfErrors.too_large("File exceeds the 32 MB limit", { key: "workbench.shelf.error.file-too-large", args: { limit: 32 } });
     if (encoded.length === 0) return Buffer.alloc(0);
     if (encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-      throw shelfErrors.invalid("文件内容无效");
+      throw shelfErrors.invalid("Invalid base64 file data", { key: "common.error.invalid" });
     }
     const decoded = Buffer.from(encoded, "base64");
-    if (!decoded.byteLength || decoded.toString("base64") !== encoded) throw shelfErrors.invalid("文件内容无效");
+    if (!decoded.byteLength || decoded.toString("base64") !== encoded) throw shelfErrors.invalid("Invalid base64 file data", { key: "common.error.invalid" });
     return decoded;
   };
   return [
@@ -212,7 +212,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bindActionHandler(shelfActions.readText, async (input, caller) => {
       const meta = await resolveItem(ports, input.item_id);
       assertSensitiveReadable(meta, caller);
-      if (meta?.reference_only) throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
+      if (meta?.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
       const found = ports.readFile(input.item_id);
       assertSensitiveReadable(found.item, caller);
       const { payload, fingerprint } = shelfTextMaterial(found);
@@ -221,7 +221,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bindActionHandler(shelfActions.file, async (input, caller) => {
       const meta = await resolveItem(ports, input.item_id);
       assertSensitiveReadable(meta, caller);
-      if (meta?.reference_only) throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
+      if (meta?.reference_only) throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
       if (input.child?.trim()) {
         const file = ports.readChild(input.item_id, input.child.trim());
         return { name: file.name, mime: file.mime, bytes_base64: file.bytes.toString("base64") };
@@ -240,26 +240,26 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
         || (Boolean(filename) && isCredentialPath(filename!))
         || (typeof caller.original_file?.path === "string" && isCredentialPath(caller.original_file.path));
       if (input.reference_only === true) {
-        if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("只有本人操作可以登记仅引用大文件");
-        if (!filename) throw shelfErrors.invalid("请选择要加入的文件");
+        if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("Only the owner can add a reference-only file", { key: "workbench.shelf.error.reference-owner" });
+        if (!filename) throw shelfErrors.invalid("No file selected", { key: "workbench.shelf.error.file-required" });
         return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes ?? 0, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
       }
-      if (!filename || !input.bytes_base64) throw shelfErrors.invalid("请选择要加入的文件");
+      if (!filename || !input.bytes_base64) throw shelfErrors.invalid("No file selected", { key: "workbench.shelf.error.file-required" });
       return { item: await ports.admit({ filename, bytes: bytes(input.bytes_base64), mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
     }),
     bindActionHandler(shelfActions.admitFolder, async input => {
-      if (input.entries.length > MAX_FOLDER_ENTRIES) throw shelfErrors.invalid("文件夹内文件数量超过上限");
+      if (input.entries.length > MAX_FOLDER_ENTRIES) throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "workbench.shelf.error.folder-file-count", args: { limit: MAX_FOLDER_ENTRIES } });
       let totalBytes = 0;
       const entries = input.entries.map(entry => {
         const decoded = bytes(entry.bytes_base64);
         totalBytes += decoded.byteLength;
-        if (totalBytes > 32 * 1024 * 1024) throw shelfErrors.too_large("这个文件夹超过 32 MB，请把它拆成几个小一点的文件夹再放进来");
+        if (totalBytes > 32 * 1024 * 1024) throw shelfErrors.too_large("Folder exceeds the 32 MB limit", { key: "workbench.desktop-shelf.folder-too-large" });
         return { relative: entry.relative, bytes: decoded, mime: entry.mime || undefined };
       });
       return { item: await ports.admitFolder({ name: input.name.trim(), entries, ...(input.sensitive === true ? { sensitive: true } : {}) }) };
     }),
     bindActionHandler(shelfActions.capture, async (input, caller) => {
-      if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("请给出 http 或 https 网址");
+      if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("Expected an HTTP or HTTPS URL", { key: "workbench.shelf.error.url-required" });
       return ports.captureUrl(input.url.trim(), captureControl(caller));
     }),
     bindActionHandler(shelfActions.original, async input => { await ports.claimOriginal(input.item_id); return { registered: true as const }; }),
@@ -317,16 +317,16 @@ export interface ShelfProjectActionPorts {
 
 export function createShelfProjectActionHandlers(projectId: string, ports: ShelfProjectActionPorts): ActionHandlerBinding[] {
   const current = (caller: ActionCallContext, itemId: string) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请在项目中打开 Shelf，再存到项目资料");
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Saving a Shelf item needs a project", { text_key: "workbench.shelf.error.project-required" });
     const found = ports.readFile(itemId);
-    if (found.item.sensitive) throw shelfErrors.forbidden("敏感材料不能存为项目资料", { floor: "C-03" });
+    if (found.item.sensitive) throw shelfErrors.forbidden("Sensitive material cannot be published to a project", { key: "workbench.shelf.error.sensitive-save" }, { floor: "C-03" });
     return shelfTextMaterial(found);
   };
   return [
     bindActionHandler(shelfProjectActions.previewMaterial, (input, caller) => current(caller, input.item_id)),
     bindActionHandler(shelfProjectActions.saveMaterial, async ({ item_id, expected_fingerprint }, caller) => {
       const value = current(caller, item_id);
-      if (value.fingerprint !== expected_fingerprint) throw shelfErrors.conflict("材料已变化，请重新预览后保存");
+      if (value.fingerprint !== expected_fingerprint) throw shelfErrors.conflict("Material changed since preview", { key: "workbench.shelf.error.material-changed" });
       await caller.beforeEffect();
       const { version_uuid, version } = await ports.publish(value.payload, caller);
       return { reference: { version_uuid }, version, title: value.payload.title };

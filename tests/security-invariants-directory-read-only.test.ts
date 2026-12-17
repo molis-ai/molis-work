@@ -1,3 +1,5 @@
+import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { pageText } from "./fixtures/page-text.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -115,10 +117,11 @@ test("S-directory-read-only SSC-15 a review prepared in a read-write folder is r
   const reviewed = h.reviews.get(staged.review_id)!;
   // The person sets the folder read-only; then they approve.
   await h.setAccess("input", "read");
-  const receipt = await h.reviews.respond({ review_id: staged.review_id, version: reviewed.reference.version, decision: "approve", actor_id: "web-user" });
+  const receipt = await inAssistantPage("zh", () => h.reviews.respond({ review_id: staged.review_id, version: reviewed.reference.version, decision: "approve", actor_id: "web-user" }));
   assert.equal(receipt.status, "approved");
   assert.equal(receipt.effect_settled, false, "the approved staging did not run");
-  assert.match(receipt.effect_error ?? "", /只读/u);
+  const zh = pageText("zh");
+  assert.equal(receipt.effect_error, zh("workbench.prologue.error.not-run-reason", { reason: zh("workbench.projects.error.directory-read-only") }));
   assert.equal(h.git("input", "show", ":README.md"), "fixture\n", "nothing is staged");
 });
 

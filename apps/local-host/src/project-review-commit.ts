@@ -23,11 +23,11 @@ export function commitProjectReview(db: SqliteDatabase, held: ProjectReviewCommi
   const { project_id } = held.command.reference.owner;
   const { actor_id, entry } = held;
   if (projectApprovalRules(db, project_id).read(false).revision !== held.rulesRevision) {
-    throw new ActionError("actions.conflict", "项目审批规则已变化，请重新查看原决定请求");
+    throw new ActionError("actions.conflict", "Project approval rules changed", { text_key: "workbench.project.error.rules-changed" });
   }
   const { record, replayed } = projectReviewDecisions(db, project_id).commit(held.command, { actor_id,
     source: { kind: "person", actor_id, entry } }, held.frozenChoice, held.review, new Date().toISOString(), check, held.decisionId);
-  if (replayed) throw new ActionError("actions.conflict", "原决定已经提交");
+  if (replayed) throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.project.error.decided" });
   return record;
 }
 
@@ -36,7 +36,7 @@ export function prepareProjectReview(projectDb: SqliteDatabase, held: ProjectRev
   const { project_id } = held.command.reference.owner;
   const { actor_id, entry } = held;
   if (projectApprovalRules(projectDb, project_id).read(false).revision !== held.rulesRevision) {
-    throw new ActionError("actions.conflict", "项目审批规则已变化，请重新查看原决定请求");
+    throw new ActionError("actions.conflict", "Project approval rules changed", { text_key: "workbench.project.error.rules-changed" });
   }
   return projectReviewDecisions(projectDb, project_id).prepare(held.command, { actor_id,
     source: { kind: "person", actor_id, entry } }, held.frozenChoice, held.review, new Date().toISOString(), check, held.decisionId);
@@ -48,7 +48,7 @@ export function recordConsumedDecision(pluginDb: { prepare(sql: string): { run(.
     pluginDb.prepare(`INSERT INTO molis_consumed_decisions (decision_id, request_id, request_key, consumed_at) VALUES (?, ?, ?, ?)`)
       .run(record.decision_id, record.reference.id, record.request_key, record.decided_at);
   } catch (error) {
-    if (sqliteErrorName(error) === "SQLITE_CONSTRAINT") throw new ActionError("actions.conflict", "原决定已经提交");
+    if (sqliteErrorName(error) === "SQLITE_CONSTRAINT") throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.project.error.decided" });
     throw error;
   }
 }

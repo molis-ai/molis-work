@@ -10,13 +10,13 @@ export function captureActionRegistration(registry: CapabilityRegistry<ActionCal
   source: ActionReference, context: ActionCallContext, additionalPermissions: readonly string[] = []) {
   const definition = resolve(source);
   if (!definition?.action || !definition.action_provider || !visibleAction(definition as ActionDefinition, definition.action_provider, context)
-    || source.provider_id && definition.action_provider.provider_id !== source.provider_id) throw new ActionError("actions.forbidden", "不能保留未获授权的能力");
+    || source.provider_id && definition.action_provider.provider_id !== source.provider_id) throw new ActionError("actions.forbidden", "Cannot retain an unauthorized action", { text_key: "common.error.forbidden" });
   const reference = { capability_id: source.capability_id, provider_id: definition.action_provider.provider_id };
   const token = registry.registrationToken(definition), permissions = [...new Set([...definition.action.permissions, ...additionalPermissions])];
   const assertCurrent = () => {
-    if (!token || registry.registrationToken(definition) !== token || resolve(reference) !== definition) throw new ActionError("actions.provider_changed", "原能力已停用或重新加载，旧回复不能继续写入");
+    if (!token || registry.registrationToken(definition) !== token || resolve(reference) !== definition) throw new ActionError("actions.provider_changed", "Retained action registration changed before saving the reply", { text_key: "workbench.kernel.error.reply-source-changed" });
     const availability = registry.availability(context, definition);
-    if (!availability.available) throw actionErrorFromAvailability(availability, { code: "actions.unavailable", reason: "原能力已不可用" });
+    if (!availability.available) throw actionErrorFromAvailability(availability, { code: "actions.unavailable", reason: "Retained action unavailable" });
   };
   return { reference, definition, permissions, assertCurrent };
 }
@@ -37,7 +37,7 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
   const retain = (references: readonly ActionReference[], background = false, additionalPermissions: readonly string[] = [], audience?: "workflow"): RetainedActionAuthority => {
     assertCurrent();
     const required = Object.freeze([...new Set(additionalPermissions)]);
-    if (!required.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
+    if (!required.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "Cannot retain permissions the caller lacks", { text_key: "common.error.forbidden" });
     const inherited = background ? context.retain_background_authority?.(references, required) : undefined;
     const retainedContext = inherited ? { ...context, signal: inherited.signal, assert_authority_current: inherited.assertCurrent,
       validate_authority: () => inherited() } : context;
@@ -71,10 +71,10 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
       throw error;
     }
     const check = () => {
-        if (inherited) requireSynchronous(inherited.assertCurrent(), "最终后台授权检查必须同步完成");
+        if (inherited) requireSynchronous(inherited.assertCurrent(), "Background authority check must be synchronous");
         else context.signal?.throwIfAborted();
         for (const saved of snapshots) {
-          if (background) requireSynchronous(assertEnvironment?.(retainedContext, saved.reference));
+          if (background) requireSynchronous(assertEnvironment?.(retainedContext, saved.reference), "Retained environment check must be synchronous");
           saved.assertCurrent();
           if (!inherited) assertCurrentAuthority(context, saved.reference, saved.permissions);
         }
@@ -161,7 +161,7 @@ export function assertAllowedEffects(caller: ActionCallContext, definition: Host
   if (!allowed) return;
   const effect = definition.action?.effect;
   if (!effect || !allowed.includes(effect) || (isReadOnlyEffects(allowed) && definition.action?.execution?.cost === "metered")) {
-    throw new ActionError("actions.forbidden", "只读回调不能执行写入或付费能力");
+    throw new ActionError("actions.forbidden", "Read-only callback attempted a write or a metered action", { text_key: "common.error.forbidden" });
   }
 }
 
@@ -172,7 +172,7 @@ function prepareSubjectStateCapture(context: ActionExecutionContext, definition:
 } {
   const capture = context.subject_state_capture;
   if (!capture) return { accept() {} };
-  const invalid = () => new ActionError("actions.subject_mismatch", "来源状态控制与当前能力或对象不一致");
+  const invalid = () => new ActionError("actions.subject_mismatch", "Subject state control does not match the action or subject", { text_key: "common.error.invalid" });
   const subject = { ...capture.subject }, reader = { ...capture.reader }, source = { ...capture.source };
   if (definition.operation !== "query" || definition.action.output_type !== SUBJECT_STATE_TYPE
     || !definition.action.subject_kinds.includes(subject.kind) || (input as { subject_id?: unknown } | null)?.subject_id !== subject.id) throw invalid();
@@ -184,9 +184,9 @@ function prepareSubjectStateCapture(context: ActionExecutionContext, definition:
   }
   let staged: RetainedSubjectState | undefined, supplied = false;
   const checkedCurrent = (read: () => ActionSubjectCurrentState, authority: RetainedActionAuthority): ActionSubjectCurrentState => {
-    requireSynchronous(authority.assertCurrent());
-    const value = requireSynchronous(read(), "来源当前状态必须同步读取");
-    requireSynchronous(authority.assertCurrent());
+    requireSynchronous(authority.assertCurrent(), "Subject authority check must be synchronous");
+    const value = requireSynchronous(read(), "Subject state read must be synchronous");
+    requireSynchronous(authority.assertCurrent(), "Subject authority check must be synchronous");
     const mapped = value?.execution_session;
     if (!value || value.subject?.kind !== subject.kind || value.subject.id !== subject.id || !["active", "archived", "deleted"].includes(value.state)
       || mapped !== null && (!mapped || typeof mapped.runtime_id !== "string" || !mapped.runtime_id || typeof mapped.session_id !== "string" || !mapped.session_id)) throw invalid();
@@ -203,7 +203,7 @@ function prepareSubjectStateCapture(context: ActionExecutionContext, definition:
       if (!staged) return;
       const value = staged.current(), json = result as ActionSubjectState;
       if (json.subject.kind !== value.subject.kind || json.subject.id !== value.subject.id || json.state !== value.state) throw invalid();
-      requireSynchronous(capture.accept(staged), "来源控制接收必须同步完成");
+      requireSynchronous(capture.accept(staged), "Subject state capture must be synchronous");
     },
   };
 }

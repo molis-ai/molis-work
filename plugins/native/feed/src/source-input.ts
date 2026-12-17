@@ -4,7 +4,7 @@ import { feedErrors } from "./contract/feed.js";
 export function checkedQuery(value: string): string {
   const query = value.trim();
   if (!query) {
-    throw feedErrors.source_query_invalid("网页查询至少需要 1 个字符");
+    throw feedErrors.source_query_invalid("Web query is empty", { key: "feed.error.query-required" });
   }
   return query;
 }

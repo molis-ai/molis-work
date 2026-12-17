@@ -9,14 +9,14 @@ const ceilings: MaterialLimits = { ...defaults, maxBytes: 32 * 1024 * 1024 };
 function checkedLimits(options: MaterialExtractionOptions): MaterialLimits {
   const limits = { ...defaults, ...options.limits };
   for (const [key, value] of Object.entries(limits)) {
-    if (!Number.isSafeInteger(value) || value <= 0 || value > ceilings[key as keyof MaterialLimits]) throw materialErrors.invalid_limits("提取容量上限无效");
+    if (!Number.isSafeInteger(value) || value <= 0 || value > ceilings[key as keyof MaterialLimits]) throw materialErrors.invalid_limits("Invalid extraction size limit", { key: "common.error.invalid" });
   }
-  if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0)) throw materialErrors.invalid_limits("提取超时设置无效");
+  if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0)) throw materialErrors.invalid_limits("Invalid extraction timeout", { key: "common.error.invalid" });
   return limits;
 }
 function checkedStartPage(options: MaterialExtractionOptions): number {
   if (options.startPage === undefined) return 1;
-  if (!Number.isSafeInteger(options.startPage) || options.startPage <= 0) throw materialErrors.invalid_limits("提取起始页码无效");
+  if (!Number.isSafeInteger(options.startPage) || options.startPage <= 0) throw materialErrors.invalid_limits("Invalid extraction start page", { key: "common.error.invalid" });
   return options.startPage;
 }
 function extractPdf(source: MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, startPage: number): Promise<MaterialExtraction> {
@@ -24,7 +24,7 @@ function extractPdf(source: MaterialSource, options: MaterialExtractionOptions, 
 }
 
 async function extractOffice(source: MaterialSource, type: string, options: MaterialExtractionOptions, limits: MaterialLimits): Promise<MaterialExtraction> {
-  const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type }, options, "文档");
+  const read = await runMaterialWorker<{ text: string }>("material-office-worker.js", { bytes: new Uint8Array(source.bytes), type }, options, "Document");
   const text = boundedMaterialText(read.text, limits), truncated = text !== read.text;
   return { text, extractor: "office-markdown", pages: [{ number: 1, text, method: "office-markdown", confidence: null }],
     coverage: { status: !text ? "insufficient" : truncated ? "partial" : "sufficient", truncated, processed_pages: 1, total_pages: 1,
@@ -33,7 +33,7 @@ async function extractOffice(source: MaterialSource, type: string, options: Mate
 
 /** Untruncated HTML conversion for document import; the caller owns its input/output and empty-content rules. */
 export function readMaterialHtml(html: string, options: Pick<MaterialExtractionOptions, 'signal' | 'timeoutMs'> = {}): Promise<{ title?: string; text: string }> {
-  if (Buffer.byteLength(html) > defaults.maxBytes) throw materialErrors.invalid_data("HTML 超过提取容量上限");
+  if (Buffer.byteLength(html) > defaults.maxBytes) throw materialErrors.invalid_data("HTML exceeds extraction limit", { key: "workbench.material.error.page-large" });
   return runMaterialWorker("material-html-worker.js", { kind: "document", html }, options, "HTML");
 }
 
@@ -41,16 +41,16 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
   return async (source, options = {}) => {
     options.signal?.throwIfAborted();
     const limits = checkedLimits(options), startPage = checkedStartPage(options), format = materialFormatOf(source.file_name), type = format?.extractor;
-    if (!source.bytes.length || source.bytes.length > limits.maxBytes) throw materialErrors.invalid_data("文件为空或超过提取容量上限");
-    if (!type && !format?.office) throw materialErrors.unsupported("不支持该材料格式");
+    if (!source.bytes.length || source.bytes.length > limits.maxBytes) throw materialErrors.invalid_data("Empty file or extraction limit exceeded", { key: "workbench.material.error.file-size" });
+    if (!type && !format?.office) throw materialErrors.unsupported("Unsupported material format", { key: "workbench.material.error.format" });
     let normalizedOptions = options;
     if (options.ocrLanguages !== undefined) {
       const tags = options.ocrLanguages;
       if (!Array.isArray(tags) || !tags.length || tags.some(tag => typeof tag !== "string"))
-        throw materialErrors.invalid_limits("文字识别语言无效");
+        throw materialErrors.invalid_limits("Invalid OCR language", { key: "workbench.material-native.error.unsupported-language" });
       try {
         normalizedOptions = { ...options, ocrLanguages: Intl.getCanonicalLocales(tags) };
-      } catch { throw materialErrors.invalid_limits("文字识别语言无效"); }
+      } catch { throw materialErrors.invalid_limits("Invalid OCR language", { key: "workbench.material-native.error.unsupported-language" }); }
     }
     const result = format?.office ? await extractOffice(source, format.office, options, limits)
       : type === "html" ? await runMaterialWorker<MaterialExtraction>("material-html-worker.js",
@@ -82,7 +82,7 @@ export function readsWholeByKind(fileName: string): boolean {
  */
 export async function readWholeMaterial(source: MaterialSource, signal?: AbortSignal): Promise<MaterialExtraction> {
   const format = materialFormatOf(source.file_name), type = format?.extractor, options = signal ? { signal } : {};
-  if (!source.bytes.length) throw materialErrors.invalid_data("文件为空");
+  if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "workbench.material.error.empty-data" });
   if (type === "html") return runMaterialWorker<MaterialExtraction>("material-html-worker.js",
     { kind: "extraction", bytes: new Uint8Array(source.bytes), format: format?.document, markdown: true, limits: WHOLE }, options, "HTML");
   if (type === "pdf") return runMaterialWorker<MaterialExtraction>("material-pdf-worker.js", { bytes: new Uint8Array(source.bytes), limits: WHOLE }, options, "PDF");

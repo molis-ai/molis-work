@@ -1,3 +1,4 @@
+import { toastFailure } from "../failure-toast.js";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createContextApi } from "./api.js";
 import { createBar, type Bar } from "./bar.js";
@@ -48,8 +49,7 @@ export function mount(host: ContextHost | SelectionOnly, makeToolbar: MakeToolba
   if ("surfaceOnly" in host) return;
   const api = createContextApi(host.route);
   const known = observeObjects(host.route);
-  const error: ShowError = reason => host.showToast((reason as Error)?.message
-    || globalThis.t.text("workbench.context-bar.can-t-do-that-right-now-try-again"), true);
+  const error: ShowError = reason => toastFailure(reason, globalThis.t.text("workbench.context-bar.can-t-do-that-right-now-try-again"));
   const landing = createLanding(api, error);
   const bar: Bar = createBar(host, makeToolbar, {
     current: () => bus.current(), choose: key => choices.choose(key), assistant: () => choices.bringToAssistant(),

@@ -9,7 +9,7 @@ export const pagesErrors = defineErrorCodes("pages", {
   not_found: "not_found",
   /** The document (or folder) changed since the caller read it. */
   conflict: "conflict",
-  /** The request cannot proceed in this state: no writing model, a generation still running, an import whose files or choice changed. */
+  /** The request cannot proceed in this state: a generation still running, an import whose files or choice changed. */
   unavailable: "conflict",
   /** A Markdown text converts to a body over what one Pages document holds; nothing is cut and no body is returned. */
   body_too_large: "invalid",
@@ -18,9 +18,9 @@ export const pagesErrors = defineErrorCodes("pages", {
 });
 
 export const generationErrors = {
-  changed: () => pagesErrors.invalid("同一个请求的材料或要求已改变，请重新生成"),
-  busy: () => pagesErrors.unavailable("这份文稿仍在生成，请稍后查看结果"),
-  superseded: () => pagesErrors.unavailable("此请求已由另一次处理接续，请查看最新结果"),
+  changed: () => pagesErrors.invalid("Generation inputs changed on replay", { key: "pages.error.generation-changed" }),
+  busy: () => pagesErrors.unavailable("Document generation is still in progress", { key: "pages.error.generation-busy" }),
+  superseded: () => pagesErrors.unavailable("Another attempt took over document generation", { key: "pages.error.generation-superseded" }),
 };
 
 /** Only reasons owned by Pages can be displayed again in the reader's current language. */
@@ -28,5 +28,7 @@ export const generationWords = {
   empty: "pages.generate.empty-result",
   missing: "pages.generate.missing-model",
   interrupted: "pages.generate.interrupted",
+  too_large: "pages.error.body-too-large",
+  failed: "pages.editor.could-not-write",
 } as const;
 export type GenerationFailure = keyof typeof generationWords;

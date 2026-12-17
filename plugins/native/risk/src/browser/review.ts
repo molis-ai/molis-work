@@ -68,8 +68,7 @@ function controls(page: RiskPage, review: RiskReview | null, risk: RiskRecord): 
 function reviewBody(page: RiskPage, risk: RiskRecord): string {
   const { review: answer, reviewError } = page.state;
   if (reviewError) {
-    return renderAlert({ tone: "danger", title: globalThis.t.text("risk.review.read-failed"), body: reviewError,
-      actions: [{ label: globalThis.t.text("risk.action.retry"), icon: "refresh", attrs: { "data-rk-act": "reload-review" } }] });
+    return renderAlert({ tone: "danger", title: globalThis.t.text("risk.review.read-failed"), attrs: { "data-rk-failure": "review" } });
   }
   if (!answer) return `<p class="rk-muted" aria-busy="true">${esc(globalThis.t.text("risk.overview.loading"))}</p>`;
   if (answer.state === "unavailable") return renderAlert({ tone: "info", title: globalThis.t.text("risk.review.unavailable"), body: globalThis.t.text("risk.review.unavailable-body") });

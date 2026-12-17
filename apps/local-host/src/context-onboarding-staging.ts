@@ -7,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_ONBOARDING_HOME_STORE, contextJourneyId } from "./context-onboarding-store.js";
-import { contextOnboardingErrors } from "./context-onboarding-errors.js";
+import { contextOnboardingErrors, type ContextFailure } from "./context-onboarding-errors.js";
 
 /**
  * What one round of onboarding keeps on disk until its project is adopted (no limits, user 2026-10-22): the files the person handed
@@ -24,7 +24,7 @@ function journeyDirectory(home: string, id: string): string {
   return join(home, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys", contextJourneyId(id));
 }
 function staged(home: string, id: string, kind: "files" | "texts" | "notes", sha256: string): string {
-  if (!isStagedDigest(sha256)) throw new ActionError("actions.input_invalid", "暂存标识无效");
+  if (!isStagedDigest(sha256)) throw new ActionError("actions.input_invalid", "Invalid staging digest", { text_key: "common.error.invalid" });
   return join(journeyDirectory(home, id), kind, sha256);
 }
 
@@ -35,10 +35,10 @@ export function diskFull(error: unknown): boolean {
 }
 
 /** Why a file the Host could not hold whole was not read, in the person's words rather than Node's; null for any other failure. */
-export function unreadableReason(error: unknown): string | null {
+export function unreadableReason(error: unknown): ContextFailure | null {
   const code = (error as { code?: unknown } | null)?.code;
-  if (code === "ERR_FS_FILE_TOO_LARGE") return "文件超过 2 GB，暂时读不出正文；请拆分后再选";
-  if (code === "ERR_STRING_TOO_LONG") return "正文太长，一次读不出来；请拆分后再选";
+  if (code === "ERR_FS_FILE_TOO_LARGE") return { code, text_key: "workbench.context-onboarding.error.file-size" };
+  if (code === "ERR_STRING_TOO_LONG") return { code, text_key: "workbench.context-onboarding.error.text-size" };
   return null;
 }
 
@@ -64,7 +64,7 @@ export async function stageContextUpload(home: string, id: string, body: Readabl
 /** Where a staged file is, for a reader that offers it on (the 成果库's import); throws when it is not there. */
 export async function stagedFilePath(home: string, id: string, sha256: string): Promise<string> {
   const path = staged(home, id, "files", sha256);
-  if (!(await stat(path).catch(() => null))?.isFile()) throw contextOnboardingErrors.invalid("暂存的文件不见了，请重新选择这份文件");
+  if (!(await stat(path).catch(() => null))?.isFile()) throw contextOnboardingErrors.invalid("Staged file missing", { key: "workbench.context-onboarding.error.select-again" });
   return path;
 }
 /** A staged file's size; 0 when it is not there (reading it says so). */

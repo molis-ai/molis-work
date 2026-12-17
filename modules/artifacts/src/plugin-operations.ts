@@ -19,11 +19,12 @@ export interface PluginArtifactOperationsInput {
   assertInput(schema: ActionSchema, value: unknown): void;
 }
 
-const UNCONSUMABLE_MESSAGE: Readonly<Record<string, string>> = {
-  artifact_unavailable: "这一版成果已失效，不能再使用；请换一个可用的版本",
-  artifact_archived: "这一版成果已归档，不能再使用；请换一个可用的版本",
-  consumer_missing: "这个插件没有声明能使用这种成果",
-};
+const UNCONSUMABLE = {
+  artifact_unavailable: { message: "Version is unavailable", text_key: "workbench.artifacts.error.version-unavailable" },
+  artifact_archived: { message: "Version is archived", text_key: "workbench.artifacts.error.archived" },
+  consumer_missing: { message: "Plugin does not consume this type", text_key: "workbench.artifacts.error.incompatible" },
+  content_kept_by_owner: { message: "Owner-kept content cannot be a plugin input", text_key: "workbench.artifacts.error.owner-kept" },
+} as const;
 
 /**
  * Owner policy over the two stores; the trusted entry supplies identity, live authorization and the shared validator. `writer` is the same
@@ -41,7 +42,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
   const { plugin_uuid, artifacts, process_items, permissions } = input.manifest;
   const manifest = structuredClone({ plugin_uuid, artifacts, process_items, permissions });
   const declaresPermission = (permission: "artifact:read" | "artifact:write") => {
-    if (!manifest.permissions.some(item => item.permission === permission)) throw pluginArtifactErrors.plugin_denied("Manifest 未声明该成果权限");
+    if (!manifest.permissions.some(item => item.permission === permission)) throw pluginArtifactErrors.plugin_denied("Undeclared artifact permission", { key: "common.error.forbidden" });
   };
   const requirePermission = (permission: "artifact:read" | "artifact:write") => { declaresPermission(permission); input.authorize(permission); };
   function checkInput<const K extends keyof typeof pluginArtifactContracts>(operation: K, value: unknown): asserts value is PluginArtifactActionInput<K> {
@@ -50,13 +51,13 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
   const declares = (list: PluginManifest["artifacts"]["produces"] | undefined, value: Pick<PluginArtifactActionInput<"record">, "artifact_type_id" | "schema_version">) =>
     (list ?? []).some(type => type.artifact_type_id === value.artifact_type_id && type.schema_version === value.schema_version);
   const unused = (other: ArtifactsApplicationApi | ProcessItemsApplicationApi, artifactId: string, what: string) => {
-    if (other.query.latestArtifactVersion(project_id, artifactId)) throw pluginArtifactErrors.plugin_incompatible(`这个 ID 已用于${what}`);
+    if (other.query.latestArtifactVersion(project_id, artifactId)) throw pluginArtifactErrors.plugin_incompatible(`Identifier already used by ${what}`, { key: "common.error.invalid" });
   };
   const fixed = <T extends PluginArtifactActionInput<"record">>(value: T, author = input.author?.() ?? actor_id) => ({ ...value, project_id, actor_id: author,
     producer: { plugin_id: manifest.plugin_uuid, binding_signature: manifest.plugin_uuid },
     scope: "personal" as const });
   const ownProcess = (value: ProcessItemRecord | null) => {
-    if (value && !ownsRecord(value, manifest, actor_id)) throw pluginArtifactErrors.plugin_denied("这条过程项不是这个插件和用户的");
+    if (value && !ownsRecord(value, manifest, actor_id)) throw pluginArtifactErrors.plugin_denied("Process item owner or producer mismatch", { key: "common.error.forbidden" });
     return value;
   };
   const issue = (value: ProcessItemRecord, kind: PluginConsumableVersion["kind"]) => consumptionIssue(access, manifest, value, kind);
@@ -64,8 +65,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
   const publish = (value: PluginArtifactActionInput<"publish">, current: () => void, author?: () => string) => {
     const projected = artifactInput(value);
     checkInput("publish", projected);
-    if (!declares(manifest.artifacts.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Manifest 未声明生产此成果 type/schema");
-    unused(process, projected.artifact_id, "过程项");
+    if (!declares(manifest.artifacts.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Undeclared artifact type or schema version", { key: "common.error.invalid" });
+    unused(process, projected.artifact_id, "a process item");
     current();
     const register = api.commands.registerVersion as (
       registration: Parameters<typeof api.commands.registerVersion>[0],
@@ -76,7 +77,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
   const latestOwnArtifact = (artifactId: string) => {
     checkInput("head", { artifact_id: artifactId });
     const latest = api.query.latestArtifactVersion(project_id, artifactId);
-    if (latest && !ownsRecord(latest, manifest, null)) throw pluginArtifactErrors.plugin_denied("这条成果线不是这个插件的");
+    if (latest && !ownsRecord(latest, manifest, null)) throw pluginArtifactErrors.plugin_denied("Artifact line belongs to another plugin", { key: "common.error.forbidden" });
     return latest;
   };
   const writer = (permit: () => void, author: () => string): PluginArtifactWriter => Object.freeze<PluginArtifactWriter>({
@@ -106,8 +107,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       const artifact = item ?? api.query.getArtifactVersion(project_id, reference);
       if (!artifact) return null;
       const problem = issue(artifact, item ? "process_item" : "artifact");
-      if (problem?.kind === "denied") throw pluginArtifactErrors.plugin_denied(problem.message);
-      if (problem) throw pluginArtifactErrors.plugin_incompatible(problem.message, { reason: problem.reason });
+      if (problem === "denied") throw pluginArtifactErrors.plugin_denied("Cannot read another actor’s personal process item", { key: "common.error.forbidden" });
+      if (problem) {
+        const { message, text_key } = UNCONSUMABLE[problem];
+        throw pluginArtifactErrors.plugin_incompatible(message, { key: text_key }, { reason: problem });
+      }
       return artifact;
     },
     head(artifactId) {
@@ -120,7 +124,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       const own = ownInput(value);
       checkInput("own", own);
       const pinned = "version_uuid" in own ? api.query.getArtifactVersion(project_id, own) : api.query.getLineVersion(project_id, own.artifact_id, own.version);
-      if (pinned && !ownsRecord(pinned, manifest, null)) throw pluginArtifactErrors.plugin_denied("这条成果线不是这个插件的");
+      if (pinned && !ownsRecord(pinned, manifest, null)) throw pluginArtifactErrors.plugin_denied("Artifact line belongs to another plugin", { key: "common.error.forbidden" });
       return pinned;
     },
     listConsumable(value) {
@@ -154,8 +158,8 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       requirePermission("artifact:write");
       const projected = processInput(value);
       checkInput("record", projected);
-      if (!declares(manifest.process_items?.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Manifest 未声明记下这种过程项");
-      unused(api, projected.artifact_id, "成果");
+      if (!declares(manifest.process_items?.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Undeclared process item type or schema version", { key: "common.error.invalid" });
+      unused(api, projected.artifact_id, "an artifact");
       input.assertCallerCurrent();
       const register = process.commands.registerVersion as (
         registration: Parameters<typeof process.commands.registerVersion>[0],
@@ -182,16 +186,15 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
   manifest: Pick<PluginManifest, "artifacts" | "process_items">, value: ProcessItemRecord, kind: PluginConsumableVersion["kind"]) {
   // Personal 成果 belongs to the Home's person; personal process items still belong to the recording actor.
   if (kind === "process_item" && value.scope === "personal" && value.owner_actor_id !== input.actor_id) {
-    return { kind: "denied" as const, message: "不能读取其他用户的个人过程项" };
+    return "denied";
   }
   // `services.artifacts.read` answers from the library's record, which holds no content for a version its owner keeps: handing that over as
   // an input would look like an empty one. A plugin takes such a version once reading another owner's content is open to it (batch 111 PR 3).
   if (kind === "artifact" && isOwnerKeptVersion(value)) {
-    return { kind: "incompatible" as const, reason: "content_kept_by_owner", message: "这一版由生成它的插件自己保存，还不能作为别的插件的输入" };
+    return "content_kept_by_owner";
   }
   const compatibility = versionConsumptionCompatibility(value, kind === "artifact" ? manifest.artifacts.consumes : manifest.process_items?.consumes ?? []);
-  return compatibility.consumable ? null : { kind: "incompatible" as const, reason: compatibility.reason,
-    message: UNCONSUMABLE_MESSAGE[compatibility.reason] ?? "这一版成果不能在这里使用" };
+  return compatibility.reason === "compatible_consumer" ? null : compatibility.reason;
 }
 
 /**

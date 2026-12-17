@@ -25,7 +25,13 @@ export const codingCardErrors = defineErrorCodes("coding", {
   card_revoked: "forbidden",
   card_storage_unsupported: "unavailable",
 });
-const REFUSALS: Record<ActionCardRefusal, keyof typeof codingCardErrors> = { revoked: "card_revoked", invalid: "card_invalid", conflict: "card_conflict" };
+function refuseCard(reason: ActionCardRefusal) {
+  switch (reason) {
+    case "revoked": return codingCardErrors.card_revoked("Suggested action is unavailable", { key: "coding.error.card-unavailable" });
+    case "invalid": return codingCardErrors.card_invalid("Invalid suggestion fields", { key: "coding.error.card-invalid" });
+    case "conflict": return codingCardErrors.card_conflict("Suggestion revision changed", { key: "coding.error.card-changed" });
+  }
+}
 const keyOf = (sessionId: string) => `cards:${sessionId}`;
 
 /** A session's cards, in the order they were suggested. */
@@ -40,7 +46,7 @@ export function sessionCards(context: PluginStartContext, sessionId: string): Co
  */
 function writeCards(context: PluginStartContext, sessionId: string, beforeWrite: CodingBeforeWrite, change: (cards: CodingActionCard[]) => CodingActionCard[] | null): CodingActionCard[] {
   const storage = context.services?.storage;
-  if (!storage?.compareAndSet) throw codingCardErrors.card_storage_unsupported("这个宿主不能原子地保存建议卡");
+  if (!storage?.compareAndSet) throw codingCardErrors.card_storage_unsupported("Atomic card storage is unavailable", { key: "common.error.unavailable" });
   for (let attempt = 0; attempt < 8; attempt++) {
     const raw = storage.get(keyOf(sessionId)), cards = typeof raw === "string" ? (JSON.parse(raw) as { cards: CodingActionCard[] }).cards : [];
     const next = change(cards);
@@ -49,7 +55,7 @@ function writeCards(context: PluginStartContext, sessionId: string, beforeWrite:
     beforeWrite.assert_current();
     if (storage.compareAndSet(keyOf(sessionId), typeof raw === "string" ? raw : null, JSON.stringify({ cards: next }))) return next;
   }
-  throw codingCardErrors.card_conflict("建议卡正被同时修改，请稍后再试");
+  throw codingCardErrors.card_conflict("Concurrent suggestion updates exhausted retries", { key: "coding.error.card-busy" });
 }
 
 /** Where a session's cards are kept: a card changes only at the revision it was read at, which is the claim. */
@@ -58,7 +64,7 @@ function cardStore(context: PluginStartContext, sessionId: string, beforeWrite: 
     let updated: CodingActionCard | undefined;
     writeCards(context, sessionId, beforeWrite, cards => {
       const held = cards.find(entry => entry.card_id === card.card_id);
-      if (!held || held.revision !== expected) throw codingCardErrors.card_conflict("这张建议卡已经变化，请查看最新内容后再点");
+      if (!held || held.revision !== expected) throw refuseCard("conflict");
       updated = { ...held, ...patch, revision: expected + 1, updated_at: new Date().toISOString() } as CodingActionCard;
       return cards.map(entry => entry === held ? updated! : entry);
     });
@@ -71,7 +77,7 @@ export function codingCardPorts(context: PluginStartContext, record: CodingSessi
   beforeWrite: CodingBeforeWrite, timeZone?: string): ActionCardPorts<CodingActionCard> {
   const runtimeSession = record.runtime_session_id ?? "";
   return { store: cardStore(context, record.session_id, beforeWrite), readSubject: async () => null, now: () => new Date(), ...(context.project_id ? { projectId: context.project_id } : {}), ...(timeZone ? { timeZone } : {}),
-    refuse: (reason, message) => codingCardErrors[REFUSALS[reason]](message),
+    refuse: refuseCard,
     authority: async () => ({
       discover: () => codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]),
       // The Agent Host checks the input against the action's own contract in `agent.offers.run`, before anything runs.
@@ -97,7 +103,7 @@ export async function landRoundOffers(context: PluginStartContext, record: Codin
   for (const { offer, run_id } of offers) {
     try {
       const card = await draftActionCard(`card-${offer.offer_id}`, offer, views, { readSubject: async () => null, now: () => new Date(offer.offered_at), check: () => {},
-        refuse: (reason, message) => codingCardErrors[REFUSALS[reason]](message) });
+        refuse: refuseCard });
       drafted.push({ ...card, offer_id: offer.offer_id, run_id });
     } catch { /* Not offered now (revoked or switched off): this suggestion lands no card. */ }
   }

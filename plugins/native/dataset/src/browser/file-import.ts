@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DATASET_TABLE_BODY_BYTES } from "../contract.js";
 import type { Dataset, DatasetPage, Failure } from "./types.js";
 
@@ -43,7 +42,7 @@ export function installFileImport(page: DatasetPage): void {
     } catch (error) {
       if (current()) {
         if ((error as Failure).code === "dataset.conflict") s.saveError = error;
-        page.showNote(messageOf(error) || uiText.text("dataset.import.failed"), true);
+        page.showFailure(error, uiText.text("dataset.import.failed"));
       }
     } finally { page.setBusy(false); }
   }, { signal: page.scope.signal });

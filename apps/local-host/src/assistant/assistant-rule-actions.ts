@@ -10,7 +10,6 @@ import { checkedRoleSelection } from "./assistant-send-materials.js";
  */
 import type { ActionDefinition, ActionHandlerBinding, ActionRegistryPort, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantService } from "./assistant-service.js";
-import { readErrorWord } from "../ui-error-words.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { computerRecordFileSource } from "../computer/computer-record-source.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
@@ -79,7 +78,7 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.list, async (_input, context) => ({ followups: service().followUps.list(callingWork(context) ?? undefined) })),
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.add, async (value, context) => {
       const work = callingWork(context);
-      if (!work) throw assistantErrors.invalid("定时要在一项助理工作里添加");
+      if (!work) throw assistantErrors.invalid("Scheduled follow-up requires a work", { key: "workbench.assistant.error.schedule-work" });
       await service().followUps.save({ work_id: work, text: value.text, at: value.at, label: value.label, ...(value.repeat ? { repeat: value.repeat } : {}) }, assistantPermissionCaller(context));
       return { followups: service().followUps.list(work) };
     }),
@@ -87,7 +86,7 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
       const work = callingWork(context);
       const assistant = service();
       const source = work ? assistant.reads.workRecord(work) : { project_ref: await assistant.partitionOf(undefined) };
-      if (!source) throw assistantErrors.not_found(readErrorWord("common.error.not-found"));
+      if (!source) throw assistantErrors.not_found("Assistant rule target missing", { key: "common.error.not-found" });
       const role = await assistant.reads.readRole(source, checkedRoleSelection(input));
       await context.beforeEffect(); context.signal?.throwIfAborted(); context.assert_authority_current?.(); role.assertCurrent();
       return promptReadResult({ plugin_id: role.plugin_id, role_id: role.role_id, name: role.name, plugin_title: role.plugin_title,
@@ -95,7 +94,7 @@ export function registerAssistantRuleActions(registry: ActionRegistryPort, servi
     }),
     bindActionHandler(ASSISTANT_FOLLOW_UP_ACTIONS.remove, async (input, context) => {
       const id = input.followup_id, work = callingWork(context);
-      if (work && !service().followUps.list(work).some(item => item.followup_id === id)) throw assistantErrors.not_found("这项工作没有这个定时");
+      if (work && !service().followUps.list(work).some(item => item.followup_id === id)) throw assistantErrors.not_found("Follow-up missing from work", { key: "workbench.assistant.error.schedule-gone" });
       await service().followUps.remove(id);
       return { followups: service().followUps.list(work ?? undefined) };
     }),

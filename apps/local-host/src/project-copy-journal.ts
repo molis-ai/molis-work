@@ -8,10 +8,10 @@ const errors=defineErrorCodes('host',{copy_space_refused:'forbidden'});
 /** Trusted target Home composition, without starting a Host, Runtime or sync loop. */
 export function openProjectCopyJournal(home:string,targetSpaceId:string,authorize:()=>void){
  const root=resolve(home),directory=join(root,'placement');let opened=false;
- const check=()=>{authorize();const space=readStorageSpace(root);if(space?.kind!=='personal'||space.spaceId!==targetSpaceId)throw errors.copy_space_refused('复制目标不属于当前个人空间');if(opened){try{const stat=lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink()||realpathSync(directory)!==join(realpathSync(root),'placement'))throw errors.copy_space_refused('复制回执目录已变化');}catch{throw errors.copy_space_refused('复制回执目录已变化');}}};
+ const check=()=>{authorize();const space=readStorageSpace(root);if(space?.kind!=='personal'||space.spaceId!==targetSpaceId)throw errors.copy_space_refused("Copy target is outside the current personal space", { key: "common.error.forbidden" });if(opened){try{const stat=lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink()||realpathSync(directory)!==join(realpathSync(root),'placement'))throw errors.copy_space_refused("Copy receipt directory changed", { key: "common.error.forbidden" });}catch{throw errors.copy_space_refused("Copy receipt directory changed", { key: "common.error.forbidden" });}}};
  check();
- try{const stat=lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink())throw errors.copy_space_refused('复制回执目录无效');}catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='ENOENT'){check();mkdirSync(directory,{mode:0o700});}else throw error;}
- if(realpathSync(directory)!==join(realpathSync(root),'placement'))throw errors.copy_space_refused('复制回执目录不属于目标空间');
+ try{const stat=lstatSync(directory);if(!stat.isDirectory()||stat.isSymbolicLink())throw errors.copy_space_refused("Invalid copy receipt directory", { key: "common.error.forbidden" });}catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='ENOENT'){check();mkdirSync(directory,{mode:0o700});}else throw error;}
+ if(realpathSync(directory)!==join(realpathSync(root),'placement'))throw errors.copy_space_refused("Copy receipts are outside the target space", { key: "common.error.forbidden" });
  opened=true;
  const storage=createAtomicFileDocument(join(directory,'project-copies.json'),check);return createProjectCopyJournal(storage,targetSpaceId,check);
 }
@@ -25,7 +25,7 @@ function readExistingProjectCopyJournal(home: string, targetSpaceId: string, aut
     authorize();
     const space = readStorageSpace(root);
     if (space?.kind !== 'personal' || space.spaceId !== targetSpaceId) {
-      throw errors.copy_space_refused('复制目标不属于当前个人空间');
+      throw errors.copy_space_refused("Copy target is outside the current personal space", { key: "common.error.forbidden" });
     }
   };
   check();
@@ -39,7 +39,7 @@ function readExistingProjectCopyJournal(home: string, targetSpaceId: string, aut
     throw error;
   }
   if (!dirStat.isDirectory() || dirStat.isSymbolicLink() || realpathSync(directory) !== join(realpathSync(root), 'placement')) {
-    throw errors.copy_space_refused('复制回执目录无效');
+    throw errors.copy_space_refused("Invalid copy receipt directory", { key: "common.error.forbidden" });
   }
   try {
     lstatSync(file);

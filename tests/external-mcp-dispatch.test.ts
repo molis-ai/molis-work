@@ -118,7 +118,7 @@ test("real Prologue HTTP dispatch rechecks persisted action grants after DNS pre
 
 // RAC-2670 RAC-2671 RAC-2672: a scene's or a background task's permission that an MCP client does not hold (any more) is refused as a
 // refusal (kind `forbidden`) at each of the checks that ask for one, so a reader that tells refusals from failures does not need this code;
-// across the MCP process hop it reads back as forbidden (403, by the plugin SDK's one table); the tool result the client reads is unchanged.
+// across the MCP process hop it reads back as forbidden (403, by the plugin SDK's one table); the tool result carries the same text key.
 // The fourth check, a retained background task whose permission was withdrawn, is in tests/mcp-effect-authority.test.ts (ACA005-03/07).
 test("RAC-2670 RAC-2671 RAC-2672 a permission an MCP client does not hold is refused with mcp.permission_revoked of kind forbidden, wherever it is checked", async t => {
   const home = await mkdtemp(join(tmpdir(), "mcp-permission-kind-"));
@@ -139,15 +139,14 @@ test("RAC-2670 RAC-2671 RAC-2672 a permission an MCP client does not hold is ref
   ];
   for (const [where, refusal] of checks) {
     assert.ok(refusal instanceof ActionError, where);
-    assert.deepEqual([refusal.code, refusal.kind], ["mcp.permission_revoked", "forbidden"], where);
+    assert.deepEqual([refusal.code, refusal.kind, refusal.text_key], ["mcp.permission_revoked", "forbidden", "workbench.mcp-access.error.revoked"], where);
     const { status, body } = actionErrorResponse(refusal);
     assert.equal(status, 403, `${where}: the status comes from the kind, by the one table in the plugin SDK`);
     const received = actionErrorFromResponse(status, body);
-    assert.deepEqual([received.code, received.kind, received.message], ["mcp.permission_revoked", "forbidden", refusal.message], `${where}: the MCP process reads the same refusal back`);
-    const before = new ActionError("mcp.permission_revoked", refusal.message);
-    assert.equal(formatMcpToolError(refusal), formatMcpToolError(before), `${where}: the tool result is what it was`);
-    assert.equal(formatMcpToolError(refusal, "call-1"), formatMcpToolError(before, "call-1"), where);
-    assert.deepEqual(JSON.parse(formatMcpToolError(refusal)), { error: refusal.message, code: "mcp.permission_revoked" }, where);
+    assert.deepEqual([received.code, received.kind, received.message, received.text_key], ["mcp.permission_revoked", "forbidden", refusal.message, "workbench.mcp-access.error.revoked"], `${where}: the MCP process reads the same refusal back`);
+    const expected = { error: refusal.message, code: "mcp.permission_revoked", text_key: "workbench.mcp-access.error.revoked" };
+    assert.deepEqual(JSON.parse(formatMcpToolError(refusal)), expected, where);
+    assert.deepEqual(JSON.parse(formatMcpToolError(refusal, "call-1")), { ...expected, call_id: "call-1" }, where);
   }
 });
 

@@ -66,9 +66,9 @@ function shownPieces(question: string, trees: readonly KnowledgeOutline[], maxCh
  */
 export async function locateSections(input: { question: string; subjects: readonly ActionSubject[]; max_data_chars?: number }, outline: (subject: ActionSubject) => Promise<KnowledgeOutline>, locator: KnowledgeLocator | null,
   beforeEffect?: () => Promise<void>): Promise<KnowledgeLocateResponse> {
-  if (!locator) throw knowledgeErrors.no_model("没有可用的文字模型来选节：用「查看资料结构」看分节和每节摘要，自己选要读的节");
+  if (!locator) throw new ActionError("actions.model_required", "Section selection requires a text model", { text_key: "common.error.model-required" });
   const subjects = input.subjects.filter((subject, index, all) => all.findIndex(other => sameSubject(other, subject)) === index);
-  if (!subjects.length) throw knowledgeErrors.invalid("用 refs 或 subjects 给至少一份资料");
+  if (!subjects.length) throw knowledgeErrors.invalid("Section lookup requires a source", { key: "workbench.knowledge.error.select-material" });
   const trees: KnowledgeOutline[] = [], unread: KnowledgeLocateResponse["unread"] = [];
   for (const subject of subjects) {
     try { trees.push(await outline(subject)); }

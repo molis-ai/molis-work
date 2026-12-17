@@ -5,6 +5,11 @@
   "messages": {
     "rss.directory.name": "RSS",
     "rss.directory.summary": "Read updates from public RSS and Atom feeds you subscribe to.",
+    "rss.error.address-invalid": "Enter a public HTTPS feed URL without a username, password or custom port.",
+    "rss.error.address-too-long": "The feed URL exceeds {limit} characters. Use a shorter address.",
+    "rss.error.use-channel": "Choose “YouTube channel” to add this feed.",
+    "rss.error.reddit-unsupported": "Custom feeds don’t support Reddit links.",
+    "rss.error.channel-invalid": "Enter the full link to a public YouTube channel or its channel code starting with UC.",
     "rss.permission.pages.reason": "Read public video subtitles and images in public posts",
     "rss.permission.images.reason": "Extract text from images in public posts",
     "rss.permission.network.reason": "Read the public RSS and Atom feeds you subscribe to",

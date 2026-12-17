@@ -23,8 +23,8 @@ export interface RenderedSurfaceSlot {
   busy?: boolean;
   prepared?: { id: string; value: SlotPreparation };
 }
-const invalid = () => new ActionError("actions.input_invalid", "呈现位置请求无效");
-const expired = () => new ActionError("actions.provider_changed", "呈现位置已变化，请重新读取");
+const invalid = () => new ActionError("actions.input_invalid", "Invalid surface slot request", { text_key: "common.error.invalid" });
+const expired = () => new ActionError("actions.provider_changed", "Surface slot changed", { text_key: "workbench.surfaces.error.slot-changed" });
 const name = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 200;
 const closed = (value: Record<string, unknown>, ...keys: string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 
@@ -92,7 +92,7 @@ export async function handleSurfaceSlotHttp(context: ProjectRequestContext): Pro
   try {
     const page = pluginPageRequest(request);
     if (request.method !== "POST" || !page || page.project_id !== hostReference.project_id)
-      throw new ActionError("actions.forbidden", "需要原插件页面的呈现位置凭据");
+      throw new ActionError("actions.forbidden", "Original plugin page slot credential required", { text_key: "common.error.forbidden" });
     const state = page.surfaceSlot(), input = intentOf(await readLocalWebBody(request, 64_000));
     await page.beforeEffect();
     const deliver = (value: unknown) => { page.assertCurrent(); sendLocalWebJson(response, 200, value); };

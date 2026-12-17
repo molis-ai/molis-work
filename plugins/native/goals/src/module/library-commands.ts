@@ -8,7 +8,7 @@ export class MolisWorkCommands {
    constructor(private readonly context: GoalsCommandContext) {}
   initializeBoard(input: InitializeBoardInput): { project_id: string; replayed: boolean; observed_event_cursor: number } {
     if (!input.project_id.trim()) {
-      throw goalErrors["goals.request.invalid"]("目标资料库 ID 不能为空");
+      throw goalErrors["goals.request.invalid"]("Missing project ID for goal board", { key: "common.error.invalid" });
     }
     // The receipt is already keyed by the project and the request carries nothing else, so it hashes the empty request.
     const hash = requestHash({});
@@ -23,7 +23,7 @@ export class MolisWorkCommands {
       if (replay) return { ...replay, replayed: true };
 
       const exists = this.context.repository.boardExists();
-      if (exists) throw goalErrors["goals.board.exists"](`目标资料库已存在: ${input.project_id}`);
+      if (exists) throw goalErrors["goals.board.exists"]("Goal board already exists for project", { key: "goals.error.board.exists" });
 
       const at = this.context.now().toISOString();
       this.context.repository.createBoard(at);
@@ -71,13 +71,13 @@ export class MolisWorkCommands {
       if (replay) return { ...replay, replayed: true };
       const goal = this.context.requireGoal(projectId, input.goal_id);
       if (goal.trashed_at) {
-        throw goalErrors["goals.goal.trashed"]("回收站中的 Goal 需要先恢复，才能设为当前产品目标");
+        throw goalErrors["goals.goal.trashed"]("A trashed goal cannot be current", { key: "goals.error.goal.trashed" });
       }
       if (goal.archived_at) {
-        throw goalErrors["goals.goal.archived"]("已归档 Goal 需要先恢复，才能设为当前产品目标");
+        throw goalErrors["goals.goal.archived"]("An archived goal cannot be current", { key: "goals.error.goal.archived" });
       }
       if (goal.fulfillment_state === "satisfied") {
-        throw goalErrors["goals.goal.already_satisfied"]("已完成的 Goal 不能成为当前进行中的 Goal");
+        throw goalErrors["goals.goal.already_satisfied"]("A completed goal cannot be current", { key: "goals.error.goal.already-satisfied" });
       }
       const now = this.context.now().toISOString();
       this.context.repository.setActiveGoal(input.goal_id, now);

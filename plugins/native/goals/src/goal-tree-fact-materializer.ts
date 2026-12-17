@@ -33,14 +33,14 @@ export class GoalTreeFactMaterializer {
     options?: { preview?: boolean },
   ): ProposalAffectedObject {
     if (item.kind !== "goal" || item.operation !== "create") {
-      throw treeErrors["goals.goal_tree_proposal.item_operation_invalid"]("结构提案只能新增 Goal");
+      throw treeErrors["goals.goal_tree_proposal.item_operation_invalid"]("A proposal may only create new goals", { key: "goals.error.proposal-new-goals-only" });
     }
     const goal = this.inputs.goalTreeGoalInput(item);
     const goalId = this.inputs.goalTreeTargetGoalId(item, goal);
-    const payload = this.inputs.goalTreePayloadRecord(item.payload, "Goal 条目");
+    const payload = this.inputs.goalTreePayloadRecord(item.payload, "Goal item");
     const requirements = Array.isArray(payload.requirements)
       ? payload.requirements.map((requirement) => {
-          const value = this.inputs.goalTreePayloadRecord(requirement, "Goal 要求");
+          const value = this.inputs.goalTreePayloadRecord(requirement, "Goal requirement");
           return {
             requirement_id: value.requirement_id == null ? undefined : String(value.requirement_id),
             statement: String(value.statement ?? ""),

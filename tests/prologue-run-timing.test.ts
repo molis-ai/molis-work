@@ -75,7 +75,7 @@ for (const scenario of scenarios) for (const persistence of ["delayed", "failed"
     assert.equal(final.phase, scenario); assert.equal(final.ended_at, ended.ended_at);
     assert.deepEqual(final.turns, ended.turns);
     assert.doesNotMatch(final.stop_reason ?? "", /private timing storage details/);
-    if (persistence === "failed") assert.match(final.stop_reason ?? "", /显示时间未能保存/);
+    if (persistence === "failed") assert.match(final.stop_reason ?? "", /Display timing was not saved/);
     await adapter.read(first.ref);
     assert.equal(writes.filter(write => write.run_id === first.ref.run_id).length, 1);
     assert.equal(writes[0]!.timing.ended_at, ended.ended_at);

@@ -5,7 +5,7 @@ import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services
 import { listArg, escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterActionClient } from "./action-client.js";
 import { characterSkillClient } from "./skill-client.js";
-import { messageOf, pageRequest, partsOf, type CharacterRequest } from "./common.js";
+import { pageRequest, partsOf, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
 
 const ROLE_REASON = {
@@ -78,7 +78,7 @@ class TaskRolePicker {
     document.body.append(this.dialog);
     this.dialog.showModal();
     try { this.catalog = await this.request("GET", "/roles"); this.render(); this.select()?.focus(); }
-    catch (error) { this.note(messageOf(error)); }
+    catch (error) { molisWorkRequest.show(this.dialog.querySelector("[data-task-role-notice]")!, error, say("workbench.characters.request-failed")); }
   }
 
   private note(text: string): void { this.dialog.querySelector("[data-task-role-notice]")!.textContent = text; }
@@ -192,7 +192,7 @@ class TaskRolePicker {
           this.emit(); this.mode = "task"; this.render(); this.note(notice); this.select()?.focus();
         }
       }
-    } catch (error) { this.note(messageOf(error)); }
+    } catch (error) { molisWorkRequest.show(this.dialog.querySelector("[data-task-role-notice]")!, error, say("workbench.characters.request-failed")); }
     finally { this.busy = false; }
   }
 
@@ -220,7 +220,7 @@ class TaskRolePicker {
       q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, storage: "molis.characters.drafts:" + roleRoute(projectId),
       reload: async () => { this.catalog = await this.request("GET", "/roles"); this.emit(); },
       landed: key => { this.taskValue = key.replace(/^original:/u, "personal:").replace(/^member:/u, "project:"); },
-      note: message => { status.textContent = message; }, imported: () => {},
+      note: message => { status.textContent = message; }, failure: error => molisWorkRequest.show(status, error, say("workbench.characters.failure-kept")), imported: () => {},
     });
     shell.addEventListener("close", () => { holder.remove(); this.render(); this.select()?.focus(); }, { once: true });
     document.body.append(holder);

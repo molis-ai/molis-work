@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Records } from "./ports.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -152,7 +153,7 @@ export const createHomeOffers = (
         .map((message) => '<p class="home-offers-note">' + esc(message) + "</p>")
         .join("") +
       (state.error
-        ? '<p role="alert">' + esc(typeof state.error === "string" ? state.error : molisWorkRequest.text(state.error)) + "</p>"
+        ? '<p role="alert">' + esc(typeof state.error === "string" ? state.error : "") + "</p>"
         : "") +
       (state.result
         ? '<details class="home-offers-result"><summary>' +
@@ -192,7 +193,9 @@ export const createHomeOffers = (
         node.querySelector<HTMLDetailsElement>(".home-offers-result")!.open = true;
     }
     if (state.error && typeof state.error !== "string")
-      molisWorkRequest.show(node.querySelector<HTMLElement>("[role=alert]")!, state.error);
+      molisWorkRequest.show(node.querySelector<HTMLElement>("[role=alert]")!, state.error,
+        stepOf(state.error) === "check_result" ? globalThis.t.text("workbench.home-offers.connection-dropped-before-result-arrived-check-item-s")
+          : globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"));
   };
   const load = async (state: OfferState): Promise<void> => {
     if (state.loading || state.busy) return;
@@ -284,10 +287,7 @@ export const createHomeOffers = (
         persist(state);
         state.requestId = crypto.randomUUID();
       }
-      state.error =
-        failure?.code === "ui_host.outcome_unknown"
-          ? globalThis.t.text("workbench.home-offers.connection-dropped-before-result-arrived-check-item-s")
-          : error;
+      state.error = error;
     } finally {
       state.busy = false;
       state.loading = false;

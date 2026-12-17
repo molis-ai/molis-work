@@ -176,7 +176,7 @@ async function assertLinkStaysInsideRelease(rootDirectory: string, entryPath: st
   const resolved = path.resolve(path.dirname(entryPath), target);
   const relative = path.relative(rootDirectory, resolved);
   if (path.isAbsolute(target) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
-    throw installerErrors["installer.source.invalid"](`Molis Work 依赖链接指向安装 release 外部，无法生成自包含安装: ${entryPath}`);
+    throw installerErrors["installer.source.invalid"]("Dependency symlink escapes the release directory", { key: "workbench.installer.error.external-link", args: { path: entryPath } });
   }
 }
 
@@ -190,15 +190,15 @@ export async function inspectRelease(
   const state = await lstatOrNull(releaseDirectory);
   if (!state) return "missing";
   if (!state.isDirectory()) {
-    throw installerErrors["installer.release.conflict"](`已存在未知 Molis Work release 文件: ${releaseDirectory}`);
+    throw installerErrors["installer.release.conflict"]("Unowned file at the release path", { key: "workbench.installer.error.file-not-owned", args: { path: releaseDirectory } });
   }
   const manifest = await readJsonIfPresent<unknown>(path.join(releaseDirectory, "release.json"));
   if (!isCurrentReleaseManifest(manifest) || manifest.version !== version) {
-    throw installerErrors["installer.release.conflict"](`已存在未知 Molis Work release 目录: ${releaseDirectory}`);
+    throw installerErrors["installer.release.conflict"]("Unowned directory at the release path", { key: "workbench.installer.error.file-not-owned", args: { path: releaseDirectory } });
   }
   const usesBundledNode = manifest.node_runtime === "embedded";
   if (manifest.content_digest === expectedContentDigest && usesBundledNode !== expectsBundledNode) {
-    throw installerErrors["installer.release.conflict"](`Molis Work release 的 Node 声明与安装内容不符: ${releaseDirectory}`);
+    throw installerErrors["installer.release.conflict"]("Bundled Node does not match release metadata", { key: "common.error.invalid" });
   }
   const required = [
     "dist/cli/main.js",

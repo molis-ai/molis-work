@@ -131,7 +131,7 @@ export class SourcesModule implements SourcesApi {
 
   private get(projectId: string, sourceId: string): SourceRecord {
     const row = this.db.get("SELECT * FROM feed_sources WHERE source_id = ?", sourceId) as Row | undefined;
-    if (!row) throw sourceErrors.not_found("找不到这个来源");
+    if (!row) throw sourceErrors.not_found("Source not found", { key: "feed.error.source-not-found" });
     return mapSource(row, projectId);
   }
 
@@ -184,7 +184,7 @@ export class SourcesModule implements SourcesApi {
 
   private setEnabled(projectId: string, sourceId: string, enabled: boolean, at?: string): SourceRecord {
     const source = this.get(projectId, sourceId);
-    if (sourceDeletedAt(source)) throw sourceErrors.not_found("找不到这个来源");
+    if (sourceDeletedAt(source)) throw sourceErrors.not_found("Source not found", { key: "feed.error.source-not-found" });
     return this.save({
       ...source,
       enabled,
@@ -200,7 +200,7 @@ export class SourcesModule implements SourcesApi {
     at?: string,
   ): SourceRecord {
     if (historyDecision !== "retain_history" && historyDecision !== "delete_local_history") {
-      throw sourceErrors.invalid_transition("删除来源前必须选择如何处理本地历史");
+      throw sourceErrors.invalid_transition("Source deletion needs a history decision", { key: "feed.ui.choose-what-do-local-history-either-option-stops" });
     }
     const source = this.get(projectId, sourceId);
     const retiredAt = at ?? new Date().toISOString();
@@ -279,7 +279,7 @@ function assertSchedule(schedule: SourceSchedule): void {
     || schedule.interval_minutes < 1
     || (schedule.next_pull_at !== null && !Number.isFinite(Date.parse(schedule.next_pull_at)))
   ) {
-    throw sourceErrors.invalid_schedule("来源计划不合法");
+    throw sourceErrors.invalid_schedule("Invalid source schedule", { key: "feed.error.source-schedule" });
   }
 }
 
@@ -292,7 +292,7 @@ function assertStatusTransition(current: SourceStatus, next: SourceStatus): void
     disconnected: ["active", "paused", "error"],
   };
   if (!allowed[current]?.includes(next)) {
-    throw sourceErrors.invalid_transition(`来源不能从 ${current} 变成 ${next}`);
+    throw sourceErrors.invalid_transition(`Invalid source transition from ${current} to ${next}`, { key: "common.error.invalid" });
   }
 }
 

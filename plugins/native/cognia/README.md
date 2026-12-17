@@ -61,7 +61,7 @@ Acceptance uses the actual desktop and narrow-screen UI for preview, explicit co
   - 草稿从模型交回的 `title` 和 `body` 取标题、正文，引用列表只收录 `cited` 里能对应到固定版本资料的标签。正文中的标记原样保留。回答格式无效时，原文仍存为「未附出处」的草稿，标题取自提问或资料名。选材格式无效时以 `cognia.model_invalid` 拒绝，不再请求回答，不创建草稿。模型原答通过错误的 `details.text` 交给调用方，弹窗在本地化说明下显示完整纯文本，错误消息和日志不带正文。草稿在用户选择「存入知识库」后成为知识。
   - 下载用附件方式，从不执行 HTML 或 SVG；发现能力不发起请求、不解密凭据。
   - HTTP、MCP 动作工具与导入都经绑定的动作服务，原 Store 是唯一数据 owner。
-  - 失败都是 `ActionError`：码是 `cognia.<原因>`（`cogniaErrors`）；状态只由 kind 推出，没有错误类和状态表。原来码跟着状态走（404、409、499 各有一个码，其余都叫 `cognia.invalid`），现在模型没配置是 `cognia.model_unavailable`（503），模型没给出可用结果是 `cognia.model_invalid`（502），材料太大是 `cognia.too_large`（413）。目录扫描里只有 kind 为 `too_large` 的失败会中断整批，别的失败记成那个文件的跳过原因。
+  - Cognia 自己的拒绝用 `cogniaErrors` 声明，HTTP 状态由错误种类决定。给人看的话来自三语词典，英文诊断只供排查。模型服务返回的可用性原样传递。没有可用的文字模型时，平台的 `actions.model_required`（503）提供打开模型设置的入口。模型未给出可用结果时用 `cognia.model_invalid`（502）。目录扫描超过文件数上限时用 `cognia.too_large`（413），单个文件读不出来时记录跳过原因。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-plugin-cognia run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/cognia-actions.test.ts tests/cognia-store.test.ts tests/cognia-ai.test.ts tests/cognia-http.test.ts tests/cognia-prologue.test.ts tests/cognia-runtime.test.ts tests/cognia-workbench.test.ts tests/cognia-review.e2e.test.ts tests/plugin-client-bundles.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts`
 - 授权等待及可见对象定向回归：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`（owner 用例的授权是受控策略回调）。

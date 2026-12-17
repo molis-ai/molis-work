@@ -46,7 +46,7 @@ function payload(files: Record<string, string>, declared = manifest()): PluginPa
 }
 
 const refused = (run: () => unknown, detail: RegExp) => assert.throws(run, (error: unknown) =>
-  error instanceof ActionError && error.code === "plugin.declaration_invalid" && detail.test(JSON.stringify({ message: error.message, details: error.details })));
+  error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.text_key === "common.error.invalid" && detail.test(JSON.stringify({ message: error.message, details: error.details })));
 
 test("a code package is read into its Manifest, its code and its page, exactly as shipped", () => {
   const read = readCodePackage(payload({ [PLUGIN_PACKAGE_FILES.entry]: "export default {};\n", [PLUGIN_PACKAGE_FILES.client]: "export default () => {};\n" }));

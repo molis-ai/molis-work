@@ -34,7 +34,7 @@ export function recordTeamGuidanceRevision(db:Pick<ProjectsSqliteDatabase,'prepa
   if(actorId!==LOCAL_PERSON_ACTOR_ID)return;
   const key=JSON.stringify([projectId,PROJECT_GUIDANCE_JOURNAL,projectId]);
   const row=db.prepare('SELECT MAX(seq) AS seq FROM project_guidance_replica_changes WHERE key=?').get(key) as {seq:number|null};
-  if(row.seq===null)throw new ActionError('sync.invalid_event','TEAM_DRAFT_QUEUE_MISSING',{kind:'internal'});
+  if (row.seq === null) throw new ActionError("sync.invalid_event", "Team guidance draft queue is missing", { kind: "internal", text_key: "common.error.internal" });
   db.prepare('INSERT INTO team_guidance_drafts(change_seq,revision_id) VALUES (?,?)').run(row.seq,revisionId);
 }
 
@@ -58,8 +58,8 @@ const REVISION_COLUMNS = ["revision_id", "guidance_id", "project_id", "revision"
 const ENTRY_FIXED = ["guidance_id", "project_id", "position", "created_by", "created_at"] as const;
 const CHANGE_KINDS = ["created", "edited", "deactivated", "restored"];
 
-const invalid = () => new ActionError("actions.input_invalid", "项目长期说明的同步内容与原项目不符");
-const collision = () => new ActionError("actions.conflict", "同一条项目长期说明的同一修订有不同内容，原件已保留");
+const invalid = () => new ActionError("actions.input_invalid", "Invalid project guidance replica", { text_key: "common.error.invalid" });
+const collision = () => new ActionError("actions.conflict", "Conflicting content for the same guidance revision", { text_key: "workbench.project-guidance.error.revision-conflict" });
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const positive = (value: unknown) => Number.isSafeInteger(value) && Number(value) >= 1;
 const canonical = (value: unknown) => canonicalJsonText(value, "null");

@@ -7,12 +7,13 @@ import { readdirSync, type Dirent, type Stats } from "node:fs";
 import { join } from "node:path";
 import type { MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import { memoryErrors } from "../errors.js";
 
 export const MEMORY_FORGETTING_HOME_STORE: HomeStoreDeclaration = { path: "memory-forgetting.json" };
 const filePath = (home: string) => join(home, MEMORY_FORGETTING_HOME_STORE.path);
 
-const invalid = () => Object.assign(new Error("独立遗忘决定缺失、损坏或不是受支持的完整格式"), { code: "memory.forgetting_invalid" });
-const conflict = () => Object.assign(new Error("同一次遗忘决定不能改为另一份固定选择"), { code: "memory.conflict" });
+const invalid = () => memoryErrors.forgetting_invalid("Missing or malformed memory forgetting data", { key: "common.error.invalid" });
+const conflict = () => memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
 const operationKey = (item: MemoryForgettingDecision) => JSON.stringify([item.actor_id, item.operation_id]);
 function object(value: unknown, fields: readonly string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();

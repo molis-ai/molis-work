@@ -103,7 +103,8 @@ function network(t: TestContext, refused?: string) {
 function call(url = ASANA_ME) {
   const abort = new AbortController();
   let withdrawn = false, gate: { reached: () => void; open: Promise<void> } | undefined;
-  const current = () => { if (withdrawn) throw new Error("调用已失去授权"); };
+  const withdrawal = new Error("Call authority withdrawn");
+  const current = () => { if (withdrawn) throw withdrawal; };
   // `hold` keeps the call's next `beforeEffect` waiting until the test releases it, and says when it is reached.
   const beforeEffect = async () => { const held = gate; gate = undefined; if (held) { held.reached(); await held.open; } };
   const dispatch: PluginConnectionDispatch = { ...connectorControl({ signal: abort.signal, current, beforeEffect }), url: new URL(url), method: "GET", headers: {}, signal: abort.signal };
@@ -113,7 +114,7 @@ function call(url = ASANA_ME) {
     gate = { reached, open: new Promise<void>(resolve => { release = resolve; }) };
     return { reached: at, release };
   };
-  return { dispatch, hold, cancel: (reason: unknown = new ActionError("actions.cancelled", "调用连接已断开")) => abort.abort(reason), withdraw: () => { withdrawn = true; } };
+  return { dispatch, hold, withdrawal, cancel: (reason: unknown = new ActionError("actions.cancelled", "Caller disconnected", { text_key: "common.error.cancelled" })) => abort.abort(reason), withdraw: () => { withdrawn = true; } };
 }
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
 
@@ -127,7 +128,7 @@ test("RAC-1085 calls that need a refresh share one token request, and one of the
     const answered = port.request(target, staying.dispatch);
     await turn();
     assert.equal(net.refreshes.length, 1, "the second call joined the refresh in flight");
-    const rejected = assert.rejects(left, /调用连接已断开/u);
+    const rejected = assert.rejects(left, { code: "actions.cancelled", text_key: "common.error.cancelled" });
     leaving.cancel();
     net.refreshes[0]!.release();
     await rejected;
@@ -180,7 +181,7 @@ test("RAC-1085 RAC-2420 a call that lost its authority while its refresh was out
       net.refreshes[0]!.release();
       const [result] = await settled;
       assert.equal(result!.status, "rejected");
-      if (result!.status === "rejected") assert.match((result!.reason as Error).message, /失去授权/u);
+      if (result!.status === "rejected") assert.equal(result!.reason, lost.withdrawal);
       assert.deepEqual(stored(), before.stored, "no credential of the answer is written");
       assert.equal(protocol(), before.protocol);
       assert.deepEqual(net.reads, []);
@@ -201,7 +202,7 @@ test("S-95 C7 RAC-2463: a source call's account whose pull is stopped while its 
     await sent;
     stopped.withdraw();
     net.refreshes[0]!.release();
-    await assert.rejects(pending, /失去授权/u);
+    await assert.rejects(pending, error => error === stopped.withdrawal);
     assert.deepEqual(stored(), before.stored, "no credential of the answer is written");
     assert.equal(protocol(), before.protocol);
     assert.deepEqual(net.reads, [], "the read never left");

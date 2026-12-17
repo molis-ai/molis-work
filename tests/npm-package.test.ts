@@ -34,7 +34,7 @@ test("npm staging packs workspace assets without host binaries or modifying the 
     // The archive's bundledDependencies is not empty today: it is the workspace packages. The plan's re-ask condition is about the connector
     // joining them, not about the field existing, so the plan can only say that while this stays true.
     assert.ok((manifest.bundledDependencies ?? []).includes("@prologue/sdk"));
-    await assert.rejects(createMolisWorkNpmPackageDirectory({ sourceDirectory: source, destinationDirectory: output }), /输出已存在/);
+    await assert.rejects(createMolisWorkNpmPackageDirectory({ sourceDirectory: source, destinationDirectory: output }), { code: "installer.source.invalid", text_key: "workbench.installer.error.output-exists", text_args: { path: output } });
     assert.deepEqual(await readFile(path.join(output, "package.json")), published);
     const { stdout } = await exec("npm", ["pack", "--ignore-scripts", "--json", "--cache", path.join(temporary, "cache")], { cwd: output, maxBuffer: 8 * 1024 * 1024 });
     const [packed] = JSON.parse(stdout);

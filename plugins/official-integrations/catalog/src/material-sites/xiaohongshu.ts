@@ -26,7 +26,7 @@ function parseNote(html: string, expectedID: string): MaterialXiaohongshuPayload
   const root = materialSourceEmbeddedJSON(html, "__INITIAL_STATE__");
   // Xiaohongshu sometimes returns only a login/challenge page. Both outcomes refuse extraction.
   // R8: classify third-party login/challenge text only when no structured state was returned.
-  if (!root) throw (/登录|login|captcha|验证/iu.test(html) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)("小红书公开页没有可读内容；原链接保留，可以粘贴文字、上传文件或重试");
+  if (!root) throw (/登录|login|captcha|验证/iu.test(html) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)("No readable public note data", { key: "workbench.material.error.page-unreadable" });
   const rootObject = object(root); let chosen: Record<string, unknown> | undefined;
   for (const container of [object(rootObject.note).noteDetailMap, rootObject.noteDetailMap]) {
     const entry = object(object(container)[expectedID]); if (Object.keys(entry).length === 0) continue;
@@ -34,7 +34,7 @@ function parseNote(html: string, expectedID: string): MaterialXiaohongshuPayload
     const embeddedID = firstString(note, ["noteId", "noteID", "note_id"]); if (!embeddedID || embeddedID === expectedID) { chosen = note; break; }
   }
   chosen ??= walk(root, value => firstString(value, ["noteId", "noteID", "note_id"]) === expectedID ? value : undefined) as Record<string, unknown> | undefined;
-  if (!chosen) throw siteErrors.note_mismatch("小红书页面与请求的笔记 ID 不一致；未读取其他笔记");
+  if (!chosen) throw siteErrors.note_mismatch("Requested note missing from page data", { key: "workbench.material.error.note-mismatch" });
   const title = firstString(chosen, ["title", "displayTitle"])?.trim();
   const body = firstString(chosen, ["desc", "description"])?.trim().slice(0, notePolicy.bodyChars);
   const tags = [...new Set(array(chosen.tagList ?? chosen.tags).map(value => typeof value === "string" ? value : firstString(object(value), ["name", "title"])).filter((value): value is string => !!value).map(value => value.trim().slice(0, notePolicy.tagChars)))];
@@ -57,7 +57,7 @@ function extensionFor(type: string): string {
   // R8: third-party MIME types and the JPEG fallback for an untyped gallery response.
   const types: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/gif": "gif" };
   if (types[mime]) return types[mime]!;
-  if (mime && mime !== "application/octet-stream" && !mime.startsWith("image/")) throw siteErrors.invalid_media("来源图片响应类型不符");
+  if (mime && mime !== "application/octet-stream" && !mime.startsWith("image/")) throw siteErrors.invalid_media("Gallery response is not an image", { key: "workbench.material.extract-failed" });
   return "jpg";
 }
 /** A public image the page shows, read for its text. Audio and video are not transcribed on this machine (batch 112). */
@@ -71,7 +71,7 @@ export const xiaohongshu: SiteReader = {
     const expected = noteId(new URL(source));
     if (!expected) return null;
     const html = pageHtml(response);
-    if (noteId(new URL(response.final_url)) !== expected) throw siteErrors.note_mismatch("小红书跳转后的笔记 ID 不一致；未读取其他笔记");
+    if (noteId(new URL(response.final_url)) !== expected) throw siteErrors.note_mismatch("Redirect changed the requested note ID", { key: "workbench.material.error.note-mismatch" });
     const payload = parseNote(html, expected); const parts = [payload.title, payload.body, payload.tags.length ? `话题：${payload.tags.map(tag => `#${tag}`).join(" ")}` : undefined].filter((text): text is string => !!text);
     const issues: string[] = []; const pages: NonNullable<MaterialSourceContent["pages"]> = []; let acquired = 0; let bytes = 0; let hasMaterial = !!payload.body;
     if (payload.kind === "video") issues.push(ports.text("workbench.material.video-note-text"));
@@ -96,7 +96,8 @@ export const xiaohongshu: SiteReader = {
         } catch (error) {
           ports.signal.throwIfAborted();
           if (error instanceof ActionError && !error.code.startsWith("material.")) throw error;
-          const reason = error instanceof Error ? error.message : ports.text("workbench.material.extract-failed");
+          // The fetch and extraction ports already localize their own failures.
+          const reason = error instanceof ActionError && !error.text_key ? error.message : ports.text("workbench.material.extract-failed");
           issues.push(ports.text("workbench.material.gallery-image-failed", [
             { name: "index", kind: "number", number: index + 1 },
             { name: "reason", kind: "text", text: reason },
@@ -107,7 +108,7 @@ export const xiaohongshu: SiteReader = {
       if (payload.images.length) issues.push(ports.text("workbench.material.images-text-only"));
     }
     const text = parts.filter(Boolean).join("\n\n");
-    if (!text || !hasMaterial) throw siteErrors.insufficient("小红书来源只有标题或元数据，没有足够的可读材料；原链接保留，可以粘贴原文继续");
+    if (!text || !hasMaterial) throw siteErrors.insufficient("Note has no readable body or image text", { key: "workbench.material.error.note-empty" });
     return { text, title: payload.title, source_url: source, status: response.status, provider: "xiaohongshu", extractor: "xiaohongshu-public-page", coverage: { status: issues.length ? "partial" : "sufficient", issues: [...new Set(issues)], processed_pages: acquired, total_pages: payload.kind === "video" ? 1 : payload.images.length }, pages };
   },
 };

@@ -54,7 +54,7 @@ function settingsAction<Input>(options: SettingsActionOptions, scope: ActionMeta
 }
 
 const root = "settings_entries";
-const schemaFailure: JsonSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); };
+const schemaFailure: JsonSchemaFailure = (_kind, reason) => { throw pluginErrors.declaration_invalid(reason, { key: "common.error.invalid" }); };
 
 /** The actions must be the declarations of the same owner that declares these setting entries. */
 export function validateSettingsDeclaration(manifest: {

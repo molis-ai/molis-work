@@ -44,7 +44,7 @@ export function ownerVersionRegistration(input: OwnerVersionIndexInput): Registe
  * what an owner holds is always something the library shows.
  */
 export function assertOwnerVersionListable(version: PluginFixedVersion, owner: string): void {
-  if (version.size < 1) throw artifactErrors["artifacts.artifact.content_invalid"]("没有内容可以固定");
+  if (version.size < 1) throw artifactErrors.content_invalid("No content to pin", { key: "workbench.artifacts.error.content-empty" });
   normalizeRegistration<ArtifactVersionRecord>(ownerVersionRegistration({ project_id: "check", owner_plugin_id: owner, owner_binding_signature: owner, version }),
     { library: true, readOwner: stored => stored });
 }

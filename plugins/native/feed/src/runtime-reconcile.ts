@@ -59,7 +59,7 @@ export function createConnectionWatch() {
     enqueueHold(groups: readonly FeedReconcileHoldGroup[]): Promise<void> {
       if (groups.length === 0) return Promise.resolve();
       if (stopped) {
-        return Promise.reject(new ActionError("actions.cancelled", "Feed 正文引用登记已停止"));
+        return Promise.reject(new ActionError("actions.cancelled", "Feed body registration stopped", { text_key: "common.error.cancelled" }));
       }
       return new Promise<void>((resolve, reject) => {
         pendingHolds.push({ groups, resolve, reject });
@@ -202,10 +202,10 @@ async function drainPendingHolds(
     try {
       control.assert_authority_current();
       if (control.signal.aborted) {
-        throw new ActionError("actions.cancelled", "Feed 正文引用登记已取消");
+        throw new ActionError("actions.cancelled", "Feed body registration cancelled", { text_key: "common.error.cancelled" });
       }
       if (!ports.hold) {
-        throw new ActionError("actions.dependency_missing", "Feed 需要 evidence:collect 才能登记同步正文");
+        throw new ActionError("actions.dependency_missing", "Feed needs evidence:collect to hold synced bodies", { text_key: "common.error.unavailable" });
       }
       for (const group of request.groups) {
         if (group.refs.length === 0) continue;
@@ -261,7 +261,7 @@ export function keepFeedReconcile(
     // What the job uses is not allowed (the person turned the account use off, or never agreed to it; batch 113 P3): Feed runs without the
     // job, as a revocation would stop it, and a sync's body hold is refused at once instead of waiting for a job that never runs.
     if ((error as { code?: unknown }).code !== "plugin.grant_denied") throw error;
-    watch.failPendingHolds(new ActionError("actions.cancelled", "Feed 正文引用登记已停止"));
+    watch.failPendingHolds(new ActionError("actions.cancelled", "Feed body registration stopped", { text_key: "common.error.cancelled" }));
   }
 }
 
@@ -296,7 +296,7 @@ function keepReconcileJob(
         }
       }
     } finally {
-      watch.failPendingHolds(new ActionError("actions.cancelled", "Feed 正文引用登记已停止"));
+      watch.failPendingHolds(new ActionError("actions.cancelled", "Feed body registration stopped", { text_key: "common.error.cancelled" }));
     }
   });
 }

@@ -25,7 +25,7 @@ export class RunMemoryBinding {
   assertCurrent = (): void => {
     const record = this.#held?.record;
     if (this.#closed || !record || isTerminalAgentPhase(record.view.phase) || isTerminalAgentPhase(prologuePhaseOf(record.control.state)))
-      throw new ActionError("actions.unavailable", "原 Run 已结束或未接通记忆展开");
+      throw new ActionError("actions.unavailable", "Memory expansion unavailable or run ended", { text_key: "common.error.unavailable" });
   };
   async #wait<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
     signal?.throwIfAborted();
@@ -38,9 +38,9 @@ export class RunMemoryBinding {
   }
   async #current(signal?: AbortSignal) {
     const held = await this.#wait(this.#ready, signal);
-    if (!held) throw new ActionError("actions.unavailable", "本轮没有可用的记忆展开");
+    if (!held) throw new ActionError("actions.unavailable", "No memory expansion for this run", { text_key: "common.error.unavailable" });
     const fence = await this.#wait(Promise.resolve().then(() => this.beforeDispatch?.()), signal);
-    requireSynchronous(fence?.(), "最终派发检查必须同步完成");
+    requireSynchronous(fence?.(), "Final dispatch check must be synchronous");
     signal?.throwIfAborted(); this.assertCurrent(); return held;
   }
   async #expand(items: readonly Identity[], signal?: AbortSignal) {
@@ -48,7 +48,7 @@ export class RunMemoryBinding {
     const references: MemoryRecallReference[] = items.map(item => {
       const scope = item.scope === "personal" ? "user" : item.scope;
       const slots = this.recipe?.scopes.filter(one => one.scope === scope) ?? [];
-      if (slots.length !== 1) throw new ActionError("actions.unavailable", "记忆身份不属于本轮的授权范围");
+      if (slots.length !== 1) throw new ActionError("actions.unavailable", "Memory outside the authorized scope", { text_key: "common.error.unavailable" });
       return { scope, owner: slots[0]!.owner, ref: { kind: "memory", id: item.memory_id, revision: 1 }, version: item.version };
     });
     this.assertCurrent();
@@ -75,7 +75,7 @@ export class RunMemoryBinding {
         const original = frozen?.find(view => sameIdentity(view, reference)) ?? current;
         if (!current || !original || !current.availability.available || current.operation !== "query"
           || !isDeepStrictEqual(current.action, definition.action) || !isDeepStrictEqual(current.action, original.action))
-          throw new ActionError("actions.unavailable", "原记忆能力已不可用或合同已改变");
+          throw new ActionError("actions.unavailable", "Memory capability unavailable or changed", { text_key: "common.error.unavailable" });
         this.assertCurrent();
         // The ActionService still validates its original body-bearing output before this tool-only projection.
         const result = await client.invoke(reference, input, signal, { assert_current: this.assertCurrent }) as { items: Identity[] };

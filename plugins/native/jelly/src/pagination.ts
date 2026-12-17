@@ -16,7 +16,7 @@ export function pageOf<T>(rows: T[], size: number, cursorOf: (row: T) => string)
 
 export function cursorFields(cursor: string): unknown[] {
   let value: unknown;
-  try { value = JSON.parse(cursor); } catch { throw jellyErrors.invalid("jelly.error.cursor-invalid", undefined, { key: "jelly.error.cursor-invalid" }); }
+  try { value = JSON.parse(cursor); } catch { throw jellyErrors.invalid("jelly.error.cursor-invalid", { key: "jelly.error.cursor-invalid" }); }
   jellyAssert(Array.isArray(value), "jelly.error.cursor-invalid");
   return value;
 }

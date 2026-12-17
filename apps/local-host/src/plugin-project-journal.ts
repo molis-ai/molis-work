@@ -41,7 +41,7 @@ export interface ProjectJournalBinding {
 function assertActor(instance: PluginInstance, host_actor: string, actorId: string): void {
   const scope = currentPluginInvocation();
   const allowed = inPluginInstance(scope, instance) ? [scope!.caller.actor_id, scope!.caller.audit_actor_id] : [host_actor];
-  if (!allowed.includes(actorId)) throw new ActionError("actions.forbidden", "日志只记调用者本人的事件和幂等记录");
+  if (!allowed.includes(actorId)) throw new ActionError("actions.forbidden", "Journal actor does not match the caller", { text_key: "common.error.forbidden" });
 }
 
 /**
@@ -51,7 +51,7 @@ function assertActor(instance: PluginInstance, host_actor: string, actorId: stri
  */
 export function projectJournalBinding(ports: ProjectJournalPorts, authorize: (permission: string) => void, instance: PluginInstance, owner: string): ProjectJournalBinding {
   const { project_id: projectId } = ports;
-  if (owner.includes(":")) throw new Error(`插件号 ${owner} 含冒号，不能做日志的命名空间`);
+  if (owner.includes(":")) throw new Error("Plugin journal namespace owner contains a colon");
   const namespace = `${owner}:`;
   const named = (name: string) => namespace + name;
   const bare = (name: string) => name.slice(namespace.length);

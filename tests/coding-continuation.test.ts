@@ -61,8 +61,8 @@ test("继续的继续仍指回用户的原任务，不层层嵌套（原任务�
 });
 
 test("未结束或已完成的轮次不能一键继续；读不到的回执如实说未知", () => {
-  assert.throws(() => codingContinuation({ number: 1, run: run({ phase: "running" }), reviews: [], commands: [] }), /还没有结束/);
-  assert.throws(() => codingContinuation({ number: 1, run: run({ phase: "completed" }), reviews: [], commands: [] }), /已经完成/);
+  assert.throws(() => codingContinuation({ number: 1, run: run({ phase: "running" }), reviews: [], commands: [] }), { code: "coding.invalid", text_key: "coding.server.continue-not-ended" });
+  assert.throws(() => codingContinuation({ number: 1, run: run({ phase: "completed" }), reviews: [], commands: [] }), { code: "coding.invalid", text_key: "coding.server.continue-already-done" });
   const unknown = codingContinuation({ number: 1, run: run(), reviews: [], commands: [{ call_id: "c2", output: null }] });
   assert.deepEqual(requestData(unknown.task, "continuation").commands.items, [{ command: "npm test", status: "unknown", exit_code: null }]);
 });

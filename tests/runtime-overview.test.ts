@@ -221,6 +221,7 @@ test("User 12-06 §5.3 /api/runtime/expired/seen returns 409 on cache miss witho
   assert.equal(stale.status, 409);
   assert.equal(stale.body.applied, false);
   assert.equal(stale.body.code, "runtime.expired_summary_stale");
+  assert.equal(stale.body.text_key, "workbench.runtime-overview.error.summary-stale");
   assert.equal(existsSync(join(homeA, "run", "expired-seen.json")), false);
 
   const overviewRes = await fetch(`${originA}/api/runtime/overview`);

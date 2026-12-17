@@ -37,7 +37,7 @@ interface RequestSession {
 const requestSessions = new WeakMap<IncomingMessage, RequestSession>();
 const requestUses = new WeakMap<IncomingMessage, (connection?: WebSessionConnection) => void>();
 const currentRequest = new AsyncLocalStorage<IncomingMessage>();
-export const pageSessionForbidden = () => new ActionError("actions.forbidden", "页面会话已失效，请刷新页面后重试");
+export const pageSessionForbidden = () => new ActionError("actions.forbidden", "Web page session expired", { text_key: "common.error.account-page-expired" });
 
 /** A public revision marker, never accepted as authorization. */
 export function webPageScope(control: string): string {

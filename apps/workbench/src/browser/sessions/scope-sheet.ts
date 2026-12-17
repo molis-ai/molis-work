@@ -166,7 +166,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
       repaint();
       if (notice) notice.textContent = uiText.text("workbench.sessions.scope-conflict-reloaded");
     } else if (notice) {
-      notice.textContent = (err as Error)?.message || uiText.text("workbench.sessions.scope-save-failed");
+      molisWorkRequest.show(notice, err, uiText.text("workbench.sessions.scope-save-failed"));
     }
   }
 }

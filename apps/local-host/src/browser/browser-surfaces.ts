@@ -1,6 +1,7 @@
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { capability, subjectKeyOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homePermissionServiceFor } from "../permission-host.js";
+import { browserErrors } from "./errors.js";
 
 /**
  * What the Agent Host may attach from the side panel's browser (specs/archive/side-panel P5): one driver per project page,
@@ -87,7 +88,7 @@ export class BrowserSiteDecisions {
   }
 
   set(scope: string, decision: "allow" | "block" | "forget"): readonly SurfaceSiteDecision[] {
-    if (!ORIGIN_PATTERN.test(scope)) throw new Error("网站必须写成 https://example.com 这样的来源，不带路径");
+    if (!ORIGIN_PATTERN.test(scope)) throw browserErrors.invalid("Expected an HTTP or HTTPS origin", { key: "workbench.browser.error.site-address" });
     const service = this.service();
     const subjectKey = subjectKeyOf({ kind: "browser", origin: scope });
     if (decision === "forget") {

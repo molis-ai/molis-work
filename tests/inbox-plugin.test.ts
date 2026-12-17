@@ -7,7 +7,8 @@ import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/r
 import { runInNewContext } from "node:vm";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -40,7 +41,7 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
     handlers: handlers.filter(handler => definitions.some(definition => definition.capability_id === handler.capability_id)) });
   try {
     await assert.rejects(service.invoke({ actor_id: "owner", project_id: "board", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...inboxContentActions.read.action.permissions] },
-      inboxContentActions.read, { item_id: entry.entry_id }), { code: "actions.input_invalid", message: "这条 Inbox 事项没有可以交接的正文" });
+      inboxContentActions.read, { item_id: entry.entry_id }), { code: "actions.input_invalid", text_key: "inbox.error.no-handoff-content" });
     assert.deepEqual(effects, []);
     assert.deepEqual(entry, before);
   } finally { dispose(); }
@@ -92,8 +93,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const functionEnv: NodeJS.Dict<string> = {};
   catalog.close();
   let withCatalog!: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
-  const host = new MolisWorkLocalHost({ homeDirectory, functions: { env: functionEnv },
-    actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), homeDirectory) });
+  const actionAvailability = projectActionAvailability((options, operation) => withCatalog(options, operation), homeDirectory);
+  const host = new MolisWorkLocalHost({ homeDirectory, functions: { env: functionEnv }, actionAvailability });
   withCatalog = host.configurePersonalPlanning(homeDirectory, host.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const actions = host.actionClient(reference);
@@ -265,7 +266,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
     body: JSON.stringify({ status: "done" }),
   });
   assert.equal(missing.status, 404);
-  assert.equal((await missing.json() as { code: string }).code, "inbox.entry_not_found");
+  const missingBody = await missing.json() as { code: string; text_key: string };
+  assert.deepEqual([missingBody.code, missingBody.text_key], ["inbox.entry_not_found", "common.error.not-found"]);
 
   const judgment = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment`);
   assert.equal(judgment.status, 200);
@@ -347,7 +349,13 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   await withCatalog({ homeDirectory }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" }));
   // Decision 92 ②: removing Inbox withdraws its offer while callers holding the reference get the disabled answer.
   assert.equal((await actions.discover(caller)).some(action => action.capability_id === inboxActions.list.capability_id), false);
-  await assert.rejects(actions.invoke(caller, inboxActions.list, {}), { code: "actions.plugin_disabled", message: "此项目未启用该插件" });
+  const list = discovered.find(action => action.capability_id === inboxActions.list.capability_id)!;
+  const disabled = await actionAvailability(caller, list);
+  assert.ok(!disabled.available);
+  assert.equal(disabled.code, "actions.plugin_disabled");
+  assert.equal(disabled.text_key, "common.error.plugin-disabled");
+  await assert.rejects(actions.invoke(caller, inboxActions.list, {}), error =>
+    error instanceof ActionError && error.code === "actions.plugin_disabled" && actionHttpStatus(error) === 403 && error.text_key === "common.error.plugin-disabled");
   assert.ok(!(await mcp.tools).some(tool => tool.name === statusName));
   assert.equal((await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).status, 403);
   assert.equal((await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("inbox")}`)).status, 403);
@@ -371,6 +379,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.ok(first.next_cursor);
   const anchor = first.items.at(-1)!;
   attention.commands.deleteSubject(project.project_id, anchor.subject_type, anchor.subject_id);
+  await assert.rejects(inbox.invoke(inboxContentActions.read, { item_id: anchor.entry_key }),
+    { code: "inbox.entry_not_found", text_key: "inbox.error.entry-not-found" });
   const restUrl = `${origin}${prefix}/api/plugins/${inboxManifest.plugin_uuid}/entries?` + new URLSearchParams({ cursor: first.next_cursor, page_size: "5" });
   const rest = await (await webFetch(restUrl)).json() as Page<InboxActionEntry>;
   assert.deepEqual(rest.items.map(entry => entry.entry_id), expectedIds.slice(50), "the HTTP cursor survives deletion of its last row");

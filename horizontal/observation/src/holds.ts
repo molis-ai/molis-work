@@ -141,7 +141,7 @@ export async function handleHoldsPut(
 
   const readable = await resolveLiveReadableProjects(deps.env);
   if (typeof input.project_id === "string" && readable && !readable.has(input.project_id)) {
-    throw observationErrors.forbidden("所选项目不存在、已删除或正在关闭");
+    throw observationErrors.forbidden("Selected project missing or closing", { key: "workbench.observation.error.project-unavailable" });
   }
   await caller.beforeEffect?.();
   caller.assert_authority_current?.();
@@ -169,10 +169,10 @@ export async function handleHoldsPut(
           continue;
         }
         if (found.project_id !== null && readable && !readable.has(found.project_id)) {
-          throw observationErrors.forbidden("留存记录所属项目已删除或正在关闭");
+          throw observationErrors.forbidden("Held record project deleted or closing", { key: "workbench.observation.error.project-unavailable" });
         }
         if (input.project_id !== undefined && found.project_id !== input.project_id) {
-          throw observationErrors.forbidden("留存记录不属于指定的项目范围");
+          throw observationErrors.forbidden("Record outside hold scope", { key: "workbench.observation.error.outside-scope" });
         }
         seenProjects.add(found.project_id);
         held_record_ids.push(recordId);
@@ -181,14 +181,14 @@ export async function handleHoldsPut(
       const existing = db.prepare("SELECT created_at, owner, sample_id, project_id FROM evaluation_holds WHERE hold_id = ?")
         .get(input.hold_id) as Pick<StoredHoldRow, "created_at" | "owner" | "sample_id" | "project_id"> | undefined;
       if ((input.require_same_identity || input.append_records) && existing && (existing.owner !== owner || existing.sample_id !== input.sample_id)) {
-        throw observationErrors.invalid_query("留存标识已属于其他主人或样本版本");
+        throw observationErrors.invalid_query("Hold ID belongs to another owner or sample version", { key: "common.error.invalid" });
       }
       if (input.append_records && existing) {
         if (existing.project_id !== null && readable && !readable.has(existing.project_id)) {
-          throw observationErrors.forbidden("留存所属项目已删除或正在关闭");
+          throw observationErrors.forbidden("Hold project deleted or closing", { key: "workbench.observation.error.project-unavailable" });
         }
         if (input.project_id !== undefined && existing.project_id !== input.project_id) {
-          throw observationErrors.forbidden("追加的记录不能改变留存的指定项目范围");
+          throw observationErrors.forbidden("Appended records would change hold scope", { key: "workbench.observation.error.outside-scope" });
         }
         seenProjects.add(existing.project_id);
       }
@@ -242,7 +242,7 @@ export async function handleHoldsRelease(
 ): Promise<ObservationHoldReleaseResult> {
   assertPersonCaller(caller);
   if (input.hold_id === undefined && input.sample_id === undefined && input.targets === undefined && input.version_series === undefined) {
-    throw observationErrors.invalid_query("释放留存需要指定保留标识、样本或确切的保留对象");
+    throw observationErrors.invalid_query("Hold release requires an explicit target", { key: "common.error.invalid" });
   }
   await caller.beforeEffect?.();
   caller.assert_authority_current?.();
@@ -301,7 +301,7 @@ export async function handleHoldsList(
 
   const readable = await resolveLiveReadableProjects(deps.env);
   if (typeof input.project_id === "string" && readable && !readable.has(input.project_id)) {
-    throw observationErrors.forbidden("所选项目不存在、已删除或正在关闭");
+    throw observationErrors.forbidden("Selected project missing or closing", { key: "workbench.observation.error.project-unavailable" });
   }
 
   const nowIso = deps.env.now().toISOString();

@@ -1,5 +1,6 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
+  UiFailureSteps,
   UiFailureTarget,
   UiFailureView,
   UiRequestCall,
@@ -81,12 +82,12 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
   // Kept as controlHeaders/molisWorkControlHeaders for the callers that still use those names: the values are the page-session
   // proof and the one-time key (and the retired control-token header, listed so a caller cannot send one).
   const controlHeaders = ["content-type", pageSessionHeader, "x-molis-work-control-token", "x-molis-work-idempotency-key"];
-  const failure = (message: string, code: string, status: number, callId: string | null, body: unknown): UiRequestFailure =>
-    Object.assign(new Error(message), { code, status, callId, body });
+  const failure = (message: string, code: string, status: number, callId: string | null, body: unknown, recovery: string | null = null): UiRequestFailure =>
+    Object.assign(new Error(message), { code, status, callId, body, recovery: recovery as UiRequestFailure["recovery"] });
   const text = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
   const refused = (body: unknown, status: number, fallback: string): UiRequestFailure => {
     const fields = body !== null && typeof body === "object" ? body as Record<string, unknown> : {};
-    return failure(text(fields.error) ?? fallback, text(fields.code) ?? codes.uncoded, status, text(fields.call_id), body);
+    return failure(text(fields.error) ?? fallback, text(fields.code) ?? codes.uncoded, status, text(fields.call_id), body, text(fields.recovery));
   };
   const writeHeaders = (key?: string): Record<string, string> => ({
     "content-type": "application/json",
@@ -126,8 +127,8 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     } catch (error) {
       if ((error as { name?: string } | null)?.name === "AbortError") throw error;
       throw read || init.readOnly
-        ? failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, 0, null, null)
-        : failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, 0, null, null);
+        ? failure(ports.readText("common.request-client.can-t-reach-molis-work-service-try-again"), codes.unreachable, 0, null, null, "retry")
+        : failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, 0, null, null, "check_result");
     }
     init.scope?.assertCurrent(init.signal);
     if (as === "response") return response;
@@ -146,7 +147,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
     const response = await call(url, { ...init, method: "POST", as: "response" }) as Response;
     const fallback = init.fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
     const invalid = () => failure(fallback, codes.invalidResponse, response.status, null, null);
-    const interrupted = () => failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, response.status, null, null);
+    const interrupted = () => failure(ports.readText("common.request-client.we-can-t-tell-whether-finished-refresh-page"), codes.outcomeUnknown, response.status, null, null, "check_result");
     const current = () => { init.signal?.throwIfAborted(); init.scope?.assertCurrent(init.signal); };
     current();
     if (!response.ok) {
@@ -212,7 +213,11 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * button, so it can be copied by hand. The click handler listens while the event goes down (capture), so a dialog or panel
  * that stops a click on its way up cannot take the button away. A word space parts a message from the button after it: in a
  * block box (a form's error line) it is the gap and the place to wrap, and in the flex toast it collapses so the toast's own gap
- * stays the only one; with no button nothing follows the message. (No comments inside: the body ships as page script.)
+ * stays the only one; with no button nothing follows the message. After it comes the one next step the failure names
+ * (`recovery`), when there is one to offer: a link to the model settings or the service connections, which the platform owns,
+ * or a button for a step the caller carries out (`UiFailureSteps`); a step the caller did not give is not offered. The two settings
+ * addresses are written here because the body cannot import: tests/ui-request-client.test.ts holds them to `ACTION_RECOVERY_SETTINGS`. A toast with a
+ * step stays like one with an ID, and hiding it takes both away, so nothing hidden stays reachable by keyboard. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -223,11 +228,32 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     if (named(error) && error.name === "Error" && typeof error.message === "string" && error.message !== "") return error.message;
     return fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
   };
-  const place = (target: UiFailureTarget, error: unknown, fallback?: string): UiViewElement | null => {
+  const handlers = new WeakMap<object, () => void>();
+  const stepOf = (error: unknown): string => (named(error) && typeof error.recovery === "string" ? error.recovery : "");
+  const stepControl = (step: string, steps?: UiFailureSteps): UiViewElement | null => {
+    const href = step === "open_model_settings" ? "/settings/models" : step === "reconnect" ? "/settings/connectors" : "";
+    const run = step === "retry" ? steps?.retry : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
+      : step === "adjust_materials" ? steps?.adjust_materials : undefined;
+    if (href === "" && !run) return null;
+    const words = step === "open_model_settings" ? ports.readText("common.recovery.open-model-settings")
+      : step === "reconnect" ? ports.readText("common.recovery.reconnect") : step === "retry" ? ports.readText("common.recovery.retry")
+      : step === "retry_save" ? ports.readText("common.recovery.retry-save") : step === "check_result" ? ports.readText("common.recovery.check-result")
+      : ports.readText("common.recovery.adjust-materials");
+    const control = ports.createElement(href === "" ? "button" : "a");
+    control.setAttribute("class", "mw-btn mw-btn--secondary mw-btn--sm");
+    control.setAttribute("data-molis-failure-step", step);
+    if (href === "") { control.setAttribute("type", "button"); handlers.set(control, run!); } else control.setAttribute("href", href);
+    control.textContent = words;
+    return control;
+  };
+  const place = (target: UiFailureTarget, error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement[] => {
     const message = text(error, fallback);
     const id = idOf(error);
-    target.textContent = id !== "" && message !== "" ? message + " " : message;
-    if (id === "") return null;
+    const step = message === "" ? null : stepControl(stepOf(error), steps);
+    target.textContent = (id !== "" || step) && message !== "" ? message + " " : message;
+    if (step) target.append(step);
+    if (id === "") return step ? [step] : [];
+    if (step) target.append(" ");
     const button = ports.createElement("button");
     button.setAttribute("type", "button");
     button.setAttribute("class", "mw-btn mw-btn--link mw-btn--sm");
@@ -235,21 +261,21 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     button.setAttribute("aria-label", ports.readText("common.request-client.copy-diagnostic-id-id", { id: id.slice(0, 8) }));
     button.textContent = label(id);
     target.append(button);
-    return button;
+    return step ? [step, button] : [button];
   };
 
-  interface ToastState { timer: unknown; button: UiViewElement | null; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void }
+  interface ToastState { timer: unknown; controls: UiViewElement[]; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void }
   const toasts = new WeakMap<UiToastTarget, ToastState>();
   const watch = (target: UiToastTarget): ToastState => {
     const hide = () => {
       state.timer = null; state.live = false;
       target.classList.remove("is-visible");
       target.style.pointerEvents = "";
-      state.button?.remove();
-      state.button = null;
+      for (const control of state.controls) control.remove();
+      state.controls = [];
     };
     const state: ToastState = {
-      timer: null, button: null, ms: 0, pausable: false, pointed: false, focused: false, live: false,
+      timer: null, controls: [], ms: 0, pausable: false, pointed: false, focused: false, live: false,
       arm() {
         if (state.timer !== null) ports.clearTimeout(state.timer);
         state.timer = state.live && !(state.pausable && (state.pointed || state.focused)) ? ports.setTimeout(hide, state.ms) : null;
@@ -266,8 +292,8 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const toast = (target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void => {
     const state = toasts.get(target) ?? watch(target);
     state.focused = false;
-    state.button = place(target, error, fallback);
-    state.pausable = state.button !== null;
+    state.controls = place(target, error, fallback, options?.steps);
+    state.pausable = state.controls.length > 0;
     if (!state.pausable) state.pointed = false;
     state.live = true;
     state.ms = state.pausable ? 8000 : (options?.ms ?? 2600);
@@ -282,6 +308,9 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     doc.documentElement.dataset.molisCallCopy = "1";
     doc.addEventListener("click", (event) => {
       const origin = event.target as { closest?: (selector: string) => UiViewElement | null } | null;
+      const step = origin?.closest?.("[data-molis-failure-step]") ?? null;
+      const run = step ? handlers.get(step) : undefined;
+      if (run) { run(); return; }
       const button = origin?.closest?.("[data-molis-call-id]") ?? null;
       const id = button?.getAttribute("data-molis-call-id");
       if (!button || !id) return;
@@ -290,7 +319,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     }, true);
   };
 
-  return { text, show: (target, error, fallback) => { place(target, error, fallback); }, toast, install };
+  return { text, show: (target, error, fallback, steps) => { place(target, error, fallback, steps); }, toast, install };
 }
 
 /**

@@ -182,10 +182,11 @@ test("PLIB-06 a read method runs only SELECT or WITH", async t => {
   const { mine, mineDb, database, count } = await platform(t);
   const db = database(mine);
   await write(db, "INSERT INTO libprobe_notes (project_id, text) VALUES (?, ?)", [DEMO_PROJECT_ID, "留着"]);
+  const readOnly = { code: "actions.forbidden", text_key: "common.error.forbidden", details: { reason: "read_statement_required" } };
   for (const sql of ["DELETE FROM libprobe_notes", "INSERT INTO libprobe_notes (project_id, text) VALUES ('x', 'y')", "PRAGMA table_info(libprobe_notes)",
     "PRAGMA foreign_keys = OFF", "REINDEX libprobe_notes", "ATTACH DATABASE ':memory:' AS spare", "BEGIN", "VACUUM", "/* SELECT */ PRAGMA foreign_keys = OFF"]) {
-    assert.throws(() => db.get(sql), /读取仅接受 SELECT 或 WITH/u, sql);
-    assert.throws(() => db.all(sql), /读取仅接受 SELECT 或 WITH/u, sql);
+    assert.throws(() => db.get(sql), readOnly, sql);
+    assert.throws(() => db.all(sql), readOnly, sql);
   }
   assert.equal(count("libprobe_notes"), 1);
   assert.deepEqual({ ...(mineDb.prepare("PRAGMA foreign_keys").get() as object) }, { foreign_keys: 1 }, "the Host's connection keeps its foreign keys");
@@ -196,7 +197,7 @@ test("PLIB-06 a write runs only INSERT, UPDATE or DELETE", async t => {
   const db = database(mine);
   for (const sql of ["CREATE TABLE libprobe_more (a)", "DROP TABLE libprobe_tags", "ALTER TABLE libprobe_notes ADD COLUMN extra TEXT", "PRAGMA foreign_keys = OFF",
     "REINDEX libprobe_notes", "SELECT * FROM libprobe_notes", "ATTACH DATABASE ':memory:' AS spare", "SAVEPOINT inside", "COMMIT"]) {
-    await assert.rejects(write(db, sql), /事务写入仅接受 INSERT、UPDATE 或 DELETE/u, sql);
+    await assert.rejects(write(db, sql), { code: "actions.forbidden", text_key: "common.error.forbidden", details: { reason: "write_statement_required" } }, sql);
     assert.equal(mineDb.isTransaction, false, `${sql}: rolled back`);
   }
   assert.ok(mineDb.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'libprobe_tags'").get(), "nothing dropped");
@@ -289,7 +290,7 @@ test("PLIB-06 a write body must finish in the same turn, and the transaction's h
   await assert.rejects(db.transaction(async () => {}, async tx => {
     tx.run("INSERT INTO libprobe_notes (project_id, text) VALUES (?, ?)", [DEMO_PROJECT_ID, "异步"]);
     await Promise.resolve();
-  }), /必须同步完成/u);
+  }), { code: "actions.async_required" });
   assert.equal(count("libprobe_notes"), 0, "rolled back");
   assert.equal(mineDb.isTransaction, false);
   let kept: Parameters<Parameters<PluginDatabase["transaction"]>[1]>[0] | undefined;
@@ -380,7 +381,9 @@ async function bridged(t: TestContext) {
   const running = await platform(t);
   const { mine, runtimeOf, database, installId } = running;
   const record = runtimeOf(mine).list().find(row => row.plugin_id === mine.id) ?? assert.fail("the probe is installed");
-  const attempt = (body: string) => `try { return { value: JSON.stringify(${body}) }; } catch (error) { return { refused: String(error.code ?? error.message) }; }`;
+  const attempt = (body: string) => `try { return { value: JSON.stringify(${body}) }; } catch (error) {
+    return { refused: String(error.code ?? error.message), ...(error.text_key && { text_key: error.text_key }), ...(error.details?.reason && { reason: error.details.reason }) };
+  }`;
   const plugin = await (await codePackageServices(t)).start(servicesCode({
     write: attempt("await services.database.transaction(async () => {}, tx => input.map(s => tx.run(s.sql, s.parameters)))"),
     all: attempt("services.database.all(...input)"),
@@ -388,7 +391,7 @@ async function bridged(t: TestContext) {
   }), { database: database(mine) }, { plugin_id: mine.id, install_id: installId(mine), installation_generation: record.installation_generation, project_id: DEMO_PROJECT_ID });
   t.after(() => plugin.unload());
   const call = async (operation: "write" | "all" | "get", input: unknown) => await plugin.call(operation, input,
-    { definition: serviceAction(operation, { operation: operation === "write" ? "command" : "query" }) }) as { value?: string; refused?: string };
+    { definition: serviceAction(operation, { operation: operation === "write" ? "command" : "query" }) }) as { value?: string; refused?: string; text_key?: string; reason?: string };
   return { ...running, call };
 }
 
@@ -405,7 +408,8 @@ test("PLIB-10 S-46 an installed code package reaches its own tables through the 
     const res = await call("all", [sql, []]);
     assert.ok(isBridgedRefused(res), `${sql}: ${JSON.stringify(res)}`);
   }
-  assert.match((await call("all", ["DELETE FROM libprobe_notes", []])).refused ?? "", /SELECT 或 WITH/u, "a read is SELECT or WITH");
+  assert.deepEqual(await call("all", ["DELETE FROM libprobe_notes", []]),
+    { refused: "actions.forbidden", text_key: "common.error.forbidden", reason: "read_statement_required" }, "a read is SELECT or WITH");
   // One statement refused, none written: the transaction is the Host's, and whole.
   for (const statements of [[insert("不该留下"), { sql: "DELETE FROM events", parameters: [] }], [insert("不该留下"), { sql: "DROP TABLE libprobe_tags", parameters: [] }],
     [insert("不该留下"), insert(null as never)]]) {

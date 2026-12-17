@@ -7,6 +7,30 @@ import { openPagesStore, openPptStore } from "./fixtures/plugin-home-stores.js";
 
 const chrome = sharedGoalChrome();
 
+test("a framed copy button reports its result through the workbench announcer", async t => {
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!b) return;
+  const { goals } = b;
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + `/?openPlugin=${builtinPluginUuid("goals")}` }, b.sessionId));
+  await goals.clientReady();
+  // Keep the real clipboard untouched. Only the workbench may receive a write.
+  await b.evaluate(`Object.defineProperty(navigator, "clipboard", { value: {
+    async writeText(text) { window.copied = text; }
+  } }); true`);
+  await goals.evaluate(`(() => {
+    const button = document.createElement('button');
+    button.id = 'copy-notes';
+    button.textContent = 'Copy';
+    button.style.cssText = 'position:fixed;top:60px;left:60px;z-index:10000';
+    button.onclick = () => molisBusy(button, () => molisCopy(button, 'Notes', { done: 'Notes copied' }));
+    document.body.append(button);
+  })()`);
+  await goals.click("#copy-notes");
+  await goals.waitFor("document.querySelector('#copy-notes').dataset.copy === 'done'");
+  assert.equal(await b.evaluate("window.copied"), "Notes");
+  await b.waitFor("[...document.querySelectorAll('[data-mw-announce]')].some(region => region.textContent.includes('Notes copied'))");
+});
+
 test("the open Goals filter follows the skin's popover surface in both themes", async t => {
   const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
   if (!b) return;

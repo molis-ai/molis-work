@@ -99,19 +99,29 @@ test("a query uses only the materials picked from its domain, in the model's ord
     await assert.rejects(generateCogniaDraft(stores, input, { retrieval: { rank: rankTextCandidates }, complete: async prompt => {
       assert.equal(prompt.prompt_id, "cognia.pick", "an empty selection never pays for an answer");
       return { value: { labels }, text: "" };
-    } }), { code: "cognia.invalid" });
+    } }), { code: "cognia.invalid", text_key: "cognia.error.no-relevant-materials" });
   }
 });
 
 test("an unavailable model, an empty reply and cancellation leave the library alone", async t => {
   const { store, stores } = fixture(t);
   const source = store.createMaterial({ title: "source", body: "evidence" }), input = { mode: "synthesize" as const, material_ids: [source.id] };
-  await assert.rejects(generateCogniaDraft(stores, input, {}), { code: "cognia.model_unavailable" });
-  await assert.rejects(generateCogniaDraft(stores, input, { complete: async () => ({ text: "", json_invalid: true }) }), { code: "cognia.model_invalid" });
+  await assert.rejects(generateCogniaDraft(stores, input, {}),
+    { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
+  const missing = { available: false, code: "actions.model_required", reason: "No usable text model",
+    text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { page: "Models", purpose: "drafting" } } as const;
+  await assert.rejects(generateCogniaDraft(stores, input, { availability: missing }),
+    { code: missing.code, text_key: missing.text_key, text_args: missing.text_args, recovery: "open_model_settings" });
+  const unreadable = { available: false, code: "actions.configuration_unavailable", reason: "Model settings are unreadable",
+    kind: "unavailable", text_key: "common.error.unavailable" } as const;
+  await assert.rejects(generateCogniaDraft(stores, input, { availability: unreadable }),
+    { code: unreadable.code, kind: unreadable.kind, text_key: unreadable.text_key });
+  await assert.rejects(generateCogniaDraft(stores, input, { complete: async () => ({ text: "", json_invalid: true }) }),
+    { code: "cognia.model_invalid", text_key: "cognia.error.model-empty-reply" });
   const abort = new AbortController();
   await assert.rejects(generateCogniaDraft(stores, input, { signal: abort.signal, complete: async () => {
     abort.abort(); return { value: { title: "Cancelled", body: "Evidence", cited: [] }, text: "" };
-  } }), { code: "cognia.cancelled" });
+  } }), { code: "cognia.cancelled", text_key: "cognia.error.draft-cancelled" });
   assert.deepEqual(store.drafts(), []);
   assert.equal(store.materials().length, 1);
 });

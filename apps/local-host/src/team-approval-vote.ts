@@ -15,7 +15,7 @@ export interface TeamApprovalBallot {
 export async function castTeamApproval(lease: PersonalAccountLease, teamId: string, ballot: TeamApprovalBallot,
   assertCurrent: () => void, signal?: AbortSignal): Promise<number> {
   const origin = cloudServiceEndpoint()?.endpoint;
-  if (!origin) throw new ActionError("actions.unavailable", "团队审批服务暂不可用");
+  if (!origin) throw new ActionError("actions.unavailable", "Team approval service unavailable", { text_key: "common.error.unavailable" });
   const lifetime = AbortSignal.any([lease.signal, ...(signal ? [signal] : []), AbortSignal.timeout(15000)]);
   const body = JSON.stringify(ballot);
   const response = await requestTeamJson(lease, lifetime, token => fetch(new URL("/v1/team/approvals/vote", origin), {
@@ -24,9 +24,9 @@ export async function castTeamApproval(lease: PersonalAccountLease, teamId: stri
     body,
   }), assertCurrent);
   const receipt = response.data;
-  if (response.status === 409) throw new ActionError("actions.conflict", "当前团队或选项已变化");
-  if (response.status === 403 || response.status === 401) throw new ActionError("actions.forbidden", "当前成员没有团队投票权限");
+  if (response.status === 409) throw new ActionError("actions.conflict", "Team or vote options changed", { text_key: "workbench.team-approval.error.changed" });
+  if (response.status === 403 || response.status === 401) throw new ActionError("actions.forbidden", "Member lacks vote permission", { text_key: "workbench.team-approval.error.forbidden" });
   if (!response.ok || receipt?.userId !== lease.userId || typeof receipt.votes !== "number" || !Number.isSafeInteger(receipt.votes) || receipt.votes < 1)
-    throw new ActionError("actions.unavailable", "未取得本人的团队审批回执");
+    throw new ActionError("actions.unavailable", "Missing personal team approval receipt", { text_key: "workbench.team-approval.error.receipt-missing" });
   return receipt.votes;
 }

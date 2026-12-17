@@ -474,8 +474,8 @@ test("S-05 no channel answers before the control token (the self-guarded /im mou
 test("S-06 the control token is long and random, written owner-only, and a short token is neither accepted nor kept", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(os.tmpdir(), "security-invariants-token-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  assert.throws(() => resolveWebControlToken({ homeDirectory: home, controlToken: "short" }), /长度无效/);
-  assert.throws(() => resolveWebControlToken({ homeDirectory: home, controlToken: "x".repeat(513) }), /长度无效/);
+  assert.throws(() => resolveWebControlToken({ homeDirectory: home, controlToken: "short" }), /Invalid web control token length/);
+  assert.throws(() => resolveWebControlToken({ homeDirectory: home, controlToken: "x".repeat(513) }), /Invalid web control token length/);
   const generated = resolveWebControlToken({ homeDirectory: home });
   assert.ok(generated.length >= 32, "at least 256 bits are encoded");
   assert.match(generated, /^[A-Za-z0-9_-]+$/);

@@ -169,7 +169,7 @@ async function download(spec: ToolInstallSpec, options: ToolFetcherOptions, dire
     await rm(temporary, { recursive: true, force: true }).catch(() => undefined);
     signal.throwIfAborted();
     // The cause stays the one it was thrown with (no npm here is `missing`); any other install failure is `failed`.
-    throw new CheckCauseError(checkCauseOf(error), `could not install ${spec.package}@${spec.version}: ${(error as Error).message}; remove ${directory} and retry`);
+    throw new CheckCauseError(checkCauseOf(error), `Could not install ${spec.package}@${spec.version}`, { cause: error });
   }
 }
 
@@ -185,17 +185,15 @@ async function npmInstall(input: InstallInput, findProgram: FindProgram): Promis
   await new Promise<void>((resolve, reject) => {
     const child = spawn(npm, ["install", "--prefix", input.destination, "--no-save", "--ignore-scripts", "--no-audit", "--no-fund",
       "--registry", input.registry, `${input.package}@${input.version}`], {
-      cwd: input.destination, stdio: ["ignore", "ignore", "pipe"], env, shell: false,
+      cwd: input.destination, stdio: "ignore", env, shell: false,
     });
-    let stderr = "";
     const stop = () => { child.kill("SIGKILL"); };
     input.signal.addEventListener("abort", stop, { once: true });
-    child.stderr.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString("utf8")).slice(-2_000); });
     child.once("error", reject);
     child.once("close", (code) => {
       input.signal.removeEventListener("abort", stop);
       if (input.signal.aborted) { reject(input.signal.reason); return; }
-      if (code === 0) resolve(); else reject(new Error(`npm install exited ${String(code)}${stderr ? `: ${stderr.trim().split("\n").at(-1)}` : ""}`));
+      if (code === 0) resolve(); else reject(new Error(`npm install exited ${String(code)}`));
     });
   });
 }

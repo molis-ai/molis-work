@@ -28,14 +28,15 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
   };
   let owners = await readOwners();
   // Discovery can yield before the transaction. If it described a previous install, roll back and read the new one's own actions.
-  // Use a unique ActionError token rather than a Symbol so the rollback sentinel survives ExtensionHost transaction IPC cleanly.
-  const rediscover = `schedule.rediscover:${Math.random().toString(36).slice(2)}:${Date.now()}`;
-  const refresh = capabilityId === scheduleActions.recoverOperation.capability_id ? () => { throw new ActionError("actions.provider_changed", rediscover); } : undefined;
+  // The transaction returns the plugin's original error on rollback. Only this request's own refusal calls for rediscovery.
+  const rediscover = capabilityId === scheduleActions.recoverOperation.capability_id
+    ? new ActionError("actions.provider_changed", "Scheduled operation provider changed after discovery", { text_key: "common.error.conflict" }) : undefined;
+  const refresh = rediscover ? () => { throw rediscover; } : undefined;
   const write = async <T>(context: ActionExecutionContext, operation: () => T) => {
     for (;;) {
       try { return await runtime.write(context.beforeEffect, operation); }
       catch (error) {
-        if (!(error instanceof ActionError) || error.code !== "actions.provider_changed" || error.message !== rediscover) throw error;
+        if (!rediscover || error !== rediscover) throw error;
         owners = await readOwners();
       }
     }
@@ -43,7 +44,7 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
   const link = (pluginId: string) => `/projects/${encodeURIComponent(projectId)}/plugins/${encodeURIComponent(pluginId)}`;
   const reminders = createScheduleReminders({ db, projectId, schedule, describe: identity => {
     const current = owners.reminder(identity.pluginId);
-    if (!current || current.installation_id !== identity.installationId) throw scheduleErrors.job_invalid("提醒的插件安装当前没有运行", undefined, { key: "schedule.error.reminder-plugin-not-running" });
+    if (!current || current.installation_id !== identity.installationId) throw scheduleErrors.job_invalid("Reminder provider installation is not running", { key: "schedule.error.reminder-plugin-not-running" });
     return { title: current.title, link: link(identity.pluginId) };
   } });
   const operations = createScheduledOperations({ db, projectId, schedule, describe: identity => {
@@ -71,7 +72,7 @@ export async function scheduleRuntimeActions(projectId: string, services: Plugin
   add.handle = bindActionHandler(scheduledOperationActions.add, async (input, context) => {
     const pluginId = context.plugin_install_id ? services.installations!.get(context.plugin_install_id)?.plugin_id ?? "" : "";
     const target = owners.operations(pluginId).get(input.operation);
-    if (!target || owners.current(pluginId)?.install_id !== context.plugin_install_id) throw new ActionError("actions.forbidden", "定时操作必须属于调用的插件安装");
+    if (!target || owners.current(pluginId)?.install_id !== context.plugin_install_id) throw new ActionError("actions.forbidden", "Scheduled operation must belong to the calling installation", { text_key: "common.error.forbidden" });
     await services.actions!.dependencies!.check({ capability_id: target.capability_id, provider_id: target.provider.provider_id }, input.input ?? {});
     await caller.beforeEffect();
     return original(context, input);

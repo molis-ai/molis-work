@@ -93,7 +93,7 @@ test("a round that finishes while the person is elsewhere raises one notice; the
     assert.equal(service.notices.notices(PAGES_PLUGIN_ID)[0]!.held?.label, "写文档时不提醒，失败除外");
     assert.equal(service.notices.settleNotices({ work_id: sent.work.work_id }, "seen"), 1);
     assert.deepEqual(service.notices.notices(CODING_PLUGIN_ID), [], "seen is settled");
-    assert.throws(() => service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], label: "没有结束时间" }), /结束时间/);
+    assert.throws(() => service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], label: "没有结束时间" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.pause-until" });
     // The words are display only (CQ §8 R4): a rule without them is kept, told apart by its kind, and named from it.
     const unnamed = service.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID], except: [], label: "  " }).at(-1)!;
     assert.deepEqual([unnamed.kind, unnamed.label], ["quiet", undefined]);
@@ -204,7 +204,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
     const added = actionErrorResponse(addError);
     assert.equal(added.status, 400, JSON.stringify(added.body));
     assert.equal(added.body.code, "assistant.invalid");
-    assert.equal(added.body.error, "定时要在一项助理工作里添加");
+    assert.equal(added.body.text_key, "workbench.assistant.error.schedule-work");
     // RAC-1603: one work's round cannot cancel another work's timed round; both records stay.
     const followUp = (followupId: string, workId: string): AssistantFollowUp => ({ followup_id: followupId, work_id: workId, label: "定时", text: "做点事", repeat: "none", first_at: "2026-10-29T00:00:00.000Z",
       time_zone: "Asia/Tokyo", enabled: true, created_at: "2026-10-28T00:00:00.000Z" });
@@ -215,7 +215,7 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
     const removed = actionErrorResponse(removeError);
     assert.equal(removed.status, 404, JSON.stringify(removed.body));
     assert.equal(removed.body.code, "assistant.not_found");
-    assert.equal(removed.body.error, "这项工作没有这个定时");
+    assert.equal(removed.body.text_key, "workbench.assistant.error.schedule-gone");
     assert.deepEqual(store.followUps.list("web-user").map(item => item.followup_id).sort(), ["fu-a", "fu-b"], "the refused removal keeps both timed rounds");
     // The same round still cancels its own work's timed round.
     const own = await actions.invoke(worker, ASSISTANT_FOLLOW_UP_ACTIONS.remove, { followup_id: "fu-a" }) as { followups: AssistantFollowUp[] };

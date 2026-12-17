@@ -7,6 +7,8 @@
     "diff.directory.name": "Diff",
     "diff.directory.summary": "Compare fixed versions and read each change.",
     "diff.error.unreadable": "Couldn’t read the project folder",
+    "diff.error.choose-change": "This comparison can’t be opened right now. Select the original change again.",
+    "diff.error.keep-conversation": "The changes from this round aren’t available right now. Keep the original conversation and try again later.",
     "diff.fold.reveal": "Show {count} unchanged lines",
     "diff.help.advanced": "When nothing is selected yet, open Materials to pick file versions to compare.",
     "diff.help.advanced-summary": "Working with Materials and Git",

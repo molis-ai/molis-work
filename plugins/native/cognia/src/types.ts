@@ -1,4 +1,4 @@
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ImportSkipReason } from "./import-reasons.js";
 export const COGNIA_PLUGIN_ID = "1057ecf4-58a6-4c70-9d49-8f55c16483f6";
 export { COGNIA_LIMITS } from "./import-file-type.js";
@@ -34,16 +34,16 @@ export const cogniaErrors = defineErrorCodes("cognia", {
   invalid: "invalid",
   /** The model answered, but not with a result Cognia can use. */
   model_invalid: "upstream",
-  /** No text model is configured or reachable. */
-  model_unavailable: "unavailable",
   not_found: "not_found",
   too_large: "too_large",
   directory_unavailable: "unavailable",
 });
-export function requireCognia(condition: unknown, message: string, raise: (message: string) => ActionError = cogniaErrors.invalid): asserts condition { if (!condition) throw raise(message); }
+export function requireCognia(condition: unknown, message: string, text: ActionErrorText, raise = cogniaErrors.invalid): asserts condition {
+  if (!condition) throw raise(message, text);
+}
 
 /** An import file Cognia skips: raised through its declared code, with the skip reason as a structured detail. */
-export const importSkipped = (reason: ImportSkipReason, message: string) => cogniaErrors.invalid(message, { skip_reason: reason });
+export const importSkipped = (reason: ImportSkipReason, message: string, text: ActionErrorText) => cogniaErrors.invalid(message, text, { skip_reason: reason });
 /** The skip reason an import refusal carries, read from its structured detail (never from its words). */
 export function importSkipReason(error: unknown): ImportSkipReason | undefined {
   if (!(error instanceof ActionError) || error.code !== "cognia.invalid") return undefined;
@@ -51,8 +51,11 @@ export function importSkipReason(error: unknown): ImportSkipReason | undefined {
   return typeof reason === "string" ? reason as ImportSkipReason : undefined;
 }
 
-export function requireImportFile(condition: unknown, reason: ImportSkipReason, message: string): asserts condition {
-  if (!condition) throw importSkipped(reason, message);
+export function requireImportFile(condition: unknown, reason: ImportSkipReason, message: string, text: ActionErrorText): asserts condition {
+  if (!condition) throw importSkipped(reason, message, text);
 }
-/** A required text, edge whitespace trimmed; only an id passes a `max`, what the person writes is taken whole. */
-export function stringField(value: string, label: string): string { requireCognia(value.trim().length > 0, label); return value.trim(); }
+/** A required text, taken whole apart from whitespace at the edges. */
+export function stringField(value: string, message: string, text: ActionErrorText): string {
+  requireCognia(value.trim().length > 0, message, text);
+  return value.trim();
+}

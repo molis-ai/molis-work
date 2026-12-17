@@ -137,7 +137,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     // ARTACC-01/ARTACC-03: A personal 成果 belongs to the Home's person whoever produced it: another actor's installation reads it by type, not by being its producer.
     assert.deepEqual(otherUser.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact);
     assert.throws(() => producer.client.publish({ ...value, artifact_id: "not-created", schema_version: 2 }),
-      { code: "artifacts.plugin_incompatible", kind: "invalid", message: "Manifest 未声明生产此成果 type/schema" });
+      { code: "artifacts.plugin_incompatible", kind: "invalid", text_key: "common.error.invalid" });
     assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID), before);
     assert.deepEqual(api.query.listArtifactVersions(DEMO_PROJECT_ID, value.artifact_id), versions);
     assert.equal(api.query.getLineVersion(DEMO_PROJECT_ID, "not-created", 1), null);

@@ -9,15 +9,14 @@ import {
   type WorkItem,
 } from "@molis-ai/molis-work-contracts/services/mainline";
 import { placementActions, type PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
-import { actionErrorResponse, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { readErrorWord } from "./ui-error-words.js";
 import { projectActionLocaleReaders } from "./web-capabilities.js";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 
 /** Live display projection of one work item; titles of source-backed items are read fresh from their owners (MLN-11, MLN-12). */
 export interface MainlineItemDisplay {
@@ -251,7 +250,7 @@ async function handleContentsView(
   const body = await readLocalWebBody(request, 16_000);
   const itemId = typeof body.item_id === "string" ? body.item_id.trim() : "";
   if (!itemId) {
-    sendLocalWebJson(response, 400, { error: readErrorWord("common.error.invalid"), code: "actions.input_invalid" });
+    sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid mainline contents request", { text_key: "common.error.invalid" }));
     return;
   }
   const [mainlineResult, contents]: [Awaited<ReturnType<typeof client.invoke>>, MainlineContentsResult] = await Promise.all([
@@ -323,11 +322,11 @@ export async function handleMainlineViewHttp(
   const isContents = url.pathname === "/api/mainline/items/contents/view";
   if (!isItems && !isContents) return false;
   if (request.method !== "POST") {
-    sendLocalWebJson(response, 405, { error: readErrorWord("common.error.method-not-allowed"), code: "actions.input_invalid" });
+    sendLocalWebJson(response, 405, { error: "Method not allowed" });
     return true;
   }
   if (pluginPageRequest(request)) {
-    sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" });
+    sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Plugin pages cannot read this mainline view", { text_key: "common.error.forbidden" }));
     return true;
   }
   const controller = new AbortController();
@@ -345,8 +344,7 @@ export async function handleMainlineViewHttp(
     if (isItems) await handleItemsView(response, host, project, client, forms);
     else await handleContentsView(request, response, client, project.project_id, forms, controller.signal);
   } catch (error) {
-    const failure = actionErrorResponse(error);
-    sendLocalWebJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   } finally { request.off("aborted", cancel);
     response.off("close", cancel); }
   return true;

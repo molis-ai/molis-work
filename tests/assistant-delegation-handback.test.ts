@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
@@ -205,11 +206,11 @@ test("a sub-task someone stopped is not news enough to move its delegating work 
 test("a refused hand-back tells the person why; after a restart it is taken up once", { timeout: 90_000 }, async t => {
   let refusing: string | undefined;
   const { service, open, parentId, children, release, rounds, later, root } = await fixture(t, "refused", ["开头"], { refuse: () => refusing });
-  refusing = "这个项目的授权已撤回";
+  refusing = "Project authorization revoked";
   release("开头");
   await until(async () => (await service.read(children[0]!.work_id)).work.state === "completed", "sub-task done");
   const notice = await until(() => service.notices.notices(null).find(item => item.work_id === parentId && "original" in item.text
-    && item.text.label?.key === "workbench.assistant-notice.handoff-blocked" && item.text.original === "这个项目的授权已撤回"), "the notice");
+    && item.text.label?.key === "workbench.assistant-notice.handoff-blocked" && item.text.original === readWorkbenchText("common.error.forbidden")), "the notice");
   assert.equal(notice.kind, "needs-decision");
   assert.equal(rounds().length, 1, "nothing started");
   assert.equal((await root()).continuation?.state, "eligible", "a refused start leaves the continuation where it was");

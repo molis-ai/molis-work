@@ -1,7 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { WorkspaceForm, ConflictDraft } from "./editing.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sayUpstream } from "../say.js";
 import { required } from "./dom.js";
 import type { GitHost, GitLifetime, HistoryPage, ListItem, ResultRow, Selected, SourceSummary, Translate, Upstream } from "./types.js";
@@ -159,7 +158,7 @@ export function reveal(page: GitPage, source: HTMLElement | null): void {
  */
 export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, workspaceId: string, again: () => void): void {
   const said = document.createElement("span");
-  said.textContent = (messageOf(error));
+  molisWorkRequest.show(said, error, uiText.text("git.error.command-failed"));
   target.replaceChildren(said);
   const workspaces = page.host.workspaces;
   if ((error as { code?: unknown } | null)?.code !== "projects.directory_read_only" || !workspaces || !workspaceId) return;
@@ -168,7 +167,7 @@ export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, w
   page.lifetime.listen(button, "click", () => {
     button.disabled = true;
     void workspaces.setReadWrite(workspaceId).then(() => { if (page.lifetime.alive) again(); },
-      (failure: unknown) => { if (!page.lifetime.alive) return; button.disabled = false; said.textContent = (messageOf(failure)); });
+      (failure: unknown) => { if (!page.lifetime.alive) return; button.disabled = false; molisWorkRequest.show(said, failure, uiText.text("git.error.command-failed")); });
   });
   target.append(" ", button);
 }

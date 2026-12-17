@@ -45,7 +45,7 @@ function encodeConfiguration(input: unknown): string | undefined {
 /** The trusted authentication service uses this port; HTTP never installs browser-supplied Tokens. */
 export function accountSessionForHost(host: MolisWorkLocalHost): AccountSessionManager {
   const binding = accounts.get(host);
-  if (!binding) throw accountErrors.invalid_configuration("Account Host is not configured");
+  if (!binding) throw accountErrors.invalid_configuration("Account Host is not configured", { key: "common.error.account-config-incomplete" });
   return binding.session();
 }
 
@@ -56,21 +56,21 @@ export function bindAccountHost(host: MolisWorkLocalHost, home: string, options?
   if (existing) {
     if (existing.home !== home || existing.configuration !== configuration || existing.storage !== storage || existing.fetch !== fetcher
       || existing.assertAccountCurrent !== assertAccountCurrent || existing.borrowedSession !== options?.session)
-      throw accountErrors.invalid_configuration("Account configuration must match the owning Host");
+      throw accountErrors.invalid_configuration("Account configuration must match the owning Host", { key: "common.error.account-config-incomplete" });
     return existing;
   }
   const stop = new AbortController(), pending = new Set<Promise<unknown>>();
   let authentication: ReturnType<typeof createAccountAuthentication> | undefined;
   let manager: AccountSessionManager | undefined, productOrigin: string | undefined;
   const assertCurrent = () => {
-    if (stop.signal.aborted || host.lifecycle() !== "running") throw accountErrors.cancelled("Account Host is closing");
+    if (stop.signal.aborted || host.lifecycle() !== "running") throw accountErrors.cancelled("Account Host is closing", { key: "common.error.cancelled" });
     try { assertAccountCurrent?.(); }
-    catch { throw accountErrors.cancelled("Account Home is no longer current"); }
+    catch { throw accountErrors.cancelled("Account Home is no longer current", { key: "common.error.account-changed" }); }
   };
   const session = () => {
     assertCurrent();
     if (!manager) {
-      if (configuration === undefined) throw accountErrors.invalid_configuration("Account environment is not configured");
+      if (configuration === undefined) throw accountErrors.invalid_configuration("Account environment is not configured", { key: "common.error.account-config-incomplete" });
       const config = parseAccountEnvironment(configuration);
       productOrigin = config.productOrigin;
       manager = options?.session ?? createAccountSessionManager(config, { storage: storage ?? createHostAccountStorage(home, config), ...(fetcher ? { fetch: fetcher } : {}) });
@@ -85,10 +85,10 @@ export function bindAccountHost(host: MolisWorkLocalHost, home: string, options?
   };
   const run = <T>(origin: string, signal: AbortSignal, operation: (owner: AccountSessionManager, control: AccountCallControl) => Promise<T>) => track((async () => {
     const owner = session();
-    if (origin !== productOrigin) throw accountErrors.forbidden("Account request belongs to another product origin");
+    if (origin !== productOrigin) throw accountErrors.forbidden("Account request belongs to another product origin", { key: "common.error.forbidden" });
     const requestSignal = AbortSignal.any([stop.signal, signal]);
     const check = () => {
-      if (requestSignal.aborted) throw accountErrors.cancelled("Account request was cancelled");
+      if (requestSignal.aborted) throw accountErrors.cancelled("Account request was cancelled", { key: "common.error.cancelled" });
       assertCurrent();
     };
     check();
@@ -109,18 +109,18 @@ export function bindAccountHost(host: MolisWorkLocalHost, home: string, options?
     create: (input, guard) => {
       // S-unified-account-borrowed-home: the installation entry owns login and switching; this Home only re-verifies.
       if (!input || typeof input !== "object" || !("purpose" in input) || !["BIND", "REPLACE"].includes(String(input.purpose))) {
-        throw accountErrors.conflict("Use the installation account entry to sign in or switch accounts");
+        throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
       }
       return authentication!.create(input, guard);
     },
     loginPassword: () => {
-      throw accountErrors.conflict("Use the installation account entry to sign in or switch accounts");
+      throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
     },
     sendVerification: () => {
-      throw accountErrors.conflict("Use the installation account entry to sign in or switch accounts");
+      throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
     },
     loginCode: () => {
-      throw accountErrors.conflict("Use the installation account entry to sign in or switch accounts");
+      throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
     },
   } : authentication!, control)), matchesNativeCallback: (url, origin) => {
     if (!authentication) return false;
@@ -132,8 +132,8 @@ export function bindAccountHost(host: MolisWorkLocalHost, home: string, options?
     if (configuration !== undefined) return run(origin, signal, (owner, control) => owner.readSession(control));
     return track((async () => {
       assertCurrent();
-      if (signal.aborted) throw accountErrors.cancelled("Account request was cancelled");
-      if (storage || fetcher) throw accountErrors.invalid_configuration("Account ports require an explicit environment");
+      if (signal.aborted) throw accountErrors.cancelled("Account request was cancelled", { key: "common.error.cancelled" });
+      if (storage || fetcher) throw accountErrors.invalid_configuration("Account ports require an explicit environment", { key: "common.error.account-config-incomplete" });
       return { state: "ANONYMOUS" } as const;
     })());
   } };
@@ -149,7 +149,7 @@ export async function handleAccountHttp(request: IncomingMessage, response: Serv
   if (url.pathname !== "/api/account" && !url.pathname.startsWith("/api/account/")) return false;
   const managementRoute = matchAccountManagementRoute(request.method ?? "", url);
   if (request.headers.authorization || request.headers["x-auth-initiator-proof"] || (url.search && !managementRoute))
-    throw accountErrors.invalid_request("Unexpected account request parameters");
+    throw accountErrors.invalid_request("Unexpected account request parameters", { key: "common.error.invalid" });
   if (await handleAccountAuthenticationHttp(request, response, url, account, isNativeAccountRequest)) return true;
   const profile = url.pathname === "/api/account/profile" && request.method === "PATCH";
   const methods = url.pathname === "/api/account/login-methods" && request.method === "GET";
@@ -157,10 +157,10 @@ export async function handleAccountHttp(request: IncomingMessage, response: Serv
   const activity = url.pathname === "/api/account/activity" && request.method === "POST";
   const logout = url.pathname === "/api/account/logout" && request.method === "POST";
   // S-unified-account-borrowed-home: signing out needs the installation's preparation barrier, not this Home's request.
-  if(logout&&account.borrowedSession)throw accountErrors.conflict("Use the installation account preparation protocol to sign out");
-  if (!read && !activity && !logout && !profile && !methods && !managementRoute) throw accountErrors.not_found("Account operation is not available");
+  if(logout&&account.borrowedSession)throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
+  if (!read && !activity && !logout && !profile && !methods && !managementRoute) throw accountErrors.not_found("Account operation is not available", { key: "common.error.not-found" });
   if ((read || methods || (managementRoute && !managementRoute.write)) && (request.headers["transfer-encoding"] || (request.headers["content-length"] && request.headers["content-length"] !== "0")))
-    throw accountErrors.invalid_request("Account session reads do not accept a body");
+    throw accountErrors.invalid_request("Account session reads do not accept a body", { key: "common.error.invalid" });
   const stop = new AbortController(), origin = `http://${requestHost(request)}`;
   const disconnected = () => { if (!response.writableEnded) stop.abort(); };
   response.once("close", disconnected);
@@ -168,30 +168,30 @@ export async function handleAccountHttp(request: IncomingMessage, response: Serv
     let data: unknown;
     if (managementRoute) {
       const key = request.headers["idempotency-key"];
-      if (managementRoute.idempotency && (typeof key !== "string" || !/^[\x20-\x7e]{16,128}$/u.test(key))) throw accountErrors.invalid_request("Invalid account idempotency key");
-      if (!managementRoute.idempotency && key !== undefined) throw accountErrors.invalid_request("Unexpected account idempotency key");
+      if (managementRoute.idempotency && (typeof key !== "string" || !/^[\x20-\x7e]{16,128}$/u.test(key))) throw accountErrors.invalid_request("Invalid account idempotency key", { key: "common.error.invalid" });
+      if (!managementRoute.idempotency && key !== undefined) throw accountErrors.invalid_request("Unexpected account idempotency key", { key: "common.error.invalid" });
       const input = { ...managementRoute.input, ...(managementRoute.write ? { body: await readLocalWebBody(request, 16384), ...(managementRoute.idempotency ? { idempotencyKey: key } : {}) } : {}) };
       data = await account.manage(origin, managementRoute.action, input, stop.signal);
     } else if (profile || methods) {
       const body = profile ? await readLocalWebBody(request, 200 * 1024) : {};
       const key = request.headers["idempotency-key"];
-      if (profile && (typeof key !== "string" || !/^[\x20-\x7e]{16,128}$/u.test(key))) throw accountErrors.invalid_request("Invalid account idempotency key");
-      if (profile && !validateAccountContract("ProfileUpdateRequest", body)) throw accountErrors.invalid_request("Invalid profile input");
+      if (profile && (typeof key !== "string" || !/^[\x20-\x7e]{16,128}$/u.test(key))) throw accountErrors.invalid_request("Invalid account idempotency key", { key: "common.error.invalid" });
+      if (profile && !validateAccountContract("ProfileUpdateRequest", body)) throw accountErrors.invalid_request("Invalid profile input", { key: "common.error.invalid" });
       data = await account.manage(origin, profile ? "profile" : "methods", profile ? { ...body, idempotencyKey: key } : body, stop.signal);
     }
     else if (read) data = await account.read(origin, stop.signal);
     else {
       const body = await readLocalWebBody(request, 4096);
-      if (!validateAccountContract(activity ? "ActivityRequest" : "ProductLogoutRequest", body)) throw accountErrors.invalid_request("Invalid account request");
+      if (!validateAccountContract(activity ? "ActivityRequest" : "ProductLogoutRequest", body)) throw accountErrors.invalid_request("Invalid account request", { key: "common.error.invalid" });
       if (activity) data = await account.run(origin, stop.signal, (owner, control) => owner.activity(body, control));
       else {
         const key = request.headers["idempotency-key"];
-        if (typeof key !== "string" || key.length < 16 || key.length > 128) throw accountErrors.invalid_request("Invalid account idempotency key");
+        if (typeof key !== "string" || key.length < 16 || key.length > 128) throw accountErrors.invalid_request("Invalid account idempotency key", { key: "common.error.invalid" });
         const scope = body.scope as "CURRENT_LOGIN" | "ALL_MOLIS_PRODUCTS";
         data = await account.run(origin, stop.signal, (owner, control) => owner.logout(scope, key, control));
       }
     }
-    if (stop.signal.aborted) throw accountErrors.cancelled("Account request was cancelled");
+    if (stop.signal.aborted) throw accountErrors.cancelled("Account request was cancelled", { key: "common.error.cancelled" });
     sendLocalWebJson(response, 200, { data, requestId: randomUUID() });
   } finally { response.off("close", disconnected); }
   return true;

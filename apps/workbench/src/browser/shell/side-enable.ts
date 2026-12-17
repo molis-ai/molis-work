@@ -16,7 +16,7 @@ export function bindEnable(space: string, id: string) {
       });
       location.replace(location.pathname + location.search);
     } catch (error) {
-      problem.textContent = molisWorkRequest.text(error, globalThis.t.text("workbench.plugin-membership.could-not-add-plugin"));
+      molisWorkRequest.show(problem, error, globalThis.t.text("workbench.plugin-membership.could-not-add-plugin"));
       problem.hidden = false;
       button.disabled = false;
     }

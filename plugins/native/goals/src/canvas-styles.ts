@@ -477,6 +477,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-empty svg { stroke-width: 1.6; }
   .goal-canvas-empty.mw-empty strong { font-size: 15px; font-weight: var(--weight-control, 500); letter-spacing: -.018em; line-height: 1.35; color: var(--ink); }
   .goal-canvas-empty.mw-empty p { margin: 0; max-width: 28ch; font-size: 13px; line-height: 1.5; color: var(--muted); }
+  .goal-failure-toast:not(.is-visible) { display: none; }
   .goal-canvas-map [data-retry-goal-momentum] { position: absolute; bottom: 25px; left: 26px; }
   .goal-canvas-map [data-goal-momentum-status] { position: absolute; bottom: 74px; left: 26px; right: 26px; padding: 12px; background: var(--paper); color: var(--ink); font-size: 13px; }
   .goal-node-workspace { position: absolute; inset: 0; z-index: 3; background: var(--paper); border-radius: 0; box-shadow: none; overflow: hidden; display: flex; flex-direction: column; min-width: 0; min-height: 0; container: goal-workspace / inline-size; }

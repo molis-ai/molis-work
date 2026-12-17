@@ -15,14 +15,14 @@ export const GIT_RESULT_SCHEMA_VERSION = 1;
 
 const GIT_RESULT_OUTCOMES: readonly GitResultOutcome[] = ["succeeded", "failed", "denied", "cancelled", "reconcile", "conflict"];
 function requiredText(value: unknown, field: string, maxLength: number): string {
-  if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) throw gitErrors.invalid(`${field} 无效`);
+  if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) throw gitErrors.invalid(`Invalid Git result field: ${field}`, { key: "common.error.invalid" });
   return value.trim();
 }
 
 export function parseGitResult(content: unknown): GitOperationResult {
-  if (!isRecord(content)) throw gitErrors.invalid("Git 结果不是对象");
+  if (!isRecord(content)) throw gitErrors.invalid("Git result is not an object", { key: "common.error.invalid" });
   const outcome = content.outcome;
-  if (typeof outcome !== "string" || !GIT_RESULT_OUTCOMES.includes(outcome as GitResultOutcome)) throw gitErrors.invalid("outcome 无效");
+  if (typeof outcome !== "string" || !GIT_RESULT_OUTCOMES.includes(outcome as GitResultOutcome)) throw gitErrors.invalid("Invalid Git result outcome", { key: "common.error.invalid" });
   return {
     workspace_id: requiredText(content.workspace_id, "workspace_id", 512),
     operation_id: requiredText(content.operation_id, "operation_id", 512),

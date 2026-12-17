@@ -33,9 +33,9 @@ function provenance(meta: AgentMemoryMeta): Pick<MemoryMetaRecord, "basis" | "ev
 
 /** Undo reconstructs only the classified, authorized snapshot; absent provenance remains absent. */
 export function restoredEntryFacts(snapshot: { origin: string; meta: AgentMemoryMeta } | undefined) {
-  if (!snapshot?.meta.classification) throw memoryErrors.invalid("原变动缺少分类快照，请明确分类后恢复，不能推断旧记忆用途");
+  if (!snapshot?.meta.classification) throw memoryErrors.invalid("Missing classification snapshot for restoration", { key: "workbench.memory.error.restore-classification" });
   if (typeof snapshot.meta.source !== "string" || typeof snapshot.meta.kind !== "string")
-    throw memoryErrors.invalid("原变动缺少可恢复的记忆事实，不能替它补造来源");
+    throw memoryErrors.invalid("Missing memory facts for restoration", { key: "workbench.memory.error.restore-incomplete" });
   return { ...provenance(snapshot.meta), retainedMeta: snapshot.meta, origin: snapshot.origin,
     expires_at: snapshot.meta.expires_at_ms === undefined ? null : new Date(snapshot.meta.expires_at_ms).toISOString() };
 }

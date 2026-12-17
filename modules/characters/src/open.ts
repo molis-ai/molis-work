@@ -72,7 +72,7 @@ export function createCharactersStore(openTexts: OpenOwnPromptTexts): Characters
     },
   };
   const openStore = (homeDirectory: string, actorId: string): DatabaseSync => {
-    if (!actorId.trim() || actorId.length > 200) throw characterErrors.invalid("角色库缺少有效所有者");
+    if (!actorId.trim() || actorId.length > 200) throw characterErrors.invalid("Missing or invalid character library owner", { key: "common.error.invalid" });
     const db = openHomeBlockDatabase(homeDirectory, tables);
     try {
       const space = ensureStorageSpace(homeDirectory);
@@ -87,7 +87,7 @@ export function createCharactersStore(openTexts: OpenOwnPromptTexts): Characters
       return { service: new CharactersService(repository, actorId, new CharacterRoles(db, actorId, repository, texts)), close: () => db.close() };
     },
     openRuns(homeDirectory, actorId, projectId) {
-      if (!projectId.trim()) throw characterErrors.invalid("角色执行记录缺少项目");
+      if (!projectId.trim()) throw characterErrors.invalid("Character run lacks a project", { key: "common.error.invalid" });
       const db = openStore(homeDirectory, actorId);
       return { runs: new CharacterRunsRepository(db, actorId, projectId), close: () => db.close() };
     },

@@ -100,7 +100,7 @@ export async function executeIsolatedReplay(options: {
       if (blockReason !== null) {
         blocked.push({ capability_id: action.capability_id, reason: blockReason });
         throw evaluationErrors.replay_external_effect_blocked(
-          `隔离回放禁止触发外部副作用动作 ${action.capability_id}（${blockReason}）`,
+          `Isolated replay blocked ${action.capability_id}: ${blockReason}`, { key: "workbench.evaluation.error.replay-blocked" },
         );
       }
       return options.runInReplayScope(() => options.clientFor(ctx).invoke(ctx, action, input), options.replayId);

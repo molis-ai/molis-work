@@ -74,11 +74,11 @@ function hostProducerDeclaration(pluginId: string): Declares | undefined {
  */
 export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false) {
   return (producer: { plugin_id: string }, type: { artifact_type_id: string; schema_version: number }, kind: "artifact" | "process_item"): string | null => {
-    const store = kind === "artifact" ? "成果库" : "过程项";
+    const store = kind === "artifact" ? "artifacts" : "process items";
     // A platform producer (the materials service) is never installed: its one registration says what it writes, and it writes only process items.
     const system = systemOutputSource(producer.plugin_id);
     if (system) return kind === "process_item" && system.process_items.some(item => item.artifact_type_id === type.artifact_type_id && item.schema_version === type.schema_version)
-      ? null : `${system.name}（${producer.plugin_id}）没有登记写入${store}的 ${type.artifact_type_id}@${type.schema_version}`;
+      ? null : `${producer.plugin_id} does not declare ${store} of type ${type.artifact_type_id}@${type.schema_version}`;
     const views = [...projectViews.get(db) ?? []];
     let installed: PluginManifest | undefined, known = false;
     try {
@@ -88,23 +88,23 @@ export function projectTypeDeclared(db: PluginRuntimeDatabase, restoring = false
         known = !!record;
         if (record && record.state !== "uninstalled") {
           installed = installedReleaseManifest(db, record) ?? undefined;
-          if (!installedManifestMatches(record, installed)) throw new Error(`读不到已装插件 ${producer.plugin_id} 的 Manifest`);
+          if (!installedManifestMatches(record, installed)) throw new Error("Installed plugin manifest unavailable");
         }
       } else {
         installed = views.flatMap(view => view.effectiveManifests()).find(manifest => manifest.plugin_uuid === producer.plugin_id);
         known = views.some(view => view.knownPluginIds().includes(producer.plugin_id));
       }
-    } catch (error) {
-      return `${producer.plugin_id} 在这个项目里装着的情况查不到（${error instanceof Error ? error.message : String(error)}），不能写入${store}`;
+    } catch {
+      return "Unable to inspect installed producer";
     }
-    if (known && !installed) return `${producer.plugin_id} 在这个项目里已停用或已卸载，不能写入${store}`;
+    if (known && !installed) return `${producer.plugin_id} is disabled or uninstalled and cannot write ${store}`;
     const source: Declares | undefined = installed ?? hostProducerDeclaration(producer.plugin_id);
     if (!source && restoring && !known) return null;
-    if (!source) return views.length === 0 ? `${producer.plugin_id} 没有找到这个项目的插件监督器，不能确认它装着，不能写入${store}`
-      : known ? `${producer.plugin_id} 在这个项目里已停用或已卸载，不能写入${store}` : `${producer.plugin_id} 不是这个项目里装着的插件，不能写入${store}`;
+    if (!source) return views.length === 0 ? `${producer.plugin_id} has no project supervisor to authorize writing ${store}`
+      : known ? `${producer.plugin_id} is disabled or uninstalled and cannot write ${store}` : `${producer.plugin_id} is not installed in this project and cannot write ${store}`;
     const field = kind === "artifact" ? "artifacts.produces" : "process_items.produces";
     const list = kind === "artifact" ? source.artifacts.produces : source.process_items?.produces ?? [];
     return list.some(item => item.artifact_type_id === type.artifact_type_id && item.schema_version === type.schema_version) ? null
-      : `${producer.plugin_id} 没有在 ${field} 声明 ${type.artifact_type_id}@${type.schema_version}，不能写入${store}`;
+      : `${producer.plugin_id} does not declare in ${field} ${type.artifact_type_id}@${type.schema_version} and cannot write ${store}`;
   };
 }

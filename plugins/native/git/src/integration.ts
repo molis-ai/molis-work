@@ -6,7 +6,8 @@ import type { PluginFileChangesReviewDocument } from "@molis-ai/molis-work-contr
 import { hasConflictBlock } from "./conflict-blocks.js";
 import { currentBranch } from "./repository.js";
 import { gitSays, gitText } from "./review-text.js";
-import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
+import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { gitChanged, gitErrors, gitFailureText, gitRefusal } from "./errors.js";
 import { uncertainGitResult, wasNotDispatched } from "./operations.js";
 import type { IntegrationPrepareInput } from "./action-schema.js";
 import type { GitFileMode, WriterIntegrationFile, WriterIntegrationView } from "./types.js";
@@ -23,27 +24,27 @@ async function rawTextAllowed(vcs: PluginVcsClient, directory: PluginVcsDirector
   // A raw write must neither run filters nor silently change reviewed bytes. Paths go after `--`.
   for (const source of [[], ["--cached"]]) {
     const fields = (await runGit(vcs, directory, ["check-attr", ...source, "-z", "filter", "text", "eol", "working-tree-encoding", "--", name])).split("\0");
-    for (let i = 2; i < fields.length; i += 3) if (!["unspecified", "unset"].includes(fields[i]!)) throw gitRefusal("git.error.integration-filtered");
+    for (let i = 2; i < fields.length; i += 3) if (!["unspecified", "unset"].includes(fields[i]!)) throw gitRefusal("Git attributes may transform integrated content", { key: "git.error.integration-filtered" });
   }
   const value = (await optionalGit(vcs, directory, ["config", "--get", "core.autocrlf"], 1))?.trim() ?? "false";
-  if (!["false", ""].includes(value)) throw gitRefusal("git.error.integration-eol");
+  if (!["false", ""].includes(value)) throw gitRefusal("Line ending conversion prevents raw integration", { key: "git.error.integration-eol" });
 }
 async function treeSide(vcs: PluginVcsClient, directory: PluginVcsDirectory, base: string, name: string, scratch: PluginVcsScratch, blob: string): Promise<Side> {
   const records = (await runGit(vcs, directory, ["ls-tree", "-z", "--end-of-options", base, "--", name])).split("\0").filter(Boolean);
   if (!records.length) return { text: null, mode: null };
   const match = /^(100644|100755) blob ([a-f0-9]+)\t/.exec(records[0]!);
-  if (records.length !== 1 || !match) throw gitRefusal("git.error.integration-base-not-file");
+  if (records.length !== 1 || !match) throw gitRefusal("Integration base is not a regular file", { key: "git.error.integration-base-not-file" });
   await runGit(vcs, directory, ["cat-file", "blob", "--end-of-options", match[2]!], { stdout_to: { scratch_id: scratch.scratch_id, name: blob } });
   const text = await scratch.read(blob);
-  if (text.includes("\0")) throw gitRefusal("git.error.integration-binary");
+  if (text.includes("\0")) throw gitRefusal("Integration base contains binary data", { key: "git.error.integration-binary" });
   return { text, mode: match[1] as GitFileMode };
 }
 /** The output's file through the project's folder read, with the fingerprint the reviewed write is held to. */
 async function outputSide(context: GitReadContext, workspaceId: string, segments: string[]): Promise<Side> {
   const file = await context.files({ workspace_id: workspaceId, path: segments, kind: "text" });
   if (file.outcome === "missing") return { text: null, mode: null, fingerprint: null };
-  if (file.outcome === "too-large") throw gitRefusal("git.error.integration-too-large", { limit: file.limit });
-  if (file.outcome !== "text" || !file.mode) throw gitRefusal(file.outcome === "binary" ? "git.error.integration-binary" : "git.error.integration-unreadable");
+  if (file.outcome === "too-large") throw gitRefusal("Integration file exceeds the text read limit", { key: "git.error.integration-too-large", args: { limit: file.limit } });
+  if (file.outcome !== "text" || !file.mode) throw gitRefusal("Integration target cannot be read as text", { key: file.outcome === "binary" ? "git.error.integration-binary" : "git.error.integration-unreadable" });
   return { text: file.text, mode: file.mode, fingerprint: file.fingerprint };
 }
 /** The child's file through the platform's read of the run's frozen place; a deleted one has no text. */
@@ -78,6 +79,10 @@ async function mergeThreeWay(vcs: PluginVcsClient, workspaceId: string, current:
 
 /** A live read, not a historical child-run artifact. No write occurs here. */
 export async function readWriterIntegration(context: GitReadContext, selection: WriterIntegrationSelection): Promise<WriterIntegrationView> {
+  return (await inspectIntegration(context, selection)).view;
+}
+
+async function inspectIntegration(context: GitReadContext, selection: WriterIntegrationSelection) {
   const { vcs } = context, parentId = selection.workspace_id, parent = folder(parentId), source: PluginVcsDirectory = { source_run: selection.source_run };
   const port = createGitWorktreePort(vcs, parentId);
   const tree = await port.ofSource(source);
@@ -85,12 +90,14 @@ export async function readWriterIntegration(context: GitReadContext, selection: 
   const head = (await runGit(vcs, parent, ["rev-parse", "--verify", "--end-of-options", "HEAD"])).trim(), parentBranch = await currentBranch(vcs, parentId);
   const changes = await port.changes(tree, source);
   const files: WriterIntegrationFile[] = [];
+  // Keep the exact refusal for a selection check without adding fields to the public preview.
+  const reasons = new Map<WriterIntegrationFile, ActionErrorText>();
   let scratch: PluginVcsScratch | undefined;
   for (const change of changes) {
     const file: WriterIntegrationFile = { path: change.path, target: change.target, selectable: false };
     try {
       const segments = parseFilePath(change.path), name = segments.join("/");
-      if (segments.some(s => s.toLowerCase() === ".git")) throw gitRefusal("git.error.integration-git-metadata");
+      if (segments.some(s => s.toLowerCase() === ".git")) throw gitRefusal("Cannot integrate repository metadata", { key: "git.error.integration-git-metadata" });
       await rawTextAllowed(vcs, parent, name);
       await rawTextAllowed(vcs, source, name);
       const area = scratch ??= await vcs.scratch();
@@ -104,9 +111,9 @@ export async function readWriterIntegration(context: GitReadContext, selection: 
       // The index must also still match the original base; a staged edit is user work.
       const index = await runGit(vcs, parent, ["ls-files", "--stage", "-z", "--", name]);
       const baseEntry = (await runGit(vcs, parent, ["ls-tree", "-z", "--end-of-options", tree.base_commit, "--", name])).replace(/ blob ([a-f0-9]+)\t/, " $1 0\t");
-      if (same(before, after)) throw gitRefusal("git.error.integration-same");
+      if (same(before, after)) throw gitRefusal("Workspace already matches the proposed file", { key: "git.error.integration-same" });
       // A staged edit is the person's work in progress: never merged into, never overwritten; they settle it first.
-      if (index !== baseEntry) throw gitRefusal("git.error.integration-staged-conflict");
+      if (index !== baseEntry) throw gitRefusal("Staged entry differs from the integration base", { key: "git.error.integration-staged-conflict" });
       if (!same(before, base)) {
         // Both sides changed this path since the child started. Plain text gets a three-way merge a person can finish; it is never
         // selectable as-is, so the child's version can't silently overwrite the main workspace's change.
@@ -114,17 +121,21 @@ export async function readWriterIntegration(context: GitReadContext, selection: 
           const merged = await mergeThreeWay(vcs, parentId, before.text, base.text ?? "", after.text, area, `merge-${files.length}`);
           file.conflict = { base_text: base.text, merged_text: merged.text, clean: merged.clean, markers: merged.conflicts };
           file.revision = fingerprint([tree, head, parentBranch, targetPath, segments, base, before, after, index, "three-way"]);
-          throw merged.clean ? gitRefusal("git.error.integration-merge-clean") : gitRefusal("git.error.integration-merge-conflicts", { count: merged.conflicts });
+          throw merged.clean ? gitRefusal("Three-way merge needs confirmation", { key: "git.error.integration-merge-clean" }) : gitRefusal("Three-way merge has unresolved conflicts", { key: "git.error.integration-merge-conflicts", args: { count: merged.conflicts } });
         }
-        throw gitRefusal("git.error.integration-diverged");
+        throw gitRefusal("Workspace and source cannot be merged as text", { key: "git.error.integration-diverged" });
       }
       file.revision = fingerprint([tree, head, parentBranch, targetPath, segments, base, before, after, index]);
       file.selectable = true;
-    } catch (error) { file.reason = error instanceof Error ? error.message : gitSays("git.error.integration-unavailable"); }
+    } catch (error) {
+      const text = gitFailureText(error, "git.error.integration-unavailable");
+      reasons.set(file, { key: text.text_key, args: text.text_args });
+      file.reason = gitSays(text.text_key, text.text_args);
+    }
     files.push(file);
   }
-  if (head !== (await runGit(vcs, parent, ["rev-parse", "--verify", "--end-of-options", "HEAD"])).trim() || parentBranch !== await currentBranch(vcs, parentId)) throw gitChanged("git.error.integration-head-moved");
-  return { workspace_id: parentId, worktree_id: tree.worktree_id, source_path: tree.directory, target_path: targetPath, branch: tree.branch, base_commit: tree.base_commit, files };
+  if (head !== (await runGit(vcs, parent, ["rev-parse", "--verify", "--end-of-options", "HEAD"])).trim() || parentBranch !== await currentBranch(vcs, parentId)) throw gitChanged("Workspace HEAD changed during integration preview", { key: "git.error.integration-head-moved" });
+  return { reasons, view: { workspace_id: parentId, worktree_id: tree.worktree_id, source_path: tree.directory, target_path: targetPath, branch: tree.branch, base_commit: tree.base_commit, files } };
 }
 
 /** The file-changes card an integration review shows, in Git's words. */
@@ -142,21 +153,22 @@ export function integrationDocument(view: WriterIntegrationView, files: readonly
  */
 export async function prepareWriterIntegration(context: GitReadContext, selection: WriterIntegrationSelection & Pick<IntegrationPrepareInput, "files">) {
   selection = structuredClone(selection);
-  if (!selection.files.length) throw gitRefusal("git.error.integration-select");
+  if (!selection.files.length) throw gitRefusal("No files selected for integration", { key: "git.error.integration-select" });
   const names = selection.files.map(f => parseFilePath(f.path).join("/"));
-  if (new Set(names).size !== names.length) throw gitRefusal("git.error.integration-duplicate");
+  if (new Set(names).size !== names.length) throw gitRefusal("Duplicate integration path", { key: "git.error.integration-duplicate" });
   const read = async (client: PluginVcsClient = context.vcs) => {
-    const view = await readWriterIntegration({ ...context, vcs: client }, selection);
+    const { view, reasons } = await inspectIntegration({ ...context, vcs: client }, selection);
     const files = selection.files.map((selected, i) => {
       const file = view.files.find(f => f.path.join("/") === names[i]);
       if (selected.resolution !== undefined) {
         // A person's resolution of a conflict: bound to the exact three sides they merged, reviewed as the text to write.
-        if (!file?.conflict || file.revision !== selected.revision) throw gitChanged("git.error.integration-merge-stale");
-        if (hasConflictBlock(selected.resolution)) throw gitRefusal("git.error.integration-merge-markers");
-        if (selected.resolution === file.before_text) throw gitRefusal("git.error.integration-merge-same");
+        if (!file?.conflict || file.revision !== selected.revision) throw gitChanged("Merge inputs changed after preview", { key: "git.error.integration-merge-stale" });
+        if (hasConflictBlock(selected.resolution)) throw gitRefusal("Merged text still contains conflict markers", { key: "git.error.integration-merge-markers" });
+        if (selected.resolution === file.before_text) throw gitRefusal("Merged text matches the current file", { key: "git.error.integration-merge-same" });
         return { ...file, after_text: selected.resolution, after_mode: file.before_mode ?? file.after_mode };
       }
-      if (!file?.selectable || file.revision !== selected.revision) throw gitErrors.changed(file?.reason ?? gitSays("git.error.integration-changed"));
+      if (!file?.selectable || file.revision !== selected.revision) throw gitErrors.changed("Integration selection is unavailable or stale",
+        (file && reasons.get(file)) ?? { key: "git.error.integration-changed" });
       return file;
     });
     return { view, files };
@@ -166,7 +178,7 @@ export async function prepareWriterIntegration(context: GitReadContext, selectio
   return { view: prepared.view, files: prepared.files, document: integrationDocument(prepared.view, prepared.files), check: (client?: PluginVcsClient) => check(client), async execute(writer: PluginVcsWriteClient) {
     await check(writer);
     const unconfirmed = (error: unknown) =>
-      uncertainGitResult("git.error.uncertain-integration", { detail: error instanceof Error ? error.message : gitSays("git.error.integration-unconfirmed") }, error);
+      uncertainGitResult("Integration outcome is unknown", { key: "git.error.uncertain-integration" }, error);
     try {
       await writer.writeReviewedFiles({ directory: folder(selection.workspace_id), files: prepared.files.map(file => ({ path: file.path.join("/"),
         before_fingerprint: file.before_fingerprint ?? null, after_text: file.after_text ?? null, after_mode: file.after_text === null ? null : file.after_mode ?? null })) });
@@ -178,7 +190,7 @@ export async function prepareWriterIntegration(context: GitReadContext, selectio
     try {
       for (const file of prepared.files) {
         const actual = await outputSide({ ...context, vcs: writer }, selection.workspace_id, [...file.path]);
-        if (!same(actual, { text: file.after_text ?? null, mode: file.after_text === null ? null : file.after_mode ?? null })) throw gitRefusal("git.error.integration-after-mismatch");
+        if (!same(actual, { text: file.after_text ?? null, mode: file.after_text === null ? null : file.after_mode ?? null })) throw gitRefusal("Written file differs from the reviewed integration", { key: "git.error.integration-after-mismatch" });
       }
     } catch (error) {
       // Once the files are written, a failed readback is not proof of what they hold: the platform keeps that uncertainty.

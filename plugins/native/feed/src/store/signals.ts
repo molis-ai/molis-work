@@ -95,7 +95,7 @@ export class SignalsModule implements SignalsApi {
 
   private get(projectId: string, signalId: string): SignalRecord {
     const row = this.db.get("SELECT * FROM signals WHERE signal_id = ?", signalId) as Row | undefined;
-    if (!row) throw signalErrors.not_found("找不到这个 Signal");
+    if (!row) throw signalErrors.not_found("Signal not found", { key: "common.error.invalid" });
     return mapSignal(row, projectId);
   }
 

@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pageText } from "./fixtures/page-text.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
@@ -117,7 +118,9 @@ test("RAC-2605 a package installed in a partition is switched off and on and tak
   const answered = await fetch(home.origin + "/api/settings/plugin-permissions/disable", { method: "POST",
     headers: { origin: home.origin, "content-type": "application/json", "x-molis-work-control-token": home.controlToken }, body: JSON.stringify({ plugin_id: PACKAGE_PLUGIN_ID }) });
   assert.equal(answered.status, 400, await answered.clone().text());
-  assert.equal(((await answered.json()) as { code?: string }).code, undefined, "no action answered it");
+  // Nothing at this door answers it, so it is refused before any action runs: for lack of the one-time operation key, in the dictionary's words.
+  const text_key = "workbench.http.request-missing-valid-one-time-operation-key";
+  assert.deepEqual(await answered.json(), { code: "actions.input_invalid", error: pageText("zh")(text_key), text_key }, "no action answered it");
   assert.equal((await door.list())?.state, "running");
 
   const off = await door.disable();

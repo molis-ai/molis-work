@@ -8,6 +8,7 @@ import test from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ImagesConnections, ImagesService, imagesActions as actions, imagesManifest, IMAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-images";
 import { imageRuntimeFixture, imageTerminal, imageUntil, imageReply, IMAGE_PNG } from "./fixtures/images-runtime.js";
+import { pagePack } from "./fixtures/page-text.js";
 
 // W5-01-IMGPORT-02: one real Home supervisor, real action authority, real provider HTTP and persistent bytes.
 test("Images Runtime persists bytes, isolates projects and deduplicates concurrent requests", async t => {
@@ -15,7 +16,7 @@ test("Images Runtime persists bytes, isolates projects and deduplicates concurre
   const input = { request_id: "same-click", connection_id: connection.id, prompt: "纸雕狐狸" };
   const [first, repeated] = await Promise.all([client.invoke(actions.start, input), client.invoke(actions.start, input)]);
   assert.equal(first.job.id, repeated.job.id);
-  await assert.rejects(client.invoke(actions.start, { ...input, prompt: "不同内容" }), { code: "images.request_conflict" });
+  await assert.rejects(client.invoke(actions.start, { ...input, prompt: "不同内容" }), { code: "images.request_conflict", text_key: "images.error.generation-conflict" });
   const job = await imageTerminal(client, first.job.id); assert.equal(job.status, "succeeded"); assert.equal(f.calls.length, 1);
   assert.equal((await client.invoke(actions.start, input)).job.id, job.id); assert.equal(f.calls.length, 1);
   const image = await client.invoke(actions.image, { id: job.id, image_id: job.images[0]!.id });
@@ -35,7 +36,7 @@ test("W5-01-IMGPORT-02: two-job Home limit, cancellation and ignored late replie
   const { connection } = await f.connection(), one = f.client(), two = f.client("project-a");
   const input = (id: string) => ({ request_id: id, connection_id: connection.id, prompt: id });
   const a = await one.invoke(actions.start, input("one")), b = await two.invoke(actions.start, input("two"));
-  await assert.rejects(one.invoke(actions.start, input("three")), { code: "images.busy" });
+  await assert.rejects(one.invoke(actions.start, input("three")), { code: "images.busy", text_key: "images.error.busy", text_args: { count: 2 } });
   await imageUntil(() => replies.size === 2);
   assert.equal((await one.invoke(actions.cancel, { id: a.job.id })).job.status, "cancelled");
   const c = await one.invoke(actions.start, input("three")); await imageUntil(() => replies.size === 3);
@@ -297,7 +298,14 @@ test("RAC-2118 ordinary text keeps its edges: padding is trimmed, an empty size 
   assert.equal(padded.job.size, "a".repeat(64), "the stored size is the trimmed text"); await imageTerminal(client, padded.job.id);
   const none = await start("plain-empty", "");
   assert.equal(none.job.size, "", "an empty size means no size"); await imageTerminal(client, none.job.id);
-  await assert.rejects(start("plain-blank", "   "), { code: "images.invalid", message: /尺寸不能为空/ });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const localized = f.client("project-a", { locale });
+    const fields = pagePack("images", locale).messages;
+    for (const [field, label] of [["size", "images.result.size"], ["aspect_ratio", "images.result.ratio"]] as const) {
+      await assert.rejects(localized.invoke(actions.start, { request_id: "plain-blank", connection_id: connection.id, prompt: "普通边界", [field]: "   " }),
+        { code: "images.invalid", text_key: "images.error.field-blank", text_args: { field: fields[label] } });
+    }
+  }
 });
 
 test("RAC-2119 the action schema stays the outer gate for ids: a request id past its maximum is refused before Images is reached", async t => {

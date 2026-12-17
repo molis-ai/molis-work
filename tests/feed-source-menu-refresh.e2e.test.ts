@@ -1,4 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { observePageRefresh } from "./fixtures/plugin-frame-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from 'node:assert/strict';
@@ -476,4 +478,43 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
   // The DELETE is in flight once the question closes; wait for Feed's own record rather than for a fixed time.
   for (const deadline = Date.now() + limits.commit; lifecycle(dropped.source_id)?.decision === null && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(lifecycle(dropped.source_id), { status: 'disconnected', decision: 'delete_local_history' }, 'the confirmed question deletes with the local history');
+});
+
+test("Global search opens the selected source in its owner's declared record view", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed"), projectId = b.projectId!;
+  const service = createLocalFeedSourceService(b.store.db, projectId);
+  const create = async (name: string) => {
+    const { source } = await service.register({ kind: "web_query", query: name, name });
+    const { item } = service.feed.ingestItem({ source, externalId: name, title: "Article", summary: name, body: name,
+      occurredAt: new Date().toISOString(), attention: false });
+    return { name, source: source.source_id, item: item.item_id };
+  };
+  const first = await create("AlmanacOrion"), other = await create("IndigoShore");
+  // Fixtures wrote directly to the provider. Rebuild the index through the running project before opening the palette.
+  const host = b.localHost;
+  assert.ok(host);
+  const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  await host.actionClient(reference).invoke(await host.localPersonContext(reference), searchActions.rebuild, { scope: "project" });
+  const view = await pluginFrameBrowser(t, b, plugin);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, b.sessionId));
+  await view.clientReady();
+  const expectSource = async (row: typeof first, previous: typeof first) => {
+    // The menu changes before the reply with the new list arrives.
+    await view.waitFor(`document.querySelector('[data-feed-task-toggle="${row.source}"]')?.getAttribute('aria-current') === 'page'
+      && document.querySelector('[data-feed-entry-id][data-feed-item-id="${row.item}"]')?.checkVisibility()
+      && !document.querySelector('[data-feed-item-id="${previous.item}"]')?.checkVisibility()`, 15_000);
+    assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-entry-id]')]
+      .filter(entry => entry.checkVisibility()).map(entry => entry.dataset.feedItemId)`), [row.item]);
+  };
+  await view.click("[data-feed-rail-toggle]");
+  await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${other.source}"]`);
+  await expectSource(other, first);
+  await b.click("[data-global-search-open]");
+  await b.waitFor("document.activeElement === document.querySelector('[data-global-search]')");
+  await b.command("Input.insertText", { text: first.name }, b.sessionId);
+  const hit = `[data-global-search-hit][data-global-search-kind="source"][data-global-search-id="${first.source}"]`;
+  await b.waitFor(`document.querySelector('${hit}')?.checkVisibility()`, 15_000);
+  await b.click(hit);
+  await expectSource(first, other);
+  assert.equal(await b.evaluate("document.body.dataset.desktopSurface"), plugin);
 });

@@ -22,7 +22,7 @@ export function hostSupplement(input: AgentInputSend, prompts: readonly OwnedPro
   categories?: ReadonlySet<string>, roles?: readonly PromptUse[]): AgentInputSend {
   if (!prompts.length && !named.length && !categories?.size && !roles?.length) return input;
   const clauses = prompts.map(({ owner_id, prompt_id, body, class: kind }): SupplementClause => {
-    if (kind !== "internal") throw agentErrors.capability_unavailable("补充材料只能引用已登记的内部指令");
+    if (kind !== "internal") throw agentErrors.capability_unavailable("Supplements may reference only registered internal directives", { key: "common.error.invalid" });
     return { owner_id, prompt_id, class: kind, hash: promptHash(body) };
   });
   const marked: Marked = { ...input, key: input.key ?? `host.${randomUUID()}`, source: "host",

@@ -571,7 +571,8 @@ test("Web no longer exposes the old-DB migrate HTTP API", async () => {
     });
     const body = await response.text();
     assert.equal(response.status, 400);
-    assert.match(body, /请先选择一个 Molis Work 项目/);
+    const refusal = JSON.parse(body);
+    assert.deepEqual([refusal.code, refusal.text_key], ["actions.project_required", "workbench.project-navigation.choose-molis-work-project-first"]);
     assert.doesNotMatch(body, /迁移|来源 DB|legacy_database/);
   } finally {
     await new Promise<void>((resolve, reject) =>

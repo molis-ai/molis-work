@@ -3,25 +3,26 @@ import type { EditorView } from "prosemirror-view";
 import type { UiSideContext, UiPageMessages } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PAGES_PLUGIN_ID } from "./contract.js";
 import { focusComment, commentBlock } from "./editor-comments.js";
-import { commentErrorMessage } from "./comment-browser-types.js";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstCharacters } from "./browser/dom.js";
 interface CommentEditorState {
   messages: UiPageMessages;
   readonly selected: { id: string; version: number }|null;
   readonly editor: {view: EditorView}|null;
   readonly unshowable: boolean; readonly dirty: boolean;
-  workbench: HTMLElement; persistCurrent(): Promise<unknown>; showNote(message: string,error: boolean): void; translate(value: string): string;
+  workbench: HTMLElement; persistCurrent(): Promise<unknown>; showFailure(error: unknown): void; translate(value: string): string;
 }
 interface CommentCommand {
   context?: UiSideContext; command?: {request_id: string; kind: string; mark_id: string; index: number; version: number; note: string};
 }
 interface CommentAnswer {
   type: "molis:side-context-result"; object_id: string; request_id: string; text?: string; version?: number; found?: boolean; opened?: boolean; saved?: boolean; error?: string;
+  callId?: string; recovery?: string | null;
   notes?: Array<{index: number; text: string; note: string}>;
 }
 /** The editor owns notes and anchors. The side view only requests operations on the currently bound document. */
 export function bindComments(state: CommentEditorState): (markId: string|null) => Promise<void> {
-  const { workbench, persistCurrent, showNote }=state;
+  const { workbench, persistCurrent, showFailure }=state;
   const commentOpen = async (markId: string|null) => {
     if (!state.selected || !state.editor || state.unshowable) return;
     const id = state.selected.id;
@@ -32,7 +33,7 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
       if (markId) state.editor.view.state.doc.descendants(node => { if (node.isText && node.marks.some(mark => mark.type.name === 'comment' && mark.attrs.id === markId)) excerpts.push(node.text ?? ""); });
       const detail = { tab: `plugin:${PAGES_PLUGIN_ID}/comments`, target: { open_id: crypto.randomUUID(), page_id: id, mark_id: markId || null, excerpt: excerpts.join('') } };
       state.messages.send({ type: 'molis:side-open', ...detail });
-    } catch (error) { showNote(commentErrorMessage(error), true); }
+    } catch (error) { showFailure(error); }
   };
   workbench.querySelector('[data-pages-comments-open]')?.addEventListener('click', () => { void commentOpen(null); });
   const commentsCommand = async (message: CommentCommand) => {
@@ -65,7 +66,13 @@ export function bindComments(state: CommentEditorState): (markId: string|null) =
         state.editor.view.dispatch(state.editor.view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, note: command.note.trim() }));
         await persistCurrent(); answer.saved = true;
       } else return;
-    } catch (error) { answer.error = commentErrorMessage(error); }
+    } catch (error) {
+      // The side view receives only display words, the diagnostic ID and the named action.
+      answer.error = molisWorkRequest.text(error, uiText.text("pages.error.request"));
+      const id = (error as { callId?: unknown } | null)?.callId;
+      if (typeof id === "string") answer.callId = id;
+      answer.recovery = stepOf(error);
+    }
     state.messages.send({ ...answer });
   };
   state.messages.listen(message => {

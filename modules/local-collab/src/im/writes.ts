@@ -41,7 +41,7 @@ export class ImWrites {
               WHERE s.member_id=? AND r.client_id=?`).get(session.member_id,key)
           : this.db.prepare("SELECT fingerprint,result_json FROM im_receipts WHERE session_id=? AND client_id=?").get(session.id,key)) as { fingerprint: string; result_json: string } | undefined;
         if (prior) {
-          if (prior.fingerprint !== fingerprint) throw new ImError("im.client_id_conflict", "这个提交标识已用于另一项操作，请保留原消息并刷新", 409);
+          if (prior.fingerprint !== fingerprint) throw new ImError("im.client_id_conflict", "IM client request ID reused for a different operation", 409, { text_key: "workbench.local-collab.error.request-conflict" });
           return { result: JSON.parse(prior.result_json) as T, replayed: true };
         }
         let unchanged = false;
@@ -58,7 +58,7 @@ export class ImWrites {
   }
 
   createRoom(memberId: string, value: unknown): { room: ImRoom } {
-    const title = textInput(value, "群名称"), id = randomUUID(), now = new Date().toISOString();
+    const title = textInput(value, "room"), id = randomUUID(), now = new Date().toISOString();
     this.db.prepare("INSERT INTO im_rooms(id, title, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)")
       .run(id, title, memberId, now, now);
     this.db.prepare("INSERT INTO im_members(room_id, member_id, joined_at) VALUES (?, ?, ?)").run(id, memberId, now);
@@ -70,8 +70,8 @@ export class ImWrites {
     // The join takes a current credential only: 64 lowercase hex digits, hashed here as the one that rotates invitations does.
     const tokenHash = invitationTokenHash(value);
     const room = this.db.prepare<unknown[], { id: string }>("SELECT id FROM im_rooms WHERE invite_token_hash = ?").get(tokenHash);
-    if (room && this.reads.room(room.id).project_id) throw new ImError("im.project_invite", "请通过项目邀请加入讨论", 403);
-    if (!room) throw new ImError("im.invite_not_found", "邀请已失效，请向群创建者索取新链接", 404);
+    if (room && this.reads.room(room.id).project_id) throw new ImError("im.project_invite", "Project discussion requires a project invitation", 403, { text_key: "workbench.local-collab.error.project-invite-required" });
+    if (!room) throw new ImError("im.invite_not_found", "Room invitation not found", 404, { text_key: "workbench.local-collab.error.room-invite-expired" });
     const roomId = String(room.id);
     const added = this.db.prepare("INSERT OR IGNORE INTO im_members(room_id, member_id, joined_at) VALUES (?, ?, ?)")
       .run(roomId, memberId, new Date().toISOString());
@@ -80,11 +80,11 @@ export class ImWrites {
   }
 
   createThread(roomId: string, memberId: string, body: Record<string, unknown>, subjects: readonly ActionSubject[]): ImThreadState {
-    const title = textInput(body.title, "话题标题");
-    const source = body.source_message_id ? this.reads.message(roomId, textInput(body.source_message_id, "原消息", 100)) : null;
-    const firstBody = body.body === undefined && !subjects.length ? null : messageBody(body.body === undefined ? "" : body.body, subjects, "首条消息");
-    if (!source && firstBody === null) throw new ImError("im.empty_thread", "写下第一条消息再创建话题");
-    if (source && source.thread_id !== null) throw new ImError("im.invalid_source", "请从群聊里的原消息开话题");
+    const title = textInput(body.title, "thread");
+    const source = body.source_message_id ? this.reads.message(roomId, textInput(body.source_message_id, "id", 100)) : null;
+    const firstBody = body.body === undefined && !subjects.length ? null : messageBody(body.body === undefined ? "" : body.body, subjects, "first");
+    if (!source && firstBody === null) throw new ImError("im.empty_thread", "Thread lacks a source or initial message", 400, { text_key: "workbench.local-collab.error.first-message-required" });
+    if (source && source.thread_id !== null) throw new ImError("im.invalid_source", "Cannot start a thread from a thread reply", 400, { text_key: "workbench.local-collab.error.invalid-source" });
     const id = randomUUID(), now = new Date().toISOString();
     this.db.prepare(`INSERT INTO im_threads(id, room_id, title, source_message_id, created_by, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, roomId, title, source?.id ?? null, memberId, now, now);
@@ -100,15 +100,15 @@ export class ImWrites {
 
   send(roomId: string, threadId: string | null, memberId: string, value: unknown, subjects: readonly ActionSubject[], quoteId?: unknown): { message: ImMessage } {
     if (threadId) this.reads.thread(roomId, threadId);
-    const quote = quoteId ? this.reads.message(roomId, textInput(quoteId, "引用消息", 100)) : null;
-    return this.insertMessage(roomId, threadId, memberId, messageBody(value, subjects, "消息"), null, subjects, quote?.id ?? null);
+    const quote = quoteId ? this.reads.message(roomId, textInput(quoteId, "id", 100)) : null;
+    return this.insertMessage(roomId, threadId, memberId, messageBody(value, subjects, "message"), null, subjects, quote?.id ?? null);
   }
 
   share(roomId: string, threadId: string, memberId: string, body: Record<string, unknown>): { message: ImMessage } {
     this.reads.thread(roomId, threadId);
-    const reply = this.reads.message(roomId, textInput(body.message_id, "回复", 100));
-    if (reply.thread_id !== threadId) throw new ImError("im.invalid_reply", "这条回复不属于当前话题");
-    const note = body.body === undefined || body.body === "" ? "" : textInput(body.body, "分享说明");
+    const reply = this.reads.message(roomId, textInput(body.message_id, "id", 100));
+    if (reply.thread_id !== threadId) throw new ImError("im.invalid_reply", "Reply belongs to another thread", 400, { text_key: "workbench.local-collab.error.invalid-reply" });
+    const note = body.body === undefined || body.body === "" ? "" : textInput(body.body, "note");
     return this.insertMessage(roomId, null, memberId, note, reply.id, []);
   }
 

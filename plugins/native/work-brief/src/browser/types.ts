@@ -1,5 +1,5 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { BriefView } from "../actions.js";
 import type { AttentionItem, BriefChange, BriefProposal, BriefVersion, BriefVersionHead, Cite, Claim, NextMark, NextOption, ProposalConflict, SourceRow } from "../model.js";
@@ -56,6 +56,10 @@ export interface BriefPage {
   /** One of Work Brief's own actions, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;
   toast(message: string, failed?: boolean): void;
+  /** A failure as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
+  failure(error: unknown, steps?: UiFailureSteps): void;
+  /** Reads the brief again: how a write whose outcome is not known is checked. */
+  recheck?: () => Promise<unknown>;
   /** Runs work; a failure becomes a toast. */
   run(work: () => Promise<unknown>): void;
 }

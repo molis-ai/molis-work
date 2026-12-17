@@ -24,7 +24,7 @@ export function goalDeliverableRoutes(ports: GoalsRoutePorts): PluginRouteBindin
     goalsRoute("goals.deliverables-write", ports, async (context) => {
       const goalId = context.params.goalId!;
       const body = context.body;
-      if (typeof body.delivered !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "delivered 必须是 boolean"));
+      if (typeof body.delivered !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "delivered must be a boolean", { text_key: "common.error.invalid" }));
       // A work object is pinned on the spot and its new version handed in; a version already in the 成果库 is recorded as is.
       const subject = body.subject as { kind?: unknown; id?: unknown } | undefined;
       const value = body.reference as { version_uuid?: unknown } | undefined;
@@ -59,7 +59,7 @@ function goalArtifactInputRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
     goalsRoute("goals.artifact-inputs-write", ports, async (context) => {
       const goalId = context.params.goalId!;
       const body = context.body;
-      if (typeof body.used !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "used 必须是 boolean"));
+      if (typeof body.used !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "used must be a boolean", { text_key: "common.error.invalid" }));
       const value = body.reference as { version_uuid?: unknown } | undefined;
       const reference = { version_uuid: typeof value?.version_uuid === "string" ? value.version_uuid : "" };
       // A work object (not yet a version) taken as 「固定这一版」 is pinned through its owner first.

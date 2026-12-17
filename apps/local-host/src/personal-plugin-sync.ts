@@ -49,6 +49,6 @@ export function createPersonalCharacterRegistration(home:string,spaceId:string,u
   return versionedSyncRegistration({selection:declaration.selection,dependencies:[],title:declaration.title,
     content:createSyncJsonContent({spaceId,authorize:check}),locate:()=>'/settings/characters/',
     async refresh(){check();},async prepare(){check();},
-    withReplica(run){check();const {db:opened,release}=borrow(home,()=>charactersStore.replication(home,userId));try{return run(opened.replica({spaceId,authorize:check,conflictState:createSyncConflictState,canUploadProject:()=>false,project(){throw new Error('角色草稿不属于项目');},hasArtifact:()=>false}));}finally{release();}}
+    withReplica(run){check();const {db:opened,release}=borrow(home,()=>charactersStore.replication(home,userId));try{return run(opened.replica({spaceId,authorize:check,conflictState:createSyncConflictState,canUploadProject:()=>false,project(){throw new Error('Character drafts have no project');},hasArtifact:()=>false}));}finally{release();}}
   }, () => { check(); return JSON.stringify(databaseStamp(homeSqlitePath(home, 'home'))); }, check);
 }

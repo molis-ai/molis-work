@@ -6,7 +6,7 @@ import type { pluginPageRequest } from "./plugin-page-authority.js";
 
 type Page = Pick<NonNullable<ReturnType<typeof pluginPageRequest>>, "actor_id" | "install_id" | "plugin_id" | "project_id" | "beforeEffect" | "signal">;
 
-const refused = () => new ActionError("actions.forbidden", "这段对话不属于当前插件页面");
+const refused = () => new ActionError("actions.forbidden", "Conversation does not belong to the current plugin page", { text_key: "common.error.forbidden" });
 const frame = (value: AgentConversationBoardFrame) => `data: ${JSON.stringify(value)}\n\n`;
 
 /**
@@ -18,7 +18,7 @@ const frame = (value: AgentConversationBoardFrame) => `data: ${JSON.stringify(va
  */
 export async function followPluginBoard(page: Page, adapter: AgentRuntimeAdapter, session: AgentSessionRef, response: ServerResponse): Promise<void> {
   const boards = adapter.conversationBoard;
-  if (!boards) throw new ActionError("actions.unavailable", "这个运行时没有任务板");
+  if (!boards) throw new ActionError("actions.unavailable", "Runtime has no task board", { text_key: "common.error.unavailable" });
   const owner = (await adapter.readSession(session)).owner;
   if (owner?.project_id !== page.project_id || owner.plugin_id !== page.plugin_id || owner.install_id !== page.install_id || owner.actor_id !== page.actor_id) throw refused();
   await page.beforeEffect();

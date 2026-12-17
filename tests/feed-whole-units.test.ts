@@ -7,7 +7,7 @@ import test from "node:test";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SourcePullMaterial, SourcePullRequest } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { FEED_ACTION_PERMISSIONS, feedContentActions, toFeedPublicError } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, feedContentActions } from "@molis-ai/molis-work-plugin-feed";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { withMaterials, completedSourcePull, createTestSourcePull } from "./fixtures/source-pull.js";
@@ -112,10 +112,3 @@ test("BL-975 source sync: title and material preview stay whole, the summary kee
   }
 });
 
-test("BL-975 error summary: a thrown message keeps whole characters at 400 units; a short message is unchanged", () => {
-  const across = toFeedPublicError({ code: "feed.source_needs_auth", message: `${"m".repeat(399)}${GREEN}rest` }).safe_message;
-  assert.equal(across, "m".repeat(399));
-  whole(across, "error summary");
-  assert.equal(toFeedPublicError({ code: "feed.source_needs_auth", message: `${"m".repeat(398)}${GREEN}rest` }).safe_message, `${"m".repeat(398)}${GREEN}`);
-  assert.equal(toFeedPublicError({ code: "feed.source_needs_auth", message: "请重新连接账号" }).safe_message, "请重新连接账号");
-});

@@ -77,7 +77,7 @@ export function createNotificationDelivery(ports: NotificationDeliveryPorts) {
       try {
         const receipt = await ports.client.invoke(caller, receiver.reference, delivery) as PluginNotificationDeliveryReceipt;
         ports.signal?.throwIfAborted();
-        if (typeof receipt?.item_id !== "string") throw new ActionError("actions.output_invalid", "通知接收方没有返回有效回执");
+        if (typeof receipt?.item_id !== "string") throw new ActionError("actions.output_invalid", "Notification receiver returned no valid receipt", { text_key: "common.error.internal" });
         ports.queue.delivered(row.notification_id, receipt.item_id, new Date().toISOString());
         // The receiver kept the item and judging it failed afterwards (D4-d): delivered all the same, and logged by its code alone. The code
         // is the receiver's to give, so only one shaped like a code (`<owner>.<reason>`) is written to the log, never other text it sent.

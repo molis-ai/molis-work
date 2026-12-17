@@ -6,6 +6,7 @@ import { delegationError } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Acceptance's actions, pinned to their owner: a same-named plugin action never takes a delegated delivery (batch 113 W1-f). */
 const acceptanceActions = pinProvider(acceptanceContract, ACCEPTANCE_PROVIDER_ID);
@@ -38,7 +39,7 @@ export interface ListedRequirement { id: string; statement: string; expected?: s
 /** Written as the sub-task itself, before its first round: what it is measured against stands before it starts. */
 export async function hangRequirements(ports: DeliveryPorts, child: StoredWork, listed: readonly ListedRequirement[], assertCurrent: () => void, signal?: AbortSignal): Promise<void> {
   const port = await ports.acceptance?.(child, signal);
-  if (!port) throw delegationError("scope", "delegateRequirements", "逐项要求现在记不了（这项工作读不到要求与认可的能力）：子任务没有开始。去掉 requirements、把它们写进 acceptance 再委托");
+  if (!port) throw delegationError("scope", "delegateRequirements", "Requirements service unavailable for delegation", { key: "workbench.assistant.error.requirements-unavailable" });
   assertCurrent();
   await port.invoke(acceptanceActions.set, { subject: acceptanceSubjectOf(child), requirements: [...listed] });
 }
@@ -60,16 +61,16 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
   if (!work.delegated_by?.requirements || !ports.acceptance) return undefined;
   return { report: async (input, signal) => {
     const now = ports.store.get(ports.actorId, work.work_id), port = await ports.acceptance!(now, signal);
-    if (!port) throw delegationError("scope", "deliveryUnavailable", "这项工作现在记不了交付：什么都没有记。在答复里照实说明做了什么");
+    if (!port) throw delegationError("scope", "deliveryUnavailable", "Delivery service unavailable", { key: "workbench.assistant.error.delivery-unavailable" });
     const subject = acceptanceSubjectOf(now), before = (await port.invoke(acceptanceActions.read, { subjects: [subject] })).views[0]!;
     const ids = new Set(before.requirements.map(item => item.id));
     const unknown = [...input.checks.map(check => check.requirement_id), ...(input.touched ?? [])].find(id => !ids.has(id));
-    if (unknown !== undefined) throw delegationError("invalid", "deliveryRequirement", `清单里没有「${unknown}」这一项：什么都没有记。要求的编号是 ${[...ids].join(", ")}`);
-    if (before.round && !input.touched) throw delegationError("invalid", "deliveryTouched", "这不是第一次交付：用 touched 写明这一轮动了哪几项要求；什么都没有记");
+    if (unknown !== undefined) throw delegationError("invalid", "deliveryRequirement", "Delivery names an unknown requirement", { key: "workbench.assistant.error.requirement-missing", args: { item: unknown, items: listArg([...ids]) } });
+    if (before.round && !input.touched) throw delegationError("invalid", "deliveryTouched", "Follow-up delivery lacks changed requirements", { key: "workbench.assistant.error.delivery-changes" });
     // A requirement this round did not touch keeps what was found and decided on the version it stands on: a check of it against
     // the new version would only read as out of date.
     const touched = before.round ? new Set(input.touched) : ids, checks = input.checks.filter(check => touched.has(check.requirement_id));
-    if (!checks.length) throw delegationError("invalid", "deliveryChecks", "报告的各项都不在这一轮动到的要求里：什么都没有记。touched 写这一轮动到的项，checks 逐项报告它们");
+    if (!checks.length) throw delegationError("invalid", "deliveryChecks", "Delivery checks do not cover changed requirements", { key: "workbench.assistant.error.delivery-checks" });
     const latest = await ports.latestRun(await ports.host(), now), version = `v${before.round + 1}`;
     const made = ports.store.relations.forWork(identity(now)).filter(row => row.relation === "result").map(row => `${row.object.kind} ${row.object.id}${row.object.revision ? `@${row.object.revision}` : ""}`);
     await port.invoke(acceptanceActions.deliver, { subject, version, summary: [input.summary, made.length ? `产出的对象：${made.join(", ")}` : ""].filter(Boolean).join("\n"),

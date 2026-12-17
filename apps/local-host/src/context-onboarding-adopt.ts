@@ -165,12 +165,12 @@ export async function keepDrafts(home: string, journey: ContextJourney, ports: O
   const keep = new Set(journey.adoption?.keep ?? []), drafts = journey.drafts;
   if (!drafts?.batches.length || !keep.size || drafts.added || !drafts.plugin_id) return;
   const taker = ports.takers?.("drafts").find(one => one.plugin_id === drafts.plugin_id);
-  if (!taker?.drafts || !ports.take) throw new Error("起草待办的插件现在不可用，已确认内容仍保留；稍后可以继续保存");
+  if (!taker?.drafts || !ports.take) throw new ActionError("actions.plugin_unavailable", "Draft plugin unavailable during adoption", { text_key: "workbench.context-onboarding.error.draft-save", recovery: "retry_save" });
   const from = draftPartition(journey);
   if (from !== journey.project_id) {
     // Drafted in the personal space before the project was made: each batch goes to the project first, as the person's own move. A retry
     // finds a batch already there (`placement.same_location`) and goes on.
-    if (!ports.move) throw new Error("起草待办的插件现在不可用，已确认内容仍保留；稍后可以继续保存");
+    if (!ports.move) throw new ActionError("actions.plugin_unavailable", "Draft plugin unavailable during adoption", { text_key: "workbench.context-onboarding.error.draft-save", recovery: "retry_save" });
     for (const batch of drafts.batches) {
       await ports.move(home, { kind: taker.drafts.item_kind, id: batch.batch_id, project_id: from }, journey.project_id)
         .catch(error => { if (!(error instanceof ActionError && error.code === "placement.same_location")) throw error; });

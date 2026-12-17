@@ -27,7 +27,7 @@ export function normalizeCustomRssFeedUrl(value: string | undefined): string {
   const input = value?.trim() ?? "";
   if (!input) throw invalidCustomRssUrl();
   if (input.length > CUSTOM_RSS_MAX_URL_LENGTH) {
-    throw rssErrors.custom_url_invalid(`Custom RSS address is longer than the ${CUSTOM_RSS_MAX_URL_LENGTH}-character request limit; nothing was shortened`);
+    throw rssErrors.custom_url_invalid("Custom RSS URL exceeds the request limit", { key: "rss.error.address-too-long", args: { limit: CUSTOM_RSS_MAX_URL_LENGTH } });
   }
   let url: URL;
   try {
@@ -50,10 +50,10 @@ export function normalizeCustomRssFeedUrl(value: string | undefined): string {
     throw invalidCustomRssUrl();
   }
   if (isYouTubeHost(host)) {
-    throw rssErrors.use_youtube_channel("YouTube feeds must be added as an official public-channel source");
+    throw rssErrors.use_youtube_channel("YouTube feed requires a public channel source", { key: "rss.error.use-channel" });
   }
   if (isRedditHost(host)) {
-    throw rssErrors.use_official_reddit("Reddit cannot be added as a custom RSS URL");
+    throw rssErrors.use_official_reddit("Reddit is not supported as a custom RSS feed", { key: "rss.error.reddit-unsupported" });
   }
   url.hostname = host;
   return url.toString();
@@ -86,5 +86,5 @@ function hostIsOrUnder(hostname: string, root: string): boolean {
 
 
 function invalidCustomRssUrl(): ActionError {
-  return rssErrors.custom_url_invalid("Custom RSS must be an https:// URL with a public hostname and no credentials");
+  return rssErrors.custom_url_invalid("Invalid public HTTPS feed URL", { key: "rss.error.address-invalid" });
 }

@@ -6,11 +6,12 @@ import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-
 import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { headCommit, statusWithoutHelpers } from "./repository.js";
-import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
+import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { gitSays, gitText } from "./review-text.js";
-import { gitChanged, gitErrors, gitRefusal } from "./errors.js";
+import { gitChanged, gitErrors, gitRefusal, type GitReadText } from "./errors.js";
 import type { GitFileMode, GitOperation, WorkspaceGitResult, WorkspaceGitSummary } from "./types.js";
-import { folder, gitRunFailed, optionalGit, runFailure, runGit, type GitReadContext } from "./vcs.js";
+import { folder, optionalGit, runFailure, runGit, type GitReadContext } from "./vcs.js";
 
 /**
  * Committing, branching, pushing and opening a pull request, each as one person-reviewed operation (moved from the Host, batch 109-2).
@@ -22,11 +23,12 @@ import { folder, gitRunFailed, optionalGit, runFailure, runGit, type GitReadCont
  */
 
 /**
- * The reviewed write may have happened; the platform keeps it for reconciliation instead of retrying it. The message is Git's sentence in
- * the current language; `text` keeps its key and arguments for whoever shows it later.
+ * The review protocol's reconciliation signal with Git's words, as a refusal: in process it is the same `ActionError` the extension host
+ * rebuilds it into, so every reader keeps Git's key and arguments. The outcome is unknown, never retried; the cause stays private.
  */
-export function uncertainGitResult(key: string, args: TextArgs, cause: unknown): Error {
-  return Object.assign(new Error(gitSays(key, args), { cause }), { code: "EFFECT_RECONCILE_REQUIRED", text: gitText(key, args) });
+export function uncertainGitResult(message: string, text: ActionErrorText, cause: unknown): ActionError {
+  return new ActionError("EFFECT_RECONCILE_REQUIRED", message, { kind: "internal", recovery: "check_result", text_key: text.key,
+    ...(text.args ? { text_args: text.args } : {}), cause });
 }
 
 /**
@@ -48,7 +50,7 @@ const textKey = (error: unknown) => {
   return typeof text === "string" ? text : null;
 };
 /** Resolving a conflict replaced the index: whatever stopped it afterwards leaves the file and the index to be checked, not retried. */
-const uncertainResolve = (error: unknown) => uncertainGitResult("git.error.uncertain-resolve", { detail: errorText(error) }, error);
+const uncertainResolve = (error: unknown) => uncertainGitResult("Conflict resolution outcome is unknown", { key: "git.error.uncertain-resolve" }, error);
 
 const text = async (vcs: PluginVcsClient, workspaceId: string, args: readonly string[]) => (await runGit(vcs, folder(workspaceId), args)).trimEnd();
 const optional = async (vcs: PluginVcsClient, workspaceId: string, args: readonly string[]) => {
@@ -75,9 +77,9 @@ interface ConflictSnapshot { name: string; segments: string[]; text: string; fin
 async function readConflictSnapshot(context: GitReadContext, workspaceId: string, name: string): Promise<ConflictSnapshot> {
   const segments = parseFilePath(name.split("/"));
   const read = await context.files({ workspace_id: workspaceId, path: segments, kind: "text" });
-  if (read.outcome === "too-large") throw gitRefusal("git.error.conflict-too-large", { limit: read.limit });
-  if (read.outcome === "binary") throw gitRefusal("git.error.conflict-binary");
-  if (read.outcome !== "text") throw gitRefusal(read.outcome === "unsupported" ? "git.error.conflict-not-utf8" : "git.error.conflict-not-file");
+  if (read.outcome === "too-large") throw gitRefusal("Conflict file exceeds the text read limit", { key: "git.error.conflict-too-large", args: { limit: read.limit } });
+  if (read.outcome === "binary") throw gitRefusal("Conflict file is binary", { key: "git.error.conflict-binary" });
+  if (read.outcome !== "text") throw gitRefusal("Conflict file cannot be read as text", { key: read.outcome === "unsupported" ? "git.error.conflict-not-utf8" : "git.error.conflict-not-file" });
   return { name, segments, text: read.text, fingerprint: read.fingerprint, mode: read.mode ?? "100644" };
 }
 
@@ -116,22 +118,28 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
 }
 
 /** Whether a PR can be opened from here: GitHub CLI installed and signed in for the remote's host. Reads only. */
-export async function readPullRequestSupport(context: GitReadContext, workspaceId: string): Promise<Extract<WorkspaceGitResult, { outcome: "pr-support" }>> {
+type PullRequestSupport = Extract<WorkspaceGitResult, { outcome: "pr-support" }>;
+export async function readPullRequestSupport(context: GitReadContext, workspaceId: string): Promise<PullRequestSupport> {
+  const { reason, ...support } = await pullRequestSupport(context, workspaceId);
+  return { ...support, message: gitSays(reason.text_key, reason.text_args) };
+}
+
+async function pullRequestSupport(context: GitReadContext, workspaceId: string): Promise<Omit<PullRequestSupport, "message"> & { reason: GitReadText }> {
   const { vcs } = context;
   const summary = await readGitSummary(context, workspaceId);
   const remote = summary.remotes.find(item => item.name === (summary.upstream?.split("/")[0] ?? "origin")) ?? summary.remotes[0];
-  if (!remote) return { outcome: "pr-support", tool: "unsupported", host: null, message: gitSays("git.error.pr-support.no-remote") };
+  if (!remote) return { outcome: "pr-support", tool: "unsupported", host: null, reason: { text_key: "git.error.pr-support.no-remote" } };
   const host = /^(?:https?:\/\/|ssh:\/\/)?(?:[^@/]+@)?([^/:]+)[:/]/.exec(remote.url)?.[1] ?? null;
-  if (!host) return { outcome: "pr-support", tool: "unsupported", host: null, message: gitSays("git.error.pr-support.local", { name: remote.name, url: remote.url }),
+  if (!host) return { outcome: "pr-support", tool: "unsupported", host: null, reason: { text_key: "git.error.pr-support.local", text_args: { name: remote.name, url: remote.url } },
     local_remote: { name: remote.name, url: remote.url } };
-  if (!/github/i.test(host)) return { outcome: "pr-support", tool: "unsupported", host, message: gitSays("git.error.pr-support.other-host", { host }) };
+  if (!/github/i.test(host)) return { outcome: "pr-support", tool: "unsupported", host, reason: { text_key: "git.error.pr-support.other-host", text_args: { host } } };
   const installed = await vcs.available("gh") && await runGit(vcs, folder(workspaceId), ["--version"], { program: "gh" }).then(() => true, () => false);
-  if (!installed) return { outcome: "pr-support", tool: "missing", host, message: gitSays("git.error.pr-support.missing") };
+  if (!installed) return { outcome: "pr-support", tool: "missing", host, reason: { text_key: "git.error.pr-support.missing" } };
   try {
     await runGit(vcs, folder(workspaceId), ["auth", "status", `--hostname=${host}`], { program: "gh" });
-    return { outcome: "pr-support", tool: "ready", host, message: gitSays("git.error.pr-support.ready", { host }) };
+    return { outcome: "pr-support", tool: "ready", host, reason: { text_key: "git.error.pr-support.ready", text_args: { host } } };
   }
-  catch { return { outcome: "pr-support", tool: "unauthenticated", host, message: gitSays("git.error.pr-support.unauthenticated", { host }) }; }
+  catch { return { outcome: "pr-support", tool: "unauthenticated", host, reason: { text_key: "git.error.pr-support.unauthenticated", text_args: { host } } }; }
 }
 
 export interface PreparedGitOperation {
@@ -159,9 +167,9 @@ const ACTION_TOOL: Record<GitOperation["action"], string> = { commit: "git-commi
 /** A conflicted file as it stands, markers included, with the two sides' names. Reads only. */
 export async function readConflictFile(context: GitReadContext, workspaceId: string, file: string): Promise<{ outcome: "conflict-file"; path: string; text: string; conflicts: number; ours: string; theirs: string; revision: string }> {
   const summary = await readGitSummary(context, workspaceId);
-  if (!summary.conflicted.includes(file)) throw gitRefusal("git.error.no-conflict");
+  if (!summary.conflicted.includes(file)) throw gitRefusal("File has no unresolved conflict", { key: "git.error.no-conflict" });
   const read = await readConflictSnapshot(context, workspaceId, file);
-  if ((await readGitSummary(context, workspaceId)).revision !== summary.revision) throw gitChanged("git.error.conflict-changed-reading");
+  if ((await readGitSummary(context, workspaceId)).revision !== summary.revision) throw gitChanged("Conflict changed during read", { key: "git.error.conflict-changed-reading" });
   const merging = await optional(context.vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]);
   // A side Git cannot name is ":ours" or ":theirs", which the page says in the viewer's language.
   const theirs = merging ? (await optional(context.vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", merging])) ?? merging.slice(0, 8) : ":theirs";
@@ -181,7 +189,7 @@ async function mergeOutcome(context: GitReadContext, workspaceId: string, run: (
       // File names are data, listed as Git names them: the first eight, and "and more" past them.
       return gitText(after.conflicted.length > 8 ? "git.host.conflicts-more" : "git.host.conflicts", { count: after.conflicted.length, files: listArg(after.conflicted.slice(0, 8)) });
     }
-    throw uncertainGitResult(uncertainKey, { detail: errorText(error) }, error);
+    throw uncertainGitResult("Reviewed Git operation outcome is unknown", { key: uncertainKey }, error);
   }
 }
 
@@ -192,7 +200,7 @@ async function runLocalGitOperation(context: GitReadContext, workspaceId: string
     const after = await readGitSummary(context, workspaceId).catch(() => null);
     const changed = !after || after.revision !== summary.revision || after.branches.length !== summary.branches.length
       || after.branches.some((name, index) => name !== summary.branches[index]);
-    if (wasUncertainRun(error) || changed) throw uncertainGitResult(uncertainKey, { detail: errorText(error) }, error);
+    if (wasUncertainRun(error) || changed) throw uncertainGitResult("Reviewed Git operation outcome is unknown", { key: uncertainKey }, error);
     throw error;
   }
 }
@@ -202,26 +210,26 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
   operation = structuredClone(operation);
   const { vcs } = context, where = folder(workspaceId);
   const root = await repositoryRoot(vcs, workspaceId), summary = await readGitSummary(context, workspaceId);
-  if (summary.revision !== revision) throw gitChanged("git.error.changed-since-viewed");
+  if (summary.revision !== revision) throw gitChanged("Repository revision no longer matches the preview", { key: "git.error.changed-since-viewed" });
   const check = async (client: PluginVcsClient = vcs) => {
     const now = await readGitSummary({ ...context, vcs: client }, workspaceId);
-    if (now.revision !== revision) throw gitChanged("git.error.changed-during-review");
+    if (now.revision !== revision) throw gitChanged("Repository revision changed during review", { key: "git.error.changed-during-review" });
     if (operation.action === "merge" || operation.action === "pull") await clean(client);
   };
   const where2: PluginReviewField[] = [{ label_text: gitText("git.review.repository"), value: root },
     summary.branch ? field("git.review.field.branch", summary.branch) : worded("git.review.field.branch", gitText("git.branch.detached", { commit: summary.head_commit?.slice(0, 8) ?? "" }))];
-  if (summary.conflicted.length && !["commit", "resolve", "merge-abort"].includes(operation.action)) throw gitRefusal("git.error.unresolved-conflicts");
+  if (summary.conflicted.length && !["commit", "resolve", "merge-abort"].includes(operation.action)) throw gitRefusal("Unresolved conflicts block this operation", { key: "git.error.unresolved-conflicts" });
   // Merging needs a clean start: Git refuses when local changes would be overwritten, and a half-merged state is harder to read.
   // Untracked files do not count: Git merges around them, and refuses by itself if one would be overwritten.
-  const clean = async (client: PluginVcsClient = vcs) => { if (summary.merging) throw gitRefusal("git.error.merge-in-progress");
-    if (summary.staged.length || (await statusWithoutHelpers(client, workspaceId, ["--porcelain=v1", "--untracked-files=no"])).trim()) throw gitRefusal("git.error.uncommitted-before-merge"); };
+  const clean = async (client: PluginVcsClient = vcs) => { if (summary.merging) throw gitRefusal("Another merge is in progress", { key: "git.error.merge-in-progress" });
+    if (summary.staged.length || (await statusWithoutHelpers(client, workspaceId, ["--porcelain=v1", "--untracked-files=no"])).trim()) throw gitRefusal("Merge requires a clean index and working tree", { key: "git.error.uncommitted-before-merge" }); };
   switch (operation.action) {
     case "commit": {
       // The message goes to Git as written: only its edges are trimmed, and Git is told not to tidy it (`--cleanup=verbatim`).
       const message = operation.message.trim();
-      if (!message) throw gitRefusal("git.error.commit-message-missing");
-      if (!summary.staged.length && !summary.merging) throw gitRefusal("git.error.nothing-staged");
-      if (summary.conflicted.length) throw gitRefusal("git.error.commit-with-conflicts");
+      if (!message) throw gitRefusal("Commit message is empty", { key: "git.error.commit-message-missing" });
+      if (!summary.staged.length && !summary.merging) throw gitRefusal("No staged changes to commit", { key: "git.error.nothing-staged" });
+      if (summary.conflicted.length) throw gitRefusal("Cannot commit unresolved conflicts", { key: "git.error.commit-with-conflicts" });
       const staged = summary.staged.map(file => `${file.status} ${file.path}`).join("\n");
       return { tool: ACTION_TOOL.commit, action_text: gitText("git.host.sum-commit", { count: summary.staged.length }), boundary_text: gitText("git.review.boundary.commit"), check: client => check(client),
         fields: [...where2, field("git.review.field.message", message), staged ? field("git.review.field.staged", staged) : worded("git.review.field.staged", gitText("git.review.value.completing-merge"))],
@@ -233,18 +241,18 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
             return gitText("git.host.done-commit", { head });
           } catch (error) {
             if (wasNotDispatched(error)) throw error;
-            throw uncertainGitResult("git.error.uncertain-commit", { detail: errorText(error) }, error);
+            throw uncertainGitResult("Commit outcome is unknown", { key: "git.error.uncertain-commit" }, error);
           }
         } };
     }
     case "branch-create": {
       const name = operation.name.trim();
-      try { await runGit(vcs, where, ["check-ref-format", "--branch", name]); } catch { throw gitRefusal("git.error.branch-name-invalid", { name }); }
-      if (summary.branches.includes(name)) throw gitRefusal("git.error.branch-exists", { name });
+      try { await runGit(vcs, where, ["check-ref-format", "--branch", name]); } catch { throw gitRefusal("Git rejected the branch name", { key: "git.error.branch-name-invalid", args: { name } }); }
+      if (summary.branches.includes(name)) throw gitRefusal("Branch already exists", { key: "git.error.branch-exists", args: { name } });
       // The executor does not open `git branch`: a branch without switching is made by switching to it and back at the same commit, which
       // leaves every file as it was; on a detached HEAD there is no branch to go back to.
       const back = summary.branch;
-      if (!operation.checkout && !back) throw gitRefusal("git.error.detached-create-only");
+      if (!operation.checkout && !back) throw gitRefusal("Cannot create a branch without switching from detached HEAD", { key: "git.error.detached-create-only" });
       return { tool: ACTION_TOOL["branch-create"], action_text: gitText(operation.checkout ? "git.host.sum-create-switch" : "git.op.create-branch", { name }),
         boundary_text: gitText(operation.checkout ? "git.review.boundary.branch-create-switch" : "git.review.boundary.branch-create"), check: client => check(client),
         fields: [...where2, field("git.review.field.new-branch", name), summary.head_commit ? field("git.review.field.start", summary.head_commit.slice(0, 12)) : worded("git.review.field.start", gitText("git.review.value.no-commits"))],
@@ -259,8 +267,8 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     }
     case "branch-switch": {
       const name = operation.name.trim();
-      if (!summary.branches.includes(name)) throw gitRefusal("git.error.branch-missing", { name });
-      if (name === summary.branch) throw gitRefusal("git.error.already-on-branch");
+      if (!summary.branches.includes(name)) throw gitRefusal("Branch to switch to does not exist", { key: "git.error.branch-missing", args: { name } });
+      if (name === summary.branch) throw gitRefusal("Target branch is already checked out", { key: "git.error.already-on-branch" });
       const uncommitted = summary.staged.length + summary.unstaged;
       return { tool: ACTION_TOOL["branch-switch"], action_text: gitText("git.host.sum-switch", { name }), check: client => check(client),
         fields: [...where2, field("git.review.field.switch-to", name), worded("git.review.field.uncommitted", uncommitted ? gitText("git.review.value.uncommitted", { count: uncommitted }) : gitText("git.review.value.none"))],
@@ -274,15 +282,15 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     }
     case "push": return preparePush(context, workspaceId, summary, operation, where2, check);
     case "pr-create": {
-      const support = await readPullRequestSupport(context, workspaceId);
-      if (support.tool !== "ready") throw gitErrors.invalid(support.message);
-      if (!summary.branch) throw gitRefusal("git.error.pr-detached");
-      if (!summary.upstream || summary.ahead > 0) throw gitRefusal("git.error.pr-push-first");
+      const support = await pullRequestSupport(context, workspaceId);
+      if (support.tool !== "ready") throw gitErrors.invalid("Pull request creation is unavailable", { key: support.reason.text_key, args: support.reason.text_args });
+      if (!summary.branch) throw gitRefusal("Pull request requires a checked-out branch", { key: "git.error.pr-detached" });
+      if (!summary.upstream || summary.ahead > 0) throw gitRefusal("Pull request branch is not pushed", { key: "git.error.pr-push-first" });
       const base = operation.base.trim(), title = operation.title.trim(), body = operation.body.trim();
-      try { await runGit(vcs, where, ["check-ref-format", "--branch", base]); } catch { throw gitRefusal("git.error.pr-base-missing"); }
-      if (base === summary.branch) throw gitRefusal("git.error.pr-base-current");
+      try { await runGit(vcs, where, ["check-ref-format", "--branch", base]); } catch { throw gitRefusal("Invalid pull request base branch", { key: "git.error.pr-base-missing" }); }
+      if (base === summary.branch) throw gitRefusal("Pull request base is the current branch", { key: "git.error.pr-base-current" });
       // GitHub takes a pull request title of at most 256 characters: a longer one is refused with that reason, never cut.
-      if (!title || [...title].length > 256) throw gitRefusal("git.error.pr-title");
+      if (!title || [...title].length > 256) throw gitRefusal("Pull request title is empty or too long", { key: "git.error.pr-title" });
       return { tool: ACTION_TOOL["pr-create"], action_text: gitText("git.host.sum-pr", { branch: summary.branch, base }),
         boundary_text: gitText("git.review.boundary.pr-create", { host: support.host ?? "" }), check: client => check(client),
         fields: [...where2, field("git.review.field.base", base), field("git.review.field.title", title), body ? field("git.review.field.description", body) : worded("git.review.field.description", gitText("git.review.value.empty")),
@@ -295,15 +303,15 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
             return url ? gitText("git.host.done-pr", { url }) : gitText("git.review.detail.pr-created");
           } catch (error) {
             if (wasNotDispatched(error)) throw error;
-            throw uncertainGitResult("git.error.uncertain-pr", { detail: errorText(error) }, error);
+            throw uncertainGitResult("Pull request creation outcome is unknown", { key: "git.error.uncertain-pr" }, error);
           }
         } };
     }
     case "merge": {
       const branch = operation.branch.trim();
-      if (!summary.branch) throw gitRefusal("git.error.merge-detached");
-      if (!summary.branches.includes(branch)) throw gitRefusal("git.error.local-branch-missing", { branch });
-      if (branch === summary.branch) throw gitRefusal("git.error.merge-into-itself");
+      if (!summary.branch) throw gitRefusal("Cannot merge into detached HEAD", { key: "git.error.merge-detached" });
+      if (!summary.branches.includes(branch)) throw gitRefusal("Local merge source does not exist", { key: "git.error.local-branch-missing", args: { branch } });
+      if (branch === summary.branch) throw gitRefusal("Cannot merge a branch into itself", { key: "git.error.merge-into-itself" });
       await clean();
       const target = summary.branch;
       return { tool: ACTION_TOOL.merge, action_text: gitText("git.host.sum-merge", { branch, into: target }), boundary_text: gitText("git.review.boundary.merge"), check: client => check(client),
@@ -314,7 +322,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
         } };
     }
     case "pull": {
-      if (!summary.branch || !summary.upstream) throw gitRefusal("git.error.pull-no-upstream");
+      if (!summary.branch || !summary.upstream) throw gitRefusal("Pull requires a branch with an upstream", { key: "git.error.pull-no-upstream" });
       await clean();
       const upstream = summary.upstream;
       return { tool: ACTION_TOOL.pull, action_text: gitText("git.host.sum-pull", { upstream, branch: summary.branch }), boundary_text: gitText("git.review.boundary.pull"), check: client => check(client),
@@ -326,15 +334,15 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     }
     case "resolve": {
       const file = operation.path, content = operation.content;
-      if (!summary.conflicted.includes(file)) throw gitRefusal("git.error.no-conflict");
-      if (hasConflictBlock(content)) throw gitRefusal("git.error.resolution-has-markers");
+      if (!summary.conflicted.includes(file)) throw gitRefusal("File has no unresolved conflict", { key: "git.error.no-conflict" });
+      if (hasConflictBlock(content)) throw gitRefusal("Resolution still contains conflict markers", { key: "git.error.resolution-has-markers" });
       const reviewed = await readConflictSnapshot(context, workspaceId, file);
       const index = (await vcs.indexState({ directory: where })).checksum;
       await check();
       const checkResolve = async (client: PluginVcsClient = vcs) => {
         await check(client);
-        if ((await readConflictSnapshot({ ...context, vcs: client }, workspaceId, file)).fingerprint !== reviewed.fingerprint) throw gitChanged("git.error.conflict-changed-during-review");
-        if ((await client.indexState({ directory: where })).checksum !== index) throw gitChanged("git.error.index-changed-during-review");
+        if ((await readConflictSnapshot({ ...context, vcs: client }, workspaceId, file)).fingerprint !== reviewed.fingerprint) throw gitChanged("Conflict file changed during review", { key: "git.error.conflict-changed-during-review" });
+        if ((await client.indexState({ directory: where })).checksum !== index) throw gitChanged("Index changed during conflict review", { key: "git.error.index-changed-during-review" });
       };
       return { tool: ACTION_TOOL.resolve, action_text: gitText("git.op.resolve-file", { path: file }), boundary_text: gitText("git.review.boundary.resolve"), check: client => checkResolve(client),
         fields: [...where2, field("git.review.field.file", file)],
@@ -349,7 +357,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
         } };
     }
     case "merge-abort": {
-      if (!summary.merging) throw gitRefusal("git.error.no-merge");
+      if (!summary.merging) throw gitRefusal("No merge to abort", { key: "git.error.no-merge" });
       return { tool: ACTION_TOOL["merge-abort"], action_text: gitText("git.op.merge-abort"), boundary_text: gitText("git.review.boundary.merge-abort"), check: client => check(client),
         fields: [...where2],
         async execute(writer) {
@@ -368,18 +376,18 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
   where2: PluginReviewField[], check: (client?: PluginVcsClient) => Promise<void>): Promise<PreparedGitOperation> {
   const { vcs } = context, where = folder(workspaceId);
   const targets = summary.remotes.filter(item => item.name === operation.remote);
-  if (!targets.length) throw gitRefusal("git.error.remote-missing", { remote: operation.remote });
-  if (!summary.branch) throw gitRefusal("git.error.push-detached");
-  if (!summary.head_commit) throw gitRefusal("git.error.push-no-commits");
+  if (!targets.length) throw gitRefusal("Push remote does not exist", { key: "git.error.remote-missing", args: { remote: operation.remote } });
+  if (!summary.branch) throw gitRefusal("Cannot push detached HEAD", { key: "git.error.push-detached" });
+  if (!summary.head_commit) throw gitRefusal("Branch has no commit to push", { key: "git.error.push-no-commits" });
   const sameTarget = summary.upstream === `${operation.remote}/${summary.branch}`;
-  if (sameTarget && summary.ahead === 0) throw gitRefusal("git.error.push-nothing");
+  if (sameTarget && summary.ahead === 0) throw gitRefusal("No commits ahead of the push target", { key: "git.error.push-nothing" });
   const name = operation.remote, branch = summary.branch, commit = summary.head_commit;
   const setUpstream = operation.set_upstream || !summary.upstream;
   const fetch = await configured(vcs, workspaceId, `remote.${name}.fetch`);
   const branchRemote = await configured(vcs, workspaceId, `branch.${branch}.remote`), branchMerge = await configured(vcs, workspaceId, `branch.${branch}.merge`);
   const checkPush = async (client: PluginVcsClient = vcs) => {
     await check(client);
-    if (await configured(client, workspaceId, `remote.${name}.fetch`) !== fetch) throw gitChanged("git.error.push-config-changed");
+    if (await configured(client, workspaceId, `remote.${name}.fetch`) !== fetch) throw gitChanged("Remote fetch configuration changed during review", { key: "git.error.push-config-changed" });
   };
   return { tool: "git-push", action_text: gitText("git.host.sum-push", { branch, name }),
     boundary_text: gitText(setUpstream ? "git.review.boundary.push-set-upstream" : "git.review.boundary.push", { commit: commit.slice(0, 12) }), check: client => checkPush(client),
@@ -394,16 +402,16 @@ async function preparePush(context: GitReadContext, workspaceId: string, summary
         args: ["push", "--no-force", "--no-follow-tags", "--recurse-submodules=no", "--end-of-options", name, `${commit}:refs/heads/${branch}`] }); }
       catch (error) {
         if (wasNotDispatched(error)) throw error;
-        throw uncertainGitResult("git.error.uncertain-push", { detail: errorText(error) }, error);
+        throw uncertainGitResult("Push outcome is unknown", { key: "git.error.uncertain-push" }, error);
       }
-      if (out.exit_code !== 0) throw uncertainGitResult("git.error.uncertain-push", { detail: gitRunFailed(out).message }, null);
+      if (out.exit_code !== 0) throw uncertainGitResult(`Push exited with status ${out.exit_code} and delivery is unconfirmed`, { key: "git.error.uncertain-push" }, null);
       if (setUpstream) {
         if (await configured(writer, workspaceId, `branch.${branch}.remote`) !== branchRemote || await configured(writer, workspaceId, `branch.${branch}.merge`) !== branchMerge
           || await configured(writer, workspaceId, `remote.${name}.fetch`) !== fetch) return gitText("git.host.push-kept", { name });
         try {
           await runGit(writer, where, ["config", "--local", `branch.${branch}.remote`, name]);
           await runGit(writer, where, ["config", "--local", `branch.${branch}.merge`, `refs/heads/${branch}`]);
-        } catch (error) { throw uncertainGitResult("git.error.uncertain-push-upstream", { name, detail: errorText(error) }, error); }
+        } catch (error) { throw uncertainGitResult("Push succeeded but upstream configuration failed", { key: "git.error.uncertain-push-upstream", args: { name } }, error); }
       }
       return gitText("git.host.done-push", { name, ref: (out.stderr.split("\n").find(line => /->/.test(line)) ?? branch).trim() });
     } };
@@ -421,7 +429,7 @@ async function resolveConflict(writer: PluginVcsWriteClient, workspaceId: string
   const index = await scratch.index({ directory: where, from: "live", name: "index" });
   const oid = (await runGit(writer, where, ["hash-object", "-w", "--stdin"], { stdin: content, scratch_index: index })).trim();
   const converted = (await runGit(writer, where, ["hash-object", "--stdin", `--path=${reviewed.name}`], { stdin: content })).trim();
-  if (converted !== oid) throw gitRefusal("git.error.resolution-filtered");
+  if (converted !== oid) throw gitRefusal("Git conversion would change the reviewed resolution", { key: "git.error.resolution-filtered" });
   // While writing the index Git can recheck other entries whose timestamps match the index's: no filters, no hooks.
   const quiet = { scratch_index: index, presets: ["no-hooks", "no-content-filters"] } as const;
   await runGit(writer, where, ["update-index", "-z", "--index-info"], { ...quiet, stdin: `0 ${"0".repeat(oid.length)}\t${reviewed.name}\0${reviewed.mode} ${oid}\t${reviewed.name}\0` });

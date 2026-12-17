@@ -48,25 +48,24 @@ test("L7: failure explanations read structured error_code and stop_category fiel
   assert.equal(words.explainFailure({ error_code: "AGENT_BUDGET_EXCEEDED", stop_category: "budget" })?.titleKey, "coding.failure.budget");
   assert.equal(words.explainFailure({ error_code: "AGENT_BUDGET_EXCEEDED", stop_category: "turn-limit" })?.titleKey, "coding.failure.turns");
   assert.equal(words.explainFailure({ error_code: "MODEL_NETWORK_FAILED", stop_category: "model-idle" })?.titleKey, "coding.failure.quiet");
-  assert.equal(words.explainFailure({ error_code: "MODEL_NETWORK_FAILED", stop_category: "network" })?.titleKey, "coding.failure.network");
-  assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "rate-limit" })?.titleKey, "coding.failure.rate-limit");
-  assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "service-unavailable" })?.titleKey, "coding.failure.server");
-  assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "auth" })?.titleKey, "coding.failure.denied");
+  // A model call the provider failed reads from the platform's reason (the same as a single call), whatever the runtime's code.
+  const reasons = [["unreachable", "network"], ["rate_limited", "rate-limit"], ["quota_exhausted", "quota"], ["provider_failed", "server"],
+    ["key_rejected", "denied"], ["permission_denied", "permission"], ["request_refused", "provider"], ["timed_out", "timeout"],
+    ["context_overflow", "context"], ["response_invalid", "response"], ["content_refused", "refused"], ["output_truncated", "truncated"]] as const;
+  for (const [model_failure, kind] of reasons) {
+    assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "model-failed", model_failure })?.titleKey, `coding.failure.${kind}`, model_failure);
+  }
   assert.equal(words.explainFailure({ error_code: "MODEL_HTTP_ERROR", stop_category: "model-error" })?.titleKey, "coding.failure.provider");
-  assert.equal(words.explainFailure({ error_code: "CREDENTIAL_EXPIRED", stop_category: "auth" })?.titleKey, "coding.failure.credential");
+  assert.equal(words.explainFailure({ error_code: "CREDENTIAL_EXPIRED", stop_category: "model-error" })?.titleKey, "coding.failure.credential");
   assert.equal(words.explainFailure({ error_code: "EFFECT_NOT_AUTHORIZED" })?.titleKey, "coding.failure.not-authorized");
   assert.equal(words.explainFailure({ stop_category: "time-limit" })?.titleKey, "coding.failure.timeout");
-  assert.equal(words.explainFailure({ stop_category: "context-overflow" })?.titleKey, "coding.failure.context");
   assert.equal(words.explainFailure({ stop_category: "compaction-failed" })?.titleKey, "coding.failure.compaction");
-  assert.equal(words.explainFailure({ error_code: "MODEL_RESPONSE_INVALID" })?.titleKey, "coding.failure.response");
-  assert.equal(words.explainFailure({ stop_category: "refused" })?.titleKey, "coding.failure.refused");
-  assert.equal(words.explainFailure({ stop_category: "output-truncated" })?.titleKey, "coding.failure.truncated");
-  assert.equal(words.explainFailure({ stop_category: "request-refused" })?.titleKey, "coding.failure.provider");
-  assert.equal(words.explainFailure({ stop_category: "request-refused" })?.hintKey, "coding.failure.provider.hint");
+  // A runtime code alone never stands in for the provider's reason: without `model_failure` a model code explains nothing.
+  assert.equal(words.explainFailure({ error_code: "MODEL_RESPONSE_INVALID" }), null);
   assert.equal(words.explainFailure({}), null, "absent structured fields produce no guessed explanation");
   for (const locale of ["zh", "en", "ja"] as const) {
     const read = pageText(locale, "coding");
-    assert.deepEqual(codingTimelineWords(read).explainFailure({ stop_category: "request-refused" }), {
+    assert.deepEqual(codingTimelineWords(read).explainFailure({ stop_category: "model-failed", model_failure: "request_refused" }), {
       titleKey: "coding.failure.provider",
       hintKey: "coding.failure.provider.hint",
       title: read("coding.failure.provider"),

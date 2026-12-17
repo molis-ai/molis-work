@@ -7,7 +7,7 @@ import type { BrowserPage } from "./browser-host.js";
 import { BrowserSurfaceNodes } from "./surface-nodes.js";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
-const unavailable = () => browserErrors.load_failed("That browser observation is unavailable. Observe the page again.");
+const unavailable = () => browserErrors.load_failed("Browser observation expired", { key: "workbench.computer.error.observation-expired" });
 
 /** The retained observation, screenshot allowlist and activity timer belong to this context, never a session name. */
 export class BrowserSurfaceRound {
@@ -25,16 +25,16 @@ export class BrowserSurfaceRound {
 
   assertCurrent = (): void => {
     requireSynchronous(this.context.assertCurrent());
-    if (!this.live) throw browserErrors.load_failed("原轮次的浏览器已释放");
-    if (!this.enabled()) throw new ActionError("actions.forbidden", "用户关掉了「允许助理使用侧栏浏览器」：不能再查看或操作这个页面。");
-    if (this.page.controlMode === "taken-over") throw browserErrors.load_failed("用户已接手这个页面，助理暂停操作。等用户交还后，先重新观察页面。");
+    if (!this.live) throw browserErrors.load_failed("Browser round released", { key: "workbench.prologue.error.surface-released" });
+    if (!this.enabled()) throw new ActionError("actions.forbidden", "Assistant browser access disabled", { text_key: "workbench.side-panel-browser.assistant-no-longer-uses-side-panel-browser" });
+    if (this.page.controlMode === "taken-over") throw browserErrors.load_failed("Person took over the browser", { key: "workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand" });
     const state = this.page.snapshot();
-    if (this.page.sourceKnown && !state.origin && state.url !== "") throw browserErrors.load_failed("这个页面的来源不能用于助理操作");
-    if (this.blocked(state.origin)) throw new ActionError("actions.forbidden", "用户禁止助理查看或操作这个网站。");
+    if (this.page.sourceKnown && !state.origin && state.url !== "") throw browserErrors.load_failed("Page has no web origin", { key: "workbench.browser.error.unsupported-page" });
+    if (this.blocked(state.origin)) throw new ActionError("actions.forbidden", "Assistant access to this site is blocked", { text_key: "workbench.browser.error.site-blocked" });
   };
   assertDestination(url: string): void {
     this.assertCurrent();
-    if (this.blocked(new URL(url).origin)) throw new ActionError("actions.forbidden", "用户禁止助理打开这个网站。");
+    if (this.blocked(new URL(url).origin)) throw new ActionError("actions.forbidden", "Navigation to this site is blocked", { text_key: "workbench.browser.error.site-blocked" });
   }
 
   async ready(): Promise<void> {
@@ -51,12 +51,12 @@ export class BrowserSurfaceRound {
     const session = await this.page.session(original);
     original(); session.assertCurrent();
     if (expected && (expected.identity !== this.identity(session.targetId) || expected.scope !== (this.page.snapshot().origin || "about:blank"))) {
-      throw browserErrors.load_failed("原观察的页面或来源已变化，请重新观察。");
+      throw browserErrors.load_failed("Observed page or origin changed", { key: "workbench.prologue.error.surface-changed" });
     }
     const url = this.page.snapshot().url, takeovers = this.page.takeoverCount;
     const assertCurrent = () => {
       original(); session.assertCurrent();
-      if (this.page.snapshot().url !== url || this.page.takeoverCount !== takeovers) throw browserErrors.load_failed("先前观察的页面已变化，请重新观察页面后再操作。");
+      if (this.page.snapshot().url !== url || this.page.takeoverCount !== takeovers) throw browserErrors.load_failed("Page URL or takeover count changed", { key: "workbench.prologue.error.surface-changed" });
     };
     return { ...session, assertCurrent,
       send: (method: string, params: Record<string, unknown> = {}, beforeSend?: () => void) => session.send(method, params, () => { assertCurrent(); requireSynchronous(beforeSend?.()); }),

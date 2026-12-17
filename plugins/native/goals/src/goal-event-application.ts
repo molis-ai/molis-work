@@ -71,13 +71,13 @@ export class GoalEventApplication {
 
   createIntent(input: CreateGoalIntentInput, options?: { hangRequirements?: boolean; definition?: IntentDefinition }): CreateGoalIntentResult {
     const title = input.title?.trim();
-    if (!title) throw new ActionError("goals.goal.title_required", "意图创建只需要能辨认的标题");
+    if (!title) throw new ActionError("goals.goal.title_required", "A goal needs a title", { text_key: "goals.error.goal.title-required" });
     const outcome = input.outcome?.trim() ?? "";
     const why = input.why?.trim() ?? "";
     const businessLogic = input.business_logic?.trim() ?? "";
     const priority = input.priority;
     if (priority != null && (!Number.isFinite(priority) || priority < 0 || priority > 100)) {
-      throw new ActionError("goals.goal.priority_invalid", "priority 必须是 0 到 100 的数字");
+      throw new ActionError("goals.goal.priority_invalid", "Goal priority must be a number from 0 to 100", { text_key: "goals.error.priority-invalid" });
     }
     const hangRequirements = options?.hangRequirements !== false;
     const hash = intentHash(input, options?.definition);
@@ -206,7 +206,7 @@ export class GoalEventApplication {
     const limit = query.limit ?? 20;
     const workStatus = query.work_status;
     if (workStatus != null && !goalEventWorkStatuses.includes(workStatus)) {
-      throw new ActionError("goals.goal_list.invalid_status", "不支持的工作状态");
+      throw new ActionError("goals.goal_list.invalid_status", "Unsupported goal work status", { text_key: "goals.error.status-invalid" });
     }
     let cursor = query.after_cursor === undefined ? null : parseDirectoryCursor(query.after_cursor);
     const items: GoalEventDirectoryItem[] = [];
@@ -312,7 +312,7 @@ export class GoalEventApplication {
     if (!persist) {
       throw new ActionError(
         "goals.event_decision.untrusted_actor",
-        "用户决定必须经 Host 受保护入口与 Governance 来源校验，不能由 Runtime 自填",
+        "Missing trusted decision recorder", { text_key: "common.error.invalid" },
       );
     }
     return this.ports.events.state.recordTrustedDecision(input, (normalized) => persist(normalized));
@@ -340,7 +340,7 @@ export class GoalEventApplication {
 
   private requireGoal(projectId: string, goalId: string): GoalRecord {
     const goal = this.ports.query.getGoal(projectId, goalId);
-    if (!goal) throw new ActionError("goals.not_found", `找不到这个 Goal: ${goalId}`, { kind: "not_found" });
+    if (!goal) throw new ActionError("goals.not_found", "Goal not found", { kind: "not_found", text_key: "goals.error.not-found" });
     return goal;
   }
 }
@@ -428,7 +428,7 @@ function parseDirectoryCursor(cursor: string): { updated_at: string; goal_id: st
   const updated_at = separator >= 0 ? cursor.slice(0, separator) : "";
   const goal_id = separator >= 0 ? cursor.slice(separator + 1) : "";
   if (!DIRECTORY_CURSOR_TIME.test(updated_at) || !goal_id || !Number.isFinite(Date.parse(updated_at))) {
-    throw new ActionError("goals.goal_list.invalid_cursor", "列表游标无效");
+    throw new ActionError("goals.goal_list.invalid_cursor", "Invalid goal list cursor", { text_key: "common.error.invalid" });
   }
   return { updated_at, goal_id };
 }

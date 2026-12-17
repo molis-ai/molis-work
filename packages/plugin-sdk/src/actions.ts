@@ -39,7 +39,7 @@ export function defineAction<Input, Output>(
   handle: (context: ActionExecutionContext, input: Input) => Output | Promise<Output>,
 ): { readonly definition: ActionDefinition<Input, Output>; readonly handler: ActionHandlerBinding } {
   const problems = inspectActionDeclarations([definition], undefined);
-  if (problems.length) throw new Error(problems.join("；"));
+  if (problems.length) throw new Error("Invalid action declaration", { cause: problems });
   return {
     definition: structuredClone(definition),
     handler: bindActionHandler(definition, (input, context) => handle(context, input)),
@@ -57,6 +57,6 @@ export function hostBoundSession(caller: { readonly audience?: string; readonly 
 
 /** The project a project-scoped action was called in. The Kernel refuses such a call without one; this hands the handler the id as a string. */
 export function callerProject(caller: Pick<ActionCallContext, "project_id">): string {
-  if (!caller.project_id) throw new ActionError("actions.project_required", "请选择项目");
+  if (!caller.project_id) throw new ActionError("actions.project_required", "Action requires a project", { text_key: "workbench.assistant.error.project-required" });
   return caller.project_id;
 }

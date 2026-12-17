@@ -47,13 +47,13 @@ export class MemoryDuplicates {
     const key = importing ? "import-duplicate" : "duplicate", mark = this.ports.operations.find(caller, key);
     const same = mark ? entries.find(one => one.entry.memory_id === mark.memory_id && one.scope === mark.scope && one.owner === mark.owner)
       : entries.find(one => matches(one) && !isExpired(one.meta, this.ports.now())) ?? entries.find(matches);
-    if (mark && (!same || !matches(same))) throw memoryErrors.conflict("原重复项已变化或不可用，不能另建条目");
+    if (mark && (!same || !matches(same))) throw memoryErrors.conflict("Duplicate target changed or is unavailable", { key: "workbench.settings.this-memory-has-changed-or-is-unavailable-return" });
     if (mark || same && !retrying) return this.selected(caller, input, same!, appliesText, key, unsaid);
     if (retrying && !this.ports.operations.find(caller, "append")
       && !(input.replaces && this.ports.operations.find(caller, `replace:${input.replaces}`))
       && !this.ports.operations.find(caller, "restatement")
       && !this.ports.operations.find(caller, "propose") && !this.ports.operations.find(caller, "candidate-hold"))
-      throw memoryErrors.conflict("原保存没有可核对的创建、变更或重复决定，请核对原操作，不能重新选择目标");
+      throw memoryErrors.conflict("Original save has no verifiable decision", { key: "workbench.memory.error.check-result" });
     return null;
   }
 
@@ -64,7 +64,7 @@ export class MemoryDuplicates {
     const matches = (one: Located) => visibleTo(caller, one.meta) && sameRestatement(one.entry.text, text);
     const target = prior ? entries.find(one => one.entry.memory_id === prior.memory_id && one.scope === prior.scope && one.owner === prior.owner)
       : allowed && !retrying ? entries.find(matches) : undefined;
-    if (prior && (!allowed || !target || !matches(target))) throw memoryErrors.conflict("原记忆版本已变化或不可用，不能改选另一条记忆");
+    if (prior && (!allowed || !target || !matches(target))) throw memoryErrors.conflict("Original memory version changed or is unavailable", { key: "workbench.settings.this-memory-has-changed-or-is-unavailable-return" });
     if (!target) return null;
     await this.ports.beforeEffect?.();
     caller.signal?.throwIfAborted();
@@ -85,13 +85,13 @@ export class MemoryDuplicates {
       scope: same.scope, owner: same.owner, memory_id: same.entry.memory_id, expected_version: previous?.expected_version ?? same.entry.version,
       ...(!importing ? { evidence_count: input.evidence.length } : {}) });
     if (![skipKind, ...(!unsaid ? [adoptKind] : [])].includes(mark.kind) || !Number.isSafeInteger(mark.expected_version) || mark.expected_version! < 1)
-      throw memoryErrors.conflict("原重复决定不完整或来源已改变，不能猜测恢复");
+      throw memoryErrors.conflict("Duplicate decision is incomplete or its source changed", { key: "common.error.conflict" });
     if (adopting) this.assertAdoption(input, same, mark.expected_version!);
     if (mark.phase === "committed") {
       const current = await this.ports.scopes.find(caller, same.entry.memory_id);
       if (current.scope !== mark.scope || current.owner !== mark.owner || mark.result?.outcome !== "duplicate"
         || mark.result.memory_id !== current.entry.memory_id || mark.result.version !== current.entry.version)
-        throw memoryErrors.conflict("原重复项已有后继版本，不能重放旧决定");
+        throw memoryErrors.conflict("Duplicate target has a newer version", { key: "workbench.memory.error.memory-changed" });
       if (adopting) this.assertAdoption(input, current, mark.expected_version!);
       await this.ports.beforeEffect?.();
       caller.signal?.throwIfAborted();
@@ -99,7 +99,7 @@ export class MemoryDuplicates {
     }
     const facts = operations.find(caller, `facts:${same.entry.memory_id}`);
     if (same.entry.version !== mark.expected_version && !(adopting && facts && same.entry.version === mark.expected_version! + 1))
-      throw memoryErrors.conflict("原重复项已有后继版本，不能采用后来内容");
+      throw memoryErrors.conflict("Duplicate target has a newer version", { key: "workbench.memory.error.memory-changed" });
     if (adopting) {
       // At the original version retain the existing append-and-trim semantics. After a possible commit,
       // use its whole evidence unchanged; the matching tail is only input validation, never a receipt.
@@ -108,15 +108,15 @@ export class MemoryDuplicates {
       operations.formal(caller, same, "facts", mark.expected_version);
       const entry = await this.ports.saveFacts(caller, same, { ...before, source: input.source, basis: input.basis,
         approved_by: input.approved_by, evidence: applied ? before.evidence : [...before.evidence, ...input.evidence].slice(-6), updated_at: mark.at }, before);
-      if (entry.version !== mark.expected_version! + 1) throw memoryErrors.conflict("原采用结果不可确认，不能补记完成");
+      if (entry.version !== mark.expected_version! + 1) throw memoryErrors.conflict("Cannot verify the original adoption result", { key: "workbench.memory.error.check-result" });
     }
     const current = await this.ports.scopes.find(caller, same.entry.memory_id);
     if (current.scope !== mark.scope || current.owner !== mark.owner || current.entry.version !== mark.expected_version! + (adopting ? 1 : 0))
-      throw memoryErrors.conflict("原目标在完成前已变化，不能补记完成");
+      throw memoryErrors.conflict("Adoption target changed before completion", { key: "workbench.memory.error.memory-changed" });
     await this.ports.beforeEffect?.();
     caller.signal?.throwIfAborted();
     if (this.ports.isForgotten(current.scope, current.owner, "memory", current.entry.memory_id))
-      throw memoryErrors.conflict("原重复项已经接受遗忘，不能补入来源或返回旧正文");
+      throw memoryErrors.conflict("Duplicate target was forgotten", { key: "workbench.memory.error.forgotten" });
     ledger.transaction(() => {
       const result = { outcome: "duplicate" as const, memory_id: current.entry.memory_id, version: current.entry.version };
       if (adopting) disableEarlierContentUndo(ledger, current.entry.memory_id, current.entry.version);
@@ -135,12 +135,12 @@ export class MemoryDuplicates {
     if (same.entry.version === expectedVersion + 1
       && (same.meta.source !== input.source || !isDeepStrictEqual(same.meta.basis, input.basis) || !isDeepStrictEqual(same.meta.approved_by, input.approved_by)
         || additions.length > 0 && !isDeepStrictEqual(same.entry.meta.evidence?.slice(-additions.length), additions)))
-      throw memoryErrors.conflict("原采用事实或新增证据已改变，不能重放旧决定");
+      throw memoryErrors.conflict("Adoption facts or added evidence changed", { key: "workbench.memory.error.check-result" });
   }
 
   private result(one: Located, appliesText: string): MemoryWriteResult {
     if (this.ports.isForgotten(one.scope, one.owner, "memory", one.entry.memory_id))
-      throw memoryErrors.conflict("原重复项已经接受遗忘，不能返回旧正文");
+      throw memoryErrors.conflict("Duplicate target was forgotten", { key: "workbench.memory.error.forgotten" });
     const state = memoryDuplicateState(one.meta, this.ports.now());
     return { outcome: "duplicate", reason: state === "expired" ? "这条记忆已经过期，请在原记忆上续期" : state === "disabled" ? "已经记着这一条（目前停用）" : "已经记着这一条了", applies_text: appliesText,
       memory: this.ports.scopes.item(one), candidate: null, change_id: null };

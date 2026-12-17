@@ -9,7 +9,7 @@ const FIRST_COMMIT = 1; // A decision is written once, against an absent record.
 
 /** SDK ledger revisions advance when answered; only original identity and frozen proposal participate. */
 export function prologueReviewReference(owner: Omit<ReviewReference["owner"], "kind">, id: string, effect: Effect, scope?: unknown, pendingId = effect.pending?.ref.id): ReviewReference {
-  if (!pendingId) throw agentErrors.review_unreadable("原操作缺少待批身份");
+  if (!pendingId) throw agentErrors.review_unreadable("Missing approval pending ID", { key: "common.error.unavailable" });
   const { kind, subject, reviewRef, inputFingerprint, origin } = effect.proposal;
   let input = subject.what === "tool" ? subject.input : undefined;
   if (typeof input === "string") {
@@ -30,7 +30,7 @@ export function createPrologueReviewDecisions(effects: PrologueEffects, appId: s
       secureBody: new TextEncoder().encode(JSON.stringify(value)) }));
     try {
       await effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, async () => {
-        if (!storage.commitGuarded) throw agentErrors.capability_unavailable("Decision storage requires guarded commits");
+        if (!storage.commitGuarded) throw agentErrors.capability_unavailable("Decision storage requires guarded commits", { key: "common.error.invalid" });
         await storage.commitGuarded(inputs, control.assertCurrent);
       });
     } finally { for (const input of inputs) input.secureBody.fill(0); }
@@ -40,7 +40,7 @@ export function createPrologueReviewDecisions(effects: PrologueEffects, appId: s
     async read(id) {
       const record = await storage.get({ kind, id });
       if (!record) return undefined;
-      if (record.tombstoned || record.version !== FIRST_COMMIT || record.metadata.schema !== REVIEW_DECISION_SCHEMA_VERSION) throw agentErrors.review_unreadable("批准决定的存储记录不可读，不能重新决定");
+      if (record.tombstoned || record.version !== FIRST_COMMIT || record.metadata.schema !== REVIEW_DECISION_SCHEMA_VERSION) throw agentErrors.review_unreadable("Cannot read the stored approval decision", { key: "workbench.agent-review.owner-unreadable" });
       const bytes = await storage.readSecure({ kind, id });
       try { return JSON.parse(new TextDecoder().decode(bytes)); }
       finally { bytes.fill(0); }

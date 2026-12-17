@@ -1,15 +1,15 @@
 import { outlivesCall } from "./extension-host/handle-lifetimes.js";
-import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSkillRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginModelClient, isPluginRaised, platformRefusal, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
 import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal, type PrologueExecutionReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
-import { hostTextGeneration, isModelCallFailureCode, textModelAvailability, textModelMissing, textModelRequired, type HostTextReceipt, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
+import { hostTextGeneration, isModelCallFailureCode, textModelAvailability, textModelRequired, textModelUnavailable, type HostTextReceipt, type HostTextRequestOptions, type HostTextGenerationFailure } from "./host-complete-text.js";
 import { observeHostTextUsage } from "./host-text-observation.js";
 import { configuredModelChoices, openConfiguredModels, selectConfiguredTextModel } from "./configured-models.js";
 import { withPluginModelImages } from "./plugin-model-images.js";
@@ -40,7 +40,6 @@ export function pluginModelFor(home: PluginPlatformHome | null | undefined, defi
 
 /** Either builds the service: `model:read` for the list and availability, `model:invoke` for those and requests. */
 
-const unavailable = (reason: string): ActionAvailability => ({ available: false, code: "actions.connection_required", reason });
 
 /**
  * The Host's model for one Home. What the Host was built with decides first, read when a call needs it and never kept: a function
@@ -64,7 +63,7 @@ export function createPluginModelPort(
       const team = teamPluginModelHome(home.directory);
       const injected = team ? undefined : home.completeText();
       // A model the Host was given for a test is handed images as they are.
-      if (injected !== undefined) return injected === null ? unavailable(textModelMissing()) : { available: true, vision: true };
+      if (injected !== undefined) return injected === null ? textModelUnavailable() : { available: true, vision: true };
       // Every model action of every plugin asks this within one directory: read the settings once per Home and selection there.
       return rememberInDirectoryPass(createPluginModelPort, JSON.stringify([home.directory, selection ?? null]), () => {
         let label: string | undefined, vision: boolean | undefined;
@@ -148,9 +147,16 @@ export function createPluginModelPort(
           // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
           const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
           // The provider's reason travels as data beside the plugin's code; the Host's exits pick the words from it (`ui-error-words.ts`).
-          const provider = error instanceof ActionError && error.code.startsWith("model_provider.") ? error : undefined;
-          const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
-            empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined);
+          // Only the provider's own reason, as the Host's model client read it: one the plugin's code raised (its `onText`) is not the Host's.
+          const provider = error instanceof ActionError && error.code.startsWith("model_provider.") && !isPluginRaised(error) ? error : undefined;
+          const reason = provider?.code.slice("model_provider.".length);
+          const key = empty ? "workbench.host-complete-text.error.empty-answer"
+            : reason && Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? MODEL_FAILURE_TEXT_KEYS[reason as ModelProviderCheckReason] : "common.error.upstream";
+          // The failure the Host builds is its own refusal: the plugin's door passes it with its words (`platformRefusal`). One passed on
+          // unchanged may be the plugin's own (its `validateResult`), so only the door decides what it may say.
+          const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : platformRefusal(pluginModelErrors.model_failed(
+            empty ? "Model returned no text" : "Plugin model request failed", { key },
+            empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined));
           if (source?.execution) Object.defineProperty(failure, "execution", { value: pluginExecution(receipts, source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
           throw failure;
@@ -223,7 +229,7 @@ function resolved(
       ...(system ? { before: system } : {}),
     });
   } catch (error) {
-    if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
+    if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`Plugin prompt is missing or invalid (${error.code})`, { key: "common.error.invalid" });
     throw error;
   }
 }

@@ -22,13 +22,13 @@ export function validateManagedProject(databasePath: string, expectedProjectId: 
   try {
     const roots = listProjectRoots(store.db);
     if (roots.length !== 1) {
-      throw catalogErrors.database_invalid(`项目数据库必须恰好有一行项目根记录: ${databasePath}`);
+      throw catalogErrors.database_invalid("Expected exactly one project root record", { key: "common.error.invalid" });
     }
     if (roots[0]?.project_id !== expectedProjectId) {
-      throw catalogErrors.database_invalid("新项目数据库的 project_id 与 project_id 不一致");
+      throw catalogErrors.database_invalid("New project database has a different project ID", { key: "common.error.invalid" });
     }
     if (!store.integrityCheck()) {
-      throw catalogErrors.database_invalid(`SQLite 完整性校验失败: ${databasePath}`);
+      throw catalogErrors.database_invalid("Project database failed SQLite integrity check", { key: "common.error.invalid" });
     }
   } finally {
     store.close();

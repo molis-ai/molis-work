@@ -13,10 +13,10 @@ export async function refreshCodingSavedHistory(db:PluginDatabase,read:(runtimeI
  for(const row of rows){
   authorize();
   const json=await read(String(row.runtime_id),String(row.runtime_session_id));authorize();const source=validate(json).sessionId;
-  if(source!==row.runtime_session_id)throw errors.history_invalid('会话历史来源不匹配');
+  if(source!==row.runtime_session_id)throw errors.history_invalid("Saved history source mismatch", { key: "common.error.invalid" });
   await db.transaction(async()=>authorize(),transaction=>{
    authorize();const current=transaction.get('SELECT runtime_id,runtime_session_id FROM coding_sessions WHERE session_id=?',[row.session_id!]);
-   if(!current||current.runtime_id!==row.runtime_id||current.runtime_session_id!==row.runtime_session_id)throw errors.history_changed('会话绑定已变化，请重试');
+   if(!current||current.runtime_id!==row.runtime_id||current.runtime_session_id!==row.runtime_session_id)throw errors.history_changed("Session binding changed during export", { key: "coding.error.session-changed" });
    const old=transaction.get('SELECT archive_json FROM coding_saved_history WHERE session_id=? AND source_id=?',[row.session_id!,source]);
    if(old?.archive_json!==json)transaction.run('INSERT INTO coding_saved_history VALUES(?,?,?) ON CONFLICT(session_id,source_id) DO UPDATE SET archive_json=excluded.archive_json',[row.session_id!,source,json]);
    authorize();

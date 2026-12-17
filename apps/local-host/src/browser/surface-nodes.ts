@@ -18,7 +18,7 @@ const OUTLINE_SCRIPT = readFileSync(new URL("./surface-capture.js", import.meta.
 const READ_OUTLINE = readFileSync(new URL("./surface-read.js", import.meta.url), "utf8").trim();
 const RESOLVE_NODE = readFileSync(new URL("./surface-resolve.js", import.meta.url), "utf8").trim();
 
-const unavailable = () => browserErrors.load_failed("先前观察的页面目标已不可用，请重新观察页面后再操作。");
+const unavailable = () => browserErrors.load_failed("Observed browser target unavailable", { key: "workbench.browser.error.target-unavailable" });
 
 /** One observation owned by this browser driver, shared by approval description and pointer injection. */
 export class BrowserSurfaceNodes {

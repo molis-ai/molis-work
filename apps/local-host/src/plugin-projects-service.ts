@@ -22,14 +22,14 @@ export function pluginProjectsPort(home: string): PluginProjectsPort {
   return {
     async existing(ids) {
       const catalog = pluginCatalogFor(home);
-      if (!catalog) throw new ActionError("actions.unavailable", "项目目录暂时读不到");
+      if (!catalog) throw new ActionError("actions.unavailable", "Project catalog service is unavailable", { text_key: "workbench.chooser.can-t-read-project-list-right-now" });
       try {
         return await catalog({ homeDirectory: home }, projects => projects.existingPartitionIds(ids));
       } catch (error) {
         // The preflight diagnostic carries internal schema details. Treat it like an unreadable database and keep it in the Host log.
         if (error instanceof ActionError && error.code !== "catalog.database_invalid") throw error;
         hostLog.warn("plugins", "projects_catalog_unreadable", error);
-        throw new ActionError("actions.unavailable", "项目目录暂时读不到");
+        throw new ActionError("actions.unavailable", "Cannot read the project catalog", { text_key: "workbench.chooser.can-t-read-project-list-right-now" });
       }
     },
   };

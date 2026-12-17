@@ -14,7 +14,6 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, typ
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
 import { contentPackageDraft, mintAssetUuid, type FolderSkill } from '@molis-ai/molis-work-plugin-sdk';
-import { t } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { cutHead } from '@molis-ai/molis-work-plugin-sdk/whole-units';
 import { SKILL_DRAFT } from './agent-definitions/system-prompts.js';
 import { SKILL_DRAFT_OUTPUT, type SkillFieldReply } from './agent-definitions/skill-field-reply.js';
@@ -48,7 +47,7 @@ export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' 
 /** Personal-space authoring targets the person's content pack. Its enablement is independently scoped by SkillCatalog. */
 function assertScopeInPartition(scope: SkillScope, who: Who): void {
   if (scope === 'project' && who.project_id === PERSONAL_SPACE_PROJECT_ID) {
-    throw skillErrors.authored_invalid('在个人空间写的技能每个项目都能用，这里没有「只在这个项目」', { field: 'scope' });
+    throw skillErrors.authored_invalid('Personal skills cannot be project-only', { key: 'workbench.skill-authoring.error.personal-scope' }, { field: 'scope' });
   }
 }
 
@@ -59,13 +58,12 @@ const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId
  * emptiness and a single-line name are checked. Delivery budgets never restrict saving.
  */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
-  const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, { field }); };
   const name = input.name.trim(), description = input.description.trim(), body = input.body.trim();
   const whenNot = input.when_not_to_use?.trim(), hint = input.argument_hint?.trim();
-  if (!name) refuse('name', '请给技能起个名称');
-  if (/[\r\n]/u.test(name)) refuse('name', '名称只能写一行');
-  if (!description) refuse('description', '请写什么时候用它');
-  if (!body) refuse('body', '请写怎么做');
+  if (!name) throw skillErrors.authored_invalid('Empty skill name', { key: 'workbench.skill-authoring.error-name' }, { field: 'name' });
+  if (/[\r\n]/u.test(name)) throw skillErrors.authored_invalid('Multiline skill name', { key: 'workbench.skill-authoring.error.name-line' }, { field: 'name' });
+  if (!description) throw skillErrors.authored_invalid('Empty skill description', { key: 'workbench.skill-authoring.error-description' }, { field: 'description' });
+  if (!body) throw skillErrors.authored_invalid('Empty skill instructions', { key: 'workbench.skill-authoring.error-body' }, { field: 'body' });
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
@@ -87,7 +85,7 @@ export class SkillAuthoringService {
   private held(installed: Awaited<ReturnType<SkillImportPorts['installed']>>): FolderSkill[] {
     return (installed?.manifest.methods ?? []).map(method => {
       const body = (installed!.agentBodies as readonly PluginAgentBody[] | undefined)?.find(item => item.entry_id === method.skill_id)?.body;
-      if (body === undefined || method.resources?.length) throw skillErrors.authored_unknown('这个范围里的「我的技能」包不是在设置里写的，不能在这里改；请到插件设置里处理它');
+      if (body === undefined || method.resources?.length) throw skillErrors.authored_unknown('Skill package was not authored here', { key: 'workbench.skill-authoring.error.edit-in-settings' });
       return folderSkill(method, body);
     });
   }
@@ -102,7 +100,7 @@ export class SkillAuthoringService {
       ? this.ports.holdEdit(skillId, caller)
       : () => Boolean(this.ports.mayEdit?.(skillId, caller));
     return () => {
-      if (!check()) throw new ActionError('actions.forbidden', '没有修改这个技能的权限');
+      if (!check()) throw new ActionError('actions.forbidden', 'No grant to edit this skill', { text_key: 'workbench.skill-authoring.error.edit-denied' });
     };
   }
 
@@ -130,11 +128,11 @@ export class SkillAuthoringService {
     const assertEdit = this.holdMayEdit(targetSkillId, caller);
     const active = this.ports.activeScenes ? await this.ports.activeScenes(input.scope, who.project_id, caller.locale) : builtinActiveSkillScenes();
     if (!skillAudienceActive(fields.applies_to, active)) {
-      throw skillErrors.authored_invalid('「给谁用」所选的场景当前不可用，请改选其他对象', { field: 'applies_to' });
+      throw skillErrors.authored_invalid('Skill target scene unavailable', { key: 'workbench.skill-authoring.error.scene-unavailable' }, { field: 'applies_to' });
     }
     const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
-    if (input.skill_id !== undefined && !current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
+    if (input.skill_id !== undefined && !current) throw skillErrors.authored_unknown('Authored skill missing in this scope', { key: 'workbench.skill-authoring.error.missing' });
     const others = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
     const declaration = declarationOf(current?.skill_id ?? targetSkillId, fields);
     assertEdit();
@@ -150,7 +148,7 @@ export class SkillAuthoringService {
     const assertEdit = this.holdMayEdit(input.skill_id, caller);
     const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
-    if (!current) throw skillErrors.authored_unknown('这个范围里没有你写的这个技能');
+    if (!current) throw skillErrors.authored_unknown('Authored skill missing in this scope', { key: 'workbench.skill-authoring.error.missing' });
     assertEdit();
     const rest = held.filter(skill => skill.declaration.skill_id !== input.skill_id);
     if (rest.length) await this.publish(this.draftOf(rest, input.scope), who, caller, assertEdit);
@@ -172,7 +170,7 @@ export async function saveOwnSkill(service: SkillAuthoringService, cases: SkillC
     try { cases.recordLineage(scopeRef, skillId, lineage); }
     catch (error) {
       hostLog.error('skills', 'lineage_record_failed', error, { skill_id: skillId });
-      throw new ActionError('actions.execution_failed', t.text('workbench.http.request-could-not-be-completed-please-try-again'), { cause: error });
+      throw new ActionError('actions.execution_failed', 'Skill draft generation failed', { cause: error, text_key: 'common.error.internal' });
     }
   }));
 }
@@ -186,8 +184,8 @@ export async function saveOwnSkill(service: SkillAuthoringService, cases: SkillC
 export async function draftSkill(intent: string, complete: SkillModel | undefined, authority: HostTextRequestOptions | undefined,
   declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillFieldsProposal> {
   const asked = intent.trim();
-  if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', { field: 'intent' });
-  if (!complete) throw textModelRequired('起草技能');
+  if (!asked) throw skillErrors.authored_invalid('Empty skill draft intent', { key: 'workbench.skill-authoring.error.intent-required' }, { field: 'intent' });
+  if (!complete) throw textModelRequired();
   await authority?.beforeDispatch?.();
   const answer = await complete(SKILL_DRAFT, { intent: asked }, { ...authority, structured: SKILL_DRAFT_OUTPUT });
   await authority?.beforeDispatch?.();

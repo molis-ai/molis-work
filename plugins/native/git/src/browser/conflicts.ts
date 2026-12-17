@@ -1,7 +1,6 @@
 import { clearResultSelection, currentResult, selectResult, type ResultSelection } from "./result-selection.js";
 import { conflictKey, conflictValue, type ConflictDraft } from "./editing.js";
 import { conflictBlocks as blocksOf } from "../conflict-blocks.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { inFolder, request } from "./page.js";
 import type { GitPage } from "./page.js";
 import { operationLabel, prepare } from "./source.js";
@@ -88,7 +87,7 @@ export async function openConflict(page: GitPage, path: string, source: HTMLElem
   try {
     const file = await request<ConflictAnswer>(page, inFolder(`/conflict?path=${encodeURIComponent(path)}`, workspace));
     if (!current()) return selection;
-    if (file.outcome !== "conflict-file") throw new Error(file.message ? (file.message) : uiText.text("git.conflict.unreadable"));
+    if (file.outcome !== "conflict-file") { molisWorkRequest.show(q("[data-git-conflict-state]"), file, uiText.text("git.conflict.unreadable")); return selection; }
     const key = await conflictKey(workspace, path), entry = await page.drafts!.read<ConflictDraft>(key);
     if (!current()) return selection;
     page.conflictDraft = { path, entry, disk: file.text, revision: file.revision };
@@ -100,7 +99,7 @@ export async function openConflict(page: GitPage, path: string, source: HTMLElem
     syncConflict(page);
     conflictText.focus();
   } catch (error) {
-    if (current()) q("[data-git-conflict-state]").textContent = (messageOf(error));
+    if (current()) molisWorkRequest.show(q("[data-git-conflict-state]"), error, uiText.text("git.conflict.unreadable"));
   }
   return selection;
 }

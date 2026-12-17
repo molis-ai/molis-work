@@ -49,10 +49,10 @@ export function createInboxPagesHandlers(ports: InboxPagesPorts) {
       const entryKeys = [...new Set(input.entry_keys)].sort();
       const instructions = input.instructions.trim(), title = input.title.trim();
       const mode = input.instructions ? undefined : input.mode;
-      if (!instructions && !mode) throw inboxErrors.invalid("请填写处理要求");
+      if (!instructions && !mode) throw inboxErrors.invalid("Document generation needs instructions or a preset", { key: "inbox.error.instructions-required" });
       const request_hash = inboxPagesRequestHash(input);
       const existing = await ports.generation(input.request_id, caller);
-      if (existing && existing.request_hash !== request_hash) throw inboxErrors.invalid("材料或要求已改变，请重新生成");
+      if (existing && existing.request_hash !== request_hash) throw inboxErrors.invalid("Document request reused with different inputs", { key: "inbox.error.request-changed" });
       if (existing?.status === "completed" && existing.document_id) return { document: await ports.readDocument(existing.document_id, caller),
         replayed: true, request_id: input.request_id, entry_keys: entryKeys };
       const inputs = existing ? [...existing.inputs] : await Promise.all(entryKeys.map(key => ports.readMaterial(key, caller)));

@@ -41,7 +41,7 @@ export const publicationActions: ActionDefinition[] = [...recipe.actions, pin, p
 
 function checkedRecipe(value: Recipe) {
   if (!value || typeof value.prompt !== "string" || !value.prompt.trim() || typeof value.size !== "string" || typeof value.aspect_ratio !== "string")
-    throw imagesErrors.invalid("生图任务不完整。");
+    throw imagesErrors.invalid("Stored image recipe is incomplete", { key: "common.error.invalid" });
   return value;
 }
 
@@ -55,14 +55,14 @@ export function bindImagePublications(service: ImagesService, projectId: string,
   };
   const picture = (value: unknown): ReturnType<typeof checkedImage> => {
     if (!value || typeof value !== "object" || !("bytes" in value) || !Buffer.isBuffer(value.bytes))
-      throw new ActionError("actions.input_invalid", "请指定图片固定版本");
+      throw new ActionError("actions.input_invalid", "Expected fixed image bytes", { text_key: "images.error.fixed-version-required" });
     return value as ReturnType<typeof checkedImage>;
   };
   return [
     ...recipe.bind(fixed, {
       snapshot(id) {
         const job = service.getJob(projectId, id);
-        if (job.status === "saved" && job.images.length) throw imagesErrors.not_found("这是一张图片，没有生图任务。");
+        if (job.status === "saved" && job.images.length) throw imagesErrors.not_found("A saved picture has no generation recipe", { key: "images.error.picture-without-recipe" });
         return { title: recipe.produces.title, prompt: job.prompt, size: job.size, aspect_ratio: job.aspect_ratio };
       },
       preview(value) {
@@ -85,7 +85,7 @@ export function bindImagePublications(service: ImagesService, projectId: string,
       (value, current) => picture(value).bytes.equals(picture(current).bytes), undefined, readPicture),
     bindArtifactContinue(resume, [type], async (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact))
-        throw new ActionError("actions.input_invalid", "请指定图片固定版本");
+        throw new ActionError("actions.input_invalid", "Continuing an image requires a fixed version", { text_key: "images.error.fixed-version-required" });
       const id = publishedCopyId(projectId, artifact.version_uuid, requestId);
       return open(await service.savePicture(id, picture(value), caller));
     }, readPicture),

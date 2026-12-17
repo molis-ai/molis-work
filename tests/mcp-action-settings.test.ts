@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
@@ -274,13 +275,13 @@ test("RAC-1333 the whole-read failures of the MCP settings answer by kind over H
     assert.ok(initialEntry, "the single unavailable action is still listed as a business read");
     assert.equal(initialEntry.status, "ungranted");
     assert.equal((await fetch(`${origin}/api/settings/mcp/actions?client_id=runtime:external&project_id=no-such-project`)).status, 200);
-    // A whole read that says the service is unavailable answers 503 with its code and reason.
+    // A whole read that says the service is unavailable answers 503 with its code and the shared words for its kind.
     replaceInspect(async () => { throw new ActionError("actions.unavailable", "插件停用了"); });
     const unavailable = await read();
     assert.equal(unavailable.status, 503, await unavailable.clone().text());
     const unavailableBody = await unavailable.json() as { code?: string; error?: string };
     assert.equal(unavailableBody.code, "actions.unavailable");
-    assert.equal(unavailableBody.error, "插件停用了");
+    assert.equal(unavailableBody.error, pageText("zh")("common.error.unavailable"), "the raise's message never reaches the person; the shared words for the kind do");
     // Any other failure is the Host's unhandled answer: 500 with a diagnostic id on both methods, never the internal text.
     replaceInspect(async () => { throw new Error("内部秘密"); });
     for (const response of [await read(), await post({ client_id: "runtime:external", project_id: project.project_id, capability_id: id, provider_id: id, enabled: true })]) {

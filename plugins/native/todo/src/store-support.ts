@@ -1,6 +1,5 @@
 import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 import type { TodoActorKind, TodoChange, TodoEditableField, TodoItem, TodoLink, TodoSource, TodoStatus, TodoWaiting } from "./contract.js";
-import { todoErrors } from "./error.js";
 
 export type ItemRow = {
   id: string; title: string; notes: string; status: string;
@@ -37,8 +36,6 @@ export const isTodoMarks = (value: unknown): value is OtherEditMark[] => Array.i
     && typeof (mark as OtherEditMark).text === "string" && Object.keys(mark).length === 2);
 
 export const text = (value: unknown, max: number) => typeof value === "string" && value.trim().length > 0 && value.length <= max;
-export const invalid = (message: string) => todoErrors.invalid(message);
-export const conflict = (title?: string) => todoErrors.conflict(title ? `「${title}」已在别处修改，请重新读取后再改` : "待办已在别处修改，请重新读取后再改");
 
 /** The SQL layer hands back untyped rows; these name the shapes the schema gives `todo_items` and `todo_changes`. */
 export const itemRows = (rows: readonly (Readonly<Record<string, unknown>> | undefined)[]): ItemRow[] => rows.flatMap(row => { const typed = row as ItemRow | undefined; return typed ? [typed] : []; });

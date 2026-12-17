@@ -52,13 +52,13 @@ function checkSelection(answer: SelectionAnswer, older: readonly ContextCompacti
   return !excerpts.length && refused ? { error: refused } : { excerpts };
 }
 
-/** At the end of the single repair attempt, fail with a diagnostic for the person. */
+/** At the end of the single repair attempt, report the invalid selection to the runtime. */
 export function compactionSelection(answer: SelectionAnswer, older: readonly ContextCompactionRecord[]): { excerpts: ContextCompactionExcerpt[] } {
   const result = checkSelection(answer, older);
   if ("excerpts" in result) return result;
   const { error } = result;
-  throw invalid(error.code === "invalid_range" ? "原文选择范围无效"
-    : `原文选择超出记录范围：记录 ${error.record} 只有 ${error.partCount} 个片段，返回了 ${error.startPart}–${error.endPart}`);
+  throw invalid(error.code === "invalid_range" ? "Invalid compaction selection range"
+    : `Record ${error.record} has ${error.partCount} parts, selection starts at ${error.startPart} and ends at ${error.endPart}`);
 }
 
 /**
@@ -70,11 +70,13 @@ function keptCompactionSummary(text: string, notices?: Set<OwnedPrompt>): string
   return `${KEPT_PROSE_NOTE.body}\n${text}`;
 }
 
-function invalid(message: string) { return createPrologueError("CONTEXT_COMPACTION_INVALID", message); }
+function invalid(message: string) {
+  return Object.assign(createPrologueError("CONTEXT_COMPACTION_INVALID", message), { text_key: "workbench.assistant-stop.compaction-failed" });
+}
 
 /** The person or the parent Run stopped: a cancel, not a bad answer (C-09). Nothing that arrives afterwards is kept. */
 function cancelledCompaction(reason: unknown) {
-  const error = createPrologueError("CANCELLED", "上下文整理已取消");
+  const error = Object.assign(createPrologueError("CANCELLED", "Context compaction cancelled"), { text_key: "workbench.assistant-stop.compaction-cancelled" });
   if (reason !== undefined) Object.defineProperty(error, "cause", { value: reason, enumerable: false });
   return error;
 }
@@ -142,7 +144,7 @@ export function createPrologueCompactor(input: {
         if ("excerpts" in choice) return choice;
         repair = { error: choice.error, previous_output: text };
       }
-      throw invalid("整理结果无法纠正");
+      throw invalid("Compaction selection repair failed");
     } finally { request.signal?.removeEventListener("abort", onAbort); }
   };
 }
@@ -164,14 +166,14 @@ function collectSelection(run: Run, signal: AbortSignal | undefined, cancel: () 
       if (signal?.aborted) { abort(); return; }
       if (event.type === "usage-recorded") {
         recorded = recorded.then(() => reportUsage?.({ callId: event.callId, receipt: event.receipt }));
-        void recorded.catch(error => finish(error instanceof Error ? error : invalid("整理用量无法保存")));
+        void recorded.catch(error => finish(error instanceof Error ? error : invalid("Could not record compaction usage")));
       } else if (event.type === "text-delta") text += event.text;
-      else if (event.type === "tool-call") finish(invalid("整理请求不能调用工具"));
+      else if (event.type === "tool-call") finish(invalid("Unexpected tool call during compaction"));
       // Prologue can report a schema failure after delivering the entire paid answer.
       else if (event.type === "completed" || (event.type === "failed" && event.error.code === "MODEL_STRUCTURED_INVALID")) {
         const checked = event.type === "completed" ? locallyChecked(text, SELECTION_SCHEMA) : undefined;
-        finish(text.trim() ? undefined : invalid("整理模型没有返回内容"), checked?.value as SelectionAnswer | undefined);
-      } else if (event.type === "failed" || event.type === "cancelled") finish(invalid("整理模型调用未完成"));
+        finish(text.trim() ? undefined : invalid("Empty compaction response"), checked?.value as SelectionAnswer | undefined);
+      } else if (event.type === "failed" || event.type === "cancelled") finish(invalid("Compaction request did not complete"));
     });
     // subscribe can replay an already settled SDK Run synchronously.
     if (done) off();

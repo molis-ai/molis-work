@@ -1,5 +1,5 @@
 import type { ImMember, ImMessagePage, ImReadState, ImRoom, ImRoomState, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
-import { errorText, imApi, projectId, type DiscussionState } from "./model.js";
+import { imApi, projectId, type DiscussionState } from "./model.js";
 import type { Drafts } from "./drafts.js";
 import type { DiscussionView } from "./view.js";
 
@@ -128,7 +128,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
     try {
       await refreshRoom();
     } catch (error) {
-      setError(errorText(error));
+      setError({ cause: error });
       paintAll();
     } finally {
       refreshInFlight = false;
@@ -237,7 +237,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
         }
         return Boolean(state.room);
       } catch (error) {
-        setError(errorText(error));
+        setError({ cause: error });
         paintAll();
         return false;
       } finally {
@@ -269,7 +269,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
       if (ready) await refreshMessages();
       else paintAll();
     } catch (error) {
-      setError(errorText(error));
+      setError({ cause: error });
       paintAll();
     }
   };

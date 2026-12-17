@@ -18,5 +18,5 @@ export function assertNotBusy(catalog: CatalogFile, itemId: string, root: string
     && !isStaleJob(job, root)
     && (job.item_ids.includes(itemId) || job.item_id === itemId || job.result_item_id === itemId)
   ));
-  if (busy) throw shelfErrors.busy("运行中不能删除作业使用的副本");
+  if (busy) throw shelfErrors.busy("Running job still uses this copy", { key: "workbench.shelf.error.copy-busy" });
 }

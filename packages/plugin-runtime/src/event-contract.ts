@@ -1,10 +1,15 @@
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PluginEventError, pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   eventTypeKey,
   type PluginDefinition,
   type PluginEventType,
   type PluginEventTypeDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+
+/** Keep the event error class the HTTP and validation boundaries recognize. */
+export function eventRefusal(code: PluginEventError["code"], message: string, words: { text_key: string }) {
+  return Object.assign(new PluginEventError(code, message), words);
+}
 
 /** The bus supplies its verified project to Host adapters. A plugin validator still takes just the payload. */
 interface PublisherEventType extends PluginEventTypeDeclaration {
@@ -41,13 +46,13 @@ export function buildEventContract(definition: PluginDefinition): PluginEventCon
     const key = eventTypeKey(declared.event_type_id, declared.type_version);
     const validator = validators.get(key);
     if (!validator) {
-      throw pluginErrors.event_type_missing(`发布事件 ${key} 没有对应的类型校验器`);
+      throw pluginErrors.event_type_missing(`Published event ${key} lacks a validator`, { key: "common.error.invalid" });
     }
     publishes.set(key, validator);
   }
   for (const key of validators.keys()) {
     if (!publishes.has(key)) {
-      throw pluginErrors.event_type_undeclared(`事件类型 ${key} 没有在 Manifest 的 publishes 里声明`);
+      throw pluginErrors.event_type_undeclared(`Event validator ${key} has no declared publication`, { key: "common.error.invalid" });
     }
   }
 

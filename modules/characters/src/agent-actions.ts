@@ -11,7 +11,7 @@ export interface CharactersAgentCatalog {
 
 /** The actions the built-in Agent may be given: those of the project's engine (its pick, else the Home default); empty when it does not take action tools or none can host a session, and when the pick is gone: no other engine's actions stand in for it. */
 export async function agentActionCatalog(agent: CharactersAgentCatalog | undefined): Promise<readonly ActionView[]> {
-  if (!agent) throw new ActionError("actions.unavailable", "内置 Agent 能力目录尚未接通");
+  if (!agent) throw new ActionError("actions.unavailable", "Built-in agent action catalog unavailable", { text_key: "common.error.unavailable" });
   const { runtime } = resolveProjectRuntime(await agent.listRuntimes(), await agent.pickedRuntime());
   if (!runtime?.supports_action_tools) return [];
   return agent.listActions(runtime.runtime_id);

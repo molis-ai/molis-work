@@ -3,6 +3,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
+import { pageRequest } from "./fixtures/page-request.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // specs/ai-interaction-experience S1 (AC-26), QA-002: Forms' 「AI 生成题目」 as the page runs it, bundled from its browser source
@@ -26,12 +27,13 @@ class Template { content = { firstElementChild: null as Element | null }; set in
 /** The editor's one note line, as `showNote` paints it. */
 class NoteLine {
   hidden = true; textContent = ""; marks = new Set<string>();
-  classList = { toggle: (name: string, on: boolean) => { if (on) this.marks.add(name); else this.marks.delete(name); } };
+  classList = { toggle: (name: string, on: boolean) => { if (on) this.marks.add(name); else this.marks.delete(name); },
+    add: (name: string) => { this.marks.add(name); }, remove: (name: string) => { this.marks.delete(name); } };
   scrollIntoView() {}
 }
 
 const PROMPT = "另做一份培训反馈问卷，请先问我面向哪种学员和题量。";
-const REFUSED = "模型想先问几个问题，但问题写得不完整，请把要求写得更具体后重试";
+const REFUSED = pageText("zh", "form")("form.error.follow-up-incomplete");
 const CARD = {
   id: "q-draft-2", kicker: "请确认", title: "培训反馈", footer: { note: "回答后继续", actions: [] },
   fields: ["面向哪种学员？", "要几题？"].map((label, index) => ({ id: "q" + index, label, control: { kind: "text", value: "" } })),
@@ -41,15 +43,19 @@ const NEEDS_INPUT = async () => ({ status: "needs_input", interaction: { interac
 // Everything here is promise work, so one turn of the event loop lets a whole send run its course.
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-type Status = { showNote(page: object, text: string, isError: boolean, scope?: string): void; draftNote(page: object, text: string, isError: boolean): unknown };
+type Status = { showNote(page: object, text: string, isError: boolean, scope?: string): void; draftNote(page: object, text: string, isError: boolean): unknown;
+  showFailure(page: object, error: unknown, options: { steps?: unknown; scope: string }): void };
 
 function page(replies: Array<() => Promise<unknown>>, locale: "zh" | "en" | "ja" = "zh") {
   const frames: Array<() => void> = [], sent: Array<Record<string, unknown>> = [], done: Array<typeof FORM> = [];
   const cards: Array<{ card: Element; submit: () => void; focused: string[]; shown: Array<{ errors: unknown; focus: unknown }>; destroyed: boolean }> = [];
   const ask = new Element(), button = new Element(), prompt = { value: PROMPT };
   const noteLine = new NoteLine(), editor = { note: noteLine, noteScope: "" };
-  const context = vm.createContext({ HTMLElement: Element, document: { createElement: () => new Template(), documentElement: {} }, requestAnimationFrame: (run: () => void) => frames.push(run) });
-  const { showNote, draftNote } = vm.runInContext(`${pageTextScript(locale, "form")}\n${STATUS};FormStatus`, context) as Status;
+  const failureView = pageRequest({ origin: "http://localhost", token: () => "", newKey: () => "test",
+    fetch: async () => { throw new Error("Unexpected request"); }, readText: pageText(locale, "form") });
+  const context = vm.createContext({ HTMLElement: Element, document: { createElement: () => new Template(), documentElement: {} }, requestAnimationFrame: (run: () => void) => frames.push(run),
+    crypto: globalThis.crypto, molisWorkRequest: failureView });
+  const { showNote, draftNote, showFailure } = vm.runInContext(`${pageTextScript(locale, "form")}\n${STATUS};FormStatus`, context) as Status;
   const { formDraft } = vm.runInContext(`${DRAFT};FormDraft`, context);
   const draft = formDraft({
     host: { interaction: (card: Element, { onSubmit }: { onSubmit: () => void }) => {
@@ -63,6 +69,7 @@ function page(replies: Array<() => Promise<unknown>>, locale: "zh" | "en" | "ja"
     readText: pageText(locale, "form"), ask, prompt, button, form: () => FORM, done: async (record: typeof FORM) => { done.push(record); },
     // The same one-line port the page gives the draft (client.ts), over the note line's real code.
     note: (text: string, isError: boolean) => draftNote(editor, text, isError),
+    failure: (error: unknown, steps?: unknown) => showFailure(editor, error, { steps, scope: "draft" }), reread: async () => true,
   }) as { start(): Promise<void> };
   return { draft, ask, button, prompt, frames, sent, done, cards, editor,
     get line() { return { text: noteLine.textContent, error: noteLine.marks.has("is-error") }; },
@@ -79,6 +86,16 @@ test("AC-26 the editor explains an unreadable follow-up in the page's language w
     assert.equal(p.ask.hidden, true);
     assert.equal(p.prompt.value, PROMPT);
     assert.deepEqual(p.done, []);
+  }
+});
+
+test("a server object's message is not the editor's failure text", async () => {
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const p = page([() => Promise.reject({ message: "internal detail" })], locale);
+    await p.draft.start();
+    assert.deepEqual(p.line, { text: pageText(locale, "form")("form.error.request"), error: true });
+    assert.equal(p.editor.noteScope, "draft");
+    assert.equal(p.prompt.value, PROMPT);
   }
 });
 

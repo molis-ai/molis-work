@@ -3,20 +3,21 @@ import type { CharacterRoleContent } from "@molis-ai/molis-work-contracts/module
 import { isDeepStrictEqual } from "node:util";
 import { isAbsolute, relative } from "node:path";
 import { agentErrors } from "./errors.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The run reads its admitted role content and selected files. */
 export function importedCharacterInstructions(character: CharacterRoleContent, directory: string | undefined, selectedIds?: string[]): string {
   const snapshot = character.import_snapshot;
   if (!snapshot) return character.instructions;
   if (snapshot.project_root) {
-    if (!directory) throw agentErrors.capability_unavailable("此 Character 包含项目范围的导入内容，请使用原项目目录或重新导入全局配置");
+    if (!directory) throw agentErrors.capability_unavailable("Imported character requires its original project directory", { key: "workbench.agent-host.error.character-project" });
     const path = relative(snapshot.project_root, directory);
-    if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw agentErrors.capability_unavailable("此 Character 包含项目范围的导入内容，请使用原项目目录或重新导入全局配置");
+    if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw agentErrors.capability_unavailable("Imported character requires its original project directory", { key: "workbench.agent-host.error.character-project" });
   }
-  if (selectedIds !== undefined && (!Array.isArray(selectedIds) || new Set(selectedIds).size !== selectedIds.length || selectedIds.some(id => !snapshot.skills.some(skill => skill.id === id)))) throw agentErrors.capability_unavailable("本轮选择的 Skill 不在启动时读取的角色中");
+  if (selectedIds !== undefined && (!Array.isArray(selectedIds) || new Set(selectedIds).size !== selectedIds.length || selectedIds.some(id => !snapshot.skills.some(skill => skill.id === id)))) throw agentErrors.capability_unavailable("Selected skill is not in the character snapshot", { key: "workbench.agent-host.error.character-skill-missing" });
   const selected = selectedIds === undefined ? snapshot.skills : snapshot.skills.filter(skill => selectedIds.includes(skill.id));
   const unsupported = selected.filter(skill => skill.compatibility !== "portable" || skill.files.some(file => file.encoding !== "utf8"));
-  if (unsupported.length) throw agentErrors.capability_unavailable(`内置 AI 无法完整运行这些技能：${unsupported.map(skill => skill.name).join("、")}。请改用外部 AI 工具启动，或取消勾选这些技能后再试。`);
+  if (unsupported.length) throw agentErrors.capability_unavailable("Imported skills require a different execution environment", { key: "workbench.agent-host.error.skills-incompatible", args: { skills: listArg(unsupported.map(skill => skill.name)) } });
   // Only the descriptors are encoded. A person's instructions and Skill files keep their original text and line breaks.
   const part = (fields: Record<string, unknown>, body: string) => `${JSON.stringify(fields)}\n${body}`;
   const rules = snapshot.rules.map(rule => part({ source: "character-rule", path: rule.path, scope: rule.scope,

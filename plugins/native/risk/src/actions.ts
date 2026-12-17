@@ -94,7 +94,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     catch (error) {
       if (error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.dependency_missing"
         || error.code === "actions.missing" || error.code.endsWith(".not_found")))
-        throw riskErrors.invalid("要关联的内容不存在或读不到", { subject: linked });
+        throw riskErrors.invalid("Linked subject is missing or unreadable", { key: "risk.error.link-unreadable" }, { subject: linked });
       throw error;
     }
   };
@@ -115,7 +115,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       return { risk, ...(left ? { review_left: left } : {}) };
     }),
     bindActionHandler(riskActions.addLink, async ({ risk_id, subject: linked }, caller) => {
-      if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("风险不能关联它自己");
+      if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("A risk cannot link to itself", { key: "risk.error.link-self" });
       read(store => store.get(risk_id));
       await checkSubject(linked, caller);
       return write(caller, (store, tx) => { store.link(tx, risk_id, linked, caller.actor_id, ports.now()); return { risk_id, links: store.links(risk_id, tx) }; });

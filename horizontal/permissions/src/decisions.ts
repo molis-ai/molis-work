@@ -19,7 +19,7 @@ function fingerprint(input: TrustedReviewCommand, actorId: string, frozenChoice:
 }
 
 function unreadableDecision(row: LocatedDecisionRow) {
-  return new ActionError("actions.execution_failed", "项目审批记录无法读取", { kind: "internal",
+  return new ActionError("actions.execution_failed", "Failed to read project review decision", { text_key: "common.error.internal", kind: "internal",
     details: { storage: { table: "project_review_decisions", column: "record_json", row_ref: row.row_ref } } });
 }
 
@@ -37,7 +37,7 @@ function readLocatedDecision(row: LocatedDecisionRow): ProjectTrustedDecision {
 export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
   const from = (row: DecisionRow | undefined) => row ? JSON.parse(row.record_json) as ProjectTrustedDecision : null;
   function sameRequest(input: TrustedReviewCommand, actorId: string, frozenChoice?: unknown): ProjectTrustedDecision | null {
-    if (input.reference.owner.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "原决定请求属于其他项目");
+    if (input.reference.owner.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Decision request belongs to another project", { text_key: "common.error.forbidden" });
     const rows = db.prepare<[string, string, string], DecisionRow>(`
       SELECT record_json FROM project_review_decisions WHERE project_id = ? AND (request_id = ? OR request_key = ?)
     `).all(projectId, input.reference.id, input.request_key);
@@ -46,19 +46,19 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
     if (rows.length !== 1 || !("request_key" in record) || record.request_key !== input.request_key || record.actor_id !== actorId
       || canonicalJsonText(record.reference) !== canonicalJsonText(input.reference) || record.decision !== input.choice_id
       || record.note !== (input.note ?? null) || frozenChoice !== undefined && record.choice_fingerprint !== fingerprint(input, actorId, frozenChoice)) {
-      throw new ActionError("actions.conflict", "这份决定请求已经处理，或操作编号已被使用");
+      throw new ActionError("actions.conflict", "Decision request or operation already used", { text_key: "workbench.permissions.error.already-handled" });
     }
     return record;
   }
   return {
     freezeOutcome(record: ProjectTrustedDecision, digest: string): void {
       if (!db.inTransaction || record.reference.owner.project_id !== projectId || !/^sha256:[a-f0-9]{64}$/u.test(digest)) {
-        throw new ActionError("actions.conflict", "目标结果需要在原决定事务中确认");
+        throw new ActionError("actions.conflict", "Outcome requires the original decision transaction", { text_key: "common.error.conflict" });
       }
       const saved = db.prepare(`UPDATE project_review_decisions SET record_json = ?
         WHERE project_id = ? AND decision_id = ? AND request_id = ? AND record_json = ? AND json_type(record_json, '$.outcome_digest') IS NULL`)
         .run(canonicalJsonText({ ...record, outcome_digest: digest }), projectId, record.decision_id, record.reference.id, canonicalJsonText(record));
-      if (Number(saved.changes) !== 1) throw new ActionError("actions.conflict", "原决定的业务结果已经确认或已失效");
+      if (Number(saved.changes) !== 1) throw new ActionError("actions.conflict", "Decision outcome confirmed or expired", { text_key: "workbench.permissions.error.outcome-closed" });
     },
     read: (id: string, owner?: Owner) => readProjectReviewDecision(db, projectId, id, owner),
     forRequest(id: string): ProjectTrustedDecision | null {
@@ -88,14 +88,14 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
       if (person.source.kind !== "person" || person.actor_id !== person.source.actor_id
         || !person.actor_id.trim() || !person.source.entry.conversation_ref.trim() || !person.source.entry.message_ref.trim()
         || !["web", "management"].includes(person.source.entry.source)) {
-        throw new ActionError("actions.forbidden", "需要原用户决定和正在提交的项目事务");
+        throw new ActionError("actions.forbidden", "Missing original human decision or committing project transaction", { text_key: "common.error.forbidden" });
       }
       const coverage = assertProjectReviewCoverage(review.review, input.reference.owner);
       assertFrozenProjectReview(review.presentation, coverage, input.choice_id, person.actor_id);
       requireSynchronous(assertCurrent());
-      if (sameRequest(input, person.actor_id, frozenChoice)) throw new ActionError("actions.conflict", "原决定已经提交");
+      if (sameRequest(input, person.actor_id, frozenChoice)) throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.permissions.error.submitted" });
       if (db.prepare<[string, string], DecisionRow>("SELECT record_json FROM project_review_decisions WHERE project_id = ? AND decision_id = ?").get(projectId, originalId)) {
-        throw new ActionError("actions.conflict", "原决定已经提交");
+        throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.permissions.error.submitted" });
       }
       const record: ProjectTrustedDecision = {
         decision_id: originalId, reference: input.reference, decision: input.choice_id, note: input.note ?? null,
@@ -109,7 +109,7 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
     persist(record: ProjectTrustedDecision): void {
       const insert = () => {
         if (db.prepare<[string, string], DecisionRow>("SELECT record_json FROM project_review_decisions WHERE project_id = ? AND decision_id = ?").get(projectId, record.decision_id)) {
-          throw new ActionError("actions.conflict", "原决定已经提交");
+          throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.permissions.error.submitted" });
         }
         db.prepare(`INSERT INTO project_review_decisions
           (decision_id, project_id, request_id, request_key, record_json, recorded_at) VALUES (?, ?, ?, ?, ?, ?)
@@ -123,7 +123,7 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
       if (!db.inTransaction || person.source.kind !== "person" || person.actor_id !== person.source.actor_id
         || !person.actor_id.trim() || !person.source.entry.conversation_ref.trim() || !person.source.entry.message_ref.trim()
         || !["web", "management"].includes(person.source.entry.source)) {
-        throw new ActionError("actions.forbidden", "需要原用户决定和正在提交的项目事务");
+        throw new ActionError("actions.forbidden", "Missing original human decision or committing project transaction", { text_key: "common.error.forbidden" });
       }
       const coverage = assertProjectReviewCoverage(review.review, input.reference.owner);
       assertFrozenProjectReview(review.presentation, coverage, input.choice_id, person.actor_id);
@@ -148,7 +148,7 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
         || !record.actor_id.trim() || !record.decided_at.trim() || record.source.kind !== "person" || record.source.actor_id !== record.actor_id
         || !record.source.entry.conversation_ref.trim() || !record.source.entry.message_ref.trim()
         || !["web", "management"].includes(record.source.entry.source)) {
-        throw new ActionError("actions.forbidden", "恢复的项目决定缺少原项目、本人或入口凭据");
+        throw new ActionError("actions.forbidden", "Restored decision lacks its original authority", { text_key: "common.error.forbidden" });
       }
       const coverage = assertProjectReviewCoverage(record.review, record.reference.owner);
       assertFrozenProjectReview(record.presentation, coverage, record.decision, record.actor_id);
@@ -156,12 +156,12 @@ export function projectReviewDecisions(db: SqliteDatabase, projectId: string) {
       const byId = db.prepare<[string, string], DecisionRow>("SELECT record_json FROM project_review_decisions WHERE project_id = ? AND decision_id = ?")
         .get(projectId, record.decision_id);
       if (byId) {
-        if (byId.record_json !== body) throw new ActionError("actions.conflict", "原决定编号已有不同内容");
+        if (byId.record_json !== body) throw new ActionError("actions.conflict", "Conflicting content for the same decision ID", { text_key: "common.error.conflict" });
         return { record: JSON.parse(byId.record_json) as ProjectTrustedDecision, replayed: true };
       }
       const byRequest = db.prepare<[string, string, string], DecisionRow>(`SELECT record_json FROM project_review_decisions
         WHERE project_id = ? AND (request_id = ? OR request_key = ?)`).all(projectId, record.reference.id, record.request_key);
-      if (byRequest.length) throw new ActionError("actions.conflict", "原决定请求已经有另一条记录");
+      if (byRequest.length) throw new ActionError("actions.conflict", "Decision request already has a different record", { text_key: "common.error.conflict" });
       db.prepare(`INSERT INTO project_review_decisions
         (decision_id, project_id, request_id, request_key, record_json, recorded_at) VALUES (?, ?, ?, ?, ?, ?)
       `).run(record.decision_id, projectId, record.reference.id, record.request_key, body, record.decided_at);

@@ -24,7 +24,7 @@ export interface RuntimeJudgmentServices {
 
 /** A scene callback is handed the kernel's `beforeEffect`; one without it cannot write. */
 const executing = (caller: ActionCallContext): ActionExecutionContext => {
-  if (typeof (caller as Partial<ActionExecutionContext>).beforeEffect !== "function") throw new ActionError("actions.execution_failed", "场景回调缺少最终授权检查");
+  if (typeof (caller as Partial<ActionExecutionContext>).beforeEffect !== "function") throw new ActionError("actions.execution_failed", "Scene callback is missing beforeEffect", { text_key: "common.error.internal" });
   return caller as ActionExecutionContext;
 };
 
@@ -66,7 +66,7 @@ export function createRuntimeItemStaging(feed: () => FeedApplication, projectId:
     resolve: itemId => {
       const fresh = feed().getItem(projectId, itemId);
       const item = staged.getStore()?.get(itemId) ?? activeByItem.get(itemId);
-      if (!item) throw new ActionError("actions.subject_unavailable", "这次判断没有读取过这条消息的原文");
+      if (!item) throw new ActionError("actions.subject_unavailable", "Judgment did not read the original Feed item", { text_key: "common.error.not-found" });
       return item.revision === fresh.revision ? item : fresh;
     },
   };

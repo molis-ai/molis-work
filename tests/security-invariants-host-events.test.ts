@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -194,12 +195,12 @@ test("X6-03 S-54 a plugin cannot publish a host event, and its services offer no
 test("X6-04 S-54 a Manifest subscribes to a host event by type and version only, and only to one the Host publishes", () => {
   const parse = (subscribes: unknown[]) => parsePluginManifest({ ...manifestFor(A, []), events: { publishes: [], subscribes } } as PluginManifest);
   assert.doesNotThrow(() => parse([SETTLED]));
-  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [B] }]), { code: "plugin.declaration_invalid", message: /订阅宿主事件 host\.review\.settled 不写来源插件/ });
-  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [] }]), { code: "plugin.declaration_invalid", message: /不写来源插件/ });
-  assert.throws(() => parse([{ event_type_id: "host.review.other", type_version: 1 }]), { code: "plugin.declaration_invalid", message: /宿主没有事件 host\.review\.other@1/ });
-  assert.throws(() => parse([{ ...SETTLED, type_version: 2 }]), { code: "plugin.declaration_invalid", message: /宿主没有事件 host\.review\.settled@2/ });
-  assert.throws(() => parse([{ event_type_id: "molis.anything", type_version: 1 }]), { code: "plugin.declaration_invalid", message: /宿主没有事件 molis\.anything@1/ });
-  assert.throws(() => parse([{ event_type_id: `${B}.changed`, type_version: 1 }]), { code: "plugin.declaration_invalid", message: /必须显式限定来源插件/ },
+  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [B] }]), declarationRefusal(/订阅宿主事件 host\.review\.settled 不写来源插件/));
+  assert.throws(() => parse([{ ...SETTLED, from_plugin_ids: [] }]), declarationRefusal(/不写来源插件/));
+  assert.throws(() => parse([{ event_type_id: "host.review.other", type_version: 1 }]), declarationRefusal(/宿主没有事件 host\.review\.other@1/));
+  assert.throws(() => parse([{ ...SETTLED, type_version: 2 }]), declarationRefusal(/宿主没有事件 host\.review\.settled@2/));
+  assert.throws(() => parse([{ event_type_id: "molis.anything", type_version: 1 }]), declarationRefusal(/宿主没有事件 molis\.anything@1/));
+  assert.throws(() => parse([{ event_type_id: `${B}.changed`, type_version: 1 }]), declarationRefusal(/必须显式限定来源插件/),
     "another plugin's event still names its source");
 });
 
@@ -536,13 +537,13 @@ test("X6-11 S-54 the type table fixes how a host event is sent: a settlement is 
   const { running, installOf } = await platform(t);
   const events = running.hostEvents;
   assert.throws(() => events.broadcast({ event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主事件 host\.review\.settled@1 只发给指定的安装，不能广播/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /host\.review\.settled@1\b.*\baddressed\b/u });
   assert.throws(() => events.notify({ plugin_id: A, install_id: installOf(A).install_id }, { event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主事件 host\.workspace\.changed@1 是广播，不能定向发给一个安装/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /host\.workspace\.changed@1\b.*\bbroadcast\b/u });
   assert.throws(() => events.broadcast({ event_type_id: "host.workspace.other", type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主没有事件 host\.workspace\.other@1/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /\bunknown\b.*host\.workspace\.other@1\b/iu });
   assert.throws(() => events.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 2, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主没有事件 host\.workspace\.changed@2/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /\bunknown\b.*host\.workspace\.changed@2\b/iu });
 });
 
 test("X6-12 S-54 every settled workspace operation is announced, whatever its outcome and whether its asker still runs; one that never ran is not", async t => {
@@ -559,7 +560,7 @@ test("X6-12 S-54 every settled workspace operation is announced, whatever its ou
   await queue.respond({ review_id: rejected, version: "proposal-1", decision: "reject", actor_id: "owner" });
   queue.cancel(cancelled, "已撤回");
   assert.equal(queue.receipt(pending)?.status, "pending");
-  for (const reviewId of [rejected, cancelled, pending]) assert.throws(() => queue.settle(reviewId, { ok: true }), { message: /没有消费过批准的操作不能记录执行结果/ });
+  for (const reviewId of [rejected, cancelled, pending]) assert.throws(() => queue.settle(reviewId, { ok: true }), { code: "agent.review_not_approved", text_key: "common.error.invalid", message: /Cannot settle an operation before consuming approval/ });
   await settled();
   assert.equal(watching.heard().length, 3);
   // The asker stopped after asking: the operation ran all the same, so the others still hear of it, and the asker does not.
@@ -582,7 +583,7 @@ test("X6-13 S-54 a Manifest that subscribes to a workspace change must declare w
     parsePluginManifest({ ...manifestFor(A, [], [], permissions), events: { publishes: [], subscribes } } as PluginManifest);
   assert.doesNotThrow(() => parse([CHANGED], [READ]));
   for (const permissions of [[], [{ ...READ, permission: "workspace:write" }]]) {
-    assert.throws(() => parse([CHANGED], permissions), { code: "plugin.declaration_invalid", message: /订阅宿主事件 host\.workspace\.changed@1 要声明权限 workspace:read/ });
+    assert.throws(() => parse([CHANGED], permissions), declarationRefusal(/订阅宿主事件 host\.workspace\.changed@1 要声明权限 workspace:read/));
   }
   assert.doesNotThrow(() => parse([SETTLED], []), "an addressed host event asks for no permission of its own");
 });

@@ -1,4 +1,5 @@
 import { emptyFixedVersions } from "./fixtures/published-object.js";
+import { noWorkflowModel } from "./fixtures/workflows-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -59,7 +60,7 @@ async function setup() {
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: { title: { type: "string" }, note: { type: "string" } }, required: ["title"] } } };
   const ports: WorkflowsActionPorts = {
-    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
+    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => noWorkflowModel,
     actions: () => ({
       discover: async () => [judgment, ticket],
       check: async () => {},
@@ -162,15 +163,18 @@ test("RAC-1894 the names kept in a chain are whole, and the error an action step
     assert.ok(action.group === long("g"));
     assert.ok(workflow.links[0]!.judgment!.title === long("j"));
 
-    // An action that fails: the step keeps what it said, 400 characters of it, and says it again when the person is asked to check.
+    // An action that fails: the step keeps what it said, 400 characters of it, for developers and the model; the person is asked to
+    // check, told only that it reported an error (104-2: another plugin's diagnostic is not words for a person).
     const { workflow: acting } = await call<{ workflow: Flow }>(w.create, { title: "建单", chain: chain("新建工单", "工单", PASS) });
     const { instance } = await call<{ instance: Run }>(w.start, { id: acting.workflow_id, item_id: "ticket" });
     state.failTicket = over("错", 400);
     await assert.rejects(call(w.continue, { id: instance.instance_id }), /错/);
     const seen = (await call<{ instance: Run }>(w.instance, { id: instance.instance_id })).instance;
     assert.equal(seen.steps[0]!.pending!.attempt_error, kept("错", 400));
-    await assert.rejects(call(w.continue, { id: instance.instance_id }), (error: { code?: string; message?: string }) =>
-      error.code === "workflows.uncertain" && (error.message ?? "").includes(`（${kept("错", 400)}）`));
+    await assert.rejects(call(w.continue, { id: instance.instance_id }), {
+      code: "workflows.uncertain", text_key: "workflows.error.action-failed", recovery: "check_result",
+      text_args: { action: "新建工单", place: "工单" },
+    });
   } finally { await close(); }
 });
 

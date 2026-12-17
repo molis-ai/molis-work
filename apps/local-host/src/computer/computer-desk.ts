@@ -1,5 +1,6 @@
+import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { createHash } from "node:crypto";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
@@ -11,6 +12,7 @@ import type { ComputerRecords } from "./computer-records.js";
 import type { ComputerSettings } from "./computer-settings.js";
 import { type HelperConnection, type HelperEvent, type HelperStatus } from "./helper-connection.js";
 import { eachListener } from "../host-log.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
 type ComputerHelper = Pick<HelperConnection, "on" | "ensure" | "call" | "status" | "unsupported" | "problem" | "ready" | "generation">;
@@ -102,17 +104,17 @@ export class ComputerDesk implements DeskContext {
 
   assertCurrent(control: HostSurfaceContext): void {
     requireSynchronous(control.assertCurrent());
-    if (this.closed || (this.lease && this.lease.control !== control)) throw refused("driver-unavailable", "原轮次不再占用电脑");
-    if (!this.settings.enabled) throw refused("driver-unavailable", "用户没有打开「允许助理使用电脑」。");
-    if (this.mode === "paused" || this.mode === "taken-over") throw refused("person-present", "用户已暂停或接手电脑，请等待交还后重新观察。");
+    if (this.closed || (this.lease && this.lease.control !== control)) throw refused("driver-unavailable", "Computer lease ended", { key: "workbench.computer.error.release" });
+    if (!this.settings.enabled) throw refused("driver-unavailable", "Computer control disabled", { key: "workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off" });
+    if (this.mode === "paused" || this.mode === "taken-over") throw refused("person-present", "Computer control paused or taken over", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" });
     const status = this.helper.status();
-    if (status && Object.values(status.permissions).some(granted => granted !== true)) throw refused("driver-unavailable", "电脑助手的系统权限已被收回");
+    if (status && Object.values(status.permissions).some(granted => granted !== true)) throw refused("driver-unavailable", "System permissions revoked", { key: "workbench.computer.error.permissions" });
     const presence = this.presence(status);
-    if (presence.locked || presence.away) throw refused("screen-locked", presence.reason ?? "用户不在");
+    if (presence.locked || presence.away) throw refused("screen-locked", "Screen locked or person absent", { key: "workbench.computer.error.locked" });
   }
   assertReady(control: HostSurfaceContext): void {
     this.assertCurrent(control);
-    if (this.lease?.control !== control || this.lease.monitoredGeneration !== this.helper.generation || !this.helper.ready) throw refused("driver-unavailable", "原轮次的输入监视尚未确认启用");
+    if (this.lease?.control !== control || this.lease.monitoredGeneration !== this.helper.generation || !this.helper.ready) throw refused("driver-unavailable", "Input monitor not confirmed", { key: "common.error.unavailable" });
   }
 
   target = (): Target | null => this.targetApp;
@@ -137,7 +139,7 @@ export class ComputerDesk implements DeskContext {
     this.changed();
   };
 
-  pauseForPerson = (): void => { this.mode = "paused"; this.pausedReason = "person-input"; this.activityNow = null; this.abortAssessments(refused("person-present", "用户动了鼠标或键盘，助理暂停")); this.changed(); };
+  pauseForPerson = (): void => { this.mode = "paused"; this.pausedReason = "person-input"; this.activityNow = null; this.abortAssessments(refused("person-present", "Paused for user input", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" })); this.changed(); };
 
   // ── state the person sees ────────────────────────────────────────────────
 
@@ -152,13 +154,14 @@ export class ComputerDesk implements DeskContext {
     const lease = this.lease, target = this.targetApp;
     if (!lease || (this.mode !== "assistant" && this.mode !== "paused")) return;
     // A person's live preview may remain visible while paused, but it never follows a later lease or app.
-    const current = () => { if (this.closed || this.lease !== lease || this.targetApp !== target) throw refused("driver-unavailable", "原预览已结束"); };
+    const current = () => { if (this.closed || this.lease !== lease || this.targetApp !== target) throw refused("driver-unavailable", "Preview expired", { key: "workbench.computer.error.release" }); };
     await this.surfaceDriver.freshFrame(current).catch(() => undefined);
   }
 
   state(): ComputerState {
     const helper = this.options.helper, status = helper.status(), unsupported = helper.unsupported();
-    const problem = unsupported ?? (helper.problem() ? { code: helper.problem()!, message: problemMessage(helper.problem()!) } : null);
+    const code = unsupported?.code ?? helper.problem();
+    const problem = code ? { code, message: resolveActionErrorText(unsupported) ?? problemMessage(code) } : null;
     return {
       enabled: this.options.settings.enabled,
       helper: { state: unsupported ? (unsupported.code === "computer.unsupported" ? "unsupported" : "missing") : helper.ready ? "ready" : helper.problem() ? "crashed" : "stopped",
@@ -192,19 +195,19 @@ export class ComputerDesk implements DeskContext {
   selfPids = (): readonly number[] => [...new Set([...defaultSelfPids(), ...(this.options.selfPids?.() ?? [])])];
 
   /** The person pauses the Assistant's use of the computer; every look and action is refused until they hand it back. */
-  pause(): void { this.mode = "paused"; this.pausedReason = "person"; this.activityNow = null; this.abortAssessments(refused("person-present", "用户已暂停电脑控制")); this.changed(); }
-  takeOver(): void { this.mode = "taken-over"; this.pausedReason = "person"; this.takeoverCount += 1; this.activityNow = null; this.abortAssessments(refused("person-present", "用户已接手电脑")); this.changed(); }
+  pause(): void { this.mode = "paused"; this.pausedReason = "person"; this.activityNow = null; this.abortAssessments(refused("person-present", "User paused computer control", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" })); this.changed(); }
+  takeOver(): void { this.mode = "taken-over"; this.pausedReason = "person"; this.takeoverCount += 1; this.activityNow = null; this.abortAssessments(refused("person-present", "User took over computer control", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" })); this.changed(); }
   /** C-07 panic stop: immediately interrupts desktop control, invalidates prior observations, and stops helper monitoring. */
   panicStop(): void {
     this.mode = "taken-over";
     this.pausedReason = "person";
     this.takeoverCount += 1;
     this.activityNow = null;
-    this.abortAssessments(refused("person-present", "用户触发紧急停止"));
+    this.abortAssessments(refused("person-present", "User triggered emergency stop", { key: "workbench.side-panel-computer.stopped" }));
     if (this.lease) this.lease.monitoredGeneration = undefined;
     const generation = ++this.monitorGeneration;
     void this.options.helper.call("monitor", { on: false }, undefined, () => {
-      if (this.monitorGeneration !== generation) throw refused("driver-unavailable", "原监视已结束");
+      if (this.monitorGeneration !== generation) throw refused("driver-unavailable", "Input monitor expired", { key: "workbench.computer.error.release" });
     }).catch(() => undefined);
     this.changed();
   }
@@ -222,10 +225,10 @@ export class ComputerDesk implements DeskContext {
   release(control: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void {
     this.contexts.delete(control);
     if (this.lease?.control !== control) return;
-    this.abortAssessments(refused("driver-unavailable", "原轮次的电脑已释放"));
+    this.abortAssessments(refused("driver-unavailable", "Computer lease released", { key: "workbench.computer.error.release" }));
     const record = this.lease.record_id ? this.options.records.get(this.lease.record_id) : null;
     if (record) {
-      const unfinished = record.steps.filter(step => step.kind === "refused" || step.kind === "failed" || step.kind === "declined").map(step => step.summary);
+      const unfinished = record.steps.flatMap((step, index) => step.kind === "refused" || step.kind === "failed" || step.kind === "declined" ? [index] : []);
       // The record says how the run ended (a release that does not say is a stop, never a completion); whether that met the
       // person's goal is theirs to judge from the steps.
       this.options.records.finish(record.id, { outcome: ended ?? "stopped", unfinished });
@@ -237,7 +240,7 @@ export class ComputerDesk implements DeskContext {
     if (this.mode === "assistant") this.mode = "idle";
     const generation = ++this.monitorGeneration;
     void this.options.helper.call("monitor", { on: false }, undefined, () => {
-      if (this.monitorGeneration !== generation || this.lease) throw refused("driver-unavailable", "原监视已结束");
+      if (this.monitorGeneration !== generation || this.lease) throw refused("driver-unavailable", "Input monitor expired", { key: "workbench.computer.error.release" });
     }).catch(() => undefined);
     this.changed();
   }
@@ -266,33 +269,43 @@ export class ComputerDesk implements DeskContext {
 
   /** Whether the session may look or act at all right now; null when nothing stands in the way. */
   async readiness(control: HostSurfaceContext): Promise<{ refusal: HostSurfaceRefusal; detail: string } | null> {
+    const blocked = await this.readinessFailure(control);
+    return blocked && { refusal: blocked.refusal, detail: resolveActionErrorText(blocked) ?? readWorkbenchText("common.error.unavailable") };
+  }
+
+  private async readinessFailure(control: HostSurfaceContext) {
     requireSynchronous(control.assertCurrent());
-    if (!this.options.settings.enabled) return { refusal: "driver-unavailable", detail: "用户没有打开「允许助理使用电脑」。" };
+    if (!this.options.settings.enabled) return refused("driver-unavailable", "Computer control disabled", { key: "workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off" });
     let status: HelperStatus;
-    try { status = await this.options.helper.ensure(); } catch (error) { return { refusal: "driver-unavailable", detail: error instanceof Error ? error.message : "电脑助手不可用" }; }
-    requireSynchronous(control.assertCurrent());
-    if (this.closed) return { refusal: "driver-unavailable", detail: "电脑服务已关闭" };
-    const missing = (Object.entries(status.permissions) as [string, boolean][]).filter(([, granted]) => !granted).map(([name]) =>
-      name === "accessibility" ? "辅助功能" : name === "screen_recording" ? "屏幕录制" : "输入监控");
-    if (missing.length) return { refusal: "driver-unavailable", detail: `电脑助手缺少系统权限：${missing.join("、")}。请用户在「电脑」标签里按引导授权。` };
-    const presence = this.presence(status);
-    if (presence.locked || presence.away) return { refusal: "screen-locked", detail: `${presence.reason ?? "用户不在"}，助理不操作电脑。` };
-    if (this.mode === "taken-over") return { refusal: "person-present", detail: "用户已接手电脑，助理暂停；等用户交还后先重新观察。" };
-    if (this.mode === "paused") return { refusal: "person-present", detail: this.pausedReason === "person-input"
-      ? "用户动了鼠标或键盘，助理已暂停；等用户在「电脑」标签里交还后先重新观察。" : "用户暂停了助理对电脑的使用；等用户交还后先重新观察。" };
-    if (this.lease && this.lease.control !== control) {
-      return { refusal: "driver-unavailable", detail: "电脑正被另一项工作使用，这一轮不能用它。" };
+    try { status = await this.options.helper.ensure(); }
+    catch (error) {
+      return refused("driver-unavailable", "Computer helper unavailable", error instanceof ActionError && error.text_key
+        ? { key: error.text_key, args: error.text_args } : { key: "common.error.unavailable" });
     }
+    requireSynchronous(control.assertCurrent());
+    if (this.closed) return refused("driver-unavailable", "Computer service closed", { key: "common.error.unavailable" });
+    const missing = Object.entries(status.permissions).filter(([, granted]) => !granted).map(([name]) =>
+      readWorkbenchText(name === "accessibility" ? "workbench.side-panel-computer.accessibility"
+        : name === "screen_recording" ? "workbench.side-panel-computer.screen-recording" : "workbench.side-panel-computer.input-monitoring"));
+    if (missing.length) return refused("driver-unavailable", "System permission missing", {
+      key: "workbench.settings-assistant.still-missing-system-permissions", args: { permissions: listArg(missing) },
+    });
+    const presence = this.presence(status);
+    if (presence.locked || presence.away) return refused("screen-locked", "Screen locked or person absent", { key: "workbench.computer.error.locked" });
+    if (this.mode === "taken-over" || this.mode === "paused")
+      return refused("person-present", "Computer control paused or taken over", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" });
+    if (this.lease && this.lease.control !== control)
+      return refused("driver-unavailable", "Computer held by another task", { key: "workbench.computer.error.busy" });
     return null;
   }
 
   async ready(control: HostSurfaceContext): Promise<void> {
-    const blocked = await this.readiness(control);
+    const blocked = await this.readinessFailure(control);
     this.assertCurrent(control);
-    if (blocked) throw refused(blocked.refusal, blocked.detail);
+    if (blocked) throw blocked;
     // The first look or action of a round takes the computer for it, starts its record, and watches the person's input.
     if (!this.lease) {
-      if (!control.session_id) throw refused("driver-unavailable", "电脑操作缺少原会话");
+      if (!control.session_id) throw refused("driver-unavailable", "Missing session for computer use", { key: "common.error.unavailable" });
       const metadata = this.contexts.get(control);
       const record = this.options.records.start({ session_id: control.session_id, run_id: metadata?.run_id ?? null, project_id: metadata?.project_id ?? null, goal: metadata?.goal ?? "" });
       this.lease = { control, session_id: control.session_id, record_id: record.id };
@@ -310,11 +323,11 @@ export class ComputerDesk implements DeskContext {
     const generation = ++this.monitorGeneration, helper = this.helper.generation;
     const current = () => {
       this.assertCurrent(lease.control);
-      if (this.lease !== lease || this.monitorGeneration !== generation || this.helper.generation !== helper) throw refused("driver-unavailable", "原监视已结束");
+      if (this.lease !== lease || this.monitorGeneration !== generation || this.helper.generation !== helper) throw refused("driver-unavailable", "Input monitor expired", { key: "workbench.computer.error.release" });
     };
     lease.monitoring = this.helper.call<{ watching: boolean }>("monitor", { on: true }, undefined, current).then(result => {
       current();
-      if (result.watching !== true) throw refused("driver-unavailable", "电脑助手未能启用输入监视");
+      if (result.watching !== true) throw refused("driver-unavailable", "Could not enable input monitor", { key: "workbench.computer.error.monitor" });
       lease.monitoredGeneration = helper;
     }).finally(() => { lease.monitoring = undefined; });
     return lease.monitoring;
@@ -354,14 +367,14 @@ export class ComputerDesk implements DeskContext {
     if (this.lease?.record_id) this.options.records.step(this.lease.record_id, { kind: "note", app: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name } : null, summary });
   }
 
-  close(): void { this.closed = true; this.monitorGeneration++; this.abortAssessments(refused("driver-unavailable", "电脑服务已关闭")); this.unsubscribe(); this.unsubscribeRevoked(); this.listeners.clear(); this.frameListeners.clear(); }
+  close(): void { this.closed = true; this.monitorGeneration++; this.abortAssessments(refused("driver-unavailable", "Computer service closed", { key: "common.error.unavailable" })); this.unsubscribe(); this.unsubscribeRevoked(); this.listeners.clear(); this.frameListeners.clear(); }
 }
 
 function problemMessage(code: string): string {
   switch (code) {
-    case "computer.crashed": return "电脑助手意外退出了；下一步会自动重新启动它。";
-    case "computer.start_failed": return "电脑助手没能启动。";
-    case "computer.restarting_too_often": return "电脑助手一分钟内反复退出，先停下；稍后再试。";
-    default: return "电脑助手现在不可用。";
+    case "computer.crashed": return readWorkbenchText("workbench.computer.error.helper-crashed");
+    case "computer.start_failed": return readWorkbenchText("workbench.computer.error.helper-start");
+    case "computer.restarting_too_often": return readWorkbenchText("workbench.computer.error.helper-restarts");
+    default: return readWorkbenchText("common.error.unavailable");
   }
 }

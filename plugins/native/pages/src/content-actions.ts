@@ -20,7 +20,7 @@ export function createPagesContentHandlers(actions: BoundActionClient) {
   const invoke = async <I, O>(definition: ActionDefinition<I, O>, input: I, caller: ActionExecutionContext): Promise<O> => {
     // The exact provider, as the person's grant names it: a reference without one never matches an MCP client's grant.
     const authority = caller.retainAuthority?.([{ capability_id: definition.capability_id, provider_id: PAGES_PLUGIN_ID }]);
-    if (!authority) throw new ActionError("actions.unredeemed", "宿主未提供内容交接授权检查");
+    if (!authority) throw new ActionError("actions.unredeemed", "Content handoff authority check is unavailable", { text_key: "common.error.unavailable" });
     await authority();
     return actions.invoke(definition, input, { ...caller,
       beforeEffect: async () => { await caller.beforeEffect(); await authority(); },

@@ -235,7 +235,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
   await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, {
     ...ec01Sample, sample_id: "ambiguous",
     expectations: [ec01Sample.expectations[0]!, { ...ec01Sample.expectations[2]!, expectation_id: ec01Sample.expectations[0]!.expectation_id }],
-  }), /预期编号/);
+  }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.duplicate-expectation" });
   // SLIM-20-L1g: the evaluation owner keeps every caller-supplied item in the stored sample.
   const expectations = Array.from({ length: 65 }, (_, i) => ({ ...ec01Sample.expectations[0]!, expectation_id: "large-" + i }));
   const pinned = Array.from({ length: 501 }, (_, i) => "rec-" + i);
@@ -1242,7 +1242,7 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   for (const source of [{ fact: "agent.reply", role: "reasoning" }, { fact: "agent.model_request", role: "request" }, { fact: "action.call", role: "input" }]) {
     await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample,
       expectations: [{ ...expectation, rule: { ...base, required_facts: [], evidence_source: source, required_evidence_terms: ["量化指标"] } }] }),
-      /agent.reply.*reply/);
+      { code: "evaluation.invalid", text_key: "workbench.evaluation.error.reply-required" });
   }
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, expectations: [
     { ...expectation, rule: { ...base, required_evidence_terms: ["量化指标", "下一步负责人"], allowed_variations: ["下一步责任人"] } },
@@ -1264,11 +1264,11 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   const requestFilter = { project_id: "p1", fact: "agent.model_request", work_ref: "alias-case" };
   const requestRule = { ...ownerCriterion, rule: { check: "evidence_text", evidence_role: "request", contains_all: ["量化指标"] } };
   await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "mixed-request",
-    work_mode: "mixed", query: requestFilter, expectations: [requestRule] }), /agent.reply/);
+    work_mode: "mixed", query: requestFilter, expectations: [requestRule] }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.reply-required" });
   const { records } = await fx.service.invoke(person(), observationActions.recordsQuery, requestFilter) as ObservationQueryOutput;
   assert.equal(records.length, 1);
   await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "pinned-request-role", work_mode: "mixed",
-    pinned_record_ids: [records[0]!.record_id], expectations: [requestRule] }), /output/);
+    pinned_record_ids: [records[0]!.record_id], expectations: [requestRule] }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "pinned-request", work_mode: "mixed",
     pinned_record_ids: [records[0]!.record_id],
     expectations: [{ ...ownerCriterion, rule: { check: "evidence_text", contains_all: ["量化指标"] } }] });
@@ -1284,7 +1284,7 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
     db.prepare("UPDATE evaluation_samples SET spec_json = json_set(spec_json, '$.expectations[0].stage', 'delivery') WHERE sample_id = ?")
       .run("old-input");
   } finally { db.close(); }
-  await assert.rejects(fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "old-input" }), /用新版本/);
+  await assert.rejects(fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "old-input" }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.reply-required" });
   const original = await fx.service.invoke(person(), evaluationActions.runsGet, { run_id: old.run_id }) as EvaluationRunView;
   assert.equal(original.effective_verdict, "passed");
 
@@ -1413,17 +1413,17 @@ test("MR19-03 plugin delivery accepts only the plugin's output, including unrest
   const put = (id: string, expectation: unknown) => fx.service.invoke(person(), evaluationActions.samplesPut,
     { ...sample, sample_id: id, expectations: [expectation] });
   const run = async (id: string) => await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: id }) as EvaluationRunView;
-  await assert.rejects(put("input", { ...criterion, rule: { ...rule, fact, evidence_role: "input" } }), /output/);
+  await assert.rejects(put("input", { ...criterion, rule: { ...rule, fact, evidence_role: "input" } }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await assert.rejects(put("evaluator-input", { ...criterion, source: "evaluator", rule: {
     evaluator_id: "quality", evaluator_version: "1", rubric: "Check delivered text",
     evidence_source: { fact, role: "input" }, required_evidence_terms: ["requested marker"],
-  } }), /output/);
+  } }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await put("with-output", { ...criterion, rule: { ...rule, fact } });
   const judged = await run("with-output");
   assert.equal(judged.effective_verdict, "failed");
   assert.deepEqual(judged.expectation_results[0]!.evidence_refs.map(ref => ref.role), ["output"]);
   // P2: delivery stage rejects evidence_role: "input" at registration even when facts is omitted (query-only).
-  await assert.rejects(put("query-only-input", { ...criterion, rule: { ...rule, evidence_role: "input" } }), /output/);
+  await assert.rejects(put("query-only-input", { ...criterion, rule: { ...rule, evidence_role: "input" } }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await put("query-only", { ...criterion, rule: { ...rule } });
   const unnamed = await run("query-only");
   assert.equal(unnamed.effective_verdict, "failed");
@@ -1435,8 +1435,8 @@ test("MR19-03 plugin delivery accepts only the plugin's output, including unrest
   } finally {
     db.close();
   }
-  await assert.rejects(run("with-output"), /output/);
-  await assert.rejects(run("query-only"), /output/);
+  await assert.rejects(run("with-output"), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
+  await assert.rejects(run("query-only"), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   const historical = await fx.service.invoke(person(), evaluationActions.runsGet, { run_id: judged.run_id }) as EvaluationRunView;
   assert.equal(historical.effective_verdict, "failed");
 });
@@ -1764,7 +1764,7 @@ test("QRF-02: exact hold identities survive a collision, and a late failure roll
     })).hold;
     await assert.rejects(fx.user.invoke(evaluationActions.runsExecute, {
       sample_id: sample.sample_id, sample_version: version, hold_records: true,
-    }), /留存标识/);
+    }), { code: "observation.invalid_query", text_key: "common.error.invalid" });
     const removed = await fx.user.invoke(evaluationActions.samplesRemove, { sample_id: sample.sample_id, version });
     assert.deepEqual(removed.released_hold_ids, []);
     assert.deepEqual((await list()).holds.find(h => h.hold_id === foreign.hold_id), foreign);

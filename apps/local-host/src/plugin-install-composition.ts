@@ -79,7 +79,7 @@ export function skillAuthoringFor(home: string, source: ProjectPluginHost, insta
       return draftSkill(intent, model(), { signal: caller.signal, beforeDispatch: caller.beforeEffect, onReceipt: observeHostTextUsage(home, caller, SKILL_DRAFT.prompt_id) },
         appliesTo => skillAudienceActive(appliesTo, scenes));
     },
-    draftAvailability: () => textModelAvailability(model, "起草技能"),
+    draftAvailability: () => textModelAvailability(model),
   };
 }
 

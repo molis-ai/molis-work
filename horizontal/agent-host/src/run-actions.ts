@@ -30,7 +30,7 @@ export function registerRunActions<C extends Call>(register: Register<C>, ports:
     register(agentHostCapabilities.listSubagents, async (context, [session, run]) => {
       await requireRun(context, session, run);
       const port = ports.agentHost(context).adapter(session.runtime_id).subagents;
-      if (!port) throw agentErrors.capability_unavailable("当前运行时未接通子代理");
+      if (!port) throw agentErrors.capability_unavailable("Runtime has no subagent service", { key: "common.error.invalid" });
       return port.list(run);
     }),
     // The project's board and giving up a wait, as far as it is the caller's own (project-board-scope.ts); no one else's.
@@ -40,16 +40,16 @@ export function registerRunActions<C extends Call>(register: Register<C>, ports:
       return adapter.projectBoard ? projectBoardScope(adapter, runtimeId, ports.projectId(context), caller).read(probe) : { items: [], overlaps: [] };
     }),
     register(agentHostCapabilities.queueProjectRound, async (context, [runtimeId, input]) => {
-      if (input.session.runtime_id !== runtimeId) throw agentErrors.session_unknown("排队请求与会话所在的运行时不一致");
+      if (input.session.runtime_id !== runtimeId) throw agentErrors.session_unknown("Queue request and session runtimes differ", { key: "common.error.invalid" });
       const view = await readScopedSession(context, input.session), adapter = ports.agentHost(context).adapter(runtimeId);
-      if (!adapter.projectBoard) throw agentErrors.capability_unavailable("当前运行时不能安排等待");
+      if (!adapter.projectBoard) throw agentErrors.capability_unavailable("Runtime cannot schedule waits", { key: "common.error.invalid" });
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       return adapter.projectBoard.queue(ports.projectId(context), input, pluginFor(context)?.actor_id ?? view.owner.actor_id);
     }),
     register(agentHostCapabilities.releaseProjectRound, async (context, [runtimeId, waitId, note]) => {
       const caller = pluginFor(context), adapter = ports.agentHost(context).adapter(runtimeId);
       if (!caller) throw denied();
-      if (!adapter.projectBoard) throw agentErrors.capability_unavailable("当前运行时不能安排等待");
+      if (!adapter.projectBoard) throw agentErrors.capability_unavailable("Runtime cannot schedule waits", { key: "common.error.invalid" });
       await projectBoardScope(adapter, runtimeId, ports.projectId(context), caller).requireOwn(waitId);
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       await adapter.projectBoard.release(ports.projectId(context), waitId, caller.actor_id, note);
@@ -58,7 +58,7 @@ export function registerRunActions<C extends Call>(register: Register<C>, ports:
       await requireRun(context, session, run);
       const adapter = ports.agentHost(context).adapter(session.runtime_id);
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
-      if (control.kind === "switch-model" && !adapter.withEffect) throw agentErrors.capability_unavailable("当前运行时不能在原调用授权下切换模型");
+      if (control.kind === "switch-model" && !adapter.withEffect) throw agentErrors.capability_unavailable("Runtime cannot switch models under the original grant", { key: "common.error.invalid" });
       await adapter.control(run, control);
     }),
   ];

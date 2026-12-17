@@ -3,6 +3,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
+const GREETING_LIMIT = 80;
 const noteErrors = defineErrorCodes("notes", {
   not_found: "not_found",
   result_missing: "not_found",
@@ -34,7 +35,7 @@ export default definePlugin({
     function resultAt(version_uuid) {
       const result = services.artifacts.read({ version_uuid });
       // A refusal a person may see names its words; the message is English, for developers to debug.
-      if (!result) throw noteErrors.result_missing("Published result could not be read", undefined, { key: "notes.error.result-missing" });
+      if (!result) throw noteErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
       return { version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {
@@ -135,7 +136,7 @@ function sampleNotes(storage, projectDatabase, pluginId) {
   };
   const find = (state, id) => {
     const note = state.notes.find(item => item.id === id);
-    if (!note) throw noteErrors.not_found("No such sample note");
+    if (!note) throw noteErrors.not_found("Sample note not found", { key: "notes.error.note-missing" });
     return note;
   };
   const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: note.bindings.length ? "attached" : "blank",
@@ -221,9 +222,9 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     },
     "settings.read": () => values(),
     "settings.write": async (context, input) => {
-      if (input.key !== "greeting") throw noteErrors.setting_invalid("No such setting");
-      if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > 80)) {
-        throw noteErrors.setting_invalid("A greeting is text of at most 80");
+      if (input.key !== "greeting") throw noteErrors.setting_invalid("Unknown sample setting", { key: "common.error.invalid" });
+      if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > GREETING_LIMIT)) {
+        throw noteErrors.setting_invalid("Invalid greeting type or length", { key: "notes.error.greeting-invalid", args: { limit: GREETING_LIMIT } });
       }
       await context?.beforeEffect?.();
       const prior = setting(input.layer);

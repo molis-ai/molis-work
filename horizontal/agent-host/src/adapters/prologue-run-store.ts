@@ -9,7 +9,6 @@ import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfigurat
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import {
   applyRunEvent,
-  classifyPrologueStopReason,
   prologuePhaseOf,
   replaceActivity,
   withRunFacts,
@@ -119,7 +118,7 @@ export class PrologueRunStore {
   async withQueuedInput<T>(sessionId: string, inputId: string, operation: "withdraw" | "resume", work: () => Promise<T>): Promise<T> {
     const key = JSON.stringify([sessionId, inputId]);
     const pending = this.#changingInputs.get(key) ?? { operation, count: 0 };
-    if (pending.operation !== operation) throw agentErrors.session_busy("正在处理这条回答，请核对后重试");
+    if (pending.operation !== operation) throw agentErrors.session_busy("Answer is already being processed", { key: "workbench.prologue.error.answer-busy" });
     pending.count++;
     this.#changingInputs.set(key, pending);
     try { return await work(); }
@@ -152,7 +151,7 @@ export class PrologueRunStore {
 
   requireSession(sessionId: string): SessionRecord {
     const record = this.#sessions.get(sessionId);
-    if (!record) throw agentErrors.session_unknown("找不到这条会话");
+    if (!record) throw agentErrors.session_unknown("Session not found", { key: "workbench.prologue.error.session-missing" });
     this.#touch(sessionId);
     return record;
   }
@@ -165,7 +164,7 @@ export class PrologueRunStore {
 
   requireRun(runId: string): RunRecord {
     const record = this.#runs.get(runId);
-    if (!record) throw agentErrors.run_unknown("找不到这次执行");
+    if (!record) throw agentErrors.run_unknown("Run not found", { key: "workbench.prologue.error.run-missing" });
     this.#touch(record.view.ref.session_id);
     return record;
   }
@@ -319,13 +318,13 @@ export class PrologueRunStore {
     const awaitingCommit = isTerminalAgentPhase(controlPhase) && !ledgerEnded;
     // The SDK marks a tripped guard as failed on its control before publishing its stopped ledger event.
     const phase = controlPhase === "running" || awaitingCommit || (record.state.phase === "stopped" && controlPhase === "failed") ? record.state.phase : controlPhase;
-    const stoppedReason = (record.state.phase === "stopped" && record.state.stop_reason) || record.control.stopReason;
+    const hostStop = record.control.hostStop;
+    const stoppedReason = (record.state.phase === "stopped" && record.state.stop_reason) || hostStop?.reason;
+    // For developers: the person reads the round's phase and `stop_category`, never these words.
     let stopReason = awaitingCommit
-      ? controlPhase === "stopped" || controlPhase === "cancelled"
-        ? "已请求停止，正在收尾并保存执行记录"
-        : "正在保存本轮执行记录"
+      ? controlPhase === "stopped" || controlPhase === "cancelled" ? "Stop requested; saving the execution record" : "Saving the execution record"
       // A round the runtime (a guardrail) or the Host stopped keeps the reason it gave; one the person stopped says so.
-      : phase === "stopped" ? stoppedReason || "已停止" : record.state.stop_reason;
+      : phase === "stopped" ? stoppedReason || "Stopped" : record.state.stop_reason;
     // "person" is the stop with no reason of its own; a runtime/Host stop keeps its reason. The page checks this code, never the words.
     // A run still being committed is not a stop yet: no code until the phase is actually stopped, so two reads of the same ended run
     // cannot differ only by a transient code.
@@ -339,16 +338,16 @@ export class PrologueRunStore {
         };
         record.timingCommit = Promise.resolve()
           .then(() => this.#runtime.saveRunTiming!(record.view.ref, timing, record.state.stop_category))
-          .catch(() => { record.timingError = "显示时间未能保存；执行结果已保存在运行时，重启后部分时间可能未知。"; })
+          .catch(() => { record.timingError = "Display timing was not saved; the result is in the runtime, some times may be unknown after a restart"; })
           .then(() => { record.timingReady = true; this.publish(runId); });
       }
     }
-    if (record.timingError) stopReason = [stopReason, record.timingError].filter(Boolean).join("；");
+    if (record.timingError) stopReason = [stopReason, record.timingError].filter(Boolean).join("; ");
     // The category comes with the stop: from the event that ended the round, from the runtime's own reason, or the person's stop.
     const stopCategory = awaitingCommit ? undefined
       : phase !== "stopped" ? record.state.stop_category
       : record.state.phase === "stopped" && record.state.stop_reason ? record.state.stop_category
-      : record.control.stopReason ? classifyPrologueStopReason(record.control.stopReason) ?? undefined
+      : hostStop ? hostStop.category
       : "stopped";
     // Display timing can finish later; execution facts and work authority follow the SDK ledger.
     const executionEnded = ledgerEnded;

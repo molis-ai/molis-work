@@ -22,7 +22,6 @@ const adapterIn = (home: string, modelEndpoint: string) => createPrologueNodeAda
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "fixture-only",
 });
-const REASON = /^要向你提的问题连续两次格式不合格，没能交给你，这一轮先停在这里；已完成的保留，可以说明怎么调整后继续$/;
 
 test("a question refused twice stops the round, and the round says so live and after the Host reopens", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "interaction-repair-limit-"));
@@ -42,7 +41,7 @@ test("a question refused twice stops the round, and the round says so live and a
     live = await adapter.read(handle.ref);
   }
   assert.equal(live.phase, "stopped");
-  assert.match(live.stop_reason ?? "", REASON, "the live round says which interaction was refused twice");
+  assert.equal(live.stop_category, "question-unreadable", "the live round says which interaction was refused twice");
   assert.equal(requests, 2, "no third model call after the second refusal");
   assert.deepEqual(live.activity.filter(item => item.name === "ask-user" && item.state === "failed").map(item => item.error_code),
     ["TOOL_ARGUMENTS_INVALID", "TOOL_ARGUMENTS_INVALID"]);
@@ -52,7 +51,7 @@ test("a question refused twice stops the round, and the round says so live and a
   t.after(() => adapter.close());
   const restored = (await adapter.readSession(session)).latest_run;
   assert.equal(restored?.phase, "stopped", "after reopening it still reads as stopped, not as cancelled");
-  assert.equal(restored?.stop_reason, live.stop_reason, "and keeps the same reason");
+  assert.deepEqual([restored?.stop_category, restored?.stop_reason], [live.stop_category, live.stop_reason], "and keeps the same kind of stop");
   assert.equal(requests, 2);
 });
 

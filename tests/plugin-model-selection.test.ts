@@ -63,7 +63,7 @@ test("W5-01-SEL-02 malformed, missing, disabled and disconnected selections send
   }
   const refused = async (selection: PluginModelSelection) => {
     assert.equal(model.availability(selection).available, false);
-    await assert.rejects(call({ selection }), { code: "actions.connection_required" });
+    await assert.rejects(call({ selection }), { code: "actions.model_required" });
     assert.equal(model.availability().available, true);
     assert.equal(first.server.requests.length + second.server.requests.length, 0);
   };

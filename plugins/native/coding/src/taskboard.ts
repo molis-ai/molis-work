@@ -25,7 +25,7 @@ export function codingTaskBoardPlans(context: PluginStartContext, sessionId: str
   return runs.flatMap(run => run.frozen.text_materials.filter(material => material.subject?.kind === "coding_plan" && material.subject.id === sessionId).map(material => {
     const revision = Number(material.read_revision);
     try {
-      if (!Number.isSafeInteger(revision) || revision < 1 || !isUuid(material.source_version_uuid)) throw new Error("原计划引用无效");
+      if (!Number.isSafeInteger(revision) || revision < 1 || !isUuid(material.source_version_uuid)) throw new Error("Invalid frozen plan reference");
       const plan = confirmedPlan(context, sessionId, revision, { version_uuid: material.source_version_uuid });
       const frozen = run.frozen.execution_plan;
       const original = frozen && frozen.source.version_uuid === material.source_version_uuid

@@ -75,7 +75,8 @@ function readTableItems(
     if (options?.requireProjectColumn && projectId !== undefined && !hasProjectCol) {
       throw new ActionError(
         "actions.scope_mismatch",
-        `插件 ${options.pluginId ?? ""} 的非分区 Home 表 ${table} 不按项目隔离，不能在项目范围内导出`,
+        `Plugin ${options.pluginId ?? ""} table ${table} is not project-scoped`,
+        { text_key: "workbench.plugin-data.error.shared-data" },
       );
     }
     const orderClause = tableOrderClause(db, table, cols);
@@ -111,10 +112,10 @@ function readOwnerFileSnapshots(
   if (!declaration || section.files.length === 0) return [];
   // C-03: only host-owned code or an isolated installation can own this file tree.
   if (discovered.source !== "builtin" && discovered.record?.execution !== "sandbox") {
-    throw new ActionError("actions.forbidden", `插件 ${manifest.plugin_uuid} 不能直接读取主人文件`);
+    throw new ActionError("actions.forbidden", `Plugin ${manifest.plugin_uuid} cannot read owner files directly`, { text_key: "common.error.forbidden" });
   }
   if (projectId !== null && section.scope === "home") {
-    throw new ActionError("actions.scope_mismatch", `插件 ${manifest.plugin_uuid} 的 Home 级文件不按项目隔离，不能在项目范围内导出`);
+    throw new ActionError("actions.scope_mismatch", `Plugin ${manifest.plugin_uuid} owner files are not project-scoped`, { text_key: "workbench.plugin-data.error.shared-data" });
   }
   // A root holds one installation per UUID, so its files are the UUID's folder (`pluginOwnerFilesFor`), shipped or installed alike.
   const base = checkedOwnerFilesBase(ownerFilesRoot(homeDirectory, section.scope === "project" ? projectId : null), manifest.plugin_uuid);
@@ -151,7 +152,7 @@ function readPartitionLibraryItems(homeDirectory: string, manifest: PluginManife
   const stat = lstatSync(rawPath, { throwIfNoEntry: false });
   if (!stat) return [];
   if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink > 1) {
-    throw new ActionError("actions.forbidden", "插件分区库文件不是受信任的普通文件", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Untrusted plugin partition database file", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const file = scope.assertOwnPath(rawPath);
   const db = openHomeSqliteFile(file, { readOnly: true });
@@ -159,7 +160,7 @@ function readPartitionLibraryItems(homeDirectory: string, manifest: PluginManife
     const expected = readStorageSpace(homeDirectory), actual = readDatabaseSpace(db);
     if ((actual !== null && (!expected || JSON.stringify(actual) !== JSON.stringify(expected)))
       || (expected !== null && actual === null)) {
-      throw new ActionError("actions.forbidden", "插件分区库不属于当前空间", { kind: "forbidden" });
+      throw new ActionError("actions.forbidden", "Plugin partition database belongs to another space", { kind: "forbidden", text_key: "common.error.forbidden" });
     }
     return readTableItems(db, tables);
   } finally { db.close(); }
@@ -185,7 +186,7 @@ function readSectionSnapshot(
   }
   const permitted = new Set(allowedTables(dbDecl));
   const tables = (section.tables.length > 0 ? section.tables : [...permitted]).filter(table => permitted.has(table));
-  if (!projectDb || !projectId) throw exportErrors.plugin_data_project_required("导出项目级插件数据需要指定 project_id");
+  if (!projectDb || !projectId) throw exportErrors.plugin_data_project_required("Project plugin export requires a project", { key: "workbench.plugin-data.error.project-required" });
   const items = readPartitionLibraryItems(homeDirectory, manifest, tables, projectId);
   return {
     plugin_id: section.plugin_id, section_id: section.section_id, schema_version: section.schema_version, title: section.title,
@@ -205,14 +206,14 @@ export async function exportPluginData(
   const projectRef = input.project_id ? await ports.resolveProject(input.project_id) : null;
   signal?.throwIfAborted();
   assertCurrent?.();
-  if (input.project_id && !projectRef) throw exportErrors.plugin_data_not_found("项目不存在");
+  if (input.project_id && !projectRef) throw exportErrors.plugin_data_not_found("Export project not found", { key: "workbench.plugin-slots.error.project-not-found" });
   const projectStore = projectRef ? new LocalProjectDatabase(projectRef.storage_key, { existingOnly: true }) : undefined;
   try {
     const discovered = exportablePluginDeclarations(ports.homeDirectory).get(input.plugin_id);
-    if (!discovered) throw exportErrors.plugin_data_not_found(`找不到插件 ${input.plugin_id}`);
+    if (!discovered) throw exportErrors.plugin_data_not_found(`Plugin ${input.plugin_id} not found for export`, { key: "workbench.plugin-data.error.plugin-not-found" });
     const declared = discoveredSections(discovered);
     if (declared.length > 0 && !projectStore && declared.every(({ section }) => section.scope === "project")) {
-      throw exportErrors.plugin_data_project_required("导出项目级插件数据需要指定 project_id");
+      throw exportErrors.plugin_data_project_required("Project plugin export requires a project", { key: "workbench.plugin-data.error.project-required" });
     }
     const eligible = declared.filter(({ section }) => section.scope === "home" || projectStore !== undefined);
     // Owner files are the plugin's, listed on every section; they are exported once per scope (the first section of that scope carries
@@ -232,13 +233,13 @@ export async function exportPluginData(
 /** Only the person acting directly may inspect or export plugin data; an Agent, plugin, or delegated call is refused. */
 function assertPersonCaller(caller: ActionCallContext): void {
   if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
-    throw new ActionError("actions.forbidden", "插件数据分段与导出只能由本人操作");
+    throw new ActionError("actions.forbidden", "Only the person can list or export plugin data", { text_key: "workbench.plugin-data.error.person-required" });
   }
 }
 
 function resolveRequestedProjectId(caller: ActionCallContext, requested?: string): string | undefined {
   if (caller.project_id && requested && requested !== caller.project_id) {
-    throw new ActionError("actions.scope_mismatch", "请求与当前项目不一致");
+    throw new ActionError("actions.scope_mismatch", "Export request does not match the current project", { text_key: "common.error.project-mismatch" });
   }
   return requested ?? caller.project_id ?? undefined;
 }
@@ -249,7 +250,7 @@ export function pluginDataActionProvider(ports: PluginDataExportPorts): ActionPr
     definitions: [pluginDataActions.sections, pluginDataActions.export],
     availability: caller => {
       if (caller.audience !== "user" || caller.host_plugin || caller.delegated_by || caller.calling_plugin_uuid) {
-        return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "插件数据分段与导出只能由本人操作" };
+        return { available: false, code: "actions.forbidden", kind: "forbidden", reason: "Only the person can list or export plugin data", text_key: "workbench.plugin-data.error.person-required" };
       }
       return { available: true };
     },

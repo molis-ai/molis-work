@@ -393,7 +393,7 @@ for (const outcome of ["back", "failure"] as const) {
           if (!response.ok) throw new Error('Expected a real successful history receipt');
           const body = await response.text(); window.__historyReceived = true;
           await new Promise(resolve => { window.__releaseHistory = resolve; });
-          return ${outcome === "failure" ? "Response.json({ message: 'Transport unavailable' }, { status: 503 })" : "new Response(body, { status: response.status, headers: response.headers })"};
+          return ${outcome === "failure" ? "Response.json({ message: 'Transport unavailable', call_id: 'history-503' }, { status: 503 })" : "new Response(body, { status: response.status, headers: response.headers })"};
         }
         return response;
       };
@@ -412,6 +412,8 @@ for (const outcome of ["back", "failure"] as const) {
       // person returns to the list from there.
       await waitFor("Boolean(document.querySelector('[data-sessions-detail] .mw-alert[data-tone=\"danger\"] [data-detail-retry]'))");
       assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-detail] .mw-transcript'))"), false);
+      assert.equal(await evaluate("document.querySelector('[data-session-failure] [data-molis-call-id]')?.dataset.molisCallId"), "history-503");
+      assert.equal(await evaluate("document.querySelector('[data-session-failure]').textContent.includes('Transport unavailable')"), false);
       await evaluate("document.querySelector('[data-sessions-back]').click()");
     }
     await waitFor("document.querySelector('[data-work-surface=\"sessions\"]').dataset.expanded === 'false'");

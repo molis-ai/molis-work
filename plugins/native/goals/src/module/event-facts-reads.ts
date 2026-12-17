@@ -30,11 +30,11 @@ export class GoalEventReads {
     this.context.requireGoal(projectId, goalId);
     const afterCursor = query.after_cursor ?? 0;
     if (!Number.isInteger(afterCursor) || afterCursor < 0) {
-      throw goalErrors["goals.event_list.invalid_cursor"]("分页游标必须是非负整数");
+      throw goalErrors["goals.event_list.invalid_cursor"]("Event cursor must be a nonnegative integer", { key: "common.error.invalid" });
     }
     const limit = query.limit ?? DEFAULT_PAGE_SIZE;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
-      throw goalErrors["goals.event_list.invalid_limit"](`每页最多 ${MAX_PAGE_SIZE} 条`);
+      throw goalErrors["goals.event_list.invalid_limit"]("Invalid event page size", { key: "goals.error.event-list.invalid-limit", args: { limit: MAX_PAGE_SIZE } });
     }
     const rows = this.records.workEvents.listWorkEvents(goalId, afterCursor, limit);
     return {
@@ -66,7 +66,7 @@ export class GoalEventReads {
     this.context.requireGoal(projectId, goalId);
     const limit = query.limit ?? DEFAULT_LATEST_REPORTS;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LATEST_REPORTS) {
-      throw goalErrors["goals.event_list.invalid_limit"](`最新报告最多 ${MAX_LATEST_REPORTS} 条`);
+      throw goalErrors["goals.event_list.invalid_limit"]("Invalid latest report limit", { key: "goals.error.event-list.invalid-limit", args: { limit: MAX_LATEST_REPORTS } });
     }
     return {
       reports: this.records.workEvents.listLatestReportEvents(goalId, limit).map((row) => mapReportEvent(this.records, row)),
@@ -77,7 +77,7 @@ export class GoalEventReads {
   readEvent(projectId: string, goalId: string, eventId: string): GoalWorkEventRecord {
     this.context.requireGoal(projectId, goalId);
     const row = this.records.workEvents.getWorkEvent(goalId, eventId);
-    if (!row) throw goalErrors["goals.event.not_found"](`事件不存在: ${eventId}`);
+    if (!row) throw goalErrors["goals.event.not_found"]("Goal event not found", { key: "goals.error.event.not-found" });
     return mapStoredWorkEvent(this.records, row);
   }
 
@@ -95,11 +95,11 @@ export class GoalEventReads {
     this.context.requireGoal(projectId, goalId);
     const beforeCursor = query.before_cursor;
     if (beforeCursor != null && (!Number.isInteger(beforeCursor) || beforeCursor < 1)) {
-      throw goalErrors["goals.event_list.invalid_cursor"]("最新页游标必须是正整数");
+      throw goalErrors["goals.event_list.invalid_cursor"]("Latest event cursor must be a positive integer", { key: "common.error.invalid" });
     }
     const limit = query.limit ?? DEFAULT_PAGE_SIZE;
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PAGE_SIZE) {
-      throw goalErrors["goals.event_list.invalid_limit"](`每页最多 ${MAX_PAGE_SIZE} 条`);
+      throw goalErrors["goals.event_list.invalid_limit"]("Invalid event page size", { key: "goals.error.event-list.invalid-limit", args: { limit: MAX_PAGE_SIZE } });
     }
     return this.records.workEvents.listLatestWorkEvents(goalId, beforeCursor ?? null, limit);
   }

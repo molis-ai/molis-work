@@ -9,14 +9,14 @@ import {readCatalogAccess} from './team-catalog-access.js';
 /** Mounted behind the existing settings Origin/control/mutation gate. Actor and Home come from that boundary. */
 export async function handleProjectRecycleHttp(request:IncomingMessage,response:ServerResponse,url:URL,home:string,withCatalog:LocalWebCatalogRunner,ports:ProjectDeletionPorts):Promise<boolean>{
  const match=url.pathname.match(/^\/api\/settings\/projects(?:\/([^/]+))?\/recycle$/);if(!match)return false;
- const disconnected=requestAbortSignal(request,response,new ActionError('actions.forbidden','请求已失效，项目原件已保留'));
+ const disconnected=requestAbortSignal(request,response,new ActionError('actions.forbidden','Project recycle request disconnected', { text_key: 'workbench.web.error.recycle-expired' }));
  const check=()=>{
   if(disconnected.signal.aborted||request.aborted||response.destroyed){
-   throw new ActionError('actions.forbidden','请求已失效，项目原件已保留');
+   throw new ActionError('actions.forbidden','Project recycle request disconnected', { text_key: 'workbench.web.error.recycle-expired' });
   }
  };
  try{
-  check();const space=ensureStorageSpace(home);if(request.headers['x-molis-sync-space']&&request.headers['x-molis-sync-space']!==space.spaceId)throw new ActionError('actions.forbidden','个人空间已变化，请重新打开');if(space.kind==='local')throw new ActionError('actions.forbidden','项目回收仅在云空间中可用');
+  check();const space=ensureStorageSpace(home);if(request.headers['x-molis-sync-space']&&request.headers['x-molis-sync-space']!==space.spaceId)throw new ActionError('actions.forbidden','Personal space changed', { text_key: 'common.error.account-changed' });if(space.kind==='local')throw new ActionError('actions.forbidden','Recycling requires cloud space', { text_key: 'workbench.web.error.cloud-recycle' });
   const unpublished=space.kind==='personal'?readUnpublishedCopyProjectIds(home,space.spaceId,check):new Set<string>();
   if(request.method==='GET'){
    const access=await readCatalogAccess(home);check();
@@ -29,7 +29,7 @@ export async function handleProjectRecycleHttp(request:IncomingMessage,response:
     if(match[1]){
      const targetId=decodeLocalWebPathPart(match[1]);
      if(unpublished.has(targetId)||catalog.recycle.isStagedCopy(targetId)){
-      throw new ActionError('actions.conflict','该项目正处于未完成的复制暂存状态，暂不可在回收站操作');
+      throw new ActionError('actions.conflict','Cannot recycle or restore a staged copy', { text_key: 'workbench.web.error.copy-pending' });
      }
      return [itemFor(targetId)];
     }
@@ -40,11 +40,11 @@ export async function handleProjectRecycleHttp(request:IncomingMessage,response:
     return ids.map(itemFor);
    });check();sendLocalWebJson(response,200,{items});return true;
   }
-  if(request.method!=='POST'||!match[1])throw new ActionError('actions.input_invalid','项目回收操作无效');
+  if(request.method!=='POST'||!match[1])throw new ActionError('actions.input_invalid','Invalid recycle operation', { text_key: 'common.error.invalid' });
   const targetId=decodeLocalWebPathPart(match[1]);
-  if(unpublished.has(targetId))throw new ActionError('actions.conflict','该项目正处于未完成的复制暂存状态，不能手动恢复或回收');
+  if(unpublished.has(targetId))throw new ActionError('actions.conflict','Cannot recycle or restore a staged copy', { text_key: 'workbench.web.error.copy-pending' });
   const body=await readLocalWebBody(request);check();
-  if(Object.keys(body).some(key=>!['recycled','operation_id'].includes(key)))throw new ActionError('actions.input_invalid','项目回收参数无效');
+  if(Object.keys(body).some(key=>!['recycled','operation_id'].includes(key)))throw new ActionError('actions.input_invalid','Invalid recycle arguments', { text_key: 'common.error.invalid' });
   const result=await new ProjectDeletionService(withCatalog,ports).changeRecycled(home,{project_id:targetId,actor_id:LOCAL_PERSON_ACTOR_ID,recycled:body.recycled as boolean,operation_id:body.operation_id as string},check);
   const {database_path:_path,...item}=result;sendLocalWebJson(response,200,item);
  }catch(error){sendLocalWebRefusal(response,error);}

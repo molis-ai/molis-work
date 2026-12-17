@@ -167,12 +167,12 @@ export async function handleSessionsHttp(
 
   try {
     if (pluginPageRequest(request)) {
-      throw new ActionError("actions.forbidden", "插件页面不能代本人读取或管理外部会话");
+      throw new ActionError("actions.forbidden", "Plugin pages cannot manage external sessions for the person", { text_key: "common.error.forbidden" });
     }
     const client = actions(controller.signal);
     switch (url.pathname) {
       case "/api/sessions/list": {
-        if (method !== "GET" && method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+        if (method !== "GET" && method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         const out = method === "POST"
           ? await invokeBody(client, sessionsActions.list, await readBody(request))
           : await client.invoke(sessionsActions.list, parseListQuery(url, hasProject));
@@ -180,7 +180,7 @@ export async function handleSessionsHttp(
         return true;
       }
       case "/api/sessions/history": {
-        if (method !== "GET" && method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+        if (method !== "GET" && method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         const out = method === "POST"
           ? await invokeBody(client, sessionsActions.historyRead, await readBody(request))
           : await client.invoke(sessionsActions.historyRead, parseHistoryQuery(url));
@@ -197,37 +197,37 @@ export async function handleSessionsHttp(
           sendJson(response, 200, withToolMeta(await invokeBody(client, sessionsActions.scopeSet, await readBody(request))));
           return true;
         }
-        sendJson(response, 405, { error: "请求方法不受支持" });
+        sendJson(response, 405, { error: "Method not allowed" });
         return true;
       }
       case "/api/sessions/readiness": {
-        if (method !== "GET") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+        if (method !== "GET") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         const scope = await client.invoke(sessionsActions.scopeRead, { include_counts: false });
         sendJson(response, 200, evaluateSessionsListReadiness(scope));
         return true;
       }
       case "/api/sessions/project-ai-read": {
-        if (method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, await invokeBody(client, sessionsActions.projectAiReadSet, await readBody(request)));
         return true;
       }
       case "/api/sessions/discovery": {
-        if (method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, await invokeBody(client, sessionsActions.discoveryRun, await readBody(request)));
         return true;
       }
       case "/api/sessions/attribution": {
-        if (method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, localizeSessionRow(await invokeBody(client, sessionsActions.attributionSet, await readBody(request))));
         return true;
       }
       case "/api/sessions/suggest": {
-        if (method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         sendJson(response, 200, await invokeBody(client, sessionsActions.attributionSuggest, await readBody(request)));
         return true;
       }
       case "/api/sessions/tool-search": {
-        if (method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+        if (method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
         const out = await invokeBody(client, sessionsActions.toolSearch, await readBody(request));
         sendJson(response, 200, { ...out, sessions: out.sessions.map(localizeSessionRow) });
         return true;

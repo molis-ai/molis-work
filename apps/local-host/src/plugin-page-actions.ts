@@ -39,8 +39,8 @@ export function pluginPageActions(manifest: PluginManifest, context: PluginStart
     const reference = checkedReference(request.reference);
     const own = manifest.actions?.find(action => action.capability_id === reference.capability_id);
     if (own && reference.provider_id && reference.provider_id !== options.provider)
-      throw new ActionError("actions.forbidden", "这项动作不是此插件提供的");
-    if (!options.actions) throw new ActionError("actions.unavailable", "插件没有动作服务");
+      throw new ActionError("actions.forbidden", "Action does not belong to this plugin", { text_key: "common.error.forbidden" });
+    if (!options.actions) throw new ActionError("actions.unavailable", "Plugin action service is unavailable", { text_key: "common.error.unavailable" });
     const check = (_reference?: ActionReference, permissions: readonly string[] = []) => {
       request.assertCurrent();
       for (const permission of permissions) context.requireGrant(permission);

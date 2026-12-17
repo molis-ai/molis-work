@@ -6,6 +6,8 @@ import {
   type IntegrationProviderPort,
   type IntegrationProviderSyncResult,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { catalogFallback } from "./fallback-text.js";
 import { getCatalogSpec } from "./catalog.js";
 import { CatalogLiveError, createCatalogHttp, tokenContext, asRecord, asList, text, nestedText } from "./http.js";
 import type { CatalogAuthContext, CatalogConnectorSpec, CatalogFetch, CatalogHttp } from "./types.js";
@@ -21,15 +23,15 @@ export type CatalogWhoamiResult =
       retryAfterAt?: string;
     };
 
-function classify(error: unknown): Extract<IntegrationProviderSyncResult, { ok: false }> {
+function classify(error: unknown, locale: string | null = activeUiLocale()): Extract<IntegrationProviderSyncResult, { ok: false }> {
   if (error instanceof CatalogLiveError) {
-    return integrationLiveFailure(error.kind, error.action || error.kind, {
-      action: error.action,
+    return integrationLiveFailure(error.kind, error.message, {
+      action: error.actionIn(locale),
       httpStatus: error.status,
       retryAfterAt: error.retryAfterAt,
     });
   }
-  return integrationLiveFailure("network", "连接器网络错误", { action: "网络恢复后重试" });
+  return integrationLiveFailure("network", "Catalog network failure", { action: catalogFallback("catalog.error.network", undefined, locale) });
 }
 
 function context(token: string, extra?: Record<string, string>, locale?: string): CatalogAuthContext {
@@ -44,7 +46,7 @@ async function readIdentity(
   const request = await spec.identity.request(ctx);
   const result = await http.json(request);
   const label = spec.identity.read(result.json, ctx).trim();
-  if (!label) throw new CatalogLiveError("provider", result.status, "无法读取账号身份");
+  if (!label) throw new CatalogLiveError("provider", result.status, "Account response has no identity");
   const record = asRecord(result.json);
   const id = text(spec.id === "monday" ? nestedText(record, ["data", "me", "id"]) : undefined, record?.id, record?.sub, record?.user_id, record?.portalId, record?.account_id, record?.accountId, record?.uuid, record?.gotrue_id,
     nestedText(record, ["team_user", "user_id"]),
@@ -70,7 +72,7 @@ async function readFeed(
   const seen = new Set<string>();
   let url = request.url;
   while (true) {
-    if (seen.has(url)) throw new CatalogLiveError("provider", undefined, "服务返回了重复的下一页");
+    if (seen.has(url)) throw new CatalogLiveError("provider", undefined, "Catalog pagination returned a repeated URL");
     seen.add(url);
     const result = await http.json({ ...request, url });
     const page = spec.feed.read(result.json, ctx);
@@ -100,7 +102,7 @@ export async function catalogWhoami(input: {
   now?: () => Date;
 }): Promise<CatalogWhoamiResult> {
   const fetchImpl = input.fetchImpl ?? globalThis.fetch?.bind(globalThis);
-  if (!fetchImpl) return { ok: false, failure: "network", message: "请求不可用" };
+  if (!fetchImpl) return { ok: false, failure: "network", message: "Catalog fetch unavailable" };
   const spec = getCatalogSpec(input.connectorId);
   const http = createCatalogHttp(fetchImpl, input.now ?? (() => new Date()));
   try {
@@ -145,9 +147,9 @@ export function createCatalogProvider(opts: {
     control.current();
     const token = await resolveToken(control);
     await control.beforeEffect(); control.current();
-    if (!token) throw new CatalogLiveError("needs_auth", undefined, `${spec.title} 未绑定凭据`);
+    if (!token) throw new CatalogLiveError("needs_auth", undefined, "Catalog credentials missing", undefined, "catalog.error.connect");
     const fetchImpl = opts.fetchForCall?.(control) ?? defaultFetch;
-    if (!fetchImpl) throw new CatalogLiveError("provider", undefined, `${spec.title} fetch unavailable`);
+    if (!fetchImpl) throw new CatalogLiveError("provider", undefined, "Catalog fetch unavailable");
     const http = createCatalogHttp(controlledConnectorFetch(fetchImpl, control), now);
     const extras = await readExtras(control);
     try {
@@ -181,7 +183,7 @@ export function createCatalogProvider(opts: {
         return { ok: true, status: "connected", message: login ? `${spec.title} live as ${login}` : spec.title };
       } catch (error) {
         await control.beforeEffect(); control.current();
-        const failure = classify(error);
+        const failure = classify(error, opts.locale);
         return {
           ok: false,
           status: failure.failure === "needs_auth" ? "needs_auth" : "error",
@@ -192,7 +194,9 @@ export function createCatalogProvider(opts: {
     },
     async sync({ cursor, mode }, control) {
       control.current();
-      if (spec.source_available === false) return integrationLiveFailure("configuration", `${spec.title} 当前未提供 REST Feed；请使用连接的身份检查或 MCP 工具`);
+      if (spec.source_available === false) return integrationLiveFailure("configuration", "Catalog service has no REST feed", {
+        action: catalogFallback("catalog.error.no-feed", { service: spec.title }, opts.locale ?? activeUiLocale()),
+      });
       const rebuild = mode === "rebuild_cursor";
       const previous = rebuild ? null : catalogCursor(cursor, spec.id);
       const syncAt = now();
@@ -226,7 +230,7 @@ export function createCatalogProvider(opts: {
         };
       } catch (error) {
         await control.beforeEffect(); control.current();
-        return classify(error);
+        return classify(error, opts.locale);
       }
     },
   };

@@ -242,7 +242,7 @@ export function mount(root: HTMLElement) {
             return;
           }
           // An uninstall that stopped part way is said and retried in its own row; anything else is the page's error.
-          broken = { install_id: plugin.install_id, message: (failure as Error)?.message, fresh: true };
+          broken = { install_id: plugin.install_id, failure, fresh: true };
           const refreshed = await refresh();
           if (refreshed === undefined) return;
           if (
@@ -260,23 +260,16 @@ export function mount(root: HTMLElement) {
       target = plugin.uninstall_target;
     // An uninstall whose clean-up did not finish (BL-915) is said in place and only retried, with the choice it was made with.
     if (plugin.pending_keep_data !== undefined) {
-      const said = broken && broken.install_id === plugin.install_id ? broken.message : "",
+      const said = broken && broken.install_id === plugin.install_id ? broken : null,
         alert = notice("danger", readText("workbench.settings-plugins.uninstall-didn-t-finish"), "alert"),
         actions = el("div", "mw-alert__actions");
-      alert.append(
-        el(
-          "p",
-          "",
-          said
-            ? said
-            : readText(
-                plugin.pending_keep_data
-                  ? "workbench.settings-plugins.last-uninstall-keeping-data-did-not-finish"
-                  : "workbench.settings-plugins.last-uninstall-deleting-data-did-not-finish",
-              ),
-        ),
-        actions,
-      );
+      const reason = el("p");
+      const fallback = readText(plugin.pending_keep_data
+        ? "workbench.settings-plugins.last-uninstall-keeping-data-did-not-finish"
+        : "workbench.settings-plugins.last-uninstall-deleting-data-did-not-finish");
+      if (said) molisWorkRequest.show(reason, said.failure, fallback);
+      else reason.textContent = fallback;
+      alert.append(reason, actions);
       step(
         readText("workbench.settings-plugins.retry-uninstall"),
         "mw-btn--primary",
@@ -494,7 +487,7 @@ export function mount(root: HTMLElement) {
     return item;
   };
   let outcome: Outcome | null = null,
-    broken: { install_id: string; message: string; fresh: boolean } | null = null;
+    broken: { install_id: string; failure: unknown; fresh: boolean } | null = null;
   // The result of an uninstall in place of its row: what was left, each with why, and that the rest is gone; 「知道了」 puts it away.
   const result = (shown: Outcome) => {
     const item = el("li", "plugin-trust-result"),

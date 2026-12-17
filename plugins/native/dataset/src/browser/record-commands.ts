@@ -66,10 +66,13 @@ export async function generateColumn(page: DatasetPage, withModel: boolean): Pro
   const seq = s.editorSeq;
   await page.save();
   if (!page.scope.alive || seq !== s.editorSeq || !s.selected) return;
-  const id = s.selected.id;
-  const payload = await page.request<Reply>("POST", urlOf(page, id, withModel ? "/generate-ai-column" : "/generate-column"), {
-    prompt: el.aiPrompt.value,
-  });
+  const id = s.selected.id, prompt = el.aiPrompt.value;
+  // The same ask sent again is the same request: one key until the column is added, so a column already added is not added twice.
+  const fingerprint = JSON.stringify([id, withModel, prompt]);
+  if (s.columnAttempt?.fingerprint !== fingerprint) s.columnAttempt = { fingerprint, key: crypto.randomUUID() };
+  const payload = await page.request<Reply>("POST", urlOf(page, id, withModel ? "/generate-ai-column" : "/generate-column"), { prompt },
+    undefined, s.columnAttempt.key);
+  s.columnAttempt = null;
   if (!page.scope.alive || seq !== s.editorSeq || s.selected?.id !== id) return;
   await page.fillEditor(payload.dataset);
   page.scope.assertCurrent();

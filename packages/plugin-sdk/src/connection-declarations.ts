@@ -10,7 +10,7 @@ const BINDINGS: readonly unknown[] = ["installation", "per_record"];
 
 export function parseConnectionSlots(value: unknown, used: readonly string[]): PluginConnectionsDeclaration | undefined {
   const problems = connectionDeclarationProblems(value, new Set(used.length ? [PLUGIN_CONNECTIONS_PERMISSION] : []), used);
-  if (problems.length) throw new Error(problems.join('；'));
+  if (problems.length) throw new Error("Invalid connection slot declaration", { cause: problems });
   return value as PluginConnectionsDeclaration | undefined;
 }
 

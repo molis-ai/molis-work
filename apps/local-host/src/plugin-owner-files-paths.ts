@@ -7,12 +7,12 @@ export const ownerFileErrors = defineErrorCodes("host", {
   owner_file_invalid: "invalid", owner_file_unsafe: "forbidden", owner_file_exists: "conflict",
 });
 export const ownerFileHasCode = (error: unknown, code: string) => error instanceof Error && "code" in error && error.code === code;
-export const unsafeOwnerFile = () => ownerFileErrors.owner_file_unsafe("文件必须位于声明目录内，不能使用链接或特殊节点");
+export const unsafeOwnerFile = () => ownerFileErrors.owner_file_unsafe("Unsafe owner file path or node type", { key: "workbench.plugin-owner-files.error.unsafe" });
 
 export function ownerFileSegments(relative: string): string[] {
-  if (typeof relative !== "string" || /[\\\u0000]/u.test(relative) || /^[a-z]:/iu.test(relative)) throw ownerFileErrors.owner_file_invalid("文件路径必须是严格相对路径");
+  if (typeof relative !== "string" || /[\\\u0000]/u.test(relative) || /^[a-z]:/iu.test(relative)) throw ownerFileErrors.owner_file_invalid("Owner file path must be relative", { key: "common.error.invalid" });
   const parts = relative.split("/");
-  if (parts.some(part => !part || part === "." || part === "..")) throw ownerFileErrors.owner_file_invalid("文件路径不能包含空段或点段");
+  if (parts.some(part => !part || part === "." || part === "..")) throw ownerFileErrors.owner_file_invalid("Owner file path contains an empty or dot segment", { key: "common.error.invalid" });
   return parts;
 }
 
@@ -50,7 +50,7 @@ export function ownerFilePaths(base: string, declaration: PluginOwnerFilesDeclar
   const parse = (relative: string, kind?: "file" | "directory") => {
     const parts = ownerFileSegments(relative), top = entries.get(parts[0]!);
     if (!top || (top === "file" && parts.length > 1) || (parts.length === 1 && kind && top !== kind)) {
-      throw ownerFileErrors.owner_file_invalid("路径或节点类型不在文件声明中");
+      throw ownerFileErrors.owner_file_invalid("Owner file path or type is not declared", { key: "common.error.invalid" });
     }
     return { parts, path: join(root, ...parts), top };
   };

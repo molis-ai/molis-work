@@ -1,3 +1,5 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
 import { charactersStore } from "./characters-store.js";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { mkdirSync, mkdtempSync, writeFileSync, realpathSync } from "node:fs";
@@ -8,6 +10,7 @@ import type { CharactersImportPorts, CharacterRunRecord } from "@molis-ai/molis-
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
 import { folderBusyNotice } from "./folder-busy.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const CHARACTER_NATIVE_NOTICE = "外部 AI 工具使用它自己的账号、模型与权限，并读取电脑上的规则、插件和扩展连接。Molis Work 会传入本次角色配置与补充要求；请在下方终端中确认权限与回答提问（内置工具限制仅对 Molis Work 内置 AI 生效）。";
 
@@ -72,22 +75,25 @@ export function characterNativeExecution(options: { home: string; actorId: strin
     const handle = charactersStore.openRuns(options.home, options.actorId, options.projectId);
     try { return action(handle.runs); } finally { handle.close(); }
   };
+  // The run store has one text column for status. A failed launch keeps the refusal there until a reader asks for it.
+  const present = (run: CharacterRunRecord["run"]) => run.status === "failed"
+    ? { ...run, status_message: resolveActionErrorText(JSON.parse(run.status_message!)) ?? readWorkbenchText("common.error.internal") } : run;
   return {
     execution: async content => ({ executable: content.import_snapshot ? options.executable(content.import_snapshot.runtime_id) : null,
       workspaces: (await options.workspaces()).map(({ workspace_id, canonical_path }) => ({ workspace_id, canonical_path })), notice: CHARACTER_NATIVE_NOTICE }),
-    runs: async characterId => runs(store => store.list(characterId)),
+    runs: async characterId => runs(store => store.list(characterId).map(present)),
     async launch(content, input, control) {
-      if (!content.import_snapshot) throw characterErrors.invalid("此角色不是从外部 AI 工具导入的");
+      if (!content.import_snapshot) throw characterErrors.invalid("Native execution requires an imported character", { key: "workbench.characters.error.not-imported" });
       const snapshot = content.import_snapshot;
       const incomplete = snapshot.skills.filter(skill => skill.incomplete);
-      if (incomplete.length) throw characterErrors.invalid(`以下技能资源未完整导入：${incomplete.map(skill => skill.name).join("、")}。请检查来源更新、修复读取问题或取消选择后重新导入；系统不会使用不完整的包启动任务。`);
-      if (typeof input.task !== "string" || !input.task.trim()) throw characterErrors.invalid("请填写本次任务");
-      if (typeof input.request_id !== "string" || !/^[a-zA-Z0-9-]{20,80}$/.test(input.request_id)) throw characterErrors.invalid("执行请求标识无效");
+      if (incomplete.length) throw characterErrors.invalid("Incomplete skill resources prevent native execution", { key: "workbench.characters.error.incomplete", args: { skills: listArg(incomplete.map(skill => skill.name)) } });
+      if (typeof input.task !== "string" || !input.task.trim()) throw characterErrors.invalid("Empty native task", { key: "workbench.characters.must-enter-task" });
+      if (typeof input.request_id !== "string" || !/^[a-zA-Z0-9-]{20,80}$/.test(input.request_id)) throw characterErrors.invalid("Invalid native request id", { key: "common.error.invalid" });
       const workspace = (await options.workspaces()).find(item => item.workspace_id === input.workspace_id);
-      if (!workspace) throw characterErrors.invalid("请选择当前项目已添加的目录");
+      if (!workspace) throw characterErrors.invalid("Workspace outside the project", { key: "workbench.characters.error.choose-folder" });
       if (!await options.writable(workspace.workspace_id)) throw directoryReadOnly(workspace.workspace_id);
       const executable = options.executable(snapshot.runtime_id);
-      if (!executable) throw characterErrors.invalid("电脑上未检测到对应的外部 AI 工具命令行程序，请先安装后再试；不会自动替换为其他工具");
+      if (!executable) throw characterErrors.invalid("External executable not found", { key: "workbench.characters.error.install-tool" });
       // The terminal it starts in gets the person's login environment, read once: wait for that read, as the other terminal callers do,
       // so a run right after a cold start does not get the minimal one.
       await localSearchPath();
@@ -98,7 +104,7 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       const source = snapshot.project_root;
       if (source) {
         const path = relative(realpathSync(source), cwd);
-        if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw characterErrors.invalid("此角色包含项目范围内容，不能在其他项目执行");
+        if (path === ".." || path.startsWith("../") || isAbsolute(path)) throw characterErrors.invalid("Project-specific character outside its source project", { key: "workbench.characters.error.wrong-project" });
       }
       control?.assert_current();
       // From here on nothing waits: the record, the bundle and the dispatch happen for the call that was just checked.
@@ -106,9 +112,9 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       return runs(store => {
         const previous = store.byPanel(panelId);
         if (previous) {
-          if (!sameRequest(previous, options, content, input)) throw characterErrors.invalid("该执行请求已用于其他任务，请创建新请求");
+          if (!sameRequest(previous, options, content, input)) throw characterErrors.invalid("Native request already bound to another task", { key: "workbench.characters.error.request-used" });
           // A lost HTTP response can only reattach; it never reruns a completed task.
-          return { run: previous.run, spawn };
+          return { run: present(previous.run), spawn };
         }
         const bundle = writeCharacterBundle(options.home, content);
         const { run } = store.start({ panel_id: panelId, title: content.title, workspace_path: cwd, character_id: content.character_id,
@@ -116,8 +122,11 @@ export function characterNativeExecution(options: { home: string; actorId: strin
         try {
           options.spawn({ panelId, command: executable, args: characterNativeArgs(snapshot.runtime_id, cwd, bundle.prompt + "\n\n本次任务：\n" + input.task), cwd });
         } catch (error) {
-          store.settle(run, "failed", `原生进程启动失败：${error instanceof Error ? error.message : String(error)}。修复后可明确创建新任务重试。`);
-          throw error;
+          const failure = error instanceof ActionError ? error : new ActionError("actions.execution_failed", "Native character launch failed", {
+            text_key: "workbench.characters.error.launch-failed", cause: error,
+          });
+          store.settle(run, "failed", JSON.stringify({ code: failure.code, text_key: failure.text_key, text_args: failure.text_args }));
+          throw failure;
         }
         // A plugin's approved operation changing this folder right now is told, never refused: the person decides (batch 109-2 B4).
         const busy = folderBusyNotice(options.home, cwd);

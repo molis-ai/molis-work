@@ -10,13 +10,14 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ServerResponse } from "node:http";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { type ActionCallContext, ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionErrorText, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpOrigin, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { OAuthClientAuth, OAuthContextDeclaration, OAuthGrant, OAuthIdentityDeclaration, OAuthKeepDeclaration, OAuthTokenRequestDeclaration, OAuthValueSource, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorCallControl, type ConnectorMethodOption, type ConnectorRequestService, connectorErrors, connectorGatewayBase } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { type OAuthPlaceholder, isDeclaredOAuth, oauthCodePointOrder, oauthDeclarableHeader, oauthFillPlaceholders, oauthPathPlaceholders, oauthPathSegment, oauthPlaceholder, oauthPointerTokens, oauthPublicHostName, oauthSettingValueFault, oauthTenantOriginUnder, oauthUrlTemplate, oauthValueTemplate } from "@molis-ai/molis-work-plugin-sdk/oauth";
-import { listArg, NO_FAVICON_LINK, escapeHtml, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { NO_FAVICON_LINK, escapeHtml, textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { assertSecretStoreWritable, createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { activeReleaseProfile } from "../active-release-profile.js";
 import { type ContextJourney, contextJourneyId, withContextJourneys } from "../context-onboarding-store.js";
@@ -86,7 +87,7 @@ export function beginConnectorAuthorization(home: string, state: string, connect
           AND (json_extract(initiator_json,'$.service_generation') IS NULL
             OR json_extract(initiator_json,'$.service_generation')=(SELECT generation FROM connector_services WHERE service_id=?))`)
         .run(hash(state), connectionId, now + TTL, id, serviceId, now, serviceId);
-      if (!updated.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已开始、取消或过期，请查看当前状态");
+      if (!updated.changes) throw connectorErrors["connector.connection.invalid"]("Setup request is no longer waiting for submission", { key: "workbench.connectors.error.setup-state" });
     } else {
       db.prepare("INSERT INTO connector_authorization_results (id,state_hash,connection_id,service_id,status,expires_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(id, hash(state), connectionId, serviceId, now + TTL);
     }
@@ -141,7 +142,7 @@ export function connectorAuthorizationPending(home: string, state: string, now =
 /** The receipt owns in-flight requests. Check it again at every dispatch and immediately before activation. */
 export function assertConnectorAuthorizationPending(home: string, state: string): string {
   const id = pendingAuthorizationId(home, state, Date.now());
-  if (!id) throw connectorErrors["connector.connection.invalid"]("授权已取消、过期或结束，请重新连接");
+  if (!id) throw connectorErrors["connector.connection.invalid"]("Authorization is no longer pending", { key: "workbench.connectors.error.authorization-ended" });
   return id;
 }
 /** A cancellation is accepted only while the owner has not committed. Never undo an established connection. */
@@ -218,7 +219,7 @@ export function connectorAuthorizationInitiator(home: string, id: string): Conne
 export function requireConnectorInitiator(home: string, id: string, caller: Pick<ActionCallContext, "actor_id" | "project_id" | "runtime_session_id">): void {
   const initiator = connectorAuthorizationInitiator(home, id);
   if (!initiator || initiator.actor_id !== caller.actor_id || initiator.project_id !== caller.project_id || initiator.runtime_session_id !== caller.runtime_session_id)
-    throw setupErrors.foreign_request("只能读取、取消或继续当前用户、项目和会话自己准备的接入");
+    throw setupErrors.foreign_request("Setup request belongs to another caller", { key: "workbench.connectors.error.foreign-request" });
 }
 
 /** Protocol recovery inspects active requests; this does not expose their one-use state. */
@@ -253,17 +254,17 @@ export function prepareConnectorAuthorization(home: string, setup: ConnectorSetu
 /** Reopening is safe; starting the protocol must still claim this prepared record exactly once. */
 export function assertConnectorSetup(home: string, id: string, actual: Pick<ConnectorSetupPlan, "service_id" | "method"> & Partial<ConnectorSetupPlan>) {
   const request = connectorAuthorizationStatus(home, id);
-  if (!request?.setup || request.status !== "prepared") throw connectorErrors["connector.connection.invalid"]("接入请求已开始、取消或过期，请查看当前状态");
+  if (!request?.setup || request.status !== "prepared") throw connectorErrors["connector.connection.invalid"]("Setup request is no longer waiting for submission", { key: "workbench.connectors.error.setup-state" });
   const serviceGeneration = connectorAuthorizationInitiator(home, id)?.service_generation;
   if (serviceGeneration !== undefined && new HomeServices(home).get(request.setup.service_id)?.generation !== serviceGeneration) {
-    throw connectorErrors["connector.connection.invalid"]("服务声明已变更或已卸载，请重新准备接入");
+    throw connectorErrors["connector.connection.invalid"]("Service declaration changed or was removed", { key: "workbench.connectors.error.service-changed" });
   }
-  if (JSON.stringify(request.setup.local_setup) !== JSON.stringify(actual.local_setup)) throw connectorErrors["connector.connection.invalid"]("本地接入方案与准备时不同，请重新准备接入");
-  if (JSON.stringify(request.setup.local_launch) !== JSON.stringify(actual.local_launch)) throw connectorErrors["connector.connection.invalid"]("本地启动方案与准备时不同，请重新准备接入");
+  if (JSON.stringify(request.setup.local_setup) !== JSON.stringify(actual.local_setup)) throw connectorErrors["connector.connection.invalid"]("Submitted plan differs from prepared setup", { key: "workbench.connectors.error.setup-mismatch" });
+  if (JSON.stringify(request.setup.local_launch) !== JSON.stringify(actual.local_launch)) throw connectorErrors["connector.connection.invalid"]("Submitted plan differs from prepared setup", { key: "workbench.connectors.error.setup-mismatch" });
   for (const key of ["service_id", "method", "connection_id", "endpoint", "authentication", "transport"] as const) {
     const expected = request.setup[key];
     if (expected !== actual[key] && (expected !== undefined || ["service_id", "method", "connection_id"].includes(key))) {
-      throw connectorErrors["connector.connection.invalid"]("提交的服务、方式或连接与本次方案不同，请重新准备接入");
+      throw connectorErrors["connector.connection.invalid"]("Submitted plan differs from prepared setup", { key: "workbench.connectors.error.setup-mismatch" });
     }
   }
   return request.setup;
@@ -278,7 +279,7 @@ export function reopenFailedCliAuthorization(home: string, id: string): void {
        AND (json_extract(initiator_json,'$.service_generation') IS NULL
          OR json_extract(initiator_json,'$.service_generation')=(SELECT generation FROM connector_services WHERE service_id=connector_authorization_results.service_id))`
   ).run(id, Date.now()));
-  if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已过期或已变化，请重新发起");
+  if (!changed.changes) throw connectorErrors["connector.connection.invalid"]("Setup request expired or changed", { key: "workbench.connectors.error.setup-changed" });
   told(home, changed.changes);
 }
 const failedCli = (setup: string | null) => setup !== null && (JSON.parse(setup) as { method?: string }).method === "cli";
@@ -409,11 +410,11 @@ export function oauthRefreshGuard(home: string, connectionId: string): () => voi
   const usable = () => {
     const connection = withConnectorConnections(home, store => {
       const row = store.require(connectionId);
-      if (store.addressChange(row)) throw connectorErrors["connector.connection.invalid"]("请先确认服务地址");
+      if (store.addressChange(row)) throw connectorErrors["connector.connection.invalid"]("Service address confirmation required", { key: "workbench.connectors.error.confirm-address" });
       return row;
     }, "required");
-    if (!connection.enabled || connection.disconnected_at) throw connectorErrors["connector.connection.disconnected"]("连接已停用或断开，请重新连接");
-    if (connectionAuthorization(home, connectionId) !== started) throw new ActionError("actions.conflict", "连接在使用期间已重新授权或断开，请重试");
+    if (!connection.enabled || connection.disconnected_at) throw connectorErrors["connector.connection.disconnected"]("Connection disabled or disconnected", { key: "workbench.connectors.error.disconnected" });
+    if (connectionAuthorization(home, connectionId) !== started) throw new ActionError("actions.conflict", "Connection reauthorized or disconnected during use", { text_key: "workbench.connectors.error.reauthorized" });
   };
   usable();
   return usable;
@@ -482,9 +483,9 @@ export function oauthMethodOption(method: PluginOAuthMethodDeclaration, word = l
  */
 export function oauthTenantOrigin(service: ConnectorRequestService | undefined, raw: string): string {
   const domain = service?.tenant?.domain;
-  if (!domain) throw oauthDeclarationErrors.target_refused("服务没有声明租户来源");
+  if (!domain) throw oauthDeclarationErrors.target_refused("Service has no tenant domain", { key: "common.error.forbidden" });
   const origin = oauthTenantOriginUnder(domain, raw);
-  if (!origin) throw oauthDeclarationErrors.target_refused(`地址必须是 ${domain} 下的 https 来源，不带账号密码、端口或路径`);
+  if (!origin) throw oauthDeclarationErrors.target_refused("Invalid tenant origin", { key: "workbench.connectors.error.tenant-domain", args: { domain } });
   return origin;
 }
 
@@ -495,40 +496,40 @@ export function resolveOAuthSettings(service: ConnectorRequestService | undefine
   for (const setting of method.settings ?? []) {
     const value = (raw[setting.key] ?? "").trim() || setting.default || "";
     if (!value) {
-      if (setting.required) throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-required", { label: word(setting.label) }));
+      if (setting.required) throw oauthDeclarationErrors.setting_invalid("Required OAuth setting missing", { key: "workbench.connector-oauth.setting-required", args: { label: word(setting.label) } });
       values[setting.key] = "";
       continue;
     }
     switch (oauthSettingValueFault(setting, value, service?.tenant?.domain)) {
-      case "enum": throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-enum", { label: word(setting.label), values: listArg(setting.enum!) }));
-      case "pattern": throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-pattern", { label: word(setting.label) }));
-      case "path": throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-path", { label: word(setting.label) }));
-      case "tenant": throw oauthDeclarationErrors.target_refused(t.text("workbench.connector-oauth.setting-tenant", { label: word(setting.label) }));
+      case "enum": throw oauthDeclarationErrors.setting_invalid("OAuth setting is not an allowed value", { key: "workbench.connector-oauth.setting-enum", args: { label: word(setting.label), values: listArg(setting.enum!) } });
+      case "pattern": throw oauthDeclarationErrors.setting_invalid("OAuth setting does not match the pattern", { key: "workbench.connector-oauth.setting-pattern", args: { label: word(setting.label) } });
+      case "path": throw oauthDeclarationErrors.setting_invalid("Invalid OAuth path segment", { key: "workbench.connector-oauth.setting-path", args: { label: word(setting.label) } });
+      case "tenant": throw oauthDeclarationErrors.target_refused("Invalid OAuth tenant setting", { key: "workbench.connector-oauth.setting-tenant", args: { label: word(setting.label) } });
       case undefined: break;
     }
     // The switch above refused a tenant value off the table's domain, so this is its origin.
     if (setting.use === "tenant") tenant = oauthTenantOriginUnder(service!.tenant!.domain, value);
     values[setting.key] = setting.use === "tenant" ? tenant! : value;
   }
-  for (const key of Object.keys(raw)) if (!Object.hasOwn(values, key)) throw oauthDeclarationErrors.setting_invalid(t.text("workbench.connector-oauth.setting-unknown", { key }));
+  for (const key of Object.keys(raw)) if (!Object.hasOwn(values, key)) throw oauthDeclarationErrors.setting_invalid("Undeclared OAuth setting", { key: "workbench.connector-oauth.setting-unknown", args: { field: key } });
   return { values, ...(tenant ? { tenant } : {}) };
 }
 
 /** An endpoint with its template filled in: `{tenant}` from the tenant setting, `{setting.<key>}` as one encoded path segment. */
 export function oauthEndpoint(template: string, settings: OAuthResolvedSettings): string {
   const parts = oauthUrlTemplate(template);
-  if (!parts || ("name" in parts && parts.head !== "tenant")) throw oauthDeclarationErrors.template_invalid("端点只认 https 地址或 {tenant} 开头");
+  if (!parts || ("name" in parts && parts.head !== "tenant")) throw oauthDeclarationErrors.template_invalid("Invalid OAuth endpoint template", { key: "common.error.invalid" });
   let origin: string | undefined;
   if ("name" in parts) {
-    if (!settings.tenant) throw oauthDeclarationErrors.template_invalid("没有填写租户地址");
+    if (!settings.tenant) throw oauthDeclarationErrors.template_invalid("Missing tenant address", { key: "workbench.connectors.error.site-required" });
     origin = settings.tenant;
   }
-  const filled = fillPath(parts.path, (placeholder, name) => {
-    if (placeholder?.kind !== "setting") throw oauthDeclarationErrors.template_invalid(`端点里有未知的占位 {${name}}`);
+  const filled = fillPath(parts.path, placeholder => {
+    if (placeholder?.kind !== "setting") throw oauthDeclarationErrors.template_invalid("Unknown OAuth endpoint placeholder", { key: "common.error.invalid" });
     return settings.values[placeholder.key];
   });
   const url = checkedUrl(`${origin ?? ("origin" in parts ? parts.origin : "")}${filled}`);
-  if (origin && url.origin !== origin) throw oauthDeclarationErrors.target_refused("端点不在所填的租户来源上");
+  if (origin && url.origin !== origin) throw oauthDeclarationErrors.target_refused("OAuth endpoint is outside the tenant origin", { key: "workbench.connectors.error.site-mismatch" });
   return url.href;
 }
 
@@ -552,7 +553,7 @@ function scopeNames(value: string): string[] {
 function scopeRequest(owner: OAuthServiceOwner, previous: OAuthConfiguration | null | undefined, extra?: string[]) {
   const allowed = owner.additionalScopes ?? [];
   if (extra !== undefined && (!previous || !Array.isArray(extra) || !extra.length || extra.some(scope => !allowed.includes(scope))))
-    throw new ApiOAuthError("请从原账号选择服务声明的权限");
+    throw new ApiOAuthError("Invalid additional authorization scopes", { key: "workbench.connectors.error.scopes-invalid" });
   return [...new Set([...previous?.grantedScopes?.filter(scope => allowed.includes(scope)) ?? [], ...extra ?? []])];
 }
 
@@ -577,7 +578,7 @@ export function oauthScope(method: PluginOAuthMethodDeclaration, settings: OAuth
 export function oauthAuthorizationUrl(method: PluginOAuthMethodDeclaration, settings: OAuthResolvedSettings, input: {
   clientId: string; redirectUri: string; state: string; codeChallenge: string;
 }): string {
-  if (method.grant !== "authorization_code" || !method.authorize_url) throw oauthDeclarationErrors.template_invalid("这个方法不走浏览器授权");
+  if (method.grant !== "authorization_code" || !method.authorize_url) throw oauthDeclarationErrors.template_invalid("OAuth method does not support browser authorization", { key: "common.error.invalid" });
   const url = new URL(oauthEndpoint(method.authorize_url, settings));
   for (const [key, value] of Object.entries(method.parameters ?? {})) url.searchParams.set(key, value);
   url.searchParams.set("client_id", input.clientId);
@@ -618,7 +619,7 @@ export function oauthTokenRequest(method: PluginOAuthMethodDeclaration, settings
 
 /** The device authorization request (RFC 8628): the client and the scopes, nothing secret. */
 export function oauthDeviceRequest(method: PluginOAuthMethodDeclaration, settings: OAuthResolvedSettings, clientId: string): OAuthRequestDescription {
-  if (method.grant !== "device" || !method.device_authorization_url) throw oauthDeclarationErrors.template_invalid("这个方法不走设备授权");
+  if (method.grant !== "device" || !method.device_authorization_url) throw oauthDeclarationErrors.template_invalid("OAuth method does not support device authorization", { key: "common.error.invalid" });
   const body: Record<string, string> = { client_id: clientId };
   const scope = oauthScope(method, settings);
   if (scope) body.scope = scope;
@@ -652,7 +653,7 @@ export function oauthAuthorizationContext({ serviceId, requestService }: Pick<OA
   const gateway = requestService?.tenant?.gateway;
   if (gateway) {
     const cloudId = context.cloud_id ?? "";
-    if (!oauthPathSegment(cloudId)) throw oauthDeclarationErrors.context_missing("没有取到站点在网关上的 id，请重新授权");
+    if (!oauthPathSegment(cloudId)) throw oauthDeclarationErrors.context_missing("Missing gateway site ID", { key: "workbench.connectors.error.site-unconfirmed" });
     added.base = connectorGatewayBase(gateway, serviceId, cloudId);
   }
   return added;
@@ -667,11 +668,11 @@ export function oauthKept(service: ConnectorRequestService | undefined, keeps: r
   for (const keep of keeps ?? []) {
     const value = textAt(response, keep.pointer);
     if (!value) {
-      if (keep.required) throw oauthDeclarationErrors.account_missing(`服务没有返回 ${keep.key}，请检查应用权限`);
+      if (keep.required) throw oauthDeclarationErrors.account_missing(`Missing required OAuth account field ${keep.key}`, { key: "workbench.connectors.error.auth-permissions" });
       continue;
     }
     if (keep.check === "tenant") kept[keep.key] = oauthTenantOrigin(service, value);
-    else if (keep.check && !new RegExp(`^(?:${keep.check.pattern})$`, "u").test(value)) throw oauthDeclarationErrors.account_missing(`服务返回的 ${keep.key} 格式不对`);
+    else if (keep.check && !new RegExp(`^(?:${keep.check.pattern})$`, "u").test(value)) throw oauthDeclarationErrors.account_missing(`Invalid OAuth account field ${keep.key}`, { key: "common.error.upstream" });
     else kept[keep.key] = value;
   }
   return kept;
@@ -699,7 +700,7 @@ export function oauthPinnedTenant(scope: Pick<OAuthRequestScope, "requestService
   const identityKeep = (scope.method.identity.keep ?? []).find(entry => entry.check === "tenant");
   const kept = (scope.context[(keep ?? identityKeep)?.key ?? ""] ?? "").trim();
   if (kept) return oauthTenantOrigin(scope.requestService, kept);
-  if (keep) throw oauthDeclarationErrors.target_refused(`连接里没有服务返回的 ${keep.key}，请重新授权`);
+  if (keep) throw oauthDeclarationErrors.target_refused("Missing retained OAuth account field", { key: "workbench.connectors.error.reconnect" });
   return scope.settings.tenant;
 }
 
@@ -710,7 +711,7 @@ export function oauthPinnedTenant(scope: Pick<OAuthRequestScope, "requestService
 export function oauthAccountRequest(request: OAuthTokenRequestDeclaration, scope: OAuthRequestScope): OAuthRequestDescription {
   const { requestService: entry, accountOrigins: account = [] } = scope;
   const parts = oauthUrlTemplate(request.url);
-  if (!parts) throw oauthDeclarationErrors.template_invalid("请求地址必须是 https 来源或 {service}、{account}、{tenant}、{gateway} 开头，再接路径");
+  if (!parts) throw oauthDeclarationErrors.template_invalid("Invalid OAuth request template", { key: "common.error.invalid" });
   const tenant = "name" in parts && parts.head === "tenant" && entry?.tenant ? oauthPinnedTenant(scope) : undefined;
   let allowed: readonly string[];
   if ("origin" in parts) allowed = [...entry?.origins ?? [], ...account];
@@ -718,21 +719,21 @@ export function oauthAccountRequest(request: OAuthTokenRequestDeclaration, scope
   else if (parts.head === "account" && account.length === 1) allowed = account;
   else if (parts.head === "tenant" && tenant) allowed = [tenant];
   else if (parts.head === "gateway" && entry?.tenant?.gateway) allowed = [entry.tenant.gateway.origin];
-  else throw oauthDeclarationErrors.template_invalid(`请求地址的 {${parts.name}} 在这个服务上不可用`);
-  const address = `${"origin" in parts ? parts.origin : allowed[0]}${fillPath(parts.path, (placeholder, name) => {
+  else throw oauthDeclarationErrors.template_invalid("OAuth request origin is unavailable", { key: "common.error.invalid" });
+  const address = `${"origin" in parts ? parts.origin : allowed[0]}${fillPath(parts.path, placeholder => {
     if (placeholder?.kind === "context") return scope.context[placeholder.key];
     if (placeholder?.kind === "setting") return scope.settings.values[placeholder.key];
-    throw oauthDeclarationErrors.template_invalid(`请求地址里有未知的占位 {${name}}`);
+    throw oauthDeclarationErrors.template_invalid("Unknown OAuth request placeholder", { key: "common.error.invalid" });
   })}`;
   const url = checkedUrl(address);
-  if (!allowed.includes(url.origin)) throw oauthDeclarationErrors.target_refused(`请求地址的来源 ${url.origin} 不在平台为这个服务定的来源里`);
+  if (!allowed.includes(url.origin)) throw oauthDeclarationErrors.target_refused("OAuth request origin is not allowed", { key: "common.error.forbidden" });
   for (const [key, template] of Object.entries(request.query ?? {})) {
     const value = fillValue(template, scope);
     if (value) url.searchParams.set(key, value);
   }
   const headers: Record<string, string> = {};
   for (const [name, template] of Object.entries(request.headers ?? {})) {
-    if (!oauthDeclarableHeader(name)) throw oauthDeclarationErrors.template_invalid(`声明不能写请求头 ${name}`);
+    if (!oauthDeclarableHeader(name)) throw oauthDeclarationErrors.template_invalid("Forbidden OAuth header declaration", { key: "common.error.invalid" });
     const value = fillValue(template, scope);
     if (value) headers[name.toLowerCase()] = value;
   }
@@ -750,7 +751,7 @@ function oauthCredentialHeader(entry: ConnectorRequestService | undefined, token
     case "bearer": return { authorization: `Bearer ${token}` };
     case "bot": return { authorization: `Bot ${token}` };
     case "bare": return { authorization: token.replace(/^Bearer\s+/iu, "") };
-    case "basic": throw oauthDeclarationErrors.template_invalid("OAuth 连接不能用 basic 写令牌");
+    case "basic": throw oauthDeclarationErrors.template_invalid("OAuth token cannot use basic authentication", { key: "common.error.invalid" });
   }
 }
 
@@ -767,10 +768,10 @@ export function oauthAccount(service: ConnectorRequestService | undefined, ident
   const segments = identity.account_id.map(segment => segment.map(read).find(Boolean) ?? "");
   segments.forEach((value, index) => {
     const prefix = index === 0 && segments.length > 1;
-    if (!value && !prefix && identity.account_id[index]!.length > 0) throw oauthDeclarationErrors.account_missing("服务未返回稳定账号身份，请检查应用权限后重新授权");
+    if (!value && !prefix && identity.account_id[index]!.length > 0) throw oauthDeclarationErrors.account_missing("Service returned no stable account identity", { key: "workbench.connectors.error.auth-permissions" });
   });
   const label = identity.label.map(read).find(Boolean);
-  if (!label) throw oauthDeclarationErrors.account_missing("无法读取账号身份");
+  if (!label) throw oauthDeclarationErrors.account_missing("Missing OAuth account label", { key: "workbench.connectors.error.account-unreadable" });
   return { account_id: segments.join(":"), label: `${identity.label_prefix ?? ""}${label}`, kept: oauthKept(service, identity.keep, entry) };
 }
 
@@ -781,16 +782,16 @@ export function oauthAccount(service: ConnectorRequestService | undefined, ident
 export function oauthContextValue(pick: OAuthContextDeclaration["pick"], response: unknown, settings: OAuthResolvedSettings): string {
   if (pick.kind === "ids") {
     const ids = valuesAt(response, oauthPointerTokens(pick.pointer));
-    if (ids === null) throw oauthDeclarationErrors.context_missing("服务未返回已授权工作区");
-    if (ids.length === 0) throw oauthDeclarationErrors.context_missing("这个账号在服务里还没有可授权的工作区或组织，先建一个或加入一个，再重新连接");
+    if (ids === null) throw oauthDeclarationErrors.context_missing("Service returned no workspace list", { key: "common.error.upstream" });
+    if (ids.length === 0) throw oauthDeclarationErrors.context_missing("Account has no eligible workspace", { key: "workbench.connectors.error.workspace-required" });
     return ids.sort(oauthCodePointOrder).join(",");
   }
   const origin = settings.tenant;
-  if (!origin) throw oauthDeclarationErrors.setting_invalid("没有填写站点地址");
+  if (!origin) throw oauthDeclarationErrors.setting_invalid("Missing tenant address", { key: "workbench.connectors.error.site-required" });
   const rows = Array.isArray(response) ? response : [];
   const match = rows.find(row => textAt(row, pick.match).replace(/\/$/u, "") === origin);
   const value = match === undefined ? "" : textAt(match, pick.take);
-  if (!value || !new RegExp(`^(?:${pick.pattern})$`, "u").test(value)) throw oauthDeclarationErrors.context_missing("所填站点未在本次授权范围内");
+  if (!value || !new RegExp(`^(?:${pick.pattern})$`, "u").test(value)) throw oauthDeclarationErrors.context_missing("Site is outside the authorization grant", { key: "workbench.connectors.error.site-unauthorized" });
   return value;
 }
 
@@ -844,11 +845,11 @@ function valuesAt(value: unknown, path: readonly string[]): string[] | null {
 }
 
 /** A path with each placeholder filled in as one encoded segment, the value `fill` gives for what the grammar reads it as. */
-function fillPath(path: string, fill: (placeholder: OAuthPlaceholder | undefined, name: string) => string | undefined): string {
-  if (!oauthPathPlaceholders(path)) throw oauthDeclarationErrors.template_invalid("地址的每个占位要占满一个路径段，不带查询或片段");
+function fillPath(path: string, fill: (placeholder: OAuthPlaceholder | undefined) => string | undefined): string {
+  if (!oauthPathPlaceholders(path)) throw oauthDeclarationErrors.template_invalid("Invalid OAuth path placeholder", { key: "common.error.invalid" });
   return oauthFillPlaceholders(path, name => {
-    const value = fill(oauthPlaceholder(name), name);
-    if (!value || !oauthPathSegment(value)) throw oauthDeclarationErrors.template_invalid("地址的路径段为空，或带 /、..、反斜杠、编码过的斜杠");
+    const value = fill(oauthPlaceholder(name));
+    if (!value || !oauthPathSegment(value)) throw oauthDeclarationErrors.template_invalid("Invalid OAuth path segment", { key: "common.error.invalid" });
     return encodeURIComponent(value);
   });
 }
@@ -856,7 +857,7 @@ function fillPath(path: string, fill: (placeholder: OAuthPlaceholder | undefined
 /** A header or query value: a constant, `{client_id}` or `{context.<key>}`. */
 function fillValue(template: string, scope: OAuthRequestScope): string {
   const value = oauthValueTemplate(template);
-  if (!value) throw oauthDeclarationErrors.template_invalid(`请求头或查询参数里有未知的占位 ${template}`);
+  if (!value) throw oauthDeclarationErrors.template_invalid("Unresolved OAuth header or query parameter", { key: "common.error.invalid" });
   if (value.kind === "client_id") return scope.clientId;
   return value.kind === "context" ? scope.context[value.key] ?? "" : value.value;
 }
@@ -866,7 +867,7 @@ function checkedUrl(address: string): URL {
   let url: URL | undefined;
   try { url = new URL(address); } catch { url = undefined; }
   if (!url || url.protocol !== "https:" || url.username || url.password || url.port || url.hash || !oauthPublicHostName(url.hostname)) {
-    throw oauthDeclarationErrors.target_refused("展开后的地址不是可以发往的 https 地址");
+    throw oauthDeclarationErrors.target_refused("Expanded OAuth URL is not a valid HTTPS target", { key: "common.error.forbidden" });
   }
   return url;
 }
@@ -900,7 +901,7 @@ const NO_BODY = new Set([101, 204, 205, 304]);
 export function publicOAuthFetch(checks: OAuthSendChecks, network: OAuthNetwork = {}): typeof fetch {
   return async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
-    if (init.body !== undefined && init.body !== null && typeof init.body !== "string") throw connectorErrors["connector.connection.invalid"]("OAuth 请求的正文只能是文本");
+    if (init.body !== undefined && init.body !== null && typeof init.body !== "string") throw connectorErrors["connector.connection.invalid"]("OAuth request body must be text", { key: "common.error.invalid" });
     const response = await sendPublicHttps({
       url, method: init.method ?? "GET", headers: Object.fromEntries(new Headers(init.headers).entries()),
       ...(typeof init.body === "string" ? { body: init.body } : {}),
@@ -911,7 +912,7 @@ export function publicOAuthFetch(checks: OAuthSendChecks, network: OAuthNetwork 
       ...(network.lookup ? { lookup: network.lookup } : {}),
       ...(network.allowAddress ? { allowAddress: (address: string) => network.allowAddress!(address) } : {}),
       ...(network.testServer ? { testServer: network.testServer } : {}),
-      failure: (_reason, detail) => new Error(detail),
+      failure: reason => new Error(`OAuth transport failed: ${reason}`),
     });
     const contentType = response.headers["content-type"];
     return new Response(NO_BODY.has(response.status) ? null : response.body, {
@@ -936,9 +937,8 @@ export function selectedMailbox(home: string, source?: ContextJourney["sources"]
 export function expiredMailOAuthMessage(home: string, journey: Pick<ContextJourney, "sources">): string {
   const mailSource = journey.sources.find(source => source.kind === "mail");
   const driver = selectedMailbox(home, mailSource);
-  const account = driver?.account_title ?? "邮箱账号";
-  const title = driver?.title ?? "邮箱";
-  return `${account} 授权已过期，已选材料仍在。请重新连接，或跳过 ${title}。`;
+  return driver ? readWorkbenchText("workbench.connectors.error.mail-expired", undefined, textArgs({ account: driver.account_title, title: driver.title }))
+    : readWorkbenchText("workbench.connectors.error.mail-expired-default");
 }
 
 /**
@@ -953,7 +953,7 @@ const TTL_MS = 10 * 60_000;
 export function requestedOAuthReturn(home: string, body: { onboarding_id?: unknown }): OAuthReturn | undefined {
   if (typeof body.onboarding_id !== "string") return undefined;
   const onboarding = { id: contextJourneyId(body.onboarding_id) };
-  withContextJourneys(home, store => { if (store.get(onboarding.id).phase !== "selecting") throw new ActionError("actions.conflict", "请从来源清单重新发起连接"); });
+  withContextJourneys(home, store => { if (store.get(onboarding.id).phase !== "selecting") throw new ActionError("actions.conflict", "Onboarding is no longer selecting sources", { text_key: "workbench.connectors.error.restart-source" }); });
   return { onboarding };
 }
 
@@ -975,7 +975,7 @@ export function assertOAuthReturnPending(home: string, back: OAuthReturn | undef
   withContextJourneys(home, store => {
     const journey = store.get(onboarding.id);
     if (journey.phase !== "selecting" || journey.oauth_status !== "pending" || (journey.oauth_state && journey.oauth_state !== state)) {
-      throw new ActionError("actions.conflict", "这次授权已结束，请使用最新的连接入口");
+      throw new ActionError("actions.conflict", "Onboarding authorization is no longer pending", { text_key: "workbench.connectors.error.authorization-ended" });
     }
   });
 }
@@ -1124,7 +1124,6 @@ export interface SharedRefresh<T> {
   readonly done: Promise<void>;
 }
 
-const NO_PARTICIPANT = "没有调用在等这次刷新，不再发出";
 
 /**
  * Whether a call that ended was cancelled: aborted for `cancelled` or `timeout` (the action gateway when its caller goes, a time limit),
@@ -1160,11 +1159,11 @@ export function startSharedRefresh<T>(first: ConnectorCallControl, run: (refresh
     signal: new AbortController().signal,
     async beforeEffect() {
       for (const participant of [...participants]) if (await checked(participant)) return;
-      throw new ActionError("actions.cancelled", NO_PARTICIPANT);
+      throw new ActionError("actions.cancelled", "No caller is waiting for this refresh", { text_key: "common.error.cancelled" });
     },
     current() {
       for (const participant of [...participants]) if (live(participant)) return;
-      throw new ActionError("actions.cancelled", NO_PARTICIPANT);
+      throw new ActionError("actions.cancelled", "No caller is waiting for this refresh", { text_key: "common.error.cancelled" });
     },
   };
   // Every participant still in is asked again, each check leaving the ones that no longer pass; then whoever is left decides.
@@ -1255,7 +1254,7 @@ export function methodFingerprint(owner: OAuthServiceOwner): string {
 }
 /** The service's `oauth` method as the enabled plugin declares it now; a service with none has no OAuth connection. */
 export function declaredMethod(owner: OAuthServiceOwner | undefined, serviceId: string): PluginOAuthMethodDeclaration {
-  if (!owner?.method || !isDeclaredOAuth(owner.method)) throw new ApiOAuthError("没有已启用的宿主插件声明这个服务的 OAuth 连接", serviceId);
+  if (!owner?.method || !isDeclaredOAuth(owner.method)) throw new ApiOAuthError("No enabled provider for this OAuth method", { key: "workbench.connectors.error.oauth-unavailable" }, serviceId);
   return owner.method;
 }
 /** Deployment credentials may be used only with the exact OAuth declaration they were provisioned for. */
@@ -1266,19 +1265,25 @@ function productOAuth(serviceId: string, method: PluginOAuthMethodDeclaration): 
 
 function boundMethod(config: OAuthConfiguration, owner: OAuthServiceOwner | undefined): PluginOAuthMethodDeclaration {
   if (!owner?.method || !isDeclaredOAuth(owner.method)) {
-    throw oauthConnectionErrors.method_unavailable("这个服务当前没有可用的 OAuth 授权方式");
+    throw oauthConnectionErrors.method_unavailable("No enabled provider for this OAuth method", { key: "workbench.connectors.error.oauth-unavailable" });
   }
   if ((config.clientSource === "product" || config.brokerOrigin) && !productOAuth(config.serviceId, owner.method))
-    throw new ApiOAuthError("此账号的产品授权配置已变化", config.serviceId, true);
+    throw new ApiOAuthError("Product OAuth configuration changed", { key: "workbench.connectors.error.app-changed" }, config.serviceId, true);
   const binding = config.binding;
   if (!binding || binding.plugin_id !== owner.plugin_id || binding.endpoint !== oauthEndpointFingerprint(owner.method)) {
-    throw new ApiOAuthError("这条连接授权时的服务声明已变更，请重新授权此连接", config.serviceId, true);
+    throw new ApiOAuthError("OAuth method changed", { key: "workbench.connectors.error.oauth-changed" }, config.serviceId, true);
   }
   return owner.method;
 }
 /** The interpreter's answer, its refusal said to the person as the flow's own error. */
 export function declared<T>(run: () => T, serviceId?: string): T {
-  try { return run(); } catch (error) { throw error instanceof ApiOAuthError ? error : new ApiOAuthError(error instanceof Error ? error.message : "授权方式的声明无法读取", serviceId); }
+  try { return run(); } catch (error) {
+    if (error instanceof ApiOAuthError) throw error;
+    const failure = new ApiOAuthError("Cannot resolve OAuth declaration", error instanceof ActionError && error.text_key
+      ? { key: error.text_key, args: error.text_args } : { key: "common.error.invalid" }, serviceId);
+    if (error instanceof ActionError) failure.cause = error;
+    throw failure;
+  }
 }
 export function settingsOf(serviceId: string, method: PluginOAuthMethodDeclaration, raw: Record<string, string>, owner: OAuthServiceOwner | undefined): OAuthResolvedSettings {
   return declared(() => resolveOAuthSettings(owner?.requestService, method, raw, owner?.word), serviceId);
@@ -1289,9 +1294,9 @@ type OAuthSource = Pick<OAuthConfiguration, "serviceId" | "grant" | "plugin" | "
 function assertOAuthSource(config: OAuthSource, owner: OAuthServiceOwner | undefined): void {
   if (!owner || !config.plugin || owner.plugin_id !== config.plugin.plugin_id || owner.install_id !== config.plugin.install_id ||
     owner.installation_generation !== config.plugin.installation_generation) {
-    throw new ApiOAuthError("声明这个服务的插件在授权期间已停用或变更，请重新连接");
+    throw new ApiOAuthError("OAuth provider changed during authorization", { key: "workbench.connectors.error.oauth-owner" });
   }
-  if (methodFingerprint(owner) !== config.fingerprint) throw new ApiOAuthError("这个服务的授权方式在授权期间已变更，请重新连接");
+  if (methodFingerprint(owner) !== config.fingerprint) throw new ApiOAuthError("OAuth method changed", { key: "workbench.connectors.error.oauth-changed" });
 }
 export async function assertStillDeclared(config: OAuthSource, owners: OAuthOwners): Promise<void> {
   assertOAuthSource(config, await owners(config.serviceId, config.grant));
@@ -1305,9 +1310,12 @@ function pendingOAuthChecks(home: string, state: string, config: OAuthSource, ow
     assertOAuthCurrent(home, config);
   } };
 }
-export class ApiOAuthError extends Error {
+export class ApiOAuthError extends ActionError {
+  declare readonly text_key: string;
   /** `refused`: the token endpoint said no (`tokenEndpointRefused`), not a network failure or a 5xx. `status`: the service's HTTP answer. */
-  constructor(message: string, readonly serviceId?: string, readonly refused = false, readonly status?: number) { super(message); }
+  constructor(message: string, text: ActionErrorText, readonly serviceId?: string, readonly refused = false, readonly status?: number) {
+    super("connector.connection.invalid", message, { kind: "invalid", text_key: text.key, text_args: text.args });
+  }
   /** Set once the callback's record is known: where the person returns to, for the page that answers the callback. */
   returnTo?: OAuthReturn;
 }
@@ -1316,7 +1324,7 @@ export function object(value: unknown): ApiOAuthJson { return value && typeof va
 export function text(value: unknown): string { return typeof value === "string" ? value : ""; }
 export function localOrigin(raw: string): string {
   const url = new URL(raw);
-  if (!isLoopbackHttpOrigin(url)) throw new ApiOAuthError("OAuth 必须从本机应用启动");
+  if (!isLoopbackHttpOrigin(url)) throw new ApiOAuthError("OAuth must start from a loopback origin", { key: "workbench.connectors.error.local-only" });
   return url.origin;
 }
 /** A JSON answer the service did not refuse: a 2xx whose object, if it is one, carries no `error`, `ok: false` or non-zero `code`. */
@@ -1326,8 +1334,7 @@ export async function answer(fetchImpl: typeof fetch, url: string, init: Request
   try { body = await response.json(); } catch { body = undefined; }
   const json = object(body);
   if (!response.ok || body === undefined || json.error || json.ok === false || (typeof json.code === "number" && json.code !== 0)) {
-    throw new ApiOAuthError(`授权服务拒绝请求（HTTP ${response.status}）；请检查应用配置、回调、权限或重新授权`, undefined,
-      tokenEndpointRefused(response.status, json.error), response.status);
+    throw new ApiOAuthError(`OAuth service refused the request (HTTP ${response.status})`, { key: "workbench.connectors.error.oauth-refused" }, undefined, tokenEndpointRefused(response.status, json.error), response.status);
   }
   return { body };
 }
@@ -1364,12 +1371,12 @@ export async function serialized<T>(home: string, id: string, run: () => Promise
 function configured(home: string, id: string): OAuthConfiguration {
   const connection = withConnectorConnections(home, store => {
     const row = store.require(id);
-    if (store.addressChange(row)) throw new ApiOAuthError("请先确认服务地址", row.service_id, true);
+    if (store.addressChange(row)) throw new ApiOAuthError("Service address confirmation required", { key: "workbench.connectors.error.confirm-address" }, row.service_id, true);
     return row;
   }, "required");
-  if (!connection.enabled || connection.disconnected_at) throw new ApiOAuthError("连接已断开，请重新授权");
+  if (!connection.enabled || connection.disconnected_at) throw new ApiOAuthError("OAuth connection disconnected", { key: "workbench.connectors.error.disconnected" });
   const config = withConnectorProtocols(home, store => store.get<OAuthConfiguration>(id), true);
-  if (!config || config.protocol !== "oauth" || config.serviceId !== connection.service_id) throw new ApiOAuthError("找不到此连接的 OAuth 配置");
+  if (!config || config.protocol !== "oauth" || config.serviceId !== connection.service_id) throw new ApiOAuthError("Missing or mismatched OAuth configuration", { key: "workbench.connectors.error.reconnect" });
   return config;
 }
 export function apiOAuthContext(home: string, id: string): Record<string, string> | undefined {
@@ -1379,10 +1386,10 @@ export function apiOAuthContext(home: string, id: string): Record<string, string
 function oauthForReauthorization(home: string, connectionId: string, serviceId: string) {
   return withConnectorConnections(home, (store, readProtocol) => {
     const row = store.require(connectionId, serviceId);
-    if (row.auth_method !== "oauth") throw new ApiOAuthError("这条连接不是 OAuth 连接");
-    if (store.addressChange(row)) throw new ApiOAuthError("请先确认服务地址");
+    if (row.auth_method !== "oauth") throw new ApiOAuthError("Expected an OAuth connection", { key: "workbench.connectors.error.original-method" });
+    if (store.addressChange(row)) throw new ApiOAuthError("Service address confirmation required", { key: "workbench.connectors.error.confirm-address" });
     const config = readProtocol<OAuthConfiguration>(connectionId);
-    if (config && (config.protocol !== "oauth" || config.serviceId !== serviceId)) throw new ApiOAuthError("找不到此连接的 OAuth 配置", serviceId);
+    if (config && (config.protocol !== "oauth" || config.serviceId !== serviceId)) throw new ApiOAuthError("Missing or mismatched OAuth configuration", { key: "workbench.connectors.error.reconnect" }, serviceId);
     return { revision: row.updated_at, displayName: row.display_name, config };
   }, "required");
 }
@@ -1404,7 +1411,7 @@ export async function startApiOAuth(home: string, input: {
   const existing = input.connectionId ? oauthForReauthorization(home, input.connectionId, input.serviceId) : undefined;
   const previous = existing?.config;
   const requestedScopes = scopeRequest(owner!, previous, input.additionalScopes);
-  if (input.additionalScopes && (input.clientId.trim() || input.clientSecret || input.setupId)) throw new ApiOAuthError("补充权限请沿用原连接的应用");
+  if (input.additionalScopes && (input.clientId.trim() || input.clientSecret || input.setupId)) throw new ApiOAuthError("Scope upgrade requires the original client", { key: "workbench.connectors.error.scope-app" });
   if (previous) {
     boundMethod(previous, owner);
     if (!input.clientId.trim()) {
@@ -1416,12 +1423,12 @@ export async function startApiOAuth(home: string, input: {
       if (!brokerOrigin && !input.clientSecret && clientSource === "product") {
         const product = connectorProductAuth(input.serviceId, "oauth", settingKeys);
         if (!product || product.clientId !== previous.clientId || JSON.stringify(product.settings ?? {}) !== JSON.stringify(previous.settings)) {
-          throw new ApiOAuthError("此账号的产品授权配置已变化，请联系支持或添加新连接", input.serviceId);
+          throw new ApiOAuthError("Product OAuth configuration changed", { key: "workbench.connectors.error.app-changed" }, input.serviceId);
         }
         input = { ...input, clientSecret: product.clientSecret };
       }
       if (!brokerOrigin && !input.clientSecret && oauthSecretRequired(method, settingsOf(input.serviceId, method, previous.settings, owner))) {
-        throw new ApiOAuthError("此自定义应用的密钥已随断开移除，请展开高级设置重新填写原应用凭据", input.serviceId);
+        throw new ApiOAuthError("Custom client secret was removed on disconnect", { key: "workbench.connectors.error.app-removed" }, input.serviceId);
       }
     }
   }
@@ -1437,18 +1444,18 @@ export async function startApiOAuth(home: string, input: {
   const settings = { ...input.settings };
   // A broker flow's settings are the broker's, checked once it answers.
   const resolved = brokerOrigin ? undefined : settingsOf(input.serviceId, method, settings, owner);
-  if (!input.clientId.trim() || input.clientId.length > 512 || /[\r\n]/u.test(input.clientId)) throw new ApiOAuthError("请填写有效的 OAuth Client ID");
-  if (resolved && oauthSecretRequired(method, resolved) && !input.clientSecret?.trim()) throw new ApiOAuthError("请填写此应用的 Client Secret");
-  if (!input.displayName.trim()) throw new ApiOAuthError("请填写连接名称");
+  if (!input.clientId.trim() || input.clientId.length > 512 || /[\r\n]/u.test(input.clientId)) throw new ApiOAuthError("Invalid OAuth client ID", { key: "workbench.connectors.error.client-id" });
+  if (resolved && oauthSecretRequired(method, resolved) && !input.clientSecret?.trim()) throw new ApiOAuthError("Missing OAuth client secret", { key: "workbench.connectors.error.client-secret" });
+  if (!input.displayName.trim()) throw new ApiOAuthError("Missing connection name", { key: "workbench.connectors.error.name-required" });
   // The service's registered alias is for a client the person registered; the broker's own callback sends the browser on to the generic one.
   const callback = brokerOrigin ? undefined : method.callback;
   const callbackOrigin = oauthCallbackOrigin(callback, origin);
   const registered = callbackOrigin + (callback?.path ?? OAUTH_CALLBACK);
   const redirectUri = input.redirectUri?.trim() || registered;
-  if (redirectUri !== registered && !productOAuth(input.serviceId, method)) throw new ApiOAuthError("此连接器只能使用安装时确认的本机回调");
+  if (redirectUri !== registered && !productOAuth(input.serviceId, method)) throw new ApiOAuthError("OAuth requires the registered local redirect", { key: "workbench.connectors.error.redirect-local" });
   const redirect = new URL(redirectUri);
   const local = redirectUri === `${origin}${OAUTH_CALLBACK}` || redirectUri.startsWith(callbackOrigin) && matchesCallback(callback, redirectUri.slice(callbackOrigin.length));
-  if (redirect.username || redirect.password || redirect.hash || redirect.search || (redirect.protocol !== "https:" && !local)) throw new ApiOAuthError("回调地址应为当前本机回调，或你在服务商登记的 HTTPS 地址（无查询参数）");
+  if (redirect.username || redirect.password || redirect.hash || redirect.search || (redirect.protocol !== "https:" && !local)) throw new ApiOAuthError("Invalid OAuth redirect URI", { key: "workbench.connectors.error.redirect-invalid" });
   const sessionId = randomUUID();
   const configuration: OAuthConfiguration = { connectionId, serviceId: input.serviceId, protocol: "oauth", sessionId, requestedScopes,
     ...(callback ? { callback } : {}), clientSource, displayName: input.additionalScopes ? existing!.displayName : input.displayName.trim(), clientId: input.clientId.trim(), redirectUri, settings,
@@ -1470,7 +1477,7 @@ export async function startApiOAuth(home: string, input: {
           body: JSON.stringify({ service_id: input.serviceId, return_uri: redirectUri, state, code_challenge: codeChallenge, ...(requestedScopes.length ? { additional_scopes: requestedScopes } : {}) }) }));
       assertConnectorAuthorizationPending(home, state);
       const authorize = new URL(text(result.authorization_url));
-      if (authorize.protocol !== "https:" || authorize.username || authorize.password || !text(result.client_id)) throw new ApiOAuthError("产品授权服务返回无效配置");
+      if (authorize.protocol !== "https:" || authorize.username || authorize.password || !text(result.client_id)) throw new ApiOAuthError("Invalid product OAuth client configuration", { key: "common.error.invalid" });
       configuration.clientId = text(result.client_id);
       configuration.context.client_id = configuration.clientId;
       configuration.settings = Object.fromEntries(Object.entries(object(result.settings)).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
@@ -1548,27 +1555,28 @@ export async function completeApiOAuth(home: string, input: { origin: string; st
   // the callback that took it may still be exchanging its code.
   let session: ConnectorAuthorizationSession<OAuthConfiguration>;
   try { session = withConnectorProtocols(home, store => store.take<OAuthConfiguration>(state, Date.now(), "oauth")); } catch (refused) {
-    const failure = new ApiOAuthError(refused instanceof Error ? refused.message : "授权状态无效，请重新连接");
+    const failure = new ApiOAuthError("Cannot consume OAuth session", refused instanceof ActionError && refused.text_key
+      ? { key: refused.text_key, args: refused.text_args } : { key: "workbench.connectors.error.state-invalid" });
     failure.returnTo = expiredOAuthReturn(home, state);
     throw failure;
   }
   const config = session.configuration;
   const staged = config.protocol === "oauth" ? connectorProtocolSecrets(home, config.sessionId) : null;
   try {
-    if (config.protocol !== "oauth") throw new ApiOAuthError("授权方式不匹配，请重新开始");
+    if (config.protocol !== "oauth") throw new ApiOAuthError("OAuth callback protocol mismatch", { key: "workbench.connectors.error.authorization-method" });
     // Rule 2: the local origin the authorization started from, or the host its service's registered address names on the same port (Notion's
     // `localhost`). A service whose alias names no host has only the first; what came back to the host is then judged by rule 3.
-    if (session.origin !== origin && oauthCallbackOrigin(config.callback, session.origin) !== origin) throw new ApiOAuthError("回调来自另一个本机地址，请从发起授权的页面重新连接");
+    if (session.origin !== origin && oauthCallbackOrigin(config.callback, session.origin) !== origin) throw new ApiOAuthError("OAuth callback origin differs from start", { key: "workbench.connectors.error.redirect-origin" });
     // Rule 3: the address the service came back to is the one registered for this authorization.
     const callback = returned ? `${returned.origin}${returned.pathname}` : input.callback ?? (oauthCallbackOrigin(config.callback, origin) + (config.callback?.path ?? OAUTH_CALLBACK));
-    if (callback !== config.redirectUri || returned?.username || returned?.password || returned?.hash) throw new ApiOAuthError("返回地址不匹配本次登记的回调地址");
+    if (callback !== config.redirectUri || returned?.username || returned?.password || returned?.hash) throw new ApiOAuthError("OAuth redirect URI mismatch", { key: "workbench.connectors.error.redirect-mismatch" });
     // Rule 4: the service said no, or gave no code. The onboarding journey, if the authorization came from one, must still wait for it.
     assertOAuthReturnPending(home, config.returnTo, state);
-    if (error) throw new ApiOAuthError("授权被取消或拒绝，请重新连接");
+    if (error) throw new ApiOAuthError("OAuth authorization cancelled or refused", { key: "workbench.connectors.error.authorization-denied" });
     const code = returned?.searchParams.get("code") || input.code;
-    if (!code || code.length > (config.brokerOrigin ? 16000 : 4096)) throw new ApiOAuthError("缺少有效的授权码");
+    if (!code || code.length > (config.brokerOrigin ? 16000 : 4096)) throw new ApiOAuthError("Missing or invalid authorization code", { key: "workbench.connectors.error.code-missing" });
     // Rule 5 (RFC 9207): a declared issuer must come back named.
-    if (config.issuer && (returned?.searchParams.get("iss") ?? input.iss) !== config.issuer) throw new ApiOAuthError("授权服务的签发方不符，请重新连接");
+    if (config.issuer && (returned?.searchParams.get("iss") ?? input.iss) !== config.issuer) throw new ApiOAuthError("OAuth issuer mismatch", { key: "workbench.connectors.error.issuer-mismatch" });
     // Rules 6 and 7: the declaring plugin and its method, as they were when the authorization started. Judged again once the
     // connection's queue lets this callback go: another callback or a refresh may have held it meanwhile.
     await assertStillDeclared(config, owners);
@@ -1582,10 +1590,13 @@ export async function completeApiOAuth(home: string, input: { origin: string; st
       });
     });
   } catch (refused) {
-    const message = refused instanceof ApiOAuthError ? refused.message : connectorAuthorizationPending(home, state)
-      ? "授权未完成，请检查应用配置与权限后重试" : "授权未完成，接入请求已变更、取消或过期，请重新连接";
+    const failure = refused instanceof ApiOAuthError
+      ? new ApiOAuthError("OAuth callback refused", { key: refused.text_key, args: refused.text_args }, config.serviceId)
+      : connectorAuthorizationPending(home, state)
+        ? new ApiOAuthError("OAuth callback failed", { key: "workbench.connectors.error.authorization-incomplete" }, config.serviceId)
+        : new ApiOAuthError("OAuth callback superseded", { key: "workbench.connectors.error.authorization-ended" }, config.serviceId);
     ended(config);
-    const failure = new ApiOAuthError(message, config.serviceId);
+    if (refused instanceof ApiOAuthError) failure.cause = refused;
     failure.returnTo = config.returnTo;
     throw failure;
   } finally {
@@ -1600,7 +1611,7 @@ export async function completeApiOAuth(home: string, input: { origin: string; st
 export async function commitApiOAuth(home: string, state: string, config: OAuthConfiguration, method: PluginOAuthMethodDeclaration, tokens: ApiOAuthJson,
   send: typeof fetch, owners: OAuthOwners, staged: ReturnType<typeof connectorProtocolSecrets>, owner: OAuthServiceOwner) {
   const token = text(tokens.access_token);
-  if (!token) throw new ApiOAuthError("服务未返回 access_token，请检查应用权限");
+  if (!token) throw new ApiOAuthError("OAuth response has no access token", { key: "workbench.connectors.error.auth-permissions" });
   const label = await authorizedAccount(config, method, tokens, token, send, owner);
   const clientSecret = text(object(JSON.parse(staged.get("client") || "{}")).clientSecret);
   const credentialsToHide = [token, text(tokens.refresh_token), clientSecret].filter(Boolean);
@@ -1608,9 +1619,9 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   const grantedScopes = scopeNames(text(tokens.scope)).filter(scope => declaredScopes.has(scope));
   if (grantedScopes.some(scope => credentialsToHide.some(secret => scope.includes(secret))) ||
       config.requestedScopes?.some(scope => !owner.additionalScopes?.includes(scope) || !grantedScopes.includes(scope)))
-    throw new ApiOAuthError("服务没有确认所需权限，原连接保持不变", config.serviceId);
+    throw new ApiOAuthError("OAuth service did not confirm required scopes", { key: "workbench.connectors.error.scope-missing" }, config.serviceId);
   if ([label, ...Object.values(config.context)].some(value => credentialsToHide.some(secret => value.includes(secret)))) {
-    throw new ApiOAuthError("授权服务把凭据放进了账号资料，无法保存连接", config.serviceId);
+    throw new ApiOAuthError("OAuth account data contained credentials", { key: "workbench.connectors.error.profile-unsafe" }, config.serviceId);
   }
   // Rule 9: cancelled or revoked while waiting, or rules 6 and 7 no longer hold.
   await assertStillDeclared(config, owners);
@@ -1619,11 +1630,11 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
   // Rule 8: a reauthorization lands on the revision and the account it started from.
   if (config.previousRevision) {
     const { revision, config: earlier } = oauthForReauthorization(home, config.connectionId, config.serviceId);
-    if (revision !== config.previousRevision) throw new ApiOAuthError("此连接在授权期间已变更，请重新开始");
+    if (revision !== config.previousRevision) throw new ApiOAuthError("Connection changed during authorization", { key: "workbench.connectors.error.authorization-changed" });
     if (config.requestedScopes?.length && (earlier?.clientId !== config.clientId || earlier.brokerOrigin !== config.brokerOrigin ||
-        !isDeepStrictEqual(earlier.settings, config.settings))) throw new ApiOAuthError("原账号的应用已变化，请重新连接");
+        !isDeepStrictEqual(earlier.settings, config.settings))) throw new ApiOAuthError("Original OAuth client changed", { key: "workbench.connectors.error.oauth-changed" });
     const previousContext = earlier?.context;
-    if (!previousContext?.account_id || previousContext.account_id !== config.context.account_id) throw new ApiOAuthError("无法确认这是原账号：请新增一条连接，并把原来绑在这条连接上的来源重新绑定到新连接");
+    if (!previousContext?.account_id || previousContext.account_id !== config.context.account_id) throw new ApiOAuthError("Cannot verify original OAuth account", { key: "workbench.connectors.error.account-unconfirmed" });
   }
   const secrets = connectorProtocolSecrets(home, config.connectionId);
   const refreshToken = text(tokens.refresh_token) || (config.requestedScopes?.length ? secrets.get("oauth") : null);
@@ -1643,13 +1654,12 @@ export async function commitApiOAuth(home: string, state: string, config: OAuthC
 }
 const refreshes = new Map<string, SharedRefresh<string>>();
 const pendingRefreshes = new Map<string, Promise<SharedRefresh<string> | null>>();
-const LOST_AUTHORITY = "等这次刷新的调用已失去授权，换到的令牌不保存";
 
 async function waitForPendingRefresh(ready: Promise<SharedRefresh<string> | null>, control: ConnectorCallControl): Promise<SharedRefresh<string> | null> {
   control.signal.throwIfAborted();
   let onAbort!: () => void;
   const aborted = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(control.signal.reason ?? new ActionError("actions.cancelled", "刷新已取消"));
+    onAbort = () => reject(control.signal.reason ?? new ActionError("actions.cancelled", "OAuth refresh cancelled", { text_key: "common.error.cancelled" }));
     control.signal.addEventListener("abort", onAbort, { once: true });
   });
   aborted.catch(() => {});
@@ -1703,7 +1713,7 @@ export async function resolveApiOAuthToken(home: string, id: string, control: Co
           resolveTurn(token);
           return;
         }
-        if (!secrets.get("oauth")) throw new ApiOAuthError("访问令牌已失效，请重新授权此连接");
+        if (!secrets.get("oauth")) throw new ApiOAuthError("OAuth access token missing or expired", { key: "workbench.connectors.error.reconnect" });
         started = startSharedRefresh(control, refresh => renewed(home, id, { config, owner: owner!, method, authorization }, refresh, { fetchImpl, network }, owners));
         refreshes.set(key, started);
         releasePending(started);
@@ -1737,7 +1747,7 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
     refresh.control.current();
     const owner = syncIntegrationRegistry(home)?.oauthOwner(config.serviceId, config.grant);
     boundMethod(config, owner);
-    if (owner?.installation_generation !== read.owner.installation_generation) throw new ApiOAuthError("声明这个服务的插件在刷新期间已变更");
+    if (owner?.installation_generation !== read.owner.installation_generation) throw new ApiOAuthError("OAuth provider changed during refresh", { key: "workbench.connectors.error.refresh-owner" });
   } };
   const transport = sender(fetchImpl, checks, network);
   const send: typeof fetch = async (input, init) => {
@@ -1748,16 +1758,16 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   const sentRefreshToken = secrets.get("oauth")!;
   const json = await exchange(home, config, method, { refreshToken: sentRefreshToken }, send, read.owner);
   const next = text(json.access_token);
-  if (!next) throw new ApiOAuthError("刷新失败，请重新授权此连接");
+  if (!next) throw new ApiOAuthError("OAuth access token missing or expired", { key: "workbench.connectors.error.reconnect" });
   // A refresh sends no context request; it keeps what the token response says again, and what it leaves out stays as it was.
   const kept = declared(() => oauthKept(read.owner.requestService, method.keep?.map(keep => ({ ...keep, required: false })), json), config.serviceId);
   await refresh.settle();
-  if (refresh.outcome() === "discard") throw new ApiOAuthError(LOST_AUTHORITY);
+  if (refresh.outcome() === "discard") throw new ApiOAuthError("Refresh callers lost authorization", { key: "workbench.connectors.error.refresh-withdrawn" });
   const owner = await owners(config.serviceId, config.grant);
   // The last await: from here to the write nothing yields, so the participants are asked once more now (S-95).
   const outcome = refresh.outcome();
-  if (outcome === "discard") throw new ApiOAuthError(LOST_AUTHORITY);
-  if (!owner || owner.install_id !== read.owner.install_id || owner.installation_generation !== read.owner.installation_generation) throw new ApiOAuthError("声明这个服务的插件在刷新期间已停用或重装，换到的令牌不保存");
+  if (outcome === "discard") throw new ApiOAuthError("Refresh callers lost authorization", { key: "workbench.connectors.error.refresh-withdrawn" });
+  if (!owner || owner.install_id !== read.owner.install_id || owner.installation_generation !== read.owner.installation_generation) throw new ApiOAuthError("OAuth provider changed during refresh", { key: "workbench.connectors.error.refresh-owner" });
   boundMethod(config, owner);
   // A disconnect or disable during the network request must win over a token refresh, and so must a new authorization (S-95): another
   // refresh token than the one sent, or the connection authorized again (or disconnected and reconnected) since the refresh started, even
@@ -1766,7 +1776,7 @@ async function renewed(home: string, id: string, read: { config: OAuthConfigurat
   // The protocol configuration is compared too, by value: a refresh writes it back only from what it read.
   const now = configured(home, id);
   if (secrets.get("oauth") !== sentRefreshToken || connectionAuthorization(home, id) !== read.authorization || !isDeepStrictEqual(now, config)) {
-    throw new ApiOAuthError("连接在刷新期间已重新授权，请重试");
+    throw new ApiOAuthError("Connection reauthorized during refresh", { key: "workbench.connectors.error.reauthorized" });
   }
   secrets.put("access", next);
   if (text(json.refresh_token)) secrets.put("oauth", text(json.refresh_token));
@@ -1797,7 +1807,7 @@ export async function readApiOAuthAccount(home: string, id: string, control: Con
     if (!(error instanceof ApiOAuthError && error.status === 401)) throw error;
     try { account = await read(true); } catch (again) {
       throw again instanceof ApiOAuthError && (again.status === 401 || again.status === 403)
-        ? new ApiOAuthError("服务拒绝了这条连接的令牌，请重新授权", config.serviceId, true, again.status) : again;
+        ? new ApiOAuthError("Service refused OAuth token", { key: "workbench.connectors.error.token-refused" }, config.serviceId, true, again.status) : again;
     }
   }
   await control.beforeEffect(); control.current();
@@ -1830,11 +1840,11 @@ const MAX_ADDRESS_LENGTH = 2048;
  */
 function verificationAddress(raw: unknown, requestUrl: string): string {
   const value = text(raw);
-  if (value.length > MAX_ADDRESS_LENGTH) throw new ApiOAuthError("授权服务返回的验证地址无效");
+  if (value.length > MAX_ADDRESS_LENGTH) throw new ApiOAuthError("Invalid device verification URL", { key: "workbench.connectors.error.device-address" });
   let url: URL;
-  try { url = new URL(value); } catch { throw new ApiOAuthError("授权服务返回的验证地址无效"); }
+  try { url = new URL(value); } catch { throw new ApiOAuthError("Invalid device verification URL", { key: "workbench.connectors.error.device-address" }); }
   if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash || url.origin !== new URL(requestUrl).origin) {
-    throw new ApiOAuthError("授权服务返回的验证地址不是它声明的服务地址");
+    throw new ApiOAuthError("Invalid device verification URL", { key: "workbench.connectors.error.device-address" });
   }
   return url.href;
 }
@@ -1843,7 +1853,7 @@ function seconds(value: unknown, fallback: number, least: number, most: number):
   return Number.isFinite(parsed) && parsed > 0 ? Math.min(most, Math.max(least, Math.floor(parsed))) : fallback;
 }
 function deviceMethod(method: PluginOAuthMethodDeclaration, serviceId: string): PluginOAuthMethodDeclaration {
-  if (method.grant !== "device") throw new ApiOAuthError("这个服务没有声明设备授权", serviceId);
+  if (method.grant !== "device") throw new ApiOAuthError("Device authorization is not declared", { key: "workbench.connectors.error.device-unsupported" }, serviceId);
   return method;
 }
 
@@ -1856,23 +1866,23 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   const owner = await owners(input.serviceId, "device");
   const method = deviceMethod(declaredMethod(owner, input.serviceId), input.serviceId);
   const settings = settingsOf(input.serviceId, method, {}, owner);
-  if (!input.displayName.trim()) throw new ApiOAuthError("请填写连接名称");
+  if (!input.displayName.trim()) throw new ApiOAuthError("Missing connection name", { key: "workbench.connectors.error.name-required" });
   const existing = input.connectionId ? oauthForReauthorization(home, input.connectionId, input.serviceId) : undefined;
   const previousRevision = existing?.revision;
   let clientId = input.clientId?.trim() ?? "";
   if (existing?.config) {
     const before = existing.config;
-    if (before.grant !== "device") throw new ApiOAuthError("请为设备授权新建 OAuth 连接", input.serviceId);
+    if (before.grant !== "device") throw new ApiOAuthError("Original OAuth grant is not a device grant", { key: "workbench.connectors.error.device-new" }, input.serviceId);
     boundMethod(before, owner);
     if (!clientId) clientId = before.clientId;
   }
   if (!clientId && productOAuth(input.serviceId, method)) clientId = connectorProductAuth(input.serviceId, "oauth")?.clientId ?? "";
-  if (!clientId || clientId.length > 512 || /[\r\n]/u.test(clientId)) throw new ApiOAuthError("请填写有效的 OAuth Client ID");
+  if (!clientId || clientId.length > 512 || /[\r\n]/u.test(clientId)) throw new ApiOAuthError("Invalid OAuth client ID", { key: "workbench.connectors.error.client-id" });
   // The device code is the vault's to keep: a vault this build cannot write is found before the service is asked for one.
   assertSecretStoreWritable(home);
   assertConnectorCredentialVault(home);
   const requestedScopes = scopeRequest(owner!, existing?.config, input.additionalScopes);
-  if (input.additionalScopes && (input.clientId || input.setupId)) throw new ApiOAuthError("补充权限请沿用原连接的应用");
+  if (input.additionalScopes && (input.clientId || input.setupId)) throw new ApiOAuthError("Scope upgrade requires the original client", { key: "workbench.connectors.error.scope-app" });
   const request = declared(() => oauthDeviceRequest(requestedMethod(method, requestedScopes), settings, clientId), input.serviceId);
   const source = { serviceId: input.serviceId, grant: "device" as const, fingerprint: methodFingerprint(owner!),
     plugin: { plugin_id: owner!.plugin_id, install_id: owner!.install_id, installation_generation: owner!.installation_generation } };
@@ -1887,15 +1897,15 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
     started = await withConnectorRequest(home, input.setupId ?? sessionId, input.signal, async signal => {
       const response = await send(request.url, { method: request.method, headers: request.headers, body: request.body, redirect: "error", signal });
       const result = object(await response.json().catch(() => undefined));
-      if (!response.ok || result.error) throw new ApiOAuthError("授权服务拒绝了设备授权请求");
+      if (!response.ok || result.error) throw new ApiOAuthError("Device authorization could not start", { key: "workbench.connectors.error.device-failed" });
       return result;
     });
-  } catch { throw new ApiOAuthError("无法开始设备授权，请检查应用配置或稍后重试", input.serviceId); }
+  } catch { throw new ApiOAuthError("Device authorization could not start", { key: "workbench.connectors.error.device-failed" }, input.serviceId); }
   assertOAuthCurrent(home, source);
   // A cancelled preparation cannot be claimed after the service's answer returns.
   checkConnectorSetupSubmission(home, input.setupId, setup);
   const deviceCode = text(started.device_code), userCode = text(started.user_code);
-  if (!deviceCode || deviceCode.length > 4096 || !USER_CODE.test(userCode)) throw new ApiOAuthError("授权服务返回的设备码无效", input.serviceId);
+  if (!deviceCode || deviceCode.length > 4096 || !USER_CODE.test(userCode)) throw new ApiOAuthError("Missing or invalid device code", { key: "workbench.connectors.error.device-code" }, input.serviceId);
   const verification = verificationAddress(started.verification_uri, request.url);
   const complete = started.verification_uri_complete === undefined ? undefined : verificationAddress(started.verification_uri_complete, request.url);
   const interval = seconds(started.interval, MIN_INTERVAL_SECONDS, MIN_INTERVAL_SECONDS, MAX_INTERVAL_SECONDS);
@@ -1932,9 +1942,9 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
   const executePoll = async () => {
     const read = () => {
       const session = withConnectorProtocols(home, store => store.read<DeviceConfiguration>(state, origin), true);
-      if (!session) throw new ApiOAuthError("授权已失效，请重新开始");
+      if (!session) throw new ApiOAuthError("Device authorization expired", { key: "workbench.connectors.error.expired" });
       const config = session.configuration;
-      if (config.protocol !== "oauth" || config.grant !== "device") throw new ApiOAuthError("设备授权方式不匹配，请重新开始");
+      if (config.protocol !== "oauth" || config.grant !== "device") throw new ApiOAuthError("OAuth callback protocol mismatch", { key: "workbench.connectors.error.authorization-method" });
       return config;
     };
     const first = read();
@@ -1961,7 +1971,7 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
         const owner = await owners(config.serviceId, "device");
         const method = deviceMethod(declaredMethod(owner, config.serviceId), config.serviceId);
         const deviceCode = secrets.get("device");
-        if (!deviceCode) throw new ApiOAuthError("设备授权已失效，请重新开始", config.serviceId);
+        if (!deviceCode) throw new ApiOAuthError("Device authorization expired", { key: "workbench.connectors.error.expired" }, config.serviceId);
         // A token the service hands over is claimed once: the vault that keeps it is asked before the poll goes.
         assertSecretStoreWritable(home);
         const checks = pendingOAuthChecks(home, state, config, owners);
@@ -1974,7 +1984,7 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
           });
         } catch (error) {
           // The checks that run around the request refuse with the flow's own errors; anything else is the network.
-          if (error instanceof ApiOAuthError || error instanceof ActionError) throw error;
+          if (error instanceof ActionError) throw error;
           // The Host stopping is not the service failing: nothing is written for it.
           return input.signal?.aborted ? { status: "pending" as const } : later();
         }
@@ -1999,7 +2009,7 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
         terminal = true;
         finishConnectorAuthorization(home, state, "failed");
       }
-      throw error instanceof ApiOAuthError ? error : new ApiOAuthError("设备授权未完成，请重新准备接入", first.serviceId);
+      throw error instanceof ApiOAuthError ? error : new ApiOAuthError("Device authorization incomplete", { key: "workbench.connectors.error.authorization-incomplete" }, first.serviceId);
     } finally { if (terminal && ownsSession) { withConnectorProtocols(home, store => store.discard(state)); secrets.clear(); } }
   };
   const existing = activeDevicePolls.get(pollKey);
@@ -2063,7 +2073,7 @@ export function tokenParts(serviceId: string, secret: string, home?: string) {
   for (const { role } of form.fields) {
     const index = role === "secret" ? secret.length : secret.indexOf(form.separator);
     const value = secret.slice(0, index).trim();
-    if (index < 0 || !value) throw connectorErrors["connector.connection.invalid"]("请按服务所需的格式填写密钥");
+    if (index < 0 || !value) throw connectorErrors["connector.connection.invalid"]("Invalid composite credential format", { key: "workbench.connectors.error.key-format" });
     if (role === "secret") parts.token = value;
     else if (typeof role === "object") parts.header = { ...role, value };
     else parts[role] = value;
@@ -2079,7 +2089,7 @@ export function credentialHeader(scheme: ConnectorRequestCredential, { token, us
     case "bot": return { authorization: token.startsWith("Bot ") ? token : `Bot ${token}` };
     case "bare": return { authorization: token.replace(/^Bearer\s+/iu, "") };
     case "basic":
-      if (!username) throw connectorErrors["connector.connection.invalid"]("连接没有保存邮箱");
+      if (!username) throw connectorErrors["connector.connection.invalid"]("Missing account email", { key: "workbench.connectors.error.email-required" });
       return { authorization: `Basic ${Buffer.from(`${username}:${token}`).toString("base64")}` };
   }
 }
@@ -2104,7 +2114,7 @@ export function connectionTenantOrigin(service_id: string, connection: { token: 
     const origin = oauthTenantSiteOrigin(tenant.domain, named);
     if (!origin) throw new Error("site outside the service's domain");
     return origin;
-  } catch { throw connectorErrors["connector.connection.invalid"]("无法确认账号所属的站点，请在「服务连接」里重新连接"); }
+  } catch { throw connectorErrors["connector.connection.invalid"]("Connection tenant could not be verified", { key: "workbench.connectors.error.site-unconfirmed" }); }
 }
 
 /**
@@ -2129,30 +2139,29 @@ export function mcpServerFor(method?: PluginMcpMethodDeclaration, requested?: st
     ...(method.endpoint_pattern ? { endpointPattern: new RegExp(method.endpoint_pattern.source, method.endpoint_pattern.flags) } : {}) };
 }
 
-const endpointInvalid = (message: string) => connectorErrors["connector.mcp.configuration"](message);
 export function mcpEndpointFor(servers: Readonly<Record<string, McpServerConfiguration>>, serviceId: string, requested?: string, testing = false): string {
   const custom = serviceId === CUSTOM_MCP_SERVICE, server = Object.hasOwn(servers, serviceId) ? servers[serviceId] : undefined;
-  if (!custom && !server) throw endpointInvalid("这个服务尚未配置官方 MCP 地址");
-  if (custom && !requested?.trim()) throw endpointInvalid("请填写自定义 MCP 地址");
+  if (!custom && !server) throw connectorErrors["connector.mcp.configuration"]("No official MCP endpoint", { key: "workbench.connectors.error.endpoint-missing" });
+  if (custom && !requested?.trim()) throw connectorErrors["connector.mcp.configuration"]("Missing custom MCP endpoint", { key: "workbench.connectors.error.endpoint-required" });
   let endpoint: URL;
-  try { endpoint = new URL(requested || server!.endpoint); } catch { throw endpointInvalid("MCP 地址无效"); }
-  if (endpoint.username || endpoint.password || endpoint.hash || [...endpoint.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw endpointInvalid("MCP 地址不能包含凭据；请使用受保护的凭据字段");
-  if (!custom && (server!.endpointPattern ? !server!.endpointPattern.test(endpoint.href) : endpoint.href !== new URL(server!.endpoint).href)) throw endpointInvalid("MCP 地址必须匹配所选服务的官方地址；租户 ID 和 server name 需替换成实际值");
-  if (server?.endpointPattern && endpoint.origin !== new URL(server.endpoint).origin) throw endpointInvalid("MCP 服务器源站与确认的源站不符");
+  try { endpoint = new URL(requested || server!.endpoint); } catch { throw connectorErrors["connector.mcp.configuration"]("Invalid MCP endpoint", { key: "workbench.connectors.error.endpoint-invalid" }); }
+  if (endpoint.username || endpoint.password || endpoint.hash || [...endpoint.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint includes credentials", { key: "workbench.connectors.error.endpoint-credentials" });
+  if (!custom && (server!.endpointPattern ? !server!.endpointPattern.test(endpoint.href) : endpoint.href !== new URL(server!.endpoint).href)) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint differs from the declared endpoint", { key: "workbench.connectors.error.endpoint-official" });
+  if (server?.endpointPattern && endpoint.origin !== new URL(server.endpoint).origin) throw connectorErrors["connector.mcp.configuration"]("MCP endpoint origin differs from the confirmed origin", { key: "workbench.connectors.error.endpoint-origin" });
   const localAllowed = isLoopbackHttpUrl(endpoint) && (custom || testing || server?.loopback === true);
-  if (endpoint.protocol !== "https:" && !localAllowed) throw endpointInvalid("远程 MCP 必须使用 HTTPS；HTTP 仅用于明确选择的本机回环服务");
+  if (endpoint.protocol !== "https:" && !localAllowed) throw connectorErrors["connector.mcp.configuration"]("MCP transport requires HTTPS or local HTTP", { key: "workbench.connectors.error.address-invalid" });
   const host = endpoint.hostname.replace(/^\[|\]$/gu, "");
-  if (endpoint.protocol === "https:" && !testing && isIP(host) && !publicAddress(host)) throw endpointInvalid("远程 MCP 地址不能指向本机或内网地址");
+  if (endpoint.protocol === "https:" && !testing && isIP(host) && !publicAddress(host)) throw connectorErrors["connector.mcp.configuration"]("Remote MCP endpoint is private", { key: "workbench.connectors.error.address-public" });
   return endpoint.href;
 }
 export function mcpAuthentication(input: StartMcpConnectionInput, server: McpServerConfiguration): "none" | "bearer" | "oauth" {
   const token = input.token?.trim();
-  if (input.authentication !== undefined && !["none", "bearer", "oauth"].includes(input.authentication)) throw endpointInvalid("请选择免登录、Bearer 或 OAuth");
+  if (input.authentication !== undefined && !["none", "bearer", "oauth"].includes(input.authentication)) throw connectorErrors["connector.mcp.configuration"]("Unsupported MCP authentication mode", { key: "workbench.connectors.error.auth-unsupported" });
   const expected = server.stdio ? (token ? "bearer" : "none") : server.auth === "none" ? "none" : token ? "bearer" : "oauth";
   const mode = input.serviceId === CUSTOM_MCP_SERVICE ? input.authentication ?? expected : expected;
-  if (input.authentication !== undefined && input.authentication !== mode) throw endpointInvalid("所选认证方式不适用于此服务");
-  if (token && (mode !== "bearer" || server.auth === "oauth" || server.auth === "none")) throw endpointInvalid("此接入方式不使用 Bearer 令牌");
-  if (mode === "bearer" && !token) throw endpointInvalid("请在受保护的表单中填写 Bearer 令牌");
+  if (input.authentication !== undefined && input.authentication !== mode) throw connectorErrors["connector.mcp.configuration"]("Unsupported MCP authentication mode", { key: "workbench.connectors.error.auth-unsupported" });
+  if (token && (mode !== "bearer" || server.auth === "oauth" || server.auth === "none")) throw connectorErrors["connector.mcp.configuration"]("Bearer token supplied for an incompatible method", { key: "workbench.connectors.error.token-unsupported" });
+  if (mode === "bearer" && !token) throw connectorErrors["connector.mcp.configuration"]("Missing MCP bearer token", { key: "workbench.connectors.error.token-required" });
   return mode;
 }
 
@@ -2182,11 +2191,11 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
       const previous = store.get(completion.target!.connectionId);
       return { previous, pinned: tenantOrigin && previous ? store.targetOrigin(previous.connection_id) : null };
     });
-    if (previous?.updated_at !== completion.target.expectedRevision) throw connectorErrors["connector.connection.invalid"]("原连接在等待期间已变化，请重新准备接入");
+    if (previous?.updated_at !== completion.target.expectedRevision) throw connectorErrors["connector.connection.invalid"]("Original connection changed before activation", { key: "workbench.connectors.error.setup-changed" });
     if ((completion.kind === "token" || completion.kind === "oauth") && serviceTenant(completion.input.serviceId, home) && !tenantOrigin) {
-      throw connectorErrors["connector.connection.invalid"]("无法确认账号所属的站点，请在「服务连接」里重新连接");
+      throw connectorErrors["connector.connection.invalid"]("Connection tenant could not be verified", { key: "workbench.connectors.error.site-unconfirmed" });
     }
-    if (pinned && pinned !== tenantOrigin) throw connectorErrors["connector.connection.service_mismatch"](`这条连接是 ${pinned} 的；要连 ${tenantOrigin}，请新增连接`);
+    if (tenantOrigin && pinned && pinned !== tenantOrigin) throw connectorErrors["connector.connection.service_mismatch"]("Connection is pinned to another origin", { key: "workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", args: { pinned, origin: tenantOrigin } });
   }
   assertMcpActivationSource(completion, mcpCheck);
   const register = () => withConnectorConnections(home, store => {
@@ -2201,7 +2210,7 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     return runWithMolisWorkHome(home, () => {
       const vault = createFileSecretStore(), entries = Object.entries(authorized.credentials);
       if (entries.some(([ref]) => !ref.startsWith(`${prefix}${authorized.target.connectionId}:`))) {
-        throw connectorErrors["connector.connection.invalid"]("授权凭据不属于所选连接");
+        throw connectorErrors["connector.connection.invalid"]("OAuth credential does not belong to the selected connection", { key: "common.error.invalid" });
       }
       const previous = entries.map(([ref]) => [ref, vault.get(ref)] as const);
       const write = ([ref, value]: readonly [string, string | null]) => value === null ? vault.delete(ref) : vault.put(ref, value);
@@ -2221,7 +2230,7 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
     if (completion.kind === "cli") return store.saveCli({ ...completion.input, expectedRevisions: new Map(completion.revisions) });
     if (!completion.target) return store.createToken(completion.input);
     const current = store.require(completion.target.connectionId, completion.input.serviceId);
-    if (completion.input.accountLabel && current.account_label && completion.input.accountLabel !== current.account_label) throw connectorErrors["connector.connection.invalid"]("授权账号与原连接不同，请新增连接");
+    if (completion.input.accountLabel && current.account_label && completion.input.accountLabel !== current.account_label) throw connectorErrors["connector.connection.invalid"]("Authorized account differs from the connected account", { key: "workbench.connectors.error.account-mismatch" });
     if (completion.input.displayName !== current.display_name) store.rename(current.connection_id, completion.input.displayName);
     return store.replaceToken(current.connection_id, completion.input.token);
   }
@@ -2237,6 +2246,6 @@ export function activateConnectorConnection(home: string, completion: ConnectorA
 export function assertMcpActivationSource(completion: ConnectorActivation, check?: McpSourceCheck): void {
   if (completion.kind !== "mcp") return;
   const config = completion.protocol as McpConfiguration;
-  if (config.serviceId !== CUSTOM_MCP_SERVICE && !check) throw connectorErrors["connector.mcp.configuration"]("MCP 声明来源未经当前宿主核实，请重新连接");
+  if (config.serviceId !== CUSTOM_MCP_SERVICE && !check) throw connectorErrors["connector.mcp.configuration"]("MCP source was not verified", { key: "workbench.connectors.error.mcp-owner" });
   check?.(config, completion.declaration);
 }

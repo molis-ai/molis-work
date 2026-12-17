@@ -8,7 +8,7 @@ const errors = defineErrorCodes("coding", { plan_origin_unavailable: "unavailabl
 
 /** Portable plan provenance is not execution authority. Only this device's original planning Run binds its directory. */
 export async function requireLocalPlanningRun(api: PluginActionClient, record: CodingSessionRecord, plan: CodingFixedPlan, path: string): Promise<void> {
-  const unavailable = () => errors.plan_origin_unavailable("此设备没有原规划执行，请在已授权工作区重新规划");
+  const unavailable = () => errors.plan_origin_unavailable("Original planning run is unavailable on this device", { key: "coding.error.plan-origin-unavailable" });
   if (!record.runtime_session_id) throw unavailable();
   const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
   const snapshot = await api.invoke(agent.readSession, [session]);
@@ -18,5 +18,5 @@ export async function requireLocalPlanningRun(api: PluginActionClient, record: C
   if (planning.ref.session_id !== session.session_id || planning.ref.run_id !== origin.run_id
     || planning.phase !== "completed" || planning.frozen.role_id !== "planner") throw unavailable();
   if (!planning.frozen.directory?.realpath_verified || path !== planning.frozen.directory.canonical_path)
-    throw errors.plan_workspace_changed("计划属于原工作区，请选择原工作区或重新规划，不能在另一目录执行");
+    throw errors.plan_workspace_changed("Plan belongs to another workspace", { key: "coding.error.plan-workspace-changed" });
 }

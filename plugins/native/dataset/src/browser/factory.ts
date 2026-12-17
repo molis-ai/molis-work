@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installEvents } from "./events.js";
@@ -24,5 +23,5 @@ export default function mountDataset(host: DatasetHost): void {
   installCommands(page);
   installFileImport(page);
   installEvents(page);
-  void page.loadList().catch((error: unknown) => { page.showNote(messageOf(error), true); page.listFailed(error); });
+  void page.loadList().catch((error: unknown) => { page.showFailure(error); page.listFailed(error); });
 }

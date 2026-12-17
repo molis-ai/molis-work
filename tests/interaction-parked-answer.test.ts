@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -246,10 +247,10 @@ test("AC-07 a next round that cannot start leaves the answer queued and says why
   const fixture = await parkedWork(t, "refused");
   const host = fixture.current().host, start = host.start.bind(host);
   let refuse = true;
-  t.mock.method(host, "start", async (...args: Parameters<typeof host.start>) => { if (refuse) throw new ActionError("actions.unavailable", "模型服务暂时不可用"); return start(...args); });
+  t.mock.method(host, "start", async (...args: Parameters<typeof host.start>) => { if (refuse) throw new ActionError("actions.unavailable", "Model service down", { text_key: "common.error.unavailable" }); return start(...args); });
   const calls = fixture.bodies.length;
   const view = await fixture.answer();
-  assert.equal(view.problem?.message, "已回答，下一轮没能开始：模型服务暂时不可用", "the answer was taken; the round was not");
+  assert.equal(view.problem?.message, pageText("zh")("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start", { reason: pageText("zh")("common.error.unavailable") }), "the answer was taken; the round was not");
   assert.equal(fixture.bodies.length, calls, "no model call was made");
   assert.ok(view.queued_inputs?.some(input => input.key === `answer.${fixture.pendingId}`), "the answer waits in the session, keyed by its question");
   assert.equal((await fixture.service.read(fixture.workId)).problem?.message, "已回答，下一轮还没开始；回答留在排队里", "read again, the work still says so");
@@ -263,7 +264,7 @@ test("AC-10, QA-001: on an English page the reason a next round could not start 
   const fixture = await parkedWork(t, "refused-en");
   t.mock.method(fixture.current().host, "start", async () => { throw new ActionError("agent.model_not_configured", "fixture: no model"); });
   const view = await runWithLocale("en", () => fixture.answer());
-  assert.equal(view.problem?.message, "Answered, but the next turn couldn’t start: No usable model is configured yet, so the assistant can’t start");
+  assert.equal(view.problem?.message, pageText("en")("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start", { reason: pageText("en")("common.error.model-required") }));
   assert.doesNotMatch(view.problem?.message ?? "", /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
   assert.equal(view.problem?.action, "Say “Continue” to resume", "the action is ready for the English page to display");
 });

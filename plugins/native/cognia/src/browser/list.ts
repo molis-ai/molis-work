@@ -4,7 +4,7 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button } from "./dom.js";
 import { OWN_SOURCES, ROLE_KEY } from "./labels.js";
-import { filterValue, maybe, notice, q, tx, type CogniaPage } from "./page.js";
+import { filterValue, maybe, notice, noticeFailure, q, tx, type CogniaPage } from "./page.js";
 import type { Domain, Source, Workspace } from "./types.js";
 
 const uiText = globalThis.t;
@@ -137,7 +137,7 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
 /** A load that tells the person when it fails, in the notice and in place when the initial list never loaded. */
 export const reload = (page: CogniaPage): Promise<void> => load(page).catch((error: unknown) => {
   const message = messageOf(error);
-  notice(page, message);
+  noticeFailure(page, error, { retry: () => void reload(page) });
   const rows = q(page, "[data-cognia-rows]");
   if (!page.loaded || rows.querySelector(".mw-loading")) {
     rows.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p>${esc(message)}</p>${button(uiText.text("common.control.retry"), "reload")}</div>`;

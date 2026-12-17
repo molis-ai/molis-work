@@ -4,7 +4,7 @@ import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-
 import { mcpErrors } from "./mcp-errors.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { renderMcpAccessRows } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readText } from "./web-locale.js";
@@ -22,14 +22,14 @@ function readActionChange(input: Record<string, unknown>): ActionChange {
   const { capability_id, provider_id, enabled } = input;
   if (Object.keys(input).some(key => !keys.includes(key)) || typeof capability_id !== "string" || !capability_id.trim() || typeof provider_id !== "string"
     || !provider_id.trim() || typeof enabled !== "boolean") {
-    throw mcpErrors.grant_invalid("请选择一项能力，并说明打开还是关闭");
+    throw mcpErrors.grant_invalid("Expected an action and a grant decision", { key: "workbench.mcp-access.error.choose-action" });
   }
   return { capability_id, provider_id, enabled };
 }
 
 const serviceOf = (host: MolisWorkLocalHost): UnifiedPermissionService => {
   const service = host.permissions?.service;
-  if (!service) throw new ActionError("actions.service_unavailable", "授权暂时无法修改");
+  if (!service) throw new ActionError("actions.service_unavailable", "Grant service unavailable", { text_key: "workbench.mcp-access.error.grant-unavailable" });
   return service;
 };
 
@@ -46,9 +46,9 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
   const all = await host.inspectActions(caller, reference);
   const view = all.find(row => row.capability_id === input.capability_id && row.provider.provider_id === input.provider_id
     && row.action.scope === (caller.project_id ? "project" : "home"));
-  if (!view) throw new ActionError("actions.missing", "能力或提供方已失效，请刷新目录");
+  if (!view) throw new ActionError("actions.missing", "Grant target or provider no longer available", { text_key: "workbench.mcp-access.error.action-gone" });
   // User 12-06 §5.6: permission-free reversible system actions stay open for every client and cannot be toggled off per external tool.
-  if (openByDefault(view)) throw mcpErrors.grant_invalid("免权限的可撤回系统动作对每个客户端都开放，不能单独开关");
+  if (openByDefault(view)) throw mcpErrors.grant_invalid("Permission-free reversible action has no client switch", { key: "workbench.mcp-access.error.always-available" });
   const targets: ActionView[] = [view];
   // An outside client's Home-wide action is allowed or turned off at the Home; it runs from any space whose switch is on.
   if (input.enabled) {
@@ -83,10 +83,10 @@ export async function changeMcpActionAccess(home: string, host: MolisWorkLocalHo
  */
 export async function changeMcpClientSwitch(home: string, host: MolisWorkLocalHost, clientId: string, projectId: string, on: boolean, control: SettingsControl,
   project: () => Promise<LocalHostProjectReference | undefined>) {
-  if (isHostAgentClient(clientId)) throw mcpErrors.grant_invalid("The built-in Agent has no switch to turn on", undefined, { key: "workbench.mcp-access.host-agent-no-switch" });
+  if (isHostAgentClient(clientId)) throw mcpErrors.grant_invalid("The built-in Agent has no switch to turn on", { key: "workbench.mcp-access.host-agent-no-switch" });
   const service = serviceOf(host);
   const reference = await project();
-  if (!reference) throw new ActionError("actions.missing", "所选项目已不存在");
+  if (!reference) throw new ActionError("actions.missing", "Selected project missing", { text_key: "workbench.mcp-access.project-gone" });
   const projectCurrent = host.holdAuthorizationProject(reference);
   await control.beforeEffect();
   control.assertCurrent();
@@ -102,8 +102,8 @@ export async function changeMcpClientSwitch(home: string, host: MolisWorkLocalHo
 export async function handleMcpActionSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   homeDirectory: string | undefined, host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/actions") return false;
-  if (!homeDirectory) { sendJson(response, 400, { error: "缺少本机目录" }); return true; }
-  if (request.method !== "GET" && request.method !== "POST") { sendJson(response, 405, { error: "不支持此方法" }); return true; }
+  if (!homeDirectory) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "MCP settings require Home", { text_key: "common.error.invalid" })); return true; }
+  if (request.method !== "GET" && request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
     control.assertCurrent();
@@ -111,7 +111,7 @@ export async function handleMcpActionSettingsHttp(request: IncomingMessage, resp
     const clientId = input.client_id;
     const projectId = input.project_id === null || input.project_id === "" || input.project_id === undefined ? null : input.project_id;
     if (typeof clientId !== "string" || !clientId.trim() || (projectId !== null && (typeof projectId !== "string" || !projectId.trim()))) {
-      throw mcpErrors.grant_invalid("请选择客户端和有效范围");
+      throw mcpErrors.grant_invalid("Invalid client or grant scope", { key: "workbench.mcp-access.error.choose-scope" });
     }
     const caller: ActionCallContext = { actor_id: clientId, project_id: projectId, audience: actionClientAudience(clientId), principal: actionClientPrincipal(clientId), permissions: [] };
     let scopeMissing = false;
@@ -130,7 +130,7 @@ export async function handleMcpActionSettingsHttp(request: IncomingMessage, resp
     if ("client_switch" in input) {
       const { client_switch: on, ...rest } = input;
       if (typeof on !== "boolean" || projectId === null || Object.keys(rest).some(key => key !== "client_id" && key !== "project_id")) {
-        throw mcpErrors.grant_invalid("开关要选一个空间，并说明打开还是关闭");
+        throw mcpErrors.grant_invalid("Expected a space and a grant decision", { key: "workbench.mcp-access.error.choose-space-switch" });
       }
       sendJson(response, 200, await changeMcpClientSwitch(homeDirectory, host, clientId, projectId, on, control, project));
       return true;

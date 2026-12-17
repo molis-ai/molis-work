@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -140,11 +141,11 @@ test("不合法的 id、格式和空 Base URL 都被挡住", async () => {
     // SYSERR-01: invalid provider configuration does not save or alter a provider.
     const before = item.store.list();
     assert.throws(() => item.store.upsert({ ...base, provider_id: "Bad Id" }),
-      (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)) && error.code === "model_provider.invalid");
+      (error: unknown) => error instanceof ActionError && error.code === "model_provider.invalid" && error.text_key === "common.error.invalid");
     assert.throws(() => item.store.upsert({ ...base, provider_id: "ok", api_format: "grpc" as never }),
-      (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
+      (error: unknown) => error instanceof ActionError && error.code === "model_provider.invalid" && error.text_key === "common.error.invalid");
     assert.throws(() => item.store.upsert({ ...base, provider_id: "ok", base_url: "   " }),
-      (error: unknown) => (error instanceof ActionError && ["model_provider.invalid"].includes(error.code)));
+      (error: unknown) => error instanceof ActionError && error.code === "model_provider.invalid" && error.text_key === "workbench.model-provider-list.base-url-must-be-full-address");
     assert.deepEqual(item.store.list(), before);
     const model_id = "namespace/".repeat(32) + "モデル";
     const saved = item.store.upsert({ ...base, provider_id: "long-id", models: [{ model_id, enabled: true }] });
@@ -244,7 +245,7 @@ test("密钥库不可访问时保留供应商并明确不可用；移除供应�
     assert.equal(unavailable.get("locked")?.display_name, "Locked provider");
     const stopped = new ModelProviderStore({ db: item.db, secrets: { get() { throw new KeychainUnavailableError(); } } });
     assert.equal(stopped.health()[0]?.status, "credential-unavailable");
-    assert.match(stopped.health()[0]!.detail, /已停止自动重试.*重启 Molis Work/u);
+    assert.equal(stopped.health()[0]!.detail, readWorkbenchText("workbench.model-provider-setup.error.keychain-stopped"));
     assert.equal(stopped.get("locked")?.credential_ref, REF);
     assert.equal(unavailable.remove("locked"), true, "密钥属于连接，移除供应商不用解锁密钥库");
     assert.equal(item.store.get("locked"), null);

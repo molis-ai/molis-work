@@ -35,7 +35,7 @@ export function registeredNativePlugin(
     ? () => homeExtensionHost(homeDirectory)
     : standaloneScopeKey
       ? () => standaloneExtensionHost(standaloneScopeKey)
-      : () => Promise.reject(new ActionError("actions.plugin_unavailable", "项目插件按分区运行，需要 Home 目录"));
+      : () => Promise.reject(new ActionError("actions.plugin_unavailable", "Project plugins require a Home directory", { text_key: "common.error.unavailable" }));
   const definition = registerHostCode(builtinCodeDefinition(manifest, { host }));
   const reader = registeredBuiltinText(manifest);
   return { definition, preparePartitionSync: definition.preparePartitionSync, localePacks: (current: PluginDefinition) => definitionOrigin(current) === definition ? reader : null };

@@ -39,9 +39,9 @@ export class ProjectRecycle {
   constructor(private readonly db: ProjectsSqliteDatabase, private readonly now: () => string, private readonly projectsDirectory: string) {}
 
   inspect(projectId: string): ProjectRecycleObservation {
-    assertOrdinaryPartition(projectId, "不能回收或恢复");
+    assertOrdinaryPartition(projectId, "recycle");
     const project = this.db.prepare('SELECT * FROM projects WHERE project_id=?').get(projectId) as Record<string, unknown> | undefined;
-    if (!project || project.data_class !== 'user') throw errors.recycle_missing('找不到可回收的项目');
+    if (!project || project.data_class !== 'user') throw errors.recycle_missing('No recyclable project found', { key: 'workbench.projects.error.recycle-missing' });
     const lifecycle = this.db.prepare('SELECT recycled,generation FROM project_recycle WHERE project_id=?').get(projectId) as { recycled: number; generation: number } | undefined;
     const facts = [project, lifecycle ?? null,
       this.db.prepare('SELECT * FROM partition_plugins WHERE partition_id=? ORDER BY plugin_id').all(projectId),
@@ -69,7 +69,7 @@ export class ProjectRecycle {
 
   /** Mark a newly staged project hidden inside its creation transaction so incomplete copies never surface. */
   stageHidden(projectId: string): void {
-    assertOrdinaryPartition(projectId, "不能作为复制暂存的项目");
+    assertOrdinaryPartition(projectId, "copy");
     this.db.prepare(`INSERT INTO project_recycle(project_id,recycled,generation,observed_at) VALUES(?,1,1,?)
       ON CONFLICT(project_id) DO UPDATE SET recycled=1,observed_at=excluded.observed_at`).run(projectId, this.now());
   }
@@ -88,13 +88,13 @@ export class ProjectRecycle {
   check(input: ProjectRecycleInput): ProjectRecycleObservation | null {
     if (typeof input.recycled !== 'boolean'
       || ![input.project_id, input.actor_id, input.operation_id].every(value => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 200)) {
-      throw errors.recycle_invalid('项目回收参数无效');
+      throw errors.recycle_invalid('Invalid project recycle request', { key: 'common.error.invalid' });
     }
-    assertOrdinaryPartition(input.project_id, "不能回收或恢复");
+    assertOrdinaryPartition(input.project_id, "recycle");
     const receipt = this.db.prepare('SELECT fingerprint,result_json FROM project_recycle_receipts WHERE actor_id=? AND operation_id=?')
       .get(input.actor_id, input.operation_id) as { fingerprint: string; result_json: string } | undefined;
     if (receipt) {
-      if (receipt.fingerprint !== this.fingerprint(input)) throw errors.recycle_changed('此操作标识已用于另一次项目操作');
+      if (receipt.fingerprint !== this.fingerprint(input)) throw errors.recycle_changed('Project recycle operation ID reused for a different request', { key: 'common.error.conflict' });
       return JSON.parse(receipt.result_json) as ProjectRecycleObservation;
     }
     return null;

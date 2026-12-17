@@ -71,7 +71,7 @@ test("a failed run cannot complete or fail a retry started in the same milliseco
     store.failGeneration(old, "first attempt failed");
     const next = store.beginGeneration(request());
     assert.notEqual(next.updated_at, old.updated_at);
-    assert.throws(() => store.completeGeneration(old, { type: "doc" }), /另一次处理/);
+    assert.throws(() => store.completeGeneration(old, { type: "doc" }), { code: "pages.unavailable", text_key: "pages.error.generation-superseded" });
     store.failGeneration(old, "late stale failure");
     assert.deepEqual(store.generation(next.request_id), next);
     const saved = store.completeGeneration(next, { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Latest result" }] }] });
@@ -88,7 +88,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
   const store = openPagesStore(home, "project-a");
   try {
     const record = request();
-    await assert.rejects(generate(store, record), /尚未配置/);
+    await assert.rejects(generate(store, record), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     assert.equal(store.generation(record.request_id)?.status, "failed");
     let calls = 0;
     const started = Promise.withResolvers<void>(), answer = Promise.withResolvers<string>();
@@ -101,7 +101,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
       return answer.promise;
     });
     await Promise.race([started.promise, first]);
-    await assert.rejects(generate(store, record, async () => "duplicated"), /仍在生成/);
+    await assert.rejects(generate(store, record, async () => "duplicated"), { code: "pages.unavailable", text_key: "pages.error.generation-busy" });
     answer.resolve("# 观察\n\n有边界的内容。");
     const saved = await first;
     assert.match(JSON.stringify(saved.document.body), /原帖未核验/);
@@ -112,9 +112,9 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
     const other = openPagesStore(home, "project-b");
     try {
       assert.equal(other.generations().items.length, 0, "another partition's library has none of its generations");
-      assert.throws(() => other.get(saved.document.id), /找不到/);
+      assert.throws(() => other.get(saved.document.id), { code: "pages.not_found", text_key: "pages.error.not-found" });
     } finally { other.close(); }
-    await assert.rejects(generate(store, { ...record, request_hash: "changed" }, async () => "text"), /已改变/);
+    await assert.rejects(generate(store, { ...record, request_hash: "changed" }, async () => "text"), { code: "pages.invalid", text_key: "pages.error.generation-changed" });
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -146,7 +146,11 @@ test("Host uses configured model transport and never fabricates text on failure"
   const complete = hostCompleteText({ env: { MINIMAX_API_KEY: "test-key" }, resolveInference: async () => ({ completeTextResult: async (input: {model:string}) => { assert.equal(input.model, "MiniMax-M3"); return { value: "真实接口形状", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] }; } }) as never });
   assert.equal(await complete!("input"), "真实接口形状");
   const failed = hostCompleteText({ env: { MINIMAX_API_KEY: "test-key" }, resolveInference: async () => ({ completeTextResult: async () => { throw Object.assign(new Error("private error"), { status: 500 }); } }) as never });
-  await assert.rejects(failed!("input"), /模型返回 500/);
+  await assert.rejects(failed!("input"), (error: unknown) => {
+    assert.partialDeepStrictEqual({ ...(error as object) }, { code: "model_provider.provider_failed", text_key: "common.error.model-unavailable", recovery: "retry", status: 500 });
+    assert.doesNotMatch(String((error as Error).message), /private error/, "the provider's own words stay out of the failure");
+    return true;
+  });
   assert.equal(hostCompleteText({ env: {} }), undefined);
   assert.equal(typeof assistantModule("island").createAssistant, "function");
   assert.equal(typeof new Function("return (" + inboxWorkbench.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");
@@ -288,7 +292,7 @@ test("C5 a generated document is kept however long it is; only an empty answer i
     const long = await generate(store, { ...request(), request_id: "long-kept", request_hash: "hash-long" }, async () => "😀".repeat(100_001));
     assert.equal(long.document.title, "观察文稿");
     assert.equal(long.replayed, false);
-    await assert.rejects(generate(store, { ...request(), request_id: "empty-refused", request_hash: "hash-empty" }, async () => "  "), /文稿是空的/);
+    await assert.rejects(generate(store, { ...request(), request_id: "empty-refused", request_hash: "hash-empty" }, async () => "  "), { code: "pages.invalid", text_key: "pages.generate.empty-result" });
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -339,6 +343,30 @@ test("BL-b44-information-plan-to-feed: an open Inbox entry gets its own item's t
   assert.equal(checkedFeedInformationPlan({ message: "m", action: { kind: "configure_filter", source_id: "s1", sample_item_id: "new", name: "名".repeat(81), instructions: "i" } }, context).action?.kind, "configure_filter");
 }));
 
+test("Feed planning reports the same model refusal before and during a call, before reading any material", async t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-plan-refusal-"));
+  const dbPath = join(home, "project.db"); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
+  t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
+  const feed = createLocalFeedApplication(store.db);
+  const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as const;
+  const inboxEntries = async () => assert.fail("a refused plan must not read the inbox");
+  const missing = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, { model: undefined, inboxEntries });
+  const state = missing.availability!(caller);
+  assert.ok(!state.available);
+  assert.deepEqual([state.code, state.text_key], ["actions.model_required", "common.error.model-required"]);
+  await assert.rejects(async () => missing.handle(caller, { prompt: "Filter updates" }),
+    { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
+
+  const blocked = { available: false, code: "actions.input_too_large", kind: "too_large", reason: "Model input too large",
+    text_key: "common.input-mismatch.too_long", text_args: { field: "prompt", limit: 20 } } as const;
+  const plan = createFeedInformationPlanHandler(feed, DEMO_PROJECT_ID, { inboxEntries, model: {
+    choices: () => [], availability: () => blocked, complete: async () => assert.fail("the model is unavailable"),
+  } });
+  assert.deepEqual(plan.availability!(caller), blocked);
+  await assert.rejects(async () => plan.handle(caller, { prompt: "Filter updates" }),
+    { code: blocked.code, kind: blocked.kind, text_key: blocked.text_key, text_args: blocked.text_args });
+});
+
 test("a writing proposal is offered to run only if Inbox's generation takes its input; one it would refuse keeps what the model said and offers nothing to run", () => feedText(async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-plan-target-"));
   const dbPath = join(home, "project.db"); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
@@ -367,6 +395,8 @@ test("a writing proposal is offered to run only if Inbox's generation takes its 
       },
     });
     const caller = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as const;
+    await assert.rejects(async () => handler.handle(caller, { prompt: "  " }), { code: "actions.input_invalid", text_key: "feed.information-plan.prompt-required" });
+    assert.equal(lastPrompt, "");
     reply = { message: "可以整理", action: { kind: "draft_pages", entry_keys: [attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: "e1" })], title: "周报", instructions: "按事实整理" } };
     const offered = await handler.handle(caller, { prompt: "整理" }) as FeedInformationPlan;
     assert.equal(offered.message, "可以整理");

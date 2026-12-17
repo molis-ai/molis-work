@@ -1,7 +1,9 @@
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { nativeSkill } from "./skill-portability.js";
 import { constants, closeSync, existsSync, fstatSync, lstatSync, openSync, readSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, sep, basename, extname } from "node:path";
-import { CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
+import { resolveActionErrorText, readWorkbenchText } from "./ui-error-words.js";
+import { characterErrors, CHARACTER_IMPORT_LIMITS as LIMITS, type CharacterImportFile, type CharacterImportRule, type CharacterImportRuntimeId, type CharacterImportSkill } from "@molis-ai/molis-work-contracts/modules/characters";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { directory, inside, sensitive } from "./character-import-paths.js";
 
@@ -59,9 +61,14 @@ export class CharacterScan {
 
   allow(path: string) { if (directory(path)) this.allowed.add(realpathSync(path)); }
 
+  private warnRead(path: string, error: unknown, folder = false): void {
+    const reason = resolveActionErrorText(error) ?? readWorkbenchText(folder ? "workbench.desktop-shelf.folder-read-failed" : "workbench.desktop-shelf.file-read-failed");
+    this.warn(readWorkbenchText("workbench.characters.error.scan-warning", undefined, textArgs({ path, reason })));
+  }
+
   private safeReal(path: string) {
     const target = realpathSync(path);
-    if (![...this.allowed].some(root => inside(root, target))) { this.outsideSelectedRoots = true; throw new Error("符号链接越出已选来源目录"); }
+    if (![...this.allowed].some(root => inside(root, target))) { this.outsideSelectedRoots = true; throw characterErrors.invalid("Import link leaves the selected source", { key: "workbench.characters.error.outside" }); }
     return target;
   }
 
@@ -70,12 +77,12 @@ export class CharacterScan {
     try {
       const target = this.safeReal(path);
       const before = lstatSync(target);
-      if (!before.isFile()) throw new Error("只能导入普通文件");
+      if (!before.isFile()) throw characterErrors.invalid("Import requires a regular file", { key: "workbench.characters.error.regular-file" });
       fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | (constants.O_NONBLOCK ?? 0));
       const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino) throw new Error("读取前文件已被替换，未导入");
-      if (stat.size > LIMITS.fileBytes) throw new Error(`单个文件超过宿主读取缓冲上限（${LIMITS.fileBytes} 字节），未导入该文件`);
-      if (this.totalBytes + stat.size > LIMITS.totalBytes) throw new Error(`读入该文件会超过本次扫描的内存缓冲上限（${LIMITS.totalBytes} 字节），未导入该文件`);
+      if (!stat.isFile() || stat.dev !== before.dev || stat.ino !== before.ino) throw characterErrors.invalid("File changed during import", { key: "workbench.characters.error.file-changed" });
+      if (stat.size > LIMITS.fileBytes) throw characterErrors.invalid("File exceeds import size limit", { key: "workbench.characters.error.file-limit", args: { limit: LIMITS.fileBytes } });
+      if (this.totalBytes + stat.size > LIMITS.totalBytes) throw characterErrors.invalid("Scan exceeds cumulative size limit", { key: "workbench.characters.error.scan-limit", args: { limit: LIMITS.totalBytes } });
       // L5-16: bound the synchronous read even if the file grows after fstat. The extra byte detects a changed file.
       const bytes = Buffer.allocUnsafe(stat.size + 1);
       let length = 0;
@@ -84,10 +91,10 @@ export class CharacterScan {
         if (!count) break;
         length += count;
       }
-      if (length !== stat.size) throw new Error("文件读取期间大小发生变化，未导入，请重新扫描");
+      if (length !== stat.size) throw characterErrors.invalid("File changed during import", { key: "workbench.characters.error.file-changed" });
       this.totalBytes += length;
       return bytes.subarray(0, length);
-    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warn(`${path}：${(error as Error).message}`); return null; }
+    } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warnRead(path, error); return null; }
     finally { if (fd !== undefined) closeSync(fd); }
   }
 
@@ -99,7 +106,7 @@ export class CharacterScan {
 
   readonly entries = (path: string): string[] => {
     try { return readdirSync(this.safeReal(path)).sort(); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warn(`${path}：无法读取目录（${(error as Error).message}）`); return []; }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.warnRead(path, error, true); return []; }
   };
 
   addRule(path: string, scope: "global" | "project") {
@@ -116,7 +123,7 @@ export class CharacterScan {
     if (!existsSync(path)) return;
     if (lstatSync(path).isSymbolicLink()) { this.warn(`${path}：规则目录符号链接未导入`); return; }
     let target: string;
-    try { target = this.safeReal(path); } catch (error) { this.warn(`${path}：${(error as Error).message}`); return; }
+    try { target = this.safeReal(path); } catch (error) { this.warnRead(path, error); return; }
     if (seen.has(target) || depth > 8) { this.warn(`${path}：规则目录循环或过深，未继续扫描`); return; }
     seen.add(target);
     for (const name of this.entries(path)) {
@@ -129,13 +136,13 @@ export class CharacterScan {
 
   private addSkill(path: string) {
     let target: string;
-    try { target = this.safeReal(path); } catch (error) { this.warn(`${path}：${(error as Error).message}`); return; }
+    try { target = this.safeReal(path); } catch (error) { this.warnRead(path, error); return; }
     if (this.skillPaths.has(target)) return;
     this.skillPaths.add(target);
     const files: CharacterImportFile[] = [], seen = new Set<string>(), beforeWarnings = this.warnings.length;
     const walk = (dir: string, depth = 0) => {
       let actual: string;
-      try { actual = this.safeReal(dir); } catch (error) { this.warn(`${dir}：${(error as Error).message}`); return; }
+      try { actual = this.safeReal(dir); } catch (error) { this.warnRead(dir, error); return; }
       // Internal relative links are allowed. External resources cannot silently enter a Skill package.
       if (!inside(target, actual) || seen.has(actual) || depth > 12) { this.warn(`${dir}：技能资源越界、循环或过深，未导入`); return; }
       seen.add(actual);
@@ -144,7 +151,7 @@ export class CharacterScan {
         // Packaging exclusions are intentional; unreadable or escaping resources below still make the scan incomplete.
         if (sensitive(name)) continue;
         let actualFile: string;
-        try { actualFile = this.safeReal(child); } catch (error) { this.warn(`${child}：${(error as Error).message}`); continue; }
+        try { actualFile = this.safeReal(child); } catch (error) { this.warnRead(child, error); continue; }
         if (!inside(target, actualFile)) { this.warn(`${child}：技能附件符号链接越界，未导入`); continue; }
         if (directory(child)) { walk(child, depth + 1); continue; }
         const bytes = this.read(child); if (bytes === null) continue;
@@ -182,7 +189,7 @@ export class CharacterScan {
         if (!linked.split(sep).some(sensitive) && existsSync(body) && lstatSync(body).isFile()) this.allowed.add(linked);
       }
       target = this.safeReal(path);
-    } catch (error) { this.warn(`${path}：${(error as Error).message}`); return; }
+    } catch (error) { this.warnRead(path, error); return; }
     if (seen.has(target) || depth > 4) { this.warn(`${path}：技能目录循环或过深，未继续扫描`); return; }
     seen.add(target);
     if (existsSync(join(path, "SKILL.md"))) { this.addSkill(path); return; }

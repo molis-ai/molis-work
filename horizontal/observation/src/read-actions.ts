@@ -162,7 +162,7 @@ export async function handleRecordsQuery(
   const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
   const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
   if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
-    throw observationErrors.invalid_query("查询起始时间不能晚于结束时间");
+    throw observationErrors.invalid_query("Observation query starts after its end", { key: "workbench.observation.error.time-order" });
   }
 
   const baseWhere: string[] = [];
@@ -329,20 +329,20 @@ async function readEvidence(
     const effectiveUse = authorizeObservationUse(caller, use, stored);
     const isPerson = isPersonCaller(caller);
     if (!isPerson && caller.project_id === null) {
-      throw observationErrors.forbidden("非项目上下文的调用不能读取工作记录证据");
+      throw observationErrors.forbidden("Evidence read requires a project", { key: "common.error.forbidden" });
     }
     const found = new Map((db.prepare(`SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id IN (${recordIds.map(() => "?").join(", ")})`)
       .all(...recordIds) as EvidenceRow[]).map(row => [row.record_id, row]));
     const rows = recordIds.map(id => {
       const row = found.get(id);
-      if (!row) throw observationErrors.not_found("找不到这条工作记录");
+      if (!row) throw observationErrors.not_found("Observation record not found", { key: "workbench.observation.error.record-missing" });
       return row;
     });
     return { effectiveUse, rows };
   });
   for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId);
   if (effectiveUse === "assistant" && rows.some(row => (SIMULATED_SOURCE_CLASSES as readonly string[]).includes(row.source_class))) {
-    throw observationErrors.forbidden("模拟、演示或回放记录的证据不供主动助理使用");
+    throw observationErrors.forbidden("Assistant cannot access simulated evidence", { key: "workbench.observation.error.simulated-evidence" });
   }
 
   const resolve = subjectResolver(deps, caller);
@@ -463,7 +463,7 @@ export async function handleCoverageGet(
     const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
     const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
     if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
-      throw observationErrors.invalid_query("查询起始时间不能晚于结束时间");
+      throw observationErrors.invalid_query("Observation query starts after its end", { key: "workbench.observation.error.time-order" });
     }
 
     const covWhere: string[] = [];

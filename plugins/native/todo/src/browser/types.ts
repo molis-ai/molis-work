@@ -3,7 +3,7 @@ import type { TodoBatch, TodoCandidate, TodoChange, TodoItem } from "../contract
 import type { TodoQuickRead } from "../quick-entry.js";
 
 export type { UiClientTranslate as Translate } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type TodoClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
   "root" | "route" | "pluginRoute" | "pluginId" | "projectId" | "projectTitle" | "readRefusal" | "confirmBox" | "surfaceFor" | "invokeAction" | "scope" | "onRefresh" | "onOpenRecord">;
@@ -47,7 +47,7 @@ export interface AssistantWork {
 export type UndoTarget = { change_id: string } | { batch_id: string };
 /** Where `todo.note.view` goes after a todo was written down in a view the person is not looking at. */
 export interface NoteView { readonly key: string; readonly id: string }
-export interface NoteOptions { error?: boolean; undo?: UndoTarget | null; view?: NoteView }
+export interface NoteOptions { failure?: { error: unknown; steps?: UiFailureSteps }; undo?: UndoTarget | null; view?: NoteView }
 
 /** The person's choices on one organizing candidate, kept until the batch is applied. */
 export interface CandidateChoice {
@@ -154,9 +154,11 @@ export interface TodoPage {
   dayDiff(date: string): number;
   dayLabel(date: string): string;
   timeLabel(iso: string): string;
+  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps): void;
   showNote(text: string, options?: NoteOptions): void;
   /** A notice over the open todo; `reload` puts 重新读取 beside it (a conflict is answered where it is said). */
-  detailHint(text: string, error?: boolean, reload?: boolean): void;
+  detailHint(text: string): void;
+  detailFailure(error: unknown, reload?: boolean): void;
   ask(message: string, okLabel: string, run?: () => Promise<unknown>): Promise<boolean>;
   tellAssistant(purpose: string, item: TodoItem, extra?: Record<string, unknown>): void;
   publishContext(): void;

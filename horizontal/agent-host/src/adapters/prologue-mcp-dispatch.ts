@@ -29,7 +29,7 @@ export interface McpDispatch {
 
 const transportReads = new Set(["resources/read", "resources/list", "prompts/get", "prompts/list"]);
 const maintenance = new Set(["initialize", "notifications/initialized", "tools/list", "resources/list", "prompts/list", "ping"]);
-const denied = () => createPrologueError("EFFECT_NOT_AUTHORIZED", "原 MCP 调用、连接或工具已失效，未发送这次请求。");
+const denied = () => Object.assign(createPrologueError("EFFECT_NOT_AUTHORIZED", "MCP dispatch authority expired"), { text_key: "common.error.forbidden" });
 
 function resolveRequest(
   transport: McpTransport,

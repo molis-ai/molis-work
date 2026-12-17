@@ -21,18 +21,18 @@ export async function connectResidentAccount(homeDirectory:string,address:string
  const origin=residentHostOrigin(address);signal.throwIfAborted();
  let nativeSession:string|undefined;
  try{nativeSession=readPersonalNativeSession(homeDirectory);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
- if(requireInstallation&&!nativeSession)throw new ActionError('actions.forbidden','当前安装缺少原生连接凭据；请修复安装后显式登录，不能打开匿名业务。');
+ if(requireInstallation&&!nativeSession)throw new ActionError('actions.forbidden', 'Missing installation credential', { text_key: 'workbench.mcp-access.error.installation-credential' });
  let controlToken:string;
  try{controlToken=(await readFile(path.join(homeDirectory,WEB_CONTROL_TOKEN_RELATIVE_PATH),{encoding:'utf8',signal})).trim();}
- catch{signal.throwIfAborted();throw new ActionError('actions.service_unavailable','当前Home没有可连接的常驻宿主。');}
+ catch{signal.throwIfAborted();throw new ActionError('actions.service_unavailable', 'No resident service for this Home', { text_key: 'common.error.unavailable' });}
  // A directly selected Home already has its scope. Only an installation owns the native capability and may choose an account.
  if(!nativeSession)return {homeDirectory,controlToken,installation:false};
  const health=await probeMcpResident(homeDirectory,origin,signal);
- if(health!=='ready')throw new ActionError('actions.service_unavailable','请先启动并登录当前安装的工作台。');
+ if(health!=='ready')throw new ActionError('actions.service_unavailable', 'Workbench is not running or signed in', { text_key: 'workbench.mcp-access.error.sign-in' });
  const answer=await postToResidentHost({origin,homeDirectory,controlToken,nativeSession,path:ACTION_GATEWAY_PATH,body:{operation:'account.connect'},signal,uncertain});
- if(!answer)throw new ActionError('actions.service_unavailable','当前安装尚未连接。');
+ if(!answer)throw new ActionError('actions.service_unavailable', 'Installation is not connected', { text_key: 'common.error.connection-required' });
  if(!answer.ok)throw actionErrorFromResponse(answer.status,answer.body);
  const {homeDirectory:target,controlToken:credential}=answer.body;
- if(typeof target!=='string'||!path.isAbsolute(target)||typeof credential!=='string'||credential.length<32||credential.length>512||/[\r\n\0]/.test(credential))throw new ActionError('actions.transport_invalid','当前账号连接响应无效。');
+ if(typeof target!=='string'||!path.isAbsolute(target)||typeof credential!=='string'||credential.length<32||credential.length>512||/[\r\n\0]/.test(credential))throw new ActionError('actions.transport_invalid', 'Invalid account connection response', { text_key: 'common.error.invalid' });
  return {homeDirectory:target,controlToken:credential,installation:true};
 }

@@ -8,6 +8,10 @@ import { promisify } from "node:util";
 
 // Git's writer worktrees over a stand-in executor (batch 109-2); the port moved from the Host into the Git plugin.
 import { testWorktreePort as portOf } from "./fixtures/test-vcs.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installGitWordsZh } from "./fixtures/git-words.js";
+
+installGitWordsZh();
 
 const run = promisify(execFile);
 
@@ -42,9 +46,9 @@ test("准备独立工作树不执行 hooks、fsmonitor 或内容过滤器，批�
     await writeFile(join(repo.directory, ".gitattributes"), "connect.ts filter=unused\n");
     await writeFile(join(repo.directory, "connect.ts"), "dirty filter input\n");
     await repo.git(["config", "filter.unused.clean", probe]);
-    await assert.rejects(port.preview("filtered"), /内容过滤器/);
+    await assert.rejects(port.preview("filtered"), { code: "git.worktree.failed", text_key: "git.error.worktree-filtered" });
     await assert.rejects(readFile(marker), { code: "ENOENT" });
-    await assert.rejects(port.create("other", "0".repeat(40)), /内容过滤器|提交已改变/);
+    await assert.rejects(port.create("other", "0".repeat(40)), { code: "git.worktree.failed", text_key: "git.error.worktree-filtered" });
   } finally { await rm(repo.home, { recursive: true, force: true }); }
 });
 
@@ -115,7 +119,7 @@ test("一个写入者目录被手动切了分支：它单独列为不可用，�
     assert.deepEqual(owned.map(entry => entry.worktree_id), ["w1"]);
     assert.equal(unavailable.length, 1);
     assert.equal(unavailable[0]!.branch, "feature/by-hand");
-    assert.match(unavailable[0]!.reason, /不属于这个写入者/);
+    assert.equal(unavailable[0]!.reason, uiText.text("git.error.worktree-branch-mismatch"));
     assert.deepEqual((await port.list()).map(entry => entry.worktree_id), ["w1"], "list only offers writers that can still take work");
     assert.equal((await port.changes(kept)).length, 0);
   } finally {
@@ -157,7 +161,7 @@ test("不合法的写入者 id 被拒，不会变成 git 参数", async () => {
   try {
     const port = portOf(repo.directory);
     for (const bad of ["../escape", "a b", "--upload-pack=evil", "A"]) {
-      await assert.rejects(() => port.create(bad), /不合法/, `${bad} 应当被拒`);
+      await assert.rejects(() => port.create(bad), { code: "git.worktree.failed", text_key: "common.error.invalid" }, `${bad} 应当被拒`);
     }
   } finally {
     await rm(repo.home, { recursive: true, force: true });
@@ -181,7 +185,7 @@ test("重开保留原基线，新文件与特殊文件名完整进入改动清�
       ["connect.ts", "modified"], ["中文 空格.ts", "added"], ["tab\tname.ts", "added"], ["line\nname.ts", "added"],
     ]));
     assert.equal((await repo.git(["status", "--porcelain"])).stdout, "", "创建和子写入不污染主工作区");
-    await assert.rejects(reopened.remove(original), /请先保存成果/);
+    await assert.rejects(reopened.remove(original), { code: "git.worktree.dirty", text_key: "git.error.worktree-dirty" });
   } finally { await rm(repo.home, { recursive: true, force: true }); }
 });
 
@@ -199,8 +203,9 @@ test("拒绝冒认目录与基线，不能接管其他工作树或扩大子目�
       { ...worktree, base_commit: "0".repeat(40) },
       { ...worktree, worktree_id: "../w1" },
     ]) {
-      await assert.rejects(port.changes(forged), /不属于|不符/);
-      await assert.rejects(port.remove(forged), /不属于|不符/);
+      const refusal = { code: "git.worktree.not_owned", text_key: forged.worktree_id === "../w1" ? "common.error.invalid" : "git.error.worktree-changed" };
+      await assert.rejects(port.changes(forged), refusal);
+      await assert.rejects(port.remove(forged), refusal);
     }
     const foreignDirectory = join(repo.home, "foreign");
     await repo.git(["worktree", "add", "-b", "molis-work/writer/foreign", foreignDirectory, "HEAD"]);
@@ -209,9 +214,9 @@ test("拒绝冒认目录与基线，不能接管其他工作树或扩大子目�
     await assert.rejects(port.remove({ ...worktree, directory: "../foreign", worktree_id: "foreign", branch: "molis-work/writer/foreign" }), { code: "git.worktree.not_owned" });
     await repo.git(["config", "--unset", "branch.molis-work/writer/w1.molisWorkOrigin"]);
     assert.deepEqual(await port.list(), [], "a writer without its origin is no longer offered");
-    assert.match((await port.inspect()).unavailable.find(entry => entry.branch === "molis-work/writer/w1")?.reason ?? "", /缺少原始来源/, "and says why");
-    await assert.rejects(port.remove(worktree), /缺少原始来源/);
-    await assert.rejects(port.changes(worktree), /缺少原始来源/);
+    assert.equal((await port.inspect()).unavailable.find(entry => entry.branch === "molis-work/writer/w1")?.reason, uiText.text("git.error.worktree-origin-missing"), "and says why");
+    await assert.rejects(port.remove(worktree), { code: "git.worktree.not_owned", text_key: "git.error.worktree-origin-missing" });
+    await assert.rejects(port.changes(worktree), { code: "git.worktree.not_owned", text_key: "git.error.worktree-origin-missing" });
     assert.equal((await repo.git(["worktree", "list", "--porcelain"])).stdout.includes(foreignDirectory), true);
   } finally { await rm(repo.home, { recursive: true, force: true }); }
 });
@@ -223,10 +228,10 @@ test("清理拒绝忽略文件和未提交修改，干净移除仍保留未整�
     await repo.git(["add", ".gitignore"]); await repo.git(["commit", "-qm", "ignore cache"]);
     const port = portOf(repo.directory), worktree = await port.create("w1"), cwd = worktree.directory;
     await mkdir(join(cwd, "cache")); await writeFile(join(cwd, "cache", "local.txt"), "must not disappear\n");
-    await assert.rejects(port.remove(worktree), /请先保存成果/);
+    await assert.rejects(port.remove(worktree), { code: "git.worktree.dirty", text_key: "git.error.worktree-dirty" });
     await rm(join(cwd, "cache"), { recursive: true });
     await writeFile(join(cwd, "connect.ts"), "const retries = 3;\n");
-    await assert.rejects(port.remove(worktree), /请先保存成果/);
+    await assert.rejects(port.remove(worktree), { code: "git.worktree.dirty", text_key: "git.error.worktree-dirty" });
     await repo.git(["add", "connect.ts"], cwd); await repo.git(["commit", "-qm", "unmerged child result"], cwd);
     const childHead = (await repo.git(["rev-parse", "HEAD"], cwd)).stdout.trim();
     await port.remove(worktree);
@@ -254,10 +259,10 @@ test("主工作区有未提交内容时拒绝从旧 HEAD 分叉，不遗漏用�
   try {
     const port = portOf(repo.directory);
     await writeFile(join(repo.directory, "connect.ts"), "const retries = 9;\n");
-    await assert.rejects(port.create("w1"), /遗漏当前工作/);
+    await assert.rejects(port.create("w1"), { code: "git.worktree.dirty", text_key: "git.error.worktree-main-dirty" });
     await repo.git(["add", "connect.ts"]); await repo.git(["commit", "-qm", "save current work"]);
     await writeFile(join(repo.directory, "new.ts"), "untracked user work\n");
-    await assert.rejects(port.create("w1"), /遗漏当前工作/);
+    await assert.rejects(port.create("w1"), { code: "git.worktree.dirty", text_key: "git.error.worktree-main-dirty" });
     assert.doesNotMatch((await repo.git(["branch", "--list"])).stdout, /molis-work\/writer/);
   } finally { await rm(repo.home, { recursive: true, force: true }); }
 });

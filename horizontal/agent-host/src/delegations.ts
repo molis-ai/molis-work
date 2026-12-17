@@ -52,7 +52,7 @@ export const delegationPermissionCaller = (subject: Pick<AgentDelegationSubject,
 
 /** Stable delegation identity: keyed by scope, actor, work and executor UUID/role, never install_id or installation_generation (Decision 70). */
 export function workDelegationKey(subject: AgentDelegationSubject): string {
-  if (!validDelegationSubject(subject)) throw agentErrors.delegation_invalid("工作授权缺少可信主体");
+  if (!validDelegationSubject(subject)) throw agentErrors.delegation_invalid("Delegation has no trusted subject", { key: "common.error.invalid" });
   return reviewProposalVersion({
     kind: subject.kind,
     actor_id: subject.actor_id,
@@ -62,13 +62,13 @@ export function workDelegationKey(subject: AgentDelegationSubject): string {
   });
 }
 const selectionKey = (key: string, row: Pick<AgentDelegationSelection, "id" | "revision">) => `${key}:${row.id}:${row.revision}`;
-const assertControl = (control: ReviewDecisionControl) => requireSynchronous(control.assertCurrent(), "授权最终检查必须同步完成");
+const assertControl = (control: ReviewDecisionControl) => requireSynchronous(control.assertCurrent(), "Final delegation check must be synchronous");
 function assertStorageVersion(state: StoredDelegationState | undefined, expected: number): void {
-  if (!Number.isSafeInteger(expected) || expected < 0 || (state?.storage_version ?? 0) !== expected) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
+  if (!Number.isSafeInteger(expected) || expected < 0 || (state?.storage_version ?? 0) !== expected) throw agentErrors.delegation_changed("Delegation version changed", { key: "workbench.agent-host.error.grant-changed" });
 }
 function selectionForShrink(state: StoredDelegationState | undefined, token: WorkDelegationChange): AgentDelegationSelection {
   const row = currentDelegation(state);
-  if (!row || row.id !== token.id) throw agentErrors.delegation_changed("当前授权已变化");
+  if (!row || row.id !== token.id) throw agentErrors.delegation_changed("Delegation version changed", { key: "workbench.agent-host.error.grant-changed" });
   return row;
 }
 function newDelegationState(subject: AgentDelegationSubject): StoredDelegationState {
@@ -127,13 +127,13 @@ export class WorkDelegationStore {
   }
 
   subscribe(listener: (change: WorkDelegationInvalidation) => WorkDelegationCancellation | void): () => void {
-    if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭");
+    if (this.#closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" });
     this.#listeners.add(listener); return () => { this.#listeners.delete(listener); };
   }
   #serial<T>(key: string, operation: () => Promise<T>): Promise<T> {
-    if (this.#closed) return Promise.reject(agentErrors.delegation_ended("授权服务已关闭"));
+    if (this.#closed) return Promise.reject(agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" }));
     const previous = this.#queues.get(key) ?? Promise.resolve();
-    const run = () => { if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭"); return operation(); };
+    const run = () => { if (this.#closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" }); return operation(); };
     const next = previous.then(run, run); this.#queues.set(key, next);
     void next.finally(() => { if (this.#queues.get(key) === next) this.#queues.delete(key); }).catch(() => undefined);
     return next;
@@ -142,7 +142,7 @@ export class WorkDelegationStore {
     if (!fresh && !this.#unreadable.has(key) && this.#states.has(key)) return this.#states.get(key);
     try {
       const value = await this.storage.read(key), state = value === undefined ? undefined : readDelegationState(value, subject);
-      if (state && workDelegationKey(state.subject) !== key) throw agentErrors.delegation_unreadable("授权存储键与主体不一致");
+      if (state && workDelegationKey(state.subject) !== key) throw agentErrors.delegation_unreadable("Stored delegation key does not match its subject", { key: "common.error.unavailable" });
       if (this.#states.has(key) && this.#states.get(key)?.storage_version !== state?.storage_version) this.#fences.set(key, (this.#fences.get(key) ?? 0) + 1);
       const uncertain = this.#uncertain.get(key);
       if (uncertain && isDeepStrictEqual(uncertain.next, state)) {
@@ -167,24 +167,24 @@ export class WorkDelegationStore {
   }
   /** An input or handoff holds its original lifetime, including a work that has not started its first round. */
   async holdWorkLifetime(subject: AgentDelegationSubject): Promise<() => void> {
-    if (subject.kind !== "work") throw agentErrors.delegation_invalid("输入必须属于原工作");
+    if (subject.kind !== "work") throw agentErrors.delegation_invalid("Input must belong to the original work", { key: "common.error.invalid" });
     const key = workDelegationKey(subject), attempt = this.#endAttempts.get(key);
     const state = await this.read(subject), epoch = state?.epoch;
     const check = () => {
       const current = this.#states.get(key);
       this.#open(key, current);
-      if (this.#endAttempts.get(key) !== attempt || epoch !== undefined && current?.epoch !== epoch) throw agentErrors.delegation_ended("原工作的权限已结束");
+      if (this.#endAttempts.get(key) !== attempt || epoch !== undefined && current?.epoch !== epoch) throw agentErrors.delegation_ended("Original work authorization ended", { key: "workbench.agent-host.error.grant-ended" });
     };
     check();
     return check;
   }
   list(): Promise<readonly AgentDelegationState[]> {
-    if (this.#closed) return Promise.reject(agentErrors.delegation_ended("授权服务已关闭"));
+    if (this.#closed) return Promise.reject(agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" }));
     const read = async () => {
       const ids = await this.storage.list();
       return Promise.all(ids.map(key => this.#serial(key, async () => {
         const state = await this.#load(key, undefined, true);
-        if (this.#closed || !state) throw agentErrors.delegation_unreadable("授权目录已关闭或记录消失");
+        if (this.#closed || !state) throw agentErrors.delegation_unreadable("Delegation store closed or record missing", { key: "common.error.unavailable" });
         return delegationSnapshot(state);
       })));
     };
@@ -192,9 +192,9 @@ export class WorkDelegationStore {
     void task.finally(() => this.#lists.delete(task)).catch(() => undefined); return task;
   }
   async permission(subject: AgentDelegationSubject): Promise<WorkDelegationPermission> {
-    if (subject.kind !== "work") throw agentErrors.delegation_invalid("执行权限必须绑定实际工作");
+    if (subject.kind !== "work") throw agentErrors.delegation_invalid("Execution permission requires a work subject", { key: "common.error.invalid" });
     const work = await this.read(subject);
-    if (!work) throw agentErrors.delegation_unreadable("工作授权尚未加载");
+    if (!work) throw agentErrors.delegation_unreadable("Work delegation has not been loaded", { key: "common.error.unavailable" });
     const ongoingSubject = ongoingDelegationSubject(subject); await this.read(ongoingSubject);
     this.assertCurrent(subject, work.epoch);
     const current = this.#states.get(workDelegationKey(subject))!, ongoing = this.#states.get(workDelegationKey(ongoingSubject));
@@ -208,28 +208,28 @@ export class WorkDelegationStore {
       const live = workDelegationPermission(this.#states.get(key)!, this.#states.get(ongoingKey));
       if ((this.#fences.get(key) ?? 0) !== fence || (this.#fences.get(ongoingKey) ?? 0) !== ongoingFence
         || live.mode !== permission.mode || live.automatic?.selection.id !== permission.automatic?.selection.id
-        || live.automatic?.selection.revision !== permission.automatic?.selection.revision) throw agentErrors.delegation_changed("工作或持续权限选择已变化");
+        || live.automatic?.selection.revision !== permission.automatic?.selection.revision) throw agentErrors.delegation_changed("Work or standing permission selection changed", { key: "workbench.agent-host.error.grant-selection-changed" });
       if (permission.automatic) this.assertCurrent(permission.automatic.state.subject, permission.automatic.state.epoch, permission.automatic.selection);
     } };
   }
   /** Host-only: the original action control validates schema and captures current provider/target identities. */
   async actionDecision(subject: AgentDelegationSubject, proposal: WorkActionProposal, control: ReviewDecisionControl, captured?: WorkDelegationPermission) {
     const fixed = structuredClone(subject);
-    if (captured && !sameDelegationSubject(captured.subject, fixed)) throw agentErrors.delegation_changed("原轮次授权主体不一致");
+    if (captured && !sameDelegationSubject(captured.subject, fixed)) throw agentErrors.delegation_changed("Delegation subject differs from the original run", { key: "common.error.conflict" });
     const prepared = prepareActionDelegation(proposal, control);
     await prepared.beforeEffect();
     const permission = captured ?? await this.permission(fixed);
     return prepared.decide(permission);
   }
   #open(key: string, state: StoredDelegationState | undefined): void {
-    if (this.#closed || this.#blocked.has(key) || this.#unreadable.has(key) || state && state.lifecycle !== "open") throw agentErrors.delegation_ended("这项工作的授权已经结束或尚未核清");
+    if (this.#closed || this.#blocked.has(key) || this.#unreadable.has(key) || state && state.lifecycle !== "open") throw agentErrors.delegation_ended("Work authorization has ended or is unresolved", { key: "workbench.agent-host.error.grant-inactive" });
   }
   #executing(key: string, state: StoredDelegationState | undefined): void {
     this.#open(key, state);
-    if (this.#changing.has(key)) throw agentErrors.delegation_changed("权限变更尚未落定，不能签发或沿用执行许可");
+    if (this.#changing.has(key)) throw agentErrors.delegation_changed("Delegation change is still pending", { key: "workbench.agent-host.error.grant-pending" });
   }
   #invalidate(key: string, subject: AgentDelegationSubject, state: StoredDelegationState | undefined, reason: WorkDelegationInvalidation["reason"]): WorkDelegationCancellation[] {
-    if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭");
+    if (this.#closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" });
     this.#changing.add(key);
     const current = currentDelegation(state);
     if (current) this.#invalid.set(key, selectionKey(key, current));
@@ -238,7 +238,7 @@ export class WorkDelegationStore {
     const receipts: WorkDelegationCancellation[] = [];
     for (const listener of this.#listeners) {
       const receipt = listener({ subject: structuredClone(subject), previous: state && delegationSnapshot(state), reason });
-      requireSynchronous(receipt, "原轮失效必须同步完成");
+      requireSynchronous(receipt, "Run invalidation must be synchronous");
       if (receipt) receipts.push(receipt);
     }
     return receipts;
@@ -251,20 +251,20 @@ export class WorkDelegationStore {
         return value;
       } finally { this.#changing.delete(key); }
     }).then(async value => {
-      if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭");
+      if (this.#closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" });
       if (receipts.length) await this.#cancellations.settle(key); return value;
     });
   }
   cancellationPending(subject: AgentDelegationSubject): boolean { return this.#cancellations.pending(workDelegationKey(subject)); }
   async settle(subject: AgentDelegationSubject, request?: { token: WorkDelegationChange; control: ReviewDecisionControl }): Promise<AgentDelegationState | undefined> {
-    if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭");
+    if (this.#closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" });
     const fixed = structuredClone(subject), key = workDelegationKey(fixed), token = request && structuredClone(request.token);
     await this.read(fixed);
     if (request && token) {
       await request.control.beforeEffect(); assertControl(request.control);
       selectionForShrink(this.#states.get(key), token);
     }
-    if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭");
+    if (this.#closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" });
     await this.#cancellations.settle(key);
     return this.read(fixed);
   }
@@ -272,7 +272,7 @@ export class WorkDelegationStore {
     const fixed = readDelegationState({ ...next, submission_id: randomUUID(), storage_version: next.storage_version + 1 }, next.subject);
     this.#uncertain.set(key, { next: fixed, reopens: this.#states.get(key)?.lifecycle === "ended" && fixed.lifecycle === "open", receipts: [...receipts] });
     try { await this.storage.compareAndSet(key, next.storage_version, fixed, {
-      beforeEffect: control.beforeEffect, assertCurrent: () => { assertControl(control); if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭"); assertAllowed(); },
+      beforeEffect: control.beforeEffect, assertCurrent: () => { assertControl(control); if (this.#closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" }); assertAllowed(); },
     }); }
     catch (error) {
       const current = await this.#load(key, next.subject, true);
@@ -283,7 +283,7 @@ export class WorkDelegationStore {
   }
   async ensureWork(subject: AgentDelegationSubject, control: ReviewDecisionControl): Promise<AgentDelegationState> {
     const fixed = structuredClone(subject), key = workDelegationKey(fixed);
-    if (fixed.kind !== "work") throw agentErrors.delegation_invalid("只有实际工作需要授权 epoch");
+    if (fixed.kind !== "work") throw agentErrors.delegation_invalid("Only a work subject has an authorization epoch", { key: "common.error.invalid" });
     return this.#serial(key, async () => {
       const current = await this.#load(key, fixed); this.#open(key, current);
       return current ? delegationSnapshot(current) : this.#save(key, newDelegationState(fixed), control, () => this.#open(key, current));
@@ -300,14 +300,14 @@ export class WorkDelegationStore {
     const fixed = structuredClone(subject), grant = structuredClone(input), key = workDelegationKey(fixed);
     const endAttempt = this.#endAttempts.get(key) ?? 0;
     if (!validDelegationMode(grant.mode) || !Array.isArray(grant.scopes) || !grant.scopes.every(validDelegationScope)) {
-      return Promise.reject(agentErrors.delegation_invalid("权限方式或范围无效"));
+      return Promise.reject(agentErrors.delegation_invalid("Invalid delegation mode or scope", { key: "workbench.agent-host.error.grant-invalid" }));
     }
     return this.#mutating(key, async receipts => {
       const current = await this.#load(key, fixed); assertStorageVersion(current, grant.expected_version);
       await control.beforeEffect(); assertControl(control);
       if (reopen) {
         if (fixed.kind !== "work" || current?.lifecycle !== "ended" || current.ended_reason === "deleted") {
-          throw agentErrors.delegation_ended("原工作尚未完成停止或已删除，不能重新授予");
+          throw agentErrors.delegation_ended("Work is still stopping or has been deleted", { key: "workbench.agent-host.error.grant-reopen" });
         }
       } else this.#open(key, current);
       const at = new Date(this.now()).toISOString(), previous = currentDelegation(current);
@@ -318,7 +318,7 @@ export class WorkDelegationStore {
       const next: StoredDelegationState = { ...(current ?? newDelegationState(fixed)), ...(reopen ? { epoch: randomUUID() } : {}), lifecycle: "open", ended_at: null, ended_reason: null,
         selection_id: row.id, selections: [...(current?.selections ?? []).map(old => old.revoked_at ? old : { ...old, revoked_at: at }), row] };
       const saved = await this.#save(key, next, control, () => {
-        if ((this.#endAttempts.get(key) ?? 0) !== endAttempt) throw agentErrors.delegation_ended("工作正在结束，不能保存新的授权");
+        if ((this.#endAttempts.get(key) ?? 0) !== endAttempt) throw agentErrors.delegation_ended("Cannot save a grant while work is ending", { key: "workbench.agent-host.error.work-ending" });
         if (!reopen) this.#open(key, current);
       }, receipts);
       if (reopen) this.#blocked.delete(key);
@@ -329,7 +329,7 @@ export class WorkDelegationStore {
     const change = structuredClone(input);
     return this.#change(subject, expected, control, row => {
       if (!validDelegationMode(change.mode) || delegationModeRank(change.mode) < delegationModeRank(row.mode)
-        || !Array.isArray(change.scopes) || !delegationScopesNarrow(row.scopes, change.scopes)) throw agentErrors.delegation_invalid("只能收窄现有范围或选择更严格方式");
+        || !Array.isArray(change.scopes) || !delegationScopesNarrow(row.scopes, change.scopes)) throw agentErrors.delegation_invalid("New delegation would widen the existing grant", { key: "workbench.agent-host.error.grant-narrow-only" });
       return { ...row, scopes: change.scopes, expires_at: null, mode: change.mode === "automatic" && !change.scopes.length ? "confirm" : change.mode };
     });
   }
@@ -340,9 +340,9 @@ export class WorkDelegationStore {
     const fixed = structuredClone(subject), token = structuredClone(expected), key = workDelegationKey(fixed);
     return this.#mutating(key, async receipts => {
       const current = await this.#load(key, fixed); this.#open(key, current);
-      if (!current) throw agentErrors.delegation_changed("当前授权已变化");
+      if (!current) throw agentErrors.delegation_changed("Delegation version changed", { key: "workbench.agent-host.error.grant-changed" });
       const row = selectionForShrink(current, token);
-      if (row.revoked_at !== null) throw agentErrors.delegation_changed("当前授权已撤销，授权已变化");
+      if (row.revoked_at !== null) throw agentErrors.delegation_changed("Delegation has been revoked", { key: "workbench.agent-host.error.grant-revoked" });
       const next = { ...update(row), revision: row.revision + 1 };
       await control.beforeEffect(); assertControl(control); this.#open(key, current);
       receipts.push(...this.#invalidate(key, fixed, current, "selection"));
@@ -352,10 +352,10 @@ export class WorkDelegationStore {
   }
   /** Synchronous refusal begins before the storage queue. A stale stop names its original epoch, never the new work. */
   beginEnd(subject: AgentDelegationSubject, epoch: string | null, reason: string, control: ReviewDecisionControl): Promise<AgentDelegationState> {
-    if (this.#closed) return Promise.reject(agentErrors.delegation_ended("授权服务已关闭"));
+    if (this.#closed) return Promise.reject(agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" }));
     const fixed = structuredClone(subject), key = workDelegationKey(fixed), known = this.#states.get(key);
     const endedReason = reason.trim();
-    if (fixed.kind !== "work" || !endedReason || !this.#states.has(key) || (known?.epoch ?? null) !== epoch) return Promise.reject(agentErrors.delegation_changed("先读取原工作授权 epoch，变化后不能结束新工作"));
+    if (fixed.kind !== "work" || !endedReason || !this.#states.has(key) || (known?.epoch ?? null) !== epoch) return Promise.reject(agentErrors.delegation_changed("Ending work requires its original authorization epoch", { key: "workbench.agent-host.error.work-changed" }));
     assertControl(control);
     const deletion = endedReason === "deleted";
     if (known?.lifecycle === "ended" && (!deletion || known.ended_reason === "deleted")) return Promise.resolve(delegationSnapshot(known));
@@ -365,7 +365,7 @@ export class WorkDelegationStore {
     return this.#mutating(key, async () => {
       await control.beforeEffect(); assertControl(control);
       const current = await this.#load(key, fixed, true);
-      if ((current?.epoch ?? null) !== epoch && !(epoch === null && !known)) throw agentErrors.delegation_changed("工作授权 epoch 已变化");
+      if ((current?.epoch ?? null) !== epoch && !(epoch === null && !known)) throw agentErrors.delegation_changed("Work authorization epoch changed", { key: "workbench.agent-host.error.work-changed" });
       if (current && current.lifecycle !== "open") {
         // A deletion receipt can arrive after Stop, but the removed work can never get another lifetime.
         return deletion && current.ended_reason !== "deleted" ? this.#save(key, { ...current, lifecycle: "ending", ended_reason: endedReason }, control) : delegationSnapshot(current);
@@ -379,11 +379,11 @@ export class WorkDelegationStore {
     const fixed = structuredClone(subject), key = workDelegationKey(fixed);
     await this.read(fixed); await control.beforeEffect(); assertControl(control);
     const seen = this.#states.get(key);
-    if (this.#closed || !seen || seen.epoch !== epoch || seen.lifecycle === "open") throw agentErrors.delegation_changed("原工作尚未进入结束流程");
+    if (this.#closed || !seen || seen.epoch !== epoch || seen.lifecycle === "open") throw agentErrors.delegation_changed("Work has not begun ending", { key: "common.error.conflict" });
     await this.#cancellations.settle(key);
     return this.#serial(key, async () => {
       const current = await this.#load(key, fixed, true);
-      if (!current || current.epoch !== epoch || current.lifecycle === "open") throw agentErrors.delegation_changed("原工作尚未进入结束流程");
+      if (!current || current.epoch !== epoch || current.lifecycle === "open") throw agentErrors.delegation_changed("Work has not begun ending", { key: "common.error.conflict" });
       return current.lifecycle === "ended" ? delegationSnapshot(current) : this.#save(key, { ...current, lifecycle: "ended" }, control);
     });
   }
@@ -400,11 +400,11 @@ export class WorkDelegationStore {
   assertCurrent(subject: AgentDelegationSubject, epoch: string, selection?: Pick<AgentDelegationSelection, "id" | "revision">): void {
     const key = workDelegationKey(subject), state = this.#states.get(key);
     this.#executing(key, state);
-    if (!state || state.epoch !== epoch) throw agentErrors.delegation_changed("原工作许可不再有效");
+    if (!state || state.epoch !== epoch) throw agentErrors.delegation_changed("Original work permission is no longer valid", { key: "workbench.agent-host.error.grant-ended" });
     if (selection) {
       const current = currentDelegation(state);
       if (!current || current.id !== selection.id || current.revision !== selection.revision || current.revoked_at !== null
-        || this.#invalid.get(key) === selectionKey(key, selection)) throw agentErrors.delegation_changed("原授权已收窄或撤销");
+        || this.#invalid.get(key) === selectionKey(key, selection)) throw agentErrors.delegation_changed("Delegation was narrowed or revoked", { key: "workbench.agent-host.error.grant-reduced" });
       if (this.permissions && current.mode === "automatic") {
         const decision = this.permissions.check({
           scope: delegationScopeOf(state.subject),
@@ -413,7 +413,7 @@ export class WorkDelegationStore {
           capability: delegationCapability(key),
           effect: "local_write",
         });
-        if (decision.verdict !== "allow") throw agentErrors.delegation_changed("原授权已在统一权限服务中撤销或停用");
+        if (decision.verdict !== "allow") throw agentErrors.delegation_changed("Permission service revoked or disabled the grant", { key: "workbench.agent-host.error.grant-revoked" });
       }
     }
   }

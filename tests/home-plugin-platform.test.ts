@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -91,11 +92,11 @@ test("W3-06-F-01 a fixture marked as an installed code package and one that take
     const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const created = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Boxed fixture", actor_id: "test-user" }));
     const reference = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
-    await assert.rejects(async () => await host.actionClient(reference).discover(person([], created.project_id)), /是装进来的代码包；夹具是宿主自己运行的测试插件/u);
+    await assert.rejects(async () => await host.actionClient(reference).discover(person([], created.project_id)), new RegExp(probe.id + ".*sandbox", "u"));
     assert.equal(probe.contexts.length, 0, "the fixture marked as a code package never ran in the Host's process");
   } finally {
     // The Host cannot assemble that project's plugins to release them either; it says so, with the same reason.
-    await host.close().catch((error: unknown) => assert.match(JSON.stringify(error, Object.getOwnPropertyNames(error)) + String((error as AggregateError).errors ?? ""), /是装进来的代码包|项目插件/u));
+    await host.close().catch((error: unknown) => assert.match(JSON.stringify(error, Object.getOwnPropertyNames(error)) + String((error as AggregateError).errors ?? ""), new RegExp(probe.id + ".*sandbox|项目插件", "u")));
     await rm(home, { recursive: true, force: true });
   }
 });
@@ -150,7 +151,7 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
   assert.equal((await request(route("not-declared"))).status, 404);
   // An unregistered global URL keeps the catalog's project-required answer; a real project's unknown plugin route is 404.
   const notInstalled = await request("/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart", { method: "POST", body: {} });
-  assert.deepEqual([notInstalled.status, await notInstalled.json()], [400, { error: "请先选择一个 Molis Work 项目" }]);
+  assert.deepEqual([notInstalled.status, await notInstalled.json()], [400, { error: pageText("zh")("workbench.project-navigation.choose-molis-work-project-first"), code: "actions.project_required", text_key: "workbench.project-navigation.choose-molis-work-project-first" }]);
   assert.equal((await request(`${prefix}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, { method: "POST", body: {} })).status, 404);
   const count = watchSelfRefresh(t, home, one.project_id);
   const revision = await count(probe.id);

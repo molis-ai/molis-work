@@ -14,26 +14,26 @@ import { invokeProjectReviewManagement } from "./project-review-entry.js";
 /** The gateway's `management.invoke`, reached only after the resident service's Origin/token/one-time-key gate. */
 export async function serveManagementAction(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>,
   home: string, host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<void> {
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "管理调用连接已断开"));
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Management connection closed", { text_key: "common.error.cancelled" }));
   try {
     const fields = ["operation", "home_id", "database_path", "project_id", "call_id", "capability", "input", "evidence"];
     if (Object.keys(body).some(key => !fields.includes(key))
       || typeof body.database_path !== "string" || typeof body.project_id !== "string" || !body.project_id.trim()
-      || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "管理动作传输参数无效");
-    if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "管理调用属于另一个 Home");
+      || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "Invalid management transport arguments", { text_key: "common.error.invalid" });
+    if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "Management call belongs to another Home", { text_key: "common.error.forbidden" });
     const capability = body.capability;
     if (!capability || typeof capability !== "object" || Array.isArray(capability) || Object.keys(capability).some(key => !["capability_id"].includes(key))
-      || !("capability_id" in capability) || typeof capability.capability_id !== "string") throw new ActionError("actions.input_invalid", "管理能力引用无效");
+      || !("capability_id" in capability) || typeof capability.capability_id !== "string") throw new ActionError("actions.input_invalid", "Invalid management capability reference", { text_key: "common.error.invalid" });
     // Only the platform's protected review operations (44B: no plugin declares management actions).
     const review = (Object.keys(trustedReviewActions) as Array<keyof typeof trustedReviewActions>).find(name =>
       trustedReviewActions[name].capability_id === capability.capability_id);
-    if (!review) throw new ActionError("actions.missing", "这个管理动作或版本不可用");
+    if (!review) throw new ActionError("actions.missing", "Management action or version unavailable", { text_key: "common.error.not-found" });
     const project = catalogManagementProject(home, body.database_path);
-    if (!project || project.project_id !== body.project_id) throw new ActionError("actions.scope_mismatch", "管理调用的项目数据库不属于当前 Home");
+    if (!project || project.project_id !== body.project_id) throw new ActionError("actions.scope_mismatch", "Project database does not belong to this Home", { text_key: "common.error.forbidden" });
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     await withCallId(body.call_id, async () => {
       try {
-        if (body.evidence !== undefined) throw new ActionError("actions.input_invalid", "本人决定的出处由当前管理入口提供");
+        if (body.evidence !== undefined) throw new ActionError("actions.input_invalid", "Management supplies decision evidence", { text_key: "common.error.invalid" });
         const result = await invokeProjectReviewManagement(host, reference, review, body.input, String(body.call_id), disconnected.signal, accountCurrent);
         if (!response.destroyed) sendJson(response, 200, { result, ...recordedCallIdField() });
         else if (!response.writableEnded) {

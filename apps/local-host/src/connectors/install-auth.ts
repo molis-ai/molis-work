@@ -19,7 +19,7 @@ function publicOrigin(address: string, service: string): string {
   const url = URL.parse(address);
   const host = url?.hostname.replace(/^\[|\]$/gu, "") ?? "";
   if (!url || url.protocol !== "https:" || url.username || url.password || (isIP(host) ? !publicAddress(host) : !oauthPublicHostName(host))) {
-    throw pluginErrors.declaration_invalid(`连接服务 ${service} 的授权地址必须固定在公开的 HTTPS 源站`);
+    throw pluginErrors.declaration_invalid(`Service ${service} requires a fixed public HTTPS authorization origin`, { key: "common.error.invalid" });
   }
   return url.origin;
 }
@@ -34,26 +34,26 @@ function pinnedLaunch(method: PluginAuthMethodDeclaration): boolean {
 export function installedAuthPins(manifest: PluginManifest) {
   return (manifest.connection_services ?? []).flatMap(service => service.auth.methods.flatMap(method => {
     const { service_id } = service;
-    const originOf = (url: string) => publicOrigin(url, service_id);
+    const checkedOrigin = (address: string) => publicOrigin(address, service_id);
     const callback = (path: string, host = "<local-host>") => `http://${host}:<port>${path}`;
     if (method.kind === "oauth") {
       if (service.tenant || method.keep?.length || (method.grant === "authorization_code" && (method.pkce !== "S256" || method.quirks?.omit_token_params?.includes("redirect_uri")))) {
-        throw pluginErrors.declaration_invalid(`连接服务 ${service_id} 的 OAuth 必须固定源站、不得提取令牌响应字段，且回调流程必须使用 S256`);
+        throw pluginErrors.declaration_invalid("OAuth method violates installed service restrictions", { key: "common.error.invalid" });
       }
       const registered = method.callback;
       if (registered && (registered.path !== `/api/settings/connectors/${service_id}/oauth/callback` || registered.path === OAUTH_CALLBACK || registered.project)) {
-        throw pluginErrors.declaration_invalid(`连接服务 ${service_id} 只能登记自己在设置页的固定 OAuth 回调路径`);
+        throw pluginErrors.declaration_invalid("OAuth callback does not match the service path", { key: "common.error.invalid" });
       }
       const endpoints = [method.authorize_url, method.device_authorization_url, method.token_url, method.refresh_url, method.issuer]
         .filter((url): url is string => url !== undefined);
-      for (const endpoint of endpoints) originOf(endpoint);
-      const addresses = [...new Set([...endpoints, ...(service.origins ?? []).map(originOf), ...(service.account_origins ?? []).map(originOf),
+      for (const endpoint of endpoints) checkedOrigin(endpoint);
+      const addresses = [...new Set([...endpoints, ...(service.origins ?? []).map(checkedOrigin), ...(service.account_origins ?? []).map(checkedOrigin),
         ...(method.grant === "authorization_code" ? [callback(registered?.path ?? OAUTH_CALLBACK, registered?.host)] : [])])];
       return [{ service_id, method: `OAuth · ${method.grant}`, addresses }];
     }
     if (method.kind === "cli") {
       if (!pinnedLaunch(method)) throw pluginErrors.declaration_invalid("Command-line sign-in must match a method shipped with this build",
-        undefined, { key: "workbench.connector-methods.cli-unpinned" });
+        { key: "workbench.connector-methods.cli-unpinned" });
       const commands = [method.login, method.setup, method.version, method.identity, method.read, ...method.account.map(shape => shape.follow_up?.args), method.api?.args];
       const addresses = [
         ...commands.flatMap(args => args ? [[method.binary, ...args].join(" ")] : []),
@@ -66,14 +66,14 @@ export function installedAuthPins(manifest: PluginManifest) {
     }
     if (method.kind !== "mcp") return [];
     if ("stdio" in method) {
-      if (!pinnedLaunch(method)) throw pluginErrors.declaration_invalid(`连接服务 ${service_id} 只能使用宿主自带并锁定的 MCP 程序和启动参数`);
+      if (!pinnedLaunch(method)) throw pluginErrors.declaration_invalid("MCP command does not match a bundled launch", { key: "common.error.invalid" });
       const { package: name, entry, args } = method.stdio;
       return [{ service_id, method: "stdio", addresses: [[`${name}/${entry}`, ...args].join(" "), method.endpoint] }];
     }
     const local = "loopback" in method && method.loopback ? [{ service_id, method: "loopback", addresses: [method.loopback] }] : [];
     if (!("endpoint" in method)) return local;
-    const origin = originOf(method.endpoint);
-    const origins = [...new Set(mcpOAuthOrigins(method).map(originOf))].filter(candidate => candidate !== origin);
+    const origin = checkedOrigin(method.endpoint);
+    const origins = [...new Set(mcpOAuthOrigins(method).map(checkedOrigin))].filter(candidate => candidate !== origin);
     const addresses = [method.endpoint, ...origins,
       ...(method.auth === "oauth" || method.auth === "either" ? [callback(MCP_CALLBACK)] : [])];
     return [...local, { service_id, method: `MCP · ${method.auth}`, addresses }];
@@ -83,6 +83,6 @@ export function installedAuthPins(manifest: PluginManifest) {
 export function assertConnectorCredentialVault(home: string): void {
   const { kind } = runWithMolisWorkHome(home, () => createFileSecretStore().backend());
   if (kind !== "keychain+aes-gcm" && !(process.env.NODE_ENV === "test" && kind === "aes-gcm-file")) {
-    throw pluginErrors.declaration_invalid("服务授权需要启用操作系统钥匙串");
+    throw pluginErrors.declaration_invalid("Service authorization requires the system keychain", { key: "workbench.connectors.error.keychain" });
   }
 }

@@ -8,8 +8,8 @@ import { type FormPage, formPage, hasUnsaved } from "./page.js";
 import { clearCopyMark, fillOptions } from "./questions.js";
 import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
-import { queueSave, save } from "./save.js";
-import { draftNote, setBusy, showNote } from "./status.js";
+import { queueSave, rereadForm, save } from "./save.js";
+import { draftNote, setBusy, showFailure, showNote } from "./status.js";
 import { mountFormWorkbench } from "./workbench.js";
 import type { FormClientHost } from "./types.js";
 
@@ -68,9 +68,9 @@ const listen = (page: FormPage) => {
     const current = AbortSignal.any([signal, mine.signal]);
     // A click command already running keeps its own hold.
     if (!page.busy || holding) { holding = mine; setBusy(page, true); }
-    void selectForm(page, id, panel ?? "editor", current).catch((error: Error) => {
+    void selectForm(page, id, panel ?? "editor", current).catch((error: unknown) => {
       if (current.aborted) return;
-      if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) showNote(page, error.message, true);
+      if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) showFailure(page, error);
     }).finally(() => {
       if (holding !== mine) return;
       holding = undefined;
@@ -85,7 +85,7 @@ const listen = (page: FormPage) => {
   document.addEventListener("molis-work:model-ready", () => {
     void host.actionAvailability({ capability_id: "form.questions.draft" }).then(ai => {
       if (!signal.aborted) paintModel(page, ai.available, ai.available ? null : ai.reason);
-    }).catch((error: Error) => { if (!signal.aborted) showNote(page, error.message, true); });
+    }).catch((error: unknown) => { if (!signal.aborted) showFailure(page, error); });
   }, { signal });
   window.addEventListener("beforeunload", (event) => {
     if (page.sel && hasUnsaved(page)) {
@@ -106,7 +106,8 @@ export function formClient(host: FormClientHost): void {
   const page = formPage(host, request, bench);
   page.draft = formDraft({ host, request, readText: page.readText, ask: page.one("[data-form-draft-ask]")!, prompt: page.aiPrompt,
     button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, done: (record) => generated(page, record),
-    note: (text, isError) => draftNote(page, text, isError) });
+    note: (text, isError) => draftNote(page, text, isError), failure: (error, steps) => showFailure(page, error, { steps, scope: "draft" }),
+    reread: () => rereadForm(page) });
   listen(page);
-  void loadList(page).catch((error: Error) => { showNote(page, error.message, true); listFailed(page, error); });
+  void loadList(page).catch((error: unknown) => { showFailure(page, error); listFailed(page, error); });
 }

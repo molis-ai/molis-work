@@ -31,28 +31,28 @@ export function checkedMethodSelection(value: unknown): AssistantMethodSelection
   const row = value as AssistantMethodSelection | undefined;
   if (row?.kind === "role") return checkedRoleSelection(row);
   const ref = row?.kind === "skill" ? row.ref : undefined, source = skillSource(ref?.source);
-  if (!ref || !source || !text(ref.skill_id) || ref.skill_id.length > SKILL_LIMITS.skillIdChars || !text(ref.install_id)) throw assistantErrors.invalid("技能引用无效");
+  if (!ref || !source || !text(ref.skill_id) || ref.skill_id.length > SKILL_LIMITS.skillIdChars || !text(ref.install_id)) throw assistantErrors.invalid("Invalid skill reference", { key: "common.error.invalid" });
   return { kind: "skill", ref: { source, skill_id: ref.skill_id, install_id: ref.install_id } };
 }
 
 /** A role's material by its Plugin id (the Plugin's `plugin_uuid`) and role id; nothing else names one. */
 export function checkedRoleSelection(row: RoleInput): Extract<AssistantMethodSelection, { kind: "role" }> {
-  if (!row || !text(row.plugin_id) || !text(row.role_id) || row.role_id.length > roleInput.properties.role_id.maxLength) throw assistantErrors.invalid("角色资料必须写明插件与角色");
+  if (!row || !text(row.plugin_id) || !text(row.role_id) || row.role_id.length > roleInput.properties.role_id.maxLength) throw assistantErrors.invalid("Incomplete role reference", { key: "common.error.invalid" });
   return { kind: "role", plugin_id: row.plugin_id, role_id: row.role_id };
 }
 
 /** The materials as the page sent them, each kept to its own shape and bounds; what only the Host may add is read later. */
 export function checkMaterials(value: unknown, maxMaterials: number): AssistantMaterial[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) throw assistantErrors.invalid("材料列表格式无效");
+  if (!Array.isArray(value)) throw assistantErrors.invalid("Invalid materials list", { key: "common.error.invalid" });
   const nonImageCount = value.filter(item => !item || typeof item !== "object" || (item as { kind?: unknown }).kind !== "image").length;
-  if (nonImageCount > maxMaterials) throw assistantErrors.invalid(`一次最多带 ${maxMaterials} 份非图片材料`);
+  if (nonImageCount > maxMaterials) throw assistantErrors.invalid("Non-image material count exceeded", { key: "workbench.assistant.error.material-limit", args: { limit: maxMaterials } });
   return value.map((raw, index) => {
     const item = raw as AssistantMaterial;
     if (!item || typeof item !== "object" || !["selection", "object", "text", "file", "image", "capability", "method"].includes(item.kind)
       || typeof item.title !== "string" || typeof item.explicit !== "boolean" || item.text !== undefined && typeof item.text !== "string"
       || item.url !== undefined && !isWebAddress(item.url)) {
-      throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
+      throw assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } });
     }
     const material_id = String(item.material_id || `m${index + 1}`);
     // A capability picked with “/”: only its exact identity travels to the model.
@@ -63,7 +63,7 @@ export function checkMaterials(value: unknown, maxMaterials: number): AssistantM
     if (item.kind === "capability") {
       const cap = item.capability;
       if (!cap || !text(cap.capability_id) || !text(cap.provider_id) || typeof cap.title !== "string") {
-        throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
+        throw assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } });
       }
       const capability = { capability_id: cap.capability_id, provider_id: cap.provider_id, title: cap.title };
       return { material_id, kind: "capability" as const, title: capability.title, explicit: true, capability };
@@ -71,24 +71,24 @@ export function checkMaterials(value: unknown, maxMaterials: number): AssistantM
     // An image the person added: only the reference the platform gave when it kept the picture as a conversation attachment.
     if (item.kind === "image") {
       const image = item.image;
-      if (!image || typeof image.media_type !== "string" || !Number.isSafeInteger(image.byte_length)) throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
-      try { assertMaterialRef(image.attachment); } catch { throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`); }
-      if (image.attachment.subject.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND) throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
+      if (!image || typeof image.media_type !== "string" || !Number.isSafeInteger(image.byte_length)) throw assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } });
+      try { assertMaterialRef(image.attachment); } catch { throw assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } }); }
+      if (image.attachment.subject.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND) throw assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } });
       return { material_id, kind: "image" as const, title: item.title, explicit: true,
         image: { attachment: structuredClone(image.attachment), media_type: image.media_type, byte_length: image.byte_length } };
     }
     if (item.file_attachment !== undefined) {
       const ref = item.file_attachment;
-      try { assertMaterialRef(ref); } catch { throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`); }
+      try { assertMaterialRef(ref); } catch { throw assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } }); }
       if (item.kind !== "file" || ref.subject.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || ref.pin.mode !== "current" || ref.range) {
-        throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
+        throw assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } });
       }
       return { material_id, kind: "file" as const, title: item.title, explicit: true, file_attachment: structuredClone(ref) };
     }
     // Picked with “@” or from project knowledge: the page's words about it are only a snippet; the Host reads the object before the round.
     if (item.reference !== undefined) {
       const reference = pickedReference(item.reference);
-      if (item.kind !== "object" || !item.object || !reference) throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
+      if (item.kind !== "object" || !item.object || !reference) throw assistantErrors.invalid("Invalid material payload", { key: "workbench.assistant.error.material-invalid", args: { index: index + 1 } });
       return { material_id, kind: "object" as const, title: item.title, explicit: true, reference,
         object: { kind: String(item.object.kind), id: String(item.object.id), ...(item.object.title ? { title: String(item.object.title) } : {}) },
         ...(item.source ? { source: { surface: String(item.source.surface), ...(item.source.plugin_id ? { plugin_id: String(item.source.plugin_id) } : {}), ...(item.source.title ? { title: String(item.source.title) } : {}) } } : {}),
@@ -110,7 +110,7 @@ function isWebAddress(value: unknown): value is string {
 /** Each image is one the Assistant attached and the platform still keeps; another caller's, or one removed, is refused by name. */
 export function checkHeldImages(materials: readonly AssistantMaterial[], holds: (image: NonNullable<AssistantMaterial["image"]>) => boolean): void {
   const images = materials.filter(item => item.kind === "image");
-  for (const image of images) if (!holds(image.image!)) throw assistantErrors.invalid(`图片「${image.title}」已不在了，请重新添加`);
+  for (const image of images) if (!holds(image.image!)) throw assistantErrors.invalid("Image is no longer available", { key: "workbench.assistant.error.image-gone", args: { title: image.title } });
 }
 
 /**
@@ -120,10 +120,10 @@ export function checkHeldImages(materials: readonly AssistantMaterial[], holds: 
 export async function readPickedPiece(actions: { invoke(definition: { capability_id: string; provider_id: string }, input: unknown): Promise<unknown> },
   views: readonly ActionView[], material: AssistantMaterial & { reference: { subject: ActionSubject } }): Promise<ReadMaterial> {
   const reader = views.find(view => view.capability_id === knowledgeActions.read.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
-  if (!reader) throw assistantErrors.unsupported(`现在读不到项目资料「${material.title}」，请稍后再试或去掉它`);
+  if (!reader) throw assistantErrors.unsupported("Cannot read selected project material", { key: "workbench.assistant.error.project-material", args: { title: material.title } });
   const read = await actions.invoke({ capability_id: reader.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID },
-    { subject: material.reference.subject, max_chars: 12_000 }).catch((error: unknown) => {
-    throw assistantErrors.invalid(`项目资料「${material.title}」读不到（${error instanceof Error ? error.message : String(error)}）；去掉它或重新选择后再发`);
+    { subject: material.reference.subject, max_chars: 12_000 }).catch(() => {
+    throw assistantErrors.invalid("Cannot read selected project material", { key: "workbench.assistant.error.project-material", args: { title: material.title } });
   }) as KnowledgeReadResponse;
   return { ...material, title: read.title || material.title, object: { kind: read.subject.kind, id: read.subject.id, version: read.revision, title: read.title || material.title },
     reading: { source: "project-knowledge", subject: read.ref ?? read.subject, remaining: read.remaining, excerpt: read.owner_truncated || read.remaining > 0,

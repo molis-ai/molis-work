@@ -18,7 +18,7 @@ import { appearanceLocale } from "./web-locale.js";
 const changes = new WeakMap<MolisWorkLocalHost, EventEmitter>();
 export function onBlueprintProgress(host: MolisWorkLocalHost, actor: string, previewId: string, notify: (progress: AdoptionProgress) => void) {
   const events = changes.get(host);
-  if (!events) throw blueprintsErrors.dependency_unmet("未连接场景服务");
+  if (!events) throw blueprintsErrors.dependency_unmet("Scene service not configured", { key: "common.error.unavailable" });
   const key = JSON.stringify([actor, previewId]);
   events.on(key, notify);
   return () => events.off(key, notify);
@@ -31,7 +31,7 @@ function binding(providerId: string, projectScoped: boolean, declaration: Settin
 }
 
 function validateCaller(caller: ActionExecutionContext) {
-  requireSynchronous(caller.assert_authority_current?.(), "场景操作的最终检查必须同步完成");
+  requireSynchronous(caller.assert_authority_current?.(), "Final blueprint authority check must be synchronous");
   caller.signal?.throwIfAborted();
 }
 
@@ -40,7 +40,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
   const events = new EventEmitter();
   changes.set(host, events);
   async function access(caller: ActionExecutionContext, project: string | null, preview?: BlueprintAdoptionTarget): Promise<SettingsAccess> {
-    if (project && project !== caller.project_id) throw new ActionError("actions.scope_mismatch", "请回到这次采用的目标项目");
+    if (project && project !== caller.project_id) throw new ActionError("actions.scope_mismatch", "Project does not match adoption target", { text_key: "workbench.blueprints.error.target" });
     const origin = retainActionAuthority(caller, caller.current_action!);
     // A personal target, or a preview before its project exists, reads at Home. Keep the origin's restrictions and
     // check the actual Home authority too: identical installation ids in a project and at Home have separate grants.
@@ -59,7 +59,7 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       if (!candidate.install_id) return;
       const current = installation(candidate);
       if (!current || current.state !== "running" || current.installation_generation !== candidate.generation)
-        throw blueprintsErrors.dependency_unmet("原设置主人已停用、更换或不支持采用");
+        throw blueprintsErrors.dependency_unmet("Original settings provider no longer supports adoption", { key: "workbench.blueprints.error.owner-unavailable" });
     };
     const discovered: DiscoveredSetting[] = [];
     const add = (owner: SettingBinding, declaration: SettingsDeclaration, text_owner: string, unavailable?: string, unavailable_reason?: DiscoveredSetting["unavailable_reason"]) => {
@@ -90,8 +90,8 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       const unavailable = (action: ExactActionReference) => {
         const view = directory.find(v => v.provider.provider_id === id && v.provider.project_id === provider.project_id
           && v.capability_id === action.capability_id);
-        if (!view) return "当前调用无法使用这项设置";
-        return view.availability.available ? undefined : view.availability.reason;
+        if (!view) return "actions.unavailable";
+        return view.availability.available ? undefined : view.availability.code;
       };
       add(owner, declaration, provider.plugin_id ?? "workbench", unavailable(owner.read) ?? unavailable(owner.write));
     }
@@ -141,12 +141,12 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
     },
     projectExists: async id => {
       const run = catalog();
-      if (!run) throw blueprintsErrors.dependency_unmet("项目目录暂不可用");
+      if (!run) throw blueprintsErrors.dependency_unmet("Project directory unavailable", { key: "common.error.unavailable" });
       return run({ homeDirectory: home }, db => projectOrNull(db, id) !== null);
     },
     ensureProject: async (caller, id, displayName) => {
       const run = catalog();
-      if (!run) throw blueprintsErrors.dependency_unmet("项目目录暂不可用");
+      if (!run) throw blueprintsErrors.dependency_unmet("Project directory unavailable", { key: "common.error.unavailable" });
       await run({ homeDirectory: home }, db => db.createProject({ project_id: id, display_name: displayName, actor_id: caller.actor_id }, () => validateCaller(caller)));
     },
   });

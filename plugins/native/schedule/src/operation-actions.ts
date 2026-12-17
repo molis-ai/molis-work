@@ -28,10 +28,10 @@ export interface ScheduledOperationActionPorts {
 export function createScheduledOperationActionHandlers(projectId: string, ports: ScheduledOperationActionPorts,
   write: ScheduleActionWrite = async (caller, operation) => { await caller.beforeEffect(); return operation(); }): ActionHandlerBinding[] {
   const identity = (context: ActionExecutionContext): ScheduledOperationIdentity => {
-    if (context.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "定时操作不属于这个项目");
-    if (context.audience !== "plugin" || !context.plugin_install_id) throw new ActionError("actions.forbidden", "定时操作需要真实的插件安装身份");
+    if (context.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Scheduled operation belongs to a different project", { text_key: "common.error.forbidden" });
+    if (context.audience !== "plugin" || !context.plugin_install_id) throw new ActionError("actions.forbidden", "Scheduled operation requires a plugin caller with an installation", { text_key: "common.error.forbidden" });
     const pluginId = ports.pluginId(context.plugin_install_id);
-    if (!pluginId) throw new ActionError("actions.forbidden", "调用的插件安装不存在");
+    if (!pluginId) throw new ActionError("actions.forbidden", "Calling plugin installation not found", { text_key: "common.error.forbidden" });
     return { projectId, pluginId, installationId: context.plugin_install_id };
   };
   return [

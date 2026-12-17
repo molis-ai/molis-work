@@ -23,7 +23,7 @@ function reporterOf(caller: ActionCallContext, shellEntry: ReportOptions["shellE
   if (caller.audience === "plugin" && caller.host_plugin) {
     return { kind: "plugin", id: caller.host_plugin.plugin_id };
   }
-  throw observationErrors.reporter_unknown("只有工作台界面和插件能上报工作过程");
+  throw observationErrors.reporter_unknown("Unknown observation reporter", { key: "common.error.forbidden" });
 }
 
 /** Check the reporter once and reject only individual facts outside its prefix (contract-design §4). */

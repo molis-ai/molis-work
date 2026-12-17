@@ -1,4 +1,4 @@
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionErrorText, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isHostSurfaceRefusal, type HostSurfaceRefusal, type HostSurfaceRefusalError } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 
 /**
@@ -8,6 +8,8 @@ import { isHostSurfaceRefusal, type HostSurfaceRefusal, type HostSurfaceRefusalE
  * relayed as they arrived and are not declared here.
  */
 export const computerErrors = defineErrorCodes("computer", {
+  invalid: "invalid",
+  file_exists: "conflict",
   not_found: "not_found",
   closed: "unavailable",
   unsupported: "unavailable",
@@ -21,7 +23,7 @@ export const computerErrors = defineErrorCodes("computer", {
   person_present: "cancelled",
   screen_locked: "unavailable",
   outside_target: "forbidden",
-});
+}, { timeout: "check_result" });
 
 const REFUSAL = {
   "driver-unavailable": computerErrors.driver_unavailable,
@@ -31,8 +33,8 @@ const REFUSAL = {
 } as const;
 
 /** A desktop refusal: an owned error plus the reason Prologue reads. */
-export function refused(refusal: HostSurfaceRefusal, message: string, partial = false): HostSurfaceRefusalError {
-  return Object.assign(REFUSAL[refusal](message), { refusal, partial });
+export function refused(refusal: HostSurfaceRefusal, message: string, text: ActionErrorText, partial = false): HostSurfaceRefusalError & ActionError {
+  return Object.assign(REFUSAL[refusal](message, text), { refusal, partial });
 }
 
 export const isRefused = isHostSurfaceRefusal;
@@ -45,7 +47,7 @@ export function markHelper(error: ActionError): ActionError {
 
 /** A failure whose code arrived from the helper process, not from this owner's table. */
 export function helperFailure(code: string, message: string, partial?: boolean): ActionError & { readonly partial?: boolean } {
-  return Object.assign(markHelper(new ActionError(code, message, { kind: "unavailable" })), typeof partial === "boolean" ? { partial } : {});
+  return Object.assign(markHelper(new ActionError(code, message, { kind: "unavailable", text_key: "common.error.unavailable" })), typeof partial === "boolean" ? { partial } : {});
 }
 
 export function isHelperFailure(error: unknown): error is ActionError & { readonly partial?: boolean } {

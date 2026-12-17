@@ -28,7 +28,7 @@ export interface LocalSyncRegistration extends SyncRegistration {
 
 /** A shared collection namespace with independent owner journals in each already installed scope. */
 export function runtimeSyncRegistration(home: string, spaceId: string, owners: readonly RuntimeSyncOwner[], authorize: () => void): LocalSyncRegistration & { settingsRevision(): string | null } {
-  const first = owners[0]; if (!first) throw new ActionError('actions.input_invalid', '同步集合缺少运行实例');
+  const first = owners[0]; if (!first) throw new ActionError('actions.input_invalid', 'Missing sync instance', { text_key: 'common.error.invalid' });
   const identity = first.binding;
   const selection = { plugin_uuid: identity.plugin_uuid, collection_id: identity.collection.id };
   const installId = selection.plugin_uuid;
@@ -37,12 +37,12 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
     const key = JSON.stringify(owner.projectId), binding = owner.binding;
     if (byScope.has(key) || binding.plugin_uuid !== selection.plugin_uuid
       || binding.collection.id !== selection.collection_id
-      || binding.collection.schema_version !== identity.collection.schema_version || dependencies(binding) !== dependencies(identity)) throw new ActionError('actions.input_invalid', '同步运行实例的集合身份不一致');
+      || binding.collection.schema_version !== identity.collection.schema_version || dependencies(binding) !== dependencies(identity)) throw new ActionError('actions.input_invalid', 'Sync collection identity mismatch', { text_key: 'common.error.invalid' });
     byScope.set(key, owner);
   }
   const owner = (partition: string) => {
     authorize(); const value = byScope.get(partition);
-    if (!value?.binding.available()) throw new ActionError('actions.plugin_unavailable', '当前项目的同步插件尚未安装、启用或已停止');
+    if (!value?.binding.available()) throw new ActionError('actions.plugin_unavailable', 'Sync plugin missing, disabled or stopped', { text_key: 'common.error.plugin-unavailable' });
     return value;
   };
   const scope = (key: string) => { const parsed = runtimeSyncKey(key), current = owner(JSON.stringify(parsed.projectId)); return { ...parsed, binding: current.binding, spaceId }; };
@@ -72,7 +72,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
     dependencies: [...identity.dependencies.map(collection => ({ ...selection, collection_id: collection.id })),
       ...(hasApprovalOutcomes(identity.collection) ? [projectApprovalSyncSelection] : [])],
     available: () => owners.some(row => row.binding.available()), refresh: async () => authorize(),
-    withReplica(run) { authorize(); if(!owners.some(row=>row.binding.available()))throw new ActionError('actions.plugin_unavailable','同步插件实例已停止'); const replica = pagedPartitionedReplica({ home, namespace: syncNamespace(selection), authorize,
+    withReplica(run) { authorize(); if(!owners.some(row=>row.binding.available()))throw new ActionError('actions.plugin_unavailable', 'Sync plugin instance stopped', { text_key: 'workbench.sync-error.instance-replaced' }); const replica = pagedPartitionedReplica({ home, namespace: syncNamespace(selection), authorize,
       partitionTitle: id => owner(id).projectId ?? identity.collection.title,
       partitions: () => { authorize(); return [...byScope].filter(([, row]) => row.binding.available()).map(([id]) => id); },
       partition: key => JSON.stringify(runtimeSyncKey(key).projectId), projectPartition:id=>JSON.stringify(id),
@@ -86,30 +86,30 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
           if (selection.collection_id === fixedVersionsCollection.id && current.projectId !== null) keptVersionsChanged(pages, current.projectId);
         }));
       },
-    });return run(Object.assign(replica,{authorizeKey(key: string,value?: unknown){const current=scope(key);if(!current.binding.replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');current.binding.replica.authorizeKey(current.key,value===undefined?undefined:readRuntimeSyncValue(current,value));},hasProjectChanges(projectId: string){
+    });return run(Object.assign(replica,{authorizeKey(key: string,value?: unknown){const current=scope(key);if(!current.binding.replica.authorizeKey)throw new ActionError('actions.forbidden', 'Sync owner lacks identity grant', { text_key: 'common.error.forbidden' });current.binding.replica.authorizeKey(current.key,value===undefined?undefined:readRuntimeSyncValue(current,value));},hasProjectChanges(projectId: string){
       // A partition's changes live only in that partition's own owner; no Home library answers for a project (110-2).
       authorize();
       if(homeScoped){
         const homeOwner=owner('null');
-        if(!homeOwner.binding.replica.hasProjectChanges)throw new ActionError('actions.plugin_unavailable','同步集合未提供项目变更判断');
+        if(!homeOwner.binding.replica.hasProjectChanges)throw new ActionError('actions.plugin_unavailable', 'Missing project change check', { text_key: 'workbench.sync-error.project-check-unsupported' });
         const dirty=homeOwner.binding.replica.hasProjectChanges(projectId);authorize();return dirty;
       }
       const target=JSON.stringify(projectId);
-      if(!byScope.has(target))throw new ActionError('actions.plugin_unavailable','项目插件的被动检查尚不可用');
+      if(!byScope.has(target))throw new ActionError('actions.plugin_unavailable', 'Passive plugin check unavailable', { text_key: 'common.error.unavailable' });
       const counts=owner(target).binding.replica.counts();authorize();return Boolean(counts.pending||counts.conflicts);
     }})); },
     async prepareUploads(){
       const failed:{key:string;error:unknown}[]=[];
       for(const entry of owners){authorize();if(!entry.binding.available())continue;
         for(const row of await entry.binding.prepareUploads?.()??[])failed.push({key:JSON.stringify([entry.projectId,row.key]),error:row.error});
-        authorize();if(!entry.binding.available())throw new ActionError('actions.plugin_unavailable','同步插件实例已停止');
+        authorize();if(!entry.binding.available())throw new ActionError('actions.plugin_unavailable', 'Sync plugin instance stopped', { text_key: 'workbench.sync-error.instance-replaced' });
       }return failed;
     },
     content: {
       async prepare(key,input) {
         const current=scope(key),value=readRuntimeSyncValue(current,input);
         await current.binding.content?.prepare?.(current.key,value);
-        authorize();if(!current.binding.available())throw new ActionError('actions.plugin_unavailable','同步插件实例已停止');
+        authorize();if(!current.binding.available())throw new ActionError('actions.plugin_unavailable', 'Sync plugin instance stopped', { text_key: 'workbench.sync-error.instance-replaced' });
       },
       encode(key, input) {
         const current = scope(key), value = readRuntimeSyncValue(current, input);
@@ -128,7 +128,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
       async decode(key, input, read) {
         const current = scope(key), value = readRuntimeSyncValue(current, input);
         const decoded = current.binding.content ? await current.binding.content.decode(current.key, value, read) : value;
-        authorize(); if (!current.binding.available()) throw new ActionError('actions.plugin_unavailable', '同步插件实例已停止');
+        authorize(); if (!current.binding.available()) throw new ActionError('actions.plugin_unavailable', 'Sync plugin instance stopped', { text_key: 'workbench.sync-error.instance-replaced' });
         return runtimeSyncValue(current, decoded);
       },
     },

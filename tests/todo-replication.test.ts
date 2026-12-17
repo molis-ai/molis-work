@@ -175,7 +175,7 @@ test("UPP-31 a Todo deletion replicates without touching another item, and the o
   a!.delete(first.id, access);
   f.replicas[1]!.receive(f.take());
   assert.deepEqual(f.replicas[1]!.conflicts(), []);
-  assert.throws(() => b!.get(first.id, access), /找不到/);
+  assert.throws(() => b!.get(first.id, access), { code: "todo.not_found", text_key: "todo.error.not-found" });
   assert.equal(b!.get(second.id, access).title, "留下的待办");
   assert.deepEqual(overview(b), [second.id]);
 });

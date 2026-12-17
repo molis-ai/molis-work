@@ -92,10 +92,12 @@ const codeOf = (error: unknown) => (error as { code?: unknown } | null)?.code;
 export async function deliverSteer(input: AgentInputSend, ended: boolean, steer: (input: SteerInput) => Promise<{ steerId: string; replayed: boolean }>,
   queue: QueueInput | undefined, beforeQueue?: () => void): Promise<AgentSteerReceipt> {
   const one = { ...(input.original ? { original: { ...input.original } } : {}), text: input.text, ...(input.source === "host" ? { source: "app" as const } : {}), ...(input.key ? { key: input.key } : {}), ...(input.about ? { about: input.about } : {}) };
-  if (input.require_running && input.mode === "after-run") throw agentErrors.control_failed("A running-only input cannot be queued for a later run");
+  if (input.require_running && input.mode === "after-run") throw agentErrors.control_failed("A running-only input cannot be queued for a later run", { key: "common.error.internal" });
   const keep = async (): Promise<AgentSteerReceipt> => {
-    if (input.require_running) throw agentErrors.control_failed("The selected run ended; choose to continue the subtask explicitly");
-    if (!queue) throw agentErrors.capability_unavailable(ended ? "这一轮已经结束，当前运行时不能把补充留到下一轮" : "当前运行时不能把补充留到下一轮");
+    if (input.require_running) throw agentErrors.control_failed("The selected run ended before the follow-up", { key: "workbench.agent-host.error.subtask-ended" });
+    if (!queue) throw ended
+      ? agentErrors.capability_unavailable("The round ended without a follow-up queue", { key: "workbench.agent-host.error.input-ended" })
+      : agentErrors.capability_unavailable("No follow-up queue is available", { key: "workbench.agent-host.error.input-no-queue" });
     beforeQueue?.();
     const kept = await queue(one);
     return { input_id: kept.inputId, replayed: kept.replayed, delivered: "queued" };
@@ -123,18 +125,18 @@ interface LiveRound { ended: boolean; control: RoundInputs; turns: readonly Agen
 async function withdrawInput(inputId: string, live: LiveRound, queue: ((inputId: string) => Promise<void>) | undefined, beforeWithdraw?: () => void): Promise<AgentInputWithdrawal> {
   const held = live.turns.find(turn => turn.steer?.id === inputId)?.steer?.state;
   if (held === "withdrawn") return { input_id: inputId, from: "run" };
-  if (held === "read" || (!live.ended && held === "applied")) throw agentErrors.input_applied("这条补充已经放进上下文，撤不回了；要改口可以发一条纠正");
+  if (held === "read" || (!live.ended && held === "applied")) throw agentErrors.input_applied("The follow-up has already been applied", { key: "workbench.agent-host.error.input-applied" });
   if (!live.ended && live.control.withdrawSteer) {
     beforeWithdraw?.();
     const { outcome } = await live.control.withdrawSteer(inputId);
     if (outcome === "withdrawn") return { input_id: inputId, from: "run" };
-    if (outcome === "already-applied") throw agentErrors.input_applied("这条补充已经放进上下文，撤不回了；要改口可以发一条纠正");
+    if (outcome === "already-applied") throw agentErrors.input_applied("The follow-up has already been applied", { key: "workbench.agent-host.error.input-applied" });
     // `not-found`: the round does not hold it (it ended, or the supplement went straight to the session); the session's queue answers.
   }
-  if (!queue) throw agentErrors.capability_unavailable("当前运行时不能撤回排在会话里的补充");
+  if (!queue) throw agentErrors.capability_unavailable("Queued input withdrawal is unavailable", { key: "workbench.agent-host.error.input-withdraw-unavailable" });
   beforeWithdraw?.();
   try { await queue(inputId); return { input_id: inputId, from: "queued" }; } catch (error) {
-    if (codeOf(error) === "SESSION_INPUT_NOT_QUEUED") throw agentErrors.input_not_queued("这条补充已经不在等着：它被带进了一轮，或会话里没有这一条");
+    if (codeOf(error) === "SESSION_INPUT_NOT_QUEUED") throw agentErrors.input_not_queued("Follow-up not found in the queue", { key: "workbench.agent-host.error.input-not-queued" });
     throw error;
   }
 }
@@ -148,7 +150,7 @@ export function inputsPort(round: (run: AgentRunRef) => Promise<LiveRound>, queu
       input = structuredClone(input);
       const live = await round(run), keep = queue();
       if (facts) {
-        if (!stage || !input.key) throw agentErrors.capability_unavailable("当前运行时不能保留这条补充的来源");
+        if (!stage || !input.key) throw agentErrors.capability_unavailable("Cannot stage the follow-up source", { key: "common.error.invalid" });
         beforeQueue?.();
         await stage(run.session_id, supplementIdentity(input.key, input.text), facts, beforeQueue);
       }

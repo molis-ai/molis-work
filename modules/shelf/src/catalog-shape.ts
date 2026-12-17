@@ -1,5 +1,6 @@
 import { isRecord, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";
 import type { ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobRecord } from './contract.js';
 import { defaultShelfDeviceSettings, isCurrentShelfSettings } from './settings.js';
@@ -7,7 +8,8 @@ import { shelfErrors } from './errors.js';
 
 export const CATALOG_VERSION = 1;
 
-export interface StoredItem extends Omit<ShelfItemRecord, 'hidden' | 'size_bytes' | 'preview_text' | 'relative_path'> {
+export interface StoredItem extends Omit<ShelfItemRecord, 'hidden' | 'size_bytes' | 'preview_text' | 'relative_path' | 'failure_reason'> {
+  failure_reason: ShelfJobRecord["error"];
   hidden: boolean;
   size_bytes: number;
   preview_text: string | null;
@@ -48,6 +50,12 @@ function validPreferences(value: unknown): boolean {
       && typeof layer.revision === "number" && Number.isSafeInteger(layer.revision) && layer.revision >= 0)
     && Object.values(value.receipts).every(validReceipt);
 }
+function validFailure(value: unknown): boolean {
+  return value === null || (isRecord(value) && typeof value.code === "string"
+    && (value.text_key === undefined || typeof value.text_key === "string")
+    && (value.text_args === undefined || (isRecord(value.text_args)
+      && Object.keys(readTextArgs(value.text_args) ?? {}).length === Object.keys(value.text_args).length)));
+}
 export function readCurrentCatalog(value: unknown): CatalogFile {
   const raw = value as Partial<CatalogFile> | null;
   const keys = Object.keys(emptyShelfCatalog());
@@ -55,7 +63,7 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
     || !validPreferences(raw.preferences) || typeof raw.seeded_sample !== 'boolean' || !Array.isArray(raw.items) || !Array.isArray(raw.jobs) || !Array.isArray(raw.clipboard)
     || !(raw.current_clip_id === null || typeof raw.current_clip_id === 'string') || !isCurrentShelfSettings(raw.settings)
     || raw.items.some(item => !item || !Array.isArray(item.source_item_ids) || !Array.isArray(item.children)
-      || !['done', 'failed'].includes(item.status) || !(item.failure_reason === null || typeof item.failure_reason === 'string')
+      || !['done', 'failed'].includes(item.status) || !validFailure(item.failure_reason)
       || typeof item.relative_path!=='string' || typeof item.copy_hash!=='string' || !/^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
       || (item.retained_paths !== undefined && (!Array.isArray(item.retained_paths) || item.retained_paths.some((p: unknown) =>
         typeof p !== "string" || !p.startsWith("files/" + item.item_id + "/") || p.split("/").some(part => !part || part === "." || part === ".."))))
@@ -64,11 +72,11 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
       || (item.artifact_source !== undefined && !isUuid(item.artifact_source?.reference?.version_uuid))
       || !(item.reference_only === undefined || typeof item.reference_only === 'boolean'))
     || new Set(raw.items.map(item=>item.item_id)).size!==raw.items.length
-    || raw.jobs.some(job => !job || !Array.isArray(job.item_ids) || !(job.option_id === null || typeof job.option_id === 'string') || typeof job.runtime !== 'string')
+    || raw.jobs.some(job => !job || !validFailure(job.error) || !Array.isArray(job.item_ids) || !(job.option_id === null || typeof job.option_id === 'string') || typeof job.runtime !== 'string')
     || new Set(raw.jobs.map(job=>job.job_id)).size!==raw.jobs.length
     || raw.clipboard.some(clip => !clip || typeof clip.clip_id !== 'string' || !['url', 'text'].includes(clip.kind)
       || typeof clip.body !== 'string' || typeof clip.created_at !== 'string' || typeof clip.fingerprint !== 'string')) {
-    throw shelfErrors.invalid_file(`Shelf 目录格式不符；期望版本 ${CATALOG_VERSION} 的现行格式。原文件已保留，请恢复当前格式的目录。`);
+    throw shelfErrors.invalid_file(`Invalid Shelf catalog, expected version ${CATALOG_VERSION}`, { key: "common.error.invalid" });
   }
   return raw as CatalogFile;
 }

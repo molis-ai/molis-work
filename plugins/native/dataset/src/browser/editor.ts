@@ -1,5 +1,4 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { DatasetEditedCell } from "../contract.js";
@@ -96,7 +95,7 @@ export function installEditor(page: DatasetPage): void {
       button.textContent = uiText.text("dataset.list.more");
       button.addEventListener("click", () => {
         button.disabled = true;
-        void page.loadVersions(id, undefined, true).catch(error => { button.disabled = false; page.showNote(messageOf(error), true); });
+        void page.loadVersions(id, undefined, true).catch(error => { button.disabled = false; page.showFailure(error); });
       });
       el.versionsEl.append(button);
     }
@@ -203,7 +202,7 @@ export function installEditor(page: DatasetPage): void {
     s.saveTimer = setTimeout(() => {
       if (!scope.alive || seq !== s.editorSeq) return;
       void page.save().catch((error: unknown) => {
-        if (scope.alive && seq === s.editorSeq) page.showNote(messageOf(error) || uiText.text("dataset.save.failed"), true);
+        if (scope.alive && seq === s.editorSeq) page.showFailure(error, uiText.text("dataset.save.failed"));
       });
     }, 400);
   };

@@ -22,7 +22,7 @@ export const WORK_ASSET_RESTORE_ACTOR_ID = "continuity:local-restore";
 
 /** A bundle carries history, not permission to publish into a team. Check before creating its destination as well as before writing. */
 export function assertRestorableArtifactVersions(assets: readonly RestoredArtifactVersion[]): void {
-  if (assets.some(asset => asset.scope === "team_project")) throw new ActionError("actions.forbidden", "恢复包不能授予团队共享权限，请先明确授权共享范围");
+  if (assets.some(asset => asset.scope === "team_project")) throw new ActionError("actions.forbidden", "Restore cannot grant team sharing", { text_key: "workbench.project.error.restore-sharing" });
 }
 
 /**
@@ -40,7 +40,7 @@ export function restoreArtifactVersions(store: LocalProjectDatabase, projectId: 
   const brought = new Set(assets.map(asset => `${asset.artifact_id}@${asset.version}`));
   return store.immediate(() => {
     for (const held of artifacts.query.listArtifacts(projectId)) for (const version of artifacts.query.listArtifactVersions(projectId, held.artifact_id)) {
-      if (!brought.has(`${version.artifact_id}@${version.version}`)) throw new ActionError("actions.input_invalid", "这个项目里已有恢复包之外的成果版本，不能按恢复写入");
+      if (!brought.has(`${version.artifact_id}@${version.version}`)) throw new ActionError("actions.input_invalid", "Project has versions outside the restore package", { text_key: "workbench.project.error.restore-versions" });
     }
     return assets.map(asset => {
       const { owner_actor_id, availability, lifecycle_state, ...record } = asset;

@@ -1,4 +1,4 @@
-import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BriefPage, BriefPageState, WorkBriefHost } from "./types.js";
 
@@ -83,11 +83,23 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
       clearTimeout(timer);
       timer = setTimeout(() => { toasts.innerHTML = ""; }, failed ? 6000 : 2600);
     },
+    failure(error: unknown, steps?: UiFailureSteps) {
+      toasts.innerHTML = renderToast({ message: "", tone: "danger" });
+      const words = toasts.querySelector<HTMLElement>("[data-slot=toast] > span");
+      if (words) molisWorkRequest.show(words, error, uiText.text("work-brief.error.failed"), steps);
+      // Held while pointed at or focused, as the platform's toast is, so its step never leaves from under the pointer.
+      const toast = toasts.firstElementChild;
+      const later = () => { timer = setTimeout(() => { if (toast?.matches(":hover, :focus-within")) later(); else toasts.innerHTML = ""; }, 8000); };
+      clearTimeout(timer);
+      later();
+    },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {
         if (scope.signal.aborted || isAbort(error)) return;
         page.state.busy = "";
-        page.toast(error instanceof Error && error.message ? error.message : uiText.text("work-brief.error.failed"), true);
+        // A write whose outcome is not known is checked by reading the brief again, never by doing it again.
+        const recheck = page.recheck;
+        page.failure(error, recheck ? { check_result: () => page.run(recheck) } : undefined);
         page.render();
       });
     },

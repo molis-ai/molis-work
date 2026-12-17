@@ -134,7 +134,7 @@ export const briefCollection = (partition: string): PluginSyncCollectionDefiniti
     apply(key, value) {
       const selected = decode(key), { row, high } = owner(selected);
       if (row && db.prepare("SELECT 1 FROM brief_next_marks WHERE brief_id = ? AND state = 'running'").get(row.id))
-        throw workBriefErrors.conflict("简报仍有本机操作，原内容已保留");
+        throw workBriefErrors.conflict("A local brief step is still pending", { key: "work-brief.error.sync-pending" });
       const incoming = value === null ? null : portable(value, selected, context.spaceId);
       if (row && row.id !== incoming?.record.id) {
         for (const table of childTables) db.prepare(`DELETE FROM ${table} WHERE brief_id = ?`).run(row.id);

@@ -11,7 +11,7 @@ export interface GoalsBoardPorts {
 function requireManagement(caller: ActionCallContext): void {
   if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
     || caller.user_action?.source !== "management" || !caller.user_action.conversation_ref.trim() || !caller.user_action.message_ref.trim()) {
-    throw new ActionError("goals.management_required", "初始化仅供可信本地管理入口使用");
+    throw new ActionError("goals.management_required", "Board initialization requires a local management action", { text_key: "goals.error.management-required" });
   }
 }
 export const goalsBoardActions = {
@@ -24,7 +24,7 @@ export function createGoalsBoardActionHandlers(projectId: string, ports: GoalsBo
       return ports.initializeBoard({ ...input, project_id: projectId, actor_id: goalActor(caller).actor_id });
     }, { availability(caller) {
       try { requireManagement(caller); return { available: true }; }
-      catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message }; throw error; }
+      catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message, text_key: error.text_key, text_args: error.text_args }; throw error; }
     } }),
   ];
 }

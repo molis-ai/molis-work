@@ -36,21 +36,21 @@ export class AssistantRequests {
     const claim = this.claim(actorId, requestId, workId, false, question.operation);
     if (claim.claimed) return claim;
     const result = claim.result as AssistantSendResult;
-    if (result.question_request?.fingerprint !== question.fingerprint) throw assistantErrors.conflict("The original question request has different input");
+    if (result.question_request?.fingerprint !== question.fingerprint) throw assistantErrors.conflict("Question request reused with different input", { key: "common.error.conflict" });
     return { claimed: false, result };
   }
 
   private claim(actorId: string, requestId: string, workId: string | undefined, stop: boolean, question?: "answer" | "resume-answer"): { claimed: true } | { claimed: false; result: AssistantRequestResult } {
-    if (!/^[A-Za-z0-9-]{8,80}$/.test(requestId)) throw assistantErrors.conflict("Invalid request identifier");
+    if (!/^[A-Za-z0-9-]{8,80}$/.test(requestId)) throw assistantErrors.conflict("Invalid request ID", { key: "common.error.conflict" });
     const inserted = this.db.prepare("INSERT OR IGNORE INTO assistant_requests(actor_id,request_id,work_id,state,created_at) VALUES (?,?,?,'pending',?)")
       .run(actorId, requestId, workId ?? null, this.now().toISOString()).changes;
     if (inserted) return { claimed: true };
     const row = this.db.prepare("SELECT state, result, work_id FROM assistant_requests WHERE actor_id=? AND request_id=?").get(actorId, requestId) as { state: string; result: string | null; work_id: string | null };
-    if (workId !== undefined && row.work_id !== workId) throw assistantErrors.conflict("The request belongs to another Work");
-    if (row.state !== "done" || !row.result) throw assistantErrors.pending_request("The original request is unconfirmed; it was not repeated");
+    if (workId !== undefined && row.work_id !== workId) throw assistantErrors.conflict("Request belongs to another work", { key: "common.error.conflict" });
+    if (row.state !== "done" || !row.result) throw assistantErrors.pending_request("Request acceptance unconfirmed, no replay", { key: "workbench.assistant.error.pending-request" });
     const result = storedResult(row.result);
-    if ((result.outcome === "stopped") !== stop) throw assistantErrors.conflict("The request belongs to another operation");
-    if (("question_request" in result ? result.question_request?.operation : undefined) !== question) throw assistantErrors.conflict("The request belongs to another operation");
+    if ((result.outcome === "stopped") !== stop) throw assistantErrors.conflict("Request belongs to another operation", { key: "common.error.conflict" });
+    if (("question_request" in result ? result.question_request?.operation : undefined) !== question) throw assistantErrors.conflict("Request belongs to another operation", { key: "common.error.conflict" });
     return { claimed: false, result };
   }
 
@@ -65,7 +65,7 @@ export class AssistantRequests {
 
   bindWork(actorId: string, requestId: string, workId: string): void {
     this.db.prepare("UPDATE assistant_requests SET work_id=? WHERE actor_id=? AND request_id=? AND state='pending' AND work_id IS NULL").run(workId, actorId, requestId);
-    if (this.workOf(actorId, requestId) !== workId) throw assistantErrors.conflict("The request belongs to another Work");
+    if (this.workOf(actorId, requestId) !== workId) throw assistantErrors.conflict("Request belongs to another work", { key: "common.error.conflict" });
   }
 
   finishRequest(actorId: string, requestId: string, result: AssistantRequestResult): void {

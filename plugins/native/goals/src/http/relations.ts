@@ -11,11 +11,11 @@ export function goalRelationRoutes(ports: GoalsRoutePorts): PluginRouteBinding[]
   return [
     goalsRoute("goals.relation-add", ports, async (context) => {
       const { body, write } = relationWrite(context);
-      if (body.direction !== "outgoing" && body.direction !== "incoming") throw new ActionError("actions.input_invalid", "请选择准确关系方向");
-      if (typeof body.type !== "string" || !goalRelationTypes.includes(body.type as GoalRelationType)) throw new ActionError("actions.input_invalid", "请选择有效关系类型");
+      if (body.direction !== "outgoing" && body.direction !== "incoming") throw new ActionError("actions.input_invalid", "Invalid relation direction", { text_key: "goals.relation-ui.choose-direction" });
+      if (typeof body.type !== "string" || !goalRelationTypes.includes(body.type as GoalRelationType)) throw new ActionError("actions.input_invalid", "Invalid relation type", { text_key: "goals.relation-ui.choose-relationship-type" });
       const goalId = context.params.goalId!;
       const target = typeof body.target_goal_id === "string" ? body.target_goal_id.trim() : "";
-      if (!target) throw new ActionError("actions.input_invalid", "请选择另一个 Goal");
+      if (!target) throw new ActionError("actions.input_invalid", "Related goal is missing", { text_key: "goals.error.choose-other-goal" });
       const result = await context.actions.invoke(goalsActions.relationAdd, { ...write,
         from_goal_id: body.direction === "outgoing" ? goalId : target,
         to_goal_id: body.direction === "outgoing" ? target : goalId,

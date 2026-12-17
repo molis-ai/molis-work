@@ -121,7 +121,7 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
 
   const jobs = new ShelfRouteJobRegistry(() => { invalidations += 1; });
   t.after(() => jobs.close());
-  const actions = directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "none" })));
+  const actions = directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.model_required", reason: "No usable test model", text_key: "common.error.model-required" })));
   const retainedDisposes: number[] = [];
   const execution = {
     beforeEffect: async () => {},
@@ -178,7 +178,10 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
     params: { job_id: job1Id },
     request: { method: "GET", pathname: `/jobs/${job1Id}`, query: new URLSearchParams(), body: {} },
   });
-  assert.equal((read1.body as { status: string }).status, "cancelled");
+  const cancelled = read1.body as { status: string; error_status: number; error_body: { code: string; text_key: string } };
+  assert.equal(cancelled.status, "cancelled");
+  assert.deepEqual([cancelled.error_status, cancelled.error_body.code, cancelled.error_body.text_key],
+    [409, "shelf.cancelled", "workbench.shelf.error.job-cancelled"]);
 
   const read2Mid = await handlers["shelf.job.read"]!({
     params: { job_id: job2Id },

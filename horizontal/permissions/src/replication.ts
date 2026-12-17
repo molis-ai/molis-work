@@ -10,8 +10,8 @@ type ApprovalRow = ProjectReplicaRow & { project_id: string };
 const decisionColumns = ["decision_id", "project_id", "request_id", "request_key", "record_json", "recorded_at"] as const;
 const ruleColumns = ["id", "project_id", "scope_json", "rule_order", "requires_person", "revision", "state", "created_by", "created_at",
   "reason", "changed_by", "changed_at", "change_reason"] as const;
-const invalid = () => new ActionError("actions.input_invalid", "项目审批的同步内容与原项目或决定不符");
-const collision = () => new ActionError("actions.conflict", "同一审批决定或规则版本有不同内容，原件已保留");
+const invalid = () => new ActionError("actions.input_invalid", "Synced approval does not match its project or decision", { text_key: "common.error.invalid" });
+const collision = () => new ActionError("actions.conflict", "Conflicting synced decision or rule revision", { text_key: "workbench.permissions.error.sync-conflict" });
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const idText = (value: unknown): value is string => typeof value === "string" && value.length <= 240 && value.trim().length > 0;
 const fields = (value: Record<string, unknown>, columns: readonly string[]) =>

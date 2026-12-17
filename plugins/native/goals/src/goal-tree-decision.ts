@@ -1,3 +1,4 @@
+import { planningErrors } from "./module/errors.js";
 import { treeErrors, type TreeErrorCode } from "./goal-tree-errors.js";
 import { requestHash } from "./module/command-support.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,7 +9,7 @@ import type { GoalTreeQueryApplication } from "./goal-tree-query.js";
 import type { GoalTreeInputReader } from "./goal-tree-inputs.js";
 import type { GoalTreeDecisionNormalizer, NormalizedGoalTreeProposalDecision } from "./goal-tree-decision-inputs.js";
 import type { NormalizedGoalTreeProposalItem } from "./proposal-normalizer.js";
-import type { GoalTreeMaterializationConflicts } from "./goal-tree-materialization-conflicts.js";
+import { goalTreeConflict, type GoalTreeMaterializationConflicts } from "./goal-tree-materialization-conflicts.js";
 import type { GoalTreeMaterializationApplication } from "./goal-tree-materialization.js";
 import type { GoalTreeDecisionFollowup } from "./goal-tree-decision-followup.js";
 import { GoalTreeDecisionPlan } from "./goal-tree-decision-plan.js";
@@ -43,7 +44,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
     const proposalId = this.requiredText(
       input.proposal_id,
       "goals.goal_tree_proposal.id_required",
-      "需要指定要决定的 Goal Tree proposal_id",
+      "Missing proposal ID for decision",
     );
     const runtimeActorId = nullableDialogueText(input.runtime_actor_id);
     const hash = requestHash({
@@ -61,7 +62,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
       this.requireGoalsLibrary(input.project_id);
       const proposal = this.ports.query.readNative(input.project_id, proposalId);
       if (proposal.state !== "pending" && proposal.state !== "partially_applied") {
-        throw treeErrors["goals.goal_tree_proposal.decision_not_pending"]("只有仍有待处理条目的 Goal Tree 提案可以继续决定");
+        throw treeErrors["goals.goal_tree_proposal.decision_not_pending"]("Proposal has no pending decisions", { key: "goals.error.proposal-closed" });
       }
       const { decisions, itemsById, planningConflicts } = this.plan.prepare(input, proposal, authority);
 
@@ -95,15 +96,13 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
         if (decision.decision === "revise") continue;
         const planningConflict = planningConflicts.get(item.item_id);
         if (planningConflict) {
-          if (wholeConfirmation) {
-            this.plan.abortWholeConfirmation(item, {
-              code: planningConflict.code,
-              message: planningConflict.message,
-              goal_ids: planningConflict.goal_ids,
-              relation_ids: planningConflict.relation_ids,
-              path: planningConflict.path,
-            });
-          }
+          const conflict = {
+            ...goalTreeConflict(planningConflict.code, planningErrors[planningConflict.code].key),
+            goal_ids: planningConflict.goal_ids,
+            relation_ids: planningConflict.relation_ids,
+            path: planningConflict.path,
+          };
+          if (wholeConfirmation) this.plan.abortWholeConfirmation(item, conflict);
           this.ports.governance.records.recordGoalTreeItemDecision({
             project_id: input.project_id,
             proposal_id: proposal.proposal_id,
@@ -113,13 +112,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
             authority,
             runtime_actor_id: runtimeActorId,
             reason: decision.reason,
-            conflict: {
-              code: planningConflict.code,
-              message: planningConflict.message,
-              goal_ids: planningConflict.goal_ids,
-              relation_ids: planningConflict.relation_ids,
-              path: planningConflict.path,
-            },
+            conflict,
             materialized_objects: [],
             revision_proposal_id: null,
             at: now,
@@ -132,7 +125,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
           if (wholeConfirmation) {
             this.plan.abortWholeConfirmation(item, {
               code: "goals.goal_tree_proposal.baseline_changed",
-              message: "条目依赖的 Molis Work 事实已经变化",
+              message: "Proposal item baseline changed",
               objects: conflicts,
             });
           }
@@ -193,9 +186,8 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
           } catch (error) {
             if (wholeConfirmation && error instanceof ActionError) {
               this.plan.abortWholeConfirmation(entry.item, {
-                code: error.code,
-                message: error.message,
-                ...(error.details ?? {}),
+                ...error.details,
+                ...goalTreeConflict(error.code, error.text_key ?? "common.error.invalid", error.text_args),
               });
             }
             throw error;
@@ -223,7 +215,8 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
         const blocking = graph.issues.filter((issue) =>
           issue.code === "goals.planning.part_of_cycle" || issue.code === "goals.planning.dependency_cycle" || issue.code === "goals.planning.execution_cycle");
         if (blocking[0]) {
-          throw treeErrors[blocking[0].code as "goals.planning.part_of_cycle" | "goals.planning.dependency_cycle" | "goals.planning.execution_cycle"](blocking[0].message, {
+          const failure = planningErrors[blocking[0].code];
+          throw treeErrors[blocking[0].code as "goals.planning.part_of_cycle" | "goals.planning.dependency_cycle" | "goals.planning.execution_cycle"](failure.message, { key: failure.key }, {
             goal_ids: blocking[0].goal_ids,
             relation_ids: blocking[0].relation_ids,
           });
@@ -306,11 +299,11 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
   }
 
   private requireGoalsLibrary(projectId: string): void {
-    if (!this.ports.goals.query.getBoard(projectId)) throw treeErrors["goals.board.not_found"](`这个项目还没有初始化目标资料库: ${projectId}`);
+    if (!this.ports.goals.query.getBoard(projectId)) throw treeErrors["goals.board.not_found"]("Goal board not initialized for project", { key: "goals.error.board.not-found" });
   }
   private requiredText(value: string, code: TreeErrorCode, message: string): string {
     const text = value.trim();
-    if (!text) throw treeErrors[code](message);
+    if (!text) throw treeErrors[code](message, { key: "common.error.invalid" });
     return text;
   }
 }

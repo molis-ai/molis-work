@@ -1,7 +1,7 @@
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { hasStoredPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
@@ -334,7 +334,7 @@ function renderDynamicPluginSettingsHtml(
   const resolve = manifestWordResolver(plugin.localePacks, locale);
   const resolveEntryText = (ref: TextRef, fallback: string): string => {
     if ("literal" in ref) return ref.literal;
-    if (ref.key.startsWith("common.") || ref.key.startsWith("workbench.")) {
+    if (isPlatformTextKey(ref.key)) {
       return readWorkbenchText(ref.key, locale, ref.args);
     }
     return resolve
@@ -426,7 +426,7 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
   // person's projects only (S-personal-partition-reserved).
   const personProjects = projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
   if (capabilitySection && contextProjectId && !contextProject) {
-    sendJson(response, 404, { error: "找不到所选项目，请返回能力库重新选择。" });
+    sendLocalWebRefusal(response, new ActionError("actions.missing", "Selected catalog project missing", { text_key: "workbench.web.error.catalog-project" }));
     return true;
   }
   const capabilities = capabilitySection && serverOptions.homeDirectory ? await capabilitiesView({ section: capabilitySection, url,
@@ -471,7 +471,7 @@ interface InactiveExternalSettingsPlugin {
   readonly label: string;
   readonly isHomeScoped: boolean;
   readonly record: PluginInstanceRecord | null;
-  readonly supervisorState: { readonly status: string; readonly code: string | null; readonly message: string | null } | null;
+  readonly supervisorState: { readonly status: string; readonly code: string | null } | null;
   readonly recoveryError: string | null;
   readonly navItem: DynamicPluginSettingsNavItem;
 }
@@ -545,9 +545,9 @@ async function findInactiveExternalSettingsPlugin(
       molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }),
       async runtime => {
         const installed = currentInstalledPluginHost(runtime.store, runtime.project_id);
-        const recoveryError = installed?.recoveryErrors.get(manifest.plugin_uuid) ?? null;
+        const recoveryError = installed?.recoveryErrors.code(manifest.plugin_uuid) ?? null;
         let projectRecord: PluginInstanceRecord | null = null;
-        let supervisorState: { readonly status: string; readonly code: string | null; readonly message: string | null } | null = null;
+        let supervisorState: { readonly status: string; readonly code: string | null } | null = null;
         for (const platform of await projectPlatforms(runtime.store, runtime.project_id)) {
           projectRecord ??= platform.runtime.list().find(row => row.plugin_id === manifest.plugin_uuid) ?? null;
           supervisorState ??= platform.supervisor.state(manifest.plugin_uuid);
@@ -600,7 +600,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       const dynamicPlugins = await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject));
       const target = dynamicPlugins.find((item): item is DiscoveredDynamicSettingsEntries => item.kind === "entries" && item.plugin_id === pluginId && item.scope === body.scope
         && item.record.install_id === body.plugin_install_id && item.record.installation_generation === body.installation_generation && item.record.manifest_digest === body.manifest_digest);
-      if (!target || projectId && !contextProject) throw new ActionError("actions.provider_changed", "这份插件设置已变化，请重新打开");
+      if (!target || projectId && !contextProject) throw new ActionError("actions.provider_changed", "Plugin settings changed", { text_key: "workbench.web.error.plugin-settings-changed" });
       const projectRef = contextProject
         ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id })
         : undefined;

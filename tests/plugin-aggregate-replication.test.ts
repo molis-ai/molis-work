@@ -47,7 +47,7 @@ test('Form transfers captured questions, idempotent submissions and tombstones; 
   const merged=b.update(form.id,{title:'过期写入',questions:saved.questions,read_version:saved.version,edited:[]});
   assert.deepEqual([merged.title,merged.questions.map(q=>q.id)],['过期写入',['q',extra]]);
   f.send(rb,ra);assert.deepEqual(a.get(form.id).questions,merged.questions);
-  a.delete(form.id);f.send(ra,rb);assert.throws(()=>b.get(form.id),/找不到/);
+  a.delete(form.id);f.send(ra,rb);assert.throws(()=>b.get(form.id),{code:"form.not_found",text_key:"form.error.not-found"});
   assert.ok(edited.questions.length===1);
 });
 
@@ -180,7 +180,7 @@ test('Decision 105: a copy lacking declared fields keeps this device\'s values; 
   // `description` is NOT NULL without a default: such a record is held, nothing of it written, and the full copy settles it.
   const r=a.create({title:'第三稿'});a.update(r.id,{description:'说明'});const o=ra.next()!,lacking=wire(o.value);delete lacking.record.description;
   const third=f.nextRevision();ra.receive({...o,revision:third});rb.receive({...o,revision:third,value:lacking});
-  assert.equal(rb.counts().conflicts,1);assert.throws(()=>b.get(r.id),/找不到/);
+  assert.equal(rb.counts().conflicts,1);assert.throws(()=>b.get(r.id),{code:"ppt.not_found",text_key:"ppt.error.not-found"});
   // A later full copy takes the held one's place; choosing it writes the record.
   rb.receive({...o,operationId:crypto.randomUUID(),revision:f.nextRevision()});assert.equal(rb.counts().conflicts,1);
   rb.resolve(rb.conflicts()[0]!.key,'remote');assert.equal(rb.counts().conflicts,0);
@@ -224,7 +224,7 @@ test('Lingguang waits for missing sparks before restoring a conversation',t=>{
   const f=fixture(t),a=f.open(openLingguangStore,0),b=f.open(openLingguangStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const spark=a.create({title:'关联想法'}),conversation=a.openConversation([spark.id]);
   const first=ra.next()!;ra.receive({...first,revision:1});const second=ra.next()!;assert.match(second.key,/conversation/);
-  rb.receive({...second,revision:1});assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.conversation(conversation.conversation.id),/找不到/);
+  rb.receive({...second,revision:1});assert.equal(rb.conflicts()[0]?.waiting,true);assert.throws(()=>b.conversation(conversation.conversation.id),{code:"lingguang.not_found",text_key:"lingguang.error.conversation-not-found"});
   rb.receive({...first,revision:2});rb.retryWaiting!();assert.equal(rb.counts().conflicts,0);assert.equal(b.conversation(conversation.conversation.id).sparks[0]!.id,spark.id);assert.equal(rb.next(),null);
 });
 

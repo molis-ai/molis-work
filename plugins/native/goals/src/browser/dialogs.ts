@@ -1,6 +1,6 @@
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import { elementOf, messageOf } from "./dom.js";
+import { elementOf } from "./dom.js";
 import type { Route } from "./types.js";
 
 export interface DialogsHost {
@@ -186,7 +186,7 @@ export function dialogsClient(host: DialogsHost) {
       clearCollectionUiState();
       navigate(route((intent.trashed ? "/trash/goals/" : "/goals/") + encodeURIComponent(intent.goalId)));
     } catch (error) {
-      trashError.textContent = messageOf(error) || globalThis.t.text("goals.dialogs-client.action-failed-check-try-again");
+      molisWorkRequest.show(trashError, error, globalThis.t.text("goals.dialogs-client.action-failed-check-try-again"));
       trashError.hidden = false;
     } finally {
       if (!redirecting) setTrashPending(false);
@@ -339,7 +339,7 @@ export function dialogsClient(host: DialogsHost) {
         navigate(route(result.goal_path));
       } catch (error) {
         if (formError) {
-          formError.textContent = messageOf(error) || globalThis.t.text("goals.dialogs-client.create-failed-retry");
+          molisWorkRequest.show(formError, error, globalThis.t.text("goals.dialogs-client.create-failed-retry"));
           formError.hidden = false;
         }
         if (submit) submit.disabled = false;

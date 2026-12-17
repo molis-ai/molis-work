@@ -29,7 +29,7 @@ function exactJson(input: unknown): string {
     const text = canonicalJsonText(input);
     if (text !== undefined && isDeepStrictEqual(JSON.parse(text), input)) return text;
   } catch { /* Unsupported or cyclic values cannot become a smaller, more permissive JSON proposal. */ }
-  throw agentErrors.delegation_invalid("授权参数必须是完整的 JSON，不能省略或转换其中的值");
+  throw agentErrors.delegation_invalid("Delegation arguments must round-trip as JSON", { key: "common.error.invalid" });
 }
 
 /** Freeze before the first await. Display labels never resolve an owner or grant a scope. */
@@ -37,7 +37,7 @@ export function prepareActionDelegation(proposal: WorkActionProposal, control: R
   const inputJson = exactJson(proposal.input), input = JSON.parse(inputJson) as unknown;
   const { work_epoch: workEpoch, confirmation_required: required } = proposal;
   const mcpScope = proposal.mcp_scope && structuredClone(proposal.mcp_scope);
-  if (!workEpoch || typeof required !== "boolean") throw agentErrors.delegation_invalid("动作判定缺少原工作版本或确认规则");
+  if (!workEpoch || typeof required !== "boolean") throw agentErrors.delegation_invalid("Action decision lacks a work epoch or confirmation policy", { key: "common.error.invalid" });
   const view = structuredClone(proposal.view), extracted = extractActionDelegation(view.action, input);
   const ownerEntries: Array<[string, AgentDelegationTargetOwner | null]> = [], fences: Array<() => void> = [];
   if (extracted.state === "resolved" && view.action.delegation && view.action.delegation !== "confirmation-only") {
@@ -60,13 +60,13 @@ export function prepareActionDelegation(proposal: WorkActionProposal, control: R
     let matchedObject = false;
     const current = () => {
       assertCurrent(); requireSynchronous(permission.assertCurrent());
-      if (permission.work_epoch !== workEpoch) throw agentErrors.delegation_changed("原轮次所属的工作版本已变化，不能沿用新工作授权");
+      if (permission.work_epoch !== workEpoch) throw agentErrors.delegation_changed("Run and delegation have different work epochs", { key: "workbench.agent-host.error.work-changed" });
       if (matchedObject) for (const check of fences) requireSynchronous(check());
     };
     current();
     let decision: ActionDecision;
     const isRead = view.operation === "query" && view.action.effect === "read";
-    if (!isRead && permission.mode === "read-only") throw agentErrors.review_not_permitted("当前工作只允许读取，不能批准或执行改动");
+    if (!isRead && permission.mode === "read-only") throw agentErrors.review_not_permitted("Read-only work cannot approve or execute a change", { key: "workbench.agent-host.error.work-read-only" });
     else if (required) decision = { state: "confirm", reason: "required" };
     else if (isRead) decision = { state: "read" };
     else if (permission.mode === "original") decision = { state: "original" };

@@ -137,11 +137,15 @@ test("S-conversation-attachments CATT-06 a round's pictures come only from the c
   const image = (material_id: string, attachment = ref(), media_type = "image/png") => ({ material_id, title: `${material_id}.png`, attachment, media_type });
   const owned = { attachmentImage: async () => ({ media_type: "image/png", bytes: pixel }) };
   assert.deepEqual(await attachedImages({ image_materials: [image("one")] }, owned), [{ material_id: "one", bytes: pixel }]);
-  await assert.rejects(attachedImages({ image_materials: [image("one")] }, {}), /还不能把图片交给模型/);
-  await assert.rejects(attachedImages({ image_materials: [image("one", ref("project_file"))] }, owned), /不是这里添加的图片/);
-  await assert.rejects(attachedImages({ image_materials: [image("one", ref(), "image/jpeg")] }, owned), /不是能给模型看的图片/);
+  await assert.rejects(attachedImages({ image_materials: [image("one")] }, {}),
+    { code: "agent.capability_unavailable", kind: "invalid", text_key: "workbench.agent-host.error.images-unsupported" });
+  await assert.rejects(attachedImages({ image_materials: [image("one", ref("project_file"))] }, owned),
+    { code: "agent.capability_unavailable", kind: "invalid", text_key: "workbench.agent-host.error.image-source", text_args: { title: "one.png" } });
+  await assert.rejects(attachedImages({ image_materials: [image("one", ref(), "image/jpeg")] }, owned),
+    { code: "agent.capability_unavailable", kind: "invalid", text_key: "workbench.agent-host.error.image-type", text_args: { title: "one.png" } });
   await assert.rejects(attachedImages({ image_materials: [image("one")] }, { attachmentImage: async () => { throw Object.assign(new Error("找不到这个附件"), { code: "material.attachment.not_found" }); } }), notFound);
-  await assert.rejects(attachedImages({ image_materials: [image("one"), image("one")] }, owned), /重复的图片/);
+  await assert.rejects(attachedImages({ image_materials: [image("one"), image("one")] }, owned),
+    { code: "agent.capability_unavailable", kind: "invalid", text_key: "workbench.agent-host.error.images-duplicate" });
   // Work counts no pictures of its own (BLIND-20): seven different ones are read for the round, and the runtime says if it takes fewer.
   assert.equal((await attachedImages({ image_materials: Array.from({ length: 7 }, (_, index) => image(`p${index}`)) }, owned)).length, 7);
 });

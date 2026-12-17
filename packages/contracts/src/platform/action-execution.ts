@@ -19,12 +19,12 @@ export function validActionExecutionPolicy(value: unknown): value is ActionExecu
     && (policy.cost === undefined || (typeof policy.cost === "string" && ["none", "metered", "unknown"].includes(policy.cost)));
 }
 
-export function requireSynchronous<T>(value: T, message = "此操作需要异步调用"): Exclude<T, PromiseLike<unknown>> {
+export function requireSynchronous<T>(value: T, message = "This operation requires an asynchronous call"): Exclude<T, PromiseLike<unknown>> {
   if (value && (typeof value === "object" || typeof value === "function") && "then" in value
     && typeof value.then === "function") {
     // A rejected policy promise must not become an unhandled rejection after rejecting this call.
     void Promise.resolve(value).catch(() => undefined);
-    throw new ActionError("actions.async_required", message);
+    throw new ActionError("actions.async_required", message, { text_key: "common.error.internal" });
   }
   return value as Exclude<T, PromiseLike<unknown>>;
 }

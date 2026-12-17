@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SyncRecoveryRecord } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type {
   Available,
@@ -219,7 +220,7 @@ export function mount(root: HTMLElement) {
           } catch (failure) {
             if (live(token, generation)) {
               error.hidden = false;
-              error.textContent = (failure as Error).message;
+              molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
             }
           } finally {
             more.disabled = busy;
@@ -267,7 +268,7 @@ export function mount(root: HTMLElement) {
             if (live(token, generation)) {
               partition = filter.value = group.displayedPartition || "";
               error.hidden = false;
-              error.textContent = (failure as Error).message;
+              molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
             }
           } finally {
             if (pageRead === token) {
@@ -323,7 +324,7 @@ export function mount(root: HTMLElement) {
             sheet("workbench.settings-sync.local-history", body, []);
           } catch (failure) {
             error.hidden = false;
-            error.textContent = (failure as Error).message;
+            molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
           }
         }),
       );
@@ -451,9 +452,9 @@ export function mount(root: HTMLElement) {
       }
     } catch (failure) {
       if (root.isConnected) {
-        error.textContent = (failure as Error).message;
+        molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
         error.hidden = false;
-        retry.hidden = false;
+        retry.hidden = Boolean(stepOf(failure));
         status.dataset.syncComplete = "false";
         status.textContent = readText("workbench.settings-sync.sync-temporarily-unavailable");
         status.classList.remove("mw-loading");
@@ -478,9 +479,9 @@ export function mount(root: HTMLElement) {
     } catch (failure) {
       if (!root.isConnected || generation !== readGeneration) return;
       retryAction = load;
-      error.textContent = (failure as Error).message;
+      molisWorkRequest.show(error, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: () => void load() });
       error.hidden = false;
-      retry.hidden = false;
+      retry.hidden = Boolean(stepOf(failure));
       status.dataset.syncComplete = "false";
       status.textContent = readText("workbench.settings-sync.sync-temporarily-unavailable");
       status.classList.remove("mw-loading");

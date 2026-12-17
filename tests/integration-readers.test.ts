@@ -96,7 +96,8 @@ test("installed readers use the selected account and public fetch, and cannot ov
     assert.equal(mail.files[0]?.bytes?.toString(), "/letters/7");
     assert.deepEqual(sent, ["https://api.example-feed.com/book", "https://api.example-feed.com/letters/7"]);
     const second = add();
-    await assert.rejects(readOnboardingMail(home, { kind: "mail", selected: true }), /请选择/);
+    await assert.rejects(readOnboardingMail(home, { kind: "mail", selected: true }),
+      { code: "actions.input_invalid", text_key: "workbench.context-onboarding.error.mail-choice" });
     await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: second.connection_id }, {
       ...ports, beforeSave: () => { withConnectorConnections(home, store => store.disconnect(second.connection_id)); },
     }), { code: "artifacts.document.connection_revoked" });

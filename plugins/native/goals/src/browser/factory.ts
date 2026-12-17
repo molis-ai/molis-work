@@ -87,6 +87,14 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
 
   const { scope, route, showToast } = host;
   const signal = scope.signal;
+  // The frame owns the controls and the click handlers for the failure it received.
+  const failureToast = document.createElement("div");
+  failureToast.className = "mw-toast mw-toast--host goal-failure-toast";
+  failureToast.dataset.failureToast = "";
+  failureToast.setAttribute("role", "status");
+  root.append(failureToast);
+  scope.own(() => failureToast.remove());
+  const showError = (fallback: string, error?: unknown) => molisWorkRequest.toast(failureToast, error, fallback);
   const q = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
   const boardView = root.dataset.boardView || "current";
   document.body.classList.add("immersive-workbench");
@@ -279,7 +287,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
 
   const eventDocument = eventDocumentClient({
     documentPane, route, isAbortError,
-    showError: (message) => showToast(message, true),
+    showError,
     showStatus: (message) => showToast(message, false),
     references: host,
     surfaceFor: host.surfaceFor,
@@ -309,7 +317,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
       return response;
     },
     recordGone: (goalId) => host.recordGone?.(goalId),
-    showError: (message) => showToast(message, true),
+    showError,
     afterReplace: () => {
       page.documentReplaceGeneration += 1;
       relation.updateAllRelationFormPreviews();
@@ -337,7 +345,6 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     refreshBoard: (force) => refresh.refreshBoard(force),
     requireFormFacts,
     showFactorReceipt: (...args) => refresh.showFactorReceipt(...args),
-    humanDecisionError: (...args) => proposal.humanDecisionError(...args),
   });
   const goalPageBase = () => route(trashView ? "/trash/goals/" : archiveView ? "/archive/goals/" : "/goals/");
   const goalPageUrl = (goalId: string) => goalPageBase() + encodeURIComponent(goalId);
@@ -349,7 +356,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
     clearCurrentGoalUiState: () => { try { sessionStorage.removeItem(storageKey("current")); } catch { /* ignore storage failure */ } },
     navigate,
   });
-  const lifecycle = lifecycleClient({ route, showToast, navigate });
+  const lifecycle = lifecycleClient({ route, showError, navigate });
   const momentum = momentumClient({
     workspace: root, documentCollection, route, readPageFragment,
     selectGoal: (goalId) => navigation.selectGoal(goalId),

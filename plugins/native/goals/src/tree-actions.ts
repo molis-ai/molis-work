@@ -15,7 +15,7 @@ function authority(caller: ActionCallContext): GoalTreeProposalDecisionAuthority
   const p = caller.user_action;
   if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
     || !p?.conversation_ref.trim() || !p.message_ref.trim() || (p.source !== "web" && p.source !== "management")) {
-    throw new ActionError("goals.goal_tree_proposal.untrusted_actor", "结构审批需要受保护入口提供真实用户及操作出处；模型自报确认无效");
+    throw new ActionError("goals.goal_tree_proposal.untrusted_actor", "Proposal approval lacks a verified user action", { text_key: "goals.error.decision-person-only" });
   }
   return { actor_id: caller.actor_id, actor_kind: "user", authority_source: p.source,
     conversation_ref: p.conversation_ref, message_ref: p.message_ref,
@@ -33,7 +33,7 @@ export function createGoalsTreeActionHandlers(tree: GoalTreeApplicationApi, proj
       ...input, project_id: projectId, authority: authority(caller), runtime_actor_id: caller.audit_actor_id }), {
       availability(caller) {
         try { authority(caller); return { available: true }; }
-        catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message }; throw error; }
+        catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message, text_key: error.text_key, text_args: error.text_args }; throw error; }
       },
     }),
   ];

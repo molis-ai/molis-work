@@ -24,7 +24,7 @@ export function registerLibraryActions<C extends Call>(register: Register<C>, po
     register(agentHostCapabilities.saveMcp, async (context, [runtimeId, input]) => {
       const authority = await ports.authority(context);
       // A stdio server is a process started in its directory: a read-write folder only, as a round (SSC-15); a read-only one is refused as such.
-      if (input.transport === "stdio") placeOf(input.directory, authority, [], "MCP 进程目录必须是当前项目的授权工作区");
+      if (input.transport === "stdio") placeOf(input.directory, authority, []);
       const { library, owner } = ports.agentHost(context).mcpLibrary(runtimeId, authority);
       await context.invocation.beforeEffect();
       // Every check passed: a default location not made yet is made for the process (§3 「碰磁盘的调用方」).
@@ -40,7 +40,7 @@ export function registerLibraryActions<C extends Call>(register: Register<C>, po
       let starts: string | undefined;
       if (action === "connect") {
         const server = (await library.list(owner)).find(item => item.id === id);
-        if (server?.transport === "stdio" && !authority.authorizedDirectories.includes(server.directory?.canonical_path ?? "")) throw agentErrors.directory_unauthorized("MCP 的原工作区已不可用，请重新配置");
+        if (server?.transport === "stdio" && !authority.authorizedDirectories.includes(server.directory?.canonical_path ?? "")) throw agentErrors.directory_unauthorized("MCP workspace is no longer authorized", { key: "workbench.agent-host.error.service-folder-missing" });
         starts = server?.transport === "stdio" ? server.directory?.canonical_path : undefined;
       }
       await context.invocation.beforeEffect();

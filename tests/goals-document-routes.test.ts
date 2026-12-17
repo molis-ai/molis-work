@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -7,7 +8,12 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { goalsManifest, goalsReadRouteOf, goalsPageRouteOf, type GoalsReadRoute } from "@molis-ai/molis-work-plugin-goals";
 import { matchDeclaredPageRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { createGoalsFragmentRenderer, renderGoalsReadRoute, renderGoalsReadRequest, renderGoalsPageRequest, type GoalsReadRenderers } from "@molis-ai/molis-work-plugin-goals/page";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { pluginDocument } from "./fixtures/plugin-documents.js";
+
+const packs = chinesePagePacks("goals");
+const words = pageTextForPacks("zh", packs);
 
 /** The Host's match of a request, as the Host makes it: one matcher over the plugins' declared page routes (T-116). */
 const matchOf = (path: string) => { const url = new URL(path, "http://fixture.test"); return matchDeclaredPageRoute([goalsManifest], url.pathname, url.searchParams); };
@@ -40,7 +46,8 @@ test("fragment composition selects the correct owner and preserves collection re
   assert.deepEqual(calls, [], "Rejected surfaces do not invoke an owner or prefixer");
 });
 
-test("Workbench request dispatch rejects invalid requests before reading views or loading Project operations", async () => {
+test("Workbench request dispatch rejects invalid requests before reading views or loading Project operations", async t => {
+  t.after(installTextForTest({ locale: "zh", packs }));
   const view = { goals: [{ goal: { goal_id: "current" } }], archived_goals: [{ goal: { goal_id: "archived" } }],
     trashed_goals: [{ goal: { goal_id: "trash" } }] };
   let reads = 0, renders = 0;
@@ -51,10 +58,10 @@ test("Workbench request dispatch rejects invalid requests before reading views o
   for (const [method, path] of [["POST", "/goals/current"], ["GET", "/unrelated"], ["GET", "/decisions"]]) {
     assert.equal(await request(method, path), null);
   }
-  assert.deepEqual(await request("GET", "/goals/%"), { status: 404, error: "Goal 页面不存在" });
+  assert.deepEqual(await request("GET", "/goals/%"), { status: 404, error: words("common.error.not-found") });
   assert.equal(reads, 0);
   assert.equal(renders, 0);
-  assert.deepEqual(await request("GET", "/goals/missing"), { status: 404, error: "找不到这个 Goal: missing" });
+  assert.deepEqual(await request("GET", "/goals/missing"), { status: 404, error: words("goals.error.not-found") });
   assert.equal(reads, 1);
   assert.equal(renders, 0, "Missing Goals never load asynchronous page resources");
   for (const [path, goalId, archiveView, trashView] of [
@@ -69,44 +76,46 @@ test("Workbench request dispatch rejects invalid requests before reading views o
     assert.ok(result && "html" in result);
     assert.deepEqual(JSON.parse(result.html), { ...(goalId ? { goalId } : {}), archiveView, trashView });
   }
-  assert.deepEqual(await request("GET", "/trash/goals/current"), { status: 404, error: "找不到这个 Goal: current" });
+  assert.deepEqual(await request("GET", "/trash/goals/current"), { status: 404, error: words("goals.error.not-found") });
   let ownerLoads = 0;
   const load = () => { ownerLoads++; throw new Error("Owner load"); };
   const create = (): GoalsReadRenderers => { throw new Error("Renderers are created only after the owners load"); };
   const read = (method: string, path: string) => renderGoalsReadRequest(method, matchOf(path), load, create);
   assert.equal(await read("POST", "/api/goals/current/document"), null);
   assert.equal(await read("GET", "/api/board"), null);
-  assert.deepEqual(await read("GET", "/api/goals/%/document"), { status: 404, error: "Goal 内容不存在" });
-  assert.deepEqual(await read("GET", "/api/board/refresh?view=bad"), { status: 400, error: "Goal 正文集合无效" });
+  assert.deepEqual(await read("GET", "/api/goals/%/document"), { status: 404, error: words("common.error.not-found") });
+  assert.deepEqual(await read("GET", "/api/board/refresh?view=bad"), { status: 400, error: words("goals.error.goal-view") });
   assert.equal(ownerLoads, 0);
   await assert.rejects(read("GET", "/api/board/refresh"), /Owner load/);
   assert.equal(ownerLoads, 1, "Recognized requests propagate provider failures to the existing HTTP error boundary");
 });
 
-test("declared route matches decode once, preserve collection/offset boundaries and leave unrelated paths alone", () => {
+test("declared route matches decode once, preserve collection/offset boundaries and leave unrelated paths alone", t => {
+  t.after(installTextForTest({ locale: "zh", packs }));
   const read = (path: string) => goalsReadRouteOf(matchOf(path));
   assert.deepEqual(read("/api/goals/goal%252Fname/document?view=archive"), { route: { kind: "document", goal_id: "goal%2Fname", collection: "archive" } });
   assert.deepEqual(read("/api/board/refresh?goal_id=%20one%20&view=trash"), { route: { kind: "refresh", goal_id: "one", collection: "trash" } });
   assert.deepEqual(read("/api/board/momentum?goal_id=%20&view=archive"), { route: { kind: "momentum", goal_id: "", collection: "archive" } });
-  assert.deepEqual(read("/api/goals/%/document?view=bad"), { status: 404, error: "Goal 内容不存在" });
+  assert.deepEqual(read("/api/goals/%/document?view=bad"), { status: 404, error: words("common.error.not-found") });
   for (const path of ["/api/goals/one/draft", "/api/goals/one/panels/progress", "/api/goals/one/records", "/api/goals/one/quick-record", "/api/goals/one/record-events", "/api/goals/a/b/document", "/api/goals/one/document/", "/api/board"]) assert.equal(read(path), null, path);
   const page = (path: string) => goalsPageRouteOf(matchOf(path));
   assert.deepEqual(page("/"), { route: { collection: "current" } });
   assert.deepEqual(page("/archive"), { route: { collection: "archive" } });
   assert.deepEqual(page("/trash/goals/a%252Fb"), { route: { collection: "trash", goal_id: "a%2Fb" } });
-  assert.deepEqual(page("/goals/%"), { status: 404, error: "Goal 页面不存在" });
+  assert.deepEqual(page("/goals/%"), { status: 404, error: words("common.error.not-found") });
   for (const path of ["/decisions", "/settings/planning", "/goals/a/b", "/archive/", "/projects/one/goals/a"]) assert.equal(page(path), null, path);
   // RAC-2681: a declared parameter over the limit is refused, never cut; and another plugin's route is not Goals' to read.
   const long = "g".repeat(257);
-  assert.deepEqual(page("/goals/" + long), { status: 404, error: "Goal 页面不存在" });
-  assert.deepEqual(read("/api/goals/" + long + "/document"), { status: 404, error: "Goal 内容不存在" });
-  assert.deepEqual(read("/api/board/refresh?goal_id=" + long), { status: 400, error: "Goal 请求参数无效" });
+  assert.deepEqual(page("/goals/" + long), { status: 404, error: words("common.error.not-found") });
+  assert.deepEqual(read("/api/goals/" + long + "/document"), { status: 404, error: words("common.error.not-found") });
+  assert.deepEqual(read("/api/board/refresh?goal_id=" + long), { status: 400, error: words("common.error.invalid") });
   const other = { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", kind: "page" as const, route_id: "goal-page", params: { goal_id: "a" } };
   assert.equal(goalsPageRouteOf(other), null);
   assert.equal(goalsReadRouteOf({ ...other, route_id: "board-refresh" }), null);
 });
 
-test("Workbench routes call only the selected owner with exact inputs and retain empty/missing response semantics", () => {
+test("Workbench routes call only the selected owner with exact inputs and retain empty/missing response semantics", t => {
+  t.after(installTextForTest({ locale: "zh", packs }));
   const calls: Array<{ owner: string; args: unknown[] }> = [];
   const owner = (name: string) => (...args: unknown[]) => { calls.push({ owner: name, args }); return "<section>" + name + "</section>"; };
   const renderers: GoalsReadRenderers = { refresh: owner("refresh"), momentum: owner("momentum"), document: owner("document") };
@@ -122,7 +131,7 @@ test("Workbench routes call only the selected owner with exact inputs and retain
     assert.deepEqual(calls, [{ owner: name, args }]);
   }
   assert.deepEqual(renderGoalsReadRoute({ kind: "refresh", collection: "current" }, { ...renderers, refresh: () => "" }), { status: 200, html: "" });
-  assert.deepEqual(renderGoalsReadRoute({ kind: "document", collection: "current", goal_id: "missing" }, { ...renderers, document: () => "" }), { status: 404, error: "找不到这个 Goal: missing", code: "goals.not_found" });
+  assert.deepEqual(renderGoalsReadRoute({ kind: "document", collection: "current", goal_id: "missing" }, { ...renderers, document: () => "" }), { status: 404, error: words("goals.error.not-found"), code: "goals.not_found" });
 });
 
 test("Goal document HTTP routes retain bad-encoding, collection, offset, missing-content and response-header behavior", async t => {
@@ -136,27 +145,32 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
   const projectOrigin = `${origin}/projects/${encodeURIComponent(DEMO_PROJECT_ID)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   // A missing Goal's document answers Goals' own code, so the page tells it apart from other 404s (PG094-09).
-  const cases: [string, number, string | { error: string; code: string } | null][] = [
+  const words = pageText("zh");
+  const invalid = { code: "actions.input_invalid", text_key: "common.error.invalid" };
+  const missing = { code: "actions.missing", text_key: "workbench.web.error.content-missing" };
+  const unknownRoute = { code: "actions.missing", text_key: "workbench.project-platform-routes.page-api-not-found" };
+  const unknownPage = { code: "actions.missing", text_key: "workbench.project-navigation.page-not-found" };
+  const cases: [string, number, { code: string; text_key: string } | null][] = [
     ["/api/board/refresh", 200, null], ["/api/board/momentum", 200, null],
-    ["/api/board/refresh?view=bad", 400, "Goal 正文集合无效"],
-    ["/api/board/momentum?view=trash", 400, "Goal 推进态势集合无效"],
+    ["/api/board/refresh?view=bad", 400, invalid],
+    ["/api/board/momentum?view=trash", 400, invalid],
     ["/api/goals/V1/document", 200, null],
-    ["/api/goals/%/document?view=bad", 404, "页面内容不存在"],
-    ["/api/goals/V1/document?view=", 400, "Goal 正文集合无效"],
-    ["/api/goals/missing/document", 404, { error: "找不到这个 Goal: missing", code: "goals.not_found" }],
+    ["/api/goals/%/document?view=bad", 404, missing],
+    ["/api/goals/V1/document?view=", 400, invalid],
+    ["/api/goals/missing/document", 404, { ...missing, code: "goals.not_found" }],
     ["/api/goals/V1/document?offset=-1", 200, null],
     // Outside a project there is no Goals instance to ask since batch 41 (its Home half went with the method library), so the Host's
     // own 404 answers instead of the plugin's.
-    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/records", 404, "页面或接口不存在"],
-    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/quick-record", 404, "页面或接口不存在"],
-    ["/api/goals/V1/panels/completion", 404, "页面或接口不存在"],
-    ["/goals/%", 404, "页面不存在"], ["/archive/goals/%", 404, "页面不存在"],
-    ["/trash/goals/%", 404, "页面不存在"], ["/goals/missing", 404, "找不到这个 Goal: missing"],
+    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/records", 404, unknownRoute],
+    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/quick-record", 404, unknownRoute],
+    ["/api/goals/V1/panels/completion", 404, unknownRoute],
+    ["/goals/%", 404, unknownPage], ["/archive/goals/%", 404, unknownPage],
+    ["/trash/goals/%", 404, unknownPage], ["/goals/missing", 404, missing],
   ];
   for (const [path, expected, error] of cases) {
     const response = await fetchProject(origin + path);
     assert.equal(response.status, expected, path);
-    if (error) assert.deepEqual(await response.json(), typeof error === "string" ? { error } : error, path);
+    if (error) assert.deepEqual(await response.json(), { ...error, error: words(error.text_key) }, path);
     else {
       assert.match(response.headers.get("content-type") ?? "", /text\/html/);
       assert.equal(response.headers.get("cache-control"), "no-store");
@@ -217,7 +231,7 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
   assert.equal((await fetchProject(origin + "/decisions")).status, 404, "the Goal-era /decisions page is gone");
   const wrongCollection = await fetchProject(origin + "/trash/goals/CORE");
   assert.equal(wrongCollection.status, 404);
-  assert.deepEqual(await wrongCollection.json(), { error: "找不到这个 Goal: CORE" });
+  assert.deepEqual(await wrongCollection.json(), { ...missing, error: words(missing.text_key) });
   assert.deepEqual(await (await fetchProject(origin + "/api/board")).json(), beforeReads);
   const empty = await served.createProject("Refresh without a selection", [builtinPluginUuid("goals")]);
   const emptyOrigin = `${origin}/projects/${empty.project_id}`;

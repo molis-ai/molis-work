@@ -6,7 +6,6 @@ import { codingInteractionHtml } from "./interaction-html.js";
 import { codingPageHtml } from "./rich-html.js";
 import { codingRouteActions } from "./route-actions.js";
 import type { CodingExecution } from "./routes.js";
-import { codingError, codingErrorIn } from "./words.js";
 
 export type CodingBeforeWrite = (() => Promise<void>) & { assert_current(): void; signal?: AbortSignal; original_input?: HostOfferedOriginalInput };
 type Control = Pick<ActionExecutionContext, "signal" | "beforeEffect" | "assert_authority_current" | "original_input">;
@@ -21,7 +20,7 @@ export function codingActions(context: PluginStartContext, beforeWrite: CodingBe
     signal: beforeWrite.signal && control?.signal ? AbortSignal.any([beforeWrite.signal, control.signal]) : beforeWrite.signal ?? control?.signal,
     beforeEffect: async () => { await control?.beforeEffect(); await beforeWrite(); },
     assert_authority_current: () => {
-      requireSynchronous(control?.assert_authority_current?.(), "最终授权检查必须同步完成");
+      requireSynchronous(control?.assert_authority_current?.(), "Final authority check must be synchronous");
       beforeWrite.assert_current();
     },
   }, transport) };
@@ -50,12 +49,12 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     const assert_current = () => {
       control?.signal?.throwIfAborted();
       for (const permission of permissions) context.requireGrant(permission);
-      requireSynchronous(control?.assert_authority_current?.(), "最终授权检查必须同步完成");
+      requireSynchronous(control?.assert_authority_current?.(), "Final authority check must be synchronous");
     };
     return Object.assign(async () => { if (ownerCheck) await ownerCheck(); else await control?.beforeEffect(); assert_current(); }, { assert_current, signal: control?.signal, original_input: control?.original_input });
   };
   const execute = async (request: PluginRouteRequest, beforeWrite: CodingBeforeWrite, locale: ActionLocale | undefined) => {
-    if (!context.services?.actions || !context.project_id) throw codingError(message => new ActionError("actions.unredeemed", message), "coding.server.entry-unassembled");
+    if (!context.services?.actions || !context.project_id) throw new ActionError("actions.unredeemed", "Coding entry requires actions and a project", { text_key: "common.error.unavailable" });
     if (request.method !== "GET") await beforeWrite();
     beforeWrite.assert_current();
     return { api: codingActions(context, beforeWrite), execution: { ...execution, locale } };
@@ -71,24 +70,23 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     const action = codingRouteActions[route_id];
     if (action) {
       const binding = bindOwnerPluginAction(context, action.definition, async () => {});
-      // What the route says goes back in its caller's language (the page's, which the Host put on the call).
-      actions.push({ ...binding, handle: async (caller, input) => { try { return await bindOwnerPluginAction(context, action.definition, async (value, ownerCheck) => {
+      actions.push({ ...binding, handle: (caller, input) => bindOwnerPluginAction(context, action.definition, async (value, ownerCheck) => {
         const request = { ...action.toRequest(value), pathname: "", actor_id: context.actor_id! };
         const beforeWrite = check(caller, ownerCheck, action.definition.action.permissions), { api, execution } = await execute(request, beforeWrite, caller.locale);
         return handle(request, api, execution, beforeWrite, { provideSubjectState: caller.provideSubjectState, reader: pageCaller(caller) });
-      }).handle(caller, input); } catch (error) { throw codingErrorIn(error); } } });
+      }).handle(caller, input) });
     }
     return { route_id, async handle(request) {
       try {
-        if (!context.actor_id || request.actor_id !== context.actor_id) throw codingError(message => new ActionError("actions.forbidden", message), "coding.server.caller-mismatch");
+        if (!context.actor_id || request.actor_id !== context.actor_id) throw new ActionError("actions.forbidden", "Route actor does not match the activation", { text_key: "common.error.forbidden" });
         if (action) {
-          if (!context.services?.actions) throw codingError(message => new ActionError("actions.unredeemed", message), "coding.server.no-actions");
+          if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
           // A route answers Coding's own page: what it shows travels drawn, which a call of the action alone does not get.
           return { status: 200, body: await page(await context.services.actions.invoke(action.definition, action.toInput(request), request.execution), request, route_id, request.execution?.locale) };
         }
         const beforeWrite = check(request.execution), { api, execution } = await execute(request, beforeWrite, request.execution?.locale);
         return { status: 200, body: await page(await handle(request, api, execution, beforeWrite, { reader: routeReader }), request, route_id, execution.locale) };
-      } catch (error) { return failure(codingErrorIn(error)); }
+      } catch (error) { return failure(error); }
     } };
   };
   /**
@@ -101,7 +99,7 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
       const { api, execution } = await execute({ method: definition.operation === "query" ? "GET" : "POST", pathname: "", params: {}, query: {}, body: {}, actor_id: context.actor_id! }, beforeWrite, caller?.locale);
       const routed: CodingActionCall["routed"] = (route_id, request) => {
         const handler = handlers.get(route_id);
-        if (!handler) throw new ActionError("actions.unredeemed", `Coding 没有 ${route_id} 的处理`);
+        if (!handler) throw new ActionError("actions.unredeemed", `Missing Coding handler for ${route_id}`, { text_key: "common.error.unavailable" });
         return handler({ ...request, pathname: "", actor_id: context.actor_id! }, api, execution, beforeWrite, { reader: caller ? pageCaller(caller) : routeReader });
       };
       return handle(value, { api, execution, beforeWrite, routed });

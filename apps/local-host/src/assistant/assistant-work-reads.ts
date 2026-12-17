@@ -1,11 +1,11 @@
 import { assistantWords, reportedTask, scheduledMessage } from "./assistant-saved-text.js";
 import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
 import type { RelatedInput } from "./assistant-action-schema.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult } from "@molis-ai/molis-work-contracts/services/skills";
-import { namedSkillsRefused, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-role-offers.js";
 import { methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-method-materials.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -73,7 +73,7 @@ export class AssistantWorkReads {
     const adapter = host.adapter(RUNTIME);
     const stored = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin");
     const end = before === undefined ? stored.length : stored.findIndex(round => round.run_id === before);
-    if (end < 0) throw assistantErrors.not_found("这一轮不在这项工作里");
+    if (end < 0) throw assistantErrors.not_found("Turn not found in work", { key: "workbench.assistant.error.round-missing" });
     const start = Math.max(0, end - WORK_VIEW_PAGE);
     const page = stored.slice(start, end);
     const { session, views } = await readAssistantInputs(adapter, sessionRef(work), page.map(round => round.run_id));
@@ -103,7 +103,7 @@ export class AssistantWorkReads {
     mode?: string; queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {
     let read: WorkExecutorSession;
     try { read = await (await this.link.executorOf(work, carried.plugin_id)).read(carried.session_id, 6); }
-    catch (error) { return { rounds: [], reviews: [], recovery: false, unreadable: true, problem: { message: `执行方的会话暂时读不到：${error instanceof Error ? error.message : String(error)}` } }; }
+    catch { return { rounds: [], reviews: [], recovery: false, unreadable: true, problem: { message: readWorkbenchText("workbench.assistant.error.executor-session") } }; }
     const stored = new Map(this.store.rounds(work.work_id).map(round => [round.run_id, round]));
     const rounds: AssistantRound[] = read.runs.map(run => {
       const own = stored.get(run.ref.run_id);
@@ -115,7 +115,7 @@ export class AssistantWorkReads {
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     const reviews = read.runtime_session_id ? (await this.reviewsFor(host, { ...work, session_id: read.runtime_session_id })).filter(review => review.run_id !== null && waiting.has(review.run_id)) : [];
     return { rounds, reviews, recovery: Boolean(read.recovery), ...(read.mode ? { mode: read.mode } : {}), ...(read.queued_inputs ? { queued_inputs: read.queued_inputs } : {}),
-      ...(read.recovery ? { problem: { message: read.recovery.message, action: uiText.text("workbench.assistant-work-reads.check-executor-s-page") } } : {}) };
+      ...(read.recovery ? { problem: { message: readWorkbenchText("workbench.assistant.error.executor-check"), action: uiText.text("workbench.assistant-work-reads.check-executor-s-page") } } : {}) };
   }
 
   /**
@@ -135,7 +135,7 @@ export class AssistantWorkReads {
     const cursor = pageCursor(["text", "text", "text"], this.actorId, ["assistant.objects", work.work_id]);
     const after = cursor.decode(request?.cursor);
     const start = after ? relations.findIndex(row => row.relation === after[0] && row.object.kind === after[1] && row.object.id === after[2]) + 1 : 0;
-    if (after && !start) throw new ActionError("actions.input_invalid", "cursor");
+    if (after && !start) throw new ActionError("actions.input_invalid", "Invalid work page cursor", { text_key: "common.error.invalid" });
     // C2: the view reads one screen at a time. Internal callers requesting all objects receive every relation.
     const size = pageSize(request?.page_size, request ? WORK_VIEW_PAGE : Math.max(1, relations.length));
     const page = finishCursorPage(relations.slice(start, start + size + 1), size, row => cursor.encode(row.relation, row.object.kind, row.object.id));
@@ -206,17 +206,17 @@ export class AssistantWorkReads {
    */
   async readRole(work: Pick<StoredWork, "project_ref">, selection: Extract<AssistantMethodSelection, { kind: "role" }>): Promise<ReadRoleMaterial> {
     const port = this.ports.methods;
-    if (!port) throw assistantErrors.invalid("这个角色已不再提供，请重新选择");
+    if (!port) throw assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" });
     const { roles } = await this.offered(work.project_ref, "model");
-    const scoped = pickScopedRole(roles, selection.plugin_id, selection.role_id, { gone: () => assistantErrors.invalid("这个角色已不再提供，请重新选择"),
-      twice: () => assistantErrors.conflict("这个插件的同一角色出现了两份，请先停用其中一处安装") });
+    const scoped = pickScopedRole(roles, selection.plugin_id, selection.role_id, { gone: () => assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" }),
+      twice: () => assistantErrors.conflict("Duplicate role installations", { key: "workbench.assistant.error.role-duplicate" }) });
     scoped.assertCurrent();
     const { install_id } = scoped.role;
     const material = port.readRole(install_id, selection.plugin_id, selection.role_id);
     const assertCurrent = () => {
       scoped.assertCurrent();
       const current = port.readRole(install_id, selection.plugin_id, selection.role_id);
-      if (current.user_revision !== material.user_revision || current.body !== material.body) throw assistantErrors.invalid("角色资料的用户修订已变化，请重新选择");
+      if (current.user_revision !== material.user_revision || current.body !== material.body) throw assistantErrors.invalid("Role material revision changed", { key: "workbench.assistant.error.role-changed" });
     };
     return { ...roleMethod(scoped), body: material.body, effective: material.effective, user_revision: material.user_revision,
       use: material.use, assertCurrent };
@@ -228,11 +228,17 @@ export class AssistantWorkReads {
    */
   async readSkills(work: StoredWork, refs: readonly SkillSelection[], names: ReadonlyMap<string, string>, categories: Set<string>): Promise<{ skills: Array<Extract<SkillBodyReadResult, { ok: true }>>; handoff: MethodHandoff }> {
     const port = this.ports.methods;
-    if (!port) throw assistantErrors.invalid("技能目录未装配");
+    if (!port) throw assistantErrors.invalid("Skill catalog missing", { key: "common.error.invalid" });
     const results = await port.readSkills(work, refs, categories);
     // SKL-16: every named Skill that cannot be read is said at once, with its own reason; the round does not start on the rest.
-    const refused = results.flatMap(result => result.ok ? [] : [{ name: names.get(skillSelectionKey(result.ref)) ?? result.ref.skill_id, reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) }]);
-    if (refused.length) throw assistantErrors.invalid(namedSkillsRefused(refused));
+    const refused = results.flatMap(result => result.ok ? [] : [{
+      name: names.get(skillSelectionKey(result.ref)) ?? result.ref.skill_id, reason: result.reason,
+    }]);
+    if (refused.length) {
+      const skills = refused.map(({ name, reason }) => readWorkbenchText(SKILL_REFUSALS[reason], undefined, textArgs({ name })));
+      throw assistantErrors.invalid("Selected skills unavailable", { key: "workbench.assistant.error.skills-unavailable", args: { skills: listArg(skills) } },
+        { refused });
+    }
     const skills = results.filter(result => result.ok);
     const scope_ref = workPartition(work);
     return { skills, handoff: { assertCurrent: () => {}, accepted: runId => {
@@ -399,7 +405,7 @@ export class AssistantWorkReads {
         return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
       }),
       phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
-      ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view.stop_reason, view.stop_category, view.frozen?.budget?.max_turns) } : {}),
+      ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
       ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
       ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
       ...(view && round.executor !== "plugin" ? { skills: roundSkillPicks(round, view).map(item => ({
@@ -434,3 +440,16 @@ function openingText(round: StoredRound): string {
     default: return round.text;
   }
 }
+
+const SKILL_REFUSALS = {
+  plugin_disabled: "workbench.assistant.error.skill-plugin",
+  resource_invalid: "workbench.assistant.error.skill-files",
+  requires_unmet: "workbench.assistant.error.skill-requires",
+  connection_missing: "workbench.assistant.error.skill-connection",
+  native_only: "workbench.assistant.error.skill-device",
+  not_applicable: "workbench.assistant.error.skill-scope",
+  not_current: "workbench.assistant.error.skill-changed",
+  off: "workbench.skill-picks.now-off",
+  not_named: "workbench.assistant.error.skill-not-chosen",
+  over_limit: "workbench.assistant.error.skill-limit",
+} as const satisfies Record<SkillReadRefusal, string>;

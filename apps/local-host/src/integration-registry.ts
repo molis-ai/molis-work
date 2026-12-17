@@ -161,7 +161,7 @@ export class IntegrationRegistry {
   assertFree(manifest: PluginManifest): void {
     const parsed = parsePluginManifest(manifest);
     if (builtinPluginByManifestId(parsed.plugin_uuid)) {
-      throw pluginErrors.integration_declaration_conflict(`插件 ${parsed.plugin_uuid} 已由宿主自带的插件占用；请给这个包换一个插件 ID`);
+      throw pluginErrors.integration_declaration_conflict(`Plugin UUID ${parsed.plugin_uuid} is reserved by a built-in plugin`, { key: "workbench.integration.error.built-in-conflict" });
     }
     installedAuthPins(parsed);
     builtinIntegrationDeclarations().assertFree(parsed);
@@ -199,7 +199,7 @@ export class IntegrationRegistry {
     const service_id = entry.declaration.service_id;
     const service = this.declarations.connectionService(service_id);
     const held = this.registrations.get(entry.plugin_id), instance = held?.instances.get(partitionId);
-    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`插件 ${entry.plugin_id} 在个人空间未启用`);
+    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`Plugin ${entry.plugin_id} is disabled in personal space`, { key: "workbench.integration.error.personal-disabled" });
     if (!held || !instance) return undefined;
     const live = () => this.registrations.get(entry.plugin_id)?.instances.get(partitionId) === instance && instance.live();
     const granted = (permission: string) => live() && instance.granted(permission);
@@ -220,13 +220,13 @@ export class IntegrationRegistry {
   /** An account call is bound to the service and its live provider, including when the Host reads the identity. */
   accountProvider(serviceId: string, partitionId = PERSONAL_SPACE_PROJECT_ID) {
     const service = this.connectionService(serviceId);
-    if (!service) throw pluginErrors.integration_unavailable("Account service is unavailable");
+    if (!service) throw pluginErrors.integration_unavailable("Account service is unavailable", { key: "common.error.unavailable" });
     const { owner, generation } = service;
     const instance = this.registrations.get(owner)?.instances.get(partitionId);
     const captured = this.capture(owner, partitionId);
     const current = () => {
       const contribution = captured();
-      if (this.connectionService(serviceId)?.generation !== generation) throw pluginErrors.integration_unavailable("Account provider is unavailable");
+      if (this.connectionService(serviceId)?.generation !== generation) throw pluginErrors.integration_unavailable("Account provider is unavailable", { key: "common.error.unavailable" });
       return contribution;
     };
     current();
@@ -247,15 +247,15 @@ export class IntegrationRegistry {
     const service = scope && this.connectionService(scope.service_id);
     if (!entry || !scope || !service || entry.plugin_id !== service.owner
       || entry.declaration.kind !== (key === "documents" ? "document_import" : "recent_mail")) {
-      throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
+      throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`, { key: "common.error.unavailable" });
     }
     const captured = this.capture(entry.plugin_id, partitionId);
     const readers = captured()[key];
     const reader = readers && Object.hasOwn(readers, id) ? readers[id] : undefined;
-    if (typeof reader?.read !== "function") throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
+    if (typeof reader?.read !== "function") throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`, { key: "common.error.unavailable" });
     const current = () => {
       captured();
-      if (!scope.granted("connections:use")) throw pluginErrors.grant_denied("Account access was withdrawn", undefined, { key: "common.error.forbidden" });
+      if (!scope.granted("connections:use")) throw pluginErrors.grant_denied("Account access was withdrawn", { key: "common.error.forbidden" });
     };
     return { service, scope, reader: reader as NonNullable<PluginContribution[K]>[string], current };
   }
@@ -277,7 +277,7 @@ export class IntegrationRegistry {
     if (!reader || !instance.granted("materials:fetch")) return;
     const current = (permission = "materials:fetch") => {
       captured();
-      if (!instance.granted(permission)) throw pluginErrors.grant_denied("Material access was withdrawn", undefined, { key: "common.error.forbidden" });
+      if (!instance.granted(permission)) throw pluginErrors.grant_denied("Material access was withdrawn", { key: "common.error.forbidden" });
     };
     return { reader, current };
   }
@@ -298,7 +298,7 @@ export class IntegrationRegistry {
         id: declaration.service_id, title: service.word(service.declaration.title), account,
         max_query_characters: declaration.max_query_characters,
         async resolve() {
-          if (!account.live() || instance.contribution()?.web_search?.[id] !== search) throw pluginErrors.integration_unavailable(`集成 ${id} 的网页搜索不可用`);
+          if (!account.live() || instance.contribution()?.web_search?.[id] !== search) throw pluginErrors.integration_unavailable(`Web search integration ${id} is unavailable`, { key: "workbench.integration.error.search-unavailable" });
           return search;
         },
       });
@@ -343,10 +343,10 @@ export class IntegrationRegistry {
   /** No source binding, account, credential or transport enters this pure presentation call. */
   async presentSource(id: string, input: SourcePresentationInput, partitionId = PERSONAL_SPACE_PROJECT_ID): Promise<SourcePresentation> {
     const checked = checkedSourcePresentationInput(input), entry = this.declarations.presentation(id);
-    if (!entry) throw pluginErrors.integration_unavailable(`来源展示 ${id} 没有已启用的提供方`);
+    if (!entry) throw pluginErrors.integration_unavailable(`No enabled provider for source presentation ${id}`, { key: "workbench.integration.error.presentation-unavailable" });
     const current = this.capture(entry.plugin_id, partitionId);
     const contribution = current();
-    if (!contribution.presentSource) throw pluginErrors.integration_unavailable(`来源展示 ${id} 没有运行中的实现`);
+    if (!contribution.presentSource) throw pluginErrors.integration_unavailable(`Source presentation ${id} is not running`, { key: "common.error.unavailable" });
     const answer = await contribution.presentSource(id, checked);
     current();
     return checkedSourcePresentation(answer);
@@ -356,16 +356,16 @@ export class IntegrationRegistry {
   async bind(integrationId: string, kind: IntegrationKind, binding: IntegrationSourceBinding,
     retain?: (validate: () => void) => void, partitionId = PERSONAL_SPACE_PROJECT_ID): Promise<BoundSource> {
     const entry = this.declarations.integration(integrationId);
-    if (!entry) throw pluginErrors.integration_unavailable(`集成 ${integrationId} 不可用：没有已启用的插件登记它`);
+    if (!entry) throw pluginErrors.integration_unavailable(`No enabled plugin registered integration ${integrationId}`, { key: "workbench.integration.error.plugin-required" });
     if (entry.declaration.kind !== kind) {
-      throw pluginErrors.integration_unavailable(`集成 ${integrationId} 是 ${entry.declaration.kind}，不能当 ${kind} 用`);
+      throw pluginErrors.integration_unavailable(`Integration ${integrationId} has kind ${entry.declaration.kind}, expected ${kind}`, { key: "common.error.unavailable" });
     }
     const current = this.capture(entry.plugin_id, partitionId);
     // A failed bind belongs to this activation too (RAC-2615).
     retain?.(current);
     const sources = current().sources;
     const source = sources && Object.hasOwn(sources, integrationId) ? sources[integrationId] : undefined;
-    if (!source) throw pluginErrors.integration_unavailable(`来源 ${integrationId} 不可用`);
+    if (!source) throw pluginErrors.integration_unavailable(`Source ${integrationId} is unavailable`, { key: "workbench.integration.error.source-unavailable" });
     // A producer stopped while its worker loads or binds must not hand out the binding (RAC-2615).
     const bound = await source(handedBinding(binding));
     current();
@@ -374,12 +374,12 @@ export class IntegrationRegistry {
 
   private capture(pluginId: string, partitionId: string) {
     const instance = this.registrations.get(pluginId)?.instances.get(partitionId);
-    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`插件 ${pluginId} 在个人空间未启用`);
+    if (!instance && partitionId === PERSONAL_SPACE_PROJECT_ID) throw pluginErrors.integration_unavailable(`Plugin ${pluginId} is disabled in personal space`, { key: "workbench.integration.error.personal-disabled" });
     const contribution = instance?.contribution();
     return () => {
       if (!instance || !contribution || this.registrations.get(pluginId)?.instances.get(partitionId) !== instance
         || !instance.live() || instance.contribution() !== contribution) {
-        throw pluginErrors.integration_unavailable(`插件 ${pluginId} 在这个分区的原提供实例已变化`);
+        throw pluginErrors.integration_unavailable(`Provider instance changed for plugin ${pluginId}`, { key: "workbench.integration.error.provider-changed" });
       }
       return contribution;
     };

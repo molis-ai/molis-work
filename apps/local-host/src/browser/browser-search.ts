@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
 import { browserErrors } from "./errors.js";
-import { readErrorWord } from "../ui-error-words.js";
 
 // R8 catalog data (Q8): public address-bar search templates. Only an explicit selection enables one.
 const engines = [
@@ -30,7 +29,7 @@ export class BrowserSearch {
 
   select(id: unknown): void {
     const engine = engines.find(candidate => candidate.id === id);
-    if (!engine) throw browserErrors.load_failed(readErrorWord("common.error.invalid"));
+    if (!engine) throw browserErrors.load_failed("Unknown browser search engine", { key: "common.error.invalid" });
     atomicWriteFileSync(this.file, engine.id, { durable: true });
   }
 

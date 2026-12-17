@@ -87,7 +87,7 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
 
     // W5-01-CODING-72: a mode needs a model to run with; refused before the session exists, so nothing is left behind.
     const before = await sessions();
-    await assert.rejects(invoke("session.open", { title: "先选模型", mode: "plan" }), (error: { code?: string }) => error.code === "coding.executor_unprepared");
+    await assert.rejects(invoke("session.open", { title: "先选模型", mode: "plan" }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     assert.equal(await sessions(), before);
     await seedConfiguredModels(home, undefined, undefined, withCatalog);
 
@@ -126,8 +126,8 @@ test("W5-01-CODING-71..76 the roles open, read and set a Coding session the page
     assert.equal(await sessions(), count);
     await assert.rejects(invoke("session.update", { session_id: plain.session_id, mode: "collaborate" }), (error: { code?: string }) => error.code === "coding.executor_mode_unknown");
     assert.equal((await invoke<Session>("session.read", { session_id: plain.session_id })).mode, "review");
-    await assert.rejects(invoke("session.read", { session_id: "missing" }), (error: { code?: string }) => error.code === "coding.session_unknown");
-    await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), /这个会话还没有执行过/);
+    await assert.rejects(invoke("session.read", { session_id: "missing" }), { code: "coding.session_unknown", text_key: "coding.error.session-missing" });
+    await assert.rejects(invoke("run.control", { session_id: plain.session_id, run_id: "run-1", kind: "stop" }), { code: "coding.never_run", text_key: "coding.server.session-no-run" });
   } finally {
     await host.close();
     await rm(home, { recursive: true, force: true });
@@ -236,7 +236,8 @@ test("W5-01-CODING-77..81 a round the Assistant starts is the page's round: same
   // W5-01-CODING-81: a start that is refused leaves the session as it was: nothing chosen, so the page still asks.
   const unread = await invoke<{ session_id: string }>("session.open", { title: "材料读不到" });
   await client.invoke(owner, find("coding.update-session"), { session_id: unread.session_id, materials: [{ ref: { subject: { kind: "note", id: "missing" }, pin: { mode: "current", read_revision: "picked" } }, title: "不存在的材料" }] });
-  await assert.rejects(invoke("run.start", { session_id: unread.session_id, task: "按材料修改" }), /不存在的材料/);
+  await assert.rejects(invoke("run.start", { session_id: unread.session_id, task: "按材料修改" }), (error: { code?: string; text_key?: string; text_args?: { title?: string } }) =>
+    error.code === "coding.material_unreadable" && error.text_key === "coding.error.material-unreadable" && error.text_args?.title === "不存在的材料");
   const asked = await page(unread.session_id);
   assert.equal(asked.status, 200, JSON.stringify(asked.body));
   assert.equal(asked.body.configuration, null);
@@ -351,10 +352,11 @@ test("Coding receipts follow the delivered task, handover and queued supplement 
   assert.equal(requested.messages.at(-1)!.split(MATERIALS_NOTICE.body).length, 2, "a handover arrives with just its own fence");
   const beforeRedo = f.requests.length;
   for (const locale of ["zh", "en", "ja"] as const) {
-    const refusal = await f.call<{ error: string }>(f.project.project_id, `/api/plugins/${CODING}/sessions/${separate}/runs`,
+    const refusal = await f.call<{ error: string; code: string; text_key: string }>(f.project.project_id, `/api/plugins/${CODING}/sessions/${separate}/runs`,
       { repeat_run_id: requested.run_id, auto_skills: false, intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }, locale);
     assert.equal(refusal.status, 400);
-    assert.equal(refusal.body.error, pageText(locale, "coding")("coding.turn.redo-unavailable"));
+    assert.deepEqual([refusal.body.code, refusal.body.text_key], ["coding.invalid", "coding.turn.redo-unavailable"]);
+    assert.equal(refusal.body.error, pageText(locale, "coding")(refusal.body.text_key));
   }
   assert.equal(f.requests.length, beforeRedo, "a separate handover cannot be skipped or silently reused by run id");
 });

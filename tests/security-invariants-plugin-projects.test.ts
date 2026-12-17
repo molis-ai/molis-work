@@ -186,9 +186,11 @@ test("S-96 RAC-2735 a project catalog that cannot be read is answered as actions
       await assert.rejects(f.probe.client().exist([project.project_id]), (error: unknown) => {
         assert.ok(error instanceof ActionError, "the plugin sees an ActionError, not the raw SQLite error");
         assert.equal(error.code, "actions.unavailable");
-        assert.equal(error.message, "项目目录暂时读不到");
+        assert.equal(error.text_key, "workbench.chooser.can-t-read-project-list-right-now");
+        assert.equal(error.text_args, undefined);
+        assert.equal(error.cause, undefined);
         assert.equal(error.details, undefined, "catalog diagnostics stay with the Host");
-        assert.doesNotMatch(error.message, /catalog\.db|home-runtime-|\/(?:Users|private|var)\//u, "no local path reaches the plugin");
+        assert.doesNotMatch(error.message + JSON.stringify(error), /catalog\.db|home-runtime-|\/(?:Users|private|var)\/|SQLITE|projects_hidden|catalog\.database_invalid/u, "no path or schema diagnostic reaches the plugin");
         return true;
       });
     } finally { stopCapturing(); }

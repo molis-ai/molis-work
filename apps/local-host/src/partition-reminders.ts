@@ -45,6 +45,6 @@ export function onPartitionReminder(home: string, listener: Listener): () => voi
  */
 export async function tellPartitionReminder(home: string, reminder: PartitionReminder): Promise<void> {
   const set = listeners.get(canonical(home));
-  if (!set?.size) throw new ActionError("actions.plugin_unavailable", "现在还没有接收提醒的地方");
+  if (!set?.size) throw new ActionError("actions.plugin_unavailable", "No reminder receiver available", { text_key: "workbench.partition.error.no-receiver" });
   await Promise.all(Array.from(set, listener => listener(reminder)));
 }

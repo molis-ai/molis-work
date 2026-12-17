@@ -104,7 +104,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       const id = input.id.split("@")[0]!;
       const item = store.get("item", id); if (item) return { item };
       const series = store.get("series", id); if (series) return { series };
-      throw jellyErrors.not_found("jelly.error.item-missing", undefined, { key: "jelly.error.item-missing" });
+      throw jellyErrors.not_found("jelly.error.item-missing", { key: "jelly.error.item-missing" });
     })),
     bindActionHandler(jellyActions.noteDays, input => {
       assertJellyDateRange(input.start, input.end);

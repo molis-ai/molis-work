@@ -8,14 +8,14 @@ const partitions = new WeakMap<object, string | (() => string)>();
  * through; it never reads the platform's root table for it. A test that composes Goals over a library it made binds a reader instead.
  */
 export function bindLibraryPartition(db: object, partition: string | (() => string)): void {
-  if (!partition) throw new ActionError("actions.unredeemed", "Goals 的库需要所在分区");
+  if (!partition) throw new ActionError("actions.unredeemed", "Missing partition for goal library", { text_key: "common.error.unavailable" });
   partitions.set(db, partition);
 }
 
 /** The partition bound to this connection; a connection Goals was not started over has none. */
 export function libraryPartition(db: object): string {
   const partition = knownLibraryPartition(db);
-  if (!partition) throw new ActionError("actions.unredeemed", "Goals 的库还没有绑定所在分区");
+  if (!partition) throw new ActionError("actions.unredeemed", "Goal library is not bound to a partition", { text_key: "common.error.unavailable" });
   return partition;
 }
 

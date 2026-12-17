@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, sep } from "node:path";
@@ -7,6 +8,7 @@ import test from "node:test";
 import {
   MolisWorkLocalHost,
   RuntimeIntegrationService,
+  runWithLocale,
   readRuntimeConfigBackup,
   type RuntimeIntegrationServiceOptions,
   type SupportedRuntimeId,
@@ -550,8 +552,11 @@ test("declined, mismatched, stale, and conflicting plans never overwrite Runtime
     const conflictPlan = await integration.prepare("codex", "connect");
     assert.equal(conflictPlan.status, "conflict");
     const conflictBefore = await readFile(config, "utf8");
-    const conflict = await integration.confirm({ runtime_id: "codex", plan_id: conflictPlan.plan_id, decision: "confirmed" });
+    const key = "workbench.installer.error.config-conflict";
+    assert.equal(conflictPlan.message, pageText("zh")(key));
+    const conflict = await runWithLocale("ja", () => integration.confirm({ runtime_id: "codex", plan_id: conflictPlan.plan_id, decision: "confirmed" }));
     assert.equal(conflict.status, "conflict");
+    assert.equal(conflict.message, pageText("ja")(key));
     assert.equal(await readFile(config, "utf8"), conflictBefore);
     assert.equal(await readFile(skill, "utf8"), "user-owned skill\n");
   });
@@ -573,6 +578,16 @@ test("failed validation restores Codex config bytes and Skill state", async () =
     assert.equal(await pathMissing(join(fixture.home, "runtime-integrations", "codex.json")), true);
     const attempts = await stat(join(fixture.home, "runtime-integration-attempts"));
     assert.ok(attempts.isDirectory());
+    const directory = join(fixture.home, "runtime-integration-attempts");
+    const files = await readdir(directory);
+    assert.equal(files.length, 1);
+    const attempt = JSON.parse(await readFile(join(directory, files[0]!), "utf8"));
+    assert.equal(attempt.plan_id, plan.plan_id);
+    assert.equal(attempt.status, "rolled_back");
+    assert.deepEqual(attempt.error, { code: "installer.installation_invalid", text_key: "workbench.installer.error.validation-failed" });
+    assert.equal("message" in attempt, false);
+    const zh = pageText("zh");
+    assert.equal(result.message, zh("workbench.installer.error.rolled-back", { reason: zh("workbench.installer.error.validation-failed") }));
   });
 });
 

@@ -12,11 +12,11 @@ export class GovernanceEventDecisions implements GovernanceEventDecisionApi {
   record(input: RecordGoalUserDecisionInput): GoalEventTrustedDecisionRecord {
     const authority = this.provenance.validateEventDecisionAuthority(input.authority);
     const conclusion = input.conclusion?.trim();
-    if (!conclusion) throw decisionErrors.conclusion_required("用户决定需要结论");
+    if (!conclusion) throw decisionErrors.conclusion_required("Decision conclusion is missing", { key: "goals.error.event-decision.conclusion-required" });
     const decision = this.current(input);
     if (decision.reference.owner.project_id !== input.project_id || decision.review.target.subject.kind !== "goal"
       || decision.review.target.subject.id !== input.goal_id || decision.actor_id !== authority.actor_id
-      || decision.source.entry.source !== authority.authority_source) throw decisionErrors.untrusted_actor("本人决定不对应当前目标");
+      || decision.source.entry.source !== authority.authority_source) throw decisionErrors.untrusted_actor("Decision does not belong to the current goal", { key: "goals.error.event-decision.cross-goal-reference" });
     return { decision_id: decision.decision_id, project_id: input.project_id, goal_id: input.goal_id,
       ...authority, request_id: input.request_id ?? null, selected_option_id: input.selected_option_id ?? null, conclusion,
       accepts_requirements: input.accepts_requirements === true, scope: {

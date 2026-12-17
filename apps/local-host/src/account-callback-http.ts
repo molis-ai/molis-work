@@ -10,7 +10,7 @@ export async function handleAccountCallbackHttp(request: IncomingMessage, respon
       request.headers["transfer-encoding"] || Number(request.headers["content-length"] ?? 0) !== 0 ||
       (request.headers["sec-fetch-mode"] && request.headers["sec-fetch-mode"] !== "navigate") ||
       (request.headers["sec-fetch-dest"] && request.headers["sec-fetch-dest"] !== "document"))
-    throw accountErrors.forbidden("Invalid account callback navigation");
+    throw accountErrors.forbidden("Invalid account callback navigation", { key: "common.error.forbidden" });
   const origin = `http://${requestHost(request)}`, stop = new AbortController();
   const disconnected = () => { if (!response.writableEnded) stop.abort(); };
   response.once("close", disconnected);

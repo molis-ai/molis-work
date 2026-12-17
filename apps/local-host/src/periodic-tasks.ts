@@ -1,4 +1,8 @@
 import type { WebPeriodicTask as PeriodicTaskView } from "@molis-ai/molis-work-app-workbench";
+import { savedRefusal } from "./saved-refusal.js";
+import { resolveActionErrorText, readErrorWord } from "./ui-error-words.js";
+
+type RunState = Pick<PeriodicTaskView, "runs" | "running" | "last_finished_at"> & { failure: ReturnType<typeof savedRefusal> | null };
 
 export interface PeriodicTask {
   readonly id: string;
@@ -29,7 +33,7 @@ export interface PeriodicTasks {
 }
 
 export function createPeriodicTasks(): PeriodicTasks {
-  const tasks = new Map<string, { task: PeriodicTask; timer: NodeJS.Timeout; controller: AbortController; view: Omit<PeriodicTaskView, "id" | "title" | "owner" | "interval_ms"> }>();
+  const tasks = new Map<string, { task: PeriodicTask; timer: NodeJS.Timeout; controller: AbortController; view: RunState }>();
   // An unregistered task can still be unwinding after its signal was aborted.
   const runs = new Set<Promise<void>>();
   let stopped = false;
@@ -42,7 +46,7 @@ export function createPeriodicTasks(): PeriodicTasks {
       let failure: unknown, failed = false;
       try { await entry.task.run(entry.controller.signal); } catch (error) { failure = error; failed = true; }
       entry.view = { runs: entry.view.runs + 1, running: false, last_finished_at: new Date().toISOString(),
-        last_error: failed ? (failure instanceof Error ? failure.message : String(failure)) : null };
+        failure: failed ? savedRefusal(failure) : null };
       if (failed && !entry.controller.signal.aborted) entry.task.onError?.(failure);
     })().finally(() => { runs.delete(run); });
     runs.add(run);
@@ -62,12 +66,15 @@ export function createPeriodicTasks(): PeriodicTasks {
       if (tasks.has(task.id)) throw new Error("Periodic task registered twice: " + task.id);
       const timer = setInterval(() => tick(task.id), task.intervalMs);
       timer.unref();
-      const entry = { task, timer, controller: new AbortController(), view: { runs: 0, running: false, last_finished_at: null, last_error: null } };
+      const entry = { task, timer, controller: new AbortController(), view: { runs: 0, running: false, last_finished_at: null, failure: null } };
       tasks.set(task.id, entry);
       return () => { if (tasks.get(task.id) === entry) remove(task.id, new Error("Periodic task removed: " + task.id)); };
     },
     wake: () => { for (const id of tasks.keys()) tick(id); },
-    list: () => [...tasks.values()].map(({ task, view }) => ({ id: task.id, title: task.title, owner: task.owner, interval_ms: task.intervalMs, ...view })),
+    list: () => [...tasks.values()].map(({ task, view: { failure, ...run } }) => ({
+      id: task.id, title: task.title, owner: task.owner, interval_ms: task.intervalMs, ...run,
+      last_error: failure ? resolveActionErrorText(failure) ?? readErrorWord("common.error.internal") : null,
+    })),
     stop() {
       stopped = true;
       return stopping ??= (async () => {

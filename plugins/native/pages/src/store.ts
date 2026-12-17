@@ -49,14 +49,18 @@ export interface PagesImportDocumentsInput extends Omit<PagesImportDocuments, "d
 
 interface PagesReplay {
   /** Said when the same request comes with other content. */
-  readonly changed: string;
+  readonly changed: () => ActionError;
   /** Said when a document the request made has since been deleted. */
-  readonly removed: string;
+  readonly removed: () => ActionError;
   /** Called inside the same transaction when new documents were just created (not replayed). */
   readonly onCreate?: (documents: readonly PagesRecord[]) => void;
 }
 
-const IMPORT_REPLAY: PagesReplay = { changed: "这次导入的文件、选择或文件夹已改变，请重新预览后导入", removed: "这批导入已完成，但部分文档已删除；不会重新创建" };
+const IMPORT_REPLAY: PagesReplay = {
+  changed: () => pagesErrors.unavailable("Import files, selection or folder changed on replay", { key: "pages.error.import-changed" }),
+  removed: () => pagesErrors.unavailable("An imported document was deleted before replay", { key: "pages.error.import-removed" }),
+};
+const CHANGE_RETENTION_DAYS = 14;
 
 /**
  * The Pages library of one partition (`databases.partition`): `<partition root>/libraries/<plugin_uuid>.db`, that partition's documents and
@@ -112,7 +116,7 @@ export class PagesStore extends PagesGenerationStore {
     this.get(id);
     const size = pageSize(request);
     const start = request.cursor == null ? 0 : readable.findIndex(row => row.version_uuid === request.cursor) + 1;
-    if (request.cursor != null && start === 0) throw pagesErrors.invalid("固定版本的分页位置无效");
+    if (request.cursor != null && start === 0) throw pagesErrors.invalid("Invalid fixed version cursor", { key: "common.error.invalid" });
     const items = readable.slice(start, start + size);
     return { items, next_cursor: start + size < readable.length ? items.at(-1)!.version_uuid : null };
   }
@@ -123,14 +127,14 @@ export class PagesStore extends PagesGenerationStore {
 
   get(id: string): PagesRecord {
     const row = this.db.get("SELECT * FROM pages WHERE id = ?", [id]);
-    if (!row) throw pagesErrors.not_found("找不到这篇文档");
+    if (!row) throw pagesErrors.not_found("Document not found", { key: "pages.error.not-found" });
     return fromPageRow(row, this.partition, this.fixedOrdinals([id]).get(id) ?? 0);
   }
 
   create(input: NewDocument): PagesRecord {
     const now = new Date().toISOString();
     const template = input.template_id ? pagesTemplateById(input.template_id) : undefined;
-    if (input.template_id && !template) throw pagesErrors.invalid("找不到这份模板");
+    if (input.template_id && !template) throw pagesErrors.invalid("Document template not found", { key: "pages.error.template-not-found" });
     const folder_id = normalizeFolderId(input.folder_id, this);
     const rawBody = input.body ?? template?.body ?? { type: "doc", content: [...(EMPTY_PAGES_BODY.content ?? [])] };
     const written = stampBody(null, parsePagesBody(JSON.parse(JSON.stringify(rawBody))), 1);
@@ -159,18 +163,18 @@ export class PagesStore extends PagesGenerationStore {
 
   /** Create a selected batch once; a retry returns current records without overwriting edits. */
   importDocuments(input: PagesImportDocumentsInput): PagesRecord[] {
-    if (!input.documents.length) throw pagesErrors.invalid("请至少选择一篇文档");
+    if (!input.documents.length) throw pagesErrors.invalid("No documents selected for import", { key: "pages.error.import-selection-empty" });
     return this.atomically(() => {
       const prior = this.db.get("SELECT request_hash, document_ids_json FROM page_imports WHERE request_id = ?", [input.request_id]);
       if (prior) {
         const replay = input.replay ?? IMPORT_REPLAY;
-        if (prior.request_hash !== input.request_hash) throw pagesErrors.unavailable(replay.changed);
+        if (prior.request_hash !== input.request_hash) throw replay.changed();
         const ids = JSON.parse(String(prior.document_ids_json)) as string[];
         const documents = ids.map((id) => {
           try { return this.get(id); }
           catch (error) {
             if (error instanceof ActionError && error.code === "pages.not_found") {
-              throw pagesErrors.unavailable(replay.removed);
+              throw replay.removed();
             }
             throw error;
           }
@@ -217,7 +221,7 @@ export class PagesStore extends PagesGenerationStore {
         next.updated_at, next.version, id, current.version],
     );
     // Two writers on one Home at once (C-12): the later finds the row moved under it.
-    if (result.changes !== 1) throw pagesErrors.conflict("文档已被其他窗口修改，请重新读取后保存");
+    if (result.changes !== 1) throw pagesErrors.conflict("Document changed before save", { key: "pages.error.save-conflict" });
     this.changed?.("document", id);
     return next;
   }
@@ -255,7 +259,7 @@ export class PagesStore extends PagesGenerationStore {
       if (this.db.get("SELECT 1 FROM pages WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
         if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title.trim(), body: carried.body })) return this.get(targetId);
-        throw pagesErrors.conflict("目标位置已经有这份文档，而且内容不同；没有覆盖它");
+        throw pagesErrors.conflict("Destination already has a different copy of this document", { key: "pages.error.destination-conflict" });
       }
       this.db.run("DELETE FROM page_comments WHERE page_id = ?", [targetId]);
       const written = stampBody(null, carried.body, carried.version);
@@ -275,7 +279,7 @@ export class PagesStore extends PagesGenerationStore {
     return this.atomically(() => {
       const row = this.db.get("SELECT version FROM pages WHERE id = ?", [id]);
       if (!row) return false;
-      if (String(row.version) !== revision) throw pagesErrors.conflict("文档刚被修改，请重新读取后再移动");
+      if (String(row.version) !== revision) throw pagesErrors.conflict("Document changed before move", { key: "pages.error.move-conflict" });
       this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
       this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
       this.db.run("DELETE FROM pages_editor_versions WHERE id = ?", [id]);
@@ -320,9 +324,11 @@ export class PagesStore extends PagesGenerationStore {
   /** Take one kept edit back: the document returns to what it was before, only if no one changed it since. */
   revertChange(changeId: string): PagesRecord {
     const row = this.db.get("SELECT page_id, to_version, before_json FROM page_changes WHERE change_id = ?", [changeId]);
-    if (!row) throw pagesErrors.not_found("这次修改已经撤销过，或记录已过期（保留 14 天）");
+    if (!row) throw pagesErrors.not_found("Edit to revert was already reverted or expired", { key: "pages.error.edit-expired", args: { days: CHANGE_RETENTION_DAYS } });
     const current = this.get(String(row.page_id));
-    if (current.version !== Number(row.to_version)) throw pagesErrors.conflict(`《${pagesDisplayTitle(current)}》在这次修改之后又改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己改回`);
+    if (current.version !== Number(row.to_version)) throw pagesErrors.conflict("Document changed after the edit to revert", {
+      key: "pages.error.revert-changed", args: { title: pagesDisplayTitle(current), version: current.version },
+    });
     const before = JSON.parse(String(row.before_json)) as Pick<PagesRecord, "title" | "body" | "folder_id" | "starred" | "goal_id">;
     const restored = this.update(String(row.page_id), before);
     this.db.run("DELETE FROM page_changes WHERE change_id = ?", [changeId]);
@@ -334,22 +340,24 @@ export class PagesStore extends PagesGenerationStore {
     this.atomically(() => {
       const row = this.db.get("SELECT page_id, created_version FROM page_creations WHERE token = ?", [creationToken]);
       if (!row || String(row.page_id) !== id) {
-        throw pagesErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
+        throw pagesErrors.not_found("Invalid or consumed creation token", { key: "pages.error.creation-expired" });
       }
       const current = this.get(id);
       const createdVersion = Number(row.created_version);
       if (this.db.get("SELECT 1 FROM page_comments WHERE page_id = ? LIMIT 1", [id])) {
-        throw pagesErrors.conflict("新建后已有评论，无法撤销创建。需要时请在文档中删除整页");
+        throw pagesErrors.conflict("Cannot discard a document with comments", { key: "pages.error.discard-comments" });
       }
       if (current.version !== createdVersion) {
-        throw pagesErrors.conflict(`《${pagesDisplayTitle(current)}》在新建之后改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己删除`);
+        throw pagesErrors.conflict("Document changed after creation", {
+          key: "pages.error.discard-changed", args: { title: pagesDisplayTitle(current), version: current.version },
+        });
       }
       const consumed = this.db.run("DELETE FROM page_creations WHERE token = ? AND page_id = ?", [creationToken, id]);
       if (consumed.changes !== 1) {
-        throw pagesErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
+        throw pagesErrors.not_found("Invalid or consumed creation token", { key: "pages.error.creation-expired" });
       }
       const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, createdVersion]);
-      if (result.changes !== 1) throw pagesErrors.conflict("文档刚被修改，没有撤销");
+      if (result.changes !== 1) throw pagesErrors.conflict("Document changed during discard", { key: "pages.error.discard-conflict" });
       this.changed?.("document", id);
     });
   }
@@ -381,7 +389,7 @@ export class PagesStore extends PagesGenerationStore {
 
   getFolder(id: string): PagesFolder {
     const row = this.db.get("SELECT * FROM folders WHERE id = ?", [id]);
-    if (!row) throw pagesErrors.not_found("找不到这个文件夹");
+    if (!row) throw pagesErrors.not_found("Folder not found", { key: "pages.error.folder-not-found" });
     return fromFolderRow(row, this.partition);
   }
 
@@ -413,7 +421,7 @@ export class PagesStore extends PagesGenerationStore {
 function keepPagesChange(db: PagesSql, before: PagesRecord, after: PagesRecord): string {
   const changeId = crypto.randomUUID();
   const now = new Date();
-  db.run("DELETE FROM page_changes WHERE created_at < ?", [new Date(now.getTime() - 14 * 24 * 3600_000).toISOString()]);
+  db.run("DELETE FROM page_changes WHERE created_at < ?", [new Date(now.getTime() - CHANGE_RETENTION_DAYS * 24 * 3600_000).toISOString()]);
   db.run("INSERT INTO page_changes(change_id, page_id, to_version, before_json, created_at) VALUES (?, ?, ?, ?, ?)",
     [changeId, after.id, after.version, JSON.stringify({ title: before.title, body: before.body, folder_id: before.folder_id, starred: before.starred, goal_id: before.goal_id }), now.toISOString()]);
   return changeId;
@@ -460,7 +468,7 @@ function normalizeFolderId(value: string | undefined, store: PagesStore): string
 function carriedDocument(record: PlacementRecord): { title: string; body: PagesBody; starred: boolean; created_at: string; updated_at: string; version: number;
   comments: Array<Omit<PagesCommentThread, "detached">> } {
   const { title, body, starred, created_at, updated_at, version, comments } = record;
-  const invalid = () => pagesErrors.invalid("带来的文档内容不完整");
+  const invalid = () => pagesErrors.invalid("Invalid carried document or comment data", { key: "common.error.invalid" });
   if (typeof title !== "string" || typeof starred !== "boolean" || typeof created_at !== "string" || typeof updated_at !== "string"
     || !Number.isSafeInteger(version) || (version as number) < 1 || !Array.isArray(comments) || comments.some(comment => typeof comment !== "string")) throw invalid();
   const threads = (comments as string[]).map(comment => {

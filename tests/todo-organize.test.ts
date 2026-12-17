@@ -198,7 +198,8 @@ test("applying choices: added with sources and waiting state, linked by dependen
   assert.equal(sent.sources[0]!.excerpt, "请周五前发新版方案");
   assert.equal(sent.sources[0]!.subject?.id, "mail-1");
   assert.deepEqual(sent.links.map(link => [link.relation, link.subject.id]), [["blocked_by", waiting.id]]);
-  await assert.rejects(f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: send!.candidate_id, action: "add" }] }), { code: "todo.conflict" });
+  await assert.rejects(f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: send!.candidate_id, action: "add" }] }),
+    { code: "todo.conflict", text_key: "todo.error.candidate-decided", text_args: { title: send!.title } });
 
   const again = await f.me.invoke(organize.extract, { materials: [MAIL] });
   assert.deepEqual(again.batch.candidates, [], "处理过和忽略过的不再列出");
@@ -343,7 +344,8 @@ test("a failed organizer call releases retries without another model call until 
   await entered.promise;
   const waiting = await joinExtraction(f, input.request_id);
   release.resolve();
-  await Promise.all([assert.rejects(first, /first model unavailable/u), assert.rejects(waiting.result, { code: "todo.not_found" })]);
+  await Promise.all([assert.rejects(first, /first model unavailable/u),
+    assert.rejects(waiting.result, { code: "todo.not_found", text_key: "todo.review.result-unavailable" })]);
   assert.equal(calls, 1);
   assert.deepEqual((await f.inA.invoke(organize.list, { status: "all" })).items, []);
   const saved = await f.inA.invoke(organize.extract, input);
@@ -919,7 +921,7 @@ test("batch subject preserves storage and decode failures and hides inaccessible
   const f = fixture(t, () => exampleAnswer());
   const { batch } = await f.inA.invoke(organize.extract, { materials: [MAIL] });
   const read = (client: typeof f.inA, id: string) => client.invoke(organize.subject, { subject_id: id });
-  const missing = { code: "todo.not_found", message: "找不到这份整理结果" };
+  const missing = { code: "todo.not_found", text_key: "todo.error.batch-not-found" };
   await assert.rejects(read(f.inA, "missing"), missing);
   const db = f.storeOf("project-a").database();
   db.run("UPDATE todo_batches SET body_json = ? WHERE batch_id = ?", ["private damaged body", batch.batch_id]);

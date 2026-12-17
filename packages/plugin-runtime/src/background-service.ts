@@ -1,3 +1,4 @@
+import { platformRefusal } from "./plugin-refusal-door.js";
 import { ActionError, requireSynchronous, type ActionExecutionContext, type ActionLocale, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginBackgroundClient, PluginExecutionControl, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
@@ -26,7 +27,7 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
   const jobs = gate.jobs?.declarations.length
     ? createActivationJobs({ ...gate.jobs, install_id: gate.install_id, installation_generation: gate.installation_generation, assertActive: gate.assertActive, requireGrant: gate.requireGrant }) : undefined;
   const assertActive = () => {
-    if (closed) throw new ActionError("actions.plugin_unavailable", "插件后台执行已关闭");
+    if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
     gate.assertActive();
   };
   return { client: Object.freeze({
@@ -34,13 +35,13 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
       assertActive();
       const scope = currentPluginAction();
       if (!scope || !inPluginInstance(scope, gate) || !scope.caller.retainBackgroundAuthority) {
-        throw errors.background_action_required("后台执行只能由本插件正在执行的动作受理");
+        throw errors.background_action_required("Background execution requires an active action of this plugin", { key: "common.error.forbidden" });
       }
       // The work shares the call's `checked` record, and with it the model answers the call holds (PG-047); a call without one
       // passed its last check once its `beforeEffect` below returns.
       const { definition, caller } = scope, checked = scope.checked ?? { passed: true };
       if (definition.operation !== "command" || definition.action.scheduling !== "concurrent" || !definition.action.background_job) {
-        throw errors.background_undeclared("后台执行需要并发 command，并声明 background_job 查询合同");
+        throw errors.background_undeclared("Background execution requires a concurrent command and a background_job query", { key: "common.error.forbidden" });
       }
       const controller = new AbortController();
       // Counted before the first wait: deleting the project also stops an execution still being accepted.
@@ -55,10 +56,10 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
         scope.caller.signal?.throwIfAborted(); assertActive(); scope.signal?.throwIfAborted(); controller.signal.throwIfAborted();
         authority = caller.retainBackgroundAuthority!();
         check = () => {
-          if (!running) throw new ActionError("actions.expired", "这次后台执行已经结束");
+          if (!running) throw new ActionError("actions.expired", "Background execution has ended", { text_key: "common.error.conflict" });
           assertActive();
           checkGrants();
-          requireSynchronous(authority!.assertCurrent(), "最终后台授权检查必须同步完成");
+          requireSynchronous(authority!.assertCurrent(), "Final background authority check must be synchronous");
         };
         check(); options.signal?.throwIfAborted();
         // A withdrawn installation grant ends this run even when the next grant arrives before its next effect or monitor tick.
@@ -83,17 +84,17 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
       const result = lifetime.wait(pending).finally(() => { running = false; unsubscribeGrants?.(); active.delete(controller); lifetime.dispose(); authority?.dispose?.(); });
       // The handle may be stored before its owner attaches a handler; a late refusal must still be observed.
       void result.catch(() => undefined);
-      return Object.freeze({ result, cancel: () => controller.abort(new ActionError("actions.cancelled", "后台执行已取消")) });
+      return Object.freeze({ result, cancel: () => controller.abort(new ActionError("actions.cancelled", "Background execution cancelled", { text_key: "common.error.cancelled" })) });
     },
     keep(job: string, work: (control: PluginJobControl) => Promise<void>) {
-      if (!jobs) throw errors.background_undeclared("这个插件没有在 Manifest 的 background.jobs 里声明后台作业");
+      if (!jobs) throw errors.background_undeclared("The plugin has no declared background jobs", { key: "common.error.forbidden" });
       return jobs.keep(job, work);
     },
   }), starting: run => jobs ? jobs.starting(run) : run(), stopProject(projectId) {
     for (const [controller, project] of active) {
-      if (project === projectId) controller.abort(new ActionError("actions.cancelled", "项目已删除，这次后台执行已停止"));
+      if (project === projectId) controller.abort(platformRefusal(new ActionError("actions.cancelled", "Project deletion stopped background execution", { text_key: "workbench.plugin-runtime.error.project-deleted" })));
     }
-    jobs?.stopProject(projectId, "项目已删除，这个后台作业已停止");
+    jobs?.stopProject(projectId, "deleted");
     return jobs?.drainProject(projectId);
   }, hasProjectWork(projectId) {
     for (const project of active.values()) if (project === projectId) return true;
@@ -101,11 +102,11 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
   }, activeWorkCount() {
     return active.size + (jobs?.activeWorkCount() ?? 0);
   }, stopProjectJobs(projectId) {
-    jobs?.stopProject(projectId, "项目已关闭，这个后台作业已停止");
+    jobs?.stopProject(projectId, "closed");
     return jobs?.drainProject(projectId);
   }, close() {
     closed = true;
-    for (const controller of active.keys()) controller.abort(new ActionError("actions.plugin_unavailable", "插件实例已停止"));
+    for (const controller of active.keys()) controller.abort(platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" })));
     active.clear();
     jobs?.close();
   } };

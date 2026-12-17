@@ -19,7 +19,7 @@ For a right panel tool, [declare a side view](elements.md#side-views), [handle v
 | --- | --- |
 | Opt-In Manifest blocks (`S01..S22`), `push.kinds`, `refresh`, `invalidates`, `services.due`, `read_groups` | [elements.md](elements.md) |
 | `srcdoc` views, choosing a layout, optional directory rows, shared controls, drafts, feedback and recovery | [ui.md](ui.md) |
-| UI text ownership, language files, dates and `zh`/`en`/`ja` checks | [text-and-appearance.md](text-and-appearance.md) |
+| Action errors, text ownership, language files, dates and `zh`/`en`/`ja` checks | [text-and-appearance.md](text-and-appearance.md) |
 | CLI workflow, one schema per action input, `createIsolatedPluginHarness`, `localizeManifestActions` | [authoring.md](authoring.md) |
 | Built-in monorepo registration & reference plugin families | [host.md](host.md) · [examples.md](examples.md) |
 | External services, OAuth, Feed privacy (`U-01`), remote MCP hints | [integrations.md](integrations.md) |

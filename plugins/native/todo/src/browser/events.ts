@@ -18,7 +18,7 @@ export function listen(page: TodoPage): void {
     searchTimer = window.setTimeout(() => {
       state.query = el.search.value.trim();
       state.picked.clear();
-      void page.load().catch((error: Error) => page.showNote(error.message, { error: true }));
+      void page.load().catch((error: Error) => page.showFailure(error));
     }, 250);
   });
 
@@ -86,7 +86,7 @@ export function listen(page: TodoPage): void {
     const target = targetElement(event);
     if (target && page.popClick(target)) return;
     const button = targetElement(event)?.closest("button");
-    if (!button || button.closest("dialog") || button.disabled) return;
+    if (!button || button.matches("[data-molis-failure-step],[data-molis-call-id]") || button.closest("dialog") || button.disabled) return;
     void runCommand(page, button);
   });
 
@@ -97,13 +97,13 @@ export function listen(page: TodoPage): void {
     event.preventDefault();
     const name = String(id);
     if (name.startsWith("batch:")) {
-      void page.closeDetail().then(() => { state.focusBatch = name.slice(6); state.view = "review"; page.publishContext(); return page.load(); }, () => undefined).catch((error: Error) => page.showNote(error.message, { error: true }));
+      void page.closeDetail().then(() => { state.focusBatch = name.slice(6); state.view = "review"; page.publishContext(); return page.load(); }, () => undefined).catch((error: Error) => page.showFailure(error));
       return;
     }
     // Saving the open draft and reading the requested item are separate failures.
     void page.flush().then(() => page.openDetail(name), () => undefined).catch((error: Error & { status?: number }) => {
       if (error.status === 404 || error.status === 403) el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: name } }));
-      page.showNote(error.message, { error: true });
+      page.showFailure(error);
     });
   });
   const unbindOpenRecord = page.host.onOpenRecord?.(async (request) => {
@@ -125,7 +125,7 @@ export function listen(page: TodoPage): void {
     } catch (error) {
       const err = error as Error & { status?: number };
       if (err.status === 404 || err.status === 403) el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
-      page.showNote(err.message, { error: true });
+      page.showFailure(err);
       return false;
     }
   });

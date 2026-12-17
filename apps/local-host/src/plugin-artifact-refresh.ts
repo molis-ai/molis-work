@@ -8,7 +8,7 @@ export function observePluginArtifacts(projectId: string, journal: LocalSqliteJo
   let cursor = -1, stopped = false, queued = false;
   const suspend = () => {
     cursor = -1;
-    wiring.suspend("成果变更暂不可读取，已停止旧输入处理，恢复后重新读取");
+    wiring.suspend("Artifact journal unreadable, input delivery suspended");
   };
   const refresh = () => {
     queued = false;

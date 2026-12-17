@@ -600,7 +600,7 @@ test("Feed rule preview matches recent source messages without writes or backfil
     assert.equal(samples[0]?.input, "LAUNCH now\nsummary\nbody");
     assert.deepEqual(data.feed.snapshot(DEMO_PROJECT_ID), before);
     assert.deepEqual(data.store.db.prepare("SELECT total_changes() AS n").get(), writesBefore);
-    await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), /请选择当前项目的来源/);
+    await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), { code: "feed.invalid_transition", text_key: "feed.error.rule-project-source" });
     // The keyword has no length cap of Feed's own: a long phrase is previewed like a short one.
     assert.equal((await routes.handle({ ...request, body: { source_id: data.source.source_id, contains: "x".repeat(201) } }))?.status, 200);
   } finally { close(data); }

@@ -40,19 +40,19 @@ function resolveCleanupScope(input: ObservationCleanupScopeInput, now: Date): Re
     resolved_until = new Date(nowMs - 7 * DAY_MS).toISOString();
   } else {
     if (input.since !== undefined || input.until !== undefined) {
-      if (!input.until) throw observationErrors.invalid_query("自定义时间段需要指定结束时间");
+      if (!input.until) throw observationErrors.invalid_query("Custom cleanup range requires an end time", { key: "workbench.observation.error.end-required" });
       resolved_until = parseQueryTimestamp(input.until, true);
       inclusive_until = true;
       if (input.since !== undefined) {
         resolved_since = parseQueryTimestamp(input.since, false);
         if (Date.parse(resolved_since) > Date.parse(resolved_until)) {
-          throw observationErrors.invalid_query("起始时间不能晚于结束时间");
+          throw observationErrors.invalid_query("Cleanup starts after its end", { key: "workbench.observation.error.time-order" });
         }
       }
     } else if (input.before !== undefined) {
       resolved_until = parseQueryTimestamp(input.before, false);
     } else {
-      throw observationErrors.invalid_query("自定义清理范围需要提供 before 或 until");
+      throw observationErrors.invalid_query("Custom cleanup has no cutoff", { key: "workbench.observation.error.end-required" });
     }
   }
 

@@ -316,7 +316,7 @@ export class ObservationWriter {
   withDatabaseForAction<T>(work: (db: DatabaseSync, keys: ObservationKeys) => HomeDatabaseResult<T>, { flushPending = true }: { flushPending?: boolean } = {}): T {
     if (flushPending) this.flush();
     const done = this.withDatabase(work);
-    if (!done) throw observationErrors.store_unavailable("工作记录库当前不可用");
+    if (!done) throw observationErrors.store_unavailable("Observation store unavailable", { key: "common.error.unavailable" });
     return done.value;
   }
 

@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, packageAuthor } from "./fixtures/code-package.js";
 import { ISOLATED_OWNERS, ownersOf } from "./fixtures/isolated-host.js";
@@ -40,7 +41,7 @@ test("RAC-739 a Manifest says it runs in the Home with runtime.scope alone; the 
     [{ dual_instance: true }, /runtime\.scope 只能写 "home"/u],
     [{ scope: "home", trust: "host" }, /runtime 不认这些字段：trust/u],
   ] as const) {
-    assert.throws(() => parsePluginManifest(manifest(runtime)), (error: unknown) => error instanceof ActionError && mentions.test(error.message), JSON.stringify(runtime));
+    assert.throws(() => parsePluginManifest(manifest(runtime)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(runtime));
   }
 });
 

@@ -1,11 +1,24 @@
 import path from "node:path";
 import type { HostSurfaceAction, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { readWorkbenchText } from "../ui-error-words.js";
+import type { BrowserLoadFailureDetail } from "@molis-ai/molis-work-contracts/services/browser";
 import { shortcutCommands } from "./browser-host.js";
 import { browserErrors } from "./errors.js";
 import { KEY_MODIFIER, parseKeyChord } from "./key-chord.js";
 import { surfacePoint, withSurfaceField, withSurfaceFocus } from "./surface-observation.js";
 import type { BrowserSurfaceRound, BrowserSurfaceSession } from "./surface-round.js";
+
+const LOAD_FAILURE_WORDS = {
+  forbidden_origin: "workbench.side-panel-browser.problem-load-forbidden-origin",
+  unreachable: "workbench.side-panel-browser.problem-load-unreachable",
+  name_not_resolved: "workbench.side-panel-browser.problem-load-name-not-resolved",
+  network_disconnected: "workbench.side-panel-browser.problem-load-network-disconnected",
+  connection_refused: "workbench.side-panel-browser.problem-load-connection-refused",
+  timed_out: "workbench.side-panel-browser.problem-load-timed-out",
+  cert_error: "workbench.side-panel-browser.problem-load-cert-error",
+  blocked_by_client: "workbench.side-panel-browser.problem-load-blocked-by-client",
+  aborted: "workbench.side-panel-browser.problem-load-aborted",
+  other: "workbench.side-panel-browser.problem-load-unreachable",
+} as const satisfies Record<BrowserLoadFailureDetail, string>;
 
 async function pointer(round: BrowserSurfaceRound, session: BrowserSurfaceSession, action: Extract<HostSurfaceAction, { what: "pointer" }>, dispatched: () => void): Promise<void> {
   const coordinate = action.node === undefined ? { x: action.x, y: action.y, label: await surfacePoint(session, action.x, action.y) } : null;
@@ -37,7 +50,7 @@ async function pointer(round: BrowserSurfaceRound, session: BrowserSurfaceSessio
   finally {
     if (gesture.pressed) {
       try { await gesture.pressed("Input.dispatchMouseEvent", { type: "mouseReleased", x: -1, y: -1, button: action.button, buttons: 0, clickCount: 0 }); }
-      catch (error) { throw new AggregateError([failure, error].filter(value => value !== undefined), "无法确认原鼠标手势已释放"); }
+      catch (error) { throw new AggregateError([failure, error].filter(value => value !== undefined), "Mouse release unconfirmed"); }
     }
   }
 }
@@ -57,7 +70,7 @@ async function key(round: BrowserSurfaceRound, session: BrowserSurfaceSession, k
     const stroke = async () => { await press(); await session.send("Input.dispatchKeyEvent", up, dispatched); held = false; };
     // A key that types or pastes is checked against the focused field; with focus on a button or the page itself it types nowhere.
     if (text || paste) await withSurfaceFocus(session, field => {
-      if (field?.sensitive) throw browserErrors.load_failed("焦点在密码类输入框里，助理不能替用户输入");
+      if (field?.sensitive) throw browserErrors.load_failed("Sensitive field has focus", { key: "workbench.browser.error.sensitive-field" });
       return stroke();
     });
     else await stroke();
@@ -65,7 +78,7 @@ async function key(round: BrowserSurfaceRound, session: BrowserSurfaceSession, k
   } catch (error) { failure = error; throw error; }
   finally {
     if (held) try { await session.cleanup("Input.dispatchKeyEvent", { ...up, modifiers: 0 }); }
-    catch (error) { throw new AggregateError([failure, error].filter(value => value !== undefined), "无法确认原按键已释放"); }
+    catch (error) { throw new AggregateError([failure, error].filter(value => value !== undefined), "Key release unconfirmed"); }
   }
 }
 
@@ -90,8 +103,8 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
       case "key": return await key(round, session, action.keys, sent);
       case "text": {
         await withSurfaceField(session, field => {
-          if (field.sensitive) throw browserErrors.load_failed("焦点在密码类输入框里，助理不能替用户输入");
-          if (expected.approved_focus !== undefined && field.focus !== expected.approved_focus) throw browserErrors.load_failed("原批准的输入焦点已变化，请重新观察");
+          if (field.sensitive) throw browserErrors.load_failed("Sensitive field has focus", { key: "workbench.browser.error.sensitive-field" });
+          if (expected.approved_focus !== undefined && field.focus !== expected.approved_focus) throw browserErrors.load_failed("Approved input focus changed", { key: "workbench.prologue.error.focus-changed" });
           return session.send("Input.insertText", { text: action.text }, () => {
             round.mark(`在 ${origin} ${field.label ? `的「${field.label}」里` : ""}输入 ${[...action.text].length} 个字`, null); sent();
           });
@@ -100,10 +113,13 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
       }
       case "navigate": {
         const address = round.page.resolveAddress(action.url);
-        if ("query" in address) throw browserErrors.load_failed(readWorkbenchText("workbench.side-panel-browser.choose-engine"));
-        if ("blocked" in address) throw browserErrors.blocked_scheme(`只能打开网页地址，不能打开「${address.blocked}:」`);
+        if ("query" in address) throw browserErrors.load_failed("No browser search engine selected", { key: "workbench.side-panel-browser.choose-engine" });
+        if ("blocked" in address) throw browserErrors.blocked_scheme("Unsupported browser URL scheme", { key: "workbench.side-panel-browser.problem-blocked-scheme", args: { scheme: address.blocked } });
         const result = await round.page.navigate(address.url, () => { session.assertCurrent(); round.assertDestination(address.url); }, () => { round.mark(`打开 ${address.url === "about:blank" ? "空白页" : new URL(address.url).origin}`, null); sent(); }, round.assertCurrent);
-        if (result?.errorText) { knownFailure = true; throw browserErrors.load_failed(result.errorText); }
+        if (result?.problem) {
+          knownFailure = true;
+          throw browserErrors.load_failed(`Browser navigation failed (${result.problem.detail})`, { key: LOAD_FAILURE_WORDS[result.problem.detail] });
+        }
         await round.settle(); return;
       }
       case "wait":
@@ -111,15 +127,15 @@ export async function performBrowserSurface(round: BrowserSurfaceRound, action: 
         await wait(session, Math.max(0, Math.min(action.ms, 10_000))); return;
       case "upload": {
         const file = path.resolve(path.sep, ...action.from), chooser = round.page.snapshot().file_chooser;
-        if (!chooser) throw browserErrors.load_failed("网页现在没有在等待选择文件：先点击网页上的上传按钮。");
+        if (!chooser) throw browserErrors.load_failed("No open file chooser", { key: "workbench.browser.error.file-chooser" });
         await round.page.chooseFiles(chooser.id, [file], session.assertCurrent, () => { round.mark(`向 ${origin} 上传 ${path.basename(file)}`, null); sent(); });
         await round.settle(); return;
       }
-      case "download": throw browserErrors.load_failed("侧栏浏览器里的下载由用户在下载提示里保存；助理不能把文件存到本机指定位置。");
-      default: throw browserErrors.load_failed("这个动作不能在侧栏浏览器中执行");
+      case "download": throw browserErrors.load_failed("Assistant cannot set a download destination", { key: "workbench.browser.error.save-download" });
+      default: throw browserErrors.load_failed("Unsupported browser action", { key: "workbench.browser.error.unsupported-action" });
     }
   } catch (error) {
     if (!dispatched || knownFailure) throw error;
-    throw Object.assign(browserErrors.load_failed("无法确认这次输入是否完整完成，请检查原页面。"), { refusal: "driver-unavailable" as const, partial: true, cause: error });
+    throw Object.assign(browserErrors.load_failed("Browser action completion unconfirmed", { key: "workbench.browser.error.check-result" }), { refusal: "driver-unavailable" as const, partial: true, cause: error });
   }
 }

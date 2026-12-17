@@ -78,7 +78,7 @@ test("a judgment link hands content on only for the ticked results and records w
     assert.equal(held.status, "stopped");
     assert.equal(held.stopped?.from, 0);
     assert.equal(held.stopped?.verdict?.choice, "skip");
-    assert.match(held.stopped?.reason ?? "", /skip/);
+    assert.equal(held.stopped?.reason, "judgment");
     // The reason is a fact of the run, not of that one reply: reading the run again gives it back.
     const reread = (await actions.invoke(w.instance, { id: held.instance_id })).instance;
     assert.deepEqual(reread.stopped, held.stopped);

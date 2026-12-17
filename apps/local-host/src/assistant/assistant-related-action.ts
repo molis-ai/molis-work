@@ -48,9 +48,9 @@ export function assistantRelatedRegistration(service: () => RelatedWorksSource):
       // The calling plugin's own subject reader for this kind, with its permissions granted: another owner's object is refused.
       const reader = caller.host_plugin?.declaration.manifest.actions?.find(definition => isSubjectReader(definition.action) && definition.action.subject_kinds.includes(object.kind));
       if (!reader || reader.action.permissions.some(permission => !caller.permissions.includes(permission)))
-        throw new ActionError("actions.forbidden", "插件只能读自己对象的相关工作");
+        throw new ActionError("actions.forbidden", "Plugin requested another owner’s related work", { text_key: "common.error.forbidden" });
     }
-    if (caller.project_id === null) throw new ActionError("actions.project_required", "请在对象所在的分区查看相关工作");
+    if (caller.project_id === null) throw new ActionError("actions.project_required", "Object must be opened in its work partition", { text_key: "workbench.assistant.error.object-scope" });
     return relatedWorks(service(), caller.project_id, object);
   })] };
 }

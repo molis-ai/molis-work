@@ -48,7 +48,7 @@ export const shelfUiDescriptor: UiContributionDeclaration = {
 export const shelfUiContribution: UiContribution<ShelfUiModel> = {
   descriptor: shelfUiDescriptor,
   render(request: UiRenderRequest<ShelfUiModel>): string {
-    if ((request.surface as ShelfUiSurface) !== "side") throw new Error(`Shelf UI surface ${(request as UiRenderRequest).surface} 不存在`);
+    if ((request.surface as ShelfUiSurface) !== "side") throw new Error(`Unknown Shelf UI surface ${(request as UiRenderRequest).surface}`);
     return renderShelfWorkbench({ materials: [], results: [], clipboard: [], selected_id: null, primitives: request.model.primitives });
   },
 };

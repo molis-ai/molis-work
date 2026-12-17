@@ -1,5 +1,6 @@
 import type { MolisWorkRuntimeContextHost, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
+import { mcpRefusalWords } from "./tool-error.js";
 import { ActionError, objectLink, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpWebUrl } from "./goal-presentation.js";
 import type { McpPresentationErrorFactory } from "./goal-presentation.js";
@@ -69,6 +70,6 @@ async function readOptional<T>(read: () => Promise<T>): Promise<{ value: T | nul
   try { return { value: await read() }; }
   catch (error) {
     if (!(error instanceof ActionError) || ["mcp.context_changed", "actions.cancelled", "actions.scope_mismatch", "actions.transport_invalid"].includes(error.code)) throw error;
-    return { value: null, error: { code: error.code, message: error.message } };
+    return { value: null, error: { code: error.code, message: mcpRefusalWords(error) } };
   }
 }

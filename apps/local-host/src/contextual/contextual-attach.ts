@@ -25,7 +25,7 @@ function attachInput(view: ActionView, focus: SurfaceFocus, landing: SurfaceLand
   const fields = (view.action.input_schema as { properties?: Record<string, unknown> }).properties ?? {};
   const target = landing.targets?.find(item => Number.isInteger(item.anchor) && Number.isInteger(item.head));
   const material = focus.selection_text ?? focus.targets.map(item => item.text).join("\n\n");
-  if (!attach || !material.trim()) throw contextualErrors.empty("手上没有可以放进去的文字");
+  if (!attach || !material.trim()) throw contextualErrors.empty("No text to attach", { key: "workbench.context-bus.there-nothing-put" });
   const input: Record<string, unknown> = { id: landing.object.id };
   if ("expected_version" in fields) input.expected_version = landing.version;
   if (target && "anchor" in fields && "head" in fields) { input.anchor = target.anchor; input.head = target.head; }
@@ -36,11 +36,11 @@ function attachInput(view: ActionView, focus: SurfaceFocus, landing: SurfaceLand
 
 /** The chosen attach, still a candidate of exactly this thing in hand and landing, with its complete input. */
 async function chosenAttach(actions: Actions, focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string) {
-  if (!landing) throw contextualErrors.stale("左边没有可以放进去的位置，请先在左边打开要放进去的内容");
+  if (!landing) throw contextualErrors.stale("No open destination on the left", { key: "workbench.contextual.error.open-left" });
   const views = await actions.discover();
   const candidate = chosenCandidate(views, focus, landing, key);
   const view = views.find(item => item.capability_id === candidate.action.capability_id && item.provider.provider_id === candidate.action.provider_id);
-  if (candidate.origin !== "attach" || !view) throw contextualErrors.not_offered("这个去处不是放进左边的内容");
+  if (candidate.origin !== "attach" || !view) throw contextualErrors.not_offered("Target is not an attachment destination", { key: "common.error.conflict" });
   return { candidate, at: landing.object, input: attachInput(view, focus, landing) };
 }
 
@@ -58,7 +58,7 @@ export async function prepareAttach(actions: Actions, focus: SurfaceFocus, landi
 export async function runAttach(actions: Actions, confirm: ConfirmReferences | undefined, focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string) {
   const { candidate, at, input } = await chosenAttach(actions, focus, landing, key);
   const [usable] = confirm ? await confirm([{ kind: at.kind, id: at.id }], [at.kind]) : [false];
-  if (!usable) throw contextualErrors.reference_unavailable("要放进去的内容已不存在或现在不能用，请重新选择");
+  if (!usable) throw contextualErrors.reference_unavailable("Attachment reference is unavailable", { key: "workbench.contextual.error.reference-unavailable" });
   return { ...offerOf(candidate, input), output: await actions.invoke(candidate.action, input) };
 }
 

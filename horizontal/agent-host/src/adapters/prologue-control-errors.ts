@@ -8,12 +8,12 @@ import { agentErrors } from "../errors.js";
  */
 const SDK_CONTROL_CODES: Partial<Record<PrologueErrorCode, () => ActionError>> = {
   // The question is no longer open: another answer settled it first, or it expired.
-  PENDING_ALREADY_SETTLED: () => agentErrors.pending_not_open("这条问题已经回答过或已经结束，不能再提交答案"),
-  PENDING_EXPIRED: () => agentErrors.pending_not_open("这条问题已过期，不能再提交答案"),
+  PENDING_ALREADY_SETTLED: () => agentErrors.pending_not_open("The question has already been settled", { key: "common.agent.question.closed" }),
+  PENDING_EXPIRED: () => agentErrors.pending_not_open("The question has expired", { key: "workbench.agent-host.error.question-expired" }),
   // A round parked at a restart (prologue#40): its session is being recovered, waits on that question, or could not be read back.
-  SESSION_RECOVERY_BUSY: () => agentErrors.session_busy("这个会话正在恢复，请稍后再试"),
-  SESSION_RUN_PARKED: () => agentErrors.session_busy("这个会话停在一道等你回答的问题上：先回答它，或结束那一轮"),
-  SESSION_HISTORY_UNAVAILABLE: () => agentErrors.session_busy("这个会话的运行记录暂时读不出来，请稍后再试"),
+  SESSION_RECOVERY_BUSY: () => agentErrors.session_busy("Session recovery is in progress", { key: "workbench.agent-host.error.session-recovering" }),
+  SESSION_RUN_PARKED: () => agentErrors.session_busy("The session is parked on a pending question", { key: "workbench.agent-host.error.session-awaiting-answer" }),
+  SESSION_HISTORY_UNAVAILABLE: () => agentErrors.session_busy("Session history is unavailable", { key: "workbench.agent-host.error.session-history-unavailable" }),
 };
 
 /**
@@ -26,6 +26,6 @@ const SDK_CONTROL_CODES: Partial<Record<PrologueErrorCode, () => ActionError>> =
 export function controlFailure(error: unknown): ActionError {
   if (error instanceof ActionError) return error;
   const runtimeCode = isPrologueError(error) ? error.code : undefined;
-  const raised = (runtimeCode && SDK_CONTROL_CODES[runtimeCode]?.()) || agentErrors.control_failed("执行器没能完成这次操作，请刷新后按当前状态再试");
-  return new ActionError(raised.code, raised.message, { kind: raised.kind, cause: error, ...(runtimeCode ? { details: { runtime_code: runtimeCode } } : {}) });
+  const raised = (runtimeCode && SDK_CONTROL_CODES[runtimeCode]?.()) || agentErrors.control_failed("Run control failed", { key: "common.error.internal" });
+  return new ActionError(raised.code, raised.message, { kind: raised.kind, text_key: raised.text_key ?? "common.error.internal", text_args: raised.text_args, cause: error, ...(runtimeCode ? { details: { runtime_code: runtimeCode } } : {}) });
 }

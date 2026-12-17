@@ -1,3 +1,4 @@
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
 import { GOALS_PLUGIN_ID } from "./identity.js";
 import type { TreeErrorCode } from "./goal-tree-errors.js";
@@ -23,16 +24,16 @@ export function goalsReadRouteOf(declared: DeclaredPageRouteMatch | null): { rou
   const match = ownMatch(declared);
   const refresh = match?.route_id === "board-refresh", momentum = match?.route_id === "board-momentum", document = match?.route_id === "goal-document";
   if (!match || !(refresh || momentum || document)) return null;
-  if (match.rejected) return document ? { status: 404, error: "Goal 内容不存在" } : { status: 400, error: "Goal 请求参数无效" };
+  if (match.rejected) return document ? { status: 404, error: t.text("common.error.not-found") } : { status: 400, error: t.text("common.error.invalid") };
   const collection = match.params.view ?? "current";
   if (momentum) {
-    if (collection !== "current" && collection !== "archive") return { status: 400, error: "Goal 推进态势集合无效" };
+    if (collection !== "current" && collection !== "archive") return { status: 400, error: t.text("goals.error.progress-view") };
     return { route: { kind: "momentum", collection, goal_id: match.params.goal_id?.trim() || "" } };
   }
-  if (collection !== "current" && collection !== "archive" && collection !== "trash") return { status: 400, error: "Goal 正文集合无效" };
+  if (collection !== "current" && collection !== "archive" && collection !== "trash") return { status: 400, error: t.text("goals.error.goal-view") };
   if (refresh) {
     const projection = match.params.projection;
-    if (projection !== undefined && projection !== "collection") return { status: 400, error: "Goal 请求参数无效" };
+    if (projection !== undefined && projection !== "collection") return { status: 400, error: t.text("common.error.invalid") };
     return { route: { kind: "refresh", collection, goal_id: match.params.goal_id?.trim() || undefined,
       ...(projection ? { projection } : {}) } };
   }
@@ -41,8 +42,8 @@ export function goalsReadRouteOf(declared: DeclaredPageRouteMatch | null): { rou
 
 export function goalsReadRouteNotFound(route: GoalsReadRoute): string {
   switch (route.kind) {
-    case "momentum": return "Goal 推进态势不存在";
-    default: return `找不到这个 Goal: ${route.goal_id}`;
+    case "momentum": return t.text("goals.error.progress-missing");
+    default: return t.text("goals.error.not-found");
   }
 }
 
@@ -77,7 +78,7 @@ export function resolveGoalsPageCollection(route: GoalsPageRoute, view: GoalsPag
   const archiveView = !trashView && (route.collection === "archive" || requestedArchived);
   const collection = trashView ? view.trashed_goals : archiveView ? view.archived_goals : view.goals;
   if (goalId && !collection.some(item => item.goal.goal_id === goalId)) {
-    return { status: 404, error: `找不到这个 Goal: ${goalId}` };
+    return { status: 404, error: t.text("goals.error.not-found") };
   }
   return { route: { ...route, collection: trashView ? "trash" : archiveView ? "archive" : "current" } };
 }
@@ -89,6 +90,6 @@ export function goalsPageRouteOf(declared: DeclaredPageRouteMatch | null): { rou
   const match = ownMatch(declared);
   const collection = match ? PAGE_ROUTE_COLLECTIONS[match.route_id] : undefined;
   if (!match || !collection) return null;
-  if (match.rejected) return { status: 404, error: "Goal 页面不存在" };
+  if (match.rejected) return { status: 404, error: t.text("common.error.not-found") };
   return { route: match.params.goal_id === undefined ? { collection } : { collection, goal_id: match.params.goal_id } };
 }

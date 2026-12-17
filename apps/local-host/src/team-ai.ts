@@ -23,7 +23,7 @@ export interface TeamAiAuthority {
 
 function teamAiEndpoint(operation: "access" | "invoke") {
   const endpoint = cloudServiceEndpoint()?.endpoint;
-  if (!endpoint) throw new ActionError("actions.unavailable", "团队 AI 服务未配置");
+  if (!endpoint) throw new ActionError("actions.unavailable", "Team AI endpoint not configured", { text_key: "common.error.unavailable" });
   return new URL("/v1/team/ai/" + operation, endpoint);
 }
 
@@ -46,10 +46,10 @@ async function teamAiRequest(authority: TeamAiAuthority, endpoint: URL, body: Re
   }, authority.assertCurrent);
   const data = reply.data;
   if (!reply.ok || !data) throw new ActionError(reply.status === 403 ? "actions.forbidden" : "actions.unavailable",
-    typeof data?.error === "string" ? data.error : "团队 AI 调用失败");
+    "Team AI request failed", { text_key: reply.status === 403 ? "common.error.forbidden" : "common.error.unavailable" });
   const actor = requestId === undefined ? data.userId : data.actorUserId;
   if (actor !== lease.userId || data.teamId !== teamId || (requestId !== undefined && data.requestId !== requestId)) {
-    throw new ActionError("actions.forbidden", "团队 AI 回执与发起人不匹配");
+    throw new ActionError("actions.forbidden", "Team AI response actor mismatch", { text_key: "common.error.forbidden" });
   }
   return data;
 }
@@ -64,7 +64,7 @@ export function memberModelHome(installation: string, authority: TeamAiAuthority
   const personal = accountSpace(authority.lease);
   const directory = accountReplicaHome(realpathSync(installation), authority.lease, personal);
   if (realpathSync(directory) !== directory || readStorageSpace(directory)?.spaceId !== personal.spaceId) {
-    throw new ActionError("actions.forbidden", "无法验证发起人的本机模型目录");
+    throw new ActionError("actions.forbidden", "Cannot verify member model directory", { text_key: "common.error.forbidden" });
   }
   return directory;
 }
@@ -82,11 +82,11 @@ export function teamPluginModelHome(home: string) {
   const space = readStorageSpace(home);
   if (space?.kind !== "team") return undefined;
   const binding = owners.get(home);
-  if (!binding || binding.authority.teamId !== space.teamId) throw new ActionError("actions.forbidden", "无法验证团队模型权限");
+  if (!binding || binding.authority.teamId !== space.teamId) throw new ActionError("actions.forbidden", "Cannot verify team model authority", { text_key: "common.error.forbidden" });
   const { lease, teamId } = binding.authority;
   const authority = { lease, teamId, assertCurrent() {
     lease.assertCurrent();
-    if (owners.get(home) !== binding) throw new ActionError("actions.forbidden", "原团队模型绑定已结束");
+    if (owners.get(home) !== binding) throw new ActionError("actions.forbidden", "Team model binding expired", { text_key: "common.error.forbidden" });
   } };
   return { directory: memberModelHome(binding.installation, authority), authority };
 }
@@ -95,7 +95,7 @@ export function managedTeamText(home: string): HostTextGeneration | undefined {
   const authority = owners.get(home)?.authority;
   if (!authority) return undefined;
   return async (prompt, options = {}) => {
-    if (options.images?.length || options.structured) throw new ActionError("actions.unavailable", "托管网关当前只接受文字请求");
+    if (options.images?.length || options.structured) throw new ActionError("actions.unavailable", "Managed team AI accepts only plain text", { text_key: "workbench.team-ai.error.text-only" });
     await options.beforeDispatch?.();
     const requestId = randomUUID();
     const signal = typeof options.timeoutMs === "number" ? AbortSignal.timeout(options.timeoutMs) : authority.lease.signal;
@@ -133,7 +133,7 @@ export async function invokeManaged(authority: TeamAiAuthority, input: {prompt: 
   invokeSignal.addEventListener("abort", cancel, {once:true});
   try {
     const reply = await teamAiRequest(authority, endpoint, input, invokeSignal, () => { dispatched = true; });
-    if (typeof reply.text !== "string" || typeof reply.label !== "string") throw new ActionError("actions.unavailable", "团队 AI 回执无效");
+    if (typeof reply.text !== "string" || typeof reply.label !== "string") throw new ActionError("actions.unavailable", "Invalid team AI response", { text_key: "common.error.unavailable" });
     return {...reply, configuredModel: reply.configuredModel, text: reply.text, label: reply.label};
   } finally { invokeSignal.removeEventListener("abort", cancel); }
 }

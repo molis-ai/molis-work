@@ -25,14 +25,14 @@ export class GoalsCommandContext {
 
   requireGoalsLibrary(projectId: string): void {
     if (!this.repository.boardExists()) {
-      throw goalErrors["goals.board.not_found"](`这个项目还没有初始化目标资料库: ${projectId}`);
+      throw goalErrors["goals.board.not_found"](`Goal board not initialized for project ${projectId}`, { key: "goals.error.board.not-found" });
     }
   }
 
   requireGoal(projectId: string, goalId: string): GoalRecord {
     const goal = this.repository.getGoal(goalId);
     if (!goal || goal.project_id !== projectId) {
-      throw goalErrors["goals.not_found"](`Goal 不存在: ${goalId}`);
+      throw goalErrors["goals.not_found"]("Goal not found in project", { key: "goals.error.not-found" });
     }
     return goal;
   }
@@ -40,7 +40,7 @@ export class GoalsCommandContext {
   requireNonTrashedGoal(projectId: string, goalId: string): GoalRecord {
     const goal = this.requireGoal(projectId, goalId);
     if (goal.trashed_at) {
-      throw goalErrors["goals.goal.trashed"]("不能建立或激活指向回收站 Goal 的关系");
+      throw goalErrors["goals.goal.trashed"]("Cannot link to a trashed goal", { key: "goals.error.goal.trashed" });
     }
     return goal;
   }
@@ -55,7 +55,7 @@ export class GoalsCommandContext {
     const existing = this.repository.getIdempotency(projectId, actorId, operation, key);
     if (!existing) return null;
     if (existing.request_hash !== hash) {
-      throw goalErrors["goals.request.idempotency_key_reused"](`幂等键 ${key} 已被不同请求使用`);
+      throw goalErrors["goals.request.idempotency_key_reused"]("Idempotency key reused with different input", { key: "goals.error.request.idempotency-key-reused" });
     }
     return existing.outcome as T;
   }

@@ -56,7 +56,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     assert.equal(firstDraft.input_revision,1);assert.equal(firstDraft.previous_inputs?.revision,0);
     const saved=await client.invoke(owner,update,{session_id:created.session.session_id,draft:'留存当前输入',expected_input_revision:read.input_revision}) as {input_revision:number;previous_inputs?:{draft:string;revision:number}};
     assert.equal(saved.input_revision,2);assert.equal(saved.previous_inputs?.draft,'首次草稿');assert.equal(saved.previous_inputs?.revision,1);
-    await assert.rejects(client.invoke(owner, find("coding.read-session"), { session_id: "missing" }), (error: { code?: string }) => error.code === "coding.session_unknown");
+    await assert.rejects(client.invoke(owner, find("coding.read-session"), { session_id: "missing" }), { code: "coding.session_unknown", text_key: "coding.error.session-missing" });
 
     // W2-18-CODING-CONTROL-VERSION-01, RC-01, AC-27-4, AC-28-5, RCPT-321: the expanded control schema has one current versionless capability.
     const control = find("coding.control-run"); assert.equal(control.capability_id, "coding.runs.control");

@@ -38,7 +38,7 @@ export function runModelParams(
   // The Anthropic-compatible provider requires at least 1,024 thinking tokens and room for the answer.
   // Decline an impossible combination instead of silently increasing the caller's token budget.
   if (output !== undefined && nativeThinking && typeof thinking === "object" && output <= Math.max(1_024, thinking.budget_tokens)) {
-    throw new ActionError("actions.input_invalid", "The output limit must leave room for an answer after the fixed thinking budget.");
+    throw new ActionError("actions.input_invalid", "Output limit leaves no room after the thinking budget", { text_key: "workbench.prologue.error.output-limit" });
   }
   const effectiveEffort = effort ?? (thinking !== undefined && !nativeThinking && protocolSupportsKnob(model.protocol, "reasoningEffort") ? "medium" : undefined);
   const maxOutputTokens = output ?? (thinking ? ceiling : defaultRunOutputTokens(model.protocol, windowTokens));

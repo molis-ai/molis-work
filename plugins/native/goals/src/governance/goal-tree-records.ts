@@ -76,7 +76,7 @@ export class GovernanceGoalTreeRecords {
     semanticReview: GoalTreeSemanticReview | null,
   ): void {
     const proposal = this.repository.getGoalTreeProposal(projectId, proposalId);
-    if (!proposal) throw treeErrors.not_found(`找不到 Goal Tree 提案: ${proposalId}`);
+    if (!proposal) throw treeErrors.not_found("Goal tree proposal not found", { key: "goals.error.proposal-missing" });
     const hasOpen = proposal.items.some((item) => item.state === "pending" || item.state === "conflict");
     const state = deriveGoalTreeProposalState(proposal.items);
     this.transitionGoalTreeProposal(
@@ -211,7 +211,7 @@ export class GovernanceGoalTreeRecords {
     const approval = this.approvals?.current();
     if (!approval || approval.reference.owner.project_id !== decision.project_id || approval.actor_id !== decision.actor_id
       || approval.review.target.subject.kind !== "goal-tree-proposal" || approval.review.target.subject.id !== decision.proposal_id) {
-      throw new ActionError("actions.forbidden", "目标树条目需要本次事务里的原决定");
+      throw new ActionError("actions.forbidden", "Original decision is missing from the item transaction", { text_key: "common.error.forbidden" });
     }
     this.db.prepare(`INSERT INTO goal_tree_item_effects (
       effect_id, proposal_id, item_id, approval_id, result, runtime_actor_id, reason,

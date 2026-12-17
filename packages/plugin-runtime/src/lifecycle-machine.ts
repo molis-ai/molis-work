@@ -39,7 +39,7 @@ export function assertLifecycleStep(from: PluginLifecycleState | undefined, to: 
   PLUGIN_LIFECYCLE_MACHINE.family(to);
   if (from === to) return;
   if (from === undefined ? to !== PLUGIN_LIFECYCLE_MACHINE.definition.initial : !STEPS.has(`${from}>${to}`)) {
-    throw stateMachineErrors.transition_invalid(`状态机 ${PLUGIN_LIFECYCLE_MACHINE.definition.machine_id} 不允许从 ${from ?? "未安装"} 到 ${to}`);
+    throw stateMachineErrors.transition_invalid(`Invalid ${PLUGIN_LIFECYCLE_MACHINE.definition.machine_id} transition from ${from ?? "uninstalled"} to ${to}`, { key: "common.error.conflict" });
   }
 }
 

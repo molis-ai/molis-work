@@ -4,6 +4,7 @@ import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
 import { checkCandidateKey } from "../apps/local-host/dist/connectors/access.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -54,6 +55,20 @@ test("account consent resolves in each service's installation language", () => {
     const reason = manifest.permissions.find(row => row.permission === "connections:use")?.reason_text;
     assert.ok(reason && "key" in reason, id);
     for (const locale of ["zh", "en", "ja"] as const) assert.ok(words.pack(locale)?.messages[reason.key]?.trim(), id);
+  }
+});
+
+test("a catalog sync keeps the service status and gives the reconnect step in the requested language", async () => {
+  for (const locale of ["zh", "en", "ja"]) {
+    const provider = createCatalogProvider({ connectorId: "gitlab", token: "fixture", locale,
+      fetchImpl: async () => new Response(null, { status: 401 }) });
+    const result = await provider.sync({ cursor: {} }, connectorControl());
+    assert.ok(!result.ok);
+    assert.deepEqual([result.failure, result.httpStatus], ["needs_auth", 401]);
+    const words = JSON.parse(readFileSync(new URL(`../plugins/official-integrations/catalog/locales/${locale}.json`, import.meta.url), "utf8"));
+    assert.ok(result.action);
+    assert.equal(result.action, words.messages["catalog.error.reconnect"]);
+    assert.notEqual(result.message, result.action);
   }
 });
 

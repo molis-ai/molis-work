@@ -8,7 +8,7 @@ import { readJsonIfPresent, readOwnedJson, writeAtomic } from "./home-files.js";
 // A same-version refresh reuses the *same* release path. Keep the two digests
 // and the staging id until the receipt is committed. Never take a path from disk.
 const pendingPath = (home: string) => path.join(home, "config", "installation.pending.json");
-const conflict = () => installerErrors["installer.release.conflict"]("Cannot verify interrupted release replacement");
+const conflict = () => installerErrors["installer.release.conflict"]("Cannot verify interrupted release replacement", { key: "common.error.invalid" });
 
 export async function beginRefresh(home: string, previous: InstallManifest, next: string, id: string) {
   const backup = path.join(home, previous.release_path) + ".previous";

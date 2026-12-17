@@ -26,16 +26,16 @@ export function createAgentConnectorPorts(home: string, resolveToken: typeof res
     subscribeMcpConnections: (listener: (id: string) => void) => subscribeConnectorChanges(home, listener),
     async resolveMcpConnection(id: string, endpoint: string, control?: AgentMcpOperationControl) {
       const row = withConnectorConnections(home, store => store.require(id), "required");
-      if (!row.enabled || row.disconnected_at) throw connectorRequestErrors.changed("所选 MCP 账号已断开，请重新连接");
+      if (!row.enabled || row.disconnected_at) throw connectorRequestErrors.changed("Selected connector account changed or disconnected", { key: "workbench.agent-connector.error.reconnect" });
       if (row.auth_method === "mcp") {
         const config = withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true);
         if (!config || config.transport === "stdio" || config.serviceId !== CUSTOM_MCP_SERVICE && !config.source)
-          throw connectorRequestErrors.native_transport("此连接使用服务商的原生传输，请在连接设置中使用其工具操作");
+          throw connectorRequestErrors.native_transport("Connector requires its native transport", { key: "workbench.agent-connector.error.native" });
         const { check, source } = await captureMcpOperationSource(home, id);
-        if (!agentMcpEndpoint(config)) throw connectorRequestErrors.native_transport("此连接使用服务商的原生传输，请在连接设置中使用其工具操作");
+        if (!agentMcpEndpoint(config)) throw connectorRequestErrors.native_transport("Connector requires its native transport", { key: "workbench.agent-connector.error.native" });
         const token = await resolveToken(home, id, endpoint, control);
         check();
-        if (withConnectorConnections(home, store => store.require(id), "required").updated_at !== row.updated_at) throw connectorRequestErrors.changed("MCP 账号在检查期间已改变，请重新连接");
+        if (withConnectorConnections(home, store => store.require(id), "required").updated_at !== row.updated_at) throw connectorRequestErrors.changed("Selected connector account changed or disconnected", { key: "workbench.agent-connector.error.reconnect" });
         return { ...(token === null ? {} : { credentialRef: `connector-mcp:${id}` }), revision: source ? `${row.updated_at}:${source.installation_generation}` : row.updated_at,
           assertCurrent: check };
       }
@@ -56,7 +56,7 @@ export function createAgentConnectorPorts(home: string, resolveToken: typeof res
       if (isUuid(id)) {
         const config = withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true);
         if (config?.protocol !== "mcp" || config.transport === "stdio" || !config.endpoint) return null;
-        if (!agentMcpEndpoint(config)) throw connectorRequestErrors.native_transport("此连接使用服务商的原生传输，请在连接设置中使用其工具操作");
+        if (!agentMcpEndpoint(config)) throw connectorRequestErrors.native_transport("Connector requires its native transport", { key: "workbench.agent-connector.error.native" });
         const { check } = await captureMcpOperationSource(home, id);
         const token = await resolveToken(home, id, config.endpoint, control);
         check(); return token;

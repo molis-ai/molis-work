@@ -16,13 +16,13 @@ const encoder = new TextEncoder();
 export async function surfaceValue(session: BrowserSurfaceSession, expression: string): Promise<unknown> {
   const result = await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
   session.assertCurrent();
-  if (result.exceptionDetails || typeof result.result !== "object" || result.result === null || !("value" in result.result)) throw browserErrors.load_failed("无法读取原页面内容");
+  if (result.exceptionDetails || typeof result.result !== "object" || result.result === null || !("value" in result.result)) throw browserErrors.load_failed("Page evaluation returned no value", { key: "workbench.material.error.unreadable-page" });
   return result.result.value;
 }
 
 export async function surfacePoint(session: BrowserSurfaceSession, x: number, y: number): Promise<string> {
   const value = await surfaceValue(session, `(() => { const el = document.elementFromPoint(${Math.round(x)}, ${Math.round(y)}); if (!el) return ''; const t = el.closest('a,button,input,select,textarea,label,[role]') || el; return String(t.getAttribute('aria-label') || (t.labels && t.labels[0] && t.labels[0].innerText) || t.innerText || t.getAttribute('placeholder') || t.getAttribute('title') || (t.type === 'password' ? '' : t.value) || t.getAttribute('name') || t.id || '').replace(/\\s+/g, ' ').trim().slice(0, 40); })()`);
-  if (typeof value !== "string") throw browserErrors.load_failed("无法读取原页面目标");
+  if (typeof value !== "string") throw browserErrors.load_failed("Browser target label is not a string", { key: "common.error.invalid" });
   return value;
 }
 
@@ -31,7 +31,7 @@ type SurfaceField = { label: string; sensitive: boolean; focus?: string };
 /** A single isolated-world read with Chrome's DOM serialization includes even a closed shadow root on the returned node. */
 export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (field: SurfaceField) => T | Promise<T>): Promise<T> {
   return withSurfaceFocus(session, field => {
-    if (!field) throw browserErrors.load_failed("无法核对原输入框");
+    if (!field) throw browserErrors.load_failed("No focused input field", { key: "workbench.computer.error.field" });
     return use(field);
   });
 }
@@ -45,9 +45,9 @@ export async function withSurfaceField<T>(session: BrowserSurfaceSession, use: (
 export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (field: SurfaceField | null) => T | Promise<T>): Promise<T> {
   const frame = await session.send("Page.getFrameTree") as { frameTree?: { frame?: { id?: string } } }; session.assertCurrent();
   const frameId = frame.frameTree?.frame?.id;
-  if (!frameId) throw browserErrors.load_failed("无法核对原输入框");
+  if (!frameId) throw browserErrors.load_failed("Missing frame ID for focus check", { key: "common.error.invalid" });
   const world = await session.send("Page.createIsolatedWorld", { frameId, worldName: "molis-surface-focus" }); session.assertCurrent();
-  if (!Number.isInteger(world.executionContextId)) throw browserErrors.load_failed("无法核对原输入框");
+  if (!Number.isInteger(world.executionContextId)) throw browserErrors.load_failed("Missing execution context for focus check", { key: "common.error.invalid" });
   const focus = await session.send("Runtime.evaluate", { contextId: world.executionContextId,
     serializationOptions: { serialization: "deep", maxDepth: 2, additionalParameters: { maxNodeDepth: 0, includeShadowTree: "all" } },
     expression: `(() => { let el = document.activeElement; while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
@@ -64,18 +64,19 @@ export async function withSurfaceFocus<T>(session: BrowserSurfaceSession, use: (
   const objectId = focus.result?.objectId;
   try {
     session.assertCurrent();
-    if (focus.exceptionDetails) throw browserErrors.load_failed("无法读取原输入框");
+    if (focus.exceptionDetails) throw browserErrors.load_failed("Focused field evaluation failed", { key: "workbench.browser.error.field-unreadable" });
     const result = focus.result?.deepSerializedValue;
     if (result?.type !== "array" || !Array.isArray(result.value) || result.value.length !== 4) {
-      throw browserErrors.load_failed("无法核对原输入框");
+      throw browserErrors.load_failed("Cannot verify focused element", { key: "workbench.computer.error.field" });
     }
     const [element, label, sensitive, editable] = result.value;
-    if (typeof label?.value !== "string" || typeof sensitive?.value !== "boolean" || typeof editable?.value !== "boolean") throw browserErrors.load_failed("无法核对原输入框");
+    if (typeof label?.value !== "string" || typeof sensitive?.value !== "boolean" || typeof editable?.value !== "boolean") throw browserErrors.load_failed("Invalid focused element metadata", { key: "common.error.invalid" });
     if (element?.type === "null") return await use(null);
     const node = element?.value;
     if (element?.type !== "node" || !node || typeof node !== "object" || !("shadowRoot" in node)
       || node.shadowRoot !== null && (!("localName" in node) || node.localName !== "input" && node.localName !== "textarea")
-      || !("backendNodeId" in node) || typeof node.backendNodeId !== "number" || !Number.isSafeInteger(node.backendNodeId) || node.backendNodeId <= 0) throw browserErrors.load_failed("无法核对原输入框");
+      || !("backendNodeId" in node) || typeof node.backendNodeId !== "number" || !Number.isSafeInteger(node.backendNodeId) || node.backendNodeId <= 0)
+      throw browserErrors.load_failed("Cannot verify focused DOM node", { key: "workbench.computer.error.field" });
     // The page itself or an ordinary element: nothing typed lands in a field. A sensitive one is still a field to refuse.
     if (!editable.value && !sensitive.value) return await use(null);
     return await use({ label: label.value, sensitive: sensitive.value, focus: String(node.backendNodeId) });
@@ -92,12 +93,12 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
       s.textContent = 'input[type=password],input[autocomplete*="cc-"],input[autocomplete="one-time-code"]{color:transparent!important;text-shadow:none!important;background:#1d1d1f!important;caret-color:transparent!important}';
       (document.head || document.documentElement).append(s); })()` });
     session.assertCurrent();
-    if (mask.exceptionDetails) throw browserErrors.load_failed("无法遮住页面里的敏感输入框");
+    if (mask.exceptionDetails) throw browserErrors.load_failed("Failed to mask sensitive fields", { key: "workbench.browser.error.mask-failed" });
     const { width, height } = round.page.snapshot().viewport;
     const shot = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false,
       clip: { x: 0, y: 0, width, height, scale: 1 / round.page.pixelRatio } });
     session.assertCurrent();
-    if (typeof shot.data !== "string") throw browserErrors.load_failed("页面截图不可用");
+    if (typeof shot.data !== "string") throw browserErrors.load_failed("Browser returned no screenshot data", { key: "common.error.invalid" });
     const bytes = new Uint8Array(Buffer.from(shot.data, "base64")); round.rememberScreen(bytes); return bytes;
   } finally {
     // Only remove this observation's mask, on the same CDP session even after its round has ended.

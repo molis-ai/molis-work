@@ -69,7 +69,7 @@ class SourceObservations {
   private closed = false;
   constructor(private readonly observe: NonNullable<PrologueMemoryOptions["sources"]>["capture"]) {}
   assertCurrent = () => {
-    if (this.closed) throw agentErrors.memory_read_changed("原来源调用已结束，不能继续使用旧检查");
+    if (this.closed) throw agentErrors.memory_read_changed("The original source call has ended", { key: "common.error.conflict" });
     for (const observation of this.held) observation.assert_current();
   };
   capture(caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }) {
@@ -113,17 +113,17 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
   const runs = new AsyncLocalStorage<RunFrame>();
   const activeRuns = new Set<() => void>();
   let closed = false;
-  const assertOpen = () => { if (closed) throw agentErrors.capability_unavailable("原 Runtime 已关闭，不能再准备记忆来源"); };
+  const assertOpen = () => { if (closed) throw agentErrors.capability_unavailable("Cannot prepare memory sources after runtime shutdown", { key: "common.error.invalid" }); };
   const sourcePort = options?.sources;
   const assertSources = () => { (calls.getStore() ?? runs.getStore())?.sources.assertCurrent(); };
   const sourceEffects = { beforeEffect: () => effects.beforeEffect(), assertCurrent: () => { effects.assertCurrent(); assertSources(); } };
   const captureSources = (caller: AgentMemoryCaller, request: AgentMemorySourceRequest & { refs: readonly AgentMemorySourceRef[] }) => {
     const frame = calls.getStore() ?? runs.getStore();
-    if (!frame) throw agentErrors.capability_unavailable("来源检查缺少所属调用");
+    if (!frame) throw agentErrors.capability_unavailable("Source check is outside its owning call", { key: "common.error.invalid" });
     frame.sources.capture(caller, request);
   };
   const context = (caller: AgentMemoryCaller): MemoryCallerContext => {
-    if (!caller.actor_id || !caller.consumer || !caller.current_scene) throw agentErrors.capability_unavailable("记忆调用缺少可信身份或场景");
+    if (!caller.actor_id || !caller.consumer || !caller.current_scene) throw agentErrors.capability_unavailable("Memory call has no trusted identity or scene", { key: "common.error.invalid" });
     return { consumer: caller.consumer, currentScene: caller.current_scene, purpose: caller.purpose,
       ...(caller.session_id ? { sessionRef: { kind: "session", id: caller.session_id, revision: 1 } } : {}),
       ...(caller.facts ? { facts: { tags: dimensionTags(caller.facts) } } : caller.plugin_id ? { facts: { tags: dimensionTags({ plugins: [caller.plugin_id] }) } } : {}) };
@@ -177,7 +177,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
       return retainRunSources(sources, activeRuns, async () => {
         const saved = await index.read(sessionId), attempt = saved?.attempts[attemptIndex];
         assertOpen();
-        if (!saved || !attempt) throw agentErrors.capability_unavailable("原执行的记忆配方不可读取");
+        if (!saved || !attempt) throw agentErrors.capability_unavailable("Cannot read the original run’s memory configuration", { key: "common.error.invalid" });
         const frame: RunFrame = { ref: clone ?? saved.ref, owner: saved.owner, attempt, sources, prepareDispatch };
         const caller = options && runCaller(await options.callerForSession(frame.owner, frame.ref.id), frame);
         if (caller) frame.caller = Object.freeze(structuredClone(caller));
@@ -194,7 +194,7 @@ export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | u
         beforeDispatch: async () => { dispatch = await frame.prepareDispatch(); },
         assertCurrent: () => {
           assertOpen(); unchanged(); sourceEffects.assertCurrent(); dispatch?.();
-          if (grant.aborted) throw agentErrors.memory_read_changed("记忆读取授权已改变");
+          if (grant.aborted) throw agentErrors.memory_read_changed("Memory read grant changed", { key: "workbench.agent-host.error.memory-access-changed" });
         } };
     }) } : {}),
     ...(options?.extractor ? { extractor: prologueMemoryExtractor(options.extractor, () => calls.getStore(), sourceEffects) } : {}),

@@ -593,18 +593,18 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
     item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }];
     item.phase = "review";
     item.summary = { title: LONG_NAME, body: SUMMARY, truncated: true, references: [reference(1)] };
-    item.drafts = { plugin_id: drafts.plugin_id, surface: drafts.surface, status: "failed", key: "e2e", batches: [], total: 1, error: "模型暂时没有响应", timing: { ms: 0, calls: 0 } };
+    item.drafts = { plugin_id: drafts.plugin_id, surface: drafts.surface, status: "failed", key: "e2e", batches: [], total: 1, error: null, failure: { code: "actions.timeout", text_key: "common.error.timeout" }, timing: { ms: 0, calls: 0 } };
   });
   const interrupted = seed(item => {
-    item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }, { kind: "directory", selected: true, error: "读取 会议纪要/第1次产品评审会议纪要与后续跟进事项的完整记录（含各方意见）.md 失败：文件已移动", files: [{ path: "a.md", data: "" } as unknown as ImportFile] }];
+    item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }, { kind: "directory", selected: true, failure: { code: "material.invalid_document", text_key: "workbench.material.error.invalid-upload", text_args: { name: "会议纪要/第1次产品评审会议纪要与后续跟进事项的完整记录（含各方意见）.md" } }, files: [{ path: "a.md", data: "" } as unknown as ImportFile] }];
     item.phase = "failed";
-    item.error = "上次整理已中断，已读取的材料仍在。可以继续。";
+    item.failure = { code: "actions.stopped", text_key: "common.error.unavailable" };
   });
   const needsModel = seed(item => {
     item.sources = [{ kind: "directory", selected: true, references: [reference(1), reference(2, "竞品笔记"), reference(3, "设计评审纪要与后续跟进事项的完整记录")], skipped: 2 }];
     item.phase = "failed";
     item.needs_model = true;
-    item.error = "尚未连接文字模型";
+    item.failure = { code: "actions.model_required", text_key: "common.error.model-required" };
   });
   const saving = seed(item => {
     item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }];
@@ -617,7 +617,7 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
   // A long round stopped part-way: the checkpoint says how far reading, the summary's batches and the todo batches came.
   const longQueue = seed(item => {
     item.sources = [{ kind: "files", selected: true, files: fileMeta(12).map(file => ({ path: file.path, staged: MAIL_SHA256 })), reading: { done: 120, total: 300, references: [], issues: [] } }];
-    item.phase = "failed"; item.error = "读取在第 121 份时中断，已读的会沿用。";
+    item.phase = "failed"; item.failure = { code: "actions.stopped", text_key: "common.error.unavailable" };
     item.reading_bytes = { done: 48_000_000, total: 120_000_000 };
     item.synthesis = { key: "fixture", stage: 1, completed: 3, total: 8, notes: [], batches: { done: 3, all: 10 }, timing: { ms: 90_000, calls: 3 } };
     item.drafts = { plugin_id: drafts.plugin_id, surface: drafts.surface, status: "pending", key: "e2e", batches: [], total: 6, error: null, timing: { ms: 0, calls: 0 } };

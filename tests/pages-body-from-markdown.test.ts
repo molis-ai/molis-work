@@ -84,12 +84,12 @@ test("RAC-617 a text that converts to more than one document holds gets pages.bo
     // Twenty-five thousand one-letter headings: a short text whose body is far over a document's 1,500,000 characters.
     const markdown = "# a\n\n".repeat(25_000);
     assert.ok(markdown.length < 1_000_000, "within what the action reads");
-    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown }), { code: "pages.body_too_large" });
+    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown }), { code: "pages.body_too_large", text_key: "pages.error.body-too-large", text_args: { limit: 1_500_000 } });
     // Under the limit it converts, and the result never passes it.
     const { body } = await as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "# a\n\n".repeat(5_000) });
     assert.ok(JSON.stringify(body).length <= 1_500_000);
     // Over what the action reads at all, the input is refused before anything is converted.
-    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "a".repeat(1_000_001) }), { code: "pages.body_too_large", message: /Markdown.*1,000,000/ });
+    await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "a".repeat(1_000_001) }), { code: "pages.body_too_large", text_key: "pages.error.markdown-too-large", text_args: { limit: 1_000_000 } });
     await assert.rejects(as("user").invoke(pagesActions.bodyFromMarkdown, { markdown: "" }), { code: "actions.input_invalid" });
   });
 });

@@ -14,7 +14,7 @@ export const contextualErrors = defineErrorCodes("contextual", {
   reference_unavailable: "conflict",
 });
 
-export const invalid = (field: string) => contextualErrors.input_invalid(`情境请求的 ${field} 不合法`);
+export const invalid = (field: string) => contextualErrors.input_invalid(`Invalid context request field: ${field}`, { key: "common.error.invalid" });
 const ACTIVITIES: ReadonlySet<string> = new Set<SurfaceActivity>(["browsing", "selecting", "editing", "comparing", "completed"]);
 const GRANULARITIES: ReadonlySet<string> = new Set(["page", "object", ...FRAGMENT_GRANULARITIES]);
 const ROLES: ReadonlySet<string> = new Set(FRAGMENT_ROLES);

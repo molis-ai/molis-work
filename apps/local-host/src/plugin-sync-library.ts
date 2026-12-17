@@ -47,7 +47,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
   const authority = (collectionId: string, write = false) => {
     port.assertActive();
     const collection = port.manifest.sync?.collections.find(row => row.id === collectionId);
-    if (!collection) throw new ActionError('actions.forbidden', '当前插件未声明这个同步集合');
+    if (!collection) throw new ActionError('actions.forbidden', 'Plugin did not declare this sync collection', { text_key: 'common.error.forbidden' });
     const context = pluginSyncAuthority(port.home, { plugin_uuid: port.manifest.plugin_uuid,
       collection_id: collection.id });
     const authorize = context.authorize;
@@ -58,7 +58,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
   const use = <T>(collectionId: string, run: (db: ReplicaDatabase, context: ReturnType<typeof pluginSyncAuthority>) => T, write = false): T => {
     const context = authority(collectionId, write);
     const db = port.database(collectionId);
-    if (readDatabaseSpace(db)?.spaceId !== context.spaceId) throw new ActionError('actions.forbidden', '同步操作与当前库的空间归属不符');
+    if (readDatabaseSpace(db)?.spaceId !== context.spaceId) throw new ActionError('actions.forbidden', 'Sync operation and library belong to different spaces', { text_key: 'common.error.forbidden' });
     const result = run(db, context);
     context.authorize();
     return result;
@@ -71,7 +71,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
       const partition = port.projectId();
       const own = (id: string) => {
         context.authorize();
-        if (id !== partition) throw new ActionError('actions.forbidden', '同步记录不属于当前分区');
+        if (id !== partition) throw new ActionError('actions.forbidden', 'Sync record belongs to another partition', { text_key: 'common.error.forbidden' });
       };
       const scoped: typeof context = { ...context,
         project(id) { own(id); return context.project(id); },
@@ -108,7 +108,10 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
     });
     const replica: SyncReplicaAdapter = {
       statusRevision, conflictWindow: query => window(query, visible),
-      authorizeKey:(key,value)=>call(a=>{if(!a.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');a.authorizeKey(key,value);}),
+      authorizeKey: (key, value) => call(a => {
+        if (!a.authorizeKey) throw new ActionError('actions.forbidden', 'Sync adapter has no key authorizer', { text_key: 'common.error.forbidden' });
+        a.authorizeKey(key, value);
+      }),
       next: options => call(a => a.next(options)), acknowledge: (key, operation, revision) => call(a => a.acknowledge(key, operation, revision)),
       receive: (event, options) => call(a => a.receive(event, options), true), cursor: () => call(a => a.cursor()), counts: () => call(a => a.counts()),
       conflicts: visible, resolve: (key, choice, revision, state) => call(a => a.resolve(key, choice, revision, state), true),
@@ -143,7 +146,7 @@ export function pluginSyncLibrary(port: PluginSyncLibraryPort): PluginSyncLibrar
     }, definition.statusRevision ? () => definition.statusRevision!() : definition.statusScope === 'library' ? () => 'library' : undefined);
   }, collectionCopy(collectionId, definition, direction) {
     const strategy = definition.copy;
-    if (!strategy) throw new ActionError('actions.input_invalid', '此集合没有声明本机复制内容');
+    if (!strategy) throw new ActionError('actions.input_invalid', 'Sync collection has no local copy strategy', { text_key: 'common.error.invalid' });
     const call = <T>(run: (owner: ReturnType<typeof createCollectionCopy>) => T, write = false): T => use(collectionId, (db, context) => {
       let end!: () => void;
       const done = new Promise<void>(resolve => { end = resolve; });

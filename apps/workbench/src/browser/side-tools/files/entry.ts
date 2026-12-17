@@ -91,7 +91,8 @@ export function mountFiles(host: FilesHost) {
         entries = read.pages;
       } catch (error) {
         sources = [];
-        list.innerHTML = '<p class="side-files-note">' + esc((error as Error).message) + "</p>";
+        list.innerHTML = '<p class="side-files-note"></p>';
+        molisWorkRequest.show(list.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
         return;
       } finally {
         list.setAttribute("aria-busy", "false");
@@ -119,7 +120,7 @@ export function mountFiles(host: FilesHost) {
       if (entries.get(sourceId) !== held) return;
       entries.set(sourceId, {
         ...held,
-        error: (error as Error)?.message || globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"),
+        error: { cause: error },
       });
       paint();
     }
@@ -241,7 +242,8 @@ export function mountFiles(host: FilesHost) {
     } catch (error) {
       if (current === request) {
         delete body.dataset.assistantContext;
-        body.innerHTML = '<p class="side-files-problem">' + esc((error as Error).message) + "</p>";
+        body.innerHTML = '<p class="side-files-problem"></p>';
+        molisWorkRequest.show(body.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
       }
     }
   };

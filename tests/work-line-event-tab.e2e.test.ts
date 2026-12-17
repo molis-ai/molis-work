@@ -589,8 +589,23 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-place-menu] [aria-checked=\"true\"]')].map(node => node.textContent.trim())"), ["给王总回电话"]);
   // Moved: the work goes on as it was (same work, nothing started again), and the row, the line and the panel say the new place.
   const before = await evaluate<Array<{ work_id: string }>>(works);
+  // A read of this conversation sent before the move and answered after it does not put the old place back: a view is shown only if
+  // nothing asked after it has been shown (on a loaded runner the follower's read used to land last and the row stayed wrong).
+  // Coming back to the window is a read the person causes; its answer is held until the new place shows.
+  await evaluate(`(() => { const inner = window.fetch; window.fetch = async function (input, init) {
+    const path = new URL(typeof input === 'string' ? input : input.url, location.href).pathname;
+    const late = window.__lateRead === true && /\\/api\\/assistant\\/works\\/[^/]+$/.test(path) && String(init?.method || 'GET').toUpperCase() === 'GET';
+    if (late) window.__lateRead = 'sent';
+    const response = await inner.apply(this, arguments);
+    if (late) { window.__lateRead = 'answered'; await new Promise(resolve => { window.__releaseLate = resolve; }); window.__lateRead = 'delivered'; }
+    return response; }; window.__lateRead = true; window.dispatchEvent(new Event('focus')); })()`);
+  await waitFor("window.__lateRead === 'answered'", 10_000);
   await click('[data-place-menu] [data-place-to="new_event"]');
   await waitFor(`${WHERE} === '新事件「先问预算」'`, 25_000);
+  // What the row says from the moment the late answer is let go, every frame for half a second: never the old place, not even once.
+  const said = await evaluate<string[]>(`new Promise(resolve => { const seen = new Set(), end = performance.now() + 500; window.__releaseLate();
+    const look = () => { seen.add(${WHERE}); if (performance.now() < end || window.__lateRead !== 'delivered') requestAnimationFrame(look); else resolve([...seen]); }; look(); })`);
+  assert.deepEqual(said, ["新事件「先问预算」"], "the read answered late leaves the new place");
   await waitFor("[...document.querySelectorAll('[data-work-lists] [data-work-event]')].some(node => node.textContent.includes('先问预算'))", 20_000);
   assert.match(String(await evaluate("document.querySelector('[data-work-task-float] .work-task-facts').textContent")), /为哪个事件先问预算/u);
   assert.deepEqual((await evaluate<Array<{ work_id: string }>>(works)).map(work => work.work_id).sort(), before.map(work => work.work_id).sort(), "no work was started or ended by moving it");

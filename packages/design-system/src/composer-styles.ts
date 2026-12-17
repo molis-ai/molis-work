@@ -49,10 +49,16 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
     display: inline-flex; justify-content: center; align-items: center; padding: 0 4px; min-width: 18px; min-height: 18px;
     margin-inline: 2px; background: var(--rail); color: var(--ink-soft); border: 0; border-radius: 6px; cursor: pointer;
     font-size: 11px; vertical-align: text-top; font-variant-numeric: tabular-nums;
-    &:is(:hover, [aria-expanded=true]) { background: var(--control-fill-hover); color: var(--ink); }
+    &:is(:hover, [aria-expanded=true]) { background-color: var(--control-fill-hover); color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); }
   }
-  @media (pointer: coarse) { .mw-citation { min-width: 44px; min-height: 44px; } }
+  /* Keep the inline number level with its claim. Only its hit area grows to 44px. */
+  @media (pointer: coarse) {
+    .mw-citation {
+      min-width: 44px; min-height: 44px; vertical-align: middle;
+      border: 12px solid transparent; background-clip: padding-box; border-radius: 18px;
+    }
+  }
 
   .mw-composer { position: relative; display: grid; gap: 6px; width: min(640px, 100%); min-width: 0; container: mw-composer / inline-size; }
   /* Who it goes to: a soft tag beside ＋ in the bottom bar (user 2026-11-10, one input), its glyph and name; "发给：" is spoken, not drawn. */

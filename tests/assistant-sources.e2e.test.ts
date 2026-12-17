@@ -290,6 +290,16 @@ test("CUI-11: equal visible versions and changing access keep source links on th
   const names = `[...document.querySelectorAll('${list} > button')].map(button => button.textContent)`;
   await waitFor(`(${names}).length === 2`);
   assert.deepEqual(await evaluate(names), ["排期 · 附件 1", "排期 · 附件 2"]);
+  await browser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, browser.sessionId);
+  await browser.setViewport(600, 960);
+  await waitFor("matchMedia('(pointer: coarse)').matches");
+  const targets = await evaluate<boolean[]>(`[...document.querySelectorAll('${marker}')].map(button => {
+    const claim = button.previousElementSibling.getBoundingClientRect(), hit = button.getBoundingClientRect();
+    const center = hit.top + hit.height / 2;
+    return hit.width >= 44 && hit.height >= 44 && center >= claim.top && center <= claim.bottom;
+  })`);
+  assert.deepEqual(targets, [true, true], "the citation stays on the same line as its claim even with a full touch target");
+  await browser.command("Emulation.setTouchEmulationEnabled", { enabled: false }, browser.sessionId);
   await click(list + " summary");
   await update([2, "3"]);
   await waitFor(`(${names})[1] === "排期 · 版本 3"`);

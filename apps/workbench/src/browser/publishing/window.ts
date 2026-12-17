@@ -48,7 +48,9 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     problem: unknown = null,
     unfinished: Unfinished[] = [],
     finding: { query: string; found: readonly SearchReferenceCandidate[] | null; problem?: unknown; seq: number } | null = null,
-    naming = false;
+    naming = false,
+    /** What stands in the window: the same again is left alone, so a press under way is not lost with the button it is on. */
+    drawn = "";
 
   /** Its plugin is on in the personal space, as the Host says it; until that is read, as the page's own directory does. */
   const can = ({ kind }: PublishSubject) => host.kinds().includes(kind) && (look?.kinds.includes(kind) ?? true);
@@ -363,10 +365,12 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
   };
   const draw = () => {
     if (!host.isOpen()) return;
+    const html = step === "choosing" ? choosing() : step === "unknown" ? unknown() : sending();
+    if (html === drawn) return drawFound();
     const back = focusKey(document.activeElement),
       typed = root.querySelector<HTMLInputElement>("[data-publish-name] input")?.value,
       scroll = root.scrollTop;
-    root.innerHTML = step === "choosing" ? choosing() : step === "unknown" ? unknown() : sending();
+    root.innerHTML = drawn = html;
     root.scrollTop = scroll;
     if (problem && step === "choosing") molisWorkRequest.show(root.querySelector<HTMLElement>(".publish-note")!, problem, t.text("workbench.publishing.could-not-read"));
     const name = root.querySelector<HTMLInputElement>("[data-publish-name] input");
@@ -408,10 +412,12 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
         return void send();
       case "check":
         (target as HTMLButtonElement).disabled = true;
+        drawn = "";
         return void check();
       case "resume":
       case "withdraw-again":
         (target as HTMLButtonElement).disabled = true;
+        drawn = "";
         return void (target.dataset.publish === "resume" ? resume : withdrawAgain)(target.dataset.version!);
       case "deliver": {
         const round = deliveries,

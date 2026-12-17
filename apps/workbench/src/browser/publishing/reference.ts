@@ -38,6 +38,8 @@ export function mountReferencePages(host: ReferencePagesHost) {
       looking = "",
       marking = true,
       problem: unknown = null;
+    /** What stands in each part of the page. */
+    const parts = new Map<string, string>();
     /** Copies asked for and not known to be made, by version: asking again is the same request, so it never makes two. */
     const copies = new Map<string, { readonly request_id: string; lost?: boolean }>();
 
@@ -48,6 +50,7 @@ export function mountReferencePages(host: ReferencePagesHost) {
       renderButton({ variant: "secondary", size: "sm", label, ...more, attrs: { "data-reference": name, ...more.attrs } });
     const strip = (words: string, controls: string, more = "") => `<div class="publish-strip"><p>${words}${more}</p>${controls}</div>`;
 
+    const failed = () => `<div class="publish-strip"><p role="alert" data-reference-problem></p>${act(t.text("common.control.retry"), "again")}</div>`;
     const controls = (version: PushReferenceVersion) => {
       const mine = { version: reference!.version };
       if (copies.get(version.version.asset_uuid)?.lost) return strip(escapeHtml(t.text("workbench.publishing.copy-unknown")), act(t.text("workbench.publishing.try-again"), "copy"));
@@ -75,7 +78,7 @@ export function mountReferencePages(host: ReferencePagesHost) {
           next ? act(t.text("workbench.publishing.look-at", { version: versionName(next) }), "look", { variant: "primary", attrs: { "data-version": next.version.asset_uuid } }) : ""
         }</div>`;
       }
-      if (problem) return `<div class="publish-strip"><p role="alert" data-reference-problem></p>${act(t.text("common.control.retry"), "again")}</div>`;
+      if (problem) return failed();
       if (!now) return `<div aria-busy="true">${renderSkeleton({ className: "publish-sk" }).repeat(4)}</div>`;
       const related = now.related?.length
         ? `<section class="publish-related"><h2>${escapeHtml(t.text("workbench.publishing.related"))}</h2>${now.related
@@ -90,36 +93,50 @@ export function mountReferencePages(host: ReferencePagesHost) {
     };
     const preview = (file: FileContent) => host.renderFilePreview({ ...file, truncated: false }, { escape: escapeHtml, text: t.text });
 
+    /** Written when it says something else and only then, so a press under way is not lost because another part has arrived. */
+    const write = (part: "head" | "strip" | "text", html: string, more = "") => {
+      if (parts.get(part) === html + more) return null;
+      parts.set(part, html + more);
+      const place = root.querySelector<HTMLElement>(`[data-part="${part}"]`)!,
+        held = place.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.reference : undefined;
+      place.innerHTML = html;
+      if (held) place.querySelector<HTMLElement>(`[data-reference="${held}"]`)?.focus({ preventScroll: true });
+      return place;
+    };
     const draw = () => {
       if (!root.isConnected && !root.parentElement) return;
-      const scroll = root.querySelector(".publish-page__body")?.scrollTop ?? 0,
-        back = root.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.reference : undefined;
+      if (!parts.size)
+        root.innerHTML =
+          '<div class="publish-page"><header data-part="head"></header><div class="publish-page__body"><article><h1></h1><div data-part="strip"></div><div data-part="text"></div></article></div></div>';
       const version = reference && shown();
-      if (!version) {
-        root.innerHTML = `<div class="publish-page"><div class="publish-page__body"><article>${
-          problem ? `<div class="publish-strip"><p role="alert" data-reference-problem></p>${act(t.text("common.control.retry"), "again")}</div>` : renderSkeleton({ className: "publish-sk" }).repeat(4)
-        }</article></div></div>`;
-      } else {
-        const gone = Boolean(version.withdrawn_at);
-        root.innerHTML = `<div class="publish-page"><header><span>${escapeHtml(t.text(gone ? "workbench.publishing.from-personal" : "workbench.publishing.read-only-from-personal"))}</span><button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-reference="versions" aria-haspopup="menu" aria-expanded="false">${escapeHtml(versionHeading(version))}${icon("chevron-down")}</button>${
-          gone || !opened.has(version.version.asset_uuid) ? "" : act(t.text("workbench.publishing.save-copy"), "copy", { variant: "ghost", icon: "edit", className: "publish-copy" })
-        }</header><div class="publish-page__body"><article><h1>${escapeHtml(version.version.snapshot.title)}</h1>${gone && !looking ? "" : controls(version)}${body(version)}</article></div></div>`;
-        const text = root.querySelector<HTMLElement>("[data-reference-text]"),
+      let text: HTMLElement | null | undefined;
+      if (!version) text = write("text", problem ? failed() : renderSkeleton({ className: "publish-sk" }).repeat(4));
+      else {
+        const gone = Boolean(version.withdrawn_at),
+          title = version.version.snapshot.title,
           before = looking && marking ? opened.get(used()) : undefined;
-        if (text && before) {
+        write(
+          "head",
+          `<span>${escapeHtml(t.text(gone ? "workbench.publishing.from-personal" : "workbench.publishing.read-only-from-personal"))}</span><button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-reference="versions" aria-haspopup="menu" aria-expanded="false">${escapeHtml(versionHeading(version))}${icon("chevron-down")}</button>${
+            gone || !opened.has(version.version.asset_uuid) ? "" : act(t.text("workbench.publishing.save-copy"), "copy", { variant: "ghost", icon: "edit", className: "publish-copy" })
+          }`,
+        );
+        root.querySelector("h1")!.textContent = title;
+        write("strip", gone && !looking ? "" : controls(version));
+        text = write("text", body(version), before ? "marked" : "");
+        const now = text?.querySelector<HTMLElement>("[data-reference-text]");
+        if (now && before) {
           const old = document.createElement("div");
           old.innerHTML = preview(before.file);
-          markChanges(old, text);
+          markChanges(old, now);
         }
         // The title stands at the top of the page; content that opens with it does not say it again.
-        const own = text?.querySelector<HTMLElement>(":scope > * > h1:first-child, :scope > h1:first-child");
-        if (own?.textContent!.trim() === version.version.snapshot.title.trim()) own.hidden = true;
-        root.dataset.assistantContext = JSON.stringify({ plugin_id: "system.placement", object: { kind: PUSH_REFERENCE_KIND, id, title: version.version.snapshot.title } });
+        const own = now?.querySelector<HTMLElement>(":scope > * > h1:first-child, :scope > h1:first-child");
+        if (own?.textContent!.trim() === title.trim()) own.hidden = true;
+        root.dataset.assistantContext = JSON.stringify({ plugin_id: "system.placement", object: { kind: PUSH_REFERENCE_KIND, id, title } });
       }
       const said = root.querySelector<HTMLElement>("[data-reference-problem]");
       if (said) molisWorkRequest.show(said, problem, t.text("workbench.publishing.could-not-read"));
-      root.querySelector(".publish-page__body")!.scrollTop = scroll;
-      if (back) root.querySelector<HTMLElement>(`[data-reference="${back}"]`)?.focus({ preventScroll: true });
     };
     const load = async (uuid: string) => {
       if (opened.has(uuid) || versions.find(({ version }) => version.asset_uuid === uuid)?.withdrawn_at) return;
@@ -240,9 +257,12 @@ export function mountReferencePages(host: ReferencePagesHost) {
             return host.open(opened.get(looking || used())!.related![Number(button.dataset.at)]!);
           case "switch":
             button.disabled = true;
+            parts.delete("strip");
             return void use(looking, used());
           case "copy":
             button.disabled = true;
+            parts.delete("strip");
+            parts.delete("head");
             return void save();
         }
       },

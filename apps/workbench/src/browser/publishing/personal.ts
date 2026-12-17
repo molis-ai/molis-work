@@ -73,6 +73,9 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
     return where;
   };
   const drawMark = (slot: HTMLElement, item: ToPublishItem) => {
+    const says = [goneTo(item), toPublish.has(item), item.kind, item.id, item.title].join(" "),
+      stands = slot.querySelector<HTMLElement>('[data-placement-part="put"]');
+    if (stands?.dataset.says === says) return;
     const held = (slot.contains(document.activeElement) && (document.activeElement as HTMLElement).dataset.placementPart) || "";
     slot.querySelectorAll("[data-placement-part]").forEach((part) => part.remove());
     const went = goneTo(item),
@@ -80,6 +83,7 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
     if (went) slot.append(sentPart(item));
     const add = part("put", t.text(put ? "workbench.publishing.is-put" : "workbench.publishing.put"), put ? "check" : "plus");
     add.ariaPressed = String(put);
+    add.dataset.says = says;
     add.onclick = () => toggle(item);
     slot.append(add);
     if (held) slot.querySelector<HTMLElement>(`[data-placement-part="${held}"]`)?.focus({ preventScroll: true });

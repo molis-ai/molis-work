@@ -123,7 +123,7 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
       const sections = new Map<string | null, DirectoryListSection>();
       for (const domain of store.domains()) sections.set(domain.id, { title: domain.name, rows: [] });
       sections.set(null, { title_text: { key: "cognia.domain.unfiled" }, rows: [] });
-      for (const { id, title, domain_id } of store.materials()) sections.get(domain_id)!.rows.push({ id, title });
+      for (const { id, title, domain_id } of store.materials()) sections.get(domain_id)!.rows.push({ id, title, kind: "cognia_material" });
       return [...sections.values()];
     })),
     ...createCogniaSearchHandlers(ports.read),

@@ -82,6 +82,7 @@ export { renderMolisWorkMainlineClientScript } from "./page-assets.js";
 export { renderMolisWorkKitClientScript } from "./settings-kit.js";
 export { renderMolisWorkWorkRecordsClientScript } from "./settings-work-records.js";
 export { renderMolisWorkChooserSearchClientScript } from "./arrival/chooser-search.js";
+export { renderMolisWorkPublishingClientScript } from "./publishing-client.js";
 export { renderCharacters } from "./characters/ui.js";
 export { platformSurfaceClientScript } from "./platform-surfaces.js";
 export { INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPluginBody, renderMolisWorkInstalledPluginStylesheet } from "./installed-plugin/client-asset.js";

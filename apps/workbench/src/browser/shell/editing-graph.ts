@@ -7,6 +7,7 @@ export function createEditing(
     Shell,
     | "workRecords"
     | "toast"
+    | "publishing"
     | "immersiveNavigation"
     | "workspace"
     | "treePane"
@@ -148,6 +149,7 @@ export function createEditing(
       returned: () => page.workRecords?.returned(),
       discussionObjects: (container) =>
         page.projectPositions?.discussion(container, (path, body, signal) => molisWorkRequest(path, { body, signal })),
+      publishing: () => page.publishing,
       showToast,
       route: page.route,
       translate: page.readText,

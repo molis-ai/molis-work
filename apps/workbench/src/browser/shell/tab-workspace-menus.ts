@@ -54,6 +54,7 @@ export function createMenus(
     | "directory"
     | "goneRecord"
     | "sidePane"
+    | "host"
   >,
 ) {
   const svg = (name: string) => '<svg aria-hidden="true"><use href="#icon-' + name + '"></use></svg>';
@@ -162,6 +163,12 @@ export function createMenus(
     heading.title = workspace.strip.tabLabel(tab);
     workspace.tabMenu.append(heading);
     workspace.pluginGroups.menu(paneId, tab, add);
+    const publish = tab.kind === "item" ? workspace.host.publishing?.()?.offer(tab.plugin, tab.itemId!, workspace.strip.tabLabel(tab)) : null;
+    if (publish)
+      add(globalThis.t.text(publish.put ? "workbench.publishing.take" : "workbench.publishing.put"), publish.put ? "check" : "plus", "to-publish", () => {
+        publish.toggle();
+        return false;
+      });
     add(
       globalThis.t.text(tab.pinned ? "workbench.tab-workspace-menus.unpin-tab" : "workbench.tab-workspace-menus.pin-tab"),
       "lock",

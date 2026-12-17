@@ -2,6 +2,7 @@ import { renderTextDirectory, type TextDirectoryGroup, type TextDirectoryRow } f
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { subscribeShellEvents } from "../shell-event-stream.js";
+import type { DirectoryPublishing } from "../publishing/ports.js";
 import type { DirectoryListHost } from "./ports.js";
 
 /** How many rows one plugin lists here before its own page is the better place for them; the rest is one line that opens it. */
@@ -20,7 +21,7 @@ type Group =
  * A row opens its object in the pane in use, or goes to where it is already open; ⌘ or the middle button opens it behind, ⌥
  * beside. A group's name lays that plugin's whole list on the sheet.
  */
-export function mountDirectoryList(host: DirectoryListHost) {
+export function mountDirectoryList(host: DirectoryListHost, publishing: () => DirectoryPublishing | null) {
   const list = document.querySelector<HTMLElement>("[data-directory-list]");
   if (!list) return null;
   const t = globalThis.t,
@@ -40,6 +41,7 @@ export function mountDirectoryList(host: DirectoryListHost) {
     live: Boolean(row.state),
     current,
     mark: mark(row),
+    ...publishing()?.row(row),
     attrs: { "data-directory-plugin": plugin, "data-directory-row": row.id, ...(row.opens ? { "data-directory-opens": row.opens } : {}) },
   });
   const draw = () => {
@@ -65,7 +67,7 @@ export function mountDirectoryList(host: DirectoryListHost) {
       }
       return { label: place.name, icon: place.icon as PluginIconName, hue: place.hue ?? "gray", attrs: { "data-directory-place": place.surface }, rows };
     });
-    const html = renderTextDirectory({ label: t.text("workbench.directory.name"), top, groups: shown });
+    const html = renderTextDirectory({ label: t.text("workbench.directory.name"), top, groups: [...(publishing()?.groups() ?? []), ...shown] });
     if (html === drawn) return;
     const at = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
     const back = at && [...Object.entries(at.dataset)].map(([key, value]) => `[data-${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}="${CSS.escape(value!)}"]`).join("");
@@ -96,6 +98,7 @@ export function mountDirectoryList(host: DirectoryListHost) {
   /** What is in front, or whether the list shows, may have changed: what is known stands at once and is read again. */
   const refresh = (again = false) => {
     if (!host.open()) return;
+    if (again) publishing()?.shown();
     const plugins = host.places().groups.map((place) => place.surface),
       key = plugins.join(" ");
     draw();
@@ -111,6 +114,9 @@ export function mountDirectoryList(host: DirectoryListHost) {
   const act = (event: MouseEvent) => {
     const target = (event.target as Element).closest<HTMLElement>("button");
     if (!target) return;
+    const published = publishing()?.act(target);
+    if (published === "goes") host.chosen();
+    if (published) return;
     const { directoryPlace: place, directoryRow: id, directoryPlugin: plugin } = target.dataset;
     if (target.hasAttribute("data-directory-retry")) return refresh(true);
     const behind = event.metaKey || event.ctrlKey || event.button === 1;
@@ -124,7 +130,7 @@ export function mountDirectoryList(host: DirectoryListHost) {
   };
   list.addEventListener("keydown", (event) => {
     if (event.metaKey || event.ctrlKey || event.altKey || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const rows = [...list.querySelectorAll<HTMLElement>("button:not([disabled])")],
+    const rows = [...list.querySelectorAll<HTMLElement>("button:not([disabled], [aria-pressed])")],
       at = rows.indexOf(document.activeElement as HTMLElement);
     const to = event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : rows[at + (event.key === "ArrowDown" ? 1 : -1)];
     event.preventDefault();
@@ -143,5 +149,5 @@ export function mountDirectoryList(host: DirectoryListHost) {
   });
   document.addEventListener("molis-work:place-changed", () => refresh());
   document.addEventListener("molis-work:plugins-changed", () => refresh(true));
-  return { refresh };
+  return { refresh, draw: () => void (host.open() && draw()) };
 }

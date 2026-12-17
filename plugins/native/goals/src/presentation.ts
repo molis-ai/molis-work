@@ -112,7 +112,7 @@ export function createGoalsPresentationHandlers(projectId: string, query: Pick<G
         walkGoalTree(items, query.listRelations(projectId), item => {
           // Skip the row, not the subtree: an unfinished child keeps its place.
           if (goalWorkSatisfied(item)) return;
-          const row: DirectoryListRow = { id: item.goal.goal_id, title: item.goal.title };
+          const row: DirectoryListRow = { id: item.goal.goal_id, title: item.goal.title, kind: "goal" };
           if (item.display_status === "waiting_user") row.state = "waiting";
           if (item.display_status === "in_progress") row.state = "running";
           rows.push(row);

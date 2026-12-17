@@ -1,10 +1,11 @@
 import { readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
 import { mountDirectoryList } from "./directory.js";
 import type { Shell } from "./initialization.js";
+import type { DirectoryPublishing } from "../publishing/ports.js";
 import type { DirectoryPlace } from "./ports.js";
 
 /** The directory on this page: what is in front and where a row leads are the workspace's, names and marks the Host's directory's. */
-export const mountDirectory = (page: Pick<Shell, "route" | "treePane" | "workspace" | "tabWorkspace" | "navigation" | "immersiveNavigation">) => {
+export const mountDirectory = (page: Pick<Shell, "route" | "treePane" | "workspace" | "tabWorkspace" | "navigation" | "immersiveNavigation">, publishing: () => DirectoryPublishing | null) => {
   const entries = () => readClientPluginDirectory(document);
   const place = (surface: string): DirectoryPlace => {
     const entry = entries().find((one) => one.id === surface);
@@ -34,5 +35,5 @@ export const mountDirectory = (page: Pick<Shell, "route" | "treePane" | "workspa
       else workspace.openItem(plugin, row.id, row.title);
     },
     chosen: () => page.immersiveNavigation?.hideDirectory(),
-  });
+  }, publishing);
 };

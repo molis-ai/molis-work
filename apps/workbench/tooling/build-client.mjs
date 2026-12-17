@@ -67,6 +67,7 @@ const BROWSER_BUNDLES = [
   })),
   factory("browser/arrival/chooser", "startChooser", "dist/chooser-client.js"),
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/arrival/search.ts"], outfile: "dist/chooser-search.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/publishing/entry.ts"], outfile: "dist/publishing.js" },
   ...["skin", "bar", "specimen"].map(file => ({
     ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/" + file + ".ts"], outfile: "dist-board/board-" + file + "-client.js",
   })),

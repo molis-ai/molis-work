@@ -369,6 +369,8 @@ const PANEL_BODY = `(async () => {
   const hiddenBefore = waiting.map(el => [el.hidden, el.textContent]);
   waiting.forEach(el => { el.hidden = false; if (!el.textContent.trim()) el.textContent = "文字"; });
   await wait(200);
+  // The island draws itself again whenever its work is read again, which puts them away: measured as they are shown.
+  waiting.forEach(el => { el.hidden = false; });
   real["what a work shows when it runs"] = sizes(panel).filter(item => /assistant-control|assistant-jump|mw-btn/.test(item.cls));
   waiting.forEach((el, index) => { el.hidden = hiddenBefore[index][0]; el.textContent = hiddenBefore[index][1]; });
   // The next steps above the input (the suggestion there is measured with the popovers), drawn into the row and put back.

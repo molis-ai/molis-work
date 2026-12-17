@@ -39,7 +39,7 @@ test("the directory follows workflow edits and prioritizes a request for review 
   t.mock.timers.tick(1);
   store.update(idle.workflow_id, { title: "Write" });
   assert.deepEqual(await boundActions.invoke(workflowsActions.directoryList, { limit: 10 }), { sections: [{ rows: [
-    { id: idle.workflow_id, title: "Write" }, { id: review.workflow_id, title: "Review", state: "waiting" },
-    { id: manual.workflow_id, title: "Check", state: "waiting" }, { id: live.workflow_id, title: "Send", state: "running" },
+    { id: idle.workflow_id, title: "Write", kind: "workflow" }, { id: review.workflow_id, title: "Review", kind: "workflow", state: "waiting" },
+    { id: manual.workflow_id, title: "Check", kind: "workflow", state: "waiting" }, { id: live.workflow_id, title: "Send", kind: "workflow", state: "running" },
   ] }], more: 0 });
 });

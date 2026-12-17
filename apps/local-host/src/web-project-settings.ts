@@ -4,7 +4,7 @@ import { projectPluginActions, type SetProjectPluginInput, type VersionedProject
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import { sendLocalWebJson as sendJson, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
-import { settingsProject, installationDiagnostics } from "./web-project-presentation.js";
+import { settingsProject, projectNavigation, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProjectDeletionHttp } from "./web-project-deletion.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
@@ -158,7 +158,7 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
     const projects = await withMolisWorkProjectCatalog({ homeDirectory }, async catalog => {
       const access = await readCatalogAccess(catalog.homeDirectory);
       return catalog.listPartitions().map(project => ({
-        project_id: project.project_id, display_name: project.display_name,
+        project_id: project.project_id, display_name: projectNavigation(project).display_name,
         ...projectPluginMembershipForPage(catalog, project.project_id),
         canManagePlugins: access.allows("manageProjectPlugins"),
       }));

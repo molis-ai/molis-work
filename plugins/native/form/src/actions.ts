@@ -202,7 +202,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       (value, current) => sameArtifactFields(readFixedForm(value), current, ["title", "description", "questions"]), undefined, kept),
     bindDirectoryListHandler(formActions.directoryList, () => read(store => [{
       // The page keeps sub-second edits in order; the search listing rounds to seconds.
-      rows: collectPagesSync(cursor => store.listPage({ cursor })).map(form => ({ id: form.id, title: form.title || t.text("form.untitled") })),
+      rows: collectPagesSync(cursor => store.listPage({ cursor })).map(form => ({ id: form.id, title: form.title || t.text("form.untitled"), kind: "form" })),
     }])),
     ...createFormSearchHandlers(read),
   ];

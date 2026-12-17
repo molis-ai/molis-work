@@ -37,7 +37,7 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
   return [
     bindDirectoryListHandler(jellySearchActions.directoryList, () => withStore(store => [{
       title_text: { key: "jelly.tab.notes" },
-      rows: store.notes().map(note => ({ id: note.id, title: noteName({ title: note.title, excerpt: excerpt(note.body) }) || t.text("jelly.note.untitled") })),
+      rows: store.notes().map(note => ({ id: note.id, title: noteName({ title: note.title, excerpt: excerpt(note.body) }) || t.text("jelly.note.untitled"), kind: JELLY_NOTE_SUBJECT_KIND })),
     }])),
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {
       const keys = store.searchKeys().map(row => {

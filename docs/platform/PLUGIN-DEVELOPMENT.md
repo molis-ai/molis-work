@@ -141,6 +141,7 @@ bindDirectoryListHandler(directoryList, () => [
 
 - `id` 是页面用 `host.openItem` 打开这个对象时的同一个编号，和搜索结果的 `open.id` 一致。要打开的是一个集合（文件夹、来源）时写 `opens: "collection"`，`id` 换成 `host.openView` 认的视图编号。
 - `state` 只在主人真的知道时写：`waiting` 是等本人，`running` 是在办。放着的不写。
+- `kind` 是这一行对象的种类，和动作的 `subject_kinds` 同一个词，`id` 也是它的对象编号时才写。写了，平台能对对象做的事就直接出现在这一行上：声明了 `push.kinds` 的种类，在个人空间里行尾有「＋」，放进「待发布」，去过几个项目也标在后面。不写就没有这些。
 - 分组名是本人起的就用 `title`，是插件自己的词就用 `title_text`。没有分组含义就只给一组。
 - 写动作按常写 `invalidates`，或用 `services.ui.invalidate` 通知，开着的目录会自己重读。不用轮询，也不另存一份。
 

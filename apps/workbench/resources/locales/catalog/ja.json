@@ -2762,6 +2762,8 @@
     "workbench.catalog-board.ws.spec-conversation": "タスクを押すと、会話のタブで過程が開きます",
     "workbench.catalog-board.ws.spec-deep": "4 段のパス",
     "workbench.catalog-board.ws.spec-directory": "灰は静か、濃いものは動きあり、点は現在の項目",
+    "workbench.catalog-board.ws.spec-directory-keys": "個人スペースでは行を公開待ちに入れられ、公開先の数が後ろに出ます。プロジェクトでは新しい版に印が付きます",
+    "workbench.catalog-board.ws.spec-bar-waiting": "公開待ちがあると丸が 1 つ増え、件数が付きます。届いていないものは琥珀色です",
     "workbench.catalog-board.ws.spec-side-fill": "タスクボードが高さいっぱい",
     "workbench.catalog-board.ws.spec-side-many": "いくつか開くと、いちばん触れていないものが名前だけに",
     "workbench.catalog-board.ws.spec-bar": "3 つの円、入力欄、6 つの道具",

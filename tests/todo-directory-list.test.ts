@@ -26,6 +26,6 @@ test("the directory lists active to-dos in the all view's order and never asks t
   await boundActions.invoke(actions.create, { title: "Cancelled", status: "cancelled" });
   await boundActions.invoke(actions.create, { title: "Sent", status: "done" });
   assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 10 }), { sections: [{ rows: [
-    { id: first.item.id, title: "Draft", state: "running" }, { id: waiting.item.id, title: "Reply" }, { id: later.item.id, title: "Plan" },
+    { id: first.item.id, title: "Draft", kind: "todo_item", state: "running" }, { id: waiting.item.id, title: "Reply", kind: "todo_item" }, { id: later.item.id, title: "Plan", kind: "todo_item" },
   ] }], more: 0 });
 });

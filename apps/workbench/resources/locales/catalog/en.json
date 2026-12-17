@@ -2816,6 +2816,8 @@
     "workbench.catalog-board.ws.spec-conversation": "Press a task and its record opens in a tab of the conversation",
     "workbench.catalog-board.ws.spec-deep": "A four-level path",
     "workbench.catalog-board.ws.spec-directory": "Grey is at rest, darker has news, a dot marks the current one",
+    "workbench.catalog-board.ws.spec-directory-keys": "In the personal space a row can be put aside to publish, with how many projects have it. In a project, a new version is marked",
+    "workbench.catalog-board.ws.spec-bar-waiting": "One more circle while something waits to be published, with how many. Amber when some did not arrive",
     "workbench.catalog-board.ws.spec-side-fill": "The board takes the whole height",
     "workbench.catalog-board.ws.spec-side-many": "Several blocks, the one left longest folds to its name",
     "workbench.catalog-board.ws.spec-bar": "Three circles, the input, six tools",

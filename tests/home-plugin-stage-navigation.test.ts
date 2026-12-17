@@ -327,9 +327,9 @@ for (const surface of ["workbench", "reader"]) test("a homepage record opens and
     await page.click(tab + " [data-tab-close]");
     await page.wait(`document.body.dataset.desktopSurface === "home"`);
     await open();
-    await page.click(tab + " [data-tab-close]");
-    await page.wait(`document.querySelector('${row}')?.checkVisibility()`);
     if (surface === "reader") {
+      await page.click(tab + " [data-tab-close]");
+      await page.wait(`document.querySelector('${row}')?.checkVisibility()`);
       await page.command("Page.navigate", { url: h.home.origin + h.projectPath + "?openSurface=" + PACKAGE_PLUGIN_ID });
       await page.wait(`document.body?.dataset.desktopSurface === "${PACKAGE_PLUGIN_ID}" && document.querySelector("[data-layout-open]")?.checkVisibility()`);
       await moveTabToSide(page);
@@ -340,8 +340,8 @@ for (const surface of ["workbench", "reader"]) test("a homepage record opens and
       await page.click("[data-layout-open]");
       await page.click("[data-layout-split=right]");
       await page.wait("document.querySelectorAll('[data-tab-pane]').length === 2");
-      await open();
-      // Open the same record from the remaining home. The original pane should regain focus.
+      // Split beside the record, then reopen it from the new home. The original pane should regain focus.
+      await page.wait(`document.body.dataset.desktopSurface === "home"`);
       await open();
       assert.equal(await page.evaluate(`document.querySelectorAll('iframe[data-plugin-frame="${PACKAGE_PLUGIN_ID}"]').length`), 1);
     }

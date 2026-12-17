@@ -632,7 +632,8 @@ export const createGlobalSearch = (host: SearchHost) => {
   ) => {
     const current = destination(surface);
     const started = Date.now();
-    const reply = (shown: boolean) => {
+    // Closing a tab settles its pending requests before the workspace finishes switching panes.
+    const reply = (shown: boolean) => queueMicrotask(() => {
       if (!current?.()) return;
       if (!shown) {
         report("failed");
@@ -641,7 +642,7 @@ export const createGlobalSearch = (host: SearchHost) => {
       }
       report("visible");
       if (request.text) report("highlighted");
-    };
+    });
     const tick = () => {
       if (!current?.()) return;
       const claimed = !document.dispatchEvent(

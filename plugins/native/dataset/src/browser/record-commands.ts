@@ -1,3 +1,4 @@
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { datasetDisplayTitle } from "../display-title.js";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { datasetContent } from "../contract.js";
@@ -32,9 +33,23 @@ export async function createTable(page: DatasetPage): Promise<void> {
   page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
 }
 
-export async function openTable(page: DatasetPage, id: string): Promise<void> {
+export async function openTable(page: DatasetPage, id: string, signal?: AbortSignal, quiet = false): Promise<void> {
+  const seq = page.s.editorSeq;
   await page.save();
-  const payload = await page.request<Reply>("GET", urlOf(page, id));
+  page.scope.assertCurrent(signal);
+  let payload: Reply;
+  try { payload = await page.request<Reply>("GET", urlOf(page, id), undefined, signal); }
+  catch (error) {
+    page.scope.assertCurrent(signal);
+    const status = statusOf(error);
+    if (status === 404 || status === 403) {
+      page.el.bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+      if (quiet && status === 404) return;
+    }
+    throw error;
+  }
+  page.scope.assertCurrent(signal);
+  if (page.s.editorSeq !== seq) return;
   await page.fillEditor(payload.dataset);
 }
 

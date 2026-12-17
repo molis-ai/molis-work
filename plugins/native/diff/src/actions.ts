@@ -4,14 +4,14 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import { DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, CODING_CHANGESET_TYPE, parseCodingChangeSet, type TextDiff } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { chooseSnapshots, compareSnapshots, compareChangeSet, compareRunChangeSet, emptyDiff, type DiffView } from "./comparison.js";
 import { objectSchema as object, compareTexts, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { t, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { diffErrors } from "./errors.js";
-import { renderDiffComparison } from "./ui.js";
 
 const text = { type: "string" } as const, version = { type: "integer", minimum: 1 }, count = { type: "integer", minimum: 0 } as const, boolean = { type: "boolean" };
 const side = object({ workspace_id: text, workspace_name: text, path: text, source_plugin_id: text, content_version: version });
 const row = object({ kind: { enum: ["equal", "delete", "insert"] }, before_number: version, after_number: version, text, ending: text }, ["kind", "text", "ending"]);
 const view = object({ phase: { enum: ["waiting", "unavailable", "ready"] }, mode: { enum: ["unified", "split"] },
+  display: object({ message: OWNED_TEXT_REF_SCHEMA, recovery: OWNED_TEXT_REF_SCHEMA, metadata: { type: "array", items: OWNED_TEXT_REF_SCHEMA } }, []),
   group: { enum: [null, "snapshots", "change-set", "git-change-set"] }, message: text, recovery: text,
   coarse: boolean, identical: boolean, metadata_changes: { type: "array", items: text }, empty: boolean, created: boolean, removed: boolean,
   mismatch: boolean, partial: boolean, before: side, after: side, rows: { type: "array", items: row },
@@ -21,14 +21,13 @@ const base = { kind: "query" as const, effect: "read" as const, scope: "project"
 const define = <O>() => <const S extends ActionSchema>(name: string, metadata: Omit<ActionMetadata, "input_schema" | "output_schema">, input: S, output: ActionSchema) =>
   createActionDefinition<InferActionInput<S>, O>(`diff.${name}`, "query", { ...metadata, input_schema: input, output_schema: output });
 const stateInput = object({ reference: ARTIFACT_REFERENCE_SCHEMA, change_index: { ...count, description: "For a coding round, choose the file by zero-based index. The default is the first file. Omit for other kinds of saved diff." } }, []);
-/** `html` is the comparison drawn for a page, in the page's language; a model or a workflow reads `view` alone. */
-interface DiffState { view: DiffView; html?: string }
+interface DiffState { view: DiffView }
 export const diffActions = {
   state: define<DiffState>()("state", { ...base, audiences: [...base.audiences, "plugin"],
     title: "读取固定差异", title_text: { key: "diff.cap.state.title" },
     description: "Read the specified pinned artifact or the selected comparison inputs with their original versions, provenance and availability. Do not read live files from disk.", description_text: { key: "diff.cap.state.description" },
     permissions: ["artifact:read"],
-  }, stateInput, object({ view, html: text }, ["view"])),
+  }, stateInput, object({ view })),
   compare: define<TextDiff>()("compare", { ...base,
     title: "比较两段文本", title_text: { key: "diff.cap.compare.title" },
     description: "Compare two supplied texts line by line, preserving line endings. If the calculation budget is exceeded, return a full deletion and insertion. Neither modify files nor save an artifact.", description_text: { key: "diff.cap.compare.description" },
@@ -49,10 +48,9 @@ export function diffActionHandlers(context: PluginStartContext): ActionHandlerBi
   ];
 }
 function stateFor(caller: ActionCallContext, view: DiffView): DiffState {
-  // Pages draw it: the plugin's own page calls as the person, Coding's page consumes it as a plugin; models, workflows and MCP get the view only.
-  if (caller.audience !== "user" && caller.audience !== "plugin") return { view };
-  return { view, html: renderDiffComparison({ view,
-    primitives: { escape: escapeHtml, text: t.text, icon: name => icon(name as Parameters<typeof icon>[0]) } }) };
+  if (caller.audience === "user" || caller.audience === "plugin") return { view };
+  const { display: _display, ...facts } = view;
+  return { view: facts };
 }
 function readState(context: PluginStartContext, input: InferActionInput<typeof stateInput>): DiffView {
   if (input.reference) {

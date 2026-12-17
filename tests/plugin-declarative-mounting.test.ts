@@ -349,7 +349,6 @@ test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area 
   assert.deepEqual(sideOpenedPlugins([
     entry("notes-sidecar", ["workbench.side"], [{ view_id: "pad", slot: "side" }]),
     entry("both", ["workbench.main", "workbench.side"], [{ view_id: "main", slot: "navigator" }, { view_id: "side", slot: "side" }]),
-    entry("listed", ["workbench.directory", "workbench.side"], [{ view_id: "side", slot: "side" }]),
     entry("nowhere", [], []),
   ]), { [testPluginUuid("notes-sidecar")]: `plugin:${testPluginUuid("notes-sidecar")}/pad` });
   // The shipped plugins: Shelf is the only one with nothing but a side view.
@@ -364,7 +363,6 @@ test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Mani
     entry("sidecar", [{ view_id: "pad", slot: "side" }]),
     entry("tracker", [{ view_id: "board", slot: "stage" }, { view_id: "one", slot: "side", opens_items: true }]),
     entry("plain", [{ view_id: "board", slot: "stage" }, { view_id: "aside", slot: "side" }]),
-    { ...entry("listed", [{ view_id: "aside", slot: "side" }]), ui: { views: [{ view_id: "list", slot: "navigator" as const, title: "listed" }, { view_id: "aside", slot: "side" as const, title: "listed" }] } },
   ]);
   const [sidecar, tracker, plain, listed] = installed.map(entry => entry.plugin_id);
   const places = sidePlaces([...builtinPluginDirectory(), ...installed]);
@@ -397,10 +395,10 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   const objectTabs = (directory: Parameters<typeof clientPluginDirectory>[0]) => clientPluginDirectory(directory).filter(entry => entry.accepts_objects).map(entry => entry.id);
   const entry = (id: string, views: Array<{ accepts_objects?: boolean }>) => ({ plugin_id: id, name: id,
     ui: { views: views.map((view, at) => ({ view_id: `v${at}`, slot: "stage" as const, title: id, ...view })) } });
-  assert.deepEqual(objectTabs([entry("notes", [{}, { accepts_objects: true }]), entry("plain", [{}]), entry("bare", [])]), ["artifacts", "notes"]);
-  // The shipped plugins: search, placement and side files open these as an object's tab (Artifacts is the platform's own).
+  assert.deepEqual(objectTabs([entry("notes", [{}, { accepts_objects: true }]), entry("plain", [{}]), entry("bare", [])]), ["artifacts", "sessions", "notes"]);
+  // The shipped plugins: search, placement and side files open these as an object's tab (Artifacts and Sessions are the platform's own).
   // Git and Diff take no object by id (no `molis-work:select-item`, no row to click), so they declare none.
-  assert.deepEqual(new Set(objectTabs(builtinPluginDirectory())), new Set(["artifacts", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief"].map(builtinPluginUuid)]));
+  assert.deepEqual(new Set(objectTabs(builtinPluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief"].map(builtinPluginUuid)]));
   // The workbench writes no plugin's tab title: each is its navigator or island view's, in the page's language.
   const { installHostUiText, runWithLocale } = await import("@molis-ai/molis-work-app-local-host");
   installHostUiText();
@@ -425,7 +423,8 @@ test("PG-060 RAC-606 the side panel's 打开 opens an object-tab plugin's item a
   assert.equal(reads, 1);
   assert.deepEqual([...objectTabs], ["materials", ...directory.filter(entry => entry.accepts_objects).map(entry => entry.id)]);
   assert.doesNotMatch(CLIENT_SCRIPT, /\["artifacts",\s*"(?:goals|inbox|feed|pages|files)"/u, "no plugin's tab is written into the script as a list");
-  assert.equal(objectTabs.includes("sessions"), false, "SC-4's retired Sessions surface does not return through the catalog");
+  // The platform's external Sessions page opens a session as its own tab (91B-1); SC-4 retired a different, older Sessions plugin.
+  assert.equal(objectTabs.includes("sessions"), true, "the external Sessions page takes its sessions as objects");
   // Pages declares `accepts_objects`: its document opens as its own tab. (A project folder's file, which Files opened this way until
   // batch 06 retired it, opens in the side panel's own reader.) Todo opens its records by clicking its row: the record in its list,
   // as search does.

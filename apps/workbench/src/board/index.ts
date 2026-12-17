@@ -4,6 +4,6 @@ export { catalogBoardText } from "./board-text.js";
 export { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "./primitive-catalog.js";
 export { renderEnvironmentSection, renderEnvironmentSpecimen } from "./environment-specimens.js";
 export { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "./condition-frame.js";
-export { renderMolisWorkNavigationSpecimen } from "./navigation-specimens.js";
+export { renderMolisWorkLineSpecimen } from "./work-line-page.js";
 export { parseAssistantFrame, renderMolisWorkAssistantSpecimen, type AssistantFrameOptions } from "./assistant-board-frame.js";
 export { assistantBoardSamples } from "./assistant-board-samples.js";

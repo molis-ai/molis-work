@@ -65,11 +65,18 @@
 
 ### 右栏视图
 
-1. 插件用 [`ui.views`](../../skills/molis-plugin-dev/elements.md#side-views) 声明 `slot: "side"`，在 `start` 返回对应贡献。[`UiViewRegistry`](../../packages/ui-host/src/view-registry.ts) 按可用插件解析视图。工作台的 [`sideEntries`](../../apps/workbench/src/plugin-catalog.ts) 取出右栏项，[页面渲染器](../../apps/workbench/src/shell-page-renderer.ts) 经 [`pluginSideTab`](../../apps/workbench/src/side-panel.ts) 转成与平台页签共用的 `SideTab`。
-2. 主区发 `molis:side-open`。[`createSidePane`](../../apps/workbench/src/browser/shell/side-panel.ts) 解析目标，调用 [`withSidePane`](../../apps/workbench/src/tab-workspace-ops.ts) 的操作更新 `state.side`。移动已有标签走下方的[对象挂载](#对象移位与嵌入)。
+1. 插件用 [`ui.views`](../../skills/molis-plugin-dev/elements.md#side-views) 声明 `slot: "side"`，在 `start` 返回对应贡献。[`UiViewRegistry`](../../packages/ui-host/src/view-registry.ts) 按可用插件解析视图。工作台的 [`sideEntries`](../../apps/workbench/src/plugin-catalog.ts) 取出右栏项，[页面渲染器](../../apps/workbench/src/shell-page-renderer.ts) 经 [`pluginSideTab`](../../apps/workbench/src/side-panel.ts) 转成与平台视图共用的 `SideTab`：底栏的一个工具和右边一列里的一块。
+2. 主区发 `molis:side-open`。[`createSidePane`](../../apps/workbench/src/browser/shell/side-panel.ts) 解析目标，调用 [`withSidePane`](../../apps/workbench/src/tab-workspace-ops.ts) 的操作更新 `state.side`（开着哪几块、顺序、折叠、最近用过的、宽度），再按可用高度决定哪几块先收成标题（[`foldForRoom`](../../apps/workbench/src/browser/shell/side-fit.ts)）。移动已有标签走下方的[对象挂载](#对象移位与嵌入)。
 3. 项目请求进入 [`sideViewRoute`](../../apps/local-host/src/web-project-platform-routes.ts)。[`renderSideViewDocument`](../../apps/workbench/src/side-view-document.ts) 查找有效视图，通过 [`runtimeSideView`](../../apps/local-host/src/project-plugin-stages.ts) 绑定当前安装的贡献和表面。[工具页](../../apps/workbench/src/browser/shell/side-view.ts) 每次挂载时向所在右栏问一次当前位置，随即挂插件隔离框。显示与隐藏见[视图生命周期](../platform/UI-PLATFORM.md#原生客户端生命周期)。
 4. 同源工具页的[转发桥](../../apps/workbench/src/browser/shell/side-bridge.ts)只接收直接父页的指令。工作台用 [`sideFrameFrom`](../../apps/workbench/src/browser/shell/pane-messages.ts) 核对源与实际工具窗口，`sideForward` 只转发登记的事件。跟随对象时，[`bindSideContext`](../../apps/workbench/src/browser/shell/side-panel-context.ts) 按工具窗口和 `context_epoch` 把命令交给当前聚焦的根。[插件桥](../../apps/workbench/src/browser/plugin-frame/messages.ts) 经端口投递。回执须匹配请求、对象及仍在原窗格和标签的根，且只回到原工具一次。拒绝用例见 [S-30](security-invariants/S-30.md)。
 5. 写动作声明的 `invalidates` 或 `services.ui.invalidate` 经[宿主刷新服务](../../apps/local-host/src/plugin-refresh.ts)进入 `/api/events`。工作台 [`pageRefreshTransport`](../../apps/workbench/src/browser/plugin-frame/view.ts) 核对页面授权并转发匹配通知，插件通过 `host.onRefresh` 重读受影响的内容。
+
+### 工作台目录
+
+1. 插件在 Manifest 的 `actions` 声明 [`defineDirectoryListAction`](../../packages/contracts/src/platform/workbench-directory.ts)，用 [`bindDirectoryListHandler`](../../packages/plugin-sdk/src/directory-list.ts) 绑定。平台按输入输出类型认这个动作，不认插件名。
+2. 目录打开时，[`mountDirectoryList`](../../apps/workbench/src/browser/shell/directory.ts) 把每个窗格眼前页面的插件发给 `POST /api/directory/list`。Host 以本人身份逐个调用，词条换成当前语言后返回；一个读不出来只影响它自己那一组。
+3. 行由 [`renderTextDirectory`](../../packages/design-system/src/primitives/workspace-frame.ts) 统一画。点行走 `openItem` / `openBehind` / `openBeside`，点组名打开插件主页面。
+4. 写动作的 `invalidates` 或 `services.ui.invalidate` 经 `/api/events` 到达后，开着的目录重读；目录关着时不读。
 
 ### 对象移位与嵌入
 
@@ -92,7 +99,7 @@
 ### 项目的第一页与当前事项（第 37 批）
 
 - **项目首页。** 单一声明式块排法首页由 `horizontal/surfaces` 驱动（`surfaces.home-layout.*`），项目库按人一行保存 `home_layouts`，每个已启用插件自动按 Opt-In `overview` 呈现一块（新装插件默认排到末尾并显示），支持在「调整」中改序、隐藏/显示、切换行/卡与即时撤销；数据刷新走 `invalidate(target)` → 单复用 SSE → `host.onRefresh`。 · [呈现组合](../../horizontal/surfaces/src/home.ts)
-- **事项。** 左上切换器把选择送到项目受保护入口。服务按调用者权限执行主线动作，`horizontal/mainline` 保存事项容器、引用与排列；来源的名称、完成态和呈现由声明该来源的插件读取。工作台按项目与事项保存页签、草稿、焦点和右栏。助理把在这件事项下开的对话记上 `work_item_id`，输入栏清除范围只改变本条发送。已开始的工作沿原会话或任务引用读回。[主线合同](../../specs/work-mainline/spec.md) · [切换器](../../apps/workbench/src/browser/mainline-switcher.ts) · [项目读取入口](../../apps/local-host/src/mainline-view-http.ts) · [助理输入](../../apps/workbench/src/browser/assistant/composer.ts)
+- **事项。** 左下「项目」面板把选择送到项目受保护入口。服务按调用者权限执行主线动作，`horizontal/mainline` 保存事项容器、引用与排列；来源的名称、完成态和呈现由声明该来源的插件读取。工作台按项目与事项保存页签、草稿、焦点和右栏。助理把在这件事项下开的对话记上 `work_item_id`，输入栏清除范围只改变本条发送。已开始的工作沿原会话或任务引用读回。[主线合同](../../specs/work-mainline/spec.md) · [切换器](../../apps/workbench/src/browser/mainline-switcher.ts) · [项目读取入口](../../apps/local-host/src/mainline-view-http.ts) · [助理输入](../../apps/workbench/src/browser/assistant/composer.ts)
 
 ## 3. 链 2：外部 Runtime 经 MCP → 逐客户端授权 → 同一条业务路径
 

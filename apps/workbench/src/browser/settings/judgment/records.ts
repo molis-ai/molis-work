@@ -264,7 +264,7 @@ export function createRecords(context: Context, fields: Fields, view: View) {
       subjects.replaceChildren();
       editor.cat.subjects.forEach((subject) => {
         const label = document.createElement("label");
-        label.className = "functions-chip";
+        label.className = "capabilities-chip";
         const input = document.createElement("input");
         input.type = "checkbox";
         input.className = "mw-check";

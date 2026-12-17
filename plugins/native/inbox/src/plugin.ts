@@ -1,4 +1,4 @@
-import { actionErrorKind, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { ActionError, actionErrorFromAvailability, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -10,8 +10,8 @@ import { INBOX_NEXT_SCENE_ID } from "./scene-options.js";
 import type { InboxPagesGeneration, InboxPagesInputSnapshot, InboxPagesDocument } from "./pages-shapes.js";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createInboxActionHandlers, readInboxStageSubjects, type InboxActionEntry } from "./actions.js";
-import { createInboxContentHandlers, type InboxContentPorts, type InboxBriefs, type InboxSourceBrief, type InboxItemBrief } from "./content-actions.js";
-import { inboxOrigin } from "./projection.js";
+import { createInboxContentHandlers, inboxDirectoryListAction, type InboxContentPorts, type InboxBriefs, type InboxSourceBrief, type InboxItemBrief } from "./content-actions.js";
+import { inboxEntryTitle, inboxOrigin, isActiveInboxStatus } from "./projection.js";
 import { INBOX_PAGE_SIZE } from "./pagination.js";
 import { createInboxPresentationHandlers } from "./presentation.js";
 import { inboxManifest } from "./manifest.js";
@@ -246,7 +246,21 @@ export function createInboxPlugin(): PluginDefinition {
         return saved;
       },
     };
-    const actions = [...createInboxActionHandlers({ ...sceneRuntime.ports,
+    const stageSubjects = (entries: readonly InboxActionEntry[], caller: ActionCallContext) => {
+      // Discover once per read, and only for non-Feed subjects.
+      let discovered: readonly ActionView[] | Promise<readonly ActionView[]> | undefined;
+      const directoryOnce = () => (discovered ??= subjects.discover(caller));
+      return readInboxStageSubjects(entries, { briefs: ids => briefs(caller, ids),
+        feedAvailability: () => own.availability(FEED.briefs),
+        subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce(), { plugin_id: entry.owner_plugin_uuid })).context,
+      });
+    };
+    const directoryList = bindDirectoryListHandler(inboxDirectoryListAction, async caller => {
+      const entries = waitingEntries().filter(entry => isActiveInboxStatus(entry.status));
+      const names = await stageSubjects(entries, caller);
+      return [{ rows: entries.map((entry, index) => ({ id: entry.entry_key, title: inboxEntryTitle(entry, names[index]!.title) })) }];
+    });
+    const actions = [directoryList, ...createInboxActionHandlers({ ...sceneRuntime.ports,
       preparePages: (input, caller) => pagesForRequest().preparePages(input, caller),
       generatePages: (input, caller) => pagesForRequest().generatePages(input, caller),
       pagesResults: caller => pagesForRequest().pagesResults(caller),
@@ -255,15 +269,7 @@ export function createInboxPlugin(): PluginDefinition {
         try { return recordOf(entryOf(key)); }
         catch (error) { if (error instanceof ActionError && error.code === "inbox.entry_not_found") return undefined; throw error; }
       },
-      stageSubjects: (entries, caller) => {
-        // N42–N56: lazily discover once per inbox.stage.read call when non-Feed subjects exist (0 discovers for Feed-only).
-        let discovered: readonly ActionView[] | Promise<readonly ActionView[]> | undefined;
-        const directoryOnce = () => (discovered ??= subjects.discover(caller));
-        return readInboxStageSubjects(entries, { briefs: ids => briefs(caller, ids),
-          feedAvailability: () => own.availability(FEED.briefs),
-          subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce(), { plugin_id: entry.owner_plugin_uuid })).context,
-        });
-      },
+      stageSubjects,
       setStatus: async (entryKey, status, caller, seenRevision) => {
         const entry = entryOf(entryKey);
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.

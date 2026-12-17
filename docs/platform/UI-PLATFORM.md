@@ -21,16 +21,16 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 项目首页是每人一份的块排法（第 113 批首页第一刀）：页面自己的块（开头几句、自你上次来、大纲、下一步）、每个插件一块（新装插件默认排到最后并显示，可在「调整」里隐藏）、本人写的文字块。顶部「调整」里排顺序、隐藏或显示、换行或卡片、定先显示几条、加文字，改了立即生效，有撤销与「恢复默认」；排法存在项目库、每人一行，经 `surfaces.home-layout.*` 读写，只同步到本人自己的设备。
 
-全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。可选目录由 UI 贡献的 [`workbench.directory`](PLUGIN-DEVELOPMENT.md#workbench-directory) 提供，主页面布局由插件选择。[工作台分组与发布栏](../../specs/product-experience-polish/spec.md#workbench-directory)按 `91B-1`、`111-3a` 计划交付。底栏与输入归属见下节。
+全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。左边唯一的目录只列眼前页面所属的插件，内容来自插件声明的[目录动作](PLUGIN-DEVELOPMENT.md#workbench-directory)，由工作台画成一列文字，主页面布局由插件选择。[发布与引用](../../specs/product-experience-polish/spec.md#workbench-directory)按 `111-3a` 接在右边那一列。底栏与输入归属见下节。
 
 ### 底栏与统一输入（页面全局）
 
-统一输入程序（`/assets/molis-work-composer.js`，`window.molisComposer`）与底栏只在一个文档内交接，靠四个页面全局；它们由工作台自己的脚本设置和调用，不是给插件用的合同（框架页面经 `postMessage` 只拿自己那一个收件人的信息）：
+统一输入程序（`/assets/molis-work-composer.js`，`window.molisComposer`）与底栏只在一个文档内交接，靠两个页面全局；它们由工作台自己的脚本设置和调用，不是给插件用的合同（框架页面经 `postMessage` 只拿自己那一个收件人的信息）：
 
-- `molisBarReceivers`（`apps/workbench/src/browser/plugin-frame/composer-parent.ts`）：挂了 AI 输入框、又在可见窗格里登记成底栏收件人的框架页面集合；`front()` 给出焦点窗格里那一个（没有就是号助理的），`column()` 给出页面对话栏的位置，底栏据此把输入框放到它的宽度上。
+- `molisBarReceivers`（`apps/workbench/src/browser/plugin-frame/composer-parent.ts`）：挂了 AI 输入框、又在可见窗格里登记成底栏收件人的框架页面集合；`front()` 给出焦点窗格里那一个（没有就是给助理的）。
 - `molisBarReceiverChanged`（同文件）：收件人集合或前台页面变了时由框架桥叫一次，底栏据此换手（谁拥有输入框、要不要重挂）。
-- `molisWorkBarPlace`（`apps/workbench/src/browser/work-line-layout.ts`）：让线重新量列宽并安放输入框；窗格焦点/尺寸、收件人的对话栏、窗口缩放变化时调用。
-- 工作台启动、外壳画完之后由同一模块先排一次；原来的 `bar-column.ts`、`molisWorkBarColumn` 与 `data-bar-placing` 已随第 32 批删除，输入框在第一次排好前不再按旧列画出。
+
+输入框的位置固定，由样式定。它归某个页面时，框架桥把它的位置写进那个页面的三个 CSS 变量，页面按需取用：`--mw-bar-left`、`--mw-bar-column` 是左边和宽，对话栏照它对齐；`--mw-bar-over` 是它往上长时盖住页面底部多少，贴着底部的内容让开这么多。
 
 ## 3. 嵌入
 
@@ -100,8 +100,8 @@ Goals 的结构提案（新建 Goal 与关系）与最近结果是 Goals 插件�
 
 ### AP3 当前实现
 
-- `apps/workbench` 提供 HTML 文档 Shell 和 `workbench.directory`、`workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side` 五个命名 Slot。插件视图按 Manifest 的 `navigator`、`stage`、`settings`、`island`、`side` 声明位置。`settings-page` contribution 只能挂到 `workbench.settings`，由全局设置目录列出。
-  - 平台页签和[插件右栏视图](PLUGIN-DEVELOPMENT.md#右栏视图)共用宿主内部的 `SideTab`。工作台用 `state.side` 保存右栏布局、选中的页签和开合状态。插件只管理自己的内容。停用或卸载会撤下实际视图，工作台可以保留已打开页签的「已移除」占位。见[右栏视图调用链](../system/CALL-CHAINS.md#右栏视图)。
+- `apps/workbench` 提供 HTML 文档 Shell 和 `workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side` 四个命名 Slot。插件视图按 Manifest 的 `navigator`、`stage`、`settings`、`island`、`side` 声明位置。`settings-page` contribution 只能挂到 `workbench.settings`，由全局设置目录列出。
+  - 平台自己的视图和[插件右栏视图](PLUGIN-DEVELOPMENT.md#右栏视图)共用宿主内部的 `SideTab`：底栏右边一个工具，右边一列里一块。工作台用 `state.side` 保存开着哪几块、顺序、折叠、宽度和开合状态。插件只管理自己的内容。停用或卸载会撤下实际视图，工作台可以保留那一块的「已移除」占位。见[右栏视图调用链](../system/CALL-CHAINS.md#右栏视图)。
   - 设置分类只有一张表（`apps/workbench/src/settings-sections.ts`）：宿主分类有固定 order（10–90），插件设置页按 Manifest 里 `settings` view 的 `order` 插入，并跟随它前面那个宿主分类的分组；不写 order（默认 100）的进「插件」组。宿主不按插件名排位置。
   - 一个插件在插件切换列表里归哪一组、在目标材料里能新建什么、在项目首页给什么起点、设置页用什么图标，由它的声明决定（W5-06 第 2b 片，2026-10-23；第 44 批起新建与起点改读动作的创建入口）：`navigator`/`island` 视图的 `group`，`settings` 视图的 `icon`，动作上 `accepts: []` 的内容站空白入口与带 `start` 的创建入口，都可选。宿主只管组名与组的顺序（`immersive-shell.ts` 的 `RAIL_GROUP_LABELS`，顺序是合同的 `UI_VIEW_GROUPS`）；没写分组的在「更多」，没写图标的设置页用 `settings`，没有空白入口或起点的插件不出现在新建和首页起点里。工作台经 `plugin-catalog.ts` 的 `creatableKinds` 读新建入口，项目首页起点由组合服务（`horizontal/surfaces/src/home.ts` 的 `startsFor`）从创建入口的 `start` 拼出，校验与拒绝在插件 SDK（`view-placement-declarations.ts`）。写法见 `skills/molis-plugin-dev/ui.md`。
   - 页面由项目里运行的插件渲染、又要作为设置页出现时，插件把工作台页面声明为 `stage` view（不进导航），在渲染出的根元素上标 `data-settings-page="<设置分类 id>"`，再另外声明一个 `settings` view；工作台的设置覆盖层会直接挂载这块已绑定的页面，独立设置页则由宿主转回带项目的工作台（`/projects/<id>/?settings=<id>`）。目前没有插件这样用：「角色」原来是这个例子，现在是宿主自己的一节设置（`settings-sections.ts` 的 `HOST_SECTIONS`，`order: 35`），页面由 `apps/workbench/src/characters/ui.ts` 渲染，根元素同样标 `data-settings-page="characters"`；Characters 不再是插件（CHR-1，2026-10-22）。

@@ -32,7 +32,6 @@ const PRIMITIVE_PLUGIN_DIR_BASE = `
     transition: background-color var(--dur-move, 250ms) var(--ease-quint);
   }
   body[data-desktop-shell="true"] .mw-dir-row,
-  body.immersive-workbench .tree-pane .mw-dir-row,
   .mw-dir-row {
     position: relative;
     display: grid;
@@ -59,7 +58,6 @@ const PRIMITIVE_PLUGIN_DIR_BASE = `
       color 130ms var(--ease-quint);
   }
   body[data-desktop-shell="true"] .mw-dir-row:has(.mw-dir-row__icon),
-  body.immersive-workbench .tree-pane .mw-dir-row:has(.mw-dir-row__icon),
   .mw-dir-row:has(.mw-dir-row__icon) { grid-template-columns: 16px minmax(0, 1fr); }
   .mw-dir-row--compact { height: 28px; min-height: 28px; }
   /* A row with a second fact stays one line: the title, then the fact in muted words (cut first when room runs out), then the
@@ -116,9 +114,7 @@ const PRIMITIVE_PLUGIN_DIR_BASE = `
   .mw-dir-row-wrap:has(.is-selected),
   .mw-dir-row-wrap:has([aria-current="page"]) { background: var(--nav-active); }
   .mw-dir-row-wrap:has(.is-selected) .mw-dir-row,
-  .mw-dir-row-wrap:has([aria-current="page"]) .mw-dir-row,
-  body.immersive-workbench .immersive-workspace .tree-pane .mw-dir-row-wrap .mw-dir-row,
-  body.immersive-workbench .immersive-workspace .tree-pane .mw-dir-row-wrap .mw-dir-row:is(:hover, :active, .is-selected, [aria-current="page"]) { background: transparent; }
+  .mw-dir-row-wrap:has([aria-current="page"]) .mw-dir-row{ background: transparent; }
   .mw-dir-row-wrap:has(.is-selected)::before,
   .mw-dir-row-wrap:has([aria-current="page"])::before {
     content: "";
@@ -134,7 +130,6 @@ const PRIMITIVE_PLUGIN_DIR_BASE = `
   }
 
 `;
-
 
 /** Shell-only yield-action, nested-row and directory-add rules (kept in PRIMITIVE_STYLES, omitted from plugin frames). */
 const PRIMITIVE_DIR_SHELL_EXTRAS = `

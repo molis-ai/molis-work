@@ -4,10 +4,10 @@ import type { CatalogSay } from "./catalog-parts.js";
 
 export const chapterIcons: Record<CatalogChapterId, PluginIconName> = {
   language: "text", composition: "columns", icons: "star", controls: "tune", feedback: "bell", lists: "rows",
-  motion: "activity", display: "presentation", patterns: "board", platform: "message", workspace: "frame", shell: "panel",
+  motion: "activity", display: "presentation", patterns: "board", platform: "message", workspace: "frame",
 };
 
-// A topic is a reading order for existing sections. The shell and the standalone catalog supply different subsets.
+// A topic is a reading order for existing sections. The workbench and the standalone catalog supply different subsets.
 const topics: Record<CatalogChapterId, string[]> = {
   patterns: ["arrival", "compose", "recovery-closures coding-basics", "compare-adopt-bar check-summary edit-conflict", "save-bar ask-row placeholder-list replay-grid", "skill-line skill-why"],
   language: ["palette", "typeface look-card look-proof look-fade", "craft zones", "language pairing", "conditions environment"],
@@ -19,8 +19,7 @@ const topics: Record<CatalogChapterId, string[]> = {
   motion: ["reflow field-wash", "motion", "foundation"],
   display: ["charts stat usage-figure", "before-after text-count", "content-states overflow", "widths window-blur", "presentation-forms"],
   platform: ["subtask-conversation assistant", "interaction context-toolbar input-receipts", "service-connections connection-need generated-connection", "install-sheet return-trips", "collab session-sources"],
-  workspace: ["workspace-frame", "task-board record-tabs", "text-directory side-column", "resident-bar"],
-  shell: ["navigation", "bar", "work-line"],
+  workspace: ["workspace-frame", "task-board record-tabs", "text-directory side-column", "resident-bar bar", "work-line"],
 };
 
 const TOPIC_LABELS: Record<string, string> = {
@@ -74,8 +73,6 @@ const TOPIC_LABELS: Record<string, string> = {
   "task-board": "workbench.catalog-board.gallery.topic-task-board",
   "text-directory": "workbench.catalog-board.gallery.topic-text-directory",
   "resident-bar": "workbench.catalog-board.gallery.topic-resident-bar",
-  navigation: "workbench.catalog-board.gallery.topic-navigation",
-  bar: "workbench.catalog-board.gallery.topic-bar",
   "work-line": "workbench.catalog-board.gallery.topic-work-line",
 };
 

@@ -4,7 +4,7 @@
  * of a button, and ordinary list items share the paper they're printed on.
  */
 export const WORK_LINE_FRAME_STYLES = `
-body.immersive-workbench.mw-navs-page[data-nav-sheet=work-line] {
+body.immersive-workbench.mw-wls-page {
   background: var(--paper);
   color: var(--ink);
   font-family: var(--font-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
@@ -19,12 +19,12 @@ body.immersive-workbench.mw-navs-page[data-nav-sheet=work-line] {
   --wl-ok: light-dark(#308267, #7aceab);
   --wl-edge: clamp(12px, 3.6vw, 36px);
 }
-html[data-resolved-theme=dark] body.mw-navs-page[data-nav-sheet=work-line] {
+html[data-resolved-theme=dark] body.immersive-workbench.mw-wls-page {
   --wl-ground: color-mix(in srgb, var(--ink) 3.8%, var(--paper));
   --wl-fill: color-mix(in srgb, var(--ink) 8%, var(--paper));
   --wl-shadow: 0 0 0 1px var(--wl-line), 0 10px 26px -10px rgb(0 0 0 / 45%);
 }
-body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
+body.immersive-workbench.mw-wls-page .mw-wls {
   gap: clamp(34px, 5.4vw, 60px);
   max-width: 1060px;
   padding: 6px 2px 56px;
@@ -33,11 +33,11 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   line-height: 1.5;
   & [hidden] { display: none; }
   & :focus-visible { outline: 2px solid var(--wl-run); outline-offset: 2px; }
-  & .mw-navs__item { gap: 18px; align-content: start; grid-template-columns: minmax(0,1fr); scroll-margin-top: 12px; }
-  & .mw-navs__stage { padding: 0; border-radius: 0; background: none; gap: 22px; grid-template-columns: minmax(0,1fr); }
+  & .mw-wls__item { gap: 18px; align-content: start; grid-template-columns: minmax(0,1fr); scroll-margin-top: 12px; }
+  & .mw-wls__stage { padding: 0; border-radius: 0; background: none; gap: 22px; grid-template-columns: minmax(0,1fr); }
   & .mw-wls__heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; justify-content: space-between; min-height: 33px; }
   & .mw-wls__heading h2 { color: var(--ink); font-size: 17px; font-weight: 600; letter-spacing: -.025em; line-height: 1.4; }
-  & .mw-navs__note { margin-top: -10px; color: var(--wl-low); max-width: 72ch; line-height: 1.7; }
+  & .mw-wls__note { margin-top: -10px; color: var(--wl-low); max-width: 72ch; line-height: 1.7; }
   & .mw-wls__choices { display: flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: var(--wl-fill); border-radius: 10px; }
   & :is(.mw-wls__choices button, [data-wl-restore], [data-wl-undo]) {
     background: none; border: 0; padding: 5px 11px; min-height: 27px; border-radius: 7px; font: inherit; font-size: 12px;
@@ -49,7 +49,7 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   }
   & [data-wl-example] { min-width: 0; scroll-margin-top: 16px; }
   & [data-wl-example] > h3 { font-size: 13px; color: var(--wl-low); font-weight: 500; margin: 0 0 10px; grid-column: 1/-1; }
-  &:not([data-notes]) .mw-navs__note, &:not([data-all]) [data-wl-example] > h3, &[data-all] .mw-wls__choices { display: none; }
+  &:not([data-notes]) .mw-wls__note, &:not([data-all]) [data-wl-example] > h3, &[data-all] .mw-wls__choices { display: none; }
   & .mw-btn:not(.mw-btn--icon-only) {
     min-height: 32px; height: auto; padding: 6px 13px; gap: 6px; font-size: 13px; line-height: 1.4; font-weight: 500;
     border-radius: 8px; border: 0; box-shadow: none; color: var(--ink); background: var(--wl-fill);
@@ -69,8 +69,8 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   & .mw-btn--icon-only svg { width: 16px; height: 16px; }
 
   /* Event rhythm and status marks. */
-  & [data-nav-specimen=wl-event] [data-wl-example] { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px 12px; }
-  & [data-nav-specimen=wl-event] [data-wl-example]:not([data-wl-example="0"]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  & [data-wl-specimen=wl-event] [data-wl-example] { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px 12px; }
+  & [data-wl-specimen=wl-event] [data-wl-example]:not([data-wl-example="0"]) { grid-template-columns: repeat(2,minmax(0,1fr)); }
   & .work-event[data-state] {
     display: flex; align-items: center; justify-content: start; border: 0; border-radius: 12px; box-shadow: none;
     color: var(--ink); background: transparent; padding: 13px 15px; gap: 12px; width: 100%; min-width: 0; max-width: none;
@@ -98,7 +98,7 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   & .work-dg[data-g=you] { color: var(--wl-wait); }
   & .work-dg[data-g=done] { color: var(--wl-ok); background: color-mix(in srgb, var(--wl-ok) 12%, transparent); }
 
-  & [data-nav-specimen=wl-event] .work-event:has(.work-event-mark) {
+  & [data-wl-specimen=wl-event] .work-event:has(.work-event-mark) {
     display: grid; grid-template-columns: 31px max-content minmax(0,1fr); grid-template-rows: max-content max-content; align-content: center; align-items: center; gap: 3px 6px;
     & .work-event-mark { grid-area: 1 / 1 / 3 / 2; width: 28px; height: 28px; color: color-mix(in srgb,var(--event-hue) 72%,var(--ink)); background: color-mix(in srgb,var(--event-hue) 9%,transparent); border-radius: 8px; }
     & .work-event-mark svg { width: 16px; height: 16px; }
@@ -107,10 +107,10 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
     & .work-event-note { grid-area: 2 / 3; }
     & .work-dg { grid-area: 2 / 2; width: 11px; height: 11px; }
   }
-  & [data-nav-specimen=wl-event] .work-event[aria-current] .work-event-mark { background: var(--popover); box-shadow: 0 1px 2px var(--wl-line); }
+  & [data-wl-specimen=wl-event] .work-event[aria-current] .work-event-mark { background: var(--popover); box-shadow: 0 1px 2px var(--wl-line); }
 
   /* The action stack is the raised object. Its two edges only appear for additional work. */
-  & [data-nav-specimen=wl-stack] [data-wl-example] {
+  & [data-wl-specimen=wl-stack] [data-wl-example] {
     background: var(--wl-ground); padding: clamp(20px,5vw,48px) var(--wl-edge); border-radius: 18px;
     display: grid; grid-template-columns: minmax(0,1fr); align-content: center; justify-items: center; min-height: 228px;
   }
@@ -132,7 +132,6 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   & .work-stack-ask { flex: 1 0 100%; white-space: normal; color: var(--ink-soft); font-size: 14px; line-height: 1.65; margin: 0 0 10px; }
   & .work-stack-open { min-height: 30px; margin-left: auto; padding: 0; gap: 4px; color: var(--wl-low); }
   & .work-stack-open:hover { color: var(--ink); }
-  & .work-stack-empty { min-height: 54px; justify-content: center; box-shadow: none; font-size: 13px; color: var(--wl-low); }
   & .mw-wls__answer { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--wl-ok); }
   & .mw-wls__answer [role=status] { min-width: 0; overflow-wrap: anywhere; }
   & .mw-wls__answer small { display: block; color: var(--ink); font-size: 13px; white-space: pre-wrap; }
@@ -143,10 +142,10 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
 
   /* List and task are read together, at the width of the information column. */
   & .mw-wls__pair { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.04fr); gap: clamp(26px,4vw,52px); min-width: 0; align-items: start; }
-  & .mw-wls__pair .mw-navs__item { min-width: 0; }
+  & .mw-wls__pair .mw-wls__item { min-width: 0; }
   & .work-lists { background: none; color: var(--ink); box-shadow: none; border: 0; border-radius: 0; min-width: 0; }
   & .work-lists-body { padding: 0; }
-  & [data-nav-specimen=wl-lists] :is(.work-lists,.work-lists-body) { height: auto; max-height: none; overflow: visible; }
+  & [data-wl-specimen=wl-lists] :is(.work-lists,.work-lists-body) { height: auto; max-height: none; overflow: visible; }
   & .work-list { display: grid; gap: 8px; grid-template-columns: minmax(0,1fr); min-width: 0; }
   & .work-list-item, & .work-list-item[data-suggested] { background: none; box-shadow: none; padding: 0; border: 0; }
   & .work-list-item .work-event { padding: 9px 10px; border-radius: 10px; gap: 10px; min-height: 48px; }
@@ -174,7 +173,7 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   & .work-task-row-key { color: var(--wl-low); min-height: 28px; height: auto; border-radius: 7px; }
   & .work-task-row-key[data-task-control=retry] { color: var(--wl-bad); }
   & .work-task-row-key:not(:disabled):hover { background: var(--wl-fill); color: var(--ink); }
-  & [data-nav-specimen=wl-task-panel] .mw-navs__stage { padding-inline: 1px 6px; }
+  & [data-wl-specimen=wl-task-panel] .mw-wls__stage { padding-inline: 1px 6px; }
   & .work-task-panel { width: 100%; max-height: none; overflow: visible; border-radius: 16px; background: var(--popover); box-shadow: var(--wl-shadow); }
   & .work-task-panel-head { padding: 18px 18px 0 12px; gap: 5px; border: 0; min-height: auto; }
   & .work-task-panel-title { white-space: normal; overflow-wrap: anywhere; color: var(--ink); font-size: 17px; line-height: 1.4; font-weight: 600; }
@@ -235,17 +234,17 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   & .work-reply-waiting[data-waiting=settled] { background: none; padding: 0; color: var(--wl-low); font-size: 12px; }
 
   /* A single surface for an event, including the decision and task history. */
-  & [data-nav-specimen=wl-event-card] [data-wl-example], & [data-nav-specimen=wl-line] [data-wl-example],
-  & [data-nav-specimen=wl-hand] .mw-navs__stage { padding: var(--wl-edge); background: var(--wl-ground); border-radius: 18px; }
-  & [data-nav-specimen=wl-event-card] .work-card {
+  & [data-wl-specimen=wl-event-card] [data-wl-example], & [data-wl-specimen=wl-line] [data-wl-example],
+  & [data-wl-specimen=wl-hand] .mw-wls__stage { padding: var(--wl-edge); background: var(--wl-ground); border-radius: 18px; }
+  & [data-wl-specimen=wl-event-card] .work-card {
     width: min(100%, 510px); margin-inline: auto; padding: clamp(14px, 3vw, 25px); background: var(--popover); box-shadow: var(--wl-shadow); border-radius: 16px;
   }
   & .work-card { gap: 22px; }
   & .work-card-part { box-shadow: none; background: transparent; padding: 0; border: 0; border-radius: 0; min-width: 0; }
   & .work-card-now { position: relative; }
-  & [data-nav-specimen=wl-event-card] .work-card-now .work-card-part-head { position: absolute; top: -3px; right: 0; }
-  & [data-nav-specimen=wl-event-card] .work-card-now .work-card-part-head h4 { display: none; }
-  & [data-nav-specimen=wl-event-card] .work-card-name { display: flex; align-items: center; gap: 9px; padding-right: 34px; font-size: 16px; line-height: 1.5; color: var(--ink); }
+  & [data-wl-specimen=wl-event-card] .work-card-now .work-card-part-head { position: absolute; top: -3px; right: 0; }
+  & [data-wl-specimen=wl-event-card] .work-card-now .work-card-part-head h4 { display: none; }
+  & [data-wl-specimen=wl-event-card] .work-card-name { display: flex; align-items: center; gap: 9px; padding-right: 34px; font-size: 16px; line-height: 1.5; color: var(--ink); }
   & .work-card-name > strong, & .work-card-source > span { white-space: normal; overflow-wrap: anywhere; }
   & .work-card-facts { color: var(--wl-low); margin: 6px 0 12px; font-size: 12px; white-space: normal; }
   & .work-card-quote { padding: 0; border: 0; background: none; font-size: 14px; color: var(--ink); line-height: 1.8; }
@@ -271,52 +270,13 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   & .work-event-page-facts dd[data-fact-state] { color: var(--wl-wait); }
   & .work-card-own-facts { display: flex; gap: 8px; font-size: 13px; margin-top: 12px; }
 
-  /* The attachment strip and the editor are one input surface. */
-  & .mw-wls__hand, & .work-line-slot {
-    width: 100%; min-width: 0; max-width: 660px; margin: 0 auto; position: relative; height: auto;
-    background: var(--popover); box-shadow: var(--wl-shadow); border-radius: 16px;
-  }
-  & :is(.mw-wls__hand,.work-line-slot):focus-within { box-shadow: 0 0 0 1px color-mix(in srgb,var(--ink) 25%, transparent), var(--wl-shadow); }
-  & .assistant-context-strip { position: static; width: 100%; max-width: 100%; margin: 0; padding: 14px 14px 0; background: none; }
-  & .assistant-strip-row { flex-wrap: wrap; gap: 6px; padding: 0; }
-  & .assistant-strip-chip { min-width: 0; max-width: 100%; height: auto; min-height: 30px; border-radius: 7px; background: var(--wl-fill); border: 0; box-shadow: none; padding-inline: 9px 5px; color: var(--ink-soft); }
-  & .assistant-strip-label { max-width: none; white-space: normal; overflow-wrap: anywhere; }
-  & .assistant-strip-act { color: var(--wl-low); }
-  & .assistant-strip-row:not(:has(.assistant-strip-chip:not([hidden]))) { display: none; }
-  & [data-nav-specimen=wl-hand] .mw-navs__stage { gap: 6px; }
+  /* The bar and the input are the product's; here they stand in the page, with room for what the circle opens above them. */
+  & .mw-wls__hand { width: 100%; min-width: 0; max-width: 680px; margin: 0 auto; }
   & [data-wl-restore] { justify-self: center; }
-  & :is(.assistant-composer, .mw-composer, .mw-composer__box) { min-width: 0; background: transparent; box-shadow: none; border: 0; margin: 0; }
-  & .assistant-composer { padding: 0; }
-  & .assistant-composer .mw-composer[data-slot=composer][data-rest] .mw-composer__box { display: flex; flex-direction: column; align-items: stretch; height: auto; gap: 8px; padding: 12px 12px 10px; }
-  & .assistant-composer .mw-composer[data-slot=composer][data-rest] .mw-composer__text { position: static; margin: 0; width: auto; min-height: 28px; padding: 0 3px; }
-  & .assistant-composer .mw-composer[data-slot=composer][data-rest] .mw-composer__input { font-size: 14px; line-height: 24px; padding: 0; height: 26px; min-height: 26px; }
-  & .assistant-composer .mw-composer[data-slot=composer] :is(.mw-composer__start,.mw-composer__end) { display: flex; align-items: center; gap: 4px; }
-  & .assistant-composer .mw-composer[data-slot=composer] .mw-btn--icon-only { width: 32px; height: 32px; min-height: 32px; min-width: 32px; border-radius: 9px; }
-  & .assistant-composer .mw-composer[data-slot=composer] .mw-composer__end .mw-btn { border-radius: 50%; }
-  & .assistant-composer .mw-composer[data-rest] .mw-composer__foot { padding: 0; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  & .mw-composer__to .mw-tag { background: none; font-weight: 500; }
-  & [data-composer-send]:disabled { background: var(--wl-fill); color: var(--wl-low); opacity: .7; border-radius: 50%; }
-  & .work-line { width: 100%; min-width: 0; height: auto; padding: 0; }
-  & .work-line-row { padding: 0; display: flex; flex-direction: column-reverse; gap: 26px; align-items: center; min-height: 0; }
-  & .work-line-slot { flex: 1; }
-  & .work-side { display: block; position: relative; inset: auto; width: 100%; max-width: 660px; }
-  & .work-side .work-stack { width: 100%; }
-  & .work-side .work-stack-card { padding: 12px 16px; gap: 5px; }
-  & .work-side .work-stack-head strong { font-size: 14px; }
-  & .work-side .work-stack-ask { flex: 1; margin: 0; font-size: 13px; }
-  & .work-side:has(.work-stack-empty) { display: none; }
-  & .work-counts { position: absolute; top: 11px; right: 12px; height: 28px; padding: 0; justify-content: end; gap: 4px; }
-  & .work-counts :is(.work-count,.work-expand) { border: 0; height: 28px; min-height: 28px; min-width: 31px; }
-  & .work-count .work-dg { width: 11px; height: 11px; }
-  & .work-line-slot .assistant-composer .mw-composer[data-slot=composer][data-rest] .mw-composer__text { padding-right: var(--counts-room, 184px); }
-  @media (max-width: 480px) {
-    & .work-line-slot .assistant-composer .mw-composer[data-slot=composer][data-rest] .mw-composer__text { padding: 30px 3px 0; }
-    & .work-counts { top: 6px; right: 8px; }
-  }
-  @media (min-width: 810px) {
-    & .work-line-row { flex-direction: row; align-items: center; gap: 16px; }
-    & .work-side { width: 38%; }
-  }
+  & .assistant-strip-chip[hidden], & .assistant-strip-row:not(:has(.assistant-strip-chip:not([hidden]))) { display: none; }
+  & .workbench-bar[data-work-bar] { position: relative; }
+  & .workbench-bar[data-work-bar] .work-line-row { grid-template-columns: minmax(0,1fr) minmax(0,680px) minmax(0,1fr); }
+  & .workbench-bar[data-work-bar][data-open] { padding-top: 190px; }
 
   /* Within the preview a conversation is an inline spread, never a fixed overlay. */
   & .mw-wls__stage { margin: 2px 6px 16px; position: relative; min-width: 0; }
@@ -352,12 +312,12 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   @media (max-width: 680px) {
     & .mw-wls__pair, & .assistant-body, & .work-event-page-cols { grid-template-columns: minmax(0,1fr); }
     & .mw-wls__pair { gap: 34px; }
-    & [data-nav-specimen=wl-task-panel] .mw-navs__stage { padding-inline: 6px; }
+    & [data-wl-specimen=wl-task-panel] .mw-wls__stage { padding-inline: 6px; }
     & .work-event-page-cols { gap: 20px; }
     & .work-event-page-side { padding-top: 18px; border-top: 1px solid var(--wl-line); }
     & .assistant-thread:not(.mw-wls__thread) { padding: 14px; }
     & .assistant-side { padding: 16px; }
-    & [data-nav-specimen=wl-event] [data-wl-example] { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
+    & [data-wl-specimen=wl-event] [data-wl-example] { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; }
     & .work-event[data-state] { padding: 10px; gap: 9px; }
     & .work-stack-card { padding: 16px; }
     & .work-task-panel-body[data-card] { padding-inline: 16px; }
@@ -367,11 +327,11 @@ body.mw-navs-page[data-nav-sheet=work-line] .mw-navs {
   }
   @media (max-width: 445px) {
     & .mw-wls__heading h2 { font-size: 16px; }
-    & .mw-navs__item { gap: 12px; }
-    & [data-nav-specimen=wl-event] .mw-navs__stage [data-wl-example] { grid-template-columns: minmax(0,1fr); }
+    & .mw-wls__item { gap: 12px; }
+    & [data-wl-specimen=wl-event] .mw-wls__stage [data-wl-example] { grid-template-columns: minmax(0,1fr); }
     & .work-event[data-state] { min-height: 45px; padding: 9px 8px; }
-    & [data-nav-specimen=wl-event] .work-event:has(.work-event-mark) { padding: 9px 12px; }
-    & [data-nav-specimen=wl-event] .work-event-name { flex: 0 1 auto; }
+    & [data-wl-specimen=wl-event] .work-event:has(.work-event-mark) { padding: 9px 12px; }
+    & [data-wl-specimen=wl-event] .work-event-name { flex: 0 1 auto; }
     & .mw-wls__choices { max-width: 100%; }
     & .mw-wls__choices button { font-size: 12px; min-height: 32px; }
     & .work-stack-more { white-space: normal; max-width: 48%; }

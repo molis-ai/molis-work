@@ -59,12 +59,12 @@ async function hitsOf(t: test.TestContext, registration: (host: ActionProviderRe
   return { actions, hits: (await search.query({ client: actions, caller: person }, { query: "季度计划" })).hits };
 }
 
-test("RAC-1040 the Host registers the 成果库 as a platform provider under its historical id, with the same 17 actions", async t => {
+test("RAC-1040 the Host registers the 成果库 as a platform provider under its historical id, with the same 18 actions", async t => {
   const { actions } = await hitsOf(t, host => host);
   const rows = await actions.discover({ ...person, permissions: ARTIFACT_ACTION_PERMISSIONS });
   const own = rows.filter(row => row.provider.provider_id === ARTIFACTS_PROVIDER_ID);
   assert.deepEqual(own.map(row => `${row.capability_id}`).sort(), ARTIFACT_ACTIONS.map(row => `${row.capability_id}`).sort());
-  assert.equal(own.length, 17);
+  assert.equal(own.length, 18);
   for (const row of own) {
     assert.equal(row.provider.kind, "system"); assert.equal(row.provider.plugin_id, undefined); assert.equal(row.provider.plugin_install_id, undefined);
     assert.equal(row.provider.project_id, projectId); assert.equal("words_of" in row.provider, false, "platform text uses the Workbench dictionary");

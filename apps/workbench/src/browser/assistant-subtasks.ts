@@ -58,7 +58,7 @@ const subtaskText: typeof t.text = (key, values) => t.text(SUBTASK_WORD[key]!, v
 /** The native Assistant borrows the task panel's same float; it never changes the conversation in front or its input receiver. */
 export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactories): void {
   const account = accountTransition();
-  const home = document.querySelector(".arrival-bar[data-dock]") ? installTaskFloatShell({ dialog: "assistant-panel", back: () => home?.hide() }) : undefined;
+  const home = document.querySelector(".arrival-bar") ? installTaskFloatShell({ dialog: "assistant-panel", back: () => home?.hide() }) : undefined;
   const owners = new Map<string, { owner: object; target: string; focus: HTMLElement | null; ticket: number; unwatch?: () => void }>();
   let alive = true;
   const open = (event: Event) => {

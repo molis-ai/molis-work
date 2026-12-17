@@ -26,7 +26,7 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
     visible,
     reset() { sentRevision = undefined; },
     publishState(shown: boolean) {
-      const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme"]
+      const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme", "windowActive"]
         .map(key => [key, document.documentElement.dataset[key] ?? ""]));
       port.postMessage({ type: "state", visible: shown, theme });
       publish(shown);
@@ -35,11 +35,9 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
       const changes = scope.observe(new MutationObserver(state), frame, { attributes: true, attributeFilter: ["hidden"] });
       changes.observe(root, { attributes: true, attributeFilter: ["hidden"] });
       changes.observe(document.documentElement, { attributes: true,
-        attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-terminal-theme", "data-resolved-terminal-theme"] });
+        attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-terminal-theme", "data-resolved-terminal-theme", "data-window-active"] });
       const workspace = document.querySelector("[data-tab-workspace]");
       if (workspace) changes.observe(workspace, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
-      const directory = root.closest("#shell-directory-pane");
-      if (directory) changes.observe(directory, { attributes: true, attributeFilter: ["inert"] });
       return changes;
     },
   };

@@ -165,7 +165,7 @@ export function createOpenings(
     workspace.surfaceShows.set(plugin, "page");
     if (had) workspace.places.notePlace();
   };
-  /* What is already open opens where it is (recall, PFG-24; §4.6.2 口径 8): every way of opening (the Dock, ＋, the switcher, a
+  /* What is already open opens where it is (recall, PFG-24; §4.6.2 口径 8): every way of opening (the plugins' panel, ＋, the directory, a
      link) ends here. Another pane holding it takes the focus, or the right side shows it, and the person hears where it went.
      Answers true when the right side took it, so the caller opens nothing more. */
   const recall = (plugin: string, itemId?: string) => {
@@ -191,7 +191,7 @@ export function createOpenings(
     document.querySelector<HTMLElement>('#side-panel [data-side-pane-tab="' + CSS.escape(id) + '"] > [data-work-surface]');
   const recordRoot = () => {
     if (workspace.state.exclusive) return null;
-    const side = workspace.places.sideColumn() && workspace.ops.sideActive(workspace.state);
+    const side = workspace.places.sideColumn() && workspace.ops.sideFront(workspace.state);
     return side && side.kind === "pane" ? sideRoot(side.id) : workspace.panes.focusedRoot;
   };
   // Move a live tab before apply() prunes the old pane. A background tab without a root
@@ -200,7 +200,7 @@ export function createOpenings(
     let node = body.querySelector<HTMLElement>(":scope > [data-work-surface]");
     const gone = workspace.goneRecord(tab),
       removed = workspace.removedPlugin(tab.plugin);
-    workspace.showGone(body, (gone ? tab : null)!, () => workspace.sidePane!.close(tab.id));
+    workspace.showGone(body, (gone ? tab : null)!, () => workspace.sidePane!.close(tab.itemId!));
     workspace.showRemoved(body, (!gone && removed ? tab.plugin : null)!);
     if (gone || removed) {
       workspace.clones.disposeClone(node!);
@@ -293,14 +293,14 @@ export function createOpenings(
       return;
     }
     if (recall(plugin)) {
-      const tab = workspace.ops.sideActive(workspace.state);
+      const tab = workspace.ops.sideFront(workspace.state);
       if (typeof view === "string" && tab?.kind === "pane" && tab.plugin === plugin && sideRoot(tab.id)) {
         writeSideView(tab, view);
         selectItem(sideRoot(tab.id)!, null, view, "open", panel);
       }
       return;
     }
-    // What opens in the main area takes the focus there (and ends the right side's 独看).
+    // What opens in the main area takes the focus there .
     workspace.state.focusedPaneId = workspace.ops.focused(workspace.state).id;
     workspace.column = "main";
     workspace.ops.openPlugin(workspace.state, plugin);
@@ -435,9 +435,9 @@ export function createOpenings(
           closed = true;
         }),
     );
-    const moved = workspace.state.side.tabs.find((tab) => tab.kind === "pane" && tab.plugin === plugin && tab.item === itemId);
+    const moved = workspace.state.side.blocks.find((tab) => tab.kind === "pane" && tab.plugin === plugin && tab.item === itemId);
     if (moved) {
-      workspace.ops.closeSideTab(workspace.state, moved.id);
+      workspace.ops.closeSide(workspace.state, moved.id);
       workspace.sidePane!.restore();
       closed = true;
     }
@@ -457,9 +457,9 @@ export function createOpenings(
     workspace.panes.persist();
   };
   const setItemView = (plugin: string, view: string, paneId?: string) => {
-    const side = workspace.ops.sideActive(workspace.state);
-    if (side?.kind === "pane" && paneId === side.id) {
-      if (side.item && side.plugin === plugin && workspace.sidePane!.isOpen()) writeSideView(side, view);
+    const side = workspace.state.side.blocks.find((block) => block.kind === "pane" && block.id === paneId);
+    if (side) {
+      if (side.item && side.plugin === plugin && workspace.sidePane!.shows(side.id)) writeSideView(side, view);
       return;
     }
     const pane = paneId ? workspace.panes.paneById(paneId) : workspace.ops.focused(workspace.state);
@@ -662,8 +662,8 @@ export function createOpenings(
     const plugin = origin.dataset.pluginClient!;
     const body = origin.closest<HTMLElement>("[data-side-pane-tab]");
     if (body) {
-      const tab = workspace.ops.sideActive(workspace.state);
-      if (tab?.id !== body.dataset.sidePaneTab || tab!.plugin !== plugin || !workspace.sidePane!.isOpen()) return false;
+      const tab = workspace.state.side.blocks.find((block) => block.id === body.dataset.sidePaneTab);
+      if (tab?.plugin !== plugin || !workspace.sidePane!.shows(tab.id)) return false;
       if (selection.intent !== "select" && tab!.item) {
         openPlugin(plugin, selection.id, selection.panel);
         return true;
@@ -680,22 +680,6 @@ export function createOpenings(
     if (navigate) {
       workspace.state.focusedPaneId = pane.id;
       workspace.ops.openPlugin(workspace.state, plugin);
-    }
-    // When a directory surface previews into the main pane (intent === "select"), hiding the base iframe while it still
-    // holds host activeElement blurs the whole page and drops keyboard focus inside the directory frame. Hand host focus
-    // to the originating directory iframe first so hiding the base frame never blurs the active directory control.
-    if (selection.intent === "select") {
-      const originFrame = origin.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
-      const active = document.activeElement;
-      if (originFrame && active && active !== originFrame && !origin.contains(active) && active.closest<HTMLElement>("[data-tab-pane]")) {
-        originFrame.focus({ preventScroll: true });
-      }
-    }
-    // Opening hands focus to the destination. A preview stays in the directory.
-    if (origin.dataset.pluginSlot === "workbench.directory" && selection.intent !== "select") {
-      const frame = origin.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
-      if (frame === document.activeElement) frame?.blur();
-      workspace.setMobileView("document");
     }
     return selectPluginView(pane, plugin, selection);
   };

@@ -52,10 +52,12 @@ test("Dataset names a column in the open table, sharing edits across languages a
     await browser.surfaceReady(DATASET_PLUGIN_ID);
     const words = pageTextForPacks(locale, [shippedPagePack("dataset", locale)]);
     assert.equal(await evaluate("document.querySelector('[data-dataset-new]').textContent.trim()"), words("dataset.action.new"));
-    // On a narrow screen the restored editor takes the place of the directory.
+    // Changing languages restores the same table. Its list can appear before the editor replaces it.
     const row = `[data-dataset-id="${dataset.id}"]`;
-    await waitFor(`document.querySelector('${row}')`);
-    if (await evaluate("document.querySelector('[data-dataset-stage-workspace]').hidden")) await click(row);
+    if (operation === "initial") {
+      await waitFor(`document.querySelector('${row}')`);
+      await click(row);
+    }
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-dataset-stage-workspace]').hidden`);
     assert.equal(await evaluate("document.querySelector('[data-dataset-artifact-bar]').textContent.trim()"), words("dataset.fixed.save"));
     assert.equal(await evaluate("document.querySelector('[data-dataset-snapshot]').textContent.trim()"), words("dataset.version.save"));

@@ -260,7 +260,7 @@ export function feedClient(host: FeedHost): void {
     drainRefresh();
   });
   page.flushMessages = () => {
-    if (!messagesStale || host.mount?.surface === "source-directory") return;
+    if (!messagesStale) return;
     messagesStale = false;
     void page.refresh().catch(page.error);
   };
@@ -274,7 +274,7 @@ export function feedClient(host: FeedHost): void {
     page.selection = id; if (panel) page.panel = panel; else if (intent !== "restore") page.panel = "messages";
     sources.select(id, intent); stage.filter();
     const surface = host.mount?.surface;
-    if (changed && surface !== "source-directory") {
+    if (changed) {
       if (surface === "source-workbench") {
         // The source workbench already renders every source panel; only refresh on selection when an in-flight refresh was aborted or the panel is not yet drawn.
         const missingDetail = id !== "all" && !page.q('[data-source-detail="' + CSS.escape(id) + '"]');

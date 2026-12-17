@@ -153,7 +153,7 @@ export function createFields(context: Context) {
       : globalThis.t.text(level.endpoint === "low" ? "workbench.score.low" : "workbench.score.high");
   const addScoreRow = (value: ScoreCriteria[number]) => {
     const row = document.createElement("div");
-    row.className = "functions-criterion";
+    row.className = "capabilities-criterion";
     row.innerHTML =
       "<code data-score-index></code>" +
       '<input class="mw-input" data-score-level autocomplete="off" placeholder="' +
@@ -184,7 +184,7 @@ export function createFields(context: Context) {
   };
   const addChoice = (key: string, description: string) => {
     const row = document.createElement("div");
-    row.className = "functions-criterion";
+    row.className = "capabilities-criterion";
     row.dataset.choiceRow = "true";
     const keyEl = document.createElement("input");
     keyEl.className = "mw-input";
@@ -209,7 +209,7 @@ export function createFields(context: Context) {
     remove.setAttribute("aria-label", globalThis.t.text("workbench.judgment-rules-client.remove-option"));
     remove.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
     const label = document.createElement("label");
-    label.className = "functions-field functions-option-condition";
+    label.className = "capabilities-field capabilities-option-condition";
     const beh = editor.cat.options.find(
       (item) => item.option_id === key && (!item.destination_id || optionMatches(item, destKey())),
     );
@@ -219,7 +219,7 @@ export function createFields(context: Context) {
       : globalThis.t.text("workbench.judgment-rules-client.result") + " · " + (key || "");
     label.append(caption, desc);
     const advanced = document.createElement("details");
-    advanced.className = "functions-option-key";
+    advanced.className = "capabilities-option-key";
     const summary = document.createElement("summary");
     summary.textContent = globalThis.t.text("workbench.judgment-rules-client.key");
     advanced.append(summary, keyEl);

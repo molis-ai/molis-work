@@ -952,7 +952,6 @@
   "tests/plugin-page-reviews.e2e.test.ts": 31,
   "tests/plugin-page-workspaces.e2e.test.ts": 30,
   "tests/plugin-pages-isolation.e2e.test.ts": 35,
-  "tests/plugin-panel-seam.test.ts": 5,
   "tests/plugin-picker-pins.test.ts": 3,
   "tests/plugin-platform-composition.test.ts": 15,
   "tests/plugin-platform-home.test.ts": 37,

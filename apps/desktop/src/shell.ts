@@ -97,8 +97,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   };
   globalThis.__TAURI__?.event?.listen?.("molis:host-reconnected",()=>{globalThis.molisWorkHostReconnected?.();})?.catch?.(()=>{});
   const shelfPanel=()=>{
-    const tab=document.body.dataset.sideOpen==="true"&&document.querySelector('[data-side-tabs] [data-side-plugin^="${PLATFORM_RECEIVE_STATION}/"][aria-selected="true"]');
-    const box=tab&&document.getElementById(tab.getAttribute("aria-controls"))?.getBoundingClientRect();
+    const box=document.querySelector('[data-side-block^="plugin:${PLATFORM_RECEIVE_STATION}/"]:not([hidden],[data-folded])')?.getBoundingClientRect();
     return box&&box.width>0&&box.height>0?{x:box.left,y:box.top,width:box.width,height:box.height}:null;
   };
   let notifying=0;
@@ -117,7 +116,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     new MutationObserver(notifyShelfSurface).observe(document.documentElement,{attributes:true,attributeFilter:["lang","data-resolved-theme"]});
     const panel=document.getElementById("side-panel");
     if(panel){
-      const tabs=document.querySelector("[data-side-tabs]");if(tabs)new MutationObserver(notifyShelfSurface).observe(tabs,{subtree:true,attributes:true,attributeFilter:["aria-selected"]});
+      new MutationObserver(notifyShelfSurface).observe(panel,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","data-folded"]});
       new ResizeObserver(notifyShelfSurface).observe(panel);
       panel.addEventListener("transitionend",notifyShelfSurface);
     }

@@ -21,20 +21,27 @@ export function say(page: ShelfPage, text: string, ms?: number): void {
   }, ms);
 }
 
-export async function copyClip(page: ShelfPage, text: string): Promise<boolean> {
-  const ok = await page.host.copyText(text).then(() => true, () => false);
-  say(page, ok ? uiText.text("shelf.clips.copied") : uiText.text("shelf.clips.could-not-copy"), ok ? 2500 : 4000);
-  return ok;
+function clipButton(page: ShelfPage, id: string): HTMLElement | null {
+  return page.directory.querySelector(`[data-shelf-clip="${CSS.escape(id)}"] [data-shelf-row-action=copy]`);
 }
 
-export async function makeClipCurrent(page: ShelfPage, clipId: string): Promise<void> {
+function copyClip(button: HTMLElement, text: string): Promise<boolean> {
+  return window.molisCopy!(button, text, { done: uiText.text("shelf.clips.copied"), failed: uiText.text("shelf.clips.could-not-copy") });
+}
+
+export async function makeClipCurrent(page: ShelfPage, clipId: string, button: HTMLElement): Promise<void> {
   const clip = clipById(page, clipId);
-  if (!clip || !await copyClip(page, clip.body)) return;
+  if (!clip || !await copyClip(button, clip.body)) return;
   const payload = await post<SnapshotAnswer>(page, "/clipboard", { text: clip.body });
   page.selected = null;
+  page.selection.clear();
   page.selClip = payload.clip || (payload.snapshot.clipboard || []).find((item) => item.clip_id === clipId) || clip;
   page.clipSelection = new Set([page.selClip.clip_id]);
+  // Making a clip current reorders the list. Keep the live feedback on the same clip.
+  const focused = document.activeElement === button;
   applySnapshot(page, payload.snapshot);
+  clipButton(page, clipId)?.replaceWith(button);
+  if (focused) button.focus({ preventScroll: true });
 }
 
 export async function copyFiles(page: ShelfPage, picked: readonly Item[]): Promise<void> {
@@ -92,7 +99,8 @@ export async function shelveClipboard(page: ShelfPage): Promise<void> {
 
 export async function copySelection(page: ShelfPage): Promise<void> {
   if (page.selClip) {
-    await copyClip(page, page.selClip.body);
+    const button = clipButton(page, page.selClip.clip_id);
+    if (button) await copyClip(button, page.selClip.body);
     return;
   }
   const picked = batch(page).filter(hasFile);

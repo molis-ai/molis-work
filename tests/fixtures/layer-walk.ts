@@ -1,12 +1,12 @@
-import { OVERLAY_AFTER, OVERLAY_BEFORE, OVERLAY_OPEN, type OverlayLayer } from "./overlay-audit.js";
+import { OVERLAY_AFTER, OVERLAY_BEFORE, OVERLAY_OPEN, OVERLAY_TRIGGER_SELECTOR, type OverlayLayer } from "./overlay-audit.js";
 
 /**
  * Opens every menu, popover and dialog a screen offers, one at a time, and hands each to `read` while it is up, scoped
  * to the layer (`data-audit-scope`). Used by tests/dialog-submit-rules, so every layer is reached the way a person reaches it.
  *
- * The controls on screen that open a layer: what says it does (`aria-haspopup`, `popovertarget`, a closed `<details>`
- * whose content floats); buttons whose label asks for something that takes a dialog (create, rename, delete, archive,
- * remove); and the first row that holds one of `names`, for its context menu (pressed with the right button). Each is tagged
+ * The controls on screen that open a layer include the bar's circles, `aria-haspopup`, `popovertarget`, a closed `<details>`
+ * whose content floats, buttons whose label asks for something that takes a dialog (create, rename, delete, archive,
+ * remove) and the first row that holds one of `names`, for its context menu (pressed with the right button). Each is tagged
  * `data-cn-trigger` with a key that stays the same when the screen is drawn again: its kind, what it says (for a dialog,
  * only the verb: the days of a calendar give one trigger) and the shape of the element around it, so the rows of one list
  * give one trigger. `shell` is outside the plugin's stage.
@@ -28,7 +28,7 @@ const triggersOf = (names: string[], verbs: string) => String.raw`(() => {
     const key = kind + '|' + (says ?? label) + '|' + sig(el); if (keys.has(key)) return;
     keys.add(key); el.dataset.cnTrigger = key; list.push({ key, label, kind, shell: !stage || !stage.contains(el) });
   };
-  for (const el of document.querySelectorAll('[aria-haspopup]:not([aria-haspopup=false]), [popovertarget]')) add(el, 'layer');
+  for (const el of document.querySelectorAll('${OVERLAY_TRIGGER_SELECTOR}')) add(el, 'layer');
   for (const summary of document.querySelectorAll('details:not([open]) > summary'))
     if ([...summary.parentElement.children].some((child) => child !== summary && floats(child))) add(summary, 'layer');
   for (const el of document.querySelectorAll('button, [role=button]')) {

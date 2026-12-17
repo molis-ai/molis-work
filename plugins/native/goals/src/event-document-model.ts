@@ -206,6 +206,8 @@ type EventDirectorySummary = {
   action_summary: string;
 };
 
+export const goalWithoutEvents = { status: "execution_pending", display_status: "continue" } as const;
+
 function buildEventDirectoryPresentation(input: {
   hasOwner: boolean;
   workStatus: GoalEventStateView["work_status"];

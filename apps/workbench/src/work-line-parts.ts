@@ -130,8 +130,7 @@ export function renderLineUnreadable(source: string): string {
 }
 
 /** What the line shows is the last it knew and is being checked (WLN-29): since when, and a press asks again. */
-export function renderLineChecking(since: string): string {
-  const label = since ? uiText.text("workbench.work-line.checking-as-of", { time: since }) : uiText.text("workbench.work-line.checking");
+function renderLineChecking(label: string): string {
   return `<button type="button" class="work-event" data-work-line-checking data-state="verify" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon("refresh")}${text("work-event-name", label)}</button>`;
 }
 
@@ -147,23 +146,35 @@ export type WorkListId = WorkLineWing;
 export const EARLIER_AFTER = 8;
 
 /**
- * The foot of the window (specs/screen-polish §4「底栏第十三版」; specs/work-line §2): the account bar on the left (`account`,
- * drawn by the shell), the one input in the middle (`slot`) with 办完, 在办 and 接下来 and their counts inside its top right, then
- * a hairline and the key that opens the conversation (a dot on it when a reply came while it was closed, amber when the
- * Assistant waits for the person's confirmation), and the card stack of what waits for the person on the right. The lists those
- * three open are the information column's (`renderInfoLists`, in the conversation). The page draws the counts and the cards from
- * the line read (browser/work-bar.ts), so it is served with empty ones.
+ * The foot of the window (decision 101; docs/design/whole-product): what stands `before` the one input and `after` it (the circles
+ * and the tools, drawn by the shell), and the input itself (`slot`) with the circle at its start that says how things stand —
+ * amber while something waits for the person, the accent while work is under way — and the key that opens the conversation (a dot
+ * on it when a reply came while it was closed). The circle opens what it is about above the input: the cards that wait, one in
+ * front, and the list of what is under way, next and done. The page draws both from the line read (browser/work-bar.ts).
  */
-export function renderWorkLine(line: { readonly slot: string; readonly account?: string }): string {
-  const keys = WORK_LISTS.map(({ id, glyph }) => {
-    const name = workListName(id);
-    return `<button type="button" class="work-count" data-work-list="${id}" data-zero aria-expanded="false" aria-controls="work-lists" aria-label="${escapeHtml(uiText.text("workbench.work-line.list-count", { name, n: 0 }))}" title="${escapeHtml(name)}">${renderStateGlyph(glyph)}<span data-n>0</span></button>`;
-  }).join("");
-  const open = uiText.text("workbench.work-line.open-conversation");
-  return `<div class="work-line" data-work-line role="region" aria-label="${uiText("workbench.work-line.foot")}"><div class="work-line-row">${line.account ?? ""}`
-    + `<div class="work-line-slot" data-work-line-slot>${line.slot}<div class="work-counts" data-work-counts role="group" aria-label="${uiText("workbench.work-line.lists")}"><button type="button" class="work-count work-your-turn" data-work-stack-toggle aria-expanded="false" hidden>${icon("status-needs-you")}<span data-n>0</span></button>${keys}`
-    + `<button type="button" class="work-expand" data-dialog-open aria-expanded="false" aria-controls="assistant-panel" aria-label="${escapeHtml(open)}" title="${escapeHtml(open)}">${icon("chevron-up")}<i class="work-expand-dot" data-work-expand-dot hidden></i></button></div></div>`
-    + `<div class="work-side"><div class="work-stack" data-work-stack role="region" aria-label="${uiText("workbench.work-line.stack")}" aria-live="polite">${renderStackEmpty()}</div></div></div></div>`;
+export function renderWorkLine(line: { readonly slot: string; readonly before?: string; readonly after?: string }): string {
+  const open = uiText.text("workbench.work-line.open-conversation"), idle = uiText.text("workbench.work-line.state-idle");
+  return `<div class="work-line" data-work-line role="region" aria-label="${uiText("workbench.work-line.foot")}"><div class="work-line-row">${line.before ?? ""}`
+    + `<div class="work-line-slot" data-work-line-slot><div class="work-pop" id="work-pop" data-work-pop role="region" tabindex="-1" aria-label="${uiText("workbench.work-line.lists")}" hidden>`
+    + `<div class="work-stack" data-work-stack role="region" aria-label="${uiText("workbench.work-line.stack")}" aria-live="polite"></div><div class="work-pop-lists" data-work-overview></div></div>${line.slot}`
+    + `<button type="button" class="mw-capsule__state" data-work-state data-state="idle" aria-expanded="false" aria-controls="work-pop" aria-label="${escapeHtml(idle)}" title="${escapeHtml(idle)}">${icon("clock")}</button>`
+    + `<div class="work-keys" data-work-keys><button type="button" class="work-expand" data-dialog-open aria-expanded="false" aria-controls="assistant-panel" aria-label="${escapeHtml(open)}" title="${escapeHtml(open)}">${icon("chevron-up")}<i class="work-expand-dot" data-work-expand-dot hidden></i></button></div></div>`
+    + `${line.after ?? ""}</div></div>`;
+}
+
+/** The circle's glyph and words: how many wait, else how many are under way; `checking` is said after them while the line is being read again. */
+export function workState(waiting: number, running: number, checking = ""): { state: "wait" | "run" | "idle"; glyph: PluginIconName; label: string } {
+  const label = waiting ? uiText.text("workbench.work-line.your-turn-n", { n: waiting }) : running ? uiText.text("workbench.work-line.state-running", { n: running }) : uiText.text("workbench.work-line.state-idle");
+  return { state: waiting ? "wait" : running ? "run" : "idle", glyph: waiting ? "clipboard" : "clock", label: [label, checking].filter(Boolean).join(" · ") };
+}
+
+/** The list the circle opens: what is under way, what comes next and what is done, each with its rows; a group with none is left out. First, that the line is being checked. */
+export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly checking: string; readonly issues: string; readonly folded: boolean }): string {
+  const checking = under.checking && renderLineChecking(under.checking);
+  if (under.folded) return `${checking}<button type="button" class="work-pop-all" data-work-overview-open>${uiText("workbench.work-line.all-matters")}${icon("chevron-right")}</button>`;
+  const shown = groups.filter(group => group.rows);
+  return `${checking}${under.issues}${shown.length ? shown.map(group => `<section class="work-pop-group"><h3>${escapeHtml(workListName(group.id))}<small>${group.n}</small></h3><div class="work-list">${group.rows}</div></section>`).join("")
+    : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
 }
 
 /**
@@ -201,9 +212,6 @@ export const renderListGroup = (label: string) => `<p class="work-list-group">${
 
 /** The end of 办完 when more than `EARLIER_AFTER` are done: the rest, on a press. */
 export const renderListEarlier = (n: number) => `<button type="button" class="work-lists-earlier" data-work-lists-earlier>${uiText("workbench.work-line.earlier-n", { n })}</button>`;
-
-/** The stack with nothing in it: the same block, one quiet line. */
-export const renderStackEmpty = () => `<p class="work-stack-empty">${icon("check")}<span>${uiText("workbench.work-line.stack-empty")}</span></p>`;
 
 export interface StackCardView {
   readonly id: string; readonly title: string; readonly owner: LineOwnerView;

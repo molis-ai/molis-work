@@ -1,8 +1,9 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { PluginModelAvailability } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cogniaPublications, publicationHandlers } from "./publication.js";
+import { defineDirectoryListAction, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, ActionError, modelReadsAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionCallContext, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -54,6 +55,7 @@ export const cogniaActions = {
   saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material. Repeating the save returns the existing material.", "local_write", objectSchema({ id: s.id }), objectSchema({ material: s.material })),
   archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "Remove a draft from the review list. Preserve adopted materials and their citations.", "local_write", objectSchema({ id: s.id }), s.deleted),
   searchEntries: cogniaSearchActions.entries,
+  directoryList: defineDirectoryListAction("cognia.directory.list", read),
   subject: cogniaSearchActions.subject,
   files: cogniaSearchActions.files,
 };
@@ -117,6 +119,13 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     })),
     bindActionHandler(cogniaActions.saveDraft, (input, caller) => ports.write(caller, store => ({ material: store.saveDraft(input.id) }))),
     bindActionHandler(cogniaActions.archiveDraft, (input, caller) => ports.write(caller, store => { store.archiveDraft(input.id); return { deleted: true }; })),
+    bindDirectoryListHandler(cogniaActions.directoryList, () => ports.read(store => {
+      const sections = new Map<string | null, DirectoryListSection>();
+      for (const domain of store.domains()) sections.set(domain.id, { title: domain.name, rows: [] });
+      sections.set(null, { title_text: { key: "cognia.domain.unfiled" }, rows: [] });
+      for (const { id, title, domain_id } of store.materials()) sections.get(domain_id)!.rows.push({ id, title });
+      return [...sections.values()];
+    })),
     ...createCogniaSearchHandlers(ports.read),
   ];
 }

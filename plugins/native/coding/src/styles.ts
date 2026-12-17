@@ -189,7 +189,8 @@ export const CODING_STYLES = `
 .coding-session-time { font-variant-numeric:tabular-nums; }
 .coding-stage { height:100%; min-height:0; display:grid; grid-template-columns:minmax(0,1fr); background:var(--paper); }
 [data-coding-results=true] .coding-stage { grid-template-columns:minmax(0,1fr) 320px; }
-.coding-dialogue { position:relative; min-width:0; }
+/* The bar's input grows over the page's foot while there is more than a line in it: the conversation and what asks stay above it. */
+.coding-dialogue { position:relative; box-sizing:border-box; min-width:0; padding-bottom:var(--mw-bar-over,0px); }
 .mw-layout-primitives .coding-dialogue-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .coding-identity { display:flex; align-items:flex-start; gap:8px; min-width:0; }
 .coding-identity-copy { flex:1; min-width:0; }

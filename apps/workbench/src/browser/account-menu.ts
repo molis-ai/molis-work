@@ -1,4 +1,6 @@
+import { icon, type PluginIconName } from '@molis-ai/molis-work-plugin-sdk/ui';
 import type { AccountIdentity } from '../account-identity.js';
+import { toastFailure } from './failure-toast.js';
 
 const uiText = globalThis.t;
 
@@ -8,27 +10,13 @@ export function requiredElement(root: ParentNode, selector: string): HTMLElement
   return element;
 }
 function createAccountToast(): (text: string, failure?: unknown) => void {
-  const toast = document.createElement('div');
-  toast.className = 'mw-toast mw-account-toast'; toast.hidden = true;
-  toast.setAttribute('role', 'status'); toast.setAttribute('aria-live', 'polite');
-  document.body.append(toast);
-  let toastTimer: ReturnType<typeof setTimeout> | undefined, pendingToast = '';
-  let pendingFailure: unknown;
+  let pendingToast = '', pendingFailure: unknown;
   const showToast = () => {
     if (!pendingToast || document.hidden) return;
-    clearTimeout(toastTimer);
-    if (pendingFailure !== undefined) {
-      toast.hidden = false;
-      molisWorkRequest.toast(toast, pendingFailure, pendingToast);
-      pendingToast = '';
-      pendingFailure = undefined;
-      return;
-    }
-    toast.classList.remove('is-error');
-    toast.textContent = pendingToast;
+    if (pendingFailure !== undefined) toastFailure(pendingFailure, pendingToast);
+    else window.molisToast?.(pendingToast);
+    pendingFailure = undefined;
     pendingToast = '';
-    toast.hidden = false;
-    toastTimer = setTimeout(() => { toast.hidden = true; toast.textContent = ''; }, 3000);
   };
   document.addEventListener('visibilitychange', showToast);
   addEventListener('focus', showToast);
@@ -46,17 +34,16 @@ function createAccountToast(): (text: string, failure?: unknown) => void {
 }
 function createAccountMenu() {
   const style = document.createElement('style');
-  style.textContent = '.mw-account-popover{position:fixed;z-index:10000;width:264px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px;border:0;border-radius:12px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-2);font:13px/1.5 var(--font)}.mw-account-popover[hidden]{display:none}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync){display:flex;align-items:center;width:100%;box-sizing:border-box;min-height:40px;padding:8px 10px;border:0;border-radius:6px;background:transparent;color:inherit;text-decoration:none;font:inherit;cursor:pointer;text-align:left}.mw-account-popover .mw-account-sync[hidden]{display:none}.mw-account-popover .mw-account-sync{gap:6px;font-size:12px;color:var(--muted)}.mw-account-popover .mw-account-sync:is([data-sync-phase=conflict],[data-sync-phase=failed]){color:var(--red)}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync):hover{background:var(--nav-hover)}.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}@media (pointer:coarse),(max-width:760px){.mw-account-popover :is(button:not(.mw-btn),.mw-account-sync),.mw-account-popover .mw-account-renew .mw-btn{min-height:44px}}.mw-account-popover button:disabled{opacity:.5;cursor:wait}.mw-account-summary{padding:8px 10px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}.mw-account-summary strong,.mw-account-summary small{display:block;overflow-wrap:anywhere}.mw-account-summary small{color:var(--muted);font-size:12px}.mw-account-note{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.mw-account-note[hidden]{display:none}.mw-account-renew[data-expired]{display:grid;gap:10px;padding:4px 10px 12px;margin-bottom:4px;border-bottom:1px solid var(--line)}.mw-account-renew .mw-btn{width:100%;justify-content:center}.mw-account-popover[data-expired] .mw-account-sync{display:none}.mw-account-feedback{margin:8px 10px;font-size:12px;overflow-wrap:anywhere}.mw-account-feedback:empty{display:none}.mw-account-feedback[role=alert]{color:var(--red)}.project-directory-topbar [data-account-link]{max-width:240px;gap:8px}.project-directory-topbar [data-personal-name]{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.project-directory-topbar [data-personal-status]{color:var(--muted);font-size:12px;white-space:nowrap}';
+  style.textContent = '.mw-account-popover{position:fixed;z-index:10000;width:264px;max-width:calc(100vw - 20px);box-sizing:border-box;padding:6px;border:0;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);font:13px/1.5 var(--font)}.mw-account-popover[hidden],.mw-account-popover [hidden]{display:none!important}.mw-account-popover :is(.mw-menu__item,.mw-account-sync){display:flex;align-items:center;gap:10px;width:100%;min-height:38px;box-sizing:border-box;padding:6px 10px;border:0;border-radius:10px;background:none;color:inherit;font-size:13.5px;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}.mw-account-popover .mw-menu__item>svg{flex:none;width:16px;height:16px;color:var(--muted)}.mw-account-popover .mw-account-sync{gap:6px;font-size:12px;font-weight:400;color:var(--muted)}.mw-account-popover .mw-account-sync:is([data-sync-phase=conflict],[data-sync-phase=failed]){color:var(--red)}.mw-account-popover :is(.mw-menu__item,.mw-account-sync):is(:hover,:focus-visible){background:var(--nav-hover)}.mw-account-popover :is(.mw-menu__item,.mw-account-sync):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}@media (pointer:coarse),(max-width:760px){.mw-account-popover :is(.mw-menu__item,.mw-account-sync),.mw-account-popover .mw-account-renew .mw-btn{min-height:44px}}.mw-account-popover button:disabled{opacity:.5;cursor:wait}.mw-account-popover hr{margin:6px 4px;border:0;border-top:1px solid var(--line)}.mw-account-summary{padding:8px 10px 10px}.mw-account-summary strong,.mw-account-summary small{display:block;overflow-wrap:anywhere}.mw-account-summary small{color:var(--muted);font-size:12px}.mw-account-note{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.mw-account-renew[data-expired]{display:grid;gap:10px;padding:0 10px 10px}.mw-account-renew .mw-btn{width:100%;justify-content:center}.mw-account-popover[data-expired] .mw-account-sync{display:none}.mw-account-feedback{margin:6px 10px;font-size:12px;overflow-wrap:anywhere}.mw-account-feedback:empty{display:none}.mw-account-feedback[role=alert]{color:var(--red)}';
   document.head.append(style);
-  style.textContent += '.mw-account-toast.is-error:not(.is-visible){display:none}.mw-account-toast{position:fixed;z-index:10001;inset-inline:0;bottom:28px;margin-inline:auto;pointer-events:none}';
   const announce = createAccountToast();
-  style.textContent += '@media(max-width:480px){.project-directory-topbar [data-personal-status]{display:none}.project-directory-topbar [data-account-link]{flex-shrink:0;max-width:120px}.project-directory-topbar .brand{white-space:nowrap}}';
   const menu = document.createElement('div');
   menu.className = 'mw-account-popover'; menu.hidden = true; menu.id = 'mw-account-menu';
   menu.setAttribute('role', 'region'); menu.setAttribute('aria-label', uiText.text("workbench.account-menu.account"));
-  menu.innerHTML = '<div class="mw-account-summary"><strong data-menu-name></strong><small data-menu-email></small></div><div class="mw-account-renew" data-account-renew><p class="mw-account-note" data-account-expired-note hidden></p><button type="button" data-personal-action="login"></button></div><a class="mw-account-sync" data-sync-indicator hidden><span data-sync-indicator-label></span></a><button type="button" data-personal-action="spaces"></button><button type="button" data-personal-action="switch"></button><button type="button" data-personal-action="logout"></button><button type="button" data-unified-account-link><span data-unified-account-name></span></button><p class="mw-account-feedback" role="status"></p><p class="mw-account-feedback" role="alert"></p>';
+  const row = (attrs: string, glyph: PluginIconName) => '<button type="button" class="mw-menu__item" ' + attrs + '>' + icon(glyph) + '<span></span></button>';
+  menu.innerHTML = '<div class="mw-account-summary"><strong data-menu-name></strong><small data-menu-email></small></div><div class="mw-account-renew" data-account-renew><p class="mw-account-note" data-account-expired-note hidden></p>' + row('data-personal-action="login"', 'key') + '</div><a class="mw-account-sync" data-sync-indicator hidden><span data-sync-indicator-label></span></a><hr>' + row('data-personal-action="spaces"', 'switch') + row('data-personal-action="switch"', 'user') + row('data-unified-account-link', 'cloud') + row('data-personal-action="logout"', 'logout') + '<p class="mw-account-feedback" role="status"></p><p class="mw-account-feedback" role="alert"></p>';
   for (const [action, label] of [['login', uiText.text('workbench.account.sign-in-register')], ['spaces', uiText.text('workbench.spaces.switch')], ['switch', uiText.text('workbench.account.switch-account')], ['logout', uiText.text('workbench.account.sign-out')]]) {
-    requiredElement(menu, '[data-personal-action=' + action + ']').textContent = label;
+    requiredElement(menu, '[data-personal-action=' + action + '] > span').textContent = label;
   }
   // The menu's sync row says what the dot on the avatar says, in words, and goes to the details (sync-indicator.ts paints it).
   // Its address is set here, not in the markup: the settings page lists its own /settings links, and this is not one of them.
@@ -67,20 +54,24 @@ function createAccountMenu() {
     requiredElement(syncRow, '[data-sync-indicator-label]').textContent = syncDot.querySelector('[data-sync-indicator-label]')?.textContent ?? '';
   }
   // The Molis account (its own dialog, account.ts) was in the project's menu; the foot's account bar is where it is reached now.
-  requiredElement(menu, '[data-unified-account-name]').textContent = uiText.text("workbench.account-menu.molis-account");
+  requiredElement(menu, '[data-unified-account-link] > span').textContent = uiText.text("workbench.account-menu.molis-account");
+  // The workbench's own rows (通知, 记忆, 能力, 设置), where the page gives them: this menu is the bottom bar's first circle there.
+  const rows = document.querySelector<HTMLTemplateElement>('template[data-account-menu-rows]');
+  if (rows) requiredElement(menu, 'hr').before(rows.content);
   document.body.append(menu);
   const notice = document.createElement('div');
   notice.className = 'mw-account-popover'; notice.dataset.accountTransitionNotice = ''; notice.hidden = true;
-  notice.style.cssText = 'inset-inline:0;bottom:28px;margin-inline:auto'; notice.setAttribute('role', 'status');
-  notice.innerHTML = '<p data-account-transition-message></p><button type="button" data-personal-action="cancel"></button>';
+  notice.style.cssText = 'inset-inline:0;bottom:calc(var(--helm-h, 0px) + 12px);margin-inline:auto'; notice.setAttribute('role', 'status');
+  notice.innerHTML = '<p class="mw-account-feedback" data-account-transition-message></p><button type="button" class="mw-menu__item" data-personal-action="cancel"></button>';
   requiredElement(notice, '[data-account-transition-message]').textContent = uiText.text("workbench.account-menu.switching-accounts-please-wait");
   requiredElement(notice, 'button').textContent = uiText.text("common.control.cancel"); document.body.append(notice);
+  requiredElement(menu, '[data-unified-account-link] > span').dataset.unifiedAccountName = '';
   const paintStatic = () => {
     menu.setAttribute('aria-label', uiText.text("workbench.account-menu.account"));
-    requiredElement(menu, '[data-personal-action=login]').textContent = uiText.text('workbench.account.sign-in-register');
-    requiredElement(menu, '[data-personal-action=switch]').textContent = uiText.text('workbench.account.switch-account');
-    requiredElement(menu, '[data-personal-action=logout]').textContent = uiText.text('workbench.account.sign-out');
-    requiredElement(menu, '[data-unified-account-name]').textContent = uiText.text("workbench.account-menu.molis-account");
+    requiredElement(menu, '[data-personal-action=login] > span').textContent = uiText.text('workbench.account.sign-in-register');
+    requiredElement(menu, '[data-personal-action=switch] > span').textContent = uiText.text('workbench.account.switch-account');
+    requiredElement(menu, '[data-personal-action=logout] > span').textContent = uiText.text('workbench.account.sign-out');
+    requiredElement(menu, '[data-unified-account-link] > span').textContent = uiText.text("workbench.account-menu.molis-account");
     requiredElement(notice, '[data-account-transition-message]').textContent = uiText.text("workbench.account-menu.switching-accounts-please-wait");
     requiredElement(notice, 'button').textContent = uiText.text("common.control.cancel");
   };
@@ -123,7 +114,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
       if (expired) el.title = uiText.text("workbench.account-menu.login-expired-toast"); else el.removeAttribute('title');
     });
     document.querySelectorAll('[data-account-compact-label]').forEach(el => { el.textContent = uiText.text(identity ? "workbench.account-menu.account" : "workbench.account-menu.sign"); });
-    links.forEach(a => { a.title = identity ? uiText.text("workbench.account-menu.manage-identity", { name }) : uiText.text("workbench.account-menu.sign-sign-up-molis-ai"); a.setAttribute('aria-label', a.title); });
+    links.forEach(a => { if (a.hasAttribute('data-bar-you')) return; a.title = identity ? uiText.text("workbench.account-menu.manage-identity", { name }) : uiText.text("workbench.account-menu.sign-sign-up-molis-ai"); a.setAttribute('aria-label', a.title); });
     const menuName = requiredElement(menu,'[data-menu-name]'); menuName.textContent = name; menuName.translate = !identity;
     requiredElement(menu,'[data-menu-email]').textContent = identity?.email || uiText.text("workbench.account-menu.sign-manage-molis-account");
     const note = requiredElement(menu,'[data-account-expired-note]');
@@ -131,19 +122,19 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     note.textContent = expired ? uiText.text("workbench.account-menu.login-expired-note") : '';
     const login = requiredElement(menu,'[data-personal-action=login]');
     login.hidden = !!identity && !expired;
-    login.textContent = uiText.text(expired ? 'workbench.account.sign-in-again' : 'workbench.account.sign-in-register');
+    requiredElement(login, 'span').textContent = uiText.text(expired ? 'workbench.account.sign-in-again' : 'workbench.account.sign-in-register');
     // Expired, 重新登录 is the one thing to do: the note and a bounded primary button form one block above the other rows,
     // and the sync row stays out of the menu (the note already says sync is paused; the avatar's dot still shows it).
     menu.toggleAttribute('data-expired', expired);
     requiredElement(menu,'[data-account-renew]').toggleAttribute('data-expired', expired);
+    login.classList.toggle('mw-menu__item', !expired);
     login.classList.toggle('mw-btn', expired);
     login.classList.toggle('mw-btn--primary', expired);
     login.classList.toggle('mw-btn--md', expired);
     requiredElement(menu,'[data-personal-action=spaces]').hidden = !identity;
     requiredElement(menu,'[data-personal-action=switch]').hidden = !identity;
     requiredElement(menu,'[data-personal-action=logout]').hidden = !identity;
-    // Explicit hidden override because menu buttons use display:flex.
-    menu.querySelectorAll<HTMLButtonElement>('[data-personal-action]').forEach(b => { b.style.display = b.hidden ? 'none' : ''; b.disabled = busy || !configured; });
+    menu.querySelectorAll<HTMLButtonElement>('[data-personal-action]').forEach(b => { b.disabled = busy || !configured; });
   };
   links.forEach(link => {
     link.setAttribute('aria-controls', menu.id); link.setAttribute('aria-expanded', 'false');
@@ -153,8 +144,11 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
       if (!menu.hidden && trigger === link) { close(); return; }
       trigger = link; paint(); menu.hidden = false; link.setAttribute('aria-expanded', 'true');
       const rect = link.getBoundingClientRect();
-      menu.style.left = Math.max(12, Math.min(rect.left, innerWidth - menu.offsetWidth - 12)) + 'px';
-      menu.style.top = Math.max(12, rect.top > innerHeight / 2 ? rect.top - menu.offsetHeight - 8 : Math.min(rect.bottom + 8, innerHeight - menu.offsetHeight - 12)) + 'px';
+      menu.style.left = Math.max(10, Math.min(rect.left, innerWidth - menu.offsetWidth - 10)) + 'px';
+      // It grows away from what opened it: what is read after it opens never covers the circle under it.
+      const above = rect.top > innerHeight / 2;
+      menu.style.top = above ? 'auto' : rect.bottom + 9 + 'px';
+      menu.style.bottom = above ? innerHeight - rect.top + 9 + 'px' : 'auto';
       if (!state().loaded) { feedback(uiText.text("workbench.account-menu.reading-account-status")); showingLoading = true; }
       [...menu.querySelectorAll<HTMLButtonElement>('button:not([hidden])')].find(button => button.getClientRects().length)?.focus(); refresh();
     });
@@ -163,6 +157,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
   requiredElement(menu, '[data-unified-account-link]').addEventListener('click', () => close(true));
   // Sync details open in the SPA settings cover without reloading: close the menu so it does not float over the cover.
   requiredElement(menu, '.mw-account-sync').addEventListener('click', () => close());
+  menu.addEventListener('click', event => { if ((event.target as Element).closest('.mw-menu__item')) close(); });
   document.addEventListener('pointerdown', e => { const target = e.target; if (target instanceof Node && !menu.contains(target) && !links.some(a => a.contains(target))) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); close(true); } });
   document.addEventListener('molis-work:place-changed', () => close());

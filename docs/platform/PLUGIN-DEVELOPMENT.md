@@ -120,42 +120,51 @@ function renderReader(label: string, list: string, detail: string, reading: bool
 }
 ```
 
-用到列表容器或多选条时，在 Manifest 的 `ui` 中加 `style_features: ["list-stage"]`，页面框才会加载这两个组件的样式。这个页面不需要目录贡献。组件根据窗格宽度和 `view` 显示内容，打开和返回由页面接现有导航。连续分拣可用 `mode: "split"`，窄窗仍要传入当前 `view`。只有选用单独的 `renderStageDetailBar` 才会生成它的返回钮。支持多选时，复用页面已有的选中项计算数量，批量条和列表不各存一份。
+用到列表容器或多选条时，在 Manifest 的 `ui` 中加 `style_features: ["list-stage"]`，页面框才会加载这两个组件的样式。这个页面不需要声明目录。组件根据窗格宽度和 `view` 显示内容，打开和返回由页面接现有导航。连续分拣可用 `mode: "split"`，窄窗仍要传入当前 `view`。只有选用单独的 `renderStageDetailBar` 才会生成它的返回钮。支持多选时，复用页面已有的选中项计算数量，批量条和列表不各存一份。
 
 ### 按需提供导航
 
-需要从别处直达「草稿」时，在已注册的 [UI 贡献](../../plugins/native/pages/src/ui.ts) 中加一个目录表面。保留主表面 `workbench`。目录的 `index` 和集合的 `drafts` 是示例名，换成插件自己的稳定标识。
+工作台左边只有一份目录，只列眼前页面所属的插件，分屏时几个插件各一组。插件不画目录，只声明一个只读动作说「有哪些条目」，工作台画成统一的一列文字，内置和外装一样。没有合适的条目就不声明，目录里只会有插件的名字，点它打开主页面。
 
 ```ts
-surfaces: [
-  { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
-  { surface_id: "index", target_slot_id: "workbench.directory", format: "declarative-html" },
-]
+import { defineDirectoryListAction, bindDirectoryListHandler } from "@molis-ai/molis-work-plugin-sdk"
+
+// 放进 Manifest 的 actions。权限和本插件搜索来源用同一组读权限。
+const directoryList = defineDirectoryListAction("reader.directory.list", ["reader:read"])
+
+// 和其他动作一起绑定。按本插件自己的顺序给出分组和行，工作台按空间截断并写出「还有 N 条」。
+bindDirectoryListHandler(directoryList, () => [
+  { rows: store.drafts().map(item => ({ id: item.id, title: item.title, ...(item.review ? { state: "waiting" } : {}) })) },
+  ...store.folders().map(folder => ({ title: folder.name, rows: store.articles(folder.id).map(item => ({ id: item.id, title: item.title })) })),
+])
 ```
 
-渲染 `index` 时复用已有查询，只取导航行所需的数据。如果声明了 [`stage_surfaces`](../../packages/contracts/src/platform/ui-views.ts)，只列主区表面，其中 `workbench` 恰好一次。宿主会从贡献中找到目录。
+- `id` 是页面用 `host.openItem` 打开这个对象时的同一个编号，和搜索结果的 `open.id` 一致。要打开的是一个集合（文件夹、来源）时写 `opens: "collection"`，`id` 换成 `host.openView` 认的视图编号。
+- `state` 只在主人真的知道时写：`waiting` 是等本人，`running` 是在办。放着的不写。
+- 分组名是本人起的就用 `title`，是插件自己的词就用 `title_text`。没有分组含义就只给一组。
+- 写动作按常写 `invalidates`，或用 `services.ui.invalidate` 通知，开着的目录会自己重读。不用轮询，也不另存一份。
 
-内置插件用同一客户端处理多个表面时，按 [Feed 的注册方式](../../plugins/native/feed/src/registration.ts) 在 `clientFactory` 旁设置 `clientMounts: "surfaces"`。外装包沿用 `client.mjs`。在[页面客户端](../../packages/contracts/src/platform/ui.ts)用 `host.mount?.surface` 区分目录和正文，只在当前根节点内绑定点击。下面两行调用分别放在对应的点击处理函数里。
+集合和对象怎样在主页面里接住，沿用现有的打开入口：
 
 ```ts
-// 点「草稿」。主页面需要能定位 drafts。
+// 打开「草稿」。主页面需要能定位 drafts。
 host.openView({ surface: "workbench", id: "drafts", intent: "open" })
 
-// 点本插件中能独立打开的文章。第一个参数是本插件 ID。
+// 打开本插件中能独立打开的文章。第一个参数是本插件 ID。
 host.openItem(host.pluginId, article.id, article.title)
 ```
 
 `openItem` 和 `openBeside` 的第三个参数是可选的标签页名称，长度上限为 1000 个 UTF-16 码元。原文很长时，可以省略这个参数，或像成果卡片那样用版本标识作标签名。页面和详情仍显示完整原文。
 
-`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 Feed [打开集合](../../plugins/native/feed/src/browser/sources.ts)和[从目录打开文章](../../plugins/native/feed/src/browser/stage.ts)的调用。内置、创作台生成与外装插件共用这条路径。目录只提供导航。插件可以只产生成果。要发布，还须在 `artifacts.produces` 声明要固定的成果类型，并用 `push.kinds` 声明可发布的对象和动作。JSON 对象可以用 [`definePublishedKind`](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy) 一次生成这些声明。
+`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 [Pages 按文件夹分组](../../plugins/native/pages/src/actions.ts)、[Feed 按来源分组](../../plugins/native/feed/src/content-actions.ts)和 [Git 按冲突、已暂存、改动分组](../../plugins/native/git/src/projection.ts)。内置、创作台生成与外装插件共用这条路径。目录只提供导航。插件可以只产生成果。要发布，还须在 `artifacts.produces` 声明要固定的成果类型，并用 `push.kinds` 声明可发布的对象和动作。JSON 对象可以用 [`definePublishedKind`](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy) 一次生成这些声明。
 
-**走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。有目录贡献时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签。只有主页面的插件跳过目录检查。
+**走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。声明了目录时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签；改名、删除后目录跟着变。没声明的跳过这一步。
 
 ### 右栏视图
 
 把已经打开的对象移到右栏再移回，沿用原来的主视图和标签。需要单独打开、收起的工具才声明右栏视图。两条路径见[右栏视图](../system/CALL-CHAINS.md#右栏视图)和[对象移位与嵌入](../system/CALL-CHAINS.md#对象移位与嵌入)。
 
-在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。工作台负责页签、排序和打开位置。插件可用 `host.side` 区分右栏和主区，在同一入口选择布局。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
+在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。它在底栏右边有一个工具，点开是右边一列里的一块，能和别的块同时开着；工作台负责排序、折叠和宽度。插件可用 `host.side` 区分右栏和主区，在同一入口选择布局。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
 
 用 [`host.scope` 和 `host.onRefresh`](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle) 管理显示期间的读取，按 `host.placeKey` 区分位置上的偏好和草稿。处理过的行直接加 `data-dimmed` 即可。照[便笺样例](../../examples/plugin-sample/README.md#试用两个右栏视图)外装后，检查切换对象、刷新恢复、停用、重新启用和卸载。[宿主生命周期](UI-PLATFORM.md#原生客户端生命周期)说明了隐藏与销毁的区别。
 
@@ -402,7 +411,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 从首页打开记录时，工作台核对当前安装和对象读取器返回的 `open.surface`。默认主区会收到 `molis-work:select-item` 的 `detail.itemId`，记录标题用作标签名。指向同一贡献声明的其他主区时，目标框从 `detail.view` 取得记录 ID。页面就绪后再聚焦对应记录。
 
-一个入口需要多个主区时，列出 `stage_surfaces` 中的表面名。目录表面默认跟随 `workbench`，也可用 `stage_surface` 绑定同一贡献的另一个主区。通过 `host.openView({ surface, id })` 打开指定主区时，左侧切到它绑定的目录。没有绑定时收起目录。传 `intent: "select"` 可在原目录内预览，保留当前目录和键盘焦点。预览随标签关闭而释放，重新打开时从当前安装的声明创建新框。
+一个入口需要多个主区时，列出 `stage_surfaces` 中的表面名。通过 `host.openView({ surface, id })` 打开指定主区，它在自己的框里显示并取得焦点；左侧目录仍按插件列出条目（见[工作台目录](#workbench-directory)）。预览随标签关闭而释放，重新打开时从当前安装的声明创建新框。
 
 用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 

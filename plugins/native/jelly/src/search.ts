@@ -1,4 +1,7 @@
-import { compareCodeUnits, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { excerpt, noteName } from "./note-name.js";
+import { bindDirectoryListHandler, compareCodeUnits, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { JELLY_PLUGIN_ID, type JellyItem, type JellyNote, type JellySeries } from "./contract.js";
 import type { JellyStore } from "./store.js";
@@ -15,6 +18,7 @@ const itemReader = defineSubjectContextAction("jelly.item.subject.read", JELLY_I
 const noteReader = defineSubjectContextAction("jelly.note.subject.read", JELLY_NOTE_SUBJECT_KIND, "Jelly note", ["jelly:read"]);
 const searchEntries = defineSearchEntriesAction("jelly.search.entries", kinds, "Jelly calendar entries and notes", ["jelly:read"]);
 export const jellySearchActions = {
+  directoryList: defineDirectoryListAction("jelly.directory.list", ["jelly:read"]),
   entries: { ...searchEntries, action: { ...searchEntries.action, search_source: { kinds, refresh: { revalidate_on_visible: true } } } },
   item: { ...itemReader, action: { ...itemReader.action, execution: { cost: "none" as const } } },
   note: { ...noteReader, action: { ...noteReader.action, execution: { cost: "none" as const } } },
@@ -31,6 +35,10 @@ export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore
     return jellyErrors.not_found(`Jelly ${kind} not found`, { key });
   };
   return [
+    bindDirectoryListHandler(jellySearchActions.directoryList, () => withStore(store => [{
+      title_text: { key: "jelly.tab.notes" },
+      rows: store.notes().map(note => ({ id: note.id, title: noteName({ title: note.title, excerpt: excerpt(note.body) }) || t.text("jelly.note.untitled") })),
+    }])),
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {
       const keys = store.searchKeys().map(row => {
         const subject = { kind: row.kind === "note" ? JELLY_NOTE_SUBJECT_KIND : JELLY_ITEM_SUBJECT_KIND, id: row.id };

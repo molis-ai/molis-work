@@ -30,8 +30,6 @@ export function createNotices({
 }: Options) {
   /* ─── What deserves the person's attention (their rules decide where it stays quiet) ─────────────────────── */
   const noticeText = (notice: AssistantNotice) => renderAssistantNoticeText(notice, globalThis.say.text, renderAssistantSavedText, DIRECTORY_NOTICE_KEYS);
-  const noticeBtn = island.querySelector<HTMLElement>("[data-assistant-attention]");
-  const attentionCount = island.querySelector<HTMLElement>("[data-assistant-attention-count]");
   const noticePop = island.querySelector<HTMLElement>("[data-assistant-notices]");
   const objectList = el("div", "assistant-attention-objects"), noticeList = el("div", "assistant-notice-list");
   objectList.dataset.attentionObjects = "";
@@ -60,7 +58,6 @@ export function createNotices({
   // A connection's notice opens its settings: only a path of this origin under /settings/, handed to the settings' own listener, which
   // checks the address again and keeps only what that page reads (settings-address-params.ts, S-47). Any other value offers no way to open it.
   const settingsPathOf = (notice: AssistantNotice) => notice.kind === "connection" && typeof notice.settings_path === "string" && /^\/settings\/[a-z]/.test(notice.settings_path) ? notice.settings_path : "";
-  let lastUrgent = 0;
   const paintNotices = (force?: boolean) => {
     if (!noticePop) return;
     // Polling repaints only what changed, and keeps focus on the same button: a list rebuilt under the person's
@@ -156,31 +153,19 @@ export function createNotices({
   };
   // Only what needs the person (a decision, a failure, a reminder that is due) shows before the input; news about a work
   // is a mark on that work's tab and in the list of works, gone once it is seen.
-  // On a project page the first place in the top strip says how much waits on the person, and this count is that same number
-  // (WLN-39): the list behind it is still the notices and the plugins' items. It says it as an attribute; a change repaints here.
-  // A standalone workbench bar (such as the Assistant specimen frame, without the top strip) still owns the bar, so the bell
-  // reads 0 from [data-work-bar] instead of counting the notice list on its own.
-  // Where there is an account bar (every project page), its 通知 key is the way to the notices and says how many want a hand; the
-  // objects that want a look are a card of the stack (the foot leaves out the ones it already shows). Under 960px the account bar
-  // is not drawn: the bell beside the input comes back for the notices alone. A frame with only the Assistant (no account bar,
-  // no stack) keeps the bell beside the input for both, as before.
-  const barNotices = document.querySelector<HTMLElement>("[data-bar-notices]"), barCount = barNotices?.querySelector<HTMLElement>("[data-bar-notices-count]"), barLabel = barNotices?.getAttribute("aria-label") || "";
-  const barShown = () => Boolean(barNotices && barNotices.getClientRects().length);
+  // 通知 is a row of the 你 circle's menu and says how many want a hand; the circle carries a blue dot while the list holds something
+  // not seen (decision 104). The objects that want a look are a card behind the input's own circle. The menu is made after this.
+  const barNotices = () => document.querySelector<HTMLElement>("[data-bar-notices]");
+  const you = document.querySelector<HTMLElement>("[data-bar-you]");
+  let seen = "";
   const paintAttention = () => {
     const open = notices.filter((notice) => !notice.held);
-    const wanted = open.filter((notice) => URGENT.has(notice.kind)).length + pluginWaiting, listed = wanted + (barNotices ? 0 : attentionObjectsCount);
-    if (barNotices) {
-      if (barCount) { barCount.hidden = !wanted; barCount.textContent = String(wanted); }
-      barNotices.setAttribute("aria-label", wanted ? globalThis.t.text("workbench.assistant-notice.attention-count", { count: wanted }) : barLabel);
-    }
-    if (noticeBtn) {
-      if (listed > lastUrgent) { noticeBtn.removeAttribute("data-bump"); void noticeBtn.offsetWidth; noticeBtn.setAttribute("data-bump", ""); }
-      lastUrgent = listed;
-      // With nothing that wants a hand, what the list holds (news, held ones) keeps the bell in reach, without a number of its own.
-      noticeBtn.hidden = barShown() || !listed && !notices.length && !canRestoreAttention;
-      if (attentionCount) attentionCount.textContent = listed ? globalThis.t.text("workbench.assistant-notice.waiting", { count: listed }) : "";
-      noticeBtn.setAttribute("aria-label", listed ? globalThis.t.text("workbench.assistant-notice.attention-count", { count: listed }) : globalThis.t.text("workbench.assistant-notice.attention"));
-    }
+    const wanted = open.filter((notice) => URGENT.has(notice.kind)).length + pluginWaiting;
+    const count = barNotices()?.querySelector<HTMLElement>("[data-bar-notices-count]");
+    if (count) { count.hidden = !wanted; count.textContent = String(wanted); }
+    const listedNow = [...open.map(notice => notice.notice_id), pluginWaiting].join(" ");
+    if (noticePop && !noticePop.hidden || !open.length && !pluginWaiting) seen = listedNow;
+    if (you && you.dataset.dot !== "wait") { if (listedNow !== seen) you.dataset.dot = "news"; else delete you.dataset.dot; }
     session.unreadWorks = new Set(open.filter((notice) => notice.work_id && !URGENT.has(notice.kind)).map((notice) => notice.work_id!));
     session.urgentWorks = new Set(open.filter((notice) => notice.work_id && URGENT.has(notice.kind)).map((notice) => notice.work_id!));
     heading.drawHead(); paintList(); host.lineAttention?.();
@@ -197,20 +182,18 @@ export function createNotices({
   const setNotices = (open: boolean, what?: string, trigger?: HTMLElement) => {
     if (!noticePop) return;
     if (open) {
-      noticeWhat = what || (barNotices ? "notices" : "both"); if (noticeWhat !== "objects") lookOnly = null;
-      noticeTrigger = trigger || (noticeWhat === "notices" && barShown() ? barNotices : noticeBtn);
+      noticeWhat = what || "notices"; if (noticeWhat !== "objects") lookOnly = null;
+      noticeTrigger = trigger || you;
       // With nothing that wants a look, the way to bring back what was put away stays with the notices.
       const objects = noticeWhat !== "notices" || !attentionObjectsCount && canRestoreAttention;
       noticePop.dataset.what = noticeWhat; objectList.hidden = !objects; noticeList.hidden = noticeWhat === "objects";
       noticeTitle.textContent = globalThis.t.text(noticeWhat === "objects" ? "workbench.assistant-notice.to-look-at" : noticeWhat === "notices" ? "workbench.account-bar.notices" : "workbench.assistant-notice.attention");
       // It opens over the key that opened it: the account bar's at the left, the stack's card at the right.
-      const at = noticeTrigger && noticeTrigger !== noticeBtn && noticeTrigger.isConnected ? noticeTrigger.getBoundingClientRect() : null, frame = (noticePop.offsetParent || island).getBoundingClientRect();
+      const at = noticeTrigger?.isConnected ? noticeTrigger.getBoundingClientRect() : null, frame = (noticePop.offsetParent || island).getBoundingClientRect();
       noticePop.style.left = at && noticeWhat === "notices" ? Math.round(Math.max(8 - frame.left, at.left - frame.left)) + "px" : "";
       noticePop.style.right = at && noticeWhat === "notices" ? "auto" : at ? Math.round(Math.max(8 - (innerWidth - frame.right), frame.right - at.right)) + "px" : "";
     }
     noticePop!.hidden = !open;
-    noticeBtn?.setAttribute("aria-expanded", String(open && noticeTrigger === noticeBtn));
-    barNotices?.setAttribute("aria-expanded", String(open && noticeTrigger === barNotices));
     if (open) {
       paintNotices(true); (noticeList.hidden ? null : noticeList.querySelector("button"))?.focus();
       if (!objectList.hidden) void attentionObjects?.update().then(() => {
@@ -224,7 +207,9 @@ export function createNotices({
     }
     else attentionObjects?.clear();
   };
-  barNotices?.addEventListener("click", () => { const shut = noticePop!.hidden || noticeTrigger !== barNotices; setNotices(shut, "notices", barNotices); });
+  document.addEventListener("click", event => {
+    if ((event.target as Element | null)?.closest?.("[data-bar-notices]")) setNotices(true, "notices", you ?? undefined);
+  });
   // Notices come with the page's attention read (attention.ts).
   const loadNotices = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   let autoSeenPending: string | null = null, autoSeenFor: string | null = null, autoSeenFailures = 0, autoSeenRetryAfter = 0;
@@ -291,8 +276,6 @@ export function createNotices({
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("pagehide", stopOfferWatch, { once: true });
   }
-  noticeBtn?.addEventListener("click", () => setNotices(noticePop!.hidden || noticeTrigger !== noticeBtn, undefined, noticeBtn));
-  if (barNotices) matchMedia("(max-width:959px)").addEventListener("change", () => { setNotices(false); paintAttention(); });
   document.addEventListener("molis-work:attention-refresh", () => readBadge());
   document.addEventListener("molis-work:model-ready", () => { if (session.problem && session.problem.recovery === "open_model_settings") { session.problem = null; renderer.render(); } });
   document.addEventListener("molis-work:plugin-events", (event) => { pluginHeldSince = performance.now(); pluginWaiting = Number((event as CustomEvent<{ pending?: number }>).detail?.pending) || 0; paintAttention(); });
@@ -301,5 +284,5 @@ export function createNotices({
     setNotices(true, "objects", from);
   };
 
-  return { seeOpenWork, noticePop, setNotices, get noticeTrigger() { return noticeTrigger; }, noticeBtn, barNotices, get attentionSubjects() { return attentionSubjects; }, openAttention };
+  return { seeOpenWork, noticePop, setNotices, get noticeTrigger() { return noticeTrigger; }, you, get attentionSubjects() { return attentionSubjects; }, openAttention };
 }

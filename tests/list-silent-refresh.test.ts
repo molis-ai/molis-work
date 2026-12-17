@@ -58,7 +58,7 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
     window: {}, document: { addEventListener(type: string, handler: typeof click) { if (type === "click") click = handler; } },
     location: { reload() { reloads++; } },
   });
-  bindEvents({ projectMenus: [], navigation: { openSurfaceEntry(id: string) { opened = id; } } });
+  bindEvents({ navigation: { openSurfaceEntry(id: string) { opened = id; } } });
   const target = { nodeType: 1, closest: (selector: string) => selector === "[data-work-surface-open]" ? { dataset: { workSurfaceOpen: "feed" } } : null };
   await click({ target });
   assert.equal(opened, "feed");

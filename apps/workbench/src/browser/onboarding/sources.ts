@@ -59,29 +59,6 @@ export function createSourceView(
   const { ready, selectionTotal, mailboxes, mailProvider, mailConnections, mailConfigured, mailTitle, mailAccountTitle, mailUnavailable } =
     sources;
   const { sessionsWhy, sessionsConfig, sessionsLater } = sessions;
-  const startLabel = () =>
-    page.busy
-      ? progress.counting && !progress.counting.saving
-        ? progress.counting.nativeDir
-          ? globalThis.t.text("workbench.context-onboarding.counting-folder-progress", {
-              done: progress.counting.done,
-              kept: progress.counting.kept,
-              size: size(progress.counting.bytes),
-            })
-          : globalThis.t.text("workbench.context-onboarding.counting-done-total", {
-              done: progress.counting.done,
-              total: progress.counting.total,
-              kept: progress.counting.kept,
-              bytes: progress.counting.bytes,
-            })
-        : progress.preparing
-          ? globalThis.t.text("workbench.context-onboarding.preparing")
-          : progress.uploading
-            ? globalThis.t.text("workbench.context-onboarding.uploading-k-n", progress.uploading)
-            : progress.readingLocal
-              ? globalThis.t.text("workbench.context-onboarding.reading-now")
-              : globalThis.t.text("workbench.context-onboarding.saving")
-      : globalThis.t.text("workbench.context-onboarding.confirm-scope");
   /* ───────── Sources: add what the project is made from ───────── */
   const sourceRows = (): Row[] => [
     {
@@ -328,13 +305,13 @@ export function createSourceView(
       ? globalThis.t.text("workbench.context-onboarding.reauthorization-required")
       : globalThis.t.text("workbench.context-onboarding.add");
   }
-  // What pressing the row does, drawn as the button it acts as (the row is the one control): 添加, or the green count once added.
+  // What pressing the row does, drawn as the button it acts as (the row is the one control): 添加, or the count once added.
   function rowAct(row: Row) {
     const n = rowCount(row) || (row.id === "sessions" && sessionsLater() ? 1 : 0),
       quiet = row.id === "mail" && mailUnavailable();
     return (
       '<span class="ob-source__act' +
-      (n ? " is-added" : quiet ? " is-quiet" : " mw-btn mw-btn--secondary mw-btn--sm") +
+      (n ? " mw-badge mw-badge--neutral mw-badge--chip" : quiet ? " is-quiet" : " mw-btn mw-btn--secondary mw-btn--sm") +
       '">' +
       (quiet ? "" : glyph(n ? "check" : "plus")) +
       "<span>" +
@@ -629,7 +606,7 @@ export function createSourceView(
         center: '<a class="mw-btn mw-btn--ghost" href="' + sceneHref + '">' + esc(globalThis.t.text("workbench.scene.title")) + "</a>",
         end:
           (existing() ? "" : secondary("workbench.context-onboarding.skip", "blank")) +
-          primaryText(startLabel(), "prepare", { disabled: !picked().length || page.busy }),
+          primaryText(globalThis.t.text("workbench.context-onboarding.confirm-scope"), "prepare", { disabled: !picked().length || page.busy }),
       },
     };
   }

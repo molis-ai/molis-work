@@ -35,13 +35,7 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
     return frameScript;
   };
   const showToast: NonNullable<FrameHost["showToast"]> = (text, opt) => {
-    const toast = document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]");
-    if (!toast) return;
-    const isError = opt === true || (opt && typeof opt === "object" && opt.tone === "error");
-    toast.textContent = String(text ?? "");
-    toast.classList.toggle("is-error", Boolean(isError));
-    toast.classList.add("is-visible");
-    setTimeout(() => toast.classList.remove("is-visible"), 3000);
+    window.molisToast?.(text, opt);
   };
   const disposeFrames = (container: HTMLElement) => {
     const entry = mountedByContainer.get(container);

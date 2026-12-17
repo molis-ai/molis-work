@@ -32,7 +32,7 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     const projectPath = "/projects/" + project.project_id + "/";
     await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(projectPath) });
     await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
-    await page.click("[data-plugin-picker-toggle]");
+    await page.click("[data-bar-menu=plugins]");
     await page.click(`[data-plugin-strip] [data-plugin-id="${WORK_BRIEF_PLUGIN_ID}"]`);
     await frame.waitFor("document.querySelector('[data-wb-slot=changed]')");
     assert.equal(await page.evaluate("!!document.querySelector('[data-work-brief-body]')"), false);

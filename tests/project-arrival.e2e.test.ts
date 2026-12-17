@@ -314,6 +314,7 @@ test("search narrows the directory, ⌘K reaches it from anywhere, and nothing f
   await chooser.command("Input.insertText", { text: "不存在的" }, chooser.sessionId);
   await waitFor("document.querySelector('#chooser-detail .brief-none')");
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /没有叫「foot不存在的」的项目/);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('#chooser-detail .mw-btn--primary, .arrival-bar .bar-end .mw-btn--primary')].map(b => b.dataset.act)"), ["new-named"]);
   assert.equal(await evaluate("document.querySelector('.arrival-bar [data-act=enter]').getAttribute('aria-disabled')"), "true");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.arrival-bar [data-act=enter]')).opacity"), "0.42", "and looks as unavailable as it is");
   assert.equal(await evaluate("document.querySelector('[data-chooser-none]').hidden"), false);
@@ -417,8 +418,10 @@ test("BCS-01: on a phone the personal search keeps its words and a 44px target",
   if (!chooser) return;
   const { evaluate, view, open, settled } = chooser;
   await view(390, 844);
+  await chooser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, chooser.sessionId);
   await open("/");
   await settled();
+  assert.ok(await evaluate("matchMedia('(pointer: coarse)').matches && [...document.querySelectorAll('.chooser-dir [role=option]')].every(row => row.getBoundingClientRect().height >= 44)"));
   assert.ok(await evaluate<number>("document.querySelector('.chooser-personal-search').getBoundingClientRect().height") >= 44);
   assert.notEqual(await evaluate("getComputedStyle(document.querySelector('.chooser-personal-search [data-slot=button-label]')).display"), "none", "the words stay");
 });
@@ -636,6 +639,7 @@ test("a Home with no project opens on the personal space and offers to begin the
   assert.deepEqual(await evaluate<string[]>(rowIds), ["personal"]);
   assert.equal(await evaluate(selected), "personal");
   assert.match(await evaluate<string>("document.querySelector('#chooser-detail').textContent"), /从一个真实项目开始/);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('#chooser-detail .mw-btn--primary, .arrival-bar .bar-end .mw-btn--primary')].map(b => b.dataset.act)"), ["enter"]);
   await assertLayoutClean(evaluate, "an empty Home at 1440");
   await navigate(() => click("#chooser-detail .brief-none__actions a:last-child"));
   assert.equal(await evaluate("location.pathname"), "/onboarding");

@@ -20,7 +20,7 @@ export interface DiscussionState {
   dockedRight: boolean;
   bottomActive: boolean;
   error: string | { cause: unknown };
-  retryRefresh: boolean;
+  retryRefresh: (() => void) | null;
   seq: number;
 }
 
@@ -44,7 +44,7 @@ export function createState(): DiscussionState {
     dockedRight: false,
     bottomActive: false,
     error: "",
-    retryRefresh: false,
+    retryRefresh: null,
     seq: 0,
   };
 }

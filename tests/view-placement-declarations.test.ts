@@ -214,7 +214,6 @@ test("RAC-75 W5-06-PLACE-01 every bundled Manifest's placement declarations pass
 // ---- the rail -----------------------------------------------------------------------------------------------------------
 
 const PROJECT = "project-view-placement";
-const HEADINGS: Readonly<Record<(typeof UI_VIEW_GROUPS)[number], string>> = { advance: "推进", make: "写与做", personal: "计划与整理", code: "编码" };
 const BACKBONE = new Set([...["goals", "inbox", "feed"].map(builtinPluginUuid), "sessions"]);
 
 function projectView(enabled: readonly string[]): MolisWorkWebView {
@@ -233,15 +232,11 @@ function projectView(enabled: readonly string[]): MolisWorkWebView {
   } as MolisWorkWebView;
 }
 
-/** The rail's headings, top to bottom, each with the plugin tiles under it. */
-function railSections(html: string): Array<{ heading: string; tiles: string[] }> {
-  const start = html.indexOf('class="plugin-rail-items"');
-  assert.ok(start >= 0, "the page has a rail");
-  const items = html.slice(start, html.indexOf("data-rail-tools-toggle", start));
-  return items.split(/<p class="plugin-rail-(?:group|subgroup)"[^>]*>/).slice(1).map(part => ({
-    heading: part.slice(0, part.indexOf("</p>")),
-    tiles: [...part.matchAll(/data-work-surface-open="([^"]+)"/g)].map(match => match[1]!),
-  }));
+function railTiles(html: string) {
+  const rail = html.split("data-plugin-strip")[1]?.split("</nav>")[0];
+  assert.ok(rail);
+  return [...rail.matchAll(/data-plugin-tile="([^"]+)"([^>]*)/gu)].map(([, id, attrs]) =>
+    ({ id: id!, group: /data-rail-group="([^"]+)"/u.exec(attrs!)?.[1] ?? null }));
 }
 
 /** The group each plugin's rail view names, or null. */
@@ -249,31 +244,26 @@ const declaredGroups = new Map(BUILTIN_PLUGIN_CATALOG.flatMap(entry => (entry.ma
   .filter(view => view.slot === "navigator" || view.slot === "island")
   .map(view => [entry.manifest.plugin_uuid, view.group ?? null] as const)));
 
-test("RAC-76 W5-06-PLACE-02 the rail lists each plugin under the group its view names, the rest under 更多", () => {
+test("RAC-76 W5-06-PLACE-02 the rail lists each plugin in declared group order", () => {
   // Partition membership determines availability; the view declares its navigation group.
-  const bare = railSections(renderMolisWorkWeb(projectView([...BUILTIN_PLUGIN_IDS])));
-  assert.deepEqual(bare.map(section => section.heading), [...UI_VIEW_GROUPS.map(group => HEADINGS[group]), "更多"], "the Host keeps the names and their order");
-  for (const { heading, tiles } of bare) {
-    for (const tile of tiles.filter(id => !BACKBONE.has(id))) {
-      if (tile === "artifacts") { assert.equal(heading, "写与做", "RAC-2342 the platform Artifact entry retains its existing group"); continue; }
-      const group = declaredGroups.get(tile);
-      assert.equal(heading, group ? HEADINGS[group] : "更多", `${tile} sits under the group its view names`);
-    }
+  const bare = railTiles(renderMolisWorkWeb(projectView([...BUILTIN_PLUGIN_IDS])));
+  for (const { id, group } of bare) {
+    if (BACKBONE.has(id)) continue;
+    assert.equal(group, id === "artifacts" ? "make" : declaredGroups.get(id), id);
   }
   // The declarations keep the groups the shell used to list by name. Within a group the views go by their `order`, then by plugin
   // id (UiViewRegistry): Workflows (25) before Schedule (35), and Images before the platform's Artifacts at 60 (`9be7b865-e8f0-45b5-9a69-56d79237ad94`
   // sorts before `system.artifacts`, 44B), since the old table's ids only chose the members.
-  const members = (sections: typeof bare, heading: string) => sections.find(section => section.heading === heading)!.tiles.filter(id => !BACKBONE.has(id));
-  assert.deepEqual(members(bare, "推进"), ["workflows", "schedule"].map(builtinPluginUuid));
-  assert.deepEqual(members(bare, "写与做"), [...["pages", "form", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts"]);
-  assert.equal(bare.some(section => section.heading === "研究"), false, "the 研究 group left with the old Alchemist (44B): no view names it");
-  assert.deepEqual(members(bare, "编码"), [builtinPluginUuid("coding")]);
-  for (const id of ["lingguang", "todo", "jelly", "cognia"]) assert.ok(members(bare, HEADINGS.personal).includes(builtinPluginUuid(id)), `${id} declares the planning group in this project`);
+  const members = (tiles: typeof bare, group: string | null) => tiles.filter(tile => tile.group === group && !BACKBONE.has(tile.id)).map(tile => tile.id);
+  assert.deepEqual(members(bare, "advance"), ["workflows", "schedule"].map(builtinPluginUuid));
+  assert.deepEqual(members(bare, "make"), [...["pages", "form", "dataset", "ppt", "images"].map(builtinPluginUuid), "artifacts"]);
+  assert.deepEqual(members(bare, "code"), [builtinPluginUuid("coding")]);
+  for (const id of ["lingguang", "todo", "jelly", "cognia"]) assert.ok(members(bare, "personal").includes(builtinPluginUuid(id)), `${id} declares the planning group in this project`);
   // Files, the former example, is retired (batch 06); Diff's view names no group either.
   assert.equal(declaredGroups.get(builtinPluginUuid("diff")), null, "Diff's rail view names no group");
-  assert.ok(members(bare, "更多").includes(builtinPluginUuid("diff")), "a plugin whose view names no group is under 更多");
+  assert.ok(members(bare, null).includes(builtinPluginUuid("diff")), "a plugin whose view names no group is still offered");
 
-  const hosted = railSections(renderMolisWorkWeb({ ...projectView([...BUILTIN_PLUGIN_IDS]), plugin_directory: pluginDirectoryFor() } as MolisWorkWebView));
+  const hosted = railTiles(renderMolisWorkWeb({ ...projectView([...BUILTIN_PLUGIN_IDS]), plugin_directory: pluginDirectoryFor() } as MolisWorkWebView));
   assert.deepEqual(hosted, bare, "the installed directory keeps each view in the same manifest group and order");
 });
 

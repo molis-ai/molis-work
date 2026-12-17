@@ -8,6 +8,7 @@
  */
 export const ARRIVAL_STYLES = String.raw`
   :root { --arrival-titlebar-h: 44px; }
+  body.arrival-page { --dock-min: 76px; --dock-h: var(--dock-min); --frame-gap: 10px; --side-top: var(--arrival-titlebar-h); --side-bottom: var(--dock-h); }
   html:has(> body.arrival-page), body.arrival-page { height: 100dvh; max-height: 100dvh; overflow: hidden; overscroll-behavior: none; background: var(--desk); }
   body.arrival-page { margin: 0; caret-color: var(--ink); color: var(--ink); }
   body.arrival-page ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--ink); }
@@ -22,11 +23,9 @@ export const ARRIVAL_STYLES = String.raw`
   html[data-native-desktop="true"] .arrival-titlebar { padding-left: var(--desktop-window-safe-inline-start, 88px); }
   .arrival-stage { grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
   .arrival .arrival-bar { grid-row: 3; }
-  /* Side surfaces use the stage's grid area, so a wrapping bar never covers their controls. */
-  body.arrival-page .arrival :is(.side-panel, .side-panel-divider) { position: absolute; grid-row: 2 / 3; top: 0; bottom: 0; }
-  @media (max-width: 760px) {
-    body.arrival-page .arrival .side-panel { top: auto; bottom: 8px; max-height: calc(100% - 8px); }
-  }
+  /* The right column stands between the titlebar and the bar, and the stage gives way to it; a phone has it over the stage's foot. */
+  body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: calc(var(--side-panel-width, 320px) + var(--frame-gap)); }
+  @media (max-width: 760px) { body.arrival-page { --side-sheet-h: min(52dvh, 420px); --side-top: auto; } body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: 0; } }
   .stage-split { height: 100%; display: grid; grid-template-columns: var(--side-w, 320px) minmax(0, 1fr); padding-right: var(--sheet-inset, 14px); }
   .stage-single { height: 100%; padding: 0 var(--sheet-inset, 14px); }
   .stage-single > .stage-sheet { height: 100%; }
@@ -55,11 +54,15 @@ export const ARRIVAL_STYLES = String.raw`
   .arrival[data-screen="welcome"] .arrival-global { display: none; }
   .arrival-theme { display: none; }
   .arrival[data-screen="welcome"] .arrival-theme { display: inline-flex; }
+  :root[data-resolved-theme="light"] .arrival-theme [data-theme-option="light"],
+  :root[data-resolved-theme="dark"] .arrival-theme [data-theme-option="dark"] { display: none; }
 
-  /* ───────── The bar: the same .workbench-bar, three blocks whose contents change ───────── */
-  .arrival-bar .bar-start { grid-column: 1; gap: 8px; }
-  .arrival-bar .bar-center { grid-column: 2; }
-  .arrival-bar .bar-end { grid-column: 3; gap: 8px; }
+  /* ───────── The bar: three blocks whose contents change, level with the input's foot ───────── */
+  .arrival-bar { position: relative; z-index: 30; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(200px, 680px) minmax(max-content, 1fr); align-items: end; gap: 24px; min-width: 0; padding: 10px var(--sheet-inset, 14px); }
+  .arrival-bar :is(.bar-start, .bar-end) { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 56px; }
+  .arrival-bar .bar-start { grid-column: 1; }
+  .arrival-bar .bar-center { grid-column: 2; position: relative; min-width: 0; }
+  .arrival-bar .bar-end { grid-column: 3; justify-content: flex-end; }
   .arrival-bar :is(.bar-start, .bar-center, .bar-end):empty { visibility: hidden; }
   /* Only the chooser's bar has the Assistant to keep room for. The journey's centre is a status: it gives way to the way back and the buttons (a longer language, a narrower window), and the steps go first. */
   @media (min-width: 601px) {
@@ -115,12 +118,10 @@ export const ARRIVAL_STYLES = String.raw`
   .mw-brief--error .mw-empty { margin: 36px 0 0; justify-items: start; text-align: left; }
 
   /* ───────── Opening: the first screen a new person sees ───────── */
-  .opening,.welcome{--ob-warm:color-mix(in srgb,var(--accent) 26%,transparent);--ob-cool:color-mix(in srgb,var(--ink) 9%,transparent);--ob-glow:radial-gradient(ellipse 65% 74% at 0% 4%,var(--ob-warm),transparent 100%),radial-gradient(ellipse 65% 78% at 100% 100%,var(--ob-cool),transparent 100%)}
+  .opening,.welcome{--ob-warm:var(--accent-soft);--ob-cool:var(--wash);--ob-glow:radial-gradient(ellipse 65% 74% at 0% 4%,var(--ob-warm),transparent 100%),radial-gradient(ellipse 65% 78% at 100% 100%,var(--ob-cool),transparent 100%)}
   .opening{isolation:isolate;overflow:hidden;display:grid;align-items:end;padding:clamp(32px,5vw,72px)}
   .opening-glow,.welcome::before{position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--ob-glow)}
   .welcome::before{content:""}
-  html[data-resolved-theme="dark"] .opening-glow{opacity:.5}
-  html[data-resolved-theme="dark"] .welcome::before{opacity:.5}
   .opening-copy { display: grid; gap: clamp(20px, 3vh, 36px); }
   .opening-caption .mw-caption { font-size: 30px; letter-spacing: -.03em; margin: 0; padding: 0; }
   .ob-greeting-wordmark { font-size: 0; line-height: 0; }
@@ -215,7 +216,11 @@ export const ARRIVAL_STYLES = String.raw`
   .ob-source__act { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; pointer-events: none; }
   .ob-source__act svg { width: 14px; height: 14px; }
   .ob-source .mw-dir-row:hover .ob-source__act.mw-btn { background: var(--nav-press); }
-  .ob-source__act.is-added { min-height: 28px; padding: 0 10px; border-radius: 999px; background: var(--green-soft); color: var(--green); font-size: 12px; font-weight: var(--weight-control, 500); }
+  @media (pointer: coarse) {
+    .chooser-dir .mw-dir-row--meta, .arrival .chooser-search, .arrival .chooser-search input,
+    .ob-source .ob-source__act.mw-btn, .arrival .mw-choice, .arrival .arrival-tools .mw-btn { min-height: 44px; }
+    .arrival .arrival-bar .mw-btn { min-height: 44px; min-width: 44px; }
+  }
   .ob-source__act.is-quiet { color: var(--faint); font-size: 12px; }
   .ob-source .is-unavailable { cursor: default; }
   .ob-source .is-unavailable :is(.mw-dir-row__icon, .mw-dir-row__copy) { opacity: .55; }
@@ -350,6 +355,7 @@ export const ARRIVAL_STYLES = String.raw`
     .mw-bar-context__text, .mw-btn__key { display: none; }
     /* The three blocks never share a cell: the status on its own row, the way back and the actions below it (the actions wrap rather than run under it). */
     html body.immersive-workbench.arrival-page .arrival-bar { grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; gap: 4px 8px; padding-block: 8px max(8px, env(safe-area-inset-bottom)); }
+    .arrival-bar :is(.bar-start, .bar-end) { min-height: 44px; }
     html body.immersive-workbench.arrival-page .arrival-bar .bar-center { grid-column: 1 / -1; grid-row: 1; }
     html body.immersive-workbench.arrival-page .arrival-bar .bar-start { grid-column: 1; grid-row: 2; }
     html body.immersive-workbench.arrival-page .arrival-bar .bar-end { grid-column: 2; grid-row: 2; justify-self: stretch; flex-wrap: wrap; justify-content: flex-end; }
@@ -381,6 +387,10 @@ export const ARRIVAL_STYLES = String.raw`
   }
   .ob-model-form { display: grid; gap: 14px; margin-top: 16px; }
   .ob-model-form .mw-input { width: 100%; }
-  /* Keep the brand glyph and give phone-width controls the wordmark’s room. */
-  @media(max-width:420px){.arrival-brand .mw-wordmark{display:none}}
+  /* Keep the brand glyph and fit the six targets in one row even on a 320px phone. */
+  @media (max-width: 420px) {
+    .arrival-titlebar { gap: 2px; padding-inline: 8px; }
+    .arrival-brand .mw-wordmark { display: none; }
+    .arrival-tools .mw-btn { width: 44px; height: 44px; padding-inline: 0; }
+  }
 `;

@@ -1,3 +1,4 @@
+import { pressSideTool } from "./workbench-bar.js";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -34,14 +35,13 @@ const plugin = (name: string): Surface => ({
 
 const SURFACES: Surface[] = [
   { id: "home", open: async () => {}, ready: visible(".workbench-bar") },
-  { id: "plugin-picker", open: async ({ click }) => { await click("[data-plugin-picker-toggle]"); }, ready: visible("[data-plugin-picker-popover]") },
+  { id: "plugin-picker", open: async ({ click }) => { await click("[data-bar-menu=plugins]"); }, ready: visible("[data-bar-panel=plugins]") },
   { id: "goals-list", open: async ({ showGoalStageList }) => { await showGoalStageList(); }, ready: visible("[data-goal-stage-chrome]") },
   plugin("todo"),
   plugin("pages"),
   {
     id: "assistant",
     open: async browser => {
-      // Opening the Assistant retains the counter width from the closed work line. Let that layout settle before the action.
       await stablePicture(browser, "workbench before opening the Assistant");
       await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: {} }))");
     },
@@ -49,21 +49,21 @@ const SURFACES: Surface[] = [
   },
   {
     id: "side-files",
-    open: async ({ evaluate }) => { await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'files', focus: true } }))"); },
+    open: async browser => { await pressSideTool(browser, "files"); },
     ready: `${visible("[data-side-panel]")} && [...document.querySelectorAll('[data-side-files-list][aria-busy=false] [data-side-file]')].some(row => row.querySelector('span')?.textContent === '试用示例.pdf' && row.getClientRects().length && !row.closest('[hidden]'))`,
   },
   {
     id: "settings-appearance",
     open: async ({ click }) => {
-      await click("[data-personal-menu] [data-directory-open=settings]");
+      await click("#mw-account-menu [data-directory-open=settings]");
       await click("[data-directory-panel=settings] [data-settings-section=appearance]");
     },
     ready: `${visible("[data-work-surface=settings] [data-settings-panel=appearance]")} && !document.querySelector('[data-settings-loading]')`,
   },
   {
     id: "project-settings-general",
-    open: async ({ click, evaluate }) => {
-      await evaluate("document.querySelector('[data-directory-open=project-settings]').click()");
+    open: async ({ click }) => {
+      await click("[data-project-panel] [data-directory-open=project-settings]");
       await click("[data-directory-panel=project-settings] [data-settings-section=general]");
     },
     ready: `${visible("[data-work-surface=project-settings] [data-settings-panel=general]")} && !document.querySelector('[data-settings-loading]')`,
@@ -98,7 +98,7 @@ async function stablePicture(browser: Browser, label: string): Promise<Buffer> {
   const { command, evaluate, sessionId } = browser;
   let previous = "";
   for (let attempt = 0; attempt < 12; attempt++) {
-    await evaluate(`document.fonts.ready.then(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))))
+    await evaluate(`document.fonts.ready.then(() => Promise.all(document.getAnimations().filter(a => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))))
       .then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))`);
     const { data } = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     if (data === previous) return Buffer.from(data, "base64");

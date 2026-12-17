@@ -615,8 +615,8 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.capture.key_code, 13);
   const remappedPage = await (await fetch(`${origin}/settings/${SHELF_PLUGIN_ID}`)).text();
   const remappedDoc = framedSettingsDocument(remappedPage);
-  assert.match(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset>/);
-  assert.doesNotMatch(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset hidden/);
+  assert.match(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset>/);
+  assert.doesNotMatch(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset hidden/);
 });
 
 test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare global chords", () => {
@@ -674,8 +674,8 @@ test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare 
     primitives,
   });
   assert.match(remapped, /⌃⌥E/);
-  assert.match(remapped, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset>/);
-  assert.doesNotMatch(remapped, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset hidden/);
+  assert.match(remapped, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset>/);
+  assert.doesNotMatch(remapped, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset hidden/);
 });
 
 test("Shelf store keeps the wheel when only a hotkey is patched and repairs a bare chord", async () => {

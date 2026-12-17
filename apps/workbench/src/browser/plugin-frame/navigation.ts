@@ -67,7 +67,7 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   const shortcuts = [...owner.querySelectorAll<HTMLElement>("[data-side-keys]")].map(node => node.dataset.sideKeys!).filter(Boolean);
   if (owner.querySelector("[data-global-search-dialog]")) shortcuts.push("Mod+K", "Mod+F");
   // ⌘\ / Ctrl+\ collapses or opens the shell's right side wherever the keyboard is.
-  if (owner.querySelector("[data-side-tabs]")) shortcuts.push("Mod+Backslash");
+  if (owner.querySelector("[data-side-tools]")) shortcuts.push("Mod+Backslash");
   // Only a document with a tab workspace handles navigation. Standalone side views must leave those shortcuts alone.
   const WORKSPACE_SHORTCUTS = ["Mod+BracketLeft", "Mod+BracketRight", "Alt+ArrowLeft", "Alt+ArrowRight", "Mod+Shift+T", "Mod+Shift+Enter"];
   const ownsWorkspace = Boolean(document.querySelector("[data-tab-workspace], .workspace-history"));
@@ -76,7 +76,7 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   // that draws the corresponding control.
   const local = [
     ...(ownsWorkspace ? [...WORKSPACE_SHORTCUTS, "Mod+W", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => "Mod+Digit" + n)] : []),
-    ...(document.querySelector("[data-corner-mainline]") ? ["Alt+BracketLeft"] : []),
+    ...(document.querySelector("[data-project-matters]") ? ["Alt+BracketLeft"] : []),
     ...(document.querySelector("[data-work-bar]") ? ["Alt+L"] : []),
     ...(document.querySelector('[data-directory-open="settings"]') ? ["Mod+Comma"] : []),
   ];

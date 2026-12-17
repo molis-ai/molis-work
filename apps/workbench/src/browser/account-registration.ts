@@ -23,7 +23,7 @@ export function accountRegistration(_L: (text: string) => string, retry: () => P
         dialog.addEventListener('cancel', event => event.preventDefault());
         const message = document.createElement('p'), button = document.createElement('button');
         message.textContent = uiText.text("workbench.account-registration.account-status-unavailable-right-now");
-        button.type = 'button'; button.textContent = uiText.text("common.control.retry");
+        button.type = 'button'; button.className = 'mw-btn mw-btn--secondary'; button.textContent = uiText.text("common.control.retry");
         button.dataset.accountRegistrationRetry = '';
         button.addEventListener('click', () => {
           button.disabled = true;

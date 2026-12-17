@@ -63,6 +63,12 @@ export function createPanes(
 ) {
   const isCurrent = isCurrentTabWorkspace;
 
+  // The stage says so too: while panes stand side by side and no cover is up, its strips stand in the top strip (styles/workbench-frame.ts).
+  const markSplit = () => {
+    const split = workspace.state.panes.length > 1;
+    workspace.root.toggleAttribute("data-split", split);
+    workspace.root.parentElement!.toggleAttribute("data-split", split && !workspace.state.exclusive);
+  };
   const narrow = () => matchMedia("(max-width: 760px)").matches || workspace.root.hasAttribute("data-split-narrow");
   const paneById = (id: string) => workspace.state.panes.find((pane) => pane.id === id);
   // Search and record jumps ask the workspace document. Bind the ask once, before either the
@@ -206,6 +212,12 @@ export function createPanes(
       pane.style.marginRight = leaf.x1 < 99.99 ? TAB_SASH_INSET + "px" : "0";
       pane.style.marginTop = leaf.y0 > 0.01 ? TAB_SASH_INSET + "px" : "0";
       pane.style.marginBottom = leaf.y1 < 99.99 ? TAB_SASH_INSET + "px" : "0";
+      // Where the pane meets the window's own parts (styles/workbench-frame.ts): its strip stands in the top strip, clear of what
+      // is at its two ends, and its sheet shares the bottom bar's edge.
+      pane.toggleAttribute("data-at-top", leaf.y0 <= 0.01);
+      pane.toggleAttribute("data-at-start", leaf.x0 <= 0.01);
+      pane.toggleAttribute("data-at-end", leaf.x1 >= 99.99);
+      pane.toggleAttribute("data-at-foot", leaf.y1 >= 99.99);
     }
   };
   // Splits that cannot all keep their panes' minimum size at this stage size take the narrow layout (VUX-24), not a squeeze.
@@ -239,7 +251,7 @@ export function createPanes(
   phoneWidth.addEventListener("change", onPhoneWidth);
   const layoutSplits = () => {
     syncSplitSizes(
-      (workspace.state.solo && !workspace.ops.soloSide(workspace.state)
+      (workspace.state.solo
         ? { paneId: workspace.state.solo.paneId }
         : workspace.state.layout.tree)!,
     );
@@ -284,7 +296,7 @@ export function createPanes(
           }
         }
         workspace.ops.normalizeLayout(workspace.state);
-        workspace.root.toggleAttribute("data-split", workspace.state.panes.length > 1);
+        markSplit();
         workspace.state.panes.forEach((pane) => {
           if (workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + pane.id + '"]')) return;
           const section = document.createElement("section");
@@ -302,35 +314,16 @@ export function createPanes(
         workspace.exclusiveEl.hidden = true;
         [...workspace.exclusiveEl.children].forEach((child) => workspace.pool.append(child));
       }
-      // However the cover went away (a tab, the Dock, history), its category column goes with it.
+      // However the cover went away (a tab, the bar, history), its category column goes with it.
       workspace.places.leaveCoverDirectory();
       workspace.ops.normalizeLayout(workspace.state);
-      // 独看 ends once the focus goes to another column or the right side opens (or, alone itself, collapses); the side it
-      // collapsed comes back. The right side alone covers the main stage from the body (the side panel is outside the stage).
+      // 独看 ends once the focus goes to another pane or the right side opens; the side it collapsed comes back.
       if (workspace.state.solo) {
-        workspace.ops.settleSolo(workspace.state, workspace.column === "side");
+        workspace.ops.settleSolo(workspace.state);
         if (!workspace.state.solo) workspace.sidePane?.restore();
       }
-      workspace.root.toggleAttribute("data-solo", Boolean(workspace.state.solo) && !workspace.ops.soloSide(workspace.state));
-      document.body.toggleAttribute("data-side-solo", workspace.ops.soloSide(workspace.state));
-      // The right side alone says so at the end of its own strip, with the way back (the main strips draw theirs in renderStrip).
-      let chip = document.querySelector<HTMLElement>("[data-side-solo-chip]");
-      if (!workspace.ops.soloSide(workspace.state)) chip?.remove();
-      else if (!chip) {
-        chip = workspace.strip.stripButton(
-          "tab-solo-chip side-solo-chip",
-          "maximize",
-          globalThis.t.text("workbench.tab-workspace-panes.one-pane-show-all"),
-          { sideSoloChip: "" },
-        );
-        chip.addEventListener("click", () => {
-          workspace.menus.toggleSolo();
-          apply();
-          persist();
-        });
-        document.querySelector<HTMLElement>("[data-side-tabs]")?.before(chip);
-      }
-      workspace.root.toggleAttribute("data-split", workspace.state.panes.length > 1);
+      workspace.root.toggleAttribute("data-solo", Boolean(workspace.state.solo));
+      markSplit();
       const chromeTabs = workspace.state.panes.length < 2;
       if (workspace.titlebarStrip) {
         workspace.titlebarStrip.hidden = !chromeTabs;
@@ -437,8 +430,6 @@ export function createPanes(
         if (!section) return;
         section.classList.toggle("is-focused", pane.id === workspace.state.focusedPaneId);
 
-        const closePane = section.querySelector<HTMLElement>("[data-tab-pane-close]");
-        if (closePane) closePane.hidden = workspace.state.panes.length < 2;
         const inStrip = section.querySelector<HTMLElement>("[data-tab-strip]");
         const useTitlebar = chromeTabs && workspace.titlebarStrip && pane.id === workspace.state.focusedPaneId;
         if (useTitlebar) {

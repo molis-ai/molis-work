@@ -127,13 +127,7 @@ export function createEditing(
           read: (suffix, body, signal) => molisWorkRequest(page.route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
           navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
           market: () => page.tabWorkspace?.setExclusive("market"),
-          picker: () => {
-            const toggle = document.querySelector<HTMLElement>("[data-plugin-picker-toggle]");
-            const popover = document.querySelector<HTMLElement>("[data-plugin-picker-popover]");
-            if (toggle) {
-              if (popover?.hidden !== false) toggle.click();
-            } else page.tabWorkspace?.setExclusive("market");
-          },
+          picker: () => setTimeout(() => document.querySelector<HTMLElement>('[data-bar-menu="plugins"]')?.click()),
           write: () => page.assistantIsland?.toNow(),
           settingsHref: (section) => page.route("/settings/" + section),
           offers: () => ({ refresh() {}, clear() {} }),

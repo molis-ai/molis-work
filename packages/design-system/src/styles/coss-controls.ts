@@ -121,11 +121,6 @@ export const COSS_CONTROL_STYLES = `
   .project-delete-dialog::backdrop {
     background: var(--scrim);
   }
-  .navigator-project-menu-popover {
-    border: 1px solid var(--control-border);
-    border-radius: var(--radius-surface);
-    box-shadow: var(--control-shadow);
-  }
   kbd {
     display: inline-flex;
     align-items: center;

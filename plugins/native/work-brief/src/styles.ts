@@ -70,5 +70,6 @@ export const WORK_BRIEF_STYLES = `
 .wb-head-actions{justify-content:flex-start}
 .wb-frame .mw-frame__header{flex-wrap:wrap}
 .wb-frame .mw-frame__header>:first-child{flex:1 1 100%}
+.wb-frame .mw-frame__action{min-width:0;max-width:100%}
 }
 `;

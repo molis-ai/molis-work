@@ -164,13 +164,17 @@ async function openSurfaceSession(ctx: SurfaceCtx, sessionKey: string, query = "
     if (!knownRow && !revalidate) {
       const status = ctx.detailEl.querySelector<HTMLElement>('[role="status"]')!;
       status.role = "alert";
-      molisWorkRequest.show(status, err, uiText.text("workbench.sessions.read-failed"));
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
-      retry.textContent = uiText.text("common.control.retry");
-      retry.onclick = () => void openSurfaceSession(ctx, sessionKey, query);
-      status.append(" ", retry);
+      const again = () => void openSurfaceSession(ctx, sessionKey, query);
+      molisWorkRequest.show(status, err, uiText.text("workbench.sessions.read-failed"), { retry: again });
+      // A failure that names its own next step offers it in the view; otherwise the read can simply be tried again.
+      if (!stepOf(err)) {
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
+        retry.textContent = uiText.text("common.control.retry");
+        retry.onclick = again;
+        status.append(" ", retry);
+      }
       return;
     }
     if (knownRow && !revalidate) {

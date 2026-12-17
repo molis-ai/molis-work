@@ -1,11 +1,11 @@
 import { readPagesText as localized } from "./ui-text-safe.js";
+import { TEMPLATE_CARDS } from "./template-cards.js";
 import type { PagesBody } from "./contract.js";
 
 interface PagesTemplate {
-  readonly id: string;
+  readonly id: keyof typeof TEMPLATE_CARDS;
   readonly title: string;
   readonly summary: string;
-  readonly icon: "calendar" | "rows" | "flag" | "file" | "refresh" | "user" | "target" | "alert" | "code" | "eye";
   readonly body: PagesBody;
 }
 
@@ -110,7 +110,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "meeting-notes",
     title: "会议纪要",
     summary: "信息、出席、议程、结论、行动项",
-    icon: "calendar",
     body: doc([
       toc(),
       heading(2, "信息"),
@@ -130,7 +129,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "weekly-report",
     title: "周报",
     summary: "完成、进行中、下周、风险",
-    icon: "rows",
     body: doc([
       heading(2, "完成"),
       tasks(["做成了什么"]),
@@ -146,7 +144,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "project-plan",
     title: "项目计划",
     summary: "目标、团队、里程碑、范围",
-    icon: "flag",
     body: doc([
       heading(2, "目标"),
       callout("cyan", paragraph("做成之后，外面会看见什么。")),
@@ -162,7 +159,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "prd",
     title: "PRD",
     summary: "背景、用户故事、验收",
-    icon: "file",
     body: doc([
       heading(2, "背景"),
       callout("gray", paragraph("为什么现在做。")),
@@ -176,7 +172,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "sprint-retro",
     title: "迭代回顾",
     summary: "做得好、改进、行动",
-    icon: "refresh",
     body: doc([
       heading(2, "做得好"),
       bullets(["值得留下的"]),
@@ -190,7 +185,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "user-interview",
     title: "用户访谈",
     summary: "问题、洞察、原话",
-    icon: "user",
     body: doc([
       heading(2, "对象"),
       callout("cyan", paragraph("先写清对方是谁，再问。")),
@@ -207,7 +201,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "okr",
     title: "OKR",
     summary: "目标与关键结果",
-    icon: "target",
     body: doc([
       heading(2, "目标"),
       paragraph("这周期要抵达的方向。"),
@@ -219,7 +212,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "postmortem",
     title: "复盘",
     summary: "经过、根因、改进",
-    icon: "alert",
     body: doc([
       heading(2, "经过"),
       callout("orange", paragraph("按时间写下发生了什么。")),
@@ -233,7 +225,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "tech-design",
     title: "技术方案",
     summary: "架构、取舍、计划",
-    icon: "code",
     body: doc([
       heading(2, "问题"),
       paragraph("要解什么。"),
@@ -250,7 +241,6 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
     id: "competitor",
     title: "竞品分析",
     summary: "档案、对比、SWOT",
-    icon: "eye",
     body: doc([
       heading(2, "档案"),
       bullets(["产品：", "谁在用：", "他们怎么讲自己："]),
@@ -270,37 +260,11 @@ export const PAGES_TEMPLATES: readonly PagesTemplate[] = [
   },
 ];
 
-const TEMPLATE_TITLE_KEYS: Readonly<Record<string, string>> = {
-  "meeting-notes": "pages.template.meeting-notes.title",
-  "weekly-report": "pages.template.weekly-report.title",
-  "project-plan": "pages.template.project-plan.title",
-  prd: "pages.template.prd.title",
-  "sprint-retro": "pages.template.sprint-retro.title",
-  "user-interview": "pages.template.user-interview.title",
-  okr: "pages.template.okr.title",
-  postmortem: "pages.template.postmortem.title",
-  "tech-design": "pages.template.tech-design.title",
-  competitor: "pages.template.competitor.title",
-};
-
-const TEMPLATE_SUMMARY_KEYS: Readonly<Record<string, string>> = {
-  "meeting-notes": "pages.template.meeting-notes.summary",
-  "weekly-report": "pages.template.weekly-report.summary",
-  "project-plan": "pages.template.project-plan.summary",
-  prd: "pages.template.prd.summary",
-  "sprint-retro": "pages.template.sprint-retro.summary",
-  "user-interview": "pages.template.user-interview.summary",
-  okr: "pages.template.okr.summary",
-  postmortem: "pages.template.postmortem.summary",
-  "tech-design": "pages.template.tech-design.summary",
-  competitor: "pages.template.competitor.summary",
-};
-
 function localizedTemplate(item: PagesTemplate): PagesTemplate {
   return {
     ...item,
-    title: localized(TEMPLATE_TITLE_KEYS[item.id], item.title),
-    summary: localized(TEMPLATE_SUMMARY_KEYS[item.id], item.summary),
+    title: localized(TEMPLATE_CARDS[item.id].title.key, item.title),
+    summary: localized(TEMPLATE_CARDS[item.id].summary.key, item.summary),
   };
 }
 

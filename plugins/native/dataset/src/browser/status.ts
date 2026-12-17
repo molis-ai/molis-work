@@ -31,14 +31,4 @@ export function installStatus(page: DatasetPage): void {
     el.statusEl.dataset.mwState = stateOf();
     el.statusEl.textContent = wordOf();
   };
-
-  // Keep confirmation dialogs usable while preventing competing editor commands.
-  page.setBusy = (value) => {
-    if (!scope.alive) return;
-    s.busy = value;
-    el.workspace.inert = value;
-    el.list.inert = value;
-    el.bench.setAttribute("aria-busy", String(value));
-    if (s.selected) page.paintStatus(s.selected);
-  };
 }

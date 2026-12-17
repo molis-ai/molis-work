@@ -12,6 +12,7 @@ interface Clients {
   project: typeof import("./project/entry.js");
   crossSpace: typeof import("./cross-space.js");
   sync: typeof import("./sync/entry.js");
+  storage: typeof import("./storage/entry.js");
 }
 
 // Keep the synchronous path for an already opened section. Concurrent requests share

@@ -50,9 +50,7 @@ export function observePluginFrames(server: Server) {
     if (observer && request.method === "GET") {
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store", "access-control-allow-origin": "null" });
       response.end(`import mount from ${JSON.stringify(path + "?original")};
-        export default function (host) { ${observer}
-          return mount(host);
-        }`);
+        export default function (host) { ${observer} }`);
     } else if (source && request.method === "GET" && request.url === "/assets/molis-work-plugin-frame.js") {
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-store" });
       response.end("(()=>{\n" + source + "\n})();\n" + renderPluginFrameClientScript());
@@ -60,8 +58,9 @@ export function observePluginFrames(server: Server) {
   });
   return {
     setFrameInitScript(value: string) { source = value; },
-    observePageClient(plugin: string, body: string) {
-      observers.set("/assets/molis-work-plugins/" + encodeURIComponent(plugin) + ".js", body);
+    observePageClient(plugin: string, body: string, when: "before" | "mounted" = "before") {
+      const script = when === "mounted" ? `const page = mount(host);\n${body}\nreturn page;` : body + "\nreturn mount(host);";
+      observers.set("/assets/molis-work-plugins/" + encodeURIComponent(plugin) + ".js", script);
     },
   };
 }

@@ -32,6 +32,45 @@ export interface WebInstallationDiagnostics {
   }>;
 }
 
+/**
+ * 设置 › 存储占用, in bytes. `null` is a place that could not be read; one with nothing in it is 0. Only the account in use is measured:
+ * what other accounts and the team spaces keep on this device (`spaces/`, `teams/`) is in no number here.
+ */
+export interface WebStorageUse {
+  /** The catalog's order, then what is in the recycle bin, which still takes its space. */
+  readonly partitions: readonly WebPartitionStorageUse[];
+  /**
+   * What belongs to no one partition or cannot be told apart: the Home's own libraries, search and work records, installed packages, the bodies
+   * of Feed's evidence, an attachment several plugins or partitions keep together, and what is still being written, copied or deleted.
+   */
+  readonly shared: number | null;
+}
+
+export interface WebPartitionStorageUse {
+  readonly partition_id: string;
+  readonly title: string;
+  readonly personal: boolean;
+  readonly recycled: boolean;
+  /** Every plugin with something here, also one that is off or was removed and left its data. */
+  readonly plugins: readonly WebPluginStorageUse[];
+  /** The platform's own part: the main library, the platform's files, the 成果库's originals and, in the personal space, what the Assistant was given. */
+  readonly platform: number | null;
+  /** The person's own files in the partition's default output folder. */
+  readonly outputs: number | null;
+}
+
+export interface WebPluginStorageUse {
+  readonly plugin_id: string;
+  /** `null` when nothing left on this device says the plugin's name. */
+  readonly title: string | null;
+  /** Its library. */
+  readonly data: number | null;
+  /** Its own files and what the person attached in its conversations. */
+  readonly files: number | null;
+  /** Its fixed versions. A published one counts where its original is, never in the projects that reference it. */
+  readonly fixed: number;
+}
+
 /** One periodic task of the Host (W4-09): its Chinese title, how often it runs and how its last run went. */
 export interface WebPeriodicTask {
   readonly id: string;

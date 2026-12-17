@@ -25,6 +25,7 @@ import { renderDiagnosticsSettings } from "./settings-call-diagnostics.js";
 import { renderUpdateSettings } from "./settings-update.js";
 export { renderUpdateSettings } from "./settings-update.js";
 import { renderSyncSettings } from './settings-sync.js';
+import { renderStorageSettings } from "./settings-storage.js";
 import { createCapabilitiesRenderer } from "./settings-capability-library.js";
 import { renderRuntimeSettings } from "./settings-runtimes.js";
 import { renderProjectSettings } from "./settings-project-manager.js";
@@ -81,6 +82,7 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   memory: ({ view }) => renderMemorySettings({ scope: "personal", projectId: null, projects: view.projects }),
   "work-records": ({ view }) => renderWorkRecordsSettings({ projects: view.projects }),
   sync: ({ primitives: { readText } }) => renderSyncSettings(readText),
+  storage: ({ contextProject }) => renderStorageSettings(contextProject?.project_id ?? null),
   models: ({ view, primitives: { readText, escapeHtml } }) => view.model_settings
     ? renderModelSettingsDocument({ ...view.model_settings, primitives: { readText, escape: escapeHtml, icon: modelIcon } }) : "",
   assistant: ({ primitives: { readText }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null }),

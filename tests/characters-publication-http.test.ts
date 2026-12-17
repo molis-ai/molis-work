@@ -40,7 +40,9 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
     assert.equal(response.status, 200);
     const { catalog, role_tools } = await response.json() as { catalog: CharacterRoleCatalog; role_tools: string[] };
     for (const tool of ["ask-user", "read-file", "list", "search"]) assert.ok(role_tools.includes(tool), tool);
-    for (const tool of ["write", "edit-file", "run-command"]) assert.ok(!role_tools.includes(tool), tool);
+    // A read-write folder given for one round lets the Assistant edit there, each change reviewed (user 2026-12-16); commands stay out.
+    for (const tool of ["write", "edit-file"]) assert.ok(role_tools.includes(tool), tool);
+    assert.ok(!role_tools.includes("run-command"), "run-command");
     return catalog;
   };
   const a = (method: string, path: string, body?: unknown, authorized = true) => request(first.project_id, method, path, body, authorized);

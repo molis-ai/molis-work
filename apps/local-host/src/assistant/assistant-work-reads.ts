@@ -14,7 +14,7 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
-import { projectAssistantReview } from "./assistant-review-words.js";
+import { describeReview, projectAssistantReview } from "./assistant-review-words.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { roundModel, workView } from "./assistant-work-view.js";
 import { storedCharacter } from "./assistant-characters.js";
@@ -66,7 +66,7 @@ export class AssistantWorkReads {
    * The rounds run in the Assistant's own session, a page at a time (the latest page, or the one before the round `before` names):
    * none is dropped, `earlier_rounds` says where the page before this one ends.
    */
-  async assistantPart(work: StoredWork, before?: string): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
+  async assistantPart(work: StoredWork, before?: string): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; withdrawn_reviews?: AssistantWorkView["withdrawn_reviews"]; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
     memory: Map<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>;
     queued: Pick<AssistantWorkView, "queued_inputs"> }> {
     const host = await this.ports.host();
@@ -93,7 +93,18 @@ export class AssistantWorkReads {
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     // What each run really took from memory, from the runtime's own event.
     const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
-    return { rounds, ...earlier, sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
+    const withdrawn: NonNullable<AssistantWorkView["withdrawn_reviews"]> = work.archived || rounds.at(-1)?.phase === "stopped" ? host.reviews.list(ownerOf(work), "rejected").flatMap(request => {
+      if (request.run?.session_id !== work.session_id) return [];
+      const receipt = host.reviews.receipt(request.review_id);
+      return receipt?.source?.kind === "person" && receipt.source.handoff && !receipt.delivery_error
+        ? [{ review_id: request.review_id, version: request.reference.version, run_id: request.run?.run_id ?? null,
+          summary: describeReview(request.document).summary }] : [];
+    }) : [];
+    if (work.step_answer?.handoff) {
+      const { review_id, version, run_id, summary } = stepReview({ step_gate: work.step_answer.handoff })[0]!;
+      withdrawn.push({ review_id, version, run_id, summary });
+    }
+    return { rounds, ...earlier, ...(withdrawn.length ? { withdrawn_reviews: withdrawn } : {}), sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
       queued: queuedInputs(session),
       ...sessionProblem(recovery, rounds, session) };
   }
@@ -401,7 +412,7 @@ export class AssistantWorkReads {
     // Keep the opening separate from SDK envelopes. Later supplements and receipts retain their own authors.
     const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
     if (first >= 0 && (round.handover || round.opening || round.written_by === "host")) turns[first] = { ...turns[first]!, text };
-    return { run_id: round.run_id, text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
+    return { run_id: round.run_id, ...(round.folder ? { folder: round.folder } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
       materials: round.materials.map(({ text: _text, ...rest }) => {
         if (rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image)) return { ...rest, expired: true };
         const name = rest.method && labels?.get(methodKey(rest.method));
@@ -438,6 +449,7 @@ function openingText(round: StoredRound): string {
     case "scheduled": return readWorkbenchRef(scheduledMessage({ label: event.label, text: round.text }));
     case "report": return event.tasks.map(task => [readWorkbenchRef(reportedTask(task)), task.detail].filter(Boolean).join("\n")).join("\n");
     case "handback": return event.results.map(from => readWorkbenchRef(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
+    case "folder-answer": return "";
     case "parked-answer": return readWorkbenchText("workbench.assistant-parked-answer.resume");
     case "reask": return readWorkbenchText("workbench.agent-question-card.ask-again");
     default: return round.text;

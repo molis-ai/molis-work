@@ -1134,9 +1134,35 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
   optionalType = "number";
   await inspect();
   assert.equal((await queue.matchRule(await toolPermission(), false))?.source.id, granted.grantId, "an optional definition can change");
+  const details = (change: object = {}) => local.web.post<import("@molis-ai/molis-work-contracts/services/connector-host").McpTrustDetails>(
+    "/api/settings/connectors/methods/mcp/trust", { server_id: id, details: true, ...change });
+  const first = await details();
+  assert.deepEqual(first.reads, ["echo"]);
+  assert.deepEqual(first.remembered, [{ tool: "append", grants: [granted.grantId] }]);
+  await assert.rejects(details({ revoke: "append", grants: ["not-this-permission"] }), { status: 400 });
+  assert.ok(await queue.matchRule(await toolPermission(), false));
+  const revoked = await details({ revoke: "append", grants: first.remembered[0]!.grants, identity: first.identity });
+  assert.deepEqual(revoked.remembered, []);
+  assert.ok(revoked.ask.includes("append"));
+  assert.equal(revoked.enabled, true);
+  assert.equal(await queue.matchRule(await toolPermission(), false), undefined);
+  const old = await permissions.recordGrant(user, { scope: { kind: "home" }, subjectKey: "assistant", capability: before.capability,
+    origin: "explicit_grant", source: "approval_card", coverage: before.lasting!.coverage });
   requiredType = "number";
   await inspect();
   assert.equal(await queue.matchRule(await toolPermission(), false), undefined, "the required type changed behind the same reference");
+  const expired = await details();
+  assert.deepEqual(expired.remembered, [{ tool: "append", grants: [old.grantId], expired: true }]);
+  assert.ok(expired.ask.includes("append"));
+  const current = await toolPermission();
+  const fresh = await permissions.recordGrant(user, { scope: { kind: "home" }, subjectKey: "assistant", capability: current.capability,
+    origin: "explicit_grant", source: "approval_card", coverage: current.lasting!.coverage });
+  await assert.rejects(details({ revoke: "append", grants: [old.grantId], identity: first.identity }), { status: 400 });
+  const after = await details({ revoke: "append", expired: true, grants: [old.grantId], identity: first.identity });
+  assert.deepEqual(after.remembered, [{ tool: "append", grants: [fresh.grantId] }]);
+  assert.ok(!after.ask.includes("append"));
+  assert.equal((await queue.matchRule(current, false))?.source.id, fresh.grantId);
+  assert.equal(await queue.matchRule(before, false), undefined);
   const waiting = local.host.homeActionClient().invoke(user, target, { message: "before withdrawal" });
   const stopped = assert.rejects(waiting, { code: "actions.outcome_unknown" });
   await remote.called;

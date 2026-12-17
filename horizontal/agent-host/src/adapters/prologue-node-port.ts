@@ -1,3 +1,4 @@
+import { acknowledgeWrites, checkHandoffWrite, handoffWrites, readHandoffWrite } from "./prologue-handoff.js";
 import type { SavedRefusal } from "./prologue-refusals.js";
 import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
@@ -27,7 +28,7 @@ import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import type { TrackTextRun } from "./prologue-inference.js";
-import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentReviewReceipt, type AgentRunRef, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
@@ -275,12 +276,17 @@ export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state
 
 /** Sessions: created with their Host index, restored with their runs, read for their status only. */
 function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
-  const open = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
+  const open = async (ref: AgentSessionRef) => {
     if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Execution session belongs to another runtime", { key: "common.error.invalid" });
     const index = await deps.index.read(ref.session_id);
     const session = index && await deps.runtime.sessions.open(index.ref);
     if (!index?.owner || !session || !["active", "archived"].includes(session.state)) throw agentErrors.session_unknown("Execution session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
     return { index, session };
+  };
+  const carried = async (ref: AgentSessionRef, owner: SessionIndex["owner"]) => {
+    const { index } = await open(ref);
+    if (!sameSessionOwner(index.owner, owner)) throw agentErrors.history_scope("Handoff belongs to another owner", { key: "common.error.forbidden" });
+    return index.handoff_effects ?? [];
   };
   const read: NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]>["read"] = async ref => {
     const { index, session } = await open(ref);
@@ -297,6 +303,35 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   };
   return {
     lifecycle: {
+      async handoffWrites(ref) {
+        const { index } = await open(ref);
+        return handoffWrites(deps.runtime, index.ref.id, index.handoff_effects ?? []);
+      },
+      async readHandoffWrites(ref, owner) {
+        const ids = await carried(ref, owner);
+        return Promise.all(ids.map(id => readHandoffWrite(deps.runtime, id)));
+      },
+      async checkHandoffWrite(ref, owner, id) {
+        if (!(await carried(ref, owner)).includes(id)) throw agentErrors.history_scope("Write outside this handoff", { key: "common.error.forbidden" });
+        return checkHandoffWrite(deps.runtime, id);
+      },
+      async handoff(ref, key, title, writes) {
+        const { index, session } = await open(ref);
+        // An archived source can only replay. The SDK verifies the key and returns the original list, including settled writes.
+        const { sessionSuccessor: next, checkFirst } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key,
+          boards: [], ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) }) })
+          .catch(error => {
+            if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT")
+              throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.conflict" });
+            throw error;
+          });
+        const saved = await deps.index.read(next.id);
+        if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
+        const ids = checkFirst.map(item => item.effect.id);
+        if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [], handoff_effects: ids });
+        deps.state.sessions.set(next.id, next);
+        return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id, checkFirst: ids };
+      },
       async readOwner(ref) {
         if (ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id)
           throw agentErrors.session_unknown("Original session reference belongs to another runtime", { key: "common.error.invalid" });

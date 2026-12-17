@@ -30,6 +30,8 @@ export interface IssueModelBehavior {
   /** Issue's naming call is held until resolved: the capture stays "organizing" meanwhile. */
   firstReply?: Promise<void>;
   /** Issue's naming call: too little to go on, so the one question comes back. In the Assistant: one free-text question. */
+  /** A structured ask-user card on the next ordinary Assistant call, before the scripted reply. */
+  folderQuestion?: string;
   question?: "free-text";
   unavailable?: boolean;
   title?: string;
@@ -75,9 +77,12 @@ export async function issueModel(t: TestContext, home: string, behavior: IssueMo
     requests.push(body);
     const ask = { name: "ask-user", input: { why: ISSUE_ASK } };
     // One planned tool call per model turn; after the plan, the round ends in words.
+    const folder = behavior.folderQuestion;
+    if (folder) delete behavior.folderQuestion;
     const plan = behavior.replyText ? [] : behavior.remember ? [{ name: "remember", input: { ...behavior.remember, scope: "personal" } }]
       : behavior.question === "free-text" ? [ask] : [];
-    response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(plan[turn++], behavior.replyText));
+    response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(folder ? { name: "ask-user", input: { why: folder,
+      questions: [{ id: "project-folder", type: "text", prompt: folder, required: false }] } } : plan[turn++], behavior.replyText));
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   t.after(async () => { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve()));

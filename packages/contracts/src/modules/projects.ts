@@ -244,6 +244,8 @@ export interface ProjectDirectoryPage {
  * access and grants, so a folder set read-only, revoked or removed is refused at once. Not `placement`, which names the partition an object is in.
  */
 export interface RunDirectories {
+  /** A writable folder in this round still requires a fresh approval for each file change. */
+  review_each_change?: true;
   /** The `ProjectDirectories.revision` read when the run started. */
   directories_revision: string;
   /** The default directory's `workspace_id`. */

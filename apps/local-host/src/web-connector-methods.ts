@@ -1,13 +1,15 @@
 import { handleConnectorLocalHttp } from "./web-connector-local.js";
-import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { mcpToolTarget } from "@molis-ai/molis-work-service-agent-host";
+import { mcpToolEffect, type AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { connectorErrors, type McpTrustDetails } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, requestAbortSignal, requestHost, respondLocalWebRefusal, sendLocalWebJson, writeLocalJson } from "./web-http.js";
-import { capability, isDirectHuman, mcpReadTrust, subjectKeyOf, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, isDirectHuman, mcpReadTrust, permissionScopeKey, subjectKeyOf, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { captureMcpOperationSource, completeMcpAuthorization, inspectMcpConnection, startMcpConnection, type StartMcpConnectionInput } from "./connectors/mcp-transport.js";
 import { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
 import { connectorAuthorizationEnded } from "./connectors/oauth.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connectors/outbound-mcp.js";
+import { readConnectorMcpSeen, connectorMcpCapabilityId, connectorMcpResourceCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connectors/outbound-mcp.js";
 import { EXTERNAL_MCP_PERMISSION } from "./connectors/outbound-mcp.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -55,8 +57,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       const body = await readLocalWebBody(request);
       assertCurrent();
       if (url.pathname === `${PREFIX}/trust`) {
-        const enabled = await mcpTrustSetting(localHost, home, body, assertCurrent);
-        sendLocalWebJson(response, 200, { enabled });
+        sendLocalWebJson(response, 200, await mcpTrustSetting(localHost, home, body, assertCurrent));
         return true;
       }
       if (url.pathname === `${PREFIX}/complete` && typeof body.returned_url === "string") {
@@ -127,21 +128,24 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
 /** POST /trust reads without enabled. The authenticated settings entry supplies the person, never the body. */
 async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Record<string, unknown>, assertCurrent: () => void) {
   const caller = localPersonCaller(undefined, []), permissions = host.permissions?.service;
-  const { server_id: serverId, project_id: projectId, enabled } = body;
-  if (!permissions || !isDirectHuman(caller) || enabled !== undefined && caller.allowed_effects) {
+  const { server_id: serverId, project_id: projectId, enabled, revoke } = body;
+  if (!permissions || !isDirectHuman(caller) || (enabled !== undefined || revoke !== undefined) && caller.allowed_effects) {
     throw new ActionError("actions.forbidden", "Only the person can change MCP trust", { text_key: "common.error.forbidden" });
   }
   if (typeof serverId !== "string" || !serverId || serverId.includes(":")
     || projectId !== undefined && (typeof projectId !== "string" || !projectId)
-    || enabled !== undefined && typeof enabled !== "boolean") {
+    || enabled !== undefined && typeof enabled !== "boolean"
+    || revoke !== undefined && (enabled !== undefined || typeof revoke !== "string" || !revoke || body.details !== true)) {
     throw connectorErrors["connector.mcp.configuration"]("Invalid MCP trust setting", { key: "common.error.invalid" });
   }
   const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
-  const project = projectId && (await (await host.projectMcp.library())?.catalog?.())?.find(
+  const library = projectId ? await host.projectMcp.library() : undefined;
+  const project = (await library?.catalog?.())?.find(
     row => row.owner.project_id === projectId && row.server.id === serverId);
   if (projectId && !project) throw connectorErrors["connector.mcp.configuration"]("Unknown project MCP server", { key: "workbench.connectors.error.project-missing" });
   const connector = project ? undefined : await captureMcpOperationSource(home, serverId);
   const identity = project ? project.server.connection_identity : connector!.identity;
+  if (body.identity !== undefined && identity !== body.identity) throw new ActionError("actions.provider_changed", "MCP server changed", { text_key: "common.error.conflict" });
   const check = () => { assertCurrent(); connector?.check(); };
   check();
   if (enabled !== undefined) {
@@ -156,7 +160,40 @@ async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Rec
     else host.connectorMcp!.sync();
     check();
   }
-  return !!mcpReadTrust(permissions, scope, serverId, identity);
+  const trusted = !!mcpReadTrust(permissions, scope, serverId, identity);
+  if (body.details !== true) return { enabled: trusted };
+  // Use the same local listings as discovery. Opening settings must never start a server or call a tool.
+  const base = { server: serverId, scope, connection_identity: identity };
+  const tools: AgentMcpToolFacts[] = project
+    ? (await library?.tools?.(project.owner) ?? []).filter(tool => tool.server === serverId && tool.connection_identity === identity).map(tool => ({ ...tool, scope }))
+    : (readConnectorMcpSeen(home)[serverId]?.tools ?? []).map(tool => ({ ...base, tool: tool.name, input_schema: tool.input_schema, annotations: tool.annotations }));
+  check();
+  const grants = permissions.listGrantsSync({ scopeKey: permissionScopeKey(scope), capabilityPrefix: capability.mcpTool(serverId, ""), effect: "allow" })
+    .filter(grant => grant.source === "approval_card" && grant.coverage?.kind === "mcp-tool" && grant.coverage.server === serverId);
+  const result: McpTrustDetails = { enabled: trusted, identity, reads: [], remembered: [], ask: [] };
+  const targets = new Map(tools.map(facts => [facts.tool, mcpToolTarget(facts).key]));
+  for (const grant of grants) {
+    const tool = grant.coverage?.tool;
+    if (typeof tool !== "string" || !tool) continue;
+    const expired = grant.capability !== targets.get(tool);
+    const group = result.remembered.find(row => row.tool === tool && !!row.expired === expired);
+    if (group) group.grants.push(grant.grantId);
+    else result.remembered.push({ tool, grants: [grant.grantId], ...(expired ? { expired: true } : {}) });
+  }
+  if (revoke !== undefined) {
+    // Recheck the exact group shown. Revoking an old schema must leave a new approval for this name intact.
+    const group = result.remembered.find(row => row.tool === revoke && row.expired === body.expired);
+    if (!group || JSON.stringify(body.grants) !== JSON.stringify(group.grants)) throw new ActionError("actions.provider_changed", "MCP grants changed", { text_key: "common.error.conflict" });
+    for (const id of group.grants) { check(); await permissions.revoke(caller, id); }
+    result.remembered.splice(result.remembered.indexOf(group), 1);
+  }
+  for (const { tool, annotations } of tools) {
+    const read = mcpToolEffect(annotations, true) === "read";
+    if (read) result.reads.push(tool);
+    if ((!read || !trusted) && !result.remembered.some(row => row.tool === tool && !row.expired)) result.ask.push(tool);
+  }
+  check();
+  return result;
 }
 
 /** A connection never listed before is listed once, then used through the directory like any other. */

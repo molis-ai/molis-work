@@ -1,6 +1,6 @@
 {
   "revision": "5cf0735e13baf480e1c5930ad1679936b877b4e4",
-  "generatedAt": "2026-12-17T20:23:35Z",
+  "generatedAt": "2026-12-17T20:45:53Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6650,17 +6650,19 @@
         "3355",
         "3365",
         "3371",
-        "3372"
+        "3372",
+        "3373"
       ],
       "openPrs": [
         "3355",
         "3365",
         "3371",
-        "3372"
+        "3372",
+        "3373"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3355 codex/129-2-deliver-schedule、#3365 codex/129-2-deliver-reading-v2、#3371 codex/129-2-deliver-input-formats-v2、#3372 codex/129-2-deliver-frame-modal-v2。此前本批受影响测试发现工作台动效和字号偏离现有规范，校正发布入口、目录及角标三个取值。其余页面迁移、旧路径清理和完整验收仍在进行。",
+      "note": "开放 PR：#3355 codex/129-2-deliver-schedule、#3365 codex/129-2-deliver-reading-v2、#3371 codex/129-2-deliver-input-formats-v2、#3372 codex/129-2-deliver-frame-modal-v2、#3373 codex/129-2-deliver-spark-width-v2。此前本批受影响测试发现工作台动效和字号偏离现有规范，校正发布入口、目录及角标三个取值。其余页面迁移、旧路径清理和完整验收仍在进行。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

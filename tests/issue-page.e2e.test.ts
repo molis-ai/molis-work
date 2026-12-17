@@ -41,3 +41,25 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   assert.equal(items[0]?.title, "Saved from capture");
   assert.equal((await capture.read(items[0]!.id)).description, raw);
 });
+
+test("closing a nested capture frame keeps the next Tab in the visible workbench", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded");
+  assert.ok(browser);
+  const capture = await issueView(t, browser);
+  await capture.viewport(1440);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
+  await capture.go(ISSUES_PAGE);
+  await capture.chord();
+  await capture.until("$('[data-issue-composer] textarea')?.checkVisibility()");
+  await capture.press("[data-issue-composer] textarea");
+  await capture.composerFocused();
+
+  await browser.click("[data-side-toggle]");
+  await browser.waitFor("document.querySelector('[data-side-panel]').hidden");
+  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  assert.equal(await browser.evaluate("document.hasFocus() && document.activeElement.matches('[data-side-toggle]')"), true);
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await browser.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, browser.sessionId);
+  }
+  await browser.waitFor("document.hasFocus() && document.activeElement.matches(':focus-visible:not(body,[data-side-toggle])') && document.activeElement.checkVisibility()");
+});

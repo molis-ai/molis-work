@@ -6,6 +6,8 @@
 
 The settings installer and in-page install sheet use the same replacement preview. A changed package under the installed UUID shows any author-label change and explains which data, grants and connected accounts it takes over. Both surfaces use the existing confirmation.
 
+插件选择面板关上后，迟到的响应只归还临时文案引用，不再重画入口。从面板打开插件、折叠侧栏或退出侧栏中的弹层后，键盘焦点留在仍可见的控件上。
+
 ## 一次典型调用
 
 Local Host 提供页面模型和操作端口；Workbench renderer 组合公共样式、导航与 Plugin UI，浏览器脚本处理选择、滚动恢复、刷新和请求。平台工作终端零件（xterm 画面、面板的开关与重开、连接与自动补全）在 `src/terminal/`；`src/terminal-client.ts` 组合终端视图和页面连接，复用页面语言服务。`pnpm build:pty-client` 通过[终端构建脚本](../../scripts/build-pty-client.mjs)打包并保留 xterm 署名。子路径 `@molis-ai/molis-work-app-workbench/terminal` 为测试提供公开入口。

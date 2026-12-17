@@ -58,7 +58,8 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     // A circle sees to its own panel; something elsewhere that adds to what this one shows (`data-bar-keeps`) leaves it open.
     if (path.some((node) => node instanceof Element && (node.matches("[data-bar-menu]") || node.getAttribute("data-bar-keeps") === shown))) return;
     const goes = path.some((node) => node instanceof Element && node.matches("a[href], [data-work-surface-open], [data-directory-open], [data-global-search-open]"));
-    if (goes || !path.includes(panel(shown)!)) close();
+    const menu = panel(shown)!;
+    if (goes || !path.includes(menu)) close(goes && menu.contains(document.activeElement));
   });
   document.addEventListener("keydown", (event) => {
     if (!shown || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return;

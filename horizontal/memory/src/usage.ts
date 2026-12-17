@@ -4,7 +4,7 @@ import { MEMORY_CONSUMERS, type MemoryUseRecord } from "@molis-ai/molis-work-con
 /** A recent-reference summary. The Run remains the owner of every individual model call. */
 export function memoryUses(receipt: AgentMemoryUseReceipt): MemoryUseRecord[] {
   const consumer = MEMORY_CONSUMERS.find(value => value === receipt.consumer);
-  if (!consumer) throw new Error("记忆回执的使用方无效");
+  if (!consumer) throw new Error("Invalid consumer on memory usage receipt");
   const uses: MemoryUseRecord[] = [];
   for (const context of receipt.contexts) {
     if (context.status === "prepared") continue;

@@ -2,6 +2,8 @@ import { BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixture
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Script } from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { transformSync } from 'esbuild';
 import {captureHostLog, type HostLogEntry, existingPartitionPluginHost, MolisWorkLocalHost, HOST_SURFACE_REGISTRATIONS, personalRuntimeSyncAuthority, personalDocumentRegistrations, discoverRuntimeSyncCollections, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions} from '@molis-ai/molis-work-app-local-host';
 import {BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES} from '@molis-ai/molis-work-app-workbench';
 import {ActionError, LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
@@ -18,7 +20,8 @@ import {syncOwnerPair} from './fixtures/runtime-personal-sync.js';
 test('every registered browser factory parses after composing its shared helpers',()=>{
  for(const entry of BUILTIN_PLUGIN_CATALOG){
   const script=entry.workbench.clientFactory;
-  if(script)new Script('('+script+')',{filename:entry.manifest.plugin_uuid});
+  if (script instanceof URL) transformSync(readFileSync(script, 'utf8'), { format: 'esm' });
+  else if (script) new Script('('+script+')',{filename:entry.manifest.plugin_uuid});
  }
 });
 

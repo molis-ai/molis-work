@@ -17,19 +17,19 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
   body: Record<string, unknown>, shown?: () => Promise<readonly string[]>): Promise<unknown> {
   const page = pluginPageRequest(context.request);
   if (!page || !project || page.project_id !== project.project_id || !context.request.headers["x-molis-context-page"])
-    throw new ActionError("actions.forbidden", "工作目录操作需要当前项目页面");
+    throw new ActionError("actions.forbidden", "Workspace changes require the current project page", { text_key: "common.error.forbidden" });
   if (!body || Object.keys(body).some(key => !["operation", "value", "expected_revision"].includes(key)) || !["add", "set_read_write", "read_instructions"].includes(String(body.operation))
-    || typeof body.value !== "string" || !body.value.trim() || body.value.length > 4096) throw new ActionError("actions.input_invalid", "工作目录请求无效");
+    || typeof body.value !== "string" || !body.value.trim() || body.value.length > 4096) throw new ActionError("actions.input_invalid", "Invalid workspace change request", { text_key: "common.error.invalid" });
   // Making a folder read-write and turning on instruction reading are confirmed against the folders the shell read for its dialog: that
   // revision comes with the request and the change commits from it, so a change made elsewhere since is refused (`actions.conflict`, SYS-15-U9).
   // Adding a folder asks only about the path, so it commits from the revision read here.
   const confirmed = body.operation !== "add";
   if (confirmed ? typeof body.expected_revision !== "string" || !body.expected_revision : Object.hasOwn(body, "expected_revision"))
-    throw new ActionError("actions.input_invalid", "工作目录请求无效");
+    throw new ActionError("actions.input_invalid", "Invalid workspace change request", { text_key: "common.error.invalid" });
   const expectedRevision = confirmed ? body.expected_revision as string : undefined;
   const beforeEffect = async () => {
     page.assertCurrent();
-    if (shown && !hostSurfaceByManifestId(page.plugin_id) && !(await shown()).includes(page.plugin_id)) throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
+    if (shown && !hostSurfaceByManifestId(page.plugin_id) && !(await shown()).includes(page.plugin_id)) throw new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" });
     page.assertCurrent();
   };
   const control = { signal: page.signal, beforeEffect, assert_authority_current: page.assertCurrent };
@@ -37,7 +37,7 @@ export async function changePageWorkspace(context: WebRequestContext, project: L
   // 「读取这个文件夹的说明文件」 on a page (Coding's rules menu): the person's own press turns reading on and confirms the current default directory
   // (batch12-design §3.2). Only on: turning it off is the project settings' switch.
   if (body.operation === "read_instructions") {
-    if (body.value !== "on") throw new ActionError("actions.input_invalid", "工作目录请求无效");
+    if (body.value !== "on") throw new ActionError("actions.input_invalid", "Invalid workspace change request", { text_key: "common.error.invalid" });
     const after = await actions.invoke(projectDirectoryActions.setInstructions, { off: false, ...(expectedRevision ? { expected_revision: expectedRevision } : {}) }, control);
     return { instructions: after.instructions };
   }

@@ -32,11 +32,11 @@ export function scopedRoles(projectId: string | null, projectRows: PluginRuntime
  * runs both in the project and in the Home, is one identity found twice and refused; a role of the same id from another Plugin is
  * another role, listed beside it for the person or the Assistant to choose.
  */
-export function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], pluginId: string, roleId: string, errors: { gone(): Error; twice(): Error }): T {
+export function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], pluginId: string, roleId: string, refusals: { gone(): Error; twice(): Error }): T {
   const found = scoped.filter(item => item.role.owner_id === pluginId && item.role.role_id === roleId);
-  if (found.length > 1) throw errors.twice();
+  if (found.length > 1) throw refusals.twice();
   const [only] = found;
-  if (!only) throw errors.gone();
+  if (!only) throw refusals.gone();
   return only;
 }
 
@@ -46,8 +46,8 @@ export const pluginTitleOf = (role: OfferedRoleView): string => role.source.kind
 /** The roles Plugins running in one project offer Characters as templates, found by Plugin id and role id. */
 export function characterPluginTemplates(home: string, project: string, rows: PluginRuntimeRepository,
   homeRows: () => readonly PluginInstanceRecord[]): NonNullable<CharactersActionPorts["pluginTemplates"]> {
-  const gone = () => characterErrors.invalid("这个随包角色已不再提供，请重新打开角色列表");
-  const twice = () => characterErrors.conflict("这个插件的同一角色出现了两份，请先停用其中一处安装");
+  const gone = () => characterErrors.invalid("Plugin role is no longer offered", { key: "workbench.plugin-role-offers.error.gone" });
+  const twice = () => characterErrors.conflict("Multiple installations offer the same role", { key: "workbench.plugin-role-offers.error.duplicate" });
   const offered = () => {
     const definitions = homeAgentDefinitions(home);
     return { definitions, roles: scopedRoles(project, rows, homeRows, definitions.offeredRoles(), gone) };

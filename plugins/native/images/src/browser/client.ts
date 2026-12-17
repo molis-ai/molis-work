@@ -1,3 +1,4 @@
+import { mountImagesWorkbench } from "./workbench.js";
 import { installCommands } from "./commands.js";
 import { installCompose } from "./compose.js";
 import { installConnections, loadConnections, syncSaving } from "./connections.js";
@@ -24,10 +25,10 @@ async function refreshPage(page: ImagesPage, { target, signal }: RefreshEvent): 
 
 /** The Images page: drafts live in the browser; jobs and credentials belong to the local host. */
 export function mountImages(host: ImagesHost): void {
-  const root = document.querySelector<HTMLElement>("[data-images=workbench]");
-  if (!root) return;
+  const { root } = host;
   const life = host.mountPluginClient(root);
   if (!life) return;
+  mountImagesWorkbench(root);
   const page = createPage(host, life, root);
   installConnections(page);
   installCompose(page);
@@ -43,8 +44,13 @@ export function mountImages(host: ImagesHost): void {
     page.s.connectionCardSignal = signal;
     if (!firstVisit) return;
     firstVisit = false;
-    void refreshPage(page, { trigger: "manual", signal }).catch((error: unknown) => {
-      if (!signal.aborted) page.say(error instanceof Error && error.message ? error.message : uiText.text("images.error.request"), true);
-    });
+    const retry = () => {
+      if (signal.aborted) return;
+      page.say("");
+      void refreshPage(page, { trigger: "manual", signal }).catch(error => {
+        if (!signal.aborted) page.showFailure(error, uiText.text("images.error.request"), undefined, { retry });
+      });
+    };
+    retry();
   });
 }

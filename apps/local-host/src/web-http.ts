@@ -1,15 +1,14 @@
 import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { boundWebRequestAuthenticated, webRequestAuthenticated, webBrowserReadAuthenticated, handleWebSessionHttp, renewWebSession } from "./web-sessions.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHostname, isLoopbackHttpOrigin, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { type ActionErrorBody, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
 import { hostLog } from "./host-log.js";
 import { hostErrors } from "./host-errors.js";
-import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord, readWorkbenchText, sanitizeGatewayErrorBody } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, sanitizeGatewayErrorBody } from "./ui-error-words.js";
 import { activeLocale, resolveWebLocale } from "./web-locale.js";
 
 /**
@@ -51,7 +50,7 @@ export function parseLocalRequestUrl(raw: string | undefined): URL | null {
 export function requestAbortSignal(
   request: IncomingMessage,
   response: ServerResponse,
-  reason: string | Error = "调用连接已关闭",
+  reason: string | Error = "Request connection closed",
 ): { readonly signal: AbortSignal; dispose(): void } {
   const controller = new AbortController();
   const abort = () => {
@@ -121,7 +120,7 @@ export function decodeLocalWebPathPart(part: string): string {
   try {
     return decodeURIComponent(part);
   } catch {
-    throw hostErrors.request_path_invalid(readErrorWord("common.error.invalid"));
+    throw hostErrors.request_path_invalid("Invalid request path encoding", { key: "common.error.invalid" });
   }
 }
 
@@ -135,8 +134,8 @@ export function sendUnhandledWebError(response: ServerResponse, error: unknown, 
     response.destroy();
     return;
   }
-  const fallback = activeLocale() ? uiText.text("workbench.http.request-could-not-be-completed-please-try-again") : readErrorWord("common.error.internal");
-  const failed = error instanceof ActionError ? error : new ActionError("actions.execution_failed", fallback);
+  const failed = error instanceof ActionError ? error : new ActionError("actions.execution_failed", "Unhandled web request failure",
+    { text_key: activeLocale() ? "workbench.http.request-could-not-be-completed-please-try-again" : "common.error.internal" });
   const answer = localizeActionErrorResponse(failed);
   if (answer.status === 503 && unavailablePage) {
     const html = unavailablePage.render();
@@ -167,10 +166,9 @@ export function finalizeLocalMutation(response: ServerResponse, mutationKeys: Ma
 
 /** Every refusal of the Host, Origin and control-token checks is this one answer, so a refused caller cannot tell which check it failed. Returns false: the request is not allowed. */
 function refuse(response: ServerResponse, locale?: string | null): false {
-  const resolved = locale ?? activeLocale();
-  const message = readWorkbenchText("workbench.http.local-control-request-was-rejected", resolved);
-  const refusal = actionErrorResponse(hostErrors.request_refused(message));
-  writeLocalJson(response, refusal.status, refusal.body);
+  const refusal = hostErrors.request_refused("Local control request rejected", { key: "workbench.http.local-control-request-was-rejected" });
+  const { status, body } = localizeActionErrorResponse(refusal, locale ?? activeLocale());
+  writeLocalJson(response, status, { error: body.error, code: body.code });
   return false;
 }
 
@@ -306,16 +304,16 @@ export function authorizeLocalWebRequest(
     || idempotencyKey.length < 8
     || idempotencyKey.length > 200
   ) {
-    sendLocalWebJson(response, 400, { error: uiText.text("workbench.http.request-missing-valid-one-time-operation-key") });
+    sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing or invalid mutation key", { text_key: "workbench.http.request-missing-valid-one-time-operation-key" }));
     return false;
   }
   const prior = mutationKeys.get(idempotencyKey);
   if (prior === "in_flight") {
-    sendLocalWebJson(response, 409, { error: uiText.text("workbench.http.action-already-being-submitted"), code: "request.in_flight" });
+    sendLocalWebRefusal(response, new ActionError("request.in_flight", "Mutation already in flight", { kind: "conflict", text_key: "workbench.http.action-already-being-submitted" }));
     return false;
   }
   if (prior === "complete") {
-    sendLocalWebJson(response, 409, { error: uiText.text("workbench.http.action-was-already-submitted-will-not-run-again") });
+    sendLocalWebRefusal(response, new ActionError("actions.conflict", "Mutation already submitted", { text_key: "workbench.http.action-was-already-submitted-will-not-run-again" }));
     return false;
   }
   mutationKeys.set(idempotencyKey, "in_flight");
@@ -373,7 +371,7 @@ export function redirectProjectShellEvents(request: IncomingMessage, response: S
  */
 export async function readLocalWebBody(request: IncomingMessage, maximumBytes = LOCAL_JSON_CONTROL_BYTES): Promise<Record<string, unknown>> {
   const body = await readLocalWebJson(request, maximumBytes);
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "请求内容必须是 JSON 对象", { kind: "invalid" });
+  if (!body || typeof body !== "object" || Array.isArray(body)) throw new ActionError("actions.input_invalid", "Expected a JSON object", { kind: "invalid", text_key: "common.error.invalid" });
   return body as Record<string, unknown>;
 }
 
@@ -388,7 +386,7 @@ export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_
       if (bytes > maximumBytes) {
         rejected = true;
         body = "";
-        reject(new ActionError("actions.input_too_large", `JSON 请求超过本机 ${maximumBytes} 字节的请求缓冲容量`, { details: { max_bytes: maximumBytes } }));
+        reject(new ActionError("actions.input_too_large", "JSON request exceeds the byte limit", { details: { max_bytes: maximumBytes }, text_key: "workbench.http.error.request-too-large", text_args: { limit: maximumBytes } }));
         return;
       }
       body += chunk;
@@ -398,7 +396,7 @@ export function readLocalWebJson(request: IncomingMessage, maximumBytes = LOCAL_
       try {
         resolve(body ? JSON.parse(body) as unknown : {});
       } catch {
-        reject(new ActionError("actions.input_invalid", "请求不是有效 JSON", { kind: "invalid" }));
+        reject(new ActionError("actions.input_invalid", "Malformed JSON request", { kind: "invalid", text_key: "common.error.invalid" }));
       }
     });
     request.on("error", reject);

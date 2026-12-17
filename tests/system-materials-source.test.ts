@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { randomUUID } from "node:crypto";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -29,7 +30,7 @@ function consumerManifest(port = "before"): PluginManifest {
 
 test("BSH-05 a Manifest names system.materials as a default source only with a port the platform offers", () => {
   assert.doesNotThrow(() => parsePluginManifest(consumerManifest("before")));
-  assert.throws(() => parsePluginManifest(consumerManifest("diagram")), /system\.materials/u);
+  assert.throws(() => parsePluginManifest(consumerManifest("diagram")), declarationRefusal(/system\.materials/u));
 });
 
 function graphOver(versions: Map<string, ArtifactVersionRecord>) {

@@ -6,9 +6,8 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { WebRequestContext } from "./web-route-table.js";
 import { htmlLang, readText } from "./web-locale.js";
-import { sendLocalWebJson } from "./web-http.js";
+import { sendLocalWebRefusal } from "./web-http.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { pagePluginDirectory } from "./plugin-directory.js";
 import { pluginDisplayName } from "./ui-text-provider.js";
@@ -59,12 +58,12 @@ export async function withOwnerUnavailablePage(context: WebRequestContext, proje
     const refused: ActionError = error, ledger: boolean = isHomePluginStoreRefusal(refused), owner = refusedOwner(home, refused);
     if (!ledger && !owner) throw error;
     if (url.pathname.startsWith("/api/")) {
-      // A read answers "unavailable" with the part and the number to quote, never substitute data; the store's own message stays as it is.
-      const failure = actionErrorResponse(ledger
-        ? new ActionError(error.code, uiText.text("workbench.home-plugin-recovery.home-plugin-store-unavailable"), { kind: "unavailable", cause: error })
-        : new ActionError(refused.code, refused.message, { kind: "unavailable", cause: refused,
+      // A read answers "unavailable" with the part and the number to quote, never substitute data; keep the store’s own words when it names them.
+      sendLocalWebRefusal(response, ledger
+        ? new ActionError(error.code, "Plugin store unavailable", { kind: "unavailable", cause: error, text_key: "workbench.home-plugin-recovery.home-plugin-store-unavailable" })
+        : new ActionError(refused.code, "Owner store unavailable", { kind: "unavailable", cause: refused,
+          text_key: refused.text_key ?? "common.error.unavailable", text_args: refused.text_args, recovery: refused.recovery,
           details: { ...(refused.details ?? {}), block: owner?.block.kind, diagnostic_id: owner?.diagnostic_id, reason: owner?.reason } }));
-      sendLocalWebJson(response, failure.status, failure.body);
       return;
     }
     // The unavailable ledger may be the only record of which plugin serves this project URL.

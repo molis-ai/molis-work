@@ -32,9 +32,9 @@ test('portable Artifact round-trip preserves identities, all fixed versions, tim
 });
 test('same fixed version cannot be overwritten, and incomplete remote bundles cannot discard local versions',t=>{
   const a=fixture(t),b=fixture(t);a.publish();b.publish(1,{different:true});
-  assert.throws(()=>b.replication.apply(a.replication.read('artifact')),/不同内容/);
+  assert.throws(()=>b.replication.apply(a.replication.read('artifact')),{ code: "artifacts.artifact.version_conflict", kind: "invalid", text_key: "workbench.artifacts.error.version-conflict", details: { artifact_id: "artifact", version: 1 } });
   const c=fixture(t);c.publish();c.publish(2);
-  assert.throws(()=>c.replication.apply(a.replication.read('artifact')),/缺少本机已有版本/);
+  assert.throws(()=>c.replication.apply(a.replication.read('artifact')),{ code: "artifacts.sync_invalid", kind: "invalid", text_key: "workbench.artifacts.error.history-incomplete" });
   assert.equal(c.owner.query.listArtifactVersions('project-shared','artifact').length,2);
 });
 test('tampering, missing supersession, foreign scope and nonportable content fail atomically',t=>{
@@ -65,8 +65,9 @@ test('state imports use owner journal once and reject forged archive owners or d
   a.owner.commands.archiveVersion({project_id:'project-shared',version_uuid,actor_id:'user-alice'});
   const value=a.replication.read('artifact')!;b.replication.apply(value);b.replication.apply(value);
   assert.equal((b.db.prepare('SELECT COUNT(*) AS n FROM events').get() as {n:number}).n,before+2);
-  const forged=structuredClone(value);forged.versions[0].archived_by='another-user';assert.throws(()=>b.replication.apply(forged),/owner/);
-  const divergent=structuredClone(value);divergent.versions[0].archived_at='2026-09-30T01:00:00.000Z';assert.throws(()=>b.replication.apply(divergent),/归档历史冲突/);
+  const forged=structuredClone(value);forged.versions[0].archived_by='another-user';assert.throws(()=>b.replication.apply(forged),{ code: "artifacts.sync_invalid", kind: "invalid", text_key: "common.error.invalid" });
+  const divergent=structuredClone(value);divergent.versions[0].archived_at='2026-09-30T01:00:00.000Z';assert.throws(()=>b.replication.apply(divergent),{ code: "artifacts.sync_invalid", kind: "invalid", text_key: "workbench.artifacts.error.archive-conflict" });
+  assert.deepEqual(b.replication.read('artifact'), value);
 });
 
 test('F-modules-server-04 artifact archived by homeOwner or local person round-trips cleanly and preserves archived_by',t=>{
@@ -166,7 +167,7 @@ test('P1-09 data-11 & data-12: fixed-version artifacts accept extra unknown fiel
   conflictA.publish(2, { title: 'Remote v2' });
   conflictB.publish(1, { title: 'Local divergent v1' });
   const remoteBundle = conflictA.replication.read('artifact')!;
-  assert.throws(() => conflictB.replication.apply(remoteBundle), /不同内容/);
+  assert.throws(() => conflictB.replication.apply(remoteBundle), { code: "artifacts.artifact.version_conflict", kind: "invalid", text_key: "workbench.artifacts.error.version-conflict", details: { artifact_id: "artifact", version: 1 } });
   conflictB.replication.replace(remoteBundle);
   assert.deepEqual(conflictB.replication.read('artifact'), remoteBundle);
   assert.equal(conflictB.owner.query.listArtifactVersions('project-shared', 'artifact').length, 2);

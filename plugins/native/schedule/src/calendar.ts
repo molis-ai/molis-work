@@ -1,8 +1,8 @@
 import { scheduleErrors } from "./error.js";
 
 export function assertClockTime(hour: number, minute: number): void {
-  assertClockField(hour, 0, 23, "小时");
-  assertClockField(minute, 0, 59, "分钟");
+  assertClockField(hour, 0, 23, "hour");
+  assertClockField(minute, 0, 59, "minute");
 }
 
 export function nextDailyLocalDue(hour: number, minute: number, from = new Date()): Date {
@@ -20,7 +20,7 @@ export function nextDailyLocalDue(hour: number, minute: number, from = new Date(
 export function parseClockTime(value: unknown): { hour: number; minute: number } {
   const raw = typeof value === "string" ? value.trim() : "";
   const matched = /^([01]?\d|2[0-3]):([0-5]\d)$/u.exec(raw);
-  if (!matched) throw scheduleErrors.task_invalid("请填写每天的时间", undefined, { key: "schedule.error.daily-time" });
+  if (!matched) throw scheduleErrors.task_invalid("Invalid daily clock time", { key: "schedule.error.daily-time" });
   return { hour: Number(matched[1]), minute: Number(matched[2]) };
 }
 
@@ -30,6 +30,6 @@ export function formatClockTime(hour: number, minute: number): string {
 
 function assertClockField(value: number, min: number, max: number, label: string): void {
   if (!Number.isInteger(value) || value < min || value > max) {
-    throw scheduleErrors.task_invalid(`${label}无效`, undefined, { key: "schedule.error.daily-time" });
+    throw scheduleErrors.task_invalid(`Invalid daily task ${label}`, { key: "schedule.error.daily-time" });
   }
 }

@@ -23,7 +23,7 @@ export function mcpBackgroundAuthority(
     requireSynchronous(assertHost());
     const required = Object.freeze([...new Set(additionalPermissions)]);
     if (!required.every(permission => caller.permissions.includes(permission))) {
-      throw mcpGrantErrors.permission_revoked("Cannot keep a permission that is not granted now");
+      throw mcpGrantErrors.permission_revoked("Cannot keep a permission that is not granted now", { key: "workbench.mcp-access.error.revoked" });
     }
     const controller = new AbortController();
     const initialService = permissions();
@@ -34,9 +34,9 @@ export function mcpBackgroundAuthority(
       if (!providerId) {
         const rows = catalog.filter(view => view.capability_id === ref.capability_id);
         const matches = resolveMcpActionContext(caller, rows, initialService, activeFence).allowed_actions ?? [];
-        if (matches.length > 1) throw new ActionError("actions.provider_ambiguous", "同名能力有多个提供方，请指明 provider_id");
+        if (matches.length > 1) throw new ActionError("actions.provider_ambiguous", "Multiple action providers match", { text_key: "common.error.same-name-choice" });
         providerId = matches[0]?.provider_id;
-        if (!providerId) throw mcpGrantErrors.action_revoked("The action this background task relies on is unavailable");
+        if (!providerId) throw mcpGrantErrors.action_revoked("The action this background task relies on is unavailable", { key: "workbench.mcp-access.error.revoked" });
       }
       return Object.freeze({ capability_id: ref.capability_id, provider_id: providerId });
     });
@@ -62,23 +62,23 @@ export function mcpBackgroundAuthority(
     const checkPermissions = (views: readonly ActionGrantRow[]) => {
       const permitted = resolveMcpActionContext(retained, views, permissions(), activeFence).permissions;
       if (!required.every(permission => permitted.includes(permission))) {
-        throw mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked");
+        throw mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked", { key: "workbench.mcp-access.error.revoked" });
       }
     };
 
     const matchesRevocation = (event: PermissionRevokedEvent): Error | undefined => {
       if (event.capability === capability.spaceCross) {
-        return mcpGrantErrors.permission_revoked("The cross-space grant was revoked");
+        return mcpGrantErrors.permission_revoked("The cross-space grant was revoked", { key: "workbench.mcp-access.error.revoked" });
       }
       if (event.capability.startsWith("space:use:")) {
         const target = event.capability.slice("space:use:".length);
         if (target === "all" || !caller.project_id || target === caller.project_id || caller.project_id === PERSONAL_SPACE_PROJECT_ID) {
-          return mcpGrantErrors.permission_revoked("The grant for the target space was revoked");
+          return mcpGrantErrors.permission_revoked("The grant for the target space was revoked", { key: "workbench.mcp-access.error.revoked" });
         }
       }
       if (event.subjectKey !== clientSubject) return undefined;
       if (event.capability === capability.clientUse && (event.scopeKey === "home" || event.scopeKey === projectScope)) {
-        return mcpGrantErrors.permission_revoked("This client's access switch is off");
+        return mcpGrantErrors.permission_revoked("Client access is disabled", { key: "workbench.mcp-access.switch-off" });
       }
       const revoked = currentCatalog.find(view => {
         if (mcpActionGrantKey(view) !== event.capability) return false;
@@ -88,12 +88,12 @@ export function mcpBackgroundAuthority(
       if (revoked) {
         if (pinned.some(reference => reference.capability_id === revoked.capability_id
           && reference.provider_id === revoked.provider.provider_id)) {
-          return mcpGrantErrors.action_revoked("The action grant this background task relies on was revoked");
+          return mcpGrantErrors.action_revoked("The action grant this background task relies on was revoked", { key: "workbench.mcp-access.error.revoked" });
         }
         if (revoked.action.permissions.some(permission => required.includes(permission))) {
           const permitted = resolveMcpActionContext(retained, currentCatalog, permissions(), activeFence).permissions;
           if (!required.every(permission => permitted.includes(permission))) {
-            return mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked");
+            return mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked", { key: "workbench.mcp-access.error.revoked" });
           }
         }
       }
@@ -107,7 +107,7 @@ export function mcpBackgroundAuthority(
 
     const check = () => {
       if (controller.signal.aborted) {
-        throw revokedError ?? (controller.signal.reason instanceof Error ? controller.signal.reason : mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked"));
+        throw revokedError ?? (controller.signal.reason instanceof Error ? controller.signal.reason : mcpGrantErrors.permission_revoked("The grant this background task relies on was revoked", { key: "workbench.mcp-access.error.revoked" }));
       }
       requireSynchronous(assertHost());
       checkPermissions(currentCatalog);

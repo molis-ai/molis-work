@@ -162,7 +162,7 @@ test("memory is one system.memory provider in the shared directory: the person m
 
   const asPerson = bindActionClient(client, () => person), asAgent = bindActionClient(client, () => currentAgent);
   // An agent must bring a quote of the person's words, but the Host holds none of the person's messages for it to be checked against: what an agent writes is a suggestion, never "you said".
-  await assert.rejects(asAgent.invoke(memoryActions.write, { scope: "personal", text: "喜欢简短" }), /原话/);
+  await assert.rejects(asAgent.invoke(memoryActions.write, { scope: "personal", text: "喜欢简短" }), { code: "memory.invalid", text_key: "workbench.memory.error.original-required" });
   const suggested = await asAgent.invoke(memoryActions.write, { scope: "personal", text: "回答用要点列表", said: "回答用要点列表" });
   assert.deepEqual([suggested.outcome, suggested.memory, suggested.candidate?.text, suggested.candidate?.basis], ["candidate", null, "回答用要点列表", "inferred"]);
   assert.match(suggested.reason, /没有保存/);

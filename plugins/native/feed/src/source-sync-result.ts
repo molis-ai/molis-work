@@ -34,12 +34,12 @@ function isSafeCode(value: unknown): value is string {
   return typeof value === "string" && (ACTION_ERROR_CODE.test(value) || /^[a-z][a-z0-9_]{1,63}$/u.test(value));
 }
 
-export function interruptedMessage(code: string): string {
-  if (code === "feed_parse_failed") return "同步失败：源站返回的不是可解析 RSS/Atom，本次未导入内容。";
-  if (code === "feed_unavailable") return "同步失败：源站不可用或返回空正文，本机已有内容未被覆盖。";
-  if (code === "budget_exhausted") return "同步失败：公开搜索额度已耗尽，没有回退到模拟数据。";
-  if (code === SOURCE_PULL_EVIDENCE_KEY_MISSING) return "同步已暂停：保存正文的钥匙找不到了。已有内容原样保留；找回原钥匙并重启后再同步。";
-  return "拉取中断，没能确认这次结果。已有内容仍在，请稍后重试。";
+export function interruptedText(code: string) {
+  if (code === "feed_parse_failed") return { key: "feed.run.not-rss-atom" };
+  if (code === "feed_unavailable") return { key: "feed.run.source-unavailable" };
+  if (code === "budget_exhausted") return { key: "feed.error.search-limit" };
+  if (code === SOURCE_PULL_EVIDENCE_KEY_MISSING) return { key: "feed.error.evidence-key-missing" };
+  return { key: "feed.error.pull-interrupted" };
 }
 
 export function resolveSourceFaults(feed: FeedApplication, projectId: string, sourceId: string): void {

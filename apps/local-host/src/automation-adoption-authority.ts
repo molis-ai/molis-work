@@ -12,7 +12,7 @@ interface CardDecision {
 }
 
 const pending = new WeakMap<ActionUserAction, CardDecision>();
-const refused = () => new ActionError("actions.forbidden", "请在项目助理里本人确认原建议");
+const refused = () => new ActionError("actions.forbidden", "Personal project confirmation required", { text_key: "workbench.automation-adoption.error.personal" });
 
 /** Bind the issued panel request to one dispatch, regardless of what other person actions it can read. */
 export async function withAutomationCardDecision<T>(entry: ActionUserAction, decision: CardDecision, invoke: () => Promise<T>): Promise<T> {

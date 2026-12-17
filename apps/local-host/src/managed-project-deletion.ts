@@ -9,10 +9,12 @@ import {
 } from "@molis-ai/molis-work-module-projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
+import { savedRefusal } from "./saved-refusal.js";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { randomUUID } from "node:crypto";
 import type { StoredProjectDeletion } from "@molis-ai/molis-work-module-projects";
 import type { DeleteProjectInput as DeleteMolisWorkProjectInput, ProjectDeletionResult as MolisWorkProjectDeletionResult, ProjectDeletionRecord as MolisWorkProjectDeletionRecord } from "@molis-ai/molis-work-contracts/modules/projects";
+import { ProjectDeletedDeferred } from "./project-deleted-deferred.js";
 import type { ProjectDeletedPort } from "./project-deleted-hooks.js";
 export interface ProjectDeletionCleanupPorts {
   removeBindings(projectId: string, actorId: string, at: string): number;
@@ -28,6 +30,8 @@ export interface ProjectDeletionCleanupPorts {
  */
 export const PROJECT_OUTPUT_DELETION_STEP = "project-output";
 const STAGE_DIRECTORY = "project-directory";
+
+type CleanupFailure = ReturnType<typeof savedRefusal> & { owner_id: string };
 /**
  * Commit the catalog's own cleanup and the receipt (first stage the directory, then one pending step for each owner of
  * project data in the Home), then run those steps and the physical cleanup, and retry whatever is left from that receipt.
@@ -56,8 +60,7 @@ export class ManagedProjectDeletion {
     const replay = this.projects.lifecycle.findDeletion(actorId, idempotencyKey);
     if (replay) {
       if (replay.request_fingerprint !== requestFingerprint) {
-        throw catalogErrors.deletion_idempotency_conflict("同一个项目删除请求键不能用于不同的项目、删除确认或对默认位置里文件的选择",
-        );
+        throw catalogErrors.deletion_idempotency_conflict("Deletion key was reused with a different request", { key: "common.error.invalid" });
       }
       const deletion = await this.finishProjectDeletionCleanup(replay);
       return { deletion, replayed: true, ...this.keptOutput(projectId, deleteOutput) };
@@ -66,13 +69,13 @@ export class ManagedProjectDeletion {
     const deletion = await this.commit(() => this.projects.lifecycle.transaction(() => {
       options?.beforeCommit?.();
       if (this.projects.lifecycle.findDeletion(actorId, idempotencyKey)) {
-        throw catalogErrors.deletion_idempotency_conflict("同一个项目删除请求正在或已经由另一个调用处理，请重新读取项目列表");
+        throw catalogErrors.deletion_idempotency_conflict("Another call claimed this project deletion", { key: "workbench.project-settings.error.deletion-in-progress" });
       }
       let project: { project_id: string; display_name: string };
       if (options?.allowRecycled) {
         const recycled = this.projects.recycle.inspect(projectId);
         if (!recycled.recycled) {
-          throw catalogErrors.project_storage_invalid("项目尚未进入回收状态，不能执行最终清理");
+          throw catalogErrors.project_storage_invalid("Cannot purge a project outside the recycle bin", { key: "workbench.project-settings.error.recycle-first" });
         }
         project = recycled;
       } else {
@@ -134,9 +137,10 @@ export class ManagedProjectDeletion {
     try {
       stagedDirectory = recordedStagedProjectDirectoryPath(this.projectsDirectory, record.project_id, record.staged_directory);
     } catch (error) {
-      return this.recordCleanup(record.deletion_id, [error instanceof Error ? error.message : String(error)]);
+      const failure = savedRefusal(error, { text_key: "workbench.project-settings.error.stage-mismatch" });
+      return this.recordCleanup(record.deletion_id, [{ owner_id: STAGE_DIRECTORY, ...failure }]);
     }
-    const problems: string[] = [];
+    const problems: CleanupFailure[] = [];
     // Each owner clears what it keeps for the project, once the catalog no longer has it. A step that fails, that its owner
     // defers (the service is another process's), or whose owner this process does not have, stays pending with the error
     // it last had: a later process that has the owner runs it.
@@ -148,7 +152,7 @@ export class ManagedProjectDeletion {
           await this.commit(() => {
             const current = this.projects.lifecycle.deletionSteps(record.deletion_id).find(entry => entry.owner_id === STAGE_DIRECTORY);
             if (current?.state === "complete") return;
-            if (this.stillRecorded(record.project_id)) throw catalogErrors.project_storage_invalid("这个项目还在目录库里，不能移动它的目录");
+            if (this.stillRecorded(record.project_id)) throw catalogErrors.project_storage_invalid("Cannot stage a project still in the catalog", { key: "workbench.project-settings.error.still-listed" });
             closePartitionLibraries(dirname(this.projectsDirectory), join(this.projectsDirectory, record.project_id));
             stageProjectDirectory(this.projectsDirectory, record.project_id, stagedDirectory);
             this.projects.lifecycle.updateDeletionStep(record.deletion_id, STAGE_DIRECTORY, { state: "complete", error: null });
@@ -157,21 +161,25 @@ export class ManagedProjectDeletion {
         }
         if (step.owner_id === PROJECT_OUTPUT_DELETION_STEP) await this.removeOutputFiles(record.project_id);
         else if (!await this.owners.clear(step.owner_id, record.project_id, { deletion_id: record.deletion_id, project_id: record.project_id })) {
-          problems.push(`${step.owner_id}：${step.error ?? "这一步要由有这项数据的 Molis Work 入口完成"}`);
+          // The original failure remains on the pending step, even in a process without its owner.
+          problems.push({ owner_id: step.owner_id, code: "actions.service_unavailable", text_key: "workbench.project-settings.removed-project-data-pending" });
           continue;
         }
         await this.commit(() => this.projects.lifecycle.updateDeletionStep(record.deletion_id, step.owner_id, { state: "complete", error: null }));
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        problems.push(`${step.owner_id}：${message}`);
+        const fallback = error instanceof ProjectDeletedDeferred
+          ? { text_key: error.elsewhere ? "workbench.project-settings.error.cleanup-elsewhere" : "workbench.project-settings.removed-project-data-pending" }
+          : step.owner_id === PROJECT_OUTPUT_DELETION_STEP ? { text_key: "workbench.project-settings.error.output-folder" } : undefined;
+        const failure = savedRefusal(error, fallback);
+        problems.push({ owner_id: step.owner_id, ...failure });
         if (step.owner_id === STAGE_DIRECTORY) return this.recordCleanup(record.deletion_id, problems);
-        await this.commit(() => this.projects.lifecycle.updateDeletionStep(record.deletion_id, step.owner_id, { state: "pending", error: message }));
+        await this.commit(() => this.projects.lifecycle.updateDeletionStep(record.deletion_id, step.owner_id, { state: "pending", error: JSON.stringify(failure) }));
       }
     }
     try {
       await fs.rm(stagedDirectory, { recursive: true, force: true });
     } catch (error) {
-      problems.push(error instanceof Error ? error.message : String(error));
+      problems.push({ owner_id: STAGE_DIRECTORY, ...savedRefusal(error) });
     }
     return this.recordCleanup(record.deletion_id, problems);
   }
@@ -183,7 +191,7 @@ export class ManagedProjectDeletion {
    */
   private async removeOutputFiles(projectId: string): Promise<void> {
     if (this.stillRecorded(projectId)) {
-      throw catalogErrors.project_storage_invalid("这个项目还在目录库里，不删它默认位置里的文件");
+      throw catalogErrors.project_storage_invalid("Cannot remove output for a project still in the catalog", { key: "workbench.project-settings.error.still-listed" });
     }
     await removeProjectOutputDirectory(this.outputsDirectory, projectId);
   }
@@ -210,9 +218,9 @@ export class ManagedProjectDeletion {
     return { kept_output_directory: projectOutputDirectoryPath(this.outputsDirectory, projectId) };
   }
 
-  private async recordCleanup(deletionId: string, problems: readonly string[]): Promise<MolisWorkProjectDeletionRecord> {
+  private async recordCleanup(deletionId: string, problems: readonly CleanupFailure[]): Promise<MolisWorkProjectDeletionRecord> {
     const record = await this.commit(() => this.projects.lifecycle.updateDeletionCleanup(deletionId, problems.length
-      ? { state: "pending", error: problems.join("；"), cleaned_at: null }
+      ? { state: "pending", error: JSON.stringify(problems), cleaned_at: null }
       : { state: "complete", error: null, cleaned_at: new Date().toISOString() }));
     return this.projects.lifecycle.deletionRecord(record);
   }
@@ -225,7 +233,7 @@ export class ManagedProjectDeletion {
     for (const pending of this.projects.lifecycle.pendingDeletions(projectId)) {
       const settled = await this.finishProjectDeletionCleanup(pending);
       if (settled.cleanup_state !== "complete") {
-        throw catalogErrors.project_storage_invalid(`这个项目上一次删除的清理还没有完成，先重试清理，或打开 Molis Work 让它接着做：${settled.cleanup_error ?? ""}`);
+        throw catalogErrors.project_storage_invalid("Previous project deletion still has pending cleanup", { key: "workbench.project-settings.removed-project-data-pending" });
       }
     }
   }
@@ -247,8 +255,7 @@ export class ManagedProjectDeletion {
 /** What every door checks before it touches anything of the project: the person's separate, explicit confirmation. */
 export function requireDeletionConfirmed(confirmed: boolean): void {
   if (confirmed !== true) {
-    throw catalogErrors.delete_confirmation_required("删除 Molis Work 项目及其数据库需要当前对话中的单独明确确认",
-    );
+    throw catalogErrors.delete_confirmation_required("Deleting a project requires explicit confirmation", { key: "workbench.project-settings.error.confirm-deletion" });
   }
 }
 
@@ -256,14 +263,13 @@ export function requireDeletionConfirmed(confirmed: boolean): void {
 export function requiredOutputFiles(value: unknown): "keep" | "delete" {
   if (value === undefined || value === "keep") return "keep";
   if (value === "delete") return "delete";
-  throw new ActionError("actions.input_invalid", "默认位置里的文件只能选择留下（keep）或删除（delete）");
+  throw new ActionError("actions.input_invalid", "Invalid project output disposition", { text_key: "workbench.project-settings.error.choose-output" });
 }
 
 export function requiredDeletionIdempotencyKey(value: string): string {
   const key = value.trim();
   if (!key) {
-    throw catalogErrors.deletion_idempotency_conflict("删除项目需要幂等请求键",
-    );
+    throw catalogErrors.deletion_idempotency_conflict("Project deletion requires an idempotency key", { key: "common.error.invalid" });
   }
   return key;
 }

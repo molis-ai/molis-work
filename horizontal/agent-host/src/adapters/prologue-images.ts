@@ -19,8 +19,8 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
   // its own code) or for its own size; any other refusal is passed on as it came.
   const refusal = (error: unknown, input: { bytes: Uint8Array; name: string }) => {
     const reason = refusedFor(error);
-    if (reason?.code === "RESOURCE_CAPACITY_FULL") return agentErrors.images_over_runtime_total(`这个个人空间同时在处理的内容合计已满：${reason.message}`, { reason: reason.message, image: input.name });
-    if (reason?.code === "RESOURCE_LIMIT_EXCEEDED" && input.bytes.byteLength > itemMaxBytes) return agentErrors.image_over_runtime_size(`模型运行时不收这张图片：${reason.message}`, { reason: reason.message, image: input.name });
+    if (reason?.code === "RESOURCE_CAPACITY_FULL") return agentErrors.images_over_runtime_total("Image intake exceeds total resource capacity", { key: "common.error.images-over-runtime-total" }, { reason: reason.message, image: input.name });
+    if (reason?.code === "RESOURCE_LIMIT_EXCEEDED" && input.bytes.byteLength > itemMaxBytes) return agentErrors.image_over_runtime_size("Image exceeds the per-item byte limit", { key: "common.error.image-over-runtime-size" }, { reason: reason.message, image: input.name });
     return error;
   };
   let intakeRoot: Promise<{ path: string; ref: ExactRef<"authorized-root"> }> | undefined;
@@ -34,7 +34,7 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
         const where = storageRoot ? path.join(path.dirname(path.resolve(storageRoot)), "agent-image-intake") : await mkdtemp(path.join(tmpdir(), "molis-image-intake-"));
         await mkdir(where, { recursive: true, mode: 0o700 });
         const found = await lstat(where);
-        if (!found.isDirectory() || found.isSymbolicLink() || (process.getuid && found.uid !== process.getuid())) throw agentErrors.capability_unavailable("图片暂存目录不可用");
+        if (!found.isDirectory() || found.isSymbolicLink() || (process.getuid && found.uid !== process.getuid())) throw agentErrors.capability_unavailable("Image intake directory is unsafe or unavailable", { key: "common.error.invalid" });
         await chmod(where, 0o700);
         for (const left of await readdir(where)) if (left.endsWith(".img") && isUuid(left.slice(0, -".img".length))) await rm(path.join(where, left), { force: true });
         const canonical = await realpath(where);
@@ -49,7 +49,7 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
         const batch = runtime.beginIntake(dir.ref);
         try {
           const item = await batch.add(file, input.name || "image");
-          if (!item.mediaType || !(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(item.mediaType)) throw agentErrors.capability_unavailable("只能带 PNG、JPEG、GIF 或 WebP 图片");
+          if (!item.mediaType || !(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(item.mediaType)) throw agentErrors.capability_unavailable("Unsupported image media type", { key: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
           await batch.publish();
           return { resource: { id: item.ref.id, revision: item.ref.revision }, media_type: item.mediaType };
         } catch (error) { await batch.cancel(); throw refusal(error, input); }

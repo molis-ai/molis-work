@@ -1,23 +1,22 @@
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import { messageOf } from "./dom.js";
-import type { Route, ShowToast } from "./types.js";
+import type { Route } from "./types.js";
 
 export interface LifecycleHost {
   readonly route: Route;
-  readonly showToast: ShowToast;
+  readonly showError: (fallback: string, error: unknown) => void;
   readonly navigate: (url: string) => void;
 }
 
 /** Archiving and restoring a Goal from its page. */
 export function lifecycleClient(host: LifecycleHost) {
-  const { route, showToast, navigate } = host;
+  const { route, showError, navigate } = host;
   const handleMatchedLifecycleClick = async (target: Element) => {
     const archiveAction = target.closest<HTMLButtonElement>("[data-goal-archive]");
     if (!archiveAction) return;
     archiveAction.disabled = true;
     const archived = archiveAction.dataset.goalArchive === "true";
     const goalId = archiveAction.dataset.goalId || "";
-    const actionFailed = () => (globalThis.t ? globalThis.t.text("goals.lifecycle-client.action-failed") : "操作失败");
+    const actionFailed = () => globalThis.t.text("goals.lifecycle-client.action-failed");
     try {
       await molisWorkRequest(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goalId) + "/archive"), {
         method: "POST",
@@ -27,7 +26,7 @@ export function lifecycleClient(host: LifecycleHost) {
       navigate(route((archived ? "/archive/goals/" : "/goals/") + encodeURIComponent(goalId)));
     } catch (error) {
       archiveAction.disabled = false;
-      showToast(messageOf(error) || actionFailed(), true);
+      showError(actionFailed(), error);
     }
   };
   const handleGoalLifecycleClick = (target: Element) => target.closest("[data-goal-archive]")

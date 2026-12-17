@@ -158,9 +158,7 @@ export function install(escapeText: (value: unknown) => string) {
       showToast(result.message);
     } catch (error) {
       if (!current()) return;
-      const reason = (error as { body?: { message?: string } }).body?.message;
-      if (reason) errorBox.textContent = reason;
-      else molisWorkRequest.show(errorBox, error);
+      molisWorkRequest.show(errorBox, error, globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"));
       errorBox.hidden = false;
       applyButton.disabled = false;
       applyButton.textContent = globalThis.t.text("workbench.settings.confirm-again");

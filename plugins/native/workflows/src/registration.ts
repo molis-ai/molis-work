@@ -1,5 +1,5 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createWorkflowsPlugin, workflowsManifest, WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_STYLES, workflowsUiContribution } from "./index.js";
+import { createWorkflowsPlugin, workflowsManifest, WORKFLOWS_STYLES, workflowsUiContribution } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -17,5 +17,5 @@ export const workbench: PluginWorkbenchRegistration = {
   order: 16,
   contributions: [workflowsUiContribution],
   stylesheet: WORKFLOWS_STYLES,
-  clientFactory: WORKFLOWS_CLIENT_FACTORY_SCRIPT,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

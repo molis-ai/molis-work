@@ -23,21 +23,21 @@ export function registerMemoryProjectDeletion(ports: {
   const whileRuntimeIsOurs = async <T>(work: () => Promise<T>): Promise<T> => {
     try { return await work(); }
     catch (error) {
-      if ((error as { code?: unknown }).code === "agent.storage_busy") throw new ProjectDeletedDeferred("记忆放在 Agent 执行服务里，而它正由另一个 Molis Work 进程使用；那个进程会接着清理，或关闭它后重试");
+      if ((error as { code?: unknown }).code === "agent.storage_busy") throw new ProjectDeletedDeferred("Another process holds the agent store for project memory cleanup");
       throw error;
     }
   };
   const dispose = projectDeletedHooksFor(ports.homeDirectory).register({ ...MEMORY_OWNER, alive: ports.alive,
     check: () => executes() ? (runtimeExists() ? whileRuntimeIsOurs(() => ports.ready()) : undefined) : elsewhere.check?.(),
     clear: async (projectId, receipt) => {
-      if (receipt && (receipt.project_id !== projectId || !receipt.deletion_id.trim())) throw memoryErrors.forbidden("项目删除回执不属于当前清理范围");
+      if (receipt && (receipt.project_id !== projectId || !receipt.deletion_id.trim())) throw memoryErrors.forbidden("Project deletion receipt is outside the cleanup scope", { key: "common.error.forbidden" });
       if (!executes()) return elsewhere.clear(projectId, receipt);
       await whileRuntimeIsOurs(async () => {
         const hasRuntime = runtimeExists();
         if (hasRuntime) await ports.ready();
         const key = `memory-project-delete:${projectId}`;
         const marker = ports.ledger.marker(LOCAL_PERSON_ACTOR_ID, key)?.body as { operation_id?: string; complete?: boolean } | undefined;
-        if (!receipt && await ports.projectExists?.(projectId) !== true) throw memoryErrors.forbidden("没有当前项目删除回执，不能清理记忆");
+        if (!receipt && await ports.projectExists?.(projectId) !== true) throw memoryErrors.forbidden("Memory cleanup requires a current project deletion receipt", { key: "common.error.forbidden" });
         const operation = receipt?.deletion_id ?? (marker?.complete === false && marker.operation_id ? marker.operation_id : `memory-project-delete:${randomUUID()}`);
         if (!receipt) ports.ledger.setMarker(LOCAL_PERSON_ACTOR_ID, key, { operation_id: operation, complete: false }, new Date().toISOString());
         const frame = { project: projectId, active: true };

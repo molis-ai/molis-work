@@ -46,8 +46,8 @@ export function encodeJellyRow<K extends JellyRowKind>(kind: K, row: JellyRows[K
 export function decodeJellyRow<K extends JellyRowKind>(kind: K, row: PluginSqlRow): JellyRows[K] {
   let record: Record<string, unknown>;
   try { record = Object.fromEntries(COLUMNS[kind].map(column => [column, JSON_COLUMNS.has(column) ? JSON.parse(String(row[column])) : row[column] ?? null])); }
-  catch { throw jellyErrors.corrupt("jelly.error.row-unreadable", undefined, { key: "jelly.error.row-unreadable" }); }
-  if (!hasColumns(kind, record)) throw jellyErrors.corrupt("jelly.error.row-unreadable", undefined, { key: "jelly.error.row-unreadable" });
+  catch { throw jellyErrors.corrupt("jelly.error.row-unreadable", { key: "jelly.error.row-unreadable" }); }
+  if (!hasColumns(kind, record)) throw jellyErrors.corrupt("jelly.error.row-unreadable", { key: "jelly.error.row-unreadable" });
   return record;
 }
 /** The shape every row of `kind` must have. `categories` checks an entry's category; sync passes none, since a category may arrive after its entries. */
@@ -251,18 +251,18 @@ export class JellyStore {
   /** Take back a single entry just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   discardItem(id: string, creationToken: string): void {
     if (typeof creationToken !== "string" || !creationToken.trim()) {
-      throw jellyErrors.invalid("jelly.error.undo-token-missing", undefined, { key: "jelly.error.undo-token-missing" });
+      throw jellyErrors.invalid("jelly.error.undo-token-missing", { key: "jelly.error.undo-token-missing" });
     }
     const row = this.db.get("SELECT item_id, created_revision FROM jelly_item_creations WHERE token = ?", [creationToken]);
     if (!row || String(row.item_id) !== id) {
-      throw jellyErrors.not_found("jelly.error.undo-token-invalid", undefined, { key: "jelly.error.undo-token-invalid" });
+      throw jellyErrors.not_found("jelly.error.undo-token-invalid", { key: "jelly.error.undo-token-invalid" });
     }
     const before = this.require("item", id);
     const createdRevision = Number(row.created_revision);
     jellyAssert(before.revision === createdRevision, "jelly.error.undo-edited", jellyErrors.conflict, { title: before.title });
     const consumed = this.db.run("DELETE FROM jelly_item_creations WHERE token = ? AND item_id = ?", [creationToken, id]);
     if (consumed.changes !== 1) {
-      throw jellyErrors.not_found("jelly.error.undo-token-invalid", undefined, { key: "jelly.error.undo-token-invalid" });
+      throw jellyErrors.not_found("jelly.error.undo-token-invalid", { key: "jelly.error.undo-token-invalid" });
     }
     this.delete("item", before.id, createdRevision);
   }
@@ -275,7 +275,7 @@ export class JellyStore {
   /** The row is gone or moved on: say which, and its revision now, so the page can reload that one row. */
   conflict(kind: JellyRowKind, id: string): never {
     const current = this.db.get(`SELECT revision FROM ${JELLY_TABLES[kind]} WHERE id = ?`, [id]);
-    if (!current) throw jellyErrors.not_found("jelly.error.entry-gone-elsewhere", undefined, { key: "jelly.error.entry-gone-elsewhere" });
-    throw jellyErrors.conflict("jelly.error.entry-changed-elsewhere", { id, revision: Number(current.revision) }, { key: "jelly.error.entry-changed-elsewhere" });
+    if (!current) throw jellyErrors.not_found("jelly.error.entry-gone-elsewhere", { key: "jelly.error.entry-gone-elsewhere" });
+    throw jellyErrors.conflict("jelly.error.entry-changed-elsewhere", { key: "jelly.error.entry-changed-elsewhere" }, { id, revision: Number(current.revision) });
   }
 }

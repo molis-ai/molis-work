@@ -19,18 +19,18 @@ export function pluginActionAvailabilityAsync(instance: PluginInstance, definiti
 export function pluginReadOnlyCallback<T>(instance: PluginInstance, definition: ActionDefinition, caller: ActionCallContext, read: (context: ActionCallContext) => T): T {
   let active = true;
   const check = () => {
-    if (!active) throw new ActionError("actions.expired", "动作可用性检查已经结束");
+    if (!active) throw new ActionError("actions.expired", "The action availability check has ended", { text_key: "common.error.conflict" });
     caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.(), "可用性读取授权检查必须同步完成");
+    requireSynchronous(caller.assert_authority_current?.(), "Availability authority check must be synchronous");
   };
   // A read-only callback never carries a round's report binding: only the report command itself may write (S-task-grant-subjects).
   const context = { ...caller, plugin_round_report: undefined, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
     retain_background_authority: undefined, assert_authority_current: check,
-    beforeEffect: async () => { throw new ActionError("actions.forbidden", "可用性检查不能执行动作或写入"); } };
+    beforeEffect: async () => { throw new ActionError("actions.forbidden", "Availability checks cannot perform actions or writes", { text_key: "common.error.forbidden" }); } };
   try {
     check();
     return runInPluginAction({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, definition, caller: context },
-      () => requireSynchronous(read(pluginCallbackContext(context)), "可用性检查必须同步完成"));
+      () => requireSynchronous(read(pluginCallbackContext(context)), "Availability check must be synchronous"));
   } finally { active = false; }
 }
 
@@ -38,20 +38,20 @@ export function pluginReadOnlyCallback<T>(instance: PluginInstance, definition: 
 export async function pluginReadOnlyCallbackAsync<T>(instance: PluginInstance, definition: ActionDefinition, caller: ActionCallContext, read: (context: ActionCallContext) => T): Promise<T> {
   let active = true;
   const check = () => {
-    if (!active) throw new ActionError("actions.expired", "动作可用性检查已经结束");
+    if (!active) throw new ActionError("actions.expired", "The action availability check has ended", { text_key: "common.error.conflict" });
     caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.(), "可用性读取授权检查必须同步完成");
+    requireSynchronous(caller.assert_authority_current?.(), "Availability authority check must be synchronous");
   };
   // A read-only callback never carries a round's report binding: only the report command itself may write (S-task-grant-subjects).
   const context = { ...caller, plugin_round_report: undefined, query_only: true as const, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS),
     retain_background_authority: undefined, assert_authority_current: check,
-    beforeEffect: async () => { throw new ActionError("actions.forbidden", "可用性检查不能执行动作或写入"); } };
+    beforeEffect: async () => { throw new ActionError("actions.forbidden", "Availability checks cannot perform actions or writes", { text_key: "common.error.forbidden" }); } };
   try {
     check();
     const result = await runInPluginAction({ install_id: instance.install_id, installation_generation: instance.installation_generation, activation: instance, definition, caller: context }, () => {
       const view = pluginCallbackContext(context);
       const pending = tryNonBlockingCall(read, [view], { requireSynchronous: true });
-      return pending ?? requireSynchronous(read(view), "可用性检查必须同步完成");
+      return pending ?? requireSynchronous(read(view), "Availability check must be synchronous");
     });
     caller.signal?.throwIfAborted();
     return result;

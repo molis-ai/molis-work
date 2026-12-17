@@ -108,7 +108,7 @@ function matchRoute(routes: readonly CompiledRoute[], method: string, pathname: 
 /** Progress from an instance that is no longer active is refused there and then, not left to the watch that ends the stream. */
 function liveEmit(instance: { active(): boolean }, emit: NonNullable<PluginRouteRequest["emit"]>): NonNullable<PluginRouteRequest["emit"]> {
   return (event) => {
-    if (!instance.active()) throw new ActionError("actions.cancelled", "插件已停止，这次调用已结束");
+    if (!instance.active()) throw new ActionError("actions.cancelled", "Plugin stopped while streaming", { text_key: "common.error.cancelled" });
     emit(event);
   };
 }
@@ -160,7 +160,7 @@ export class PluginRouteRouter {
       try {
         const signal = input.execution?.signal;
         if (signal?.aborted) {
-          throw isCodedFailure(signal.reason) ? signal.reason : new ActionError("actions.cancelled", "请求已取消");
+          throw isCodedFailure(signal.reason) ? signal.reason : new ActionError("actions.cancelled", "Plugin route request cancelled", { text_key: "common.error.cancelled" });
         }
         input.execution?.assert_authority_current?.();
       } catch (error) {
@@ -169,10 +169,10 @@ export class PluginRouteRouter {
       }
       // The router's own refusals are the platform's: the same facts the action layer already names, with the same sentences.
       if (match.permission !== null && !(input.holds?.(match.permission) ?? false)) {
-        return actionErrorResponse(new ActionError("actions.forbidden", "此能力的本地用户授权已失效，请检查插件权限和运行状态"));
+        return actionErrorResponse(new ActionError("actions.forbidden", "Caller no longer holds the plugin route permission", { text_key: "workbench.plugin-runtime.error.permission-required" }));
       }
       if (this.#lifecycle.generation(match.plugin_id) === undefined) {
-        return actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件"));
+        return actionErrorResponse(new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" }));
       }
       return null;
     };
@@ -185,16 +185,16 @@ export class PluginRouteRouter {
     const refusedAfterStart = assertCallerReady();
     if (refusedAfterStart) return refusedAfterStart;
     if (this.#lifecycle.generation(match.plugin_id) !== generationBefore) {
-      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "插件在启动期间已变更，请重试"));
+      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "Plugin generation changed during startup", { text_key: "workbench.plugin-runtime.error.installation-changed" }));
     }
     if (!instance || !instance.active()) {
-      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "插件未运行或已停用"));
+      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "Plugin is stopped or disabled", { text_key: "common.error.plugin-unavailable" }));
     }
     const binding = (instance.contribution.routes ?? [])
       .find((candidate) => candidate.route_id === match.route_id);
     if (!binding) {
       // Redemption refuses this shape at start; should it happen anyway the caller did nothing wrong, and the call fails closed.
-      return actionErrorResponse(new ActionError("actions.execution_failed", "能力执行失败", { text_key: "common.error.internal" }));
+      return actionErrorResponse(new ActionError("actions.execution_failed", "No handler for the declared plugin route", { text_key: "common.error.internal" }));
     }
 
     const lifetime = match.stream ? createExecutionLifetime({ signal: input.execution?.signal }) : undefined;

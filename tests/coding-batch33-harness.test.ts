@@ -225,7 +225,7 @@ test("Coding explains a runtime failure from structured error_code and stop_cate
     const text = pageTextForPacks("zh", packs);
     const timeline = createCodingTimeline(codingTimelineWords(text));
     assert.equal(timeline.explainFailure({ error_code: "EFFECT_NOT_AUTHORIZED" })?.title, text("coding.failure.not-authorized"));
-    assert.equal(timeline.explainFailure({ stop_category: "rate-limit" })?.title, text("coding.failure.rate-limit"));
+    assert.equal(timeline.explainFailure({ stop_category: "model-failed", model_failure: "rate_limited" })?.title, text("coding.failure.rate-limit"));
     assert.equal(timeline.explainFailure({}), null);
   });
 });
@@ -368,7 +368,7 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
       activity: [{ name: "knowledge.read@1", read_material_id: "mat-pdf", state: "completed" }],
     });
     assert.match(afterHtml, /已接着读/);
-    const unrelatedAction = { name: "molis-action-gateway-0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" };
+    const unrelatedAction = { name: "act__gateway__0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" };
     const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
       activity: [unrelatedAction],
@@ -578,7 +578,7 @@ test("Decision 91: edited plan text fields preserve long multiline values", () =
     steps: [{ title: long("步骤"), acceptance: long("验收"), estimate_reason: long("估算理由"), after: [] }],
   };
   assert.deepEqual(parseCodingPlan(content), content);
-  assert.throws(() => parseCodingPlan({ ...content, steps: [{ ...content.steps[0], after: [1] }] }), { codingWord: { key: "coding.server.plan-after", values: { step: 1 } } });
+  assert.throws(() => parseCodingPlan({ ...content, steps: [{ ...content.steps[0], after: [1] }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 1 } });
 });
 
 test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and last-write-wins plan edits", { timeout: 90_000 }, async t => {

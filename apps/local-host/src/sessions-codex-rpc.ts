@@ -10,11 +10,11 @@ import {
   type ExternalSessionEntry,
 } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
-  sessionSourceFailure,
   type CodexThreadListResponse,
   type CodexThreadReadResponse,
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
+import { sourceFailure } from "./sessions-source-failure.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 
 const COMMAND_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
@@ -84,30 +84,30 @@ async function callCodexAppServer<T>(
     const writeLine = (payload: Record<string, unknown>) => {
       if (settled) return;
       if (child.stdin.destroyed || !child.stdin.writable) {
-        fail(sessionSourceFailure("read_error", "Codex app-server 输入流不可写", true));
+        fail(sourceFailure("read_error", "Codex input stream not writable", true));
         return;
       }
       try {
         child.stdin.write(`${JSON.stringify(payload)}\n`);
       } catch {
-        fail(sessionSourceFailure("read_error", "向 Codex app-server 发送请求失败", true));
+        fail(sourceFailure("read_error", "Codex request write failed", true));
       }
     };
 
     const onAbort = () => fail(signal.reason instanceof Error ? signal.reason : new Error("Aborted"));
     signal.addEventListener("abort", onAbort, { once: true });
 
-    child.on("error", () => fail(sessionSourceFailure("read_error", "无法启动 Codex app-server", true)));
-    child.stdin.on("error", () => fail(sessionSourceFailure("read_error", "Codex app-server 输入流中断", true)));
-    child.stdout.on("error", () => fail(sessionSourceFailure("read_error", "Codex app-server 输出流中断", true)));
+    child.on("error", () => fail(sourceFailure("read_error", "Could not start Codex app-server", true)));
+    child.stdin.on("error", () => fail(sourceFailure("read_error", "Codex input stream interrupted", true)));
+    child.stdout.on("error", () => fail(sourceFailure("read_error", "Codex output stream interrupted", true)));
 
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
       if (settled) return;
       totalBytes += Buffer.byteLength(chunk, "utf8");
       if (totalBytes > COMMAND_MAX_BUFFER_BYTES) {
-        fail(method === "thread/read" ? sessionsErrors.material_too_large("Codex 会话超过了协议读取缓冲区")
-          : sessionSourceFailure("read_error", "Codex app-server 输出超过上限", false));
+        fail(method === "thread/read" ? sessionsErrors.material_too_large("Codex thread exceeds the protocol buffer", { key: "workbench.sessions.error.thread-too-large" })
+          : sourceFailure("read_error", "Codex response exceeds buffer limit", false));
         return;
       }
       buffer += chunk;
@@ -121,24 +121,24 @@ async function callCodexAppServer<T>(
         try {
           parsed = JSON.parse(line);
         } catch {
-          fail(sessionSourceFailure("parse_error", "Codex app-server 返回了非法 JSON", false));
+          fail(sourceFailure("parse_error", "Invalid JSON from Codex app-server", false));
           return;
         }
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          fail(sessionSourceFailure("parse_error", "Codex app-server 返回了非对象 JSON", false));
+          fail(sourceFailure("parse_error", "Expected an object from Codex app-server", false));
           return;
         }
         const msg = parsed as Record<string, unknown>;
         if (msg.id === 1) {
           if (msg.error) {
-            fail(sessionSourceFailure("version_mismatch", "Codex app-server 初始化失败", false));
+            fail(sourceFailure("version_mismatch", "Codex initialization failed", false));
             return;
           }
           writeLine({ jsonrpc: "2.0", method: "initialized", params: {} });
           writeLine({ jsonrpc: "2.0", id: 2, method, params });
         } else if (msg.id === 2) {
           if (msg.error) {
-            fail(sessionSourceFailure("read_error", "Codex app-server 读取失败", false));
+            fail(sourceFailure("read_error", "Codex read failed", false));
             return;
           }
           succeed(msg.result as T);
@@ -148,7 +148,7 @@ async function callCodexAppServer<T>(
     });
 
     child.on("close", () => {
-      if (!settled) fail(sessionSourceFailure("read_error", "Codex app-server 提前退出", true));
+      if (!settled) fail(sourceFailure("read_error", "Codex exited before replying", true));
     });
 
     writeLine({
@@ -224,7 +224,7 @@ export function createHostCodexProtocolsPort(params: {
 
   return {
     async codexThreadList(root: string, cursor: string | null, signal: AbortSignal): Promise<CodexThreadListResponse> {
-      if (!codexTool) throw sessionsErrors.source_unsupported("未登记 Codex 工具");
+      if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
       const envWithRoot = root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv;
       const { binary, env } = await resolveBinary(codexTool, envWithRoot, signal);
       const raw = await callCodexAppServer<Record<string, unknown>>(
@@ -266,9 +266,9 @@ export function createHostCodexProtocolsPort(params: {
     },
     async codexThreadRead(root: string, nativeId: string, signal: AbortSignal): Promise<CodexThreadReadResponse> {
       if (!EXTERNAL_SESSION_NATIVE_ID_PATTERN.test(nativeId) || nativeId.startsWith("-")) {
-        throw sessionsErrors.not_allowed("非法的 Codex 会话标识");
+        throw sessionsErrors.not_allowed("Invalid Codex thread ID", { key: "common.error.forbidden" });
       }
-      if (!codexTool) throw sessionsErrors.source_unsupported("未登记 Codex 工具");
+      if (!codexTool) throw sessionsErrors.source_unsupported("Missing Codex tool registration", { key: "common.error.unavailable" });
       const envWithRoot = root ? { ...sourceEnv, CODEX_HOME: root } : sourceEnv;
       const { binary, env } = await resolveBinary(codexTool, envWithRoot, signal);
       const raw = await callCodexAppServer<Record<string, unknown>>(

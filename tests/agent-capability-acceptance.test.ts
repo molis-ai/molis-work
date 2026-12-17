@@ -98,15 +98,15 @@ test("ACC-02 Coding reader needs live trust for each MCP read and never gains wr
   const authority: AgentStartAuthority = { manifest: codingAgentManifest, mcp_owner: owner, prompts: codingPrompts, authorizedDirectories: [] };
   const session = await f.host.createSession("prologue", { ...owner, role_id: "reader", title: "MCP facts" }, authority);
   const start = (tool: typeof lookup) => f.host.start("prologue", { ...owner, session, role_id: "reader",
-    task: "Check the note.", mcp_tools: [tool], browser: false }, authority);
-  await assert.rejects(start(lookup), { code: "agent.role_execution_exceeded" });
+    task: "Check the note.", mcp_tools: [tool] }, authority);
+  await assert.rejects(start(lookup), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.tools-mode" });
   assert.deepEqual(remote.calls, []);
   assert.equal(f.requests.length, 0);
   const { grantId } = await f.permissions.recordGrant(person, { ...toggle, origin: "explicit_grant", source: "ui_toggle",
     coverage: { identity: server.connection_identity } });
   assert.equal(mcpReadTrust(f.permissions, scope, saved.id, server.connection_identity), grantId);
   assert.equal(mcpReadTrust(f.permissions, scope, saved.id, "different-service"), undefined);
-  await assert.rejects(start(replace), { code: "agent.role_execution_exceeded" });
+  await assert.rejects(start(replace), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.tools-mode" });
   assert.equal(f.requests.length, 0);
   const first = await f.finish((await start(lookup)).ref);
   assert.equal(first.frozen.execution, "read-only");
@@ -124,7 +124,7 @@ test("ACC-02 Coding reader needs live trust for each MCP read and never gains wr
   assert.deepEqual(revoked.activity.map(step => [step.state, step.failure_reason]), [["failed", "not-authorized"]]);
   assert.deepEqual(remote.calls, ["lookup"]);
   assert.deepEqual(f.queue.list(project_id, "pending"), []);
-  await assert.rejects(start(lookup), { code: "agent.role_execution_exceeded" });
+  await assert.rejects(start(lookup), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.tools-mode" });
   assert.equal(f.requests.length, 4);
   await library.control(owner, saved.id, "disconnect");
 });

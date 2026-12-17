@@ -34,29 +34,29 @@ export class GoalEventFactsConfig {
     for (const raw of input.types ?? []) {
       const type = normalizeTypeDefinition(raw, input.actor_id);
       if (seen.has(type.type_id)) {
-        throw goalErrors["goals.event_config.duplicate_type_id"](`同一配置不能重复提交类型: ${type.type_id}`);
+        throw goalErrors["goals.event_config.duplicate_type_id"]("Duplicate record type in one configuration", { key: "goals.error.event-config.duplicate-type-id", args: { name: type.name } });
       }
       seen.add(type.type_id);
       const latest = this.records.config.latestType(goal.goal_id, type.type_id);
       if (!latest) {
         if (type.version !== 1) {
-          throw goalErrors["goals.event_config.invalid_type_version"](`新类型 ${type.type_id} 必须从版本 1 开始`);
+          throw goalErrors["goals.event_config.invalid_type_version"]("A new record type must start at version 1", { key: "goals.error.event-config.invalid-type-version", args: { name: type.name } });
         }
         this.records.config.insertType({ projectId: goal.project_id, goalId: goal.goal_id, type, createdAt: at, configVersion, actorId: input.actor_id });
         added.push(type);
         continue;
       }
       if (type.version < latest.version) {
-        throw goalErrors["goals.event_config.cannot_rewrite_type"](`不能覆写已提交的类型版本: ${type.type_id} v${type.version}`);
+        throw goalErrors["goals.event_config.cannot_rewrite_type"]("Cannot overwrite an earlier record type version", { key: "goals.error.event-config.cannot-rewrite-type", args: { name: type.name, version: type.version } });
       }
       if (type.version === latest.version) {
         if (!sameTypeShape(latest, type)) {
-          throw goalErrors["goals.event_config.cannot_rewrite_type"](`不能改写已提交的类型版本: ${type.type_id} v${type.version}`);
+          throw goalErrors["goals.event_config.cannot_rewrite_type"]("Cannot change a stored record type version", { key: "goals.error.event-config.cannot-rewrite-type", args: { name: type.name, version: type.version } });
         }
         continue;
       }
       if (type.version !== latest.version + 1) {
-        throw goalErrors["goals.event_config.type_version_gap"](`类型 ${type.type_id} 的下一版本必须是 ${latest.version + 1}`);
+        throw goalErrors["goals.event_config.type_version_gap"]("Record type version must increment by one", { key: "goals.error.event-config.type-version-gap", args: { name: type.name, version: latest.version + 1 } });
       }
       assertNextTypeVersion(latest, type);
       this.records.config.insertType({ projectId: goal.project_id, goalId: goal.goal_id, type, createdAt: at, configVersion, actorId: input.actor_id });
@@ -92,13 +92,13 @@ export class GoalEventFactsConfig {
 
   prepareReport(goal: GoalRecord, input: ReportGoalWorkEventInput, index: number) {
     const typeId = input.type_id?.trim();
-    if (!typeId) throw goalErrors["goals.event_report.type_required"](`批次第 ${index + 1} 条缺少类型 ID`);
+    if (!typeId) throw goalErrors["goals.event_report.type_required"]("Missing report type", { key: "goals.error.event-report.type-required", args: { number: index + 1 } });
     const type = this.records.config.getType(goal.goal_id, typeId, input.type_version);
     if (!type) {
-      throw goalErrors["goals.event_type.version_not_found"](`类型 ${typeId} v${input.type_version} 不属于当前 Goal`);
+      throw goalErrors["goals.event_type.version_not_found"]("Record type version not found on goal", { key: "goals.error.event-type.version-not-found", args: { number: index + 1 } });
     }
     const title = input.title?.trim();
-    if (!title) throw goalErrors["goals.event_report.title_required"](`批次第 ${index + 1} 条缺少标题`);
+    if (!title) throw goalErrors["goals.event_report.title_required"]("Missing report title", { key: "goals.error.event-report.title-required", args: { number: index + 1 } });
     const fields = normalizePayload(type.fields, input.fields);
     return { type, title, fields };
   }
@@ -106,7 +106,7 @@ export class GoalEventFactsConfig {
   private requireTypeOnGoal(goal: GoalRecord, typeId: string, addedTypes: GoalEventTypeDefinition[]): void {
     if (addedTypes.some((type) => type.type_id === typeId)) return;
     if (this.records.config.typeExistsOnGoal(goal.goal_id, typeId)) return;
-    throw goalErrors["goals.event_type.not_found"](`类型不属于当前 Goal: ${typeId}`);
+    throw goalErrors["goals.event_type.not_found"]("Record type not found on goal", { key: "goals.error.event-type.not-found" });
   }
 
   /**
@@ -119,9 +119,9 @@ export class GoalEventFactsConfig {
     const linked = this.records.requirements.linkedGoal(requirementId);
     if (linked === goal.goal_id) return;
     if (linked || this.context.repository.criterionGoalId(requirementId)) {
-      throw goalErrors["goals.event_config.cross_goal_requirement"](`要求 ${requirementId} 不属于当前 Goal`);
+      throw goalErrors["goals.event_config.cross_goal_requirement"]("Requirement belongs to another goal", { key: "goals.error.event-config.cross-goal-requirement" });
     }
-    throw goalErrors["goals.event_config.requirement_not_found"](`要求不存在: ${requirementId}`);
+    throw goalErrors["goals.event_config.requirement_not_found"]("Requirement not found", { key: "goals.error.event-config.requirement-not-found" });
   }
 }
 

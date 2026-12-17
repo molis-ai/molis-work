@@ -96,7 +96,7 @@ test("RAC-105-A-08: a Host retains ownership after its SDK fails to close and re
   await assert.rejects(host.close(), error => error === failure);
   assert.equal(closes, 1);
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  await assert.rejects(service.ready, /已关闭/);
+  await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
   assert.equal(closes, 1, "a refused ready query cannot retry cleanup");
   await host.close();
   assert.equal(closes, 2);
@@ -288,7 +288,9 @@ test("RAC-105-A-14: non-extensible errors, existing close properties and primiti
     assert.notEqual(f.failure, reason); assert.equal(f.failure.cause, reason);
     if (reason === frozen) {
       assert.ok(f.failure instanceof ActionError); assert.equal(f.failure.code, frozen.code); assert.equal(f.failure.kind, frozen.kind);
-      assert.equal(f.failure.message, frozen.message); assert.ok(f.failure.cause instanceof ActionError); assert.equal(f.failure.cause.cause, cause);
+      // The wrapper carries its own developer diagnostic and forwards the original's words; the original message stays reachable by `cause`.
+      assert.equal(f.failure.message, "Home initialization failed"); assert.equal(f.failure.text_key, frozen.text_key ?? "common.error.internal");
+      assert.ok(f.failure.cause instanceof ActionError); assert.equal(f.failure.cause.message, "frozen initial failure"); assert.equal(f.failure.cause.cause, cause);
       const records: Parameters<typeof captureHostLog>[0] = [], restore = captureHostLog(records);
       try { hostLog.error("host", "initialization_caller", f.failure); } finally { restore(); }
       assert.deepEqual(records[0]?.error, { name: "ActionError", code: "actions.input_invalid" });

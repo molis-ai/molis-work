@@ -31,8 +31,7 @@ function normalizeRuntimeWorkspaceContext(
 function requireStableRuntimeWorkContext(input: RuntimeWorkContext): NormalizedRuntimeWorkContext {
   const normalized = normalizeRuntimeWorkContext(input);
   if (!normalized.stable_work_context_id) {
-    throw bindingErrors.stable_identity_required("当前 Runtime 没有宿主明确声明的稳定工作入口，不能建立自动连接绑定",
-    );
+    throw bindingErrors.stable_identity_required("Runtime has no stable binding identity", { key: "workbench.private-work-context.error.entry-unstable" });
   }
   return normalized;
 }
@@ -40,8 +39,7 @@ function requireStableRuntimeWorkContext(input: RuntimeWorkContext): NormalizedR
 function requireRoutableRuntimeWorkContext(input: RuntimeWorkContext): NormalizedRuntimeWorkContext {
   const normalized = normalizeRuntimeWorkContext(input);
   if (!normalized.stable_work_context_id && !normalized.workspace) {
-    throw bindingErrors.stable_identity_required("当前 Runtime 没有 Session 标识或可用的项目目录，不能保存项目关联",
-    );
+    throw bindingErrors.stable_identity_required("No session ID or usable workspace for binding", { key: "workbench.private-work-context.error.entry-unstable" });
   }
   return normalized;
 }
@@ -55,14 +53,14 @@ function runtimeContextPersistenceId(context: NormalizedRuntimeWorkContext): str
 
 function requiredName(value: string): string {
   const name = value.trim();
-  if (!name) throw projectCatalogErrors.invalid_name("项目显示名称不能为空");
+  if (!name) throw projectCatalogErrors.invalid_name("Missing project name", { key: "workbench.project-settings.project-name-cannot-be-empty" });
   return name;
 }
 
 function requiredProjectId(value: string): string {
   const projectId = value.trim();
   if (!projectId) {
-    throw projectCatalogErrors.project_not_found("项目 ID 不能为空");
+    throw projectCatalogErrors.project_not_found("Project ID is empty", { key: "common.error.not-found" });
   }
   return projectId;
 }
@@ -70,7 +68,7 @@ function requiredProjectId(value: string): string {
 function requiredRuntimeId(value: string): string {
   const runtimeId = value.trim();
   if (!runtimeId) {
-    throw bindingErrors.stable_identity_required("Runtime 标识不能为空");
+    throw bindingErrors.stable_identity_required("Runtime ID is empty", { key: "common.error.invalid" });
   }
   return runtimeId;
 }
@@ -78,7 +76,7 @@ function requiredRuntimeId(value: string): string {
 function requiredActorId(value: string): string {
   const actorId = value.trim();
   if (!actorId) {
-    throw bindingErrors.actor_required("绑定操作必须记录执行者");
+    throw bindingErrors.actor_required("Missing binding actor", { key: "common.error.invalid" });
   }
   return actorId;
 }
@@ -86,8 +84,7 @@ function requiredActorId(value: string): string {
 function requiredContextIdempotencyKey(value: string): string {
   const key = value.trim();
   if (!key) {
-    throw bindingErrors.idempotency_key_required("创建并绑定项目需要幂等请求键",
-    );
+    throw bindingErrors.idempotency_key_required("Project creation requires an idempotency key", { key: "common.error.invalid" });
   }
   return key;
 }

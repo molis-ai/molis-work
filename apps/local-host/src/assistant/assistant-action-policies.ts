@@ -92,7 +92,7 @@ export class AssistantActionPolicies {
         .update(JSON.stringify([actorId, key, disabled.get(key) ?? "", confirmation.get(key) ?? "", this.#epochs.get(key) ?? 0]))
         .digest("hex"),
     };
-    if (input.expected !== current.expected) throw assistantErrors.conflict("这项能力的授权已变化，请刷新后再决定", { current });
+    if (input.expected !== current.expected) throw assistantErrors.conflict("Work permissions changed", { key: "workbench.assistant.error.permissions-changed" }, { current });
     const enabled = input.enabled ?? current.enabled, confirm = input.confirm_always ?? current.confirm_always;
     assertCurrent();
     const ops: PermissionSyncOp[] = [];
@@ -150,7 +150,7 @@ export class AssistantActionPolicies {
       const confirmNow = includeConfirmation && current.listGrantsSync({ scopeKey: "home", subjectKey: ASSISTANT_SUBJECT, capabilityPrefix: confirmCap, effect: "deny" })
         .some(row => row.capability === confirmCap);
       if (accessChanged || confirmChanged || disabledNow || confirmNow) {
-        throw assistantErrors.action_revoked("原操作的权限已变化，旧确认不能继续使用");
+        throw assistantErrors.action_revoked("Approval predates a permission change", { key: "workbench.assistant.error.approval-outdated" });
       }
     };
   }

@@ -16,7 +16,7 @@ export function trustedOriginalInput(request: AgentStartRequest, offered: Omit<H
   if (!original) return undefined;
   if (original.written_by === "person" && (!offered || offered.use !== undefined || offered.install_id !== request.install_id
     || offered.written_by !== "person" || offered.input_id !== original.input_id || offered.text !== original.text
-    || offered.occurred_at !== original.occurred_at)) throw agentErrors.capability_unavailable("缺少这次输入的本人原件证明");
+    || offered.occurred_at !== original.occurred_at)) throw agentErrors.capability_unavailable("Missing proof of original input", { key: "common.error.invalid" });
   return structuredClone(original);
 }
 
@@ -45,11 +45,11 @@ export function trustedSupplementInput(input: Omit<AgentInputSendRequest, "runti
   }
   if (offered?.use !== "supplement") return hostSupplement({ ...send, text: input.text + materialNote, source: "host" }, prompts);
   if (offered.install_id !== installId || offered.written_by !== "person" || input.key !== `send.${offered.input_id}`) {
-    throw agentErrors.capability_unavailable("缺少这次补充的本人原件证明");
+    throw agentErrors.capability_unavailable("Missing proof of original supplement", { key: "common.error.invalid" });
   }
   const roles = offered.delivery?.text === input.text ? offered.delivery.roles : undefined;
   const ownText = input.text === offered.text || input.text === offered.text.trim();
-  if (marked && ownText) throw agentErrors.capability_unavailable("本人原件不能标成平台资料提示");
+  if (marked && ownText) throw agentErrors.capability_unavailable("Original input cannot be a platform material notice", { key: "common.error.invalid" });
   const useReader = canReadOriginal && ownText && input.text.length > AGENT_TEXT_MATERIAL_CHARS;
   if (useReader) prompts.push(SUPPLEMENT_READER);
   const text = useReader ? fillPrompt(SUPPLEMENT_READER.body, { id: JSON.stringify(input.key) }) : input.text;

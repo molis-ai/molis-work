@@ -13,8 +13,7 @@ import { packageAuthor } from "./fixtures/code-package.js";
 // 「导出这个包」 (specs/capability-pack/contract-design.md §4.9, CPK-06): a content package exactly as kept, installed again elsewhere with the
 // same UUID and package contents; the person's prompt edits out to a file and back row by row.
 
-const rejects = (code: string, extra?: (error: { details?: Record<string, unknown> }) => boolean) => (error: unknown) =>
-  (error as { code?: string }).code === code && (!extra || extra(error as { details?: Record<string, unknown> }));
+const rejects = (code: string) => (error: unknown) => (error as { code?: string }).code === code;
 
 test("a blank row refuses the whole import at preview and leaves only the earlier valid file to confirm", async t => {
   const h = await kitHost(t), { prompts } = homeAgentDefinitions(h.f.home);
@@ -51,7 +50,9 @@ test("CPK-06: a content package exports as kept and installs in another Home wit
   assert.equal(installed.plugin_id, file.plugin_id);
   const coding = packs.find(pack => pack.source?.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8")!;
   assert.equal(coding.export.package, false);
-  await assert.rejects(a.invoke(pluginPackageExport, { install_id: coding.source!.install_id }), rejects("plugin.export_unavailable", error => error.details?.reason === "host_build"));
+  await assert.rejects(a.invoke(pluginPackageExport, { install_id: coding.source!.install_id }), {
+    code: "plugin.export_unavailable", text_key: "workbench.plugin-package.error.built-in", details: { reason: "host_build" },
+  });
 });
 
 test("CPK-06: prompt edits go out to a file and back row by row; a file written against another default comes back marked", { timeout: 120_000 }, async t => {

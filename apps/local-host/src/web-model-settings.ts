@@ -1,19 +1,17 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ALL_MODEL_API_FORMATS, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ALL_MODEL_API_FORMATS, MODEL_FAILURE_TEXT_KEYS, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import { respondLocalWebRefusal, readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { testConfiguredModel } from "./model-provider-test.js";
-import { commitModelProvider, modelCheckProblem, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
+import { commitModelProvider, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
 import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model-provider-list.js";
 import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks } from "./model-provider-checks.js";
 
 /** What the settings page itself gets wrong: each refusal carries its code and its words, in the page's language. */
 const modelSettingsErrors = defineErrorCodes("model_provider", {
-  settings_not_saved: "invalid", settings_invalid: "invalid", settings_unsupported: "invalid",
+  settings_not_saved: "invalid", settings_invalid: "invalid",
 });
-const refuse = (reason: keyof typeof modelSettingsErrors, key: string) => modelSettingsErrors[reason](uiText.text(key), undefined, { key });
 
 /** Global settings reuse the catalog's configuration and Host-owned secret store. */
 export async function handleModelSettingsHttp(
@@ -49,7 +47,7 @@ export async function handleModelSettingsHttp(
       const selection = await withCatalog({ homeDirectory }, (catalog) => catalog.models.resolveConfiguration({
         provider_id: providerId, model_id: typeof body.model_id === "string" ? body.model_id : "",
       }));
-      if (!selection) throw refuse("settings_not_saved", "workbench.model-settings-http.save-provider-first");
+      if (!selection) throw modelSettingsErrors.settings_not_saved("Model provider not saved", { key: "workbench.model-settings-http.save-provider-first" });
       const target = homeDirectory ? modelCheckTarget(homeDirectory, selection.provider) : undefined;
       const closed = new AbortController();
       response.once("close", () => { if (!response.writableFinished) closed.abort(); });
@@ -59,7 +57,7 @@ export async function handleModelSettingsHttp(
         const reason = modelCheckReason(error);
         if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "failed", reason);
         // The person reads the same reason a save would give, not the provider's raw error (PF-A04).
-        throw new ActionError(`model_provider.${reason}`, modelCheckProblem(error), { kind: "invalid", cause: error });
+        throw new ActionError(`model_provider.${reason}`, "Model connection check failed", { kind: "invalid", cause: error, text_key: MODEL_FAILURE_TEXT_KEYS[reason] });
       }
       if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "connected");
       sendLocalWebJson(response, 200, result);
@@ -73,16 +71,16 @@ export async function handleModelSettingsHttp(
         || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
         || (body.connection_id !== undefined && typeof body.connection_id !== "string")
         || (body.check_connection !== undefined && typeof body.check_connection !== "boolean")
-        || (body.api_key !== undefined && typeof body.api_key !== "string")) throw refuse("settings_invalid", "workbench.model-settings-http.provider-form-invalid");
+        || (body.api_key !== undefined && typeof body.api_key !== "string")) throw modelSettingsErrors.settings_invalid("Invalid model provider form", { key: "workbench.model-settings-http.provider-form-invalid" });
       const models: ModelRecord[] = body.models.map((entry: unknown) => {
         if (!entry || typeof entry !== "object" || !("model_id" in entry) || typeof entry.model_id !== "string"
-          || !("enabled" in entry) || typeof entry.enabled !== "boolean") throw refuse("settings_invalid", "workbench.model-settings-http.model-list-invalid");
+          || !("enabled" in entry) || typeof entry.enabled !== "boolean") throw modelSettingsErrors.settings_invalid("Invalid model list", { key: "workbench.model-settings-http.model-list-invalid" });
         if (("display_name" in entry && typeof entry.display_name !== "string")
           || ("context_tokens" in entry && typeof entry.context_tokens !== "number")
           || ("max_output_tokens" in entry && typeof entry.max_output_tokens !== "number")
           || ("compact_at_percent" in entry && typeof entry.compact_at_percent !== "number")
           || ("vision" in entry && typeof entry.vision !== "boolean")
-          || ("reasoning_effort" in entry && typeof entry.reasoning_effort !== "boolean")) throw refuse("settings_invalid", "workbench.model-settings-http.model-details-invalid");
+          || ("reasoning_effort" in entry && typeof entry.reasoning_effort !== "boolean")) throw modelSettingsErrors.settings_invalid("Invalid model details", { key: "workbench.model-settings-http.model-details-invalid" });
         return { model_id: entry.model_id.trim(), enabled: entry.enabled,
           ...("display_name" in entry ? { display_name: entry.display_name as string } : {}),
           ...("context_tokens" in entry ? { context_tokens: entry.context_tokens as number } : {}),
@@ -123,17 +121,13 @@ export async function handleModelSettingsHttp(
     } else if (request.method === "DELETE" && providerId && !match[2]) {
       sendLocalWebJson(response, 200, await withCatalog({ homeDirectory }, (catalog) => removeModelProvider(catalog, homeDirectory, providerId)));
     } else {
-      const unsupported = refuse("settings_unsupported", "workbench.model-settings-http.operation-unsupported");
-      sendLocalWebJson(response, 405, { error: unsupported.message, code: unsupported.code });
+      writeLocalJson(response, 405, { error: "Method not allowed" });
     }
   } catch (error) {
-    // A failed check or a refused form says why with its `model_provider.*` code (HTTP 400 for form handling).
-    // Every other refusal (e.g. `space.changed` 409) goes through `sendLocalWebRefusal`, and unexpected errors bubble to `sendUnhandledWebError`.
+    // Settings forms have one rejection status, even when a connection check failed upstream.
     if (error instanceof ActionError && error.code.startsWith("model_provider.")) {
-      sendLocalWebJson(response, 400, { error: error.message, code: error.code });
-    } else {
-      sendLocalWebRefusal(response, error);
-    }
+      respondLocalWebRefusal({ respond: (_, body) => writeLocalJson(response, 400, body) }, error);
+    } else sendLocalWebRefusal(response, error);
   }
   return true;
 }

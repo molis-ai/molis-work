@@ -1,7 +1,7 @@
 import { actionDigest } from "./action-digest.js";
 import { agentErrors } from "./errors.js";
 import { checkOrigin } from "./input-origin.js";
-import { ActionError, exactBoundActionView, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, exactBoundActionView, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AGENT_TEXT_MATERIAL_CHARS, agentOfferActions, type AgentActionClient, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -49,7 +49,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
     // The task graph keeps the waits and continuations; these only read and ask it, for the caller's own sessions alone (R8 rules 3, 4).
     register(agentCollaborationActions.read, async (call, input) => {
       const adapter = ports.adapter(call, input.runtime_id);
-      if (input.session_id && !await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: input.session_id })) throw agentErrors.session_unknown("当前项目找不到这条会话");
+      if (input.session_id && !await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: input.session_id })) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
       if (!adapter.collaboration) return { sessions: [] };
       const sessions = [];
       for (const view of await adapter.collaboration.read(ports.projectId(call), input.session_id))
@@ -60,10 +60,10 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
     register(agentCollaborationActions.control, async (call, input) => {
       const caller = ports.pluginFor(call);
       const adapter = ports.adapter(call, input.runtime_id);
-      if (!adapter.collaboration) throw agentErrors.capability_unavailable("当前运行时没有等待与接续");
+      if (!adapter.collaboration) throw agentErrors.capability_unavailable("Runtime does not support waits or continuations", { key: "common.error.invalid" });
       // Only a wait in one of the caller's own sessions; another's is refused as a wait this project does not have.
       const waiting = (await adapter.collaboration.read(ports.projectId(call))).find(view => view.wait?.wait_id === input.wait_id);
-      if (!waiting || !await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: waiting.session_id })) throw agentErrors.collaboration_unknown("这个等待不属于这个项目");
+      if (!waiting || !await ports.ownsSession(call, { runtime_id: input.runtime_id, session_id: waiting.session_id })) throw agentErrors.collaboration_unknown("Wait not found in this project", { key: "workbench.agent-host.error.wait-missing" });
       await fresh(call);
       const { runtime_id: _runtime, ...control } = input;
       return { session: await adapter.collaboration.control(ports.projectId(call), control, caller?.actor_id ?? "user") };
@@ -74,7 +74,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const run = { session_id, run_id };
       const view = await ports.requireRun(call, { runtime_id, session_id }, run);
       const adapter = ports.adapter(call, runtime_id);
-      if (!adapter.collaboration) throw agentErrors.capability_unavailable("当前运行时不能调整计划图");
+      if (!adapter.collaboration) throw agentErrors.capability_unavailable("Runtime cannot revise the plan", { key: "common.error.invalid" });
       // Checked once the call is current, so a supplement taken back while it waited is not a step's source (3d-5).
       await fresh(call);
       if (amendment.kind === "insert" && amendment.origin !== undefined) checkOrigin(amendment.origin, (await adapter.read(run)).turns);
@@ -86,7 +86,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const run = { session_id, run_id }, offered = ports.originalInput(call);
       const session = await ports.requireRun(call, { runtime_id, session_id }, run);
       const adapter = ports.adapter(call, runtime_id);
-      if (!adapter.inputs) throw agentErrors.capability_unavailable("当前运行时不能向一轮补充要求");
+      if (!adapter.inputs) throw agentErrors.capability_unavailable("Runtime cannot accept supplements", { key: "common.error.invalid" });
       const canReadOriginal = runtime_id === PROLOGUE_RUNTIME_ID && offered?.use === "supplement" && send.text.length > AGENT_TEXT_MATERIAL_CHARS
         && givenAnything((await adapter.read(run)).frozen);
       await fresh(call);
@@ -95,7 +95,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       } catch (error) {
         // The runtime's own code does not leave the Host (C-02); this refusal is the caller's, so it leaves under ours.
         if ((error as { code?: unknown }).code !== "RUNTIME_IDEMPOTENCY_CONFLICT") throw error;
-        throw agentErrors.input_key_reused("这条补充用过的请求编号已经带着别的内容发出过了，请重新发送");
+        throw agentErrors.input_key_reused("Supplement key already used for different content", { key: "workbench.agent-host.error.supplement-resend" });
       }
     }),
     // Taking a supplement back: the round, or the session, still holds it and the model has not seen it.
@@ -104,29 +104,32 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const run = { session_id, run_id };
       await ports.requireRun(call, { runtime_id, session_id }, run);
       const adapter = ports.adapter(call, runtime_id);
-      if (!adapter.inputs?.withdraw) throw agentErrors.capability_unavailable("当前运行时不能撤回补充");
+      if (!adapter.inputs?.withdraw) throw agentErrors.capability_unavailable("Runtime cannot withdraw supplements", { key: "common.error.invalid" });
       await fresh(call);
       return adapter.inputs.withdraw(run, input_id, () => call.invocation.assertAuthorityCurrent());
     }),
     // The person clicked a round's suggestion (D25, D27): exactly the action it names, under the round's own grant as it is now.
     register(agentOfferActions.run, async (call, input) => {
       const caller = ports.pluginFor(call);
-      if (!caller) throw new ActionError("actions.forbidden", "只有插件能执行它会话里的建议");
+      if (!caller) throw new ActionError("actions.forbidden", "Only a plugin can execute offers from its session", { text_key: "common.error.forbidden" });
       const { runtime_id, session_id, run_id, offer_id, reference } = input;
       // The session is the one `requireRun` just checked against the Runtime's record (the caller's plugin, install, person and project), never one the input names apart from it.
       const session = { runtime_id, session_id };
       await ports.requireRun(call, session, { session_id, run_id });
       const view = await ports.adapter(call, runtime_id).read({ session_id, run_id });
       const offer = view.offers?.find(entry => entry.offer_id === offer_id);
-      if (!offer) throw agentErrors.offer_unknown("这一轮没有这条建议");
+      if (!offer) throw agentErrors.offer_unknown("Offer not found in this run", { key: "workbench.agent-host.error.offer-missing" });
       if (!sameReference(offer.reference, reference) || !view.frozen.action_tools?.some(entry => sameReference(entry, offer.reference))) {
-        throw agentErrors.offer_mismatch("只能执行这条建议点名的那个动作");
+        throw agentErrors.offer_mismatch("Requested action does not match the offer", { key: "common.error.forbidden" });
       }
       const client = await ports.actions(call, runtime_id, session);
       const current = client ? await exactBoundActionView(client, offer.reference) : undefined;
-      if (!client || !current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", "这项能力已不可用或已对这一轮关闭");
-      if (!current.availability.available) throw new ActionError(current.availability.code, current.availability.reason, { kind: "unavailable" });
-      if (actionDigest(current) !== offer.action_digest) throw new ActionError("actions.definition_changed", "这项能力的合同在建议之后变了；请让它按现在的版本重新建议");
+      if (!client || !current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", "Action is unavailable to this run", { text_key: "workbench.agent-host.error.action-unavailable" });
+      if (!current.availability.available) {
+        const availability = current.availability;
+        throw actionErrorFromAvailability(availability.code === "actions.model_required" ? availability : { ...availability, kind: "unavailable" });
+      }
+      if (actionDigest(current) !== offer.action_digest) throw new ActionError("actions.definition_changed", "Action definition changed after the offer", { text_key: "workbench.agent-host.error.offer-changed" });
       await client.check?.(offer.reference, input.input);
       await fresh(call);
       // The click's own cancellation reaches the action it runs: a click cancelled after these checks still writes nothing.

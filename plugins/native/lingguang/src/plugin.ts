@@ -17,19 +17,20 @@ export function createLingguangPlugin(): PluginDefinition {
     // No start-time check of every declared permission: each platform service asks the permission service when it is used (batch 113 P3),
     // so a page fetch the person has not allowed (or turned off) is refused on its own and the rest of Lingguang runs.
     const database = context.services?.database, actions = context.services?.actions;
-    if (!database) throw new ActionError("actions.unredeemed", "宿主未提供灵光库");
-    if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");
+    if (!database) throw new ActionError("actions.unredeemed", "Lingguang needs its plugin database", { text_key: "common.error.unavailable" });
+    if (!actions) throw new ActionError("actions.unredeemed", "Lingguang needs the action service", { text_key: "common.error.unavailable" });
     // One instance per partition (the personal space or a project), each with that partition's own library.
     const partition = context.project_id;
-    if (!partition) throw new ActionError("actions.project_required", "灵光需要在个人空间或项目里打开");
+    if (!partition) throw new ActionError("actions.project_required", "Lingguang needs a personal or project partition", { text_key: "common.error.invalid" });
     const stores: LingguangStores = {
       read: run => run(new LingguangStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "灵光的读取不写入"); } }, partition)),
+        run: () => { throw new ActionError("actions.execution_failed", "A Lingguang read attempted a write", { text_key: "common.error.internal" }); } }, partition)),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new LingguangStore(transaction, partition))),
     };
     const model = context.services?.model, materials = context.services?.materials;
     const ports: LingguangActionPorts = { ...stores, fixedVersions: context.services.fixedVersions,
-      modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置文字模型，再继续对话" },
+      modelAvailability: (): ActionAvailability => model?.availability()
+        ?? { available: false, code: "actions.model_required", reason: "A Lingguang conversation needs a text model", text_key: "common.error.model-required" },
       ...(model ? { completeText: (prompt, options) => model.complete(prompt, { signal: options.signal, onText: options.onText, text_materials: options.text_materials }) } : {}),
       ...(materials?.extract ? { readFile: async (input, caller) => {
         const source = decodeMaterialUpload(input);
@@ -46,7 +47,7 @@ export function createLingguangPlugin(): PluginDefinition {
 /** Only transport mapping; project identity belongs to the Host's current instance. */
 function lingguangRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "请求项目与当前项目不一致")), routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id)), routeId);
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const identified = (request: PluginRouteRequest, value: Record<string, unknown>) => ({ ...value, id: request.params.id });
   return [

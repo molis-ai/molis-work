@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../ui-error-words.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import { activeLocale, currentLocale } from "../web-locale.js";
@@ -91,7 +92,7 @@ export function mcpInputContract(declared: Record<string, unknown> | undefined):
   } catch {
     return {
       schema: { not: {} },
-      availability: { available: false, code: "actions.schema_unsupported", reason: "这个 MCP 工具的参数合同暂不受支持，请更新服务的合同后重新发现工具" },
+      availability: { available: false, code: "actions.schema_unsupported", reason: "Unsupported MCP tool input schema", text_key: "workbench.connectors.error.tool-schema" },
     };
   }
 }
@@ -399,7 +400,8 @@ export function createConnectorMcpDirectory(options: {
     error instanceof ActionError &&
     ["connector.mcp.configuration", "connector.mcp.authorization", "connector.mcp.disconnected", "connector.mcp.provider"].includes(error.code)
   )
-    ? new ActionError(error.code === "connector.mcp.authorization" ? "actions.reauthorize" : "actions.connection_unavailable", error.message)
+    ? new ActionError(error.code === "connector.mcp.authorization" ? "actions.reauthorize" : "actions.connection_unavailable",
+      "MCP connection failed", { text_key: error.text_key ?? "common.error.unavailable", text_args: error.text_args })
     : error;
 
   function register(connectionId: string, tools: ConnectorMcpSeenEntry["tools"], resources = false) {
@@ -424,12 +426,14 @@ export function createConnectorMcpDirectory(options: {
     const trust = identity && permissions ? mcpReadTrust(permissions, scope, connectionId, identity) : undefined;
     const availability = (): ActionAvailability => {
       const present = connection(connectionId);
-      if (!present) return { available: false, code: "actions.connection_unavailable", reason: `连接「${label}」已删除` };
+      if (!present) return { available: false, code: "actions.connection_unavailable", reason: "MCP connection removed", text_key: "workbench.connectors.error.named-removed", text_args: { name: label } };
       if (!present.enabled || present.disconnected_at) {
         return {
           available: false,
           code: "actions.connection_unavailable",
-          reason: !present.enabled ? `连接「${label}」已停用，请启用后再使用` : `连接「${label}」已断开，请在服务连接中重新授权`,
+          reason: !present.enabled ? "MCP connection disabled" : "MCP connection disconnected",
+          text_key: !present.enabled ? "workbench.connectors.error.named-disabled" : "workbench.connectors.error.named-disconnected",
+          text_args: { name: label },
         };
       }
       return { available: true };
@@ -583,7 +587,7 @@ export function createConnectorMcpDirectory(options: {
       const assertCurrent = () => {
         check();
         if (identity !== facts.connection_identity || connectorTool(view) !== facts) {
-          throw new ActionError("actions.provider_changed", "原连接的工具已变化");
+          throw new ActionError("actions.provider_changed", "Connection tools changed", { text_key: "workbench.connectors.error.tools-changed" });
         }
       };
       assertCurrent();
@@ -744,7 +748,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
           facts: { server: server.id, tool: tool.tool, scope, connection_identity: identity,
             input_schema: tool.input_schema, annotations: mcpToolAnnotations(tool.annotations) },
           availability: () => server.enabled ? { available: true }
-            : { available: false, code: "actions.connection_unavailable", reason: `外部 MCP「${label}」已停用，请检查连接` },
+            : { available: false, code: "actions.connection_unavailable", reason: "External MCP server disabled", text_key: "workbench.connectors.error.named-disabled", text_args: { name: label } },
           async call(input, caller, readOnly) {
             await caller.beforeEffect();
             const call = (onBusinessDispatch?: () => void, onBusinessResult?: (outcome: "succeeded" | "failed" | "unknown") => void) =>
@@ -782,7 +786,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
       const facts = current();
       if (!facts || !provider_id.endsWith(`#mcp:${facts.server}`)) return undefined;
       return { facts, assertCurrent() {
-        if (current() !== facts) throw new ActionError("actions.provider_changed", "原连接的工具已变化");
+        if (current() !== facts) throw new ActionError("actions.provider_changed", "Connection tools changed", { text_key: "workbench.connectors.error.tools-changed" });
       } };
     },
     refresh(reference: ExternalPlace, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner) {
@@ -846,7 +850,7 @@ export interface ProjectMcpManagementPort {
 }
 export const noProjectMcp: ProjectMcpManagementPort = {
   library: async () => undefined,
-  refresh: async () => { throw new Error("项目 MCP 运行服务未装配"); },
+  refresh: async () => { throw new Error("Project MCP runtime is missing"); },
 };
 const projectMcpErrors = defineErrorCodes("connector.project_mcp", { unknown: "not_found", changed: "conflict" });
 
@@ -884,7 +888,7 @@ export function projectMcpUsagesHandler(
     const connection = withConnectorConnections(home, store => store.get(id), true);
     if (!connection || connection.auth_method !== "mcp" && connection.service_id !== "mcp-bearer") return { usages: [] };
     const library = await port.library();
-    if (!library?.catalog) throw new ActionError("actions.unavailable", "暂时无法读取项目外部工具配置");
+    if (!library?.catalog) throw new ActionError("actions.unavailable", "Project MCP catalog unavailable", { text_key: "common.error.unavailable" });
     const matches = (await managedCatalog(library, caller)).filter(({ server }) => server.auth_connection_id === id);
     if (!matches.length) return { usages: [] };
     const names = await projectNames?.().catch(() => new Map<string, string>());
@@ -915,7 +919,7 @@ export async function manageProjectMcp(
   const library = await port.library();
   // Another project's connection is refused as if it did not exist: the caller's list never showed it.
   const entry = (await managedCatalog(library, caller)).find(row => row.server.id === input.connection_id);
-  if (!library || !entry) throw projectMcpErrors.unknown("没有这条项目 MCP 连接");
+  if (!library || !entry) throw projectMcpErrors.unknown("Project MCP connection not found", { key: "workbench.connectors.error.project-missing" });
   const { owner, server } = entry;
   await caller.beforeEffect();
   if (input.action === "remove") {
@@ -943,7 +947,7 @@ export async function manageProjectMcp(
     } catch {
       await caller.beforeEffect();
       caller.signal?.throwIfAborted();
-      verification = { available: false, reason: "连接已启用，但检查失败；请查看连接状态后重试" };
+      verification = { available: false, reason: readWorkbenchText("workbench.connectors.error.enabled-failed") };
     }
   }
   await port.refresh(owner);
@@ -970,7 +974,7 @@ async function checkProjectMcp(
     await caller.beforeEffect();
     caller.signal?.throwIfAborted();
     if (!revision || !current || projectMcpRevision(home, current) !== revision) {
-      throw projectMcpErrors.changed("检查期间连接已变化，请重新检查");
+      throw projectMcpErrors.changed("Connection changed during verification", { key: "workbench.connectors.error.check-changed" });
     }
     requireSynchronous(caller.assert_authority_current?.());
     withConnectorObservations(home, store => store.check(server.id, {

@@ -113,9 +113,9 @@ export class MemoryLearning {
       if (expected.length) {
         const current = await this.ports.scopes.located({ ...caller, purpose: "task" }, where.scope, where.owner);
         // `located` leaves out what this caller may no longer read, so a memory missing here cannot be told from a withdrawn one.
-        if (expected.some(row => !current.some(next => next.entry.memory_id === row.entry.memory_id))) throw memoryErrors.conflict("提炼所参考的记忆已删除或不再允许读取");
+        if (expected.some(row => !current.some(next => next.entry.memory_id === row.entry.memory_id))) throw memoryErrors.conflict("Source memory deleted or no longer readable", { key: "workbench.memory.error.source-unavailable" });
         if (expected.some(row => current.some(next => next.entry.memory_id === row.entry.memory_id && next.entry.version !== row.entry.version))) {
-          if (!answered) throw memoryErrors.conflict("提炼所参考的记忆已改变，没有发给模型");
+          if (!answered) throw memoryErrors.conflict("Source memory changed before model dispatch", { key: "workbench.memory.error.learning-context-changed" });
           changed.add(placeKey(where));
         }
       }
@@ -127,9 +127,9 @@ export class MemoryLearning {
           const next = current.find(one => one.candidate_id === row.entry.candidate_id);
           // A suggestion the person decided on is no longer listed: that is their change, not a withdrawal.
           if (next && (!callerClassAllowed(prefs, caller, where.scope, next.meta, "formation") || !callerClassAllowed(prefs, caller, where.scope, next.meta, "task")
-            || !formationPending(caller, { ...next, meta: { ...next.meta, expires_at_ms: undefined } }))) throw memoryErrors.off("提炼所参考的候选不再允许读取");
+            || !formationPending(caller, { ...next, meta: { ...next.meta, expires_at_ms: undefined } }))) throw memoryErrors.off("Source suggestion is no longer readable", { key: "workbench.memory.error.source-unavailable" });
           if (!next || next.version !== row.entry.version || !formationPending(caller, next)) {
-            if (!answered) throw memoryErrors.conflict("提炼所参考的候选已改变，没有发给模型");
+            if (!answered) throw memoryErrors.conflict("Source suggestion changed before model dispatch", { key: "workbench.memory.error.learning-context-changed" });
             changed.add(placeKey(where));
           }
         }
@@ -144,14 +144,14 @@ export class MemoryLearning {
       || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller, row.note.scope, row.entry.meta, "task")
       || !consumerAccess(this.ports.scopes.prefsAt(caller.actor_id, row.note), caller.consumer, caller.plugin_id, "task").allowed
       || !formationPending(caller, row.entry)))
-      throw memoryErrors.off("提炼派发前记忆分类权限已变化");
+      throw memoryErrors.off("Memory class permissions changed before model dispatch", { key: "workbench.memory.error.learning-changed" });
     if (snapshot.existing.some(one => this.ports.isForgotten(one.scope, one.owner, "memory", one.entry.memory_id))
       || snapshot.pending.some(one => this.ports.isForgotten(one.note.scope, one.note.owner, "memory-candidate", one.entry.candidate_id)))
-      throw memoryErrors.conflict("提炼所参考的记忆或候选已被遗忘");
+      throw memoryErrors.conflict("Source memory or suggestion was forgotten", { key: "workbench.memory.error.source-forgotten" });
     const places = this.places(caller);
     if (snapshot.places.some(where => !places.some(current => current.scope === where.scope && current.owner === where.owner
       && where.kinds.every(kind => current.kinds.includes(kind))))) {
-      throw memoryErrors.off("提炼派发前记忆形成已关闭");
+      throw memoryErrors.off("Memory formation disabled before model dispatch", { key: "workbench.memory.error.formation-off" });
     }
   }
 
@@ -182,7 +182,7 @@ export class MemoryLearning {
       for (const item of formation.items) {
         if (!item.candidate || (item.outcome !== "created" && item.outcome !== "replayed")) continue;
         const slot = slots.find(slot => slot.id === item.slot_id);
-        if (!slot) throw memoryErrors.conflict("形成回执的目标不在本次授权范围");
+        if (!slot) throw memoryErrors.conflict("Formation receipt target is outside the authorized scope", { key: "common.error.conflict" });
         const receiptCaller: MemoryCaller = { ...caller, purpose: "management", candidate_access: { purpose: "formation-receipt",
           scope: slot.scope === "personal" ? "user" : slot.scope, owner: slot.owner, ...item.candidate } };
         const receiptBackend = this.ports.backend.withCaller(receiptCaller);
@@ -205,7 +205,7 @@ export class MemoryLearning {
           continue;
         }
         if (entry?.sources?.some(source => !sources.refs.some(ref => ref.event_id === source.event_id && ref.version === source.version)))
-          throw memoryErrors.conflict("形成回执含本次实际来源之外的引用");
+          throw memoryErrors.conflict("Formation receipt references an unrelated source", { key: "common.error.conflict" });
         // A suggestion the person changed or decided on before it was registered stays as they left it; only that one is passed over.
         const changedMeanwhile = () => learned.push({ text: entry?.text ?? saved?.text ?? "", outcome: "skipped", reason: CHANGED_MEANWHILE,
           candidate_id: lookup.candidate_id, memory_id: saved?.memory_id ?? null });
@@ -217,7 +217,7 @@ export class MemoryLearning {
         }
         caller.signal?.throwIfAborted();
         if (!this.places(caller).some(place => place.scope === slot.scope && place.owner === slot.owner)
-          || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id }), caller, slot.scope, entry.meta, "formation")) throw memoryErrors.off("登记期间记忆形成已关闭");
+          || !callerClassAllowed(this.ports.scopes.prefsAt(caller.actor_id, { ...slot, project: caller.project_id }), caller, slot.scope, entry.meta, "formation")) throw memoryErrors.off("Memory formation disabled during recording", { key: "workbench.memory.error.formation-off" });
         if (saved && saved.version !== entry.version) { changedMeanwhile(); continue; }
         // What this formation read in the suggestion's place changed meanwhile: it is kept, and waits for the person with a note.
         const stale = !saved && changed.has(placeKey(slot));

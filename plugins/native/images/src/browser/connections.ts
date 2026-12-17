@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, text } from "./dom.js";
 import { IMAGES_DIRECTORY_TOPIC } from "../refresh.js";
 import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -150,9 +149,19 @@ export async function openConnections(page: ImagesPage): Promise<void> {
   if (!el.dialog.open) el.dialog.showModal();
   page.root.querySelector<HTMLElement>('[data-images-preset][aria-pressed="true"]')?.focus();
   if (!alreadyLoaded) return;
-  const seq = s.loadSeq + 1, signal = page.life.signal;
-  void loadConnections(page, signal).catch((error: unknown) => {
-    if (seq === s.loadSeq && !signal?.aborted && el.dialog.open) page.say(messageOf(error) || uiText.text("images.error.request"), true, "[data-images-connection-note]");
+  refreshDialog(page);
+}
+
+function refreshDialog(page: ImagesPage): void {
+  const { s, el, life } = page;
+  const seq = s.loadSeq + 1;
+  const current = () => seq === s.loadSeq && life.alive && el.dialog.open;
+  void loadConnections(page).then(() => {
+    if (current()) page.say("", false, "[data-images-connection-note]");
+  }, error => {
+    if (current()) page.showFailure(error, uiText.text("images.error.request"), "[data-images-connection-note]", {
+      retry: () => { if (current()) refreshDialog(page); },
+    });
   });
 }
 
@@ -192,7 +201,9 @@ async function saveConnection(page: ImagesPage): Promise<void> {
   } catch (error) {
     await loadConnections(page).catch(() => undefined);
     if (s.creatingId && s.conns.some(connection => connection.id === s.creatingId)) s.editingId = s.creatingId;
-    page.say(messageOf(error) || uiText.text("images.error.save"), true, "[data-images-connection-note]");
+    page.showFailure(error, uiText.text("images.error.save"), "[data-images-connection-note]", {
+      check_result: () => { if (el.dialog.open) refreshDialog(page); },
+    });
   } finally {
     s.saving = false;
     syncSaving(page);
@@ -203,7 +214,7 @@ async function saveConnection(page: ImagesPage): Promise<void> {
       const connected = await askAccount(page, saved);
       if (connected !== null && page.life.alive) page.say(uiText.text(connected ? "images.service.saved" : "images.service.saved-connect"));
     } catch (error) {
-      if ((error as Error).name !== "AbortError" && page.life.alive) page.say(messageOf(error) || uiText.text("images.error.request"), true);
+      if ((error as Error).name !== "AbortError" && page.life.alive) page.showFailure(error);
     }
     return;
   }

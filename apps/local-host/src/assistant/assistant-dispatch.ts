@@ -36,7 +36,9 @@ import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { savedFailure } from "./assistant-saved-text.js";
+import { assistantFailure } from "./assistant-error.js";
 
 
 /** The directory lists at most this many; the gateway itself searches all of them. */
@@ -45,10 +47,10 @@ const MAX_ACTION_TOOLS = 1000;
 /** A due request or accepted answer may only start its own turn. Neither can steer another run. */
 function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, intent?: SendIntent) {
   if (intent?.schedule_label && latest && !isTerminalAgentPhase(latest.phase))
-    throw assistantErrors.busy(uiText.text("workbench.assistant-followup.busy"));
+    throw assistantErrors.busy("Previous round still active", { key: "workbench.assistant-followup.busy" });
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
   if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !isTerminalAgentPhase(latest.phase)))
-    throw assistantErrors.stale("原问题的答案已由另一轮接手");
+    throw assistantErrors.stale("Answer claimed by another round", { key: "workbench.assistant.error.answer-taken" });
   assertRoundToAddress(Boolean(latest), intent);
 }
 
@@ -88,7 +90,7 @@ export async function reportTurn(adapter: ReportTurnAdapter, ref: AgentSessionRe
   if (!running || (session.latest_run?.frozen?.role_id !== ASSISTANT_REPORT_ROLE_ID && !reports(running.run_id))) return session;
   await stopAndWait(adapter, running);
   const after = await adapter.readSession(ref);
-  if (after.latest_run && !isTerminalAgentPhase(after.latest_run.phase)) throw assistantErrors.state("汇报的那一轮还没停下，稍等再发");
+  if (after.latest_run && !isTerminalAgentPhase(after.latest_run.phase)) throw assistantErrors.state("Report round still active", { key: "workbench.assistant.error.report-running" });
   return after;
 }
 
@@ -123,21 +125,21 @@ export class AssistantDispatch {
    */
   async handover(workId: string, input: AssistantHandover, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
-    if (work.reply_target) throw assistantErrors.scope("请回到原评论继续这项回复");
-    if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("这项工作已经归档或收回");
+    if (work.reply_target) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
+    if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
     const to = input?.to;
-    if (to?.kind !== "assistant" && !(to?.kind === "plugin" && typeof to.plugin_id === "string" && to.plugin_id)) throw assistantErrors.invalid("只能交给执行方插件或助理");
+    if (to?.kind !== "assistant" && !(to?.kind === "plugin" && typeof to.plugin_id === "string" && to.plugin_id)) throw assistantErrors.invalid("Invalid handover target", { key: "common.error.invalid" });
     const release = this.store.permissionTransitions.holdWorkPermissions([workId]);
     try {
       const host = await this.ports.host();
       assertAssistantSessionSettled(host, work);
       const state = await this.link.stateSafely(work, true);
-      if (assistantStateUnknown(state) && !await this.link.executorGone(work)) throw assistantErrors.state("暂时读不到这项工作的状态，请稍后再交接");
-      if (assistantRoundOpen(state) || (work.executor.kind === "assistant" && state === "needs-check")) throw assistantErrors.state("请先结束这一轮或核对中断结果");
+      if (assistantStateUnknown(state) && !await this.link.executorGone(work)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
+      if (assistantRoundOpen(state) || (work.executor.kind === "assistant" && state === "needs-check")) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
       const control = assistantEndControl(this.store, work, caller);
       if (to.kind === "plugin") await this.handoverToPlugin(work, to.plugin_id, input.mode, control);
       else {
-        if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作已经由助理执行");
+        if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Assistant already owns this work", { key: "workbench.assistant.error.already-assistant" });
         await control.beforeEffect(); control.assertCurrent();
         this.store.update(this.actorId, workId, null, { executor: { kind: "assistant" }, pending_handover: undefined });
       }
@@ -146,7 +148,7 @@ export class AssistantDispatch {
   }
 
   private async handoverToPlugin(work: StoredWork, pluginId: string, mode: string | undefined, control: AgentActionReviewControl): Promise<void> {
-    if (work.executor.kind === "plugin") throw assistantErrors.invalid("这项工作已经由执行方插件承担：先交回助理，再交给别的");
+    if (work.executor.kind === "plugin") throw assistantErrors.invalid("Handover between executors requires returning to the assistant", { key: "workbench.assistant.error.return-first" });
     const executor = await this.executorOf(work, pluginId, { control: { beforeEffect: async () => { await control.beforeEffect(); }, assert_authority_current: control.assertCurrent } });
     const { provider } = executor;
     const host = await this.ports.host();
@@ -198,9 +200,9 @@ export class AssistantDispatch {
 
   /** The executor a work is kept with (or the plugin named), found again in the project's directory as the person; refused, not replaced, when it is not there. */
   async executorOf(work: Pick<StoredWork, "project_ref" | "executor"> | Pick<StoredWork, "project_ref">, pluginId?: string, dispatch?: ExecutorHanded & { control?: ExecutorControl }): Promise<WorkExecutor> {
-    if (!this.ports.personActions) throw assistantErrors.unsupported("当前环境不能从这里使用执行方插件");
+    if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
-    if (!id) throw assistantErrors.invalid("这项工作不由执行方插件承担");
+    if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
     const handed = dispatch?.original || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles
       ? { original: dispatch.original, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control);
@@ -226,16 +228,16 @@ export class AssistantDispatch {
 
   /** A work carried by a plugin: its round starts, continues or is answered in the plugin's own session. */
   async executorDispatch(work: StoredWork, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, mode?: string, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean, intent?: SendIntent, beforeStart?: () => Promise<void>, assertBeforeStart?: () => void, handoff?: MethodHandoff): Promise<AssistantSendResult> {
-    if (intent?.report_only) throw assistantErrors.unsupported("执行方插件不能运行只汇报轮次");
-    if (materials.some(item => item.kind === "image")) throw assistantErrors.unsupported("这项工作的执行方暂时不能带图片；可以把图里的要点写成文字再发");
-    if (carriesExternalSessionInput(materials, context)) throw assistantErrors.unsupported("这项工作由执行方插件承担，不能附带仅限本轮可见的外部会话内容；请交给助理执行，或去掉外部会话内容后再发");
+    if (intent?.report_only) throw assistantErrors.unsupported("Plugin executor cannot run a report-only round", { key: "common.error.invalid" });
+    if (materials.some(item => item.kind === "image")) throw assistantErrors.unsupported("Executor does not accept images", { key: "workbench.assistant.error.executor-images" });
+    if (carriesExternalSessionInput(materials, context)) throw assistantErrors.unsupported("Executor cannot receive turn-only external context", { key: "workbench.assistant.error.executor-private" });
     // The Skills the person chose go to the executor by their exact references, named by the Host on its `run.start` (§2.3); the
     // round replies in this round's language (§2.4). Neither is text in the task.
     const skills = [...new Map(materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [[JSON.stringify(item.method.ref), item.method.ref] as const] : [])).values()];
     const told = materials.filter(item => !(item.kind === "method" && item.method?.kind === "skill"));
     const locale = intent?.reply_locale ?? this.ports.lastLocale?.();
     const assertCurrent = () => {
-      requireSynchronous(assertBeforeStart?.(), "最终授权检查必须同步完成");
+      requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous");
       assertSendCurrent(stillCurrent);
       handoff?.assertCurrent();
     };
@@ -249,18 +251,18 @@ export class AssistantDispatch {
       ...(intent?.schedule_label ? { scheduled: true as const } : {}),
       control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
         assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
-    if (work.executor.kind !== "plugin") throw assistantErrors.invalid("这项工作不由执行方插件承担");
+    if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
     // The mode chosen before the first Send is saved on the session, where the plugin's page reads it too.
     if (!work.executor.session_id) work = await this.sessions.ensure(this.store, this.actorId, work.work_id, executor, mode, assertBeforeStart);
     const sessionId = (work.executor as { session_id: string }).session_id;
     const read = await executor.read(sessionId, 2);
     assertSendCurrent(stillCurrent);
-    if (read.recovery) throw assistantErrors.needs_check(read.recovery.message, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
+    if (read.recovery) throw assistantErrors.needs_check("Executor session needs reconciliation", { key: "workbench.assistant.error.executor-check" }, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
     const latest = read.runs.at(-1);
     assertDispatchTarget(latest, intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       // A Skill is the start of a round's own: a round already running takes none, and none is dropped on the way.
-      if (skills.length) throw assistantErrors.invalid("选定的技能要在新一轮开始时交给执行方：等这一轮结束后再发");
+      if (skills.length) throw assistantErrors.invalid("Named skills require a new executor turn", { key: "workbench.assistant.error.skills-next" });
       // The executor's own control carries both: every answer with the revision it answers, every supplement with its receipt and its source, so words a page wrote reach the round as a note (BL-144).
       const deliver = async (control: ExecutorRunControl) => {
         assertCurrent();
@@ -270,7 +272,7 @@ export class AssistantDispatch {
           // A lost reply can still mean accepted. Only an explicit refusal lets the sender reuse this key.
           if (response?.accepted !== false) intent?.handed?.();
         }
-        if (!response.accepted) throw assistantErrors.state(control.kind === "answer" ? "执行方没有接受这份答案" : "执行方没有接受这条补充");
+        if (!response.accepted) throw assistantErrors.state(control.kind === "answer" ? "Executor rejected answer" : "Executor rejected supplement", { key: control.kind === "answer" ? "workbench.assistant.error.answer-declined" : "workbench.assistant.error.supplement-declined" });
         handoff?.accepted(latest.ref.run_id);
         return response.receipt;
       };
@@ -313,7 +315,7 @@ export class AssistantDispatch {
     // theirs, and the report waits for a conversation of its own.
     const assertFreshReport = (hasRun = false) => {
       if (intent?.report_only && (hasRun || this.store.rounds(work.work_id, 1).length))
-        throw assistantErrors.state("汇报只在为它开、还没有一轮的对话里开始");
+        throw assistantErrors.state("Report requires an empty report conversation", { key: "common.error.conflict" });
     };
     assertFreshReport();
     const host = await this.ports.host();
@@ -334,17 +336,17 @@ export class AssistantDispatch {
     /** The work is still the Assistant's, live, in the same project or personal space as when this send began. */
     const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
     const assertDispatchCurrent = () => {
-      requireSynchronous(base.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+      requireSynchronous(base.assertBeforeDispatch?.(), "Final authority check must be synchronous");
       const current = this.store.get(this.actorId, work.work_id);
-      if (!stillHeld(current) || current.session_id !== work.session_id) throw assistantErrors.state("原工作的执行归属已经变化，不能继续批准");
+      if (!stillHeld(current) || current.session_id !== work.session_id) throw assistantErrors.state("Executor changed before approval", { key: "workbench.assistant.error.approval-owner" });
     };
     const assertStartCurrent = () => {
       assertFreshReport();
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
       assertLifetime?.();
       assertDispatchCurrent();
-      requireSynchronous(base.assertBeforeStart?.(), "最终授权检查必须同步完成");
-      requireSynchronous(assertBeforeStart?.(), "最终授权检查必须同步完成"); assertSendCurrent(stillCurrent); handoff.assertCurrent();
+      requireSynchronous(base.assertBeforeStart?.(), "Final authority check must be synchronous");
+      requireSynchronous(assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent();
     };
     const startAuthority = () => ({ ...base, beforeStart: async () => {
       await base.beforeStart?.(); await beforeStart?.(); assertStartCurrent();
@@ -352,7 +354,7 @@ export class AssistantDispatch {
     let authority = startAuthority();
     const inputEffect = {
       beforeEffect: async () => { await authority.beforeStart?.(); },
-      assertCurrent: () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); },
+      assertCurrent: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); },
     };
     const role = work.reply_target ? "thread-reply" : intent?.report_only ? ASSISTANT_REPORT_ROLE_ID : work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : ASSISTANT_ROLE_ID;
     if (!work.session_id) {
@@ -374,17 +376,17 @@ export class AssistantDispatch {
     // A report may never stop, supplement, or append to a conversation another sender has since taken.
     assertFreshReport(Boolean(snapshot.latest_run));
     const session = await reportTurn(adapter, sessionRef(work), snapshot, runId => this.store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
-    if (session.recovery) throw assistantErrors.needs_check(session.recovery.reason, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
+    if (session.recovery) throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
     assertSendCurrent(stillCurrent);
     const latest = session.latest_run;
     assertDispatchTarget(latest, intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
-      if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("上一轮有结果未确认的操作，需要先核对", { action: "打开这项工作核对" });
+      if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });
       // Never turn an unconfirmed draft or the translated button label into a supplement for another round.
-      if (intent?.reask) throw assistantErrors.state("请等当前一轮结束后再重新问，原来的草稿还在");
+      if (intent?.reask) throw assistantErrors.state("Reask blocked by active round", { key: "workbench.assistant.error.reask-later" });
       const outcome = await this.inputs.deliver(intent?.answer_to ? await adapter.read(latest.ref) : latest, text, materials, context, { answer: control => inAssistantWorkEffect(adapter, inputEffect, () => adapter.control(latest.ref, control)), send: async input => {
           await authority.beforeStart?.();
-          const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };
+          const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };
           assertCurrent();
           intent?.handed?.();
           const receipt = await inputsOf(adapter).send(latest.ref, input, assertCurrent);
@@ -392,9 +394,7 @@ export class AssistantDispatch {
         },
         // A round under way cannot be shown a picture any more, and words kept for the next turn of an ended one cannot carry it
         // either (they are queued text): the picture goes only with a new turn, and the words say which case this is.
-        beforeSteer: () => { if (materials.some(item => item.kind === "image")) throw assistantErrors.state(isTerminalAgentPhase(latest.phase)
-          ? "这一轮刚结束，留给下一轮的话带不了图片：直接再发一次，就会和图片一起开始新的一轮"
-          : "这一轮还在进行，图片只能随新的一轮发送：等它结束后再发，或先停止这一轮"); } }, { ...intent, original_input });
+        beforeSteer: () => { if (materials.some(item => item.kind === "image")) throw assistantErrors.state("Images require a new turn", { key: isTerminalAgentPhase(latest.phase) ? "workbench.assistant.error.image-resend" : "workbench.assistant.error.image-next" }); } }, { ...intent, original_input });
       return this.result(work, outcome, latest.ref.run_id, stillCurrent, intent?.draftCurrent);
     }
     const previousWaitWithdrawn = !intent?.byHost && await this.link.continuations.withdraw(work, "用户更新了任务，接下来按最新要求处理", inputEffect);
@@ -419,7 +419,7 @@ export class AssistantDispatch {
         authority = { ...authority, disposeDispatch: knowledge.dispose, beforeDispatch: async () => {
           const callerFence = await original?.();
           const sourceFence = await knowledge.beforeDispatch();
-          return () => { requireSynchronous(callerFence?.(), "最终派发检查必须同步完成"); requireSynchronous(sourceFence(), "资料派发检查必须同步完成"); };
+          return () => { requireSynchronous(callerFence?.(), "Final dispatch check must be synchronous"); requireSynchronous(sourceFence(), "Material dispatch check must be synchronous"); };
         } };
       }
       if (ready.skillHandles?.size && authority.actions) {
@@ -460,7 +460,7 @@ export class AssistantDispatch {
     try { await inputEffect.beforeEffect(); inputEffect.assertCurrent(); }
     catch (error) {
       this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
-      try { await adapter.control(handle.ref, { kind: "cancel" }); } catch (failure) { throw new AggregateError([error, failure], "已接受的原轮停止结果仍需核对"); }
+      try { await adapter.control(handle.ref, { kind: "cancel" }); } catch (failure) { throw new AggregateError([error, failure], "Accepted stop still needs reconciliation"); }
       throw error;
     }
     const persisted = stripExternalSessionPersistence(materials, context);
@@ -520,7 +520,7 @@ export class AssistantDispatch {
     void call.then(() => ({ state: "completed" as const }), (error: unknown) => {
       // Refused at its own check before any effect (the stop reached it first): it did not happen.
       if ((error as { code?: unknown })?.code === "actions.cancelled" || (error as { name?: unknown })?.name === "AbortError") return { state: "not-run" as const };
-      return { state: "failed" as const, detail: cutHead((error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim(), 300) };
+      return { state: "failed" as const, failure: savedFailure(error), failure_code: assistantFailure(error).code };
     }).then(outcome => {
       try { this.store.saveUnsettled(this.actorId, { ...change, ...outcome, settled_at: this.now().toISOString() }); } catch { /* The store closed with the Host. */ }
     });

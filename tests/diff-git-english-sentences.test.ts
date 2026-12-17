@@ -58,8 +58,8 @@ test("VUX-40: Git’s fixed sentences keep names, paths and plural counts", () =
     ["git.host.sum-merge", { branch: "feature", into: "main" }],
     ["git.host.done-push", { name: "origin", ref: "main -> main" }],
     ["git.host.push-kept", { name: "origin" }],
-    ["git.host.read-unsupported", { reason: "directory" }],
-    ["git.host.read-unsupported", { reason: "操作超时" }],
+    // A fixed sentence with no field: the reason the read failed stays in the action's details, not in the person's words (104-2).
+    ["git.host.read-unsupported", {}],
     ["git.op.resolve-file", { path: "docs/a.md" }],
     ["git.op.create-branch", { name: "topic" }],
   ];

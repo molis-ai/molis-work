@@ -285,15 +285,22 @@ test("装配之后，插件经动作就能拿到运行时列表", async () => {
 test("插件的角色从它自己的 Manifest 解析；只读的可用，会写的不可用", async () => {
   const item = await fixture(null);
   try {
-    const roles = await (await directoryReader(item, "roles", { roles: [
-      { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: [] },
-      { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["reader"], host_tools: ["edit-file"] }] }))
+    const declared = { roles: [
+      { role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] },
+      { role_id: "writer", name: "Writer", execution: "text-edit" as const, prompts: ["reader"], host_tools: ["edit-file"] }] };
+    const roles = await (await directoryReader(item, "roles", declared))
       .invoke(agentHostCapabilities.availableRoles, [READ_ONLY]);
     const reader = roles.find((role) => role.role_id === "reader");
     const writer = roles.find((role) => role.role_id === "writer");
     assert.equal(reader?.available, true);
     assert.equal(writer?.available, false, "Runtime 没接宿主审批，会写的角色就该不可用");
-    assert.match(writer?.reason ?? "", /text-edit/);
+    // A plugin is told the role's dictionary words, or its code where no text context is installed (as here); which capability the Runtime
+    // lacks is the Host's own diagnostic, read where the Host decides.
+    assert.equal(writer?.reason, "agent.capability_unavailable");
+    const decided = item.composition.agentHost.availableRoles(READ_ONLY, declared as never).find(role => role.role_id === "writer");
+    assert.ok(decided && !decided.available);
+    assert.deepEqual([decided.code, decided.text_key], ["agent.capability_unavailable", "workbench.agent-host.error.role-unsupported"]);
+    assert.match(decided.reason, /text-edit/);
     // RAC-195, RAC-182: a call no running plugin makes has no declaration to read roles from, and is refused as not a plugin's.
     await assert.rejects(item.localHost.actionClient(item.reference).invoke(hostOwnCall(item.reference), agentHostCapabilities.availableRoles, [READ_ONLY] as never), { code: "actions.forbidden" });
   } finally {

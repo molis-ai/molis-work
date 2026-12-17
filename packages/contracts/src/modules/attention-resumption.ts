@@ -25,7 +25,7 @@ export const ATTENTION_STATUS_TRANSITIONS: Readonly<Record<AttentionStatus, read
 
 /** The status table both the owner's writes and the person's handling follow; staying put is always allowed. */
 export function assertAttentionTransition(from: AttentionStatus, to: AttentionStatus): void {
-  if (from !== to && !ATTENTION_STATUS_TRANSITIONS[from].includes(to)) throw attentionErrors.invalid_transition(`attention_invalid_transition:${from}:${to}`);
+  if (from !== to && !ATTENTION_STATUS_TRANSITIONS[from].includes(to)) throw attentionErrors.invalid_transition(`Invalid attention transition from ${from} to ${to}`, { key: "common.error.invalid" });
 }
 
 /**

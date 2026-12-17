@@ -88,7 +88,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
       const { owner, mount } = bound;
       owner.assertCurrent();
       if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, view.view_id) };
-      const html = owner.view.render({ contribution_id: mount.contribution_id, surface: mount.surface, model });
+      const html = owner.view.render?.({ contribution_id: mount.contribution_id, surface: mount.surface, model });
       owner.assertCurrent();
       return { mount, producer: owner.producer, html };
     } });
@@ -122,9 +122,9 @@ export const projectRuntimeRoute: WebRoute<ProjectRuntimeContext> = { id: "proje
     let setting;
     if (request.method === "POST") {
       const { runtime_id: runtimeId, expected_revision, request_id } = await readBody(request);
-      if (runtimeId !== null && typeof runtimeId !== "string") throw new ActionError("actions.input_invalid", "请选择一个运行时，或恢复为默认运行时");
+      if (runtimeId !== null && typeof runtimeId !== "string") throw new ActionError("actions.input_invalid", "Expected a runtime selection or reset", { text_key: "workbench.web.error.choose-runtime" });
       if (typeof request_id !== "string" || (expected_revision !== undefined && typeof expected_revision !== "string")) {
-        throw new ActionError("actions.input_invalid", "保存需要请求编号，修订版本如提供须为字符串");
+        throw new ActionError("actions.input_invalid", "Invalid request identifier or revision", { text_key: "common.error.invalid" });
       }
       const result = await actions.invoke(runtimeSettingsActions.write, { key: PROJECT_RUNTIME_KEY, layer: "project",
         change: runtimeId === null ? { inherit: true } : { set: runtimeId }, request_id,
@@ -205,7 +205,7 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
     if (options.project) enabled = await composition.withCatalog({ homeDirectory: home }, catalog =>
       projectReachState(catalog, options.project!.project_id, home, directory)(id) !== "outside");
   }
-  if (!enabled) { sendLocalWebRefusal(response, new ActionError("actions.plugin_disabled", "此项目未启用该插件")); return true; }
+  if (!enabled) { sendLocalWebRefusal(response, new ActionError("actions.plugin_disabled", "Plugin disabled in project", { text_key: "common.error.plugin-disabled" })); return true; }
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };
 
@@ -253,14 +253,14 @@ export const agentReviewsRoute: WebRoute<ProjectRuntimeContext> = { id: "agent-r
     // (batch 109-2): the platform reads no plugin's place itself. Its answer is evidence to look at, never proof of who changed it.
     observe: async review => {
       const operation = pluginOperationOf(review);
-      if (review.project_id !== projectId || !operation?.reconcile_action) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
+      if (review.project_id !== projectId || !operation?.reconcile_action) throw new ActionError("actions.unavailable", "Original review action unavailable", { text_key: "workbench.agent-review.reconcile-unavailable" });
       const actions = bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS);
       const view = await actions.discoverOne(operation.reconcile_action);
-      if (!view || view.provider.plugin_install_id !== review.reference.owner.install_id) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
+      if (!view || view.provider.plugin_install_id !== review.reference.owner.install_id) throw new ActionError("actions.unavailable", "Original review action unavailable", { text_key: "workbench.agent-review.reconcile-unavailable" });
       const input: PluginReviewReconcileInput = { review_id: review.review_id, operation_id: operation.operation_id, workspace_id: operation.workspace_id };
       const answer = await actions.invoke(view, input) as PluginReviewReconcileAnswer;
       if (typeof answer?.revision !== "string" || !answer.revision || typeof answer.matches_before !== "boolean" || typeof answer.matches_after !== "boolean") {
-        throw new Error(uiText.text("workbench.agent-review.recovery-unreadable"));
+        throw new ActionError("actions.execution_failed", "Invalid review observation", { text_key: "workbench.agent-review.recovery-unreadable" });
       }
       return { revision: answer.revision, observed_at: new Date().toISOString(), matches_before: answer.matches_before, matches_after: answer.matches_after };
     },
@@ -371,6 +371,6 @@ export const projectNotFoundRoute: WebRoute<ProjectRuntimeContext> = { id: "not-
     response.end();
     return true;
   }
-  sendJson(response, 404, { error: uiText.text("workbench.project-platform-routes.page-api-not-found") });
+  sendLocalWebRefusal(response, new ActionError("actions.missing", "Page API not found", { text_key: "workbench.project-platform-routes.page-api-not-found" }));
   return true;
 } };

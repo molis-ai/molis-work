@@ -10,6 +10,6 @@ import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
  * and a refusal stops only these three drafts (PG-035, batch 113 P 0a).
  */
 export function codingDraft(context: PluginStartContext, input: AgentDraftTextRequest, beforeWrite: CodingBeforeWrite): Promise<AgentDraftTextResult> {
-  if (!context.services?.actions) throw new ActionError("actions.unredeemed", "宿主未提供系统动作调用入口");
+  if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
   return context.services.actions.invoke(agentHostCapabilities.draftText, input, codingActionControl(beforeWrite));
 }

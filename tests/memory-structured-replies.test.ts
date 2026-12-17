@@ -55,9 +55,12 @@ test("recall, formation and tidy use submitted answers and keep invalid replies 
   }
 
   const selection = modelMemorySelection(env.home, () => track);
-  const choose = () => selection.select({ caller: person, query: "周报", candidates: [
+  const choose = (selector = selection) => selector.select({ caller: person, query: "周报", candidates: [
     { position: 0, text: quote, updated_at_ms: Date.now() },
   ], signal: new AbortController().signal, beforeDispatch: async () => {}, assertCurrent() {} });
+  const needsModel = { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" };
+  await assert.rejects(choose(modelMemorySelection(env.home, () => undefined)), needsModel);
+  await assert.rejects(memoryExtractor(env.home, () => undefined).extract(person, request), needsModel);
   await invalidAnswers("memory.recall", { positions: [0] }, async () => {
     assert.deepEqual((await choose()).positions, []);
   });

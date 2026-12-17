@@ -1,5 +1,5 @@
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, attentionEntries, bindActionHandler, bindArtifactPreview, bindFileEntriesHandler, bindPluginActionRoute, bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { PROBE_KEEP_JOB, PROBE_PLUGIN_ID, PROBE_SUBJECT_KIND, probeActions, type ProbeNote } from "./actions.js";
 import { CREATED, NOTE_TYPE, PAGE, attention, probeManifest } from "./manifest.js";
@@ -7,24 +7,23 @@ import { probeMethods, probePromptBodies } from "./methods.js";
 import { readNotes, serviceCalls } from "./service.js";
 import { notebookSettings } from "./settings.js";
 
-export const page: UiContribution = {
+export const page: UiPageContribution = {
   descriptor: { contribution_id: PAGE, kind: "primary-page", label: "Probe", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "aside", target_slot_id: "workbench.side", format: "declarative-html" }] },
-  render: () => '<section class="probe-notes">Probe notebook</section>',
 };
 
 export function createProbePlugin(): PluginDefinition {
   return {
     manifest: probeManifest, methods: probeMethods, prompt_bodies: probePromptBodies,
     event_types: [{ ...CREATED, validate(payload) {
-      if (typeof payload !== "string") throw new ActionError("actions.input_invalid", "需要笔记标识");
+      if (typeof payload !== "string") throw new ActionError("actions.input_invalid", "Note event requires a note ID", { text_key: "common.error.invalid" });
       return payload;
     } }],
     async start(context) {
       const { database, storage, background, events, outputs, artifacts, notifications, due } = context.services ?? {};
       if (!database || !storage || !background || !events || !outputs || !artifacts || !notifications || !due) {
-        throw new ActionError("actions.unredeemed", "缺少笔记服务");
+        throw new ActionError("actions.unredeemed", "Required note services are unavailable", { text_key: "common.error.unavailable" });
       }
       background.keep(PROBE_KEEP_JOB, control => new Promise<void>(resolve => {
         if (control.signal.aborted) resolve(); else control.signal.addEventListener("abort", () => resolve(), { once: true });
@@ -32,7 +31,7 @@ export function createProbePlugin(): PluginDefinition {
       const read = () => database.all("SELECT * FROM notes ORDER BY created_at, id") as ProbeNote[];
       const find = (id: string) => {
         const note = database.get("SELECT * FROM notes WHERE id = ?", [id]) as ProbeNote | null;
-        if (!note) throw new ActionError("actions.not_found", "这条笔记已不在");
+        if (!note) throw new ActionError("actions.not_found", "Note not found", { text_key: "probe.error.note-missing" });
         return note;
       };
       const entry = (note: ProbeNote) => ({ subject: { kind: PROBE_SUBJECT_KIND, id: note.id }, revision: note.updated_at,
@@ -58,7 +57,7 @@ export function createProbePlugin(): PluginDefinition {
             return { note: find(id) };
           }),
           bindActionHandler(probeActions.remove, async ({ id, expected_updated_at }, caller) => {
-            if (find(id).updated_at !== expected_updated_at) throw new ActionError("actions.conflict", "这条笔记记下之后改过");
+            if (find(id).updated_at !== expected_updated_at) throw new ActionError("actions.conflict", "Note changed before removal", { text_key: "probe.error.note-changed" });
             await database.transaction(caller.beforeEffect, tx => tx.run("DELETE FROM notes WHERE id = ?", [id]));
             return { ok: true };
           }),

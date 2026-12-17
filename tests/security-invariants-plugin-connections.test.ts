@@ -1,5 +1,7 @@
+import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";
@@ -51,7 +53,7 @@ test("S-57 the SDK reads connection slots only with the permission and valid ser
   const slot = { slot_id: "github", service_id: "github", reason: "读取通知" };
   assert.deepEqual(parsePluginManifest(manifest({ connections: { slots: [slot] } })).connections, { slots: [slot] });
   const refused = (value: PluginManifest, fragment: RegExp) => assert.throws(() => parsePluginManifest(value),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && fragment.test(error.message));
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && fragment.test(declarationIssues(error)));
   refused(manifest({ connections: { slots: [slot] } }, []), /connections:use/);
   // 统筹 12-05 ruling (not the user's words), decision 70: connections:use alone, with no slots, loads; it gives no services.connections
   // (below). Was: refused with plugin.declaration_invalid.
@@ -132,7 +134,8 @@ test("S-57 RAC-656 a plugin writes no credential header of its own, in any heade
   // bare), PRIVATE-TOKEN, X-Figma-Token. A plugin writing any of them, beside or instead of it, is refused before anything is sent.
   for (const name of ["Authorization", "authorization", "Proxy-Authorization", "Cookie", "PRIVATE-TOKEN", "private-token", "Private-Token", "X-Figma-Token", "x-figma-token"]) {
     one.behavior.send = async context => context.services!.connections!.request("github", { url: "https://api.github.com/user", headers: { [name]: "plugin-written" } });
-    await assert.rejects(client.invoke(caller, one.send, {}), (error: unknown) => code("plugin.connections_request_invalid")(error) && String((error as Error).message).includes(name), name);
+    await assert.rejects(client.invoke(caller, one.send, {}), (error: unknown) => code("plugin.connections_request_invalid")(error)
+      && (error as ActionError).text_key === "common.error.invalid" && (error as Error).message === "Credential headers must come from the bound account", name);
   }
 });
 
@@ -235,7 +238,15 @@ test("S-57 RAC-657 the connections page tells the truth about a tenant's service
   // The plugin's request says the same: connect the account again, not choose another or unbind.
   await assert.rejects(createPluginConnectionsPort(home).request({ plugin_id: probe.id, install_id: install.install_id, slot_id: "github", service_id: "jira" },
     { ...connectorControl(), url: new URL("https://acme.atlassian.net/rest/api/3/myself"), method: "GET", headers: {}, signal: new AbortController().signal, beforeEffect: async () => {} }),
-  (error: unknown) => code("connector.plugin_requests.connection_unavailable")(error) && /重新连接/.test((error as Error).message) && !/解除/.test((error as Error).message));
+  (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "connector.plugin_requests.connection_unavailable");
+    assert.equal(error.text_key, "workbench.connectors.error.site-unconfirmed");
+    const instruction = resolveActionErrorText(error, "zh")!;
+    assert.match(instruction, /重新连接/);
+    assert.doesNotMatch(instruction, /解除/);
+    return true;
+  });
   assert.equal(bound.includes(BEARER_VALUE), false);
 });
 

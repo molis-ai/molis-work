@@ -121,7 +121,7 @@ function pageRoundLanguage(ports: Pick<AssistantHttpPorts, "homeDirectory">): { 
 }
 
 /** Half-written answers to a work's questions, kept with the work. */
-const questionDrafts = (store: AssistantStore) => new AssistantQuestionDrafts({ store, actorId: WEB_ACTOR, fail: (code, message) => assistantErrors[code.slice("assistant.".length) as keyof typeof assistantErrors](message) });
+const questionDrafts = (store: AssistantStore) => new AssistantQuestionDrafts({ store, actorId: WEB_ACTOR });
 
 /**
  * Tasks no conversation started report to the Assistant once they end (`reports_to: "assistant"`), read where something changed.
@@ -175,7 +175,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const existing = services.get(ports.localHost);
   if (existing && existing.home === ports.homeDirectory) return existing;
   const store = ports.localHost.assistantStore?.();
-  if (!store) throw assistantErrors.executor_unavailable("宿主未装配助理工作存储");
+  if (!store) throw assistantErrors.executor_unavailable("Assistant store not configured", { key: "common.error.invalid" });
   const { personContext, personClient, personBound, freshPersonClient } = assistantPersonActions(ports.localHost, (reference, decision) =>
     localWebActionContext(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, decision?.signal, decision));
   const definitions = () => agentDefinitionsFor(ports.homeDirectory, builtinRegistrations);
@@ -226,7 +226,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
       }, locale, namedSkills, service.delivery(work), autoSkills, (key, automatic) => store.policies.hold(WEB_ACTOR, key, automatic),
       assistantWorkConnections(ports.homeDirectory, store, work, categories), files && { owner: ASSISTANT_ATTACHMENT_OWNER, refs: files }),
       project_prompts: await projectPrompts(ports.localHost, workReference(work)), attachmentImage: assistantAttachmentImage(servicePorts.attachments!),
-      assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("运行环境已经关闭"); },
+      assertBeforeDispatch: () => { if (ports.localHost.lifecycle() !== "running") throw assistantErrors.state("Assistant environment closed", { key: "common.error.conflict" }); },
       // The platform memory, under the Assistant's switch: re-read and injected by the runtime as data.
       memory: task => service.memory.memoryForRound(work, task),
       // The person's role for the round: a new choice resolved now, or the session's pinned version (the Host checks it again at dispatch).
@@ -243,7 +243,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
         const projectRows = await ports.localHost.withProject(project, runtime => pluginInstallRecords(runtime.store.db));
         const homeRows = () => [...(ports.localHost.shelf?.records() ?? [])];
         return scopedRoles(project.project_id, projectRows, homeRows, definitions().offeredRoles(view === "model" ? "en" : undefined),
-          () => assistantErrors.invalid("这个角色已不再提供，请重新选择"));
+          () => assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" }));
       },
       readRole: (install, pluginId, roleId) => definitions().roleMaterial(install, pluginId, roleId),
       recordSkillUse: use => definitions().skills.recordUse(use),
@@ -255,7 +255,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     homeDirectory: ports.homeDirectory,
     personActions: async (work, use, handed, executorPluginId) => {
       if (handed) {
-        if (!executorPluginId) throw assistantErrors.scope("交给执行方的内容没有明确的执行方");
+        if (!executorPluginId) throw assistantErrors.scope("Missing executor for handed-off content", { key: "common.error.forbidden" });
         return executorInputActions(ports.localHost, work.project_ref, LOCAL_OWNER_PERMISSIONS, handed, executorPluginId);
       }
       return use === "dispatch" ? bindLocalWebActions(ports.localHost, work.project_ref, LOCAL_OWNER_PERMISSIONS) : personBound(work.project_ref);
@@ -526,7 +526,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
     // Read a single chosen file under its own byte contract. The same panel action still owns validation and admission.
     ...(typeof filename === "string" ? { async readBody(upload: IncomingMessage) {
       let name: string;
-      try { name = decodeURIComponent(filename); } catch { throw assistantErrors.invalid("文件名无效"); }
+      try { name = decodeURIComponent(filename); } catch { throw assistantErrors.invalid("Cannot decode attachment filename", { key: "common.error.invalid" }); }
       const bytes = await readNativePluginBytes(upload, CONVERSATION_ATTACHMENT_LIMITS.document_bytes);
       return { name, data: bytes.toString("base64") };
     } } : {}),
@@ -535,7 +535,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         const project = ports.projectRef;
         if (method !== "POST" || !project || project.project_id === PERSONAL_SPACE_PROJECT_ID) return null;
         if (!body || Array.isArray(body) || Object.keys(body).some(key => !["key", "value", "expected", "typedBase"].includes(key)))
-          throw assistantErrors.invalid("草稿无效");
+          throw assistantErrors.invalid("Invalid draft payload", { key: "common.error.invalid" });
         markSyncUnchanged(response);
         policyControl.assertCurrent();
         return { status: 200, body: teamPageDraft(ports.homeDirectory,
@@ -561,8 +561,8 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       const sessionCurrent = captureWebSessionAuthority();
       const retainedAssertCurrent = () => {
         sessionCurrent();
-        requireSynchronous(accountCurrent?.());
-        if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭");
+        requireSynchronous(accountCurrent?.(), "Final authority check must be synchronous");
+        if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Local host is closing", { text_key: "common.error.unavailable" });
       };
       const thread = await handleThreadHttp(parts, method, url, body, ports, {
         signal: responseAbortSignal(response),
@@ -578,7 +578,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       // The works that relate to one object here: for that object's own page ("belongs to …", continue it).
       if (method === "GET" && parts.length === 1 && parts[0] === "related") {
         const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
-        if (!kind || !id) throw assistantErrors.invalid("需要对象种类与标识");
+        if (!kind || !id) throw assistantErrors.invalid("Missing object kind or ID", { key: "common.error.invalid" });
         // The personal Assistant panel on Home shows the objects of the personal space.
         return { status: 200, body: await relatedWorks(relatedSource(service), (await pagePartition()).project_id, { kind, id }) };
       }
@@ -615,7 +615,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         if (typeof capability_id !== "string" || !capability_id
           || typeof provider_id !== "string" || !provider_id || typeof expected !== "string" || !/^[0-9a-f]{64}$/.test(expected)
           || (enabled !== undefined && typeof enabled !== "boolean") || (confirm_always !== undefined && typeof confirm_always !== "boolean")
-          || (enabled === undefined && confirm_always === undefined)) throw assistantErrors.invalid("需要当前能力标识和授权版本");
+          || (enabled === undefined && confirm_always === undefined)) throw assistantErrors.invalid("Missing action identity or policy revision", { key: "common.error.invalid" });
         const current = await changeAssistantActionPolicy(ports.localHost, store, await pagePartition(), { capability_id, provider_id }, { expected, enabled, confirm_always }, policyControl);
         return { status: 200, body: { ok: true, ...current } };
       }
@@ -633,7 +633,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (method === "POST" && parts.length === 1 && parts[0] === "memories") {
         requestControl.assertCurrent();
         const action = body.action === "update" || body.action === "disable" || body.action === "enable" || body.action === "remove" ? body.action : null;
-        if (!action) throw assistantErrors.invalid("不支持的操作");
+        if (!action) throw assistantErrors.invalid("Unknown assistant operation", { key: "common.error.invalid" });
         const person = bindLocalWebActions(ports.localHost, ports.projectRef, [MEMORY_WRITE_PERMISSION], { signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent });
         const version = body.expected_version === undefined ? {} : { expected_version: body.expected_version as number };
         if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, ...version });
@@ -648,7 +648,7 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       // What works suggest keeping: the person accepts (optionally reworded) or declines each.
       if (method === "GET" && parts.length === 1 && parts[0] === "memory-candidates") return { status: 200, body: { candidates: await service.memory.memoryCandidates().catch(error => {
         if (error instanceof ActionError && actionErrorKind(error) !== "internal") throw error;
-        throw new ActionError("actions.execution_failed", uiText.text("workbench.assistant-island.memory-candidates-unavailable"), { cause: error });
+        throw new ActionError("actions.execution_failed", "Failed to read memory candidates", { text_key: "workbench.assistant-island.memory-candidates-unavailable", cause: error });
       }) } };
       // Keeping or declining a suggestion is Memory's own action, with the version the panel saw (B9).
       if (method === "POST" && parts.length === 3 && parts[0] === "memory-candidates" && (parts[2] === "accept" || parts[2] === "discard")) {
@@ -693,11 +693,11 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         if (method === "POST") requestControl.assertCurrent();
         return { status: 200, body: await assistantConnectionCard(ports.localHost, ports.homeDirectory, store.get(WEB_ACTOR, workId), service.offers.card(workId, parts[3]!), method === "GET" ? "read" : "cancel", readText, { signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent }) };
       }
-      if (method !== "POST") throw assistantErrors.not_found("找不到该助理路由");
+      if (method !== "POST") throw assistantErrors.not_found("Assistant route not found", { key: "common.error.not-found" });
       const threadWork = await threadWorkRoute(workId, parts, body, ports, { signal: responseAbortSignal(response), assertCurrent: requestControl.assertCurrent });
       if (threadWork) return threadWork;
       const written = await panelWrite(parts, body, ports, request, response, requestControl.assertCurrent);
-      if (!written) throw assistantErrors.not_found("找不到该助理路由");
+      if (!written) throw assistantErrors.not_found("Assistant route not found", { key: "common.error.not-found" });
       return { status: 200, body: written.result };
     },
     // Questions, cards and next steps are drawn by their Host owner; common refusals keep the shared error envelope.
@@ -735,7 +735,7 @@ async function threadWorkRoute(workId: string, parts: string[], body: Record<str
   const { service, store } = assistantServiceFor(ports);
   const bound = store.get(WEB_ACTOR, workId);
   if (!bound.reply_target || ["rename", "archive", "recovery"].includes(parts[2] ?? "")) return null;
-  if (parts[2] !== "control" || body.kind !== "stop" || !bound.project_ref) throw assistantErrors.scope("请回到原评论继续这项回复");
+  if (parts[2] !== "control" || body.kind !== "stop" || !bound.project_ref) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
   control?.assertCurrent?.();
   await ports.localHost.actionClient(bound.project_ref).invoke(await threadCaller(ports.localHost, bound.project_ref, control), assistantThreadActions.stop, { work_id: workId });
   return { status: 200, body: await service.read(workId) };
@@ -765,7 +765,7 @@ function writeDrawn(ports: AssistantHttpPorts, response: ServerResponse, result:
 async function answerQuestion(entry: AssistantPageEntry, workId: string, body: Readonly<Record<string, unknown>>, control: ReturnType<typeof assistantPermissionCaller>) {
   const { service, store } = assistantServiceFor(entry.ports);
   const answer = body.values === undefined ? {} : questionAnswer(body.values);
-  if (!answer) throw assistantErrors.invalid("请先回答再提交");
+  if (!answer) throw assistantErrors.invalid("Answer required before submission", { key: "workbench.assistant.error.answer-required" });
   const input = { run_id: String(body.run_id ?? ""), pending_id: String(body.pending_id ?? ""),
     ...(body.pending_revision !== undefined ? { pending_revision: Number(body.pending_revision) } : {}), ...(typeof body.text === "string" ? { text: body.text } : {}),
     ...(Array.isArray(body.answers) ? { answers: pageBody<Pick<Parameters<typeof service.outcomes.answer>[1], "answers">>(body).answers } : {}), ...answer };
@@ -777,7 +777,7 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
   const view = await (body.subtask === undefined ? service.outcomes.answer(workId, input, authority) : service.workSubtasks.answer(workId, {
     ...input, pending_revision: Number(body.pending_revision), request_id: String(body.request_id ?? ""),
     subtask: pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSubtaskAnswer>(body).subtask,
-  }, authority)).catch(async (error: { code?: string; message?: string; problems?: unknown }) => {
+  }, authority)).catch(async (error: { code?: string; problems?: unknown }) => {
     // A questionnaire answer the Runtime refused: each question's reason goes beside its own field.
     if (error?.code !== "agent.answer_invalid") throw error;
     // Read back with the questions it answered, so each line can name the limit it crossed.
@@ -785,7 +785,7 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
       if (!(error instanceof ActionError && error.code === "assistant.not_found")) hostLog.warn("assistant", "answer_context_read_failed", error);
       return undefined;
     }))?.rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === body.pending_id)?.questions;
-    throw assistantErrors.invalid(String(error.message), Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
+    throw assistantErrors.invalid("Questionnaire answers failed validation", { key: "workbench.assistant.error.answer-invalid" }, Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
   });
   await control.beforeEffect(); control.assertCurrent();
   const answeredDraft = body.subtask === undefined ? draft : submittedDraft;
@@ -804,19 +804,18 @@ async function settleMemoryCandidate(ports: AssistantHttpPorts, candidate_id: st
 }
 
 function checkPageScope(scope: unknown): void {
-  if (scope !== undefined && typeof scope !== "string") throw assistantErrors.scope(uiText.text("workbench.assistant-http.invalid-work-scope"), undefined,
-    { key: "workbench.assistant-http.invalid-work-scope" });
+  if (scope !== undefined && typeof scope !== "string") throw assistantErrors.scope("Work scope must be the current project or personal space", { key: "workbench.assistant-http.invalid-work-scope" });
 }
 
 /** The Send HTTP input, before invoking its owner. */
 function checkSendRequest(body: Record<string, unknown>): void {
         checkPageScope(body.scope);
         // A page marks the words it wrote itself ("page"); the marks of the Host's and the Assistant's own rounds are set in code and cannot be claimed from outside.
-        if (body.written_by !== undefined && body.written_by !== "page") throw assistantErrors.invalid("written_by 只能是 page");
-        if (body.target !== undefined && body.target !== "answer" && body.target !== "steer") throw assistantErrors.invalid("target 只能是 answer 或 steer");
-        if (body.auto_skills !== undefined && body.auto_skills !== false) throw assistantErrors.invalid("auto_skills 只能是 false（这一轮不用自动技能）");
+        if (body.written_by !== undefined && body.written_by !== "page") throw assistantErrors.invalid("Only page-authored input may declare written_by", { key: "common.error.invalid" });
+        if (body.target !== undefined && body.target !== "answer" && body.target !== "steer") throw assistantErrors.invalid("Invalid send target", { key: "common.error.invalid" });
+        if (body.auto_skills !== undefined && body.auto_skills !== false) throw assistantErrors.invalid("Only false is allowed for auto_skills", { key: "common.error.invalid" });
         // A correction names the input it corrects, in a work that has one; it is a supplement, never an answer. Only the id's
         // shape is checked: the runtime keeps `about` as a pointer without looking it up (D34), so an id that is not one of this
         // session's inputs names nothing, and the receipt shows 「更早的一条」.
-        if (body.about !== undefined && (typeof body.about !== "string" || !body.about || body.about.length > 200 || !body.work_id || body.target === "answer")) throw assistantErrors.invalid("about 要写一条输入的 id，只能用在已有的工作里，且不能用于回答");
+        if (body.about !== undefined && (typeof body.about !== "string" || !body.about || body.about.length > 200 || !body.work_id || body.target === "answer")) throw assistantErrors.invalid("Invalid correction reference or target", { key: "common.error.invalid" });
 }

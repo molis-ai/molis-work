@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { memorySceneChoices, onPluginChanged, watchPluginManifests, PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runWithLocale, memorySceneChoices, onPluginChanged, watchPluginManifests, PLATFORM_PLUGIN_REGISTRATIONS, PluginHostExecutor, pluginInstallRecords, projectPluginPlatform, recordProjectEnabledConsentAtHome, registerHostCode, runningPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
@@ -242,10 +243,12 @@ test("SPC-C08 a failed membership enable recovers on the existing project page, 
   failStart = true;
   await f.setMember(builtinPluginUuid("schedule"), true);
   assert.deepEqual(await f.refresh(), [{
-    plugin_id: SCHEDULE_PLUGIN_ID, desired_enabled: true, reason: "Plugin entrypoint 启动失败，已记录为 crashed",
+    plugin_id: SCHEDULE_PLUGIN_ID, desired_enabled: true, reason: runWithLocale("zh", () => uiText.text("workbench.project-plugin-stages.start-failed")),
   }]);
   const schedulePlatform = f.platformOf(SCHEDULE_PLUGIN_ID)!;
   assert.equal(schedulePlatform.runtime.get(installId).state, "crashed");
+  assert.equal(schedulePlatform.supervisor.state(SCHEDULE_PLUGIN_ID)?.code, "plugin.executor_failed");
+  assert.equal(schedulePlatform.supervisor.state(SCHEDULE_PLUGIN_ID)?.text_key, "workbench.project-plugin-stages.start-failed");
   assert.ok(schedulePlatform.supervisor.enabledPluginIds().includes(SCHEDULE_PLUGIN_ID));
   assert.equal(gitPlatform.runtime.get(unrelated).state, "crashed");
   const saved = await f.membership(), events = f.events();
@@ -348,6 +351,8 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
     assert.equal(unfinished?.some(change => change.plugin_id === SCHEDULE_PLUGIN_ID && change.desired_enabled), true);
     const schedulePlatform = f.platformOf(SCHEDULE_PLUGIN_ID)!;
     assert.equal(schedulePlatform.runtime.get(installId).state, "crashed");
+  assert.equal(schedulePlatform.supervisor.state(SCHEDULE_PLUGIN_ID)?.code, "plugin.executor_failed");
+  assert.equal(schedulePlatform.supervisor.state(SCHEDULE_PLUGIN_ID)?.text_key, "workbench.project-plugin-stages.start-failed");
 
     const prior = schedulePlatform.runtime.get(installId);
     if (changed === "membership reversed") {

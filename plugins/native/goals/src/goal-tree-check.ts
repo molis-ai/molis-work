@@ -19,19 +19,19 @@ export class GoalTreeCheckApplication implements Pick<GoalTreeApplicationApi, "c
     const actorId = this.requiredText(
       input.actor_id,
       "goals.goal_tree_proposal.actor_required",
-      "检查 Goal Tree 提案需要当前 Runtime 的 actor_id",
+      "Missing actor ID for proposal check",
     );
     const proposalId = this.requiredText(
       input.proposal_id,
       "goals.goal_tree_proposal.id_required",
-      "需要指定要检查的 Goal Tree proposal_id",
+      "Missing proposal ID for check",
     );
     const proposalView = this.ports.query.listGoalTreeProposals({
       project_id: input.project_id,
       proposal_id: proposalId,
     }).proposals[0];
     if (!proposalView) {
-      throw treeErrors["goals.goal_tree_proposal.not_found"](`找不到 Goal Tree 提案: ${proposalId}`);
+      throw treeErrors["goals.goal_tree_proposal.not_found"]("Goal tree proposal not found", { key: "goals.error.proposal-missing" });
     }
     const canonicalProposalId = proposalView.proposal_id;
     const hash = requestHash({ project_id: input.project_id, proposal_id: canonicalProposalId, actor_id: actorId });
@@ -98,7 +98,7 @@ export class GoalTreeCheckApplication implements Pick<GoalTreeApplicationApi, "c
 
   private requiredText(value: string, code: TreeErrorCode, message: string): string {
     const text = value.trim();
-    if (!text) throw treeErrors[code](message);
+    if (!text) throw treeErrors[code](message, { key: "common.error.invalid" });
     return text;
   }
 }

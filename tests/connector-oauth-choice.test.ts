@@ -93,7 +93,7 @@ else if (args[0] === "api" && args[1] === "GET") {
   assert.equal(denied.status, 401);
   await assert.rejects(feishuCliFetch("https://open.feishu.cn/open-apis/docx/v1/documents/secretprobe"),
     error => error instanceof Error && !error.message.includes("private-credential"));
-  await assert.rejects(() => feishuCliFetch("https://open.feishu.cn/open-apis/im/v1/messages", { method: "POST" }), /只读接口/);
+  await assert.rejects(() => feishuCliFetch("https://open.feishu.cn/open-apis/im/v1/messages", { method: "POST" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-read-only" });
   assert.equal(createFileSecretStore().get("connector:feishu:token"), null, "the CLI's user token is never copied");
 }));
 

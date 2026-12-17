@@ -1,4 +1,5 @@
 /** The agent-host contract (`services/agent-host`): a started run's handle and controls, and what a run and a session show. */
+import type { ModelProviderCheckReason } from "../modules/model-providers.js";
 import type { AgentRunRef, AgentRunPhase, AgentSessionRef, AgentStopCategory } from "./agent-host-runtime.js";
 import type { AgentFrozenStart, AgentSessionOwner } from "./agent-host-start.js";
 import type { AgentAnswerControl, AgentPendingQuestion } from "./agent-interaction.js";
@@ -244,6 +245,8 @@ export interface AgentRunView {
   stop_reason?: string;
   /** What kind of end `stop_reason` describes, when the Host knows it from a code or event rather than from words. */
   stop_category?: AgentStopCategory;
+  /** With `stop_category` `model-failed`: why the provider failed the model call, as for a single call (`model_provider.<reason>`). */
+  model_failure?: ModelProviderCheckReason;
   /**
    * The round ended only saying what it would do: the Host held that ending (its review read it as a promise), let it
    * go on once, and it still called nothing. Set by the Host from the round's facts, never from the reply's words.

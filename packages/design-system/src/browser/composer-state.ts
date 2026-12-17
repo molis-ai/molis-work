@@ -1,3 +1,4 @@
+import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ComposerMaterial, ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit } from "@molis-ai/molis-work-contracts/services/search";
@@ -48,7 +49,7 @@ export interface Composer {
   readonly options: ComposerOptions; readonly labels: MwComposerLabels; readonly ai: AiOptions | null;
   readonly signal: AbortSignal; readonly queries: ReturnType<typeof composerGenerations>; readonly fill: Fill; readonly lang: string | undefined;
   readonly offersSources: boolean;
-  delivery: AgentSteerMode; running: boolean; phase: "" | "sending" | "failed" | "unknown"; failure: string; check: Check | null; requestId: string;
+  delivery: AgentSteerMode; running: boolean; phase: "" | "sending" | "failed" | "unknown"; failure: string; recovery?: ActionRecovery; check: Check | null; requestId: string;
   items: Item[]; note: Status; unsaved: boolean; restored: string; stopping: boolean; pausing: boolean;
   /** Why the page holds the composer now (`hold`), or "". */
   held: string;

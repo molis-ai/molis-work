@@ -164,10 +164,10 @@ test("a person takes a step on, records its result, adds a step for themselves a
     assert.equal(done.phase, "completed");
     let view = done.step_board!;
     const amend = async (amendment: object) => { view = await b.adapter.collaboration!.revise(started.ref, amendment as never, "user"); return view; };
-    await assert.rejects(amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "做完了" }), /只有你认领的步骤/);
+    await assert.rejects(amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "做完了" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-claim" });
     await amend({ kind: "assign", node: "step-1", to: "me" });
     assert.deepEqual(view.nodes.find(node => node.id === "step-1")!.owner, { kind: "person", label: "用户", actor_id: "user" });
-    await assert.rejects(amend({ kind: "assign", node: "step-1", to: "me" }), /已经由你处理/);
+    await assert.rejects(amend({ kind: "assign", node: "step-1", to: "me" }), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-mine" });
     await amend({ kind: "resolve", node: "step-1", state: "succeeded", note: "手动改了 a 并跑过测试" });
     const one = view.nodes.find(node => node.id === "step-1")!;
     assert.equal(one.state, "succeeded");

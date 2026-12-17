@@ -60,11 +60,18 @@ test("Q5 CLS-02: downloads off is a refusal, and a failed install leaves nothing
   try {
     await assert.rejects(ensureTool(spec, { findProgram, toolsRoot: home.tools, allow: () => false, install: async () => undefined }), /downloads are off/u);
     let run = 0;
+    const disconnected = new Error("the registry hung up");
     await assert.rejects(ensureTool(spec, {
       findProgram,
       toolsRoot: home.tools, allow: () => true,
-      install: async ({ destination }: { readonly destination: string }) => { run += 1; installFake(destination); throw new Error("the registry hung up"); },
-    }), /could not install fake-lsp@1\.2\.3: the registry hung up/u);
+      install: async ({ destination }: { readonly destination: string }) => { run += 1; installFake(destination); throw disconnected; },
+    }), (error: unknown) => {
+      assert.ok(error instanceof Error && "check_cause" in error);
+      assert.equal(error.check_cause, "failed");
+      assert.match(error.message, /fake-lsp@1\.2\.3/u);
+      assert.equal(error.cause, disconnected);
+      return true;
+    });
     assert.equal(run, 1);
     // A half-installed version directory is not marked usable and the temporary directory is gone.
     assert.equal(existsSync(join(home.tools, "fake-lsp", "1.2.3")), false);

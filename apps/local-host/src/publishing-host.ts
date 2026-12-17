@@ -31,7 +31,7 @@ export function createPublishing(ports: PublishingHostPorts): PublishingService 
   const { homeDirectory: home } = ports;
   const permissions = () => {
     const service = ports.permissions();
-    if (!service) throw new ActionError("actions.service_unavailable", "权限服务不可用，不能发布", { kind: "unavailable" });
+    if (!service) throw new ActionError("actions.service_unavailable", "Publishing requires the permission service", { kind: "unavailable", text_key: "common.error.unavailable" });
     return service;
   };
   return new PublishingService({
@@ -64,7 +64,7 @@ export function createPublishing(ports: PublishingHostPorts): PublishingService 
           return typeof value === "function"
             ? (...args: unknown[]) => {
                 caller?.signal?.throwIfAborted();
-                requireSynchronous(caller?.assert_authority_current?.(), "最终授权检查必须同步完成");
+                requireSynchronous(caller?.assert_authority_current?.(), "Final authority check must be synchronous");
                 return Reflect.apply(value, target, args);
               }
             : value;
@@ -82,7 +82,7 @@ export function createPublishing(ports: PublishingHostPorts): PublishingService 
 
 /** Whoever is not the person asks only about the project they work in. */
 function ownProject(caller: ActionExecutionContext, projectId: string): string {
-  if ((!isDirectHuman(caller) || caller.audience !== "user") && caller.project_id !== projectId) throw publishingErrors.reference_missing("这个项目里没有这条引用");
+  if ((!isDirectHuman(caller) || caller.audience !== "user") && caller.project_id !== projectId) throw publishingErrors.reference_missing("Publication reference not found in this project", { key: "workbench.publishing.error.reference-missing" });
   return projectId;
 }
 

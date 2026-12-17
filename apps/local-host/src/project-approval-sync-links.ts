@@ -8,8 +8,8 @@ import { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOut
 import type { ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
 
 const errors = defineErrorCodes("host", { approval_dependency_missing: "conflict" });
-const incompatible = () => new ActionError("actions.conflict", "同步的插件结果与原平台决定不一致");
-const pendingApproval = (): never => { throw errors.approval_dependency_missing("原审批记录还在同步，原插件数据已保留", { sync_waiting: true }); };
+const incompatible = () => new ActionError("actions.conflict", "Synced plugin outcome does not match the approval", { text_key: "common.error.conflict" });
+const pendingApproval = (): never => { throw errors.approval_dependency_missing("Waiting for the original approval record", { key: "workbench.project.error.approval-sync" }, { sync_waiting: true }); };
 
 /** A collection whose Manifest says where approved decisions leave their results syncs together with the platform's decision records. */
 export function hasApprovalOutcomes(collection: PluginSyncCollection): boolean {

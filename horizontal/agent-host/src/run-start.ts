@@ -4,7 +4,7 @@ import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-con
 import { assertChildRoleTools, childRoleToolsFit, type ChildParent } from "./child-role-tools.js";
 import { isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { currentCharacterMatches } from "./character-import.js";
 import { characterMatchesSelection } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -124,13 +124,13 @@ export function assertKnownRoleTools(role: AgentRoleDeclaration, manifest: Agent
     ? manifest.subagents.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id)) : [];
   if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema?.type === "object")
     || children.some(child => child.host_tools?.includes(SUBMIT_RESULT_TOOL))) {
-    throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 的结果工具须与本角色的提交契约一起声明`);
+    throw agentErrors.role_tool_unknown(`Role ${role.role_id} must declare its result tool and schema together`, { key: "common.error.invalid" });
   }
   const unknown = [role, ...children].flatMap(item => item.host_tools ?? []).find(tool => !isAgentTool(tool));
-  if (unknown !== undefined) throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 声明的工具 ${unknown} 不在 Agent 工具全集里`);
+  if (unknown !== undefined) throw agentErrors.role_tool_unknown(`Role ${role.role_id} declares unknown tool ${unknown}`, { key: "common.error.invalid" });
   // A role that only edits text runs no command: a command tool there would reach the person's review under a role that promised none.
   if (roleExecution(role) === "text-edit" && runtimeCapabilitiesFor(role.host_tools ?? []).includes("command")) {
-    throw agentErrors.role_execution_exceeded(`角色 ${role.role_id} 只改文字，不能声明运行命令的工具`);
+    throw agentErrors.role_execution_exceeded(`Text-edit role ${role.role_id} cannot declare command tools`, { key: "common.error.invalid" });
   }
 }
 
@@ -147,7 +147,7 @@ export function roleExecution(role: AgentRoleDeclaration): AgentRoleExecution {
 /** Suggesting offers the person one of the round's own actions as a button: only a role that may change things may do it. */
 export function assertMaySuggest(hostTools: readonly string[], execution: string | undefined): void {
   if (hostTools.includes(SUGGEST_HOST_TOOL) && execution !== "operate") {
-    throw agentErrors.role_execution_exceeded("当前执行方式只读，不能向人建议操作，请更换执行方式");
+    throw agentErrors.role_execution_exceeded("Read-only execution cannot suggest actions", { key: "workbench.agent-host.error.suggest-read-only" });
   }
 }
 
@@ -190,7 +190,7 @@ export async function worktreesFor(authority: AgentStartAuthority, directory: Ag
  * Where a round or a session may work (batch 113 D-10, SSC-15): a read-write folder of the project, or one of the Host's own worktrees of
  * its default directory. A folder the person set read-only is read, never run in; any other directory was never authorized.
  */
-export function placeOf(directory: AgentWorkingDirectory | undefined, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[], refusal: string): RunDirectories["execution"] {
+export function placeOf(directory: AgentWorkingDirectory | undefined, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[]): RunDirectories["execution"] {
   if (directory?.realpath_verified) {
     if (authority.authorizedDirectories.includes(directory.canonical_path)) {
       const folder = authority.directories?.folders.find(item => item.canonical_path === directory.canonical_path);
@@ -201,7 +201,7 @@ export function placeOf(directory: AgentWorkingDirectory | undefined, authority:
     const readOnly = authority.directories?.folders.find(item => item.access === "read" && item.canonical_path === directory.canonical_path);
     if (readOnly) throw directoryReadOnly(readOnly.workspace_id);
   }
-  throw agentErrors.directory_unauthorized(refusal);
+  throw agentErrors.directory_unauthorized("Directory is not authorized for this caller", { key: "workbench.agent-host.error.folder-unauthorized" });
 }
 
 /** Where the round works, frozen into its record from the folders the Host read for it; none for a round without a directory. */
@@ -220,17 +220,17 @@ export function runDirectoriesOf(authority: AgentStartAuthority, place: RunDirec
 export function checkStartRole(adapter: AgentRuntimeAdapter, runtimeId: string, request: AgentStartRequest, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[] = []) {
   const role = authority.manifest.roles.find((item) => item.role_id === request.role_id);
   if (!role) {
-    throw agentErrors.role_not_declared(`插件没有声明角色 ${request.role_id}`);
+    throw agentErrors.role_not_declared(`Undeclared role ${request.role_id}`, { key: "common.error.invalid" });
   }
   assertKnownRoleTools(role, authority.manifest);
   const execution = roleExecution(role);
   const missing = missingRuntimeCapabilities(adapter, role.host_tools ?? []);
   if (missing.length > 0) {
-    throw agentErrors.capability_unavailable(`${runtimeId} 不支持 ${missing.join("、")}，角色 ${role.role_id} 不能在它上面运行`);
+    throw agentErrors.capability_unavailable(`Runtime ${runtimeId} lacks ${missing.join(", ")} for role ${role.role_id}`, { key: "workbench.agent-host.error.role-unsupported" });
   }
   if (request.directory === undefined) return { role, execution, place: undefined };
-  if (!roleWorksInFolder(role)) throw agentErrors.role_execution_exceeded(`角色 ${role.role_id} 不在目录里工作，不能为它选择目录`);
-  return { role, execution, place: placeOf(request.directory, authority, worktrees, "这个目录没有被授权给当前插件") };
+  if (!roleWorksInFolder(role)) throw agentErrors.role_execution_exceeded(`Role ${role.role_id} does not work in a folder`, { key: "workbench.agent-host.error.role-no-folder" });
+  return { role, execution, place: placeOf(request.directory, authority, worktrees) };
 }
 
 /** The round is for the session it names, on this runtime, and the session is the requester's. */
@@ -238,7 +238,7 @@ export function checkStartSession(session: AgentSessionView, request: AgentStart
   if (request.session.runtime_id !== runtimeId || session.session.runtime_id !== runtimeId || session.session.session_id !== request.session.session_id
     || session.owner.project_id !== request.project_id || session.owner.plugin_id !== request.plugin_id || session.owner.install_id !== request.install_id
     || session.owner.actor_id !== request.actor_id) {
-    throw agentErrors.session_unknown("执行请求与原会话的身份不一致");
+    throw agentErrors.session_unknown("Run owner differs from the session", { key: "common.error.invalid" });
   }
 }
 
@@ -254,26 +254,26 @@ export function selectStartCharacter(role: AgentRoleDeclaration, request: AgentS
     const declared = authority.manifest.characters;
     if (!declared || declared.selection !== "optional-role" || declared.scope !== "owner"
       || !declared.role_ids.includes(role.role_id) || !authority.resolveCharacter || !authority.readCharacter) {
-      throw agentErrors.capability_unavailable("当前调用方或执行方式未开放角色选择");
+      throw agentErrors.capability_unavailable("Caller or execution mode does not support character selection", { key: "workbench.agent-host.error.character-unsupported" });
     }
     const id = choice.kind === "personal" ? (choice as { character_id?: unknown }).character_id : choice.kind === "project" ? (choice as { member_id?: unknown }).member_id : undefined;
-    if (typeof id !== "string" || !id.trim() || id.length > 200 || Object.keys(choice).length !== 2) throw agentErrors.capability_unavailable("角色选择无效");
+    if (typeof id !== "string" || !id.trim() || id.length > 200 || Object.keys(choice).length !== 2) throw agentErrors.capability_unavailable("Invalid character selection", { key: "common.error.invalid" });
     character = structuredClone(authority.resolveCharacter(choice, request.actor_id));
     if (!characterMatchesSelection(character.ref, choice)
       || character.owner_actor_id !== request.actor_id || (character.ref.kind === "project" ? character.project_id !== request.project_id : character.project_id !== null)) {
-      throw agentErrors.capability_unavailable("角色来源与本轮项目、所有者或选择不一致");
+      throw agentErrors.capability_unavailable("Character source does not match the project, owner or selection", { key: "common.error.invalid" });
     }
     if (character.host_tools !== null) {
-      if (character.host_tools.some(tool => !hostTools.includes(tool))) throw agentErrors.role_execution_exceeded("所选角色包含当前执行方式未开放的内置工具，请更换角色或执行方式");
+      if (character.host_tools.some(tool => !hostTools.includes(tool))) throw agentErrors.role_execution_exceeded("Character tools exceed this execution mode", { key: "workbench.agent-host.error.character-tools" });
       hostTools = [...character.host_tools];
     }
   }
   if (character && request.character_skill_ids !== undefined) {
     const ids = request.character_skill_ids;
-    if (!Array.isArray(ids)) throw agentErrors.capability_unavailable("本轮选择的 Skill 不在本轮角色中");
+    if (!Array.isArray(ids)) throw agentErrors.capability_unavailable("Selected skill is not in the character snapshot", { key: "workbench.agent-host.error.character-skill-missing" });
     const selected = new Set(ids), snapshot = character.import_snapshot;
     const skills = snapshot?.skills.filter(skill => selected.has(skill.id)) ?? [];
-    if (selected.size !== ids.length || skills.length !== ids.length) throw agentErrors.capability_unavailable("本轮选择的 Skill 不在本轮角色中");
+    if (selected.size !== ids.length || skills.length !== ids.length) throw agentErrors.capability_unavailable("Selected skill is not in the character snapshot", { key: "workbench.agent-host.error.character-skill-missing" });
     // Keep only selected skill bodies in this Run's immutable record.
     if (snapshot) snapshot.skills = skills;
   }
@@ -288,18 +288,18 @@ export function startGuards(authority: AgentStartAuthority, character: AgentFroz
   const validateCharacter = character ? () => {
     let current: AgentFrozenCharacter;
     try { current = authority.readCharacter!(character.ref, request.actor_id); }
-    catch { throw agentErrors.capability_unavailable("这一轮所用的角色已移出或删除，请另选角色后继续"); }
+    catch { throw agentErrors.capability_unavailable("Pinned character no longer available", { key: "common.error.character-removed" }); }
     if (!currentCharacterMatches(character, current, request.project_id, request.actor_id)) {
-      throw agentErrors.capability_unavailable("角色来源与本轮固定的不一致，请另选角色后继续");
+      throw agentErrors.capability_unavailable("Character source differs from the frozen selection", { key: "workbench.agent-host.error.character-changed" });
     }
   } : undefined;
-  const assertBeforeStart = () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); validateCharacter?.(); };
+  const assertBeforeStart = () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); validateCharacter?.(); };
   const beforeStart = async () => { await authority.beforeStart?.(); assertBeforeStart(); };
-  const assertBeforeDispatch = () => { requireSynchronous(authority.assertBeforeDispatch?.(), "最终授权检查必须同步完成"); validateCharacter?.(); };
+  const assertBeforeDispatch = () => { requireSynchronous(authority.assertBeforeDispatch?.(), "Final authorization check must be synchronous"); validateCharacter?.(); };
   const beforeDispatch = async () => {
     const fence = await authority.beforeDispatch?.();
     assertBeforeDispatch();
-    return () => { requireSynchronous(fence?.(), "最终派发检查必须同步完成"); assertBeforeDispatch(); };
+    return () => { requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); assertBeforeDispatch(); };
   };
   return { validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch };
 }
@@ -320,7 +320,7 @@ interface ActionSource {
 type SupportedActionSource = ActionSource & { authority: Required<Pick<AgentStartAuthority, "actions">> };
 
 function assertActionsSupported(source: ActionSource): asserts source is SupportedActionSource {
-  if (!source.adapter.descriptor.supports_action_tools || !source.authority.actions) throw agentErrors.capability_unavailable("当前执行引擎尚未接入动作服务");
+  if (!source.adapter.descriptor.supports_action_tools || !source.authority.actions) throw agentErrors.capability_unavailable("Runtime has no action service", { key: "common.error.invalid" });
 }
 
 /** The Host's grant for a source its caller has already checked with `assertActionsSupported`. */
@@ -339,16 +339,22 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
   assertActionsSupported(source);
   const key = (ref: { capability_id: string; provider_id: string }) => JSON.stringify([ref.capability_id, ref.provider_id]);
   if (character?.action_tools && actionRefs.some(ref => !roleSkillReads.includes(ref) && !character.action_tools!.some(allowed => key(allowed) === key(ref)))) {
-    throw agentErrors.role_execution_exceeded("所选能力超出了这个 Character 的工具范围");
+    throw agentErrors.role_execution_exceeded("Selected action exceeds the character's tool scope", { key: "workbench.agent-host.error.character-scope" });
   }
   const client = frozenActionClient(await grantedActions(source), validateCharacter);
   const directory = client.discoverOne ? undefined : await client.discover();
   const tools: ActionView[] = [];
   for (const ref of actionRefs) {
     const view = directory ? actionViewFor(directory, ref) : await exactBoundActionView(client, ref);
-    if (!view || !view.action.audiences.includes("agent")) throw agentErrors.capability_unavailable("原能力或提供方已不可用，或尚未授权给内置 Agent");
-    if (!view.availability.available) throw agentErrors.capability_unavailable(view.availability.reason);
-    if (execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("当前执行方式只允许查询能力，请移除操作能力或更换执行方式");
+    if (!view || !view.action.audiences.includes("agent")) throw agentErrors.capability_unavailable("Action or provider is unavailable to the agent", { key: "workbench.agent-host.error.action-unavailable" });
+    if (!view.availability.available) {
+      const availability = view.availability;
+      if (availability.code === "actions.model_required") throw actionErrorFromAvailability(availability);
+      throw agentErrors.capability_unavailable("Selected action is unavailable", {
+        key: availability.text_key ?? "workbench.agent-host.error.action-unavailable", args: availability.text_args,
+      });
+    }
+    if (execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("Execution mode allows only queries", { key: "workbench.agent-host.error.query-only" });
     tools.push(structuredClone(view));
   }
   return { tools, client };
@@ -363,7 +369,7 @@ export async function frozenGateway(source: ActionSource): Promise<FrozenRole["a
   assertActionsSupported(source);
   const granted = await grantedActions(source);
   if (granted.bindRoundReport && source.execution !== "read-only") {
-    throw agentErrors.role_execution_exceeded("只有只读角色能绑定报告动作");
+    throw agentErrors.role_execution_exceeded("Report action requires a read-only role", { key: "common.error.invalid" });
   }
   return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
@@ -377,24 +383,24 @@ export async function frozenGateway(source: ActionSource): Promise<FrozenRole["a
   } };
 }
 
-/** The MCP tools and resource sources the round picked, validated by the caller's own library; tools only for a role that may act. */
+/** The MCP tools and resource sources the round picked, validated by the caller's own library; a role that cannot act may use only trusted reads. */
 export async function frozenMcp(request: AgentStartRequest, execution: AgentRoleExecution, character: AgentFrozenCharacter | undefined,
   hostTools: readonly string[], mcpLibrary: () => { library: AgentMcpLibrary; owner: AgentSkillOwner }) {
   let mcp = request.mcp_tools ?? [];
-  if (!Array.isArray(mcp) || mcp.length > 100 || new Set(mcp.map(ref => JSON.stringify([ref.server, ref.tool]))).size !== mcp.length) throw agentErrors.capability_unavailable("MCP 选择重复或超过数量限制");
+  if (!Array.isArray(mcp) || mcp.length > 100 || new Set(mcp.map(ref => JSON.stringify([ref.server, ref.tool]))).size !== mcp.length) throw agentErrors.capability_unavailable("Duplicate MCP tools or too many selected", { key: "workbench.agent-host.error.tools-selection", args: { limit: 100 } });
   if (mcp.length) {
     const { library, owner } = mcpLibrary();
     const validated = await library.validate(owner, mcp);
     // A role that may not change anything is given only the tools the person trusts to read (D-22);     // dispatch, so turning the trust off stops it there. Every call is still authorized when it runs.
     if (execution !== "operate" && validated.some(tool => !tool.trusted_read)) {
-      throw agentErrors.role_execution_exceeded("当前执行方式只能使用你信任为只读的 MCP 工具；其他工具可能产生外部操作，请更换执行方式");
+      throw agentErrors.role_execution_exceeded("Execution mode permits only trusted read-only MCP tools", { key: "workbench.agent-host.error.tools-mode" });
     }
     mcp = validated.map(({ server, tool, version, configuration_version, server_label }) => ({ server, tool, version, configuration_version, ...(server_label === undefined ? {} : { server_label }) }));
   }
   let sources = request.mcp_sources ?? [];
-  if (!Array.isArray(sources) || sources.length > 100 || new Set(sources.map(ref=>ref.server)).size !== sources.length) throw agentErrors.capability_unavailable("MCP 资料来源重复或超过数量限制");
+  if (!Array.isArray(sources) || sources.length > 100 || new Set(sources.map(ref=>ref.server)).size !== sources.length) throw agentErrors.capability_unavailable("Duplicate MCP sources or too many selected", { key: "workbench.agent-host.error.sources-selection", args: { limit: 100 } });
   if(sources.length) {
-    if (character && !hostTools.includes("read-mcp-resource")) throw agentErrors.role_execution_exceeded("所选 Character 未开放读取 MCP 资料的工具，请调整角色或取消资料选择");
+    if (character && !hostTools.includes("read-mcp-resource")) throw agentErrors.role_execution_exceeded("Character cannot read MCP resources", { key: "workbench.agent-host.error.sources-unavailable" });
     const {library,owner}=mcpLibrary();
     sources=await library.validateSources(owner,sources);
   }
@@ -410,7 +416,7 @@ export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: Promp
     const validRatio = declaredCompaction.window_ratio === undefined
       || (typeof declaredCompaction.window_ratio === "number" && Number.isFinite(declaredCompaction.window_ratio) && declaredCompaction.window_ratio > 0 && declaredCompaction.window_ratio < 1);
     if (!prompt || !Number.isSafeInteger(declaredCompaction.above_tokens) || declaredCompaction.above_tokens < 1 || !validRatio) {
-      throw agentErrors.capability_unavailable("上下文整理声明缺少对应的正文或有效阈值");
+      throw agentErrors.capability_unavailable("Compaction declaration lacks a body or valid threshold", { key: "common.error.invalid" });
     }
     compaction = {
       prompt,
@@ -419,7 +425,7 @@ export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: Promp
     };
   }
   const endingReview = declaredSidePrompt(authority, authority.manifest.ending_review?.prompt_id);
-  if (authority.manifest.ending_review && !endingReview) throw agentErrors.capability_unavailable("收尾核对声明缺少对应的正文");
+  if (authority.manifest.ending_review && !endingReview) throw agentErrors.capability_unavailable("Ending review declaration lacks a body", { key: "common.error.invalid" });
   return { compaction, endingReview };
 }
 
@@ -430,19 +436,19 @@ export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: Promp
 function childWorkspacesOf(adapter: AgentRuntimeAdapter, role: AgentRoleDeclaration, execution: AgentRoleExecution, request: AgentStartRequest,
   manifest: AgentManifest, worktrees: readonly AgentHostWorktree[]): AgentSubagentWorkspace[] | undefined {
   if (role.subagent_workspaces !== "required") {
-    if (request.subagent_workspaces?.length) throw agentErrors.directory_unauthorized("当前角色没有声明独立子目录");
+    if (request.subagent_workspaces?.length) throw agentErrors.directory_unauthorized("Role does not declare isolated subtask directories", { key: "common.error.invalid" });
     return undefined;
   }
-  if (execution !== "read-only" || !manifest.subagents?.parent_role_ids.includes(role.role_id)) throw agentErrors.role_execution_exceeded("独立子目录必须由已声明的只读协调者分派");
-  if (!adapter.subagents?.workspaces || !request.subagent_workspaces?.length) throw agentErrors.capability_unavailable("请先为每个写入子任务选择独立的已授权目录");
+  if (execution !== "read-only" || !manifest.subagents?.parent_role_ids.includes(role.role_id)) throw agentErrors.role_execution_exceeded("Isolated directories require a declared read-only coordinator", { key: "common.error.invalid" });
+  if (!adapter.subagents?.workspaces || !request.subagent_workspaces?.length) throw agentErrors.capability_unavailable("Each writing subtask needs an authorized directory", { key: "workbench.agent-host.error.subtask-folder-required" });
   // Children's own folders are worktrees of the round's main folder, kept apart from it: a round without one hands none out.
-  if (!request.directory) throw agentErrors.directory_unauthorized("独立子目录要从本轮的主目录分出，请先为本轮选择目录");
+  if (!request.directory) throw agentErrors.directory_unauthorized("Isolated subtask directories require a main directory", { key: "workbench.agent-host.error.folder-required" });
   const ids = new Set<string>(), paths = new Set<string>();
   return request.subagent_workspaces.map(grant => {
     const path = grant.directory?.canonical_path;
     if (!/^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/.test(grant.worktree_id) || ids.has(grant.worktree_id)
       || !grant.directory?.realpath_verified || !worktrees.some(tree => tree.worktree_id === grant.worktree_id && tree.canonical_path === path)
-      || path === request.directory?.canonical_path || paths.has(path)) throw agentErrors.directory_unauthorized("子任务目录不是宿主建的独立工作树、重复或指向主工作区");
+      || path === request.directory?.canonical_path || paths.has(path)) throw agentErrors.directory_unauthorized("Subtask worktree is unrecognized, duplicated or the main workspace", { key: "workbench.agent-host.error.subtask-folder-invalid" });
     ids.add(grant.worktree_id); paths.add(path); return structuredClone(grant);
   });
 }
@@ -458,7 +464,7 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
   let subagents: AgentFrozenSubagentRole[] | undefined;
   const declaration = authority.manifest.subagents;
   if (declaration?.parent_role_ids.includes(role.role_id)) {
-    if (!adapter.subagents || adapter.descriptor.capabilities.subagents === "unsupported") throw agentErrors.capability_unavailable("当前运行时尚未接通子任务");
+    if (!adapter.subagents || adapter.descriptor.capabilities.subagents === "unsupported") throw agentErrors.capability_unavailable("Runtime does not support subtasks", { key: "common.error.invalid" });
     const declared = declaration.roles.filter(child => !child.parent_role_ids || child.parent_role_ids.includes(role.role_id));
     subagents = declared.flatMap(child => {
       const tools = child.host_tools ?? [];
@@ -469,16 +475,16 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
       // round, and the round still runs. A child the role's own declaration cannot hold is the Plugin's mistake, and refused.
       if (!childRoleToolsFit(childExecution, tools, ownFolder, parent(hostTools)) && childRoleToolsFit(childExecution, tools, ownFolder, parent(role.host_tools ?? []))) return [];
       assertChildRoleTools(childExecution, tools, ownFolder, parent(hostTools));
-      if (missingRuntimeCapabilities(adapter, tools).length) throw agentErrors.capability_unavailable("运行时不能执行声明的子角色操作");
+      if (missingRuntimeCapabilities(adapter, tools).length) throw agentErrors.capability_unavailable("Runtime cannot run the declared child role", { key: "common.error.invalid" });
       const prompt = authority.prompts?.find(prompt => prompt.prompt_id === child.role_id);
-      if (!prompt) throw agentErrors.role_not_declared("子角色缺少正文");
+      if (!prompt) throw agentErrors.role_not_declared("Child role prompt is missing", { key: "common.error.invalid" });
       return [{ role_id: child.role_id, name: child.name, execution: childExecution, host_tools: [...tools],
         prompts: composeRolePrompts({ ...child, prompts: [...(role.prompts ?? []).filter(id => authority.prompts?.some(p => p.prompt_id === id && p.layer === "base")), child.role_id] }, authority) }];
     });
-    if (!declared.length) throw agentErrors.role_not_declared("没有可分派的子角色");
+    if (!declared.length) throw agentErrors.role_not_declared("No child role available for dispatch", { key: "common.error.invalid" });
     // Every child left out by the Character: this round hands nothing out, so it holds no tool to hand work out with.
     if (!subagents.length) return { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !(SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) };
-  } else if (hostTools.some(tool => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("没有声明子角色的执行方式不能分派子任务");
+  } else if (hostTools.some(tool => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("Subtask tools require a declared child role", { key: "common.error.invalid" });
   return { subagents, childWorkspaces, hostTools: [...hostTools] };
 }
 

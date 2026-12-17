@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {handleProjectRecycleHttp} from './web-project-recycle.js';
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -69,12 +70,12 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
       const body = await readBody(request);
       const deletionKey = typeof body.idempotency_key === "string" ? body.idempotency_key.trim() : "";
       if (body.delete_confirmed !== true || deletionKey.length < 8 || deletionKey.length > 200) {
-        sendJson(response, 400, { error: uiText.text("workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key") });
+        sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid deletion confirmation", { text_key: "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key" }));
         return true;
       }
       // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
       if (body.output_files !== undefined && body.output_files !== "keep" && body.output_files !== "delete") {
-        sendJson(response, 400, { error: uiText.text("workbench.project-deletion.files-default-output-folder-can-only-be-kept") });
+        sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Default output folder must be kept", { text_key: "workbench.project-deletion.files-default-output-folder-can-only-be-kept" }));
         return true;
       }
       try {

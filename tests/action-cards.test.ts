@@ -141,9 +141,9 @@ test("D27: a card whose object moved on, whose moment passed, or whose action is
   assert.match(chinese((await runActionCard(due, { revision: 1, values: {} }, late.ports)).outcome!), /已经过去/);
   const off = keeper();
   const offered = await off.draft({ todo_item_id: "t1", title: "写周报" });
-  off.view = view({ availability: { available: false, reason: "已对助理关闭" } } as Partial<ActionView>);
+  off.view = view({ availability: { available: false, code: "actions.plugin_disabled", reason: "Plugin disabled" } } as Partial<ActionView>);
   const stale = await runActionCard(offered, { revision: 1, values: {} }, off.ports);
-  assert.deepEqual([stale.status, stale.outcome], ["stale", { literal: "已对助理关闭" }]);
+  assert.deepEqual([stale.status, stale.failure_code, stale.outcome], ["stale", "actions.plugin_disabled", { owner: "workbench", key: "common.action-card.unavailable" }]);
   for (const k of [moved, changedSince, late, off]) assert.equal(k.invoked.length, 0, "nothing ran");
 });
 

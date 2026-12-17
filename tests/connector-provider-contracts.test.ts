@@ -2,6 +2,7 @@ import { builtinIntegrationDeclarations } from "../apps/local-host/src/integrati
 import { oauthHost } from "./fixtures/connector-oauth-home.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -190,7 +191,7 @@ for (const mode of ["direct", "broker"] as const) for (const c of contracts) tes
       assert.equal(refreshes, 1); assert.equal(secrets.get("access"), "access-refreshed");
       if (mode === "broker") assert.notEqual(secrets.get("oauth"), "refresh-rotated");
       else assert.equal(secrets.get("oauth"), "refresh-rotated");
-    } else { assert.equal(secrets.get("oauth"), null); await assert.rejects(resolveApiOAuthToken(home, start.connection_id, connectorControl(), true, transport), /重新授权/); }
+    } else { assert.equal(secrets.get("oauth"), null); await assert.rejects(resolveApiOAuthToken(home, start.connection_id, connectorControl(), true, transport), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.reconnect" }); }
   } finally {
     keys.forEach((k, i) => { if (old[i] === undefined) delete process.env[k]; else process.env[k] = old[i]; });
     await host.close(); rmSync(home, { recursive: true, force: true });
@@ -213,12 +214,21 @@ test("Sentry reauthorization rejects a different user in the same organization a
     await complete(first.authorization_url);
     user = "other";
     const second = await startApiOAuth(home, { ...args, connectionId: first.connection_id });
-    await assert.rejects(complete(second.authorization_url), /原账号/);
+    await assert.rejects(complete(second.authorization_url), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.account-unconfirmed" });
     assert.equal(await resolveApiOAuthToken(home, first.connection_id, connectorControl()), "access-original");
     assert.equal(apiOAuthContext(home, first.connection_id)?.account_id, ":org:original");
     user = undefined;
     const missing = await startApiOAuth(home, args);
-    await assert.rejects(complete(missing.authorization_url), /oauth_user_id/);
+    await assert.rejects(complete(missing.authorization_url), error => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "connector.connection.invalid");
+      assert.equal(error.text_key, "workbench.connectors.error.auth-permissions");
+      const declaration = error.cause instanceof Error && error.cause.cause;
+      assert.ok(declaration instanceof ActionError);
+      assert.equal(declaration.code, "connector.oauth_declarations.account_missing");
+      assert.match(declaration.message, /oauth_user_id/);
+      return true;
+    });
     assert.equal(connectorProtocolSecrets(home, missing.connection_id).get("access"), null);
   } finally { await host.close(); rmSync(home, { recursive: true, force: true }); }
 });

@@ -66,7 +66,7 @@ export function assistantActionRows<View extends Omit<ActionView, "availability"
   disabled: ReadonlySet<string>,
   permissions: Pick<UnifiedPermissionService, "check">,
 ): View[] {
-  if (!permissions) throw assistantErrors.authority("权限服务尚未装配，无法筛选助理动作");
+  if (!permissions) throw assistantErrors.authority("Assistant permission service missing", { key: "common.error.invalid" });
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
@@ -156,7 +156,7 @@ export function assistantRoundActions(
       ...(assembled?.length ? { assembled } : {}), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
   const ups = () => {
     const service = localHost.permissions?.service;
-    if (!service) throw assistantErrors.authority("权限服务尚未装配，无法执行助理轮次");
+    if (!service) throw assistantErrors.authority("Assistant permission service missing", { key: "common.error.invalid" });
     return service;
   };
   const accepted = <View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext) =>
@@ -173,7 +173,7 @@ export function assistantRoundActions(
     await validate?.();
     const found = await inspectOneMetadata(caller, action);
     if (!found || (action.provider_id && found.provider.provider_id !== action.provider_id) || accepted([found], caller).length !== 1) {
-      throw assistantErrors.action_revoked("这项能力已对助理关闭或不再可用，未执行");
+      throw assistantErrors.action_revoked("Assistant action disabled or unavailable", { key: "workbench.assistant.error.action-unavailable" });
     }
     await validate?.();
   };
@@ -272,8 +272,8 @@ export function assistantRoundActions(
         const assertEnabled = () => {
           policy?.(); undoPolicy?.();
           if (accepted([view], caller).length !== 1 || related && accepted([related], caller).length !== 1)
-            throw assistantErrors.action_revoked("原操作或它的撤销能力已对助理关闭，未执行");
-          if (automaticPolicy && (!related || !directEligible(view, [related], confirmAlways?.() ?? new Set()))) throw assistantErrors.action_revoked("原操作现在需要本人确认");
+            throw assistantErrors.action_revoked("Action or undo permission revoked", { key: "workbench.assistant.error.undo-revoked" });
+          if (automaticPolicy && (!related || !directEligible(view, [related], confirmAlways?.() ?? new Set()))) throw assistantErrors.action_revoked("Original action now requires confirmation", { key: "workbench.authorization.candidate.confirmation-required" });
         };
         assertEnabled();
         const account_visible = view.action.account ? await accountChoice.visibility(supplemented) : undefined;
@@ -315,13 +315,13 @@ export function assistantRoundActions(
       // Exactly the validation dispatch performs, so a bad input is refused before the person is asked.
       check: async (action, input) => {
         const view = await discoverOne(action, validate, sessionId);
-        if (!view) throw assistantErrors.action_revoked("这项能力已对助理关闭或不再可用");
+        if (!view) throw assistantErrors.action_revoked("Assistant action disabled or unavailable", { key: "workbench.assistant.error.action-unavailable" });
         assertActionInput(view.action.input_schema, input);
       },
       invoke: async (action, input, signal, memorySelection, review, holdRead) => {
         memorySelection?.assert_current();
         const stoppedBeforeDispatch = (view: Omit<ActionView, "availability">) => {
-          const refused = Promise.reject(actionCancelledBeforeDispatch("这一轮停止时它还没有发出，没有执行", review));
+          const refused = Promise.reject(Object.assign(actionCancelledBeforeDispatch("Turn stopped before dispatch", review), { text_key: "common.error.cancelled" }));
           refused.catch(() => undefined);
           unsettled?.(view, refused);
           return refused;
@@ -365,7 +365,7 @@ export function assistantRoundActions(
         observeUnsettledCommand(view, call, signal, unsettled);
         const output = await call;
         if (view?.operation === "command" && changed && !signal?.aborted) publishResult(() => changed(view, input, output),
-          () => requireSynchronous(assertCurrent(action, view.action.permissions)), view.capability_id);
+          () => requireSynchronous(assertCurrent(action, view.action.permissions), "Final authority check must be synchronous"), view.capability_id);
         return output;
       },
       };

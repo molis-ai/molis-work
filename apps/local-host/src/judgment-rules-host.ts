@@ -14,6 +14,7 @@ import {
   admitDeclaredRulesIn,
   completeDeclaredRuleTargetsIn,
   createFunctionsService,
+  functionsErrors,
   hashChoiceConfig,
   type DeclaredRuleSubject,
   type DeclaredSceneRule,
@@ -198,7 +199,7 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
           // A native question has a single body. Keep its exact spelling, including terminal newlines.
           return { state: prepared.user, system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
             if (projectId && projectRules(homeDirectory, projectId, offers())(record)?.config_hash !== record.config_hash) {
-              throw new Error("The project's judgment choices changed.");
+              throw functionsErrors.conflict("Project judgment choices changed", { key: "common.error.conflict" });
             }
           } };
         }
@@ -217,7 +218,7 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
         const prepared = preparePrompt(homeDirectory, { owner_id, prompt_id: prompt.prompt_id,
           declared: [prompt], ...input });
         return { state: prepared.user, system: prepared.instructionParts()[0]!.body, recordUse: prepared.recordUse, assertCurrent() {
-          if (!isDeepStrictEqual(activeRule(), rule)) throw new Error("The calling installation's judgment rule changed.");
+          if (!isDeepStrictEqual(activeRule(), rule)) throw functionsErrors.conflict("Judgment rule changed for the calling installation", { key: "common.error.conflict" });
           homePrompts(homeDirectory).inForce(owner_id, prompt.prompt_id, prompt);
         } };
       },

@@ -77,7 +77,7 @@ test("S-composer-source-call UIC-02 item 1 a pick schema one character away from
   for (const [what, definition] of refusals) {
     assert.deepEqual(inspectActionDeclarations([definition, reader], undefined), [NOT_A_SOURCE], what);
     assert.equal(parsed(definition, reader), NOT_A_SOURCE, `${what}: the Manifest is refused`);
-    assert.throws(() => registered(definition, reader), (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.message === NOT_A_SOURCE,
+    assert.throws(() => registered(definition, reader), (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.text_key === "common.error.invalid" && Array.isArray(error.cause) && error.cause.length === 1 && error.cause[0] === NOT_A_SOURCE,
       `${what}: the Kernel refuses the registration`);
   }
 });
@@ -112,7 +112,7 @@ test("S-composer-source-call UIC-02 item 2 a source of a kind its provider has n
   assert.deepEqual(inspectActionCrossReferences([source({ subject_kinds: ["note", "page"] }), reader]), ["能力 notes.pick 的输入框来源种类 page 不是同一提供方有对象读取器的种类"],
     "every kind of the action's own is checked, not only the first");
   assert.equal(parsed(source()), foreign);
-  assert.throws(() => registered(source()), (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.message === foreign);
+  assert.throws(() => registered(source()), (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.text_key === "common.error.invalid" && Array.isArray(error.cause) && error.cause.length === 1 && error.cause[0] === foreign);
 });
 
 test("S-composer-source-call item 1 a call carries only query, limit and the near the page handed over; anything else never reaches the handler", async () => {

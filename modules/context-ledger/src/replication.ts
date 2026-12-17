@@ -72,4 +72,4 @@ function validateEdges(rows: ProjectReplicaRows, projectId: string, pluginId: st
     seen.set(edgeKey, { revision: Number(row.revision), relationType: row.relation_type, source });
   }
 }
-function invalid(): never { throw errors.replica_invalid('同步的关联边引用的归属或版本无效'); }
+function invalid(): never { throw errors.replica_invalid('Invalid scope or version in a replicated relation', { key: 'common.error.invalid' }); }

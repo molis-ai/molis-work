@@ -21,7 +21,7 @@ export function projectGuidanceActionProvider(projectId: string, db: SqliteDatab
   const store = createProjectGuidance({ db, journal: new LocalSqliteJournal(db), now, trackTeamDrafts:readDatabaseSpace(db)?.kind==='team',
     requestHash: value => createHash("sha256").update(canonicalJsonText(value)!).digest("hex") });
   const actor = (caller: ActionCallContext) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用不属于当前项目");
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Call belongs to another project", { text_key: "common.error.forbidden" });
     return caller.audit_actor_id ?? caller.actor_id;
   };
   const handlers: ActionHandlerBinding[] = [

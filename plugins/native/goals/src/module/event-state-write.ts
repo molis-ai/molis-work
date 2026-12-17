@@ -18,7 +18,7 @@ const ORDINARY_RECORD_OPERATIONS: ReadonlySet<string> = new Set(["record_goal_no
 /** The kind a write names for its actor: `user`, `runtime`, or none. Anything else is refused. */
 export function eventActorKind(kind: "user" | "runtime" | undefined): "user" | "runtime" | null {
   if (kind == null) return null;
-  if (kind !== "user" && kind !== "runtime") throw goalErrors["goals.event_report.invalid_actor_kind"]("actor_kind 只能是 user 或 runtime");
+  if (kind !== "user" && kind !== "runtime") throw goalErrors["goals.event_report.invalid_actor_kind"]("Invalid goal event actor kind", { key: "common.error.invalid" });
   return kind;
 }
 
@@ -31,7 +31,7 @@ function cancelledGoalTakes(operation: string): boolean {
 export function requireOwnedWritableGoal(deps: GoalEventStateWriteDeps, projectId: string, goalId: string): GoalRecord {
   const goal = deps.host.requireWritableGoal(projectId, goalId);
   if (!deps.records.owner.isOwner(goalId)) {
-    throw goalErrors["goals.event_state.not_owner"]("这个 Goal 还没有事件状态归属。请先保存意图或登记事件配置，不要把旧完成入口和新状态效果混用");
+    throw goalErrors["goals.event_state.not_owner"]("Goal has no event state owner", { key: "goals.error.event-state.not-owner" });
   }
   return goal;
 }
@@ -51,7 +51,7 @@ export function mutateGoalEventState<T extends { event_id: string; observed_even
     const goal = requireOwnedWritableGoal(deps, input.project_id, input.goal_id);
     const cancelled = records.owner.workStatus(goal.goal_id) === "cancelled";
     if (cancelled && !cancelledGoalTakes(operation)) {
-      throw goalErrors["goals.event_closure.cancelled"]("已取消的 Goal 不会被普通记录自动恢复，需要显式继续");
+      throw goalErrors["goals.event_closure.cancelled"]("Cannot record work on a cancelled goal", { key: "goals.error.event-closure.cancelled" });
     }
     const outcome = write(goal, host.actorKind(input.actor_kind));
     context.remember(goal.project_id, input.actor_id, operation, input.idempotency_key, hash, outcome, context.now().toISOString());

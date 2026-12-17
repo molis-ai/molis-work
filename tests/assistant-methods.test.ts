@@ -162,7 +162,12 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     // A choice that is no longer in the catalog (an installation that is gone) is refused, never swapped for another Skill.
     const stale: SkillSelection = { ...skill.ref, install_id: "gone-install" };
     await assert.rejects(service.send({ text: "用旧的", request_id: "method-send-3", work_id: sent.work.work_id,
-      materials: [{ material_id: "method-2", kind: "method", title: "方法", explicit: true, method: { kind: "skill", ref: stale } }] }, {}), /not_current/);
+      materials: [{ material_id: "method-2", kind: "method", title: "方法", explicit: true, method: { kind: "skill", ref: stale } }] }, {}), (error: unknown) => {
+      assert.ok(error instanceof ActionError && error.code === "assistant.invalid");
+      assert.equal(error.text_key, "workbench.assistant.error.skills-unavailable");
+      assert.deepEqual(error.details?.refused, [{ name: "方法", reason: "not_current" }]);
+      return true;
+    });
   } finally {
     service.continuations.close(); await adapter.close(); await h.close();
   }

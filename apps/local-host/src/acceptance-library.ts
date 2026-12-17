@@ -33,7 +33,7 @@ export function speaksForSubject(caller: ActionCallContext, subject: AcceptanceS
  * the object exists, and nothing is written.
  */
 export async function assertReadsSubject(caller: ActionCallContext, client: ActionClient, subject: AcceptanceSubject): Promise<void> {
-  const refused = () => acceptanceErrors.subject_unknown("这个对象上没有你能写或读的要求");
+  const refused = () => acceptanceErrors.subject_unknown("No readable or writable requirements for this subject", { key: "workbench.acceptance.error.subject-unavailable" });
   const asked = { ...caller, query_only: true as const };
   const views = await client.discover(asked);
   const reader = findSubjectReader(views, subject.subject.kind, { provider_id: subject.provider_id });

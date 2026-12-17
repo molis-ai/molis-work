@@ -47,7 +47,7 @@ test("CPK-07: the contract's two tool lists, and every role of the built-in plug
     if (!manifest.agent) continue;
     const named = [...manifest.agent.roles, ...manifest.agent.subagents?.roles ?? []].flatMap(role => role.host_tools ?? []);
     assert.deepEqual(named.filter(name => !isAgentTool(name)), [], manifest.plugin_uuid);
-    assert.deepEqual(host.availableRoles("probe", manifest.agent).filter(role => role.reason?.includes("工具全集")), [], manifest.plugin_uuid);
+    assert.deepEqual(host.availableRoles("probe", manifest.agent).filter(role => !role.available && role.code === "agent.role_tool_unknown"), [], manifest.plugin_uuid);
   }
 });
 
@@ -61,11 +61,13 @@ test("CPK-07: a role or a child role naming a tool outside the set is not availa
     subagents: { parent_role_ids: ["lead"], roles: [{ role_id: "child", name: "Child", parent_role_ids: ["lead"], host_tools: ["read"] }] } };
   const roles = host.availableRoles("probe", manifest);
   assert.deepEqual(roles.map(role => [role.role_id, role.available]), [["reader", false], ["lead", false], ["fine", true]]);
-  assert.match(roles[0]!.reason!, /web-search/, "the reason names the tool");
-  assert.match(roles[1]!.reason!, /\bread\b/, "the SDK's own name is not a role's name for it");
+  assert.equal(roles[0]!.available, false);
+  assert.equal(roles[1]!.available, false);
+  assert.match(roles[0]!.reason, /web-search/, "the reason names the tool");
+  assert.match(roles[1]!.reason, /\bread\b/, "the SDK's own name is not a role's name for it");
   await assert.rejects(host.start("probe", { session: { session_id: "s", runtime_id: "probe" }, project_id: "p", plugin_id: "io.example", install_id: "i",
     actor_id: "tester", task: "读", role_id: "reader", directory: { canonical_path: "/tmp/x", realpath_verified: true } },
-  { manifest, authorizedDirectories: ["/tmp/x"] }), { code: "agent.role_tool_unknown" });
+  { manifest, authorizedDirectories: ["/tmp/x"] }), { code: "agent.role_tool_unknown", text_key: "common.error.invalid" });
   assert.equal(starts.length, 0);
 });
 

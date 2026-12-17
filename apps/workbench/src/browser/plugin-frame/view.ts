@@ -1,3 +1,4 @@
+import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -7,9 +8,9 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import { childTaskView } from "./task-child.js";
 import { childEmbeds } from "./embed.js";
 import { childSurfaceSlots } from "./surface-slot-child.js";
-import type { UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
-import { renderedFrameText } from "./document.js";
+import { UI_HOST_CLIENT_CODES, type UiPageData, type UiPageQuery, type UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { FrameDown, FramePack, FrameReadError, FrameScope, FrameUp } from "./types.js";
+import { framePage, renderedFrameText } from "./document.js";
 
 /**
  * Existing row-based clients and clients that open directly by id share the shell's selection intent. The answer says whether the
@@ -89,30 +90,43 @@ export function collapsePage(root: HTMLElement): void {
   root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null } }));
 }
 
-export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<Record<string, string>>): UiPageView<HTMLElement> {
+export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<Record<string, string>>, initial: UiPageView["initial"] = {}): UiPageView<HTMLElement> {
   let sequence = 0;
-  const pending = new Map<number, { finish(html?: string, error?: Error): void; cancel(): void }>();
+  const pending = new Map<number, { finish(result?: string | UiPageData, error?: Error): void; cancel(): void }>();
   const cancel = () => { for (const entry of [...pending.values()]) entry.cancel(); };
   scope.own(cancel);
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     if (event.data.type !== "document") return;
     const entry = pending.get(event.data.id); if (!entry) return;
-    entry.finish(event.data.html ?? "", event.data.error ? new Error(event.data.error) : undefined);
+    const { error, page, html } = event.data;
+    entry.finish(page ?? html, error && Object.assign(new Error(error.message), error));
   });
-  return { ...childTaskView(port, scope, task), onClosing(action) { if (scope.alive) port.postMessage({ type: "on-closing", action } satisfies FrameUp); },
-    embed: childEmbeds(port, scope), surfaceSlot: childSurfaceSlots(port, scope), readDocument: query => new Promise<string>((resolve, reject) => {
+  const read = (query?: UiPageQuery) => new Promise<string | UiPageData>((resolve, reject) => {
     if (!scope.alive) { reject(new Error("View closed")); return; }
     query?.signal?.throwIfAborted();
     const id = ++sequence;
-    const finish = (html?: string, error?: Error) => {
+    const finish = (result?: string | UiPageData, error?: Error) => {
       if (!pending.delete(id)) return;
       query?.signal?.removeEventListener("abort", abort);
-      if (error) reject(error); else resolve(html ?? "");
+      if (error || result === undefined) reject(error ?? new Error("View unavailable")); else resolve(result);
     };
     const abort = () => { port.postMessage({ type: "document-cancel", id } satisfies FrameUp); finish(undefined, new DOMException("View changed", "AbortError")); };
     pending.set(id, { finish, cancel: abort }); query?.signal?.addEventListener("abort", abort, { once: true });
     port.postMessage({ type: "read-document", id, ...(query?.object ? { object: query.object } : {}), ...(query?.input ? { input: query.input } : {}) } satisfies FrameUp);
-  }) };
+  });
+  return { initial, ...childTaskView(port, scope, task), onClosing(action) { if (scope.alive) port.postMessage({ type: "on-closing", action } satisfies FrameUp); },
+    embed: childEmbeds(port, scope), surfaceSlot: childSurfaceSlots(port, scope),
+    async readData(query) {
+      const page = await read(query);
+      if (typeof page === "string") throw new Error("View unavailable");
+      return page;
+    },
+    async readDocument(query) {
+      const html = await read(query);
+      if (typeof html !== "string") throw new Error("View unavailable");
+      return html;
+    },
+  };
 }
 
 /** Address and contribution come from the trusted mount; a child supplies neither. No owner document reaches the port. */
@@ -139,9 +153,13 @@ async function readStageDocument(path: string, language: string, current: () => 
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await molisWorkRequest<Response>(path, { as: "response", scope, signal });
     if (!response.ok) {
-      const body = await response.json().catch(() => null) as { error?: unknown } | null;
+      const body = await response.json().catch(() => null);
       current();
-      throw new Error(typeof body?.error === "string" && body.error !== "" ? body.error : molisWorkRequest.text(null));
+      const field = (value: unknown) => typeof value === "string" && value !== "" ? value : null;
+      throw Object.assign(new Error(field(body?.error) ?? molisWorkRequest.text(null)), {
+        status: response.status, code: field(body?.code) ?? UI_HOST_CLIENT_CODES.uncoded,
+        callId: field(body?.call_id), recovery: field(body?.recovery),
+      });
     }
     if (response.headers.get("content-language") === language) return response.text();
     await response.body?.cancel();
@@ -168,20 +186,50 @@ export async function readInputPageDocument(root: HTMLElement, route: (path: str
   return html;
 }
 
+/** Use the same pinned read on first open, re-open and refresh. No cached shell data crosses installations. */
+export async function readFrameData(root: HTMLElement, route: (path: string) => string, pageId: string, scope: FrameScope,
+  { input, object, signal }: UiPageQuery): Promise<UiPageData> {
+  const language = document.documentElement.lang;
+  const current = () => scope.assertCurrent(signal);
+  const { pluginClient, pluginProducer, pluginSlot } = root.dataset;
+  if (!pluginClient || !pluginProducer || (pluginSlot !== "workbench.main" && pluginSlot !== "workbench.directory")) throw new Error("View unavailable");
+  const check = () => molisWorkRequest(route("/api/host/plugin-page-check"), { body: object ? { object_surface: object.surface } : {},
+    scope, signal, headers: { "x-molis-plugin-page": pageId } });
+  await check();
+  const params = new URLSearchParams(input);
+  if (object) params.set("surface", object.surface);
+  const suffix = object ? "/objects/" + encodeURIComponent(object.id) : "";
+  const path = route("/api/stage/" + encodeURIComponent(pluginClient) + suffix) + "?" + params;
+  const reply: { producer: string; page: UiPageData } = JSON.parse(await readStageDocument(path, language, current, scope, signal));
+  if (reply.producer !== pluginProducer || !reply.page) throw new Error("View unavailable");
+  await check();
+  current();
+  if (!root.isConnected || document.documentElement.lang !== language) throw new Error("View unavailable");
+  return reply.page;
+}
+
 export async function readPageDocument(port: MessagePort, id: number, root: HTMLElement, route: (path: string) => string,
   pageId: string, scope: FrameScope, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
   const language = document.documentElement.lang;
   const current = () => scope.assertCurrent(signal);
   try {
     let html: string;
+    const { pluginClient, pluginProducer } = root.dataset;
     if (input !== undefined && !validStageInput(input)) throw new Error("View unavailable");
 
+    if (object !== undefined && (!object || typeof object !== "object" || Array.isArray(object)
+      || Object.keys(object).some(key => !["id", "surface"].includes(key)) || typeof object.id !== "string" || !object.id || object.id.length > 256 || object.id.includes("/")
+      || typeof object.surface !== "string" || !object.surface || object.surface.length > 200)) throw new Error("View unavailable");
+    const content = framePage(root);
+    if (content) {
+      const page = await readFrameData(root, route, pageId, scope, { input: input ?? (object ? undefined : content.request), object, signal });
+      port.postMessage({ type: "document", id, page } satisfies FrameDown);
+      return;
+    }
     if (object !== undefined) {
-      if (!root.dataset.pluginProducer || !root.dataset.pluginClient || !object || typeof object !== "object" || Array.isArray(object)
-        || Object.keys(object).some(key => !["id", "surface"].includes(key)) || typeof object.id !== "string" || !object.id || object.id.length > 256 || object.id.includes("/")
-        || typeof object.surface !== "string" || !object.surface || object.surface.length > 200) throw new Error("View unavailable");
+      if (!pluginProducer || !pluginClient) throw new Error("View unavailable");
       await molisWorkRequest(route("/api/host/plugin-page-check"), { body: { object_surface: object.surface }, scope, signal, headers: { "x-molis-plugin-page": pageId } });
-      const path = route("/api/stage/" + encodeURIComponent(root.dataset.pluginClient) + "/objects/" + encodeURIComponent(object.id))
+      const path = route("/api/stage/" + encodeURIComponent(pluginClient) + "/objects/" + encodeURIComponent(object.id))
         + "?" + new URLSearchParams({ ...input, surface: object.surface });
       html = await readStageDocument(path, language, current, scope, signal);
       // Re-read the exact producer after the fragment: a new half or installation cannot supply this old page's result.
@@ -199,7 +247,14 @@ export async function readPageDocument(port: MessagePort, id: number, root: HTML
     }
     port.postMessage({ type: "document", id, html } satisfies FrameDown);
   } catch (error) {
-    if (scope.alive && !signal?.aborted) port.postMessage({ type: "document", id, error: error instanceof Error ? error.message : "View unavailable" } satisfies FrameDown);
+    if (!scope.alive || signal?.aborted) return;
+    // Only the public failure fields cross the port. Never forward the response body or an exception's stack.
+    const failure = error as FrameReadError | null;
+    const reason: FrameReadError = typeof failure?.status === "number" && typeof failure.code === "string"
+      ? { message: failure.message, code: failure.code, status: failure.status, callId: failure.callId ?? null,
+        recovery: isActionRecovery(failure.recovery) ? failure.recovery : null }
+      : { message: molisWorkRequest.text(null) };
+    port.postMessage({ type: "document", id, error: reason } satisfies FrameDown);
   }
 }
 

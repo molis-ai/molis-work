@@ -30,7 +30,7 @@ export interface PluginStudioAgentPorts {
 
 const same = (a: ActionReference, b: ExactActionReference) =>
   a.capability_id === b.capability_id && a.provider_id === b.provider_id;
-const closed = () => new ActionError("actions.host_closed", "能力所在运行环境已关闭");
+const closed = () => new ActionError("actions.host_closed", "Studio agent host closed", { text_key: "common.error.unavailable" });
 
 /** The round's actions: only the Studio's own it names, each only for this round's draft. */
 function roundActions(ports: PluginStudioAgentPorts, round: StudioRound, runtimeId: string, callId: string,
@@ -44,7 +44,7 @@ function roundActions(ports: PluginStudioAgentPorts, round: StudioRound, runtime
   const named = (reference: ActionReference) => round.action_tools.some(tool => same(reference, tool));
   const ownDraft = (input: unknown) => {
     const buildUuid = input && typeof input === "object" ? (input as { build_uuid?: unknown }).build_uuid : undefined;
-    if (buildUuid !== round.build_uuid) throw new ActionError("plugin_builder.draft_missing", "这一轮只能处理自己的草稿", { kind: "not_found" });
+    if (buildUuid !== round.build_uuid) throw new ActionError("plugin_builder.draft_missing", "Studio round cannot access another draft", { kind: "not_found", text_key: "workbench.plugin-studio.error.round-draft" });
   };
   const current = async () => { await validate?.(); if (ports.lifecycle() !== "running") throw closed(); };
   return {
@@ -56,7 +56,7 @@ function roundActions(ports: PluginStudioAgentPorts, round: StudioRound, runtime
     },
     check: async (reference, input) => { await current(); if (!named(reference)) throw closed(); ownDraft(input); },
     invoke: async (reference, input, signal) => {
-      if (!named(reference)) throw new ActionError("actions.missing", "这一轮没有这项能力", { kind: "not_found" });
+      if (!named(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });
       ownDraft(input);
       await current();
       return client.invoke(context(signal), reference, input);
@@ -108,7 +108,7 @@ export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgen
       const adapter = ports.agentHost.adapter(runtimeId);
       // The same guards as the Agent Host's own run control (`agent.run.control`): the caller's check right before the runtime acts, and a
       // model switch only on a runtime that can make it under the original call's authority.
-      if (control.kind === "switch-model" && !adapter.withEffect) throw studioErrors.agent_unavailable("当前运行时不能在原调用授权下切换模型");
+      if (control.kind === "switch-model" && !adapter.withEffect) throw studioErrors.agent_unavailable("Runtime cannot switch models under the original call authority", { key: "workbench.agent-host.error.switch-unavailable" });
       call.signal?.throwIfAborted();
       await call.beforeEffect?.();
       if (ports.lifecycle() !== "running") throw closed();

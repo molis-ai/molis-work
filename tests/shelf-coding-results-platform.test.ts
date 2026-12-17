@@ -100,6 +100,6 @@ test("113 P 0a PW-6 PW-4 W5-01-CODING-14 a plugin declaring the consumed type re
   const person = (audience: "user" | "agent" | "workflow" | "mcp") => home.host.actionClient(project.reference).invoke(
     { actor_id: OWNER, project_id: project.project_id, audience, principal: simulatedPrincipal(audience, OWNER), permissions: ["artifact:read"] }, codingResultDocument, input);
   for (const audience of ["user", "agent", "workflow", "mcp"] as const) {
-    await assert.rejects(person(audience), { code: "actions.forbidden", message: "当前调用者不可使用此能力" }, `${audience}: the action is open to the plugin audience only`);
+    await assert.rejects(person(audience), { code: "actions.forbidden", text_key: "common.error.forbidden" }, `${audience}: the action is open to the plugin audience only`);
   }
 });

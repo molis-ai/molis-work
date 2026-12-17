@@ -65,6 +65,7 @@ export function startCharacterTerminal(): void {
   const controller = new AbortController();
   let active: string | null = null, view: UiTerminalView | undefined, opening = 0;
   const note = (message: string) => { status.textContent = message; };
+  const failure = (error: unknown) => molisWorkRequest.show(status, error, uiText.text("workbench.characters.terminal-failed"));
   const release = () => { opening++; view?.dispose(); view = undefined; };
   const dispose = () => {
     controller.abort();
@@ -76,7 +77,7 @@ export function startCharacterTerminal(): void {
     if (event.type === "spawned") note(event.started || event.attached ? uiText.text("workbench.characters.terminal-native") : uiText.text("workbench.characters.terminal-inactive"));
     else if (event.type === "exit") note(uiText.text("workbench.characters.terminal-exit", { code: event.exitCode }));
     else if (event.type === "disconnected") note(uiText.text("workbench.characters.terminal-reconnect"));
-    else if (event.type === "error") note(event.message || uiText.text("workbench.characters.terminal-failed"));
+    else if (event.type === "error") failure(event);
   };
   const attach = async (panelId: string) => {
     if (!host.isConnected) {
@@ -101,7 +102,7 @@ export function startCharacterTerminal(): void {
       }
       view = next;
       next.focus();
-    } catch (error) { if (host.isConnected) note(error instanceof Error ? error.message : String(error)); }
+    } catch (error) { if (host.isConnected) failure(error); }
   };
   window.addEventListener("molis-work:character-terminal-reset", () => {
     if (!host.isConnected) {
@@ -122,7 +123,7 @@ export function startCharacterTerminal(): void {
   }, { signal: controller.signal });
   root.querySelector("[data-character-terminal-stop]")?.addEventListener("click", () => {
     if (active && "molisPageTerminal" in globalThis && globalThis.molisPageTerminal) {
-      void globalThis.molisPageTerminal.send({ type: "kill", panelId: active }).then(() => note(uiText.text("workbench.characters.terminal-stop-requested"))).catch(error => note(error.message));
+      void globalThis.molisPageTerminal.send({ type: "kill", panelId: active }).then(() => note(uiText.text("workbench.characters.terminal-stop-requested"))).catch(failure);
     }
   }, { signal: controller.signal });
   activeBinding = { host, dispose };

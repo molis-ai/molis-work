@@ -7,11 +7,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { UI_VIEW_GROUPS, UI_VIEW_HUES, type UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  BUILTIN_PLUGIN_CATALOG, creatableKinds, pluginDirectoryFor, findPluginSettingsNavItem, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
+  BUILTIN_PLUGIN_CATALOG, pluginDirectoryFor, findPluginSettingsNavItem, listPluginSettingsNavItems, pluginSettingsNavItemsFrom,
 } from "@molis-ai/molis-work-app-workbench";
+import { creatableKinds } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineWorkflowContentActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues } from "./fixtures/declaration-manifest.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 
@@ -44,7 +45,7 @@ test("SH1303-02 public Manifest parsing retains colour names and refuses non-str
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "plugin.declaration_invalid");
       assert.equal(error.kind, "invalid");
-      assert.equal(error.message, `视图 main 的 hue ${String(hue)} 不是设计系统的颜色名${HUES}`);
+      assert.equal(declarationIssues(error), `视图 main 的 hue ${String(hue)} 不是设计系统的颜色名${HUES}`);
       return true;
     }, "reject " + JSON.stringify(hue));
   }
@@ -187,7 +188,7 @@ test("RAC-2745 public Manifest parsing refuses the settings embed control parame
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "plugin.declaration_invalid");
     assert.equal(error.kind, "invalid");
-    assert.equal(error.message, "视图 main 的 settings_address.query 不能声明 embed（外壳的默认或入口参数）");
+    assert.equal(declarationIssues(error), "视图 main 的 settings_address.query 不能声明 embed（外壳的默认或入口参数）");
     return true;
   });
 });
@@ -295,12 +296,12 @@ test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when foun
 
 test("RAC-78 W5-06-PLACE-04 what a project can make new comes from the stations whose create has words, directory views by order, then islands", () => {
   const all = [...BUILTIN_PLUGIN_IDS];
-  assert.deepEqual(creatableKinds(all), [
+  assert.deepEqual(creatableKinds(all, pluginDirectoryFor()), [
     { plugin_id: builtinPluginUuid("pages"), station: "pages", title: "文档", label: "文档" },
     { plugin_id: builtinPluginUuid("form"), station: "form", title: "问卷", label: "问卷" },
     { plugin_id: builtinPluginUuid("dataset"), station: "dataset", title: "数据表", label: "数据表" },
     { plugin_id: builtinPluginUuid("ppt"), station: "ppt", title: "演示稿", label: "演示稿" },
   ]);
-  assert.deepEqual(creatableKinds(["goals", "ppt"].map(builtinPluginUuid)).map(kind => kind.plugin_id), [builtinPluginUuid("ppt")], "only the plugins the project shows");
-  assert.deepEqual(creatableKinds([builtinPluginUuid("goals")]), []);
+  assert.deepEqual(creatableKinds(["goals", "ppt"].map(builtinPluginUuid), pluginDirectoryFor()).map(kind => kind.plugin_id), [builtinPluginUuid("ppt")], "only the plugins the project shows");
+  assert.deepEqual(creatableKinds([builtinPluginUuid("goals")], pluginDirectoryFor()), []);
 });

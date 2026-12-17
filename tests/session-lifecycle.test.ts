@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { declaredPrompts, offeredAction } from "./fixtures/agent-prompts.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
@@ -11,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, agentHostCapabilities as agent, type AgentSessionRef, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -165,8 +166,11 @@ test("MEM-V0-A4-L Coding second-side failure retains canonical archive and expli
   const f = await codingProductHost(t, () => cogniaModelResponse("已检查。")), work = await codingRound(f), change = person(f);
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!, archive = lifecycle.archive.bind(lifecycle);
   const write = t.mock.method(lifecycle, "archive", async (ref: AgentSessionRef) => { const result = await archive(ref); throw new Error("response lost after canonical archive " + result.state); });
-  await assert.rejects(change(true, work.id), (error: Error & { code?: string; details?: Record<string, unknown> }) => {
-    assert.equal(error.code, "coding.lifecycle_incomplete"); assert.match(error.message, /归档还没完成/);
+  await assert.rejects(change(true, work.id), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "coding.lifecycle_incomplete");
+    assert.equal(error.kind, "conflict");
+    assert.equal(error.text_key, "coding.session.archive-incomplete");
     assert.deepEqual(error.details?.lifecycle, { business: "active", execution: "archived" }); return true;
   });
   assert.equal((await lifecycle.read(work.ref)).view.state, "archived");
@@ -254,10 +258,12 @@ test("MEM-V0-A4-L Assistant protected HTTP owns only its own Session and reports
   assert.equal(archived.status, 200, JSON.stringify(archived.body)); assert.equal((await adapter.sessionLifecycle!.read(ref)).view.state, "archived");
   const restore = adapter.sessionLifecycle!.unarchive.bind(adapter.sessionLifecycle!);
   const failing = t.mock.method(adapter.sessionLifecycle!, "unarchive", async () => { throw new Error("controlled restore unavailable"); });
-  const partial = await f.call<{ error: string }>(f.project.project_id, `/api/assistant/works/${id}/archive`, { archived: false });
-  assert.equal(partial.status, 409); assert.match(partial.body.error, /恢复还没完成/);
+  const partial = await f.call<{ code: string; text_key: string; recovery: string; error: string }>(f.project.project_id, `/api/assistant/works/${id}/archive`, { archived: false });
+  assert.equal(partial.status, 409);
+  assert.deepEqual([partial.body.code, partial.body.text_key, partial.body.recovery], ["assistant.needs_check", "workbench.assistant.error.restore-incomplete", "check_result"]);
+  assert.equal(partial.body.error, readWorkbenchText("workbench.assistant.error.restore-incomplete"));
   const read = await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${id}`);
-  assert.equal(read.body.work.archived, false); assert.match(read.body.problem?.message ?? "", /恢复还没完成/);
+  assert.equal(read.body.work.archived, false); assert.equal(read.body.problem?.message, partial.body.error);
   failing.mock.restore();
   assert.equal((await f.call(f.project.project_id, `/api/assistant/works/${id}/archive`, { archived: false })).status, 200);
   assert.equal((await adapter.sessionLifecycle!.read(ref)).view.state, "active"); assert.equal(f.requests.length, calls);

@@ -75,10 +75,10 @@ export function formationSources(caller: MemoryCaller, snapshot: FormationSnapsh
 /** A product note is only a projection of the SDK-confirmed candidate, never a second proposal. */
 export function formedRecord(caller: MemoryCaller, slot: FormationSlot, entry: MemoryBackendCandidate, snapshot: FormationSnapshot,
   sources: ReturnType<typeof formationSources>, said: readonly string[]): MemoryCandidateRecord {
-  if (!MEMORY_KINDS.includes(entry.meta.kind as MemoryKind)) throw memoryErrors.invalid("形成候选没有有效的产品类别");
+  if (!MEMORY_KINDS.includes(entry.meta.kind as MemoryKind)) throw memoryErrors.invalid("Invalid kind on a generated memory suggestion", { key: "common.error.invalid" });
   const facts = fromEntryMeta({ memory_id: entry.candidate_id, scope: slot.scope, owner: slot.owner, meta: entry.meta,
     created_at_ms: entry.created_at_ms, updated_at_ms: entry.created_at_ms });
-  if (!facts) throw memoryErrors.invalid("形成候选没有可登记的事实");
+  if (!facts) throw memoryErrors.invalid("Generated suggestion has no recordable facts", { key: "common.error.invalid" });
   const refs = entry.sources ?? [];
   const explicit = entry.suggested_basis === "explicit" && theirWords(entry.text, said) !== null
     && refs.length > 0 && refs.every(ref => sources.originals.some(source => source.event_id === ref.event_id && source.version === ref.version

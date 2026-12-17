@@ -15,11 +15,11 @@ import type { StoredWork } from "./assistant-store.js";
 export async function reaskMaterial(work: StoredWork, reask: unknown, rounds: readonly { run_id: string | null }[],
   runtime: { read(ref: { session_id: string; run_id: string }): Promise<{ awaiting_input: readonly AgentPendingQuestion[] }> }): Promise<AssistantMaterial> {
   const { run_id: runId, pending_id: pendingId } = (reask && typeof reask === "object" ? reask : {}) as { run_id?: unknown; pending_id?: unknown };
-  if (typeof runId !== "string" || typeof pendingId !== "string" || work.executor.kind === "plugin") throw assistantErrors.invalid("重新问需要这项工作里的原问题");
-  if (!work.session_id || !rounds.some(round => round.run_id === runId)) throw assistantErrors.scope("这个问题不属于这项工作");
+  if (typeof runId !== "string" || typeof pendingId !== "string" || work.executor.kind === "plugin") throw assistantErrors.invalid("Reask requires the original question", { key: "common.error.invalid" });
+  if (!work.session_id || !rounds.some(round => round.run_id === runId)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
   const question = (await runtime.read({ session_id: work.session_id, run_id: runId })).awaiting_input.find(item => item.pending_id === pendingId);
-  if (!question) throw assistantErrors.stale("这个问题已经不在了，不能重新问");
-  if (question.answerable !== false) throw assistantErrors.state("这个问题还能回答，请直接回答");
+  if (!question) throw assistantErrors.stale("Question no longer exists", { key: "workbench.assistant.error.question-gone" });
+  if (question.answerable !== false) throw assistantErrors.state("Question is still open", { key: "workbench.assistant.error.question-open" });
   const { title, text } = questionDraftMaterial(question, work.question_drafts?.[pendingId]);
   return { material_id: `reask-${pendingId}`.slice(0, 80), kind: "text", title, explicit: true, text, draft: true };
 }

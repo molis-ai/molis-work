@@ -19,7 +19,7 @@ export { workbenchLanguageResource } from "./language-resource.js";
 export { installCatalogTextScope } from "./plugin-text.js";
 export {
   artifactWorkbench,
-  createArtifactReferenceRenderer,
+  renderArtifactReference,
   createWorkbenchUiHost,
   mountContributionsOf,
   renderPluginSettingsContribution,
@@ -31,7 +31,7 @@ export type { ProjectSettingsFoldId } from "./project-settings-folds.js";
 export { createWorkbenchRenderer, type WorkbenchRendererPorts, type WorkbenchRenderer } from "./renderer.js";
 export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant-text-html.js";
 export { readAssistantReviewWords } from "./assistant-review-html.js";
-export { BUILTIN_PLUGIN_CATALOG, hostSurfaceDirectory, manifestFor, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, creatableKinds, builtinPluginDirectory, pluginDirectoryFor, extendPluginIds } from "./plugin-catalog.js";
+export { BUILTIN_PLUGIN_CATALOG, hostSurfaceDirectory, manifestFor, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, builtinPluginDirectory, pluginDirectoryFor, extendPluginIds } from "./plugin-catalog.js";
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry } from "./plugin-directory.js";
 export { viewContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, type RenderedStagePage } from "./declared-stages.js";

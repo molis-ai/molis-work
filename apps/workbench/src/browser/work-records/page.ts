@@ -13,7 +13,6 @@ import type { SettingsValues, SettingsWriteInput } from "@molis-ai/molis-work-co
 import {
   alertHtml,
   btnHtml,
-  esc,
   postObservation,
   readText,
   todayStr,
@@ -34,17 +33,6 @@ function parseProjects(raw: string | undefined): WorkRecordsProject[] {
   } catch {
     return [];
   }
-}
-
-function errorMessage(err: unknown): string {
-  if (typeof err === "string") return err;
-  if (err && typeof err === "object") {
-    const body = (err as { body?: { message?: string }; message?: string }).body;
-    if (body?.message) return body.message;
-    const msg = (err as { message?: string }).message;
-    if (msg) return msg;
-  }
-  return readText("workbench.settings-work-records.load-failed");
 }
 
 interface WorkRecordsActions {
@@ -211,7 +199,8 @@ export function mountWorkRecords(root: HTMLElement): () => void {
     if (!errBox) return;
     if (!err) { errBox.hidden = true; errBox.innerHTML = ""; return; }
     errBox.hidden = false;
-    errBox.innerHTML = alertHtml("danger", esc(errorMessage(err)), "", btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "reload" } }));
+    errBox.innerHTML = alertHtml("danger", '<span data-wr-failure></span>', "", btnHtml(readText("common.control.retry"), { attrs: { "data-wr-act": "reload" } }));
+    molisWorkRequest.show(errBox.querySelector("[data-wr-failure]")!, err, readText("workbench.settings-work-records.load-failed"));
   };
 
   const render = () => {
@@ -243,7 +232,7 @@ export function mountWorkRecords(root: HTMLElement): () => void {
       const res = await postObservation<ObservationCleanupPreview>("cleanup/preview", scope);
       if (seq === S.previewSeq && S.dlgOpen && root.isConnected) { S.previewScope = scope; S.preview = res; renderCleanupDialog(dlg, S, projects); }
     } catch (err) {
-      if (seq === S.previewSeq && S.dlgOpen && root.isConnected) { S.previewError = errorMessage(err); renderCleanupDialog(dlg, S, projects); }
+      if (seq === S.previewSeq && S.dlgOpen && root.isConnected) { S.previewError = { error: err }; renderCleanupDialog(dlg, S, projects); }
     }
   };
 

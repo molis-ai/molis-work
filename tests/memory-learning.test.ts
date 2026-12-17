@@ -658,7 +658,7 @@ test("MEM-V0-A4-L repeated source binding preserves the first business owner's c
     assert.throws(binding.assert_current, /original business source archived/);
     assert.equal((await adapter.sessionLifecycle!.read(a)).view.state, "active", "the regression specifically exercises a business-only change");
   } finally { binding.dispose(); }
-  assert.throws(binding.assert_current, /原形成调用已结束/);
+  assert.throws(binding.assert_current, { code: "memory.forbidden", text_key: "common.error.forbidden" });
 });
 
 

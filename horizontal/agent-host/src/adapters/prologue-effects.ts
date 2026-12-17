@@ -54,11 +54,11 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
   const pending = new Map<string, number>();
   let closed = false;
   const observeSessionWrites = (ids: readonly string[]): AgentSessionWriteObservation => {
-    if (closed) throw agentErrors.capability_unavailable("执行会话写观察已关闭");
+    if (closed) throw agentErrors.capability_unavailable("Session write observation is closed", { key: "common.error.invalid" });
     const observation = { keys: new Set(ids), invalid: ids.some(id => pending.has(id)), closed: false };
     observers.add(observation);
     return { assert_current() {
-      if (closed || observation.closed || observation.invalid) throw agentErrors.memory_read_changed("实际来源会话在本次准备后已改变，旧来源不能继续提交");
+      if (closed || observation.closed || observation.invalid) throw agentErrors.memory_read_changed("The observed source session changed after preparation", { key: "common.error.conflict" });
     }, dispose() { observation.closed = true; observers.delete(observation); } };
   };
   // `start` marks a run start's frame; `refused` is set once that start's own authority said no. From then on only the SDK's
@@ -167,7 +167,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
     const observed = memoryWrites;
     const unchanged = () => {
       if (writingMemory !== 0 || memoryWrites !== observed)
-        throw agentErrors.memory_read_changed("读取期间记忆存储发生写入，不能接受过期的固定选择");
+        throw agentErrors.memory_read_changed("Memory was written during the pinned read", { key: "common.error.conflict" });
     };
     unchanged(); return unchanged;
   };
@@ -179,7 +179,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
   const assertCurrent = () => {
     const frame = calls.getStore();
     if (!frame?.active) return;
-    try { requireSynchronous(frame.control.assert_current(), "最终授权检查必须同步完成"); } catch (error) { if (frame.start) frame.refused = true; throw error; }
+    try { requireSynchronous(frame.control.assert_current(), "The final authorization check must be synchronous"); } catch (error) { if (frame.start) frame.refused = true; throw error; }
   };
   const memoryTrackers = new WeakMap<StorageWriteContext, () => void>();
   const storageGuard: StorageGuard = {
@@ -350,7 +350,7 @@ export function prologueEffects(host: NodeHost): PrologueEffects {
   };
   const bindStart = (execution: AgentStartExecution) => {
     const frame = calls.getStore();
-    if (!frame || !frame.active) throw new Error("缺少原执行启动授权");
+    if (!frame || !frame.active) throw new Error("Run start authority is missing");
     const before = frame.control;
     frame.control = { beforeEffect: () => execution.beforeStart?.(), assert_current: () => execution.assertBeforeStart?.() };
     return () => { frame.control = before; };

@@ -5,7 +5,6 @@ import type { IssueCapture, IssueDraft } from "./action-schema.js";
 import { validateIssueImages } from "./images.js";
 import { nameIssue } from "./naming.js";
 import type { CreatedIssue, Issue, IssueStore } from "./store.js";
-import { issueError } from "./errors.js";
 
 /** `needs_type`: the model gave a title but no type Issue knows; nothing is saved, and the person picks the type for that title. */
 export type IssueNamed =
@@ -14,7 +13,7 @@ export type IssueNamed =
   | { status: "needs_type"; title: string };
 interface HeldDraft { input: IssueDraft; saved?: string }
 interface WaiterEntry { readonly id: symbol; readonly caller: ActionExecutionContext }
-const missing = () => issueError("actions.conflict", "issues.error.capture-expired");
+const missing = () => new ActionError("actions.conflict", "Issue draft is no longer held", { text_key: "issues.error.capture-expired" });
 const text = (value: unknown, max: number) => value === null || typeof value === "string" && [...value].length <= max;
 
 /** Failures of a shared naming call after its model answer arrived; see `name`. */
@@ -133,14 +132,14 @@ export class IssueCaptures {
     };
   }
   async prepare(input: IssueDraft, caller: ActionExecutionContext): Promise<{ draft_id: string }> {
-    if (!input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
-    if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw issueError("actions.input_invalid", "issues.error.page-invalid");
+    if (!input.description.trim() && !input.images?.length) throw new ActionError("actions.input_invalid", "Issue draft needs a description or an image", { text_key: "issues.error.describe-or-image" });
+    if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw new ActionError("actions.input_invalid", "Invalid page metadata on issue draft", { text_key: "common.error.invalid" });
     validateIssueImages(input.images ?? []);
     await caller.beforeEffect();
     const held = this.drafts.get(input.draft_id);
     if (held) {
       if (held.saved) return { draft_id: input.draft_id };
-      if (JSON.stringify(held.input) !== JSON.stringify(input)) throw issueError("actions.conflict", "issues.error.capture-changed");
+      if (JSON.stringify(held.input) !== JSON.stringify(input)) throw new ActionError("actions.conflict", "Issue draft content changed after preparation", { text_key: "issues.error.capture-changed" });
       return { draft_id: input.draft_id };
     }
     this.drafts.set(input.draft_id, { input: structuredClone(input) });

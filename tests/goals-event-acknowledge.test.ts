@@ -275,7 +275,7 @@ test("RCPT-379: who is speaking comes from the call alone; a Runtime with no sta
     const goal_id = "ACK-NOSESSION", note = await sessionless.person.invoke(goalsActions.create, { goal_id, title: "无会话", outcome: "x", idempotency_key: "create" })
       .then(() => sessionless.person.invoke(goalsActions.note, { goal_id, body: NOTE, idempotency_key: "note" }));
     await assert.rejects(sessionless.call("goals.events.acknowledge", { goal_id, event_id: note.event_id, treatment: "noted", note: SAID, read_cursor: note.observed_event_cursor, idempotency_key: "k" }),
-      (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && /稳定 Session/.test(error.message));
+      (error: unknown) => error instanceof ActionError && error.code === "kernel.runtime_identity_missing" && error.text_key === "workbench.kernel.error.session-required");
     assert.equal((await sessionless.person.invoke(goalsActions.events, { goal_id })).events.filter(event => operationOf(event as GoalWorkEventRecord) === "input_acknowledged").length, 0);
   });
 });

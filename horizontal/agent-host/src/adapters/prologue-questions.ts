@@ -1,5 +1,4 @@
 import { QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer, type HookHandler, type ModelEvent, type PendingQuestion, type QuestionnaireAnswer } from "@prologue/sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
@@ -29,18 +28,21 @@ export function questionUnavailable(pending: { state: string }, live: boolean) {
 }
 
 /** A malformed question or confirmation may be corrected once. Stop at the second consecutive invalid receipt,
- * before the next model call; a prompt alone cannot enforce this limit. The stop says which of the two was refused twice, in the
- * person's words, without the refusal's internal text. */
-export function withInteractionRepairLimit(stop: (reason: string) => void, listener: (event: ModelEvent) => void) {
-  const failures = new Map<string, Set<string>>();
+ * before the next model call; a prompt alone cannot enforce this limit. The stop's category says which of the two was refused twice;
+ * the page says it in the person's words, without the refusal's internal text. */
+export function withInteractionRepairLimit(stop: (category: "question-unreadable" | "suggestion-unreadable", reason: string) => void,
+  listener: (event: ModelEvent) => void) {
+  const invalidCalls = new Map<string, Set<string>>();
   return (event: ModelEvent) => {
     listener(event);
     if (event.type !== "tool-result" || !["ask-user", "suggest-action"].includes(event.name)) return;
-    if (event.outcome === "returned" && !event.errorCode) failures.delete(event.name);
+    if (event.outcome === "returned" && !event.errorCode) invalidCalls.delete(event.name);
     if (event.errorCode !== "TOOL_ARGUMENTS_INVALID") return;
-    const calls = failures.get(event.name) ?? new Set<string>();
-    calls.add(event.callId); failures.set(event.name, calls);
-    if (calls.size >= 2) stop(`${event.name === "ask-user" ? "要向你提的问题" : "要给你的操作建议"}连续两次格式不合格，没能交给你，这一轮先停在这里；已完成的保留，可以说明怎么调整后继续`);
+    const calls = invalidCalls.get(event.name) ?? new Set<string>();
+    calls.add(event.callId); invalidCalls.set(event.name, calls);
+    if (calls.size >= 2) {
+      stop(event.name === "ask-user" ? "question-unreadable" : "suggestion-unreadable", `${event.name} arguments were invalid twice in a row`);
+    }
   };
 }
 
@@ -65,7 +67,7 @@ export function answerProblems(questions: readonly PendingQuestion[], answers: Q
   return validateQuestionnaireAnswer(questions, answers, answerLimits).map(problem => {
     if (problem.reason === "too-long") {
       const limit = questions.find(q => q.index === problem.question)?.maxLength ?? answerLimits.maxOtherChars;
-      throw agentErrors.material_too_large(uiText.text("workbench.agent-question-card.runtime-answer-capacity", { limit }));
+      throw agentErrors.material_too_large("Answer exceeds the character limit", { key: "workbench.agent-question-card.runtime-answer-capacity", args: { limit } });
     }
     return { question: problem.question, ...(problem.id === undefined ? {} : { id: problem.id }), reason: problem.reason };
   });

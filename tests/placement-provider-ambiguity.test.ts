@@ -8,6 +8,8 @@ import {
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { PLACEMENT_LEDGER_ACCESS, PlacementService } from "@molis-ai/molis-work-service-placement";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 
 const NOTE = { kind: "note", id: "n1", project_id: "q4" };
 const FIVE: readonly PlacementRelationRole[] = ["list", "bind", "release", "candidates", "create"];
@@ -128,6 +130,7 @@ async function refused(f: ReturnType<typeof fixture>, run: () => Promise<unknown
 for (const reverse of [false, true]) {
   for (const split of [false, true]) {
     test(`RAC-640 ${split ? "partial" : "complete"} parts: real directory refuses both providers (reverse=${reverse})`, async t => {
+      t.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] }));
       for (const operation of RELATION_OPERATIONS) await t.test(operation.name, async t => {
         const owners: RelationOwner[] = [
           { provider: "installation:one", prefix: reverse ? "z" : "a", ...(split ? { parts: ["list", "bind", "release"] as const } : {}) },
@@ -163,6 +166,7 @@ test("RAC-641 two matching actions from the same provider also cannot be selecte
 });
 
 test("RAC-643 a supplied payload does not cache its title before refusing ambiguous targets", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPagePack("workbench", "zh")] }));
   const f = fixture(t, { readDisabled: true, relations: [{ provider: "one", prefix: "a" }, { provider: "two", prefix: "z" }] });
   await refused(f, () => f.service.convert({ source: NOTE, to: { attach_kind: "topic" }, to_project_id: "q4", request_id: "payload", payload: { title: "未读取的标题", body: "未读取的正文" } }), 0, "placement.relation_ambiguous");
 });
@@ -256,7 +260,10 @@ test("RAC-642 directory failure keeps the existing unavailable description and a
   f.client.discover = () => { throw failure; };
   const described = await f.service.describe(NOTE);
   assert.equal(described.state, "unavailable");
-  assert.equal(described.reason, failure.message);
+  assert.equal(described.reason, "workbench.subject-reader.cannot-be-read-now");
+  await assert.rejects(f.service.link(NOTE, "interview"), {
+    code: "placement.unavailable", text_key: "workbench.subject-reader.cannot-be-read-now",
+  });
   assert.deepEqual(described.can, { move: false, copy: false, use_in_project: false });
   await assert.rejects(f.service.attachTargets("q4", NOTE), error => error === failure);
   await assert.rejects(f.service.move(NOTE, "interview"), { code: "placement.not_movable" });

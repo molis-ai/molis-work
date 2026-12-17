@@ -47,10 +47,10 @@ export function createPluginProjectsClient(port: PluginProjectsPort, gate: Plugi
 }
 
 function projectIdsAsked(ids: readonly string[]): readonly string[] {
-  if (!Array.isArray(ids)) throw errors.projects_input_invalid("需要项目 id 列表");
+  if (!Array.isArray(ids)) throw errors.projects_input_invalid("Expected an array of project IDs", { key: "common.error.invalid" });
   const unique = new Set<string>();
   for (const id of ids) {
-    if (typeof id !== "string" || id.length === 0 || id.includes("\0")) throw errors.projects_input_invalid("项目 id 必须是不含空字符的非空字符串");
+    if (typeof id !== "string" || id.length === 0 || id.includes("\0")) throw errors.projects_input_invalid("Project ID must be a nonempty string without NUL", { key: "common.error.invalid" });
     unique.add(id);
   }
   return [...unique];

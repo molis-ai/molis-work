@@ -10,6 +10,6 @@ const rawCodingArtifactPreview = defineArtifactPreviewAction("coding.artifacts.p
 export const codingArtifactPreview = { ...rawCodingArtifactPreview, action: { ...rawCodingArtifactPreview.action, title_text: { key: "coding.action.artifacts-preview.title" }, description: "Preview the Markdown body of a saved Coding run report.", description_text: { key: "coding.action.artifacts-preview.description" } } };
 export const codingArtifactPreviewHandler = bindArtifactPreview(codingArtifactPreview, CODING_REPORT_TYPE, artifact => {
   const report = codingReportPreview(artifact);
-  if (!report) throw new ActionError("actions.input_invalid", "这份报告与它的会话和轮次对不上，不能预览");
+  if (!report) throw new ActionError("actions.input_invalid", "Report does not match its session and run", { text_key: "coding.error.report-preview" });
   return { media_type: "text/markdown", text: report.body_markdown };
 });

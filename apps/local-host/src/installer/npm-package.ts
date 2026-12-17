@@ -1,3 +1,4 @@
+import { installerErrors } from "./errors.js";
 import { lstatOrNull } from "../file-reads.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -24,7 +25,7 @@ export async function createMolisWorkNpmPackageDirectory(options: {
 }): Promise<{ directory: string; bundledPackages: string[] }> {
   const source = path.resolve(options.sourceDirectory);
   const destination = path.resolve(options.destinationDirectory);
-  if (await lstatOrNull(destination)) throw new Error(`npm package 输出已存在，不会覆盖: ${destination}`);
+  if (await lstatOrNull(destination)) throw installerErrors["installer.source.invalid"]("npm package destination exists", { key: "workbench.installer.error.output-exists", args: { path: destination } });
   await assertFreshRepositoryBuild(source);
   const root = await readPackage(source);
   const dependencies = await collectRuntimeDependencies(path.join(source, "package.json"), root, await removedByOverrides(source));

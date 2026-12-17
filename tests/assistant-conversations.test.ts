@@ -87,7 +87,7 @@ test("a first Send that fails before any round (no model set up) leaves its conv
   const { service, store } = await fixture(t, [], false);
   const board = { project_id: "board", storage_key: "memory:board" };
   await assert.rejects(service.send({ text: "帮我起草周报", request_id: "req-fail-0001" }, { project_ref: board }),
-    (error: unknown) => error instanceof ActionError && error.code === "assistant.model_missing");
+    (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required" && error.recovery === "open_model_settings");
   const [kept] = store.list("web-user");
   assert.ok(kept, "the conversation keeps the words");
   assert.equal(kept.draft, "帮我起草周报");

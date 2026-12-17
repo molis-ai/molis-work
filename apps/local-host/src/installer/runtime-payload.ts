@@ -53,13 +53,13 @@ function validateDistributionSyncOrigin(syncOrigin: string | undefined, expected
 /** Packages the same self-contained release used by Home installation, without installing or starting it. */
 export async function createMolisWorkRuntimePayload(options: MolisWorkRuntimePayloadOptions): Promise<{ directory: string; version: string }> {
   const destination = path.resolve(options.destinationDirectory);
-  if (await lstatOrNull(destination)) throw installerErrors["installer.source.invalid"](`Runtime payload 输出已存在，不会覆盖: ${destination}`);
+  if (await lstatOrNull(destination)) throw installerErrors["installer.source.invalid"]("Runtime payload destination exists", { key: "workbench.installer.error.output-exists", args: { path: destination } });
   const nodeExecutable = path.resolve(options.nodeExecutablePath);
-  if (!(await lstatOrNull(nodeExecutable))?.isFile()) throw installerErrors["installer.source.invalid"](`Runtime Node 不是文件: ${nodeExecutable}`);
+  if (!(await lstatOrNull(nodeExecutable))?.isFile()) throw installerErrors["installer.source.invalid"]("Node executable is not a file", { key: "workbench.installer.error.executable-missing", args: { path: nodeExecutable } });
   const distribution = options.desktopDistribution;
   // JavaScript build tooling calls this too, so the missing profile is named here rather than left to the type.
   if (typeof distribution?.profile !== "string" || !distribution.profile) {
-    throw installerErrors["installer.source.invalid"]("Runtime payload 缺少发布档位: desktopDistribution.profile");
+    throw installerErrors["installer.source.invalid"]("Missing desktopDistribution.profile for runtime payload", { key: "common.error.invalid" });
   }
   const expected = releaseProfile(distribution.profile).accountEnvironment;
   const account = parseAccountEnvironment(distribution.account);

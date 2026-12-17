@@ -17,7 +17,7 @@ export function assertFormationFacts(basis: MemoryBasis, evidence: readonly Memo
   if (!["explicit", "repeated", "inferred"].includes(basis) || evidence.some(item => !item
     || !["said", "object", "work", "signal"].includes(item.kind) || typeof item.at !== "string" || !Number.isFinite(Date.parse(item.at))
     || item.ref !== undefined && (!item.ref || typeof item.ref !== "object" || typeof item.ref.kind !== "string" || typeof item.ref.id !== "string")))
-    throw memoryErrors.invalid("新记忆依据与证据需要明确类别和发生时间，不能使用未知旧事实");
+    throw memoryErrors.invalid("Invalid basis or missing evidence type or timestamp", { key: "common.error.invalid" });
 }
 
 /** Product approval only. Source verification, permissions and candidate persistence stay with the Service. */

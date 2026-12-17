@@ -23,10 +23,10 @@ export interface OwnedConditionChecker {
 export function ownedConditionChecks(checkers: readonly OwnedConditionChecker[], owner: (sessionId: string) => Promise<AgentSessionView["owner"] | undefined>) {
   const entries = new Map(checkers.map(checker => [checker.id, checker]));
   if (entries.size !== checkers.length || checkers.some(checker => !/^molis\.[a-z][a-z0-9-]*$/.test(checker.id)
-    || ["molis.action-query", "molis.file-present"].includes(checker.id))) throw new Error("Host 检查器的名称重复或无效");
+    || ["molis.action-query", "molis.file-present"].includes(checker.id))) throw new Error("Duplicate or invalid host checker name");
   const scopeOf = async (sessionId: string): Promise<OwnedCheckScope> => {
     const identity = await owner(sessionId);
-    if (!identity) throw agentErrors.collaboration_check_refused("等待所属会话的身份已不可读");
+    if (!identity) throw agentErrors.collaboration_check_refused("Cannot verify the wait owner's session", { key: "common.error.forbidden" });
     return { ...identity, session_id: sessionId };
   };
   return {
@@ -38,7 +38,7 @@ export function ownedConditionChecks(checkers: readonly OwnedConditionChecker[],
     async check(id: string, sessionId: string, params: unknown, signal: AbortSignal): Promise<CheckerResult> {
       const checker = entries.get(id)!;
       let scope: OwnedCheckScope;
-      const denied: CheckerResult = { status: "unknown", refused: { code: agentErrors.collaboration_check_refused("").code } };
+      const denied: CheckerResult = { status: "unknown", refused: { code: agentErrors.collaboration_check_refused("Wait checker authorization refused", { key: "common.error.forbidden" }).code } };
       try { scope = await scopeOf(sessionId); await checker.authorize(scope, params); }
       catch { signal.throwIfAborted(); return denied; }
       signal.throwIfAborted();

@@ -75,7 +75,8 @@ for (const change of ["disabled", "removed", "disconnected"] as const) test(`W5-
   });
   const listed = await f.client(null).invoke(actions.connections, {});
   assert.equal(listed.connections[0]!.auth_connection_id, account.connection_id); assert.equal(listed.connections[0]!.available, false);
-  await assert.rejects(f.client().invoke(actions.start, { request_id: "blocked", connection_id: connection.id, prompt: "blocked" }), { code: "images.key_required" });
+  await assert.rejects(f.client().invoke(actions.start, { request_id: "blocked", connection_id: connection.id, prompt: "blocked" }),
+    { code: "images.key_required", text_key: "images.error.connection-unavailable", recovery: "reconnect" });
   assert.equal(f.calls.length, 0); assert.deepEqual((await f.client().invoke(actions.list, {})).items, []);
 });
 
@@ -296,7 +297,8 @@ test("ARF-4 an unfinished deletion survives restart and refuses dispatch until r
   assert.equal(bound(), a);
   assert.equal((await client.invoke(actions.connections, {})).connections[0]?.model, f.input.model);
   failWrite = 2;
-  await assert.rejects(client.invoke(actions.deleteConnection, { id }), { code: "images.connection_pending" });
+  await assert.rejects(client.invoke(actions.deleteConnection, { id }),
+    { code: "images.connection_pending", text_key: "images.service.delete-pending", details: { service_id: id } });
   assert.equal(bound(), undefined);
   await f.platform.supervisor.restart(imagesManifest.plugin_uuid);
   const [deleting] = (await runWithLocale("en", () => client.invoke(actions.connections, {}))).connections;

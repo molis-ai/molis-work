@@ -1,3 +1,4 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -6,7 +7,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, homePrompts, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, runWithLocale, LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, homePrompts, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { agentHostCapabilities as agent, type AgentBackgroundTask, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -249,11 +250,15 @@ test("RAC-197 113 P 0b PW-6 the project's work and the sessions' standing are pl
   // Sessions that are not the caller's: another project's, and in this project another plugin's, installation's or person's. Their
   // standing comes back as an error of its own, a round is not queued on them, and their work is neither read nor given up.
   const round = { session: { runtime_id: RUNTIME, session_id: "s1" }, directory: "/w", task: "等它做完再改", after: "s2" };
-  const notMine = "调用身份与插件或会话归属不一致";
-  for (const [other, error] of [[{ ...mine, project_id: "project-b" }, "当前项目找不到这条会话"], [{ ...mine, plugin_id: bystander.id }, notMine],
+  installHostUiText();
+  const notMine = "common.error.invalid";
+  for (const [other, text_key] of [[{ ...mine, project_id: "project-b" }, "workbench.agent-host.error.session-missing"], [{ ...mine, plugin_id: bystander.id }, notMine],
     [{ ...mine, install_id: "another-install" }, notMine], [{ ...mine, actor_id: "someone-else" }, notMine]] as const) {
     owner.current = other;
-    assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]), [{ session_id: "s1", error }], JSON.stringify(other));
+    await runWithLocale("ja", async () => {
+      assert.deepEqual(await actions.invoke(agent.readSessionStatuses, [RUNTIME, ["s1"]]),
+        [{ session_id: "s1", code: "agent.session_unknown", text_key, error: uiText.text(text_key) }], JSON.stringify(other));
+    });
     await assert.rejects(actions.invoke(agent.queueProjectRound, [RUNTIME, round]), { code: "agent.session_unknown" }, JSON.stringify(other));
     assert.deepEqual(await actions.invoke(agent.readProjectBoard, [RUNTIME]), { items: [], overlaps: [] }, JSON.stringify(other));
     await assert.rejects(actions.invoke(agent.releaseProjectRound, [RUNTIME, "wait-2", "清理"]), { code: "agent.session_unknown" }, JSON.stringify(other));

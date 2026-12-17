@@ -146,12 +146,12 @@ export function bindArtifactPreview(definition: ActionDefinition<ArtifactPreview
   // A version the owner keeps itself is read from the owner (`kept`), which takes a moment; any other has its content in the record.
   if (kept) return bindActionHandler(definition, async input => {
     const artifact = input.artifact;
-    if (artifact?.artifact_type_id !== artifactTypeId) throw new ActionError("actions.input_invalid", "这一版不是这个插件能预览的类型");
+    if (artifact?.artifact_type_id !== artifactTypeId) throw new ActionError("actions.input_invalid", "Version type does not match the previewer", { text_key: "workbench.artifacts.error.preview-type" });
     return answer(artifact, convert(artifact, await artifactContentOf(artifact, kept)));
   });
   return bindActionHandler(definition, input => {
     const artifact = input.artifact;
-    if (artifact?.artifact_type_id !== artifactTypeId) throw new ActionError("actions.input_invalid", "这一版不是这个插件能预览的类型");
+    if (artifact?.artifact_type_id !== artifactTypeId) throw new ActionError("actions.input_invalid", "Version type does not match the previewer", { text_key: "workbench.artifacts.error.preview-type" });
     return answer(artifact, convert(artifact, artifact.payload));
   }, { execution: "sync" });
 }

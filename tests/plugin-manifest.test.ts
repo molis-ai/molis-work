@@ -8,7 +8,7 @@ import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platf
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { agentPrompt, declarationsOf, instructionPrompt } from "./fixtures/agent-prompts.js";
-import { declarationManifest } from "./fixtures/declaration-manifest.js";
+import { declarationManifest, declarationIssues, declarationRefusal } from "./fixtures/declaration-manifest.js";
 
 // An earlier import of the package root can hide an initialization cycle in these handlers.
 test("ARCV-08 plugin action and sync handlers load before their manifest is imported", () => {
@@ -106,7 +106,7 @@ function rejects(mutate: (manifest: Record<string, unknown>) => void, needle: st
     (error: unknown) =>
       (error instanceof ActionError && error.kind === "invalid")
       && error.code === "plugin.declaration_invalid"
-      && error.message.includes(needle),
+      && declarationIssues(error).includes(needle),
     `期望因为 ${needle} 被拒绝`,
   );
 }
@@ -171,7 +171,7 @@ test("views must resolve to declared contributions; ui.commands is retired and r
   }, "未在 ui.contributions 声明");
   rejects((manifest) => {
     (manifest.ui as { commands?: unknown[] }).commands = [];
-  }, "ui.commands 已取消");
+  }, "ui.commands is obsolete");
 });
 
 test("routes reject duplicate paths and permissions the Manifest never declared", () => {
@@ -207,7 +207,7 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
   declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "operate", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
   assert.doesNotThrow(() => parsePluginManifest(checker));
   (declared.subagents.roles.at(-1)!.host_tools as string[]).push("write");
-  assert.throws(() => parsePluginManifest(checker), /只能属于要求独立子目录的父角色/);
+  assert.throws(() => parsePluginManifest(checker), declarationRefusal(/只能属于要求独立子目录的父角色/));
   rejects((manifest) => {
     const agent = manifest.agent as {
       roles: Array<{ role_id: string; subagent_workspaces?: string }>;
@@ -262,7 +262,7 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
     refuses(() => parsePluginManifest({ ...base, actions: [{ ...taking, action: { ...taking.action, intake: bad } }] }));
   // The platform hands the folder to one action of a plugin: a second take of the kind would never be called, so it is refused.
   const second = { ...taking, capability_id: "sample.onboarding.take-again", action: { ...taking.action, intake: { ...intake, intake_id: "onboarding.code-root-again" } } };
-  assert.throws(() => parsePluginManifest({ ...base, actions: [taking, second] }), /一个插件只能声明一个/);
+  assert.throws(() => parsePluginManifest({ ...base, actions: [taking, second] }), declarationRefusal(/一个插件只能声明一个/));
   // Coding is the first plugin to declare one, and its Manifest passes the same check.
   assert.deepEqual(parsePluginManifest(codingManifest).actions?.filter(item => intakeMaterial(item.action.intake, "code_root")).map(item => item.capability_id), ["coding.onboarding.take"]);
 });

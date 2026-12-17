@@ -204,6 +204,11 @@ async function runScene(env: Env, item: Probe, step: SceneStep, text: string, fn
 }
 
 const refused = (error: { code?: string; message?: string } | undefined, code: string, why?: RegExp) => error?.code === code && (why === undefined || why.test(error.message ?? ""));
+function writeRefused(error: unknown, why: string) {
+  assert.ok(error instanceof ActionError, why);
+  assert.equal(error.code, "actions.forbidden", why);
+  assert.equal(error.text_key, "common.error.forbidden", why);
+}
 const subjects = (env: Env, scene: string) => env.ledger().filter(row => row.scene_id === scene).map(row => `${row.subject.project_id}/${row.subject.id}`).toSorted();
 
 test("RAC-840 S-90 the service exists only for a plugin that declares judgments:read or judgments:write and has scenes of its own", async t => {
@@ -251,30 +256,40 @@ test("RAC-842 S-90 record works from a concurrent action that declares judgments
 
 test("RAC-842 S-90 record is refused from a read-only callback, a query, a serial or undeclaring action, a stray call and another installation's action", async t => {
   const env = await platform(t);
-  const cases: [string, { error?: { code?: string; message?: string } }, RegExp][] = [
-    ["a query action", await inAction(env, env.main, { step: "record", subject: "q" }, "look"), /可写插件调用/],
-    ["a serial action", await inAction(env, env.main, { step: "record", subject: "s" }, "serial"), /可等待并行动作/],
-    ["a concurrent action that does not declare judgments:write", await inAction(env, env.main, { step: "record", subject: "b" }, "bare"), /声明了这项权限/],
-  ];
-  for (const [what, { error }, why] of cases) assert.ok(refused(error, "actions.forbidden", why), `${what}: ${error?.code} ${error?.message}`);
+  for (const [which, subject, why] of [
+    ["look", "q", "a query action"], ["serial", "s", "a serial action"], ["bare", "b", "a concurrent action that does not declare judgments:write"],
+  ] as const) {
+    const { error, value } = await inAction(env, env.main, { step: "record", subject }, which);
+    writeRefused(error, why);
+    assert.equal(value, undefined, why);
+  }
   assert.throws(() => env.main.state.services!.judgments!.record({ function: judgmentRef, subject: { kind: "feedback", id: "stray", project_id: DEMO_PROJECT_ID }, scene_id: env.main.scene.scene_id,
     scene_provenance: { binding_id: "b", binding_revision: "r", function: judgmentRef, subject_revision: "s" }, outcome: "ok", suggested_behavior_ids: [], error_code: null }),
-  (error: ActionError) => refused(error, "actions.forbidden", /可写插件调用/), "outside every call");
+  { code: "actions.forbidden", text_key: "common.error.forbidden" }, "outside every call");
   await runScene(env, env.main, "prepare-record", "prepared");
-  assert.ok(refused(env.main.state.sceneOutcome as never, "actions.forbidden", /可写插件调用/), "prepare is read-only");
+  writeRefused(env.main.state.sceneOutcome, "prepare is read-only");
   env.other.state.services = { ...env.other.state.services, judgments: env.main.state.services!.judgments } as PluginHostServices;
   const borrowed = await inAction(env, env.other, { step: "borrow", scene: env.main.scene.scene_id, subject: "borrowed" });
-  assert.ok(refused(borrowed.error, "actions.forbidden", /另一个插件实例/), `${borrowed.error?.code} ${borrowed.error?.message}`);
+  assert.notEqual(env.main.id, env.other.id);
+  assert.ok(borrowed.error instanceof ActionError);
+  assert.equal(borrowed.error.code, "actions.forbidden");
+  assert.equal(borrowed.error.text_key, "common.error.forbidden");
+  assert.equal(borrowed.value, undefined);
   assert.deepEqual(env.ledger(), [], "none of them wrote a row");
+  // A concurrent command with the grant can still record the same subject in this installation.
+  assert.equal((await inAction(env, env.main, { step: "record", subject: "b" }, "wait")).error, undefined);
+  assert.deepEqual(subjects(env, env.main.scene.scene_id), [`${DEMO_PROJECT_ID}/b`]);
 });
 
 test("RAC-842 S-90 a scene callback records only when its scene declares judgments:write and its beforeEffect returned", async t => {
   const env = await platform(t);
   await runScene(env, env.lean, "scene-record", "lean-scene");
-  assert.ok(refused(env.lean.state.sceneOutcome as never, "actions.forbidden", /场景自己声明了这项权限/), "the plugin holds the grant, the scene does not declare it");
+  writeRefused(env.lean.state.sceneOutcome, "the plugin holds the grant, the scene does not declare it");
   await runScene(env, env.main, "scene-no-wait", "skipped-wait");
-  assert.ok(refused(env.main.state.sceneOutcome as never, "actions.forbidden", /beforeEffect/), "a callback that did not wait for the recheck");
+  writeRefused(env.main.state.sceneOutcome, "a callback that did not wait for the recheck");
   assert.deepEqual(env.ledger(), []);
+  await runScene(env, env.main, "scene-record", "skipped-wait");
+  assert.deepEqual(subjects(env, env.main.scene.scene_id), [`${DEMO_PROJECT_ID}/skipped-wait`], "the same scene after beforeEffect");
 });
 
 test("RAC-843 S-90 record refuses a subject of another project, a kind the scene does not declare and a scene that is not the plugin's; the function key is the platform's", async t => {
@@ -282,7 +297,7 @@ test("RAC-843 S-90 record refuses a subject of another project, a kind the scene
   const project = await inAction(env, env.main, { step: "record", project: OTHER_PROJECT });
   assert.ok(refused(project.error, "actions.scope_mismatch"), `${project.error?.code} ${project.error?.message}`);
   const kind = await inAction(env, env.main, { step: "record", kind: "goal" });
-  assert.ok(refused(kind.error, "actions.forbidden", /没有声明这种对象/), `${kind.error?.code} ${kind.error?.message}`);
+  writeRefused(kind.error, "the scene does not declare this subject kind");
   for (const foreign of [env.other.scene.scene_id, "home.dock"]) {
     const scene = await inAction(env, env.main, { step: "record", scene: foreign });
     assert.ok(refused(scene.error, "plugin.scene_not_declared"), `${foreign}: ${scene.error?.code} ${scene.error?.message}`);

@@ -6,7 +6,7 @@ import { type CodingActivation, selected } from "./route-activation.js";
 import { bodyOf } from "./route-selections.js";
 import { codingActions } from "./route-entry.js";
 import { filled, text } from "./run-inputs.js";
-import { codingFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 
 /**
  * Pictures in the composer (Coding A3, docs/design/coding-daily-basics scheme A). A picture pasted or dropped is kept by the platform's
@@ -24,19 +24,19 @@ export const imageRoutes = (a: CodingActivation): PluginRouteBinding[] => [
   a.route("coding.attachments", async (request, _api, execution) => {
     selected(a, request, execution);
     const body = bodyOf(request), attach = a.context.services?.materials?.attach;
-    if (!attach) throw codingFailure("coding.server.images-unavailable");
+    if (!attach) throw codingErrors.invalid("Image service is missing", { key: "common.error.invalid" });
     const name = filled(body.name, "coding.field.image"), data = text(body.data, "coding.field.image", DATA_MAX);
-    if (Math.floor(data.length * 3 / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) > IMAGE_MAX_BYTES) throw codingFailure("coding.server.image-too-large", { mb: 5 });
+    if (Math.floor(data.length * 3 / 4) - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0) > IMAGE_MAX_BYTES) throw codingErrors.invalid("Image exceeds the size limit", { key: "coding.server.image-too-large", args: { mb: 5 } });
     const signal = request.execution?.signal;
     const kept = await attach({ file_name: name, data_base64: data }, { signal, expected_kind: "image" });
-    if (kept.kind !== "image" || !(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(kept.media_type)) throw codingFailure("coding.server.image-only");
+    if (kept.kind !== "image" || !(CONVERSATION_ATTACHMENT_IMAGE_TYPES as readonly string[]).includes(kept.media_type)) throw codingErrors.invalid("Unsupported image type", { key: "coding.server.image-only" });
     return { image: { title: kept.title, media_type: kept.media_type, byte_length: kept.byte_length, attachment: kept.ref } };
   }),
   // One read of the round, then its attachments. Agent Host checks which session owns the round.
   a.route("coding.round-images", async (request, _api, execution, beforeWrite) => {
     const record = selected(a, request, execution), read = a.context.services?.materials?.readAttachment;
-    if (!read) throw codingFailure("coding.server.images-unavailable");
-    if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+    if (!read) throw codingErrors.invalid("Image service is missing", { key: "common.error.invalid" });
+    if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
     const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
     const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, { session_id: session.session_id, run_id: request.params.runId! }]);
     const images = [];

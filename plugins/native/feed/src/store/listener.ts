@@ -324,7 +324,7 @@ export class ListenerHost implements ListenerHostApi {
         else run.deduped_count += 1;
       }
       if (this.hasQuarantinedDelivery(input.source_id, input.operation_id)) {
-        throw listenerErrors.delivery_quarantined("Raw Event 已隔离，必须先处理或替换 Adapter，不能继续拉取 Provider");
+        throw listenerErrors.delivery_quarantined("A quarantined delivery blocks the next poll", { key: "feed.error.delivery-quarantined" });
       }
 
       await beforeEffect();
@@ -373,7 +373,7 @@ export class ListenerHost implements ListenerHostApi {
           continue;
         }
         if (delivery.state === "quarantined") {
-          throw listenerErrors.delivery_quarantined("Raw Event 已隔离，必须先处理或替换 Adapter，cursor 不会推进");
+          throw listenerErrors.delivery_quarantined("A quarantined delivery blocks cursor advancement", { key: "feed.error.delivery-quarantined" });
         }
         const processed = await this.acceptDelivery(delivery, input.adapter, beforeEffect);
         accepted.push(processed);
@@ -421,9 +421,9 @@ export class ListenerHost implements ListenerHostApi {
         this.releaseLease(input.source_id, input.operation_id);
         leased = false;
       });
-      throw listenerFailures[code === "listener.delivery_quarantined" ? code : code === "listener.delivery_failed" ? code : "listener.connector_failed"](code === "listener.delivery_quarantined"
-          ? "Raw Event 多次转换失败，已隔离等待处理"
-          : "Listener 没有取得可信终态，可使用同一 operation_id 安全重试");
+      if (code === "listener.delivery_quarantined") throw listenerErrors.delivery_quarantined("Repeated delivery failures quarantined the raw event", { key: "feed.error.delivery-quarantined" });
+      throw listenerFailures[code === "listener.delivery_failed" ? code : "listener.connector_failed"](
+        "Listener ended without a confirmed result", { key: "feed.error.pull-interrupted" });
     } finally {
       // The terminal writes release the lease themselves. A run that never reached one lost its authority, and a commit would need it:
       // there the lease expires by itself, and this operation can take it again.
@@ -485,7 +485,7 @@ export class ListenerHost implements ListenerHostApi {
       SELECT * FROM listener_deliveries
       WHERE source_id = ? AND raw_event_id = ?
     `, sourceId, rawEventId) as Row | undefined;
-    if (!row) throw listenerErrors.delivery_failed("Raw Event 没有先持久化");
+    if (!row) throw listenerErrors.delivery_failed("Raw event was not persisted", { key: "common.error.invalid" });
     return mapDelivery(row, projectId);
   }
 
@@ -500,7 +500,7 @@ export class ListenerHost implements ListenerHostApi {
         AND (lease_owner IS NULL OR lease_owner = ? OR lease_expires_at <= ?)
     `, operationId, expiresAt, at.toISOString(), sourceId, operationId, at.toISOString());
     if (Number(result.changes) !== 1) {
-      throw listenerErrors.lease_busy("这个 Source 已有 Listener 正在处理");
+      throw listenerErrors.lease_busy("Listener already holds the source lease", { key: "feed.error.pull-busy" });
     }
   }
 
@@ -643,7 +643,7 @@ function assertRunTransition(
     terminal: [],
   };
   if (!allowed[current].includes(next)) {
-    throw listenerErrors.delivery_failed(`Listener Run 不能从 ${current} 变成 ${next}`);
+    throw listenerErrors.delivery_failed(`Invalid listener run transition from ${current} to ${next}`, { key: "common.error.invalid" });
   }
 }
 
@@ -724,7 +724,7 @@ async function acceptListenerDelivery(
       // The signal, what the Feed makes of it, the delivery's state and the cursor are one commit, so a signal without its item is not a state.
       return await options.commit(() => {
         const receipt = submit();
-        if (isThenable(options.afterSignalAccepted?.(delivery.event, receipt))) throw listenerErrors.delivery_failed("afterSignalAccepted 在提交里必须同步完成");
+        if (isThenable(options.afterSignalAccepted?.(delivery.event, receipt))) throw listenerErrors.delivery_failed("afterSignalAccepted must be synchronous in a commit", { key: "common.error.invalid" });
         return accepted(receipt);
       });
     }
@@ -742,7 +742,8 @@ async function acceptListenerDelivery(
       SET state = ?, attempt = ?, last_error_code = ?, updated_at = ?
       WHERE source_id = ? AND raw_event_id = ?
     `, quarantined ? "quarantined" : "retry_wait", nextAttempt, quarantined ? "listener.delivery_quarantined" : "listener.delivery_failed", at, delivery.source_id, delivery.event.raw_event_id));
-    throw listenerFailures[quarantined ? "listener.delivery_quarantined" : "listener.delivery_failed"]("Raw Event 尚未得到 Signal Receipt，cursor 不会推进");
+    throw listenerFailures[quarantined ? "listener.delivery_quarantined" : "listener.delivery_failed"](
+      "No signal receipt for the raw event", { key: quarantined ? "feed.error.delivery-quarantined" : "common.error.invalid" });
   }
 }
 

@@ -9,7 +9,7 @@ import { refreshTeamRealtimeSocket, TeamRealtimeRefusal, teamRealtimeSocket, typ
 
 type Page = Pick<NonNullable<ReturnType<typeof pluginPageRequest>>,
   'origin_page' | 'project_id' | 'plugin_id' | 'beforeEffect' | 'assertCurrent' | 'signal'>;
-const refused = () => new ActionError('actions.forbidden', '协同房间不可用');
+const refused = () => new ActionError('actions.forbidden', 'Realtime room is unavailable', { text_key: 'workbench.plugin-realtime.error.unavailable' });
 type Stream = { socket: WebSocket; page: Page; signal: AbortSignal };
 
 function isRevocation(code: unknown): code is TeamRevocationCode {

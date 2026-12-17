@@ -96,7 +96,7 @@ export function createFeedWriter(
     return bindings.map(binding => {
       if (!commands.has(`${binding.capability_id}`)) return { ...binding };
       if (binding.handle instanceof AsyncFunction) {
-        throw new ActionError("actions.execution_failed", `Command handler ${binding.capability_id} must be synchronous before its first wait`);
+        throw new ActionError("actions.execution_failed", `Command handler ${binding.capability_id} must be synchronous before its first wait`, { text_key: "common.error.internal" });
       }
       return { ...binding, handle: async (caller: ActionExecutionContext, input: unknown) => {
         let started: unknown;

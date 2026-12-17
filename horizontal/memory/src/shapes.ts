@@ -1,7 +1,7 @@
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { createHash } from "node:crypto";
 import type { AgentMemoryMeta } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { MEMORY_FORMAL_KINDS, isMemoryDisabledReason, type MemoryActor, type MemoryDisabledReason, type MemoryCandidate, type MemoryCandidateRecord, type MemoryChange, type MemoryChangeRecord, type MemoryExportPackage, type MemoryFormalKind, type MemoryRevision, type MemoryRevisionView } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_FORMAL_KINDS, isMemoryDisabledReason, type MemoryActor, type MemoryCandidate, type MemoryCandidateRecord, type MemoryChange, type MemoryChangeRecord, type MemoryExportPackage, type MemoryFormalKind, type MemoryRevision, type MemoryRevisionView } from "@molis-ai/molis-work-contracts/services/memory";
 import { completeRevisionSnapshot } from "./classification.js";
 import { memoryErrors } from "./errors.js";
 import { fromAppliesWhen } from "./facts.js";
@@ -58,59 +58,57 @@ export function revisionView(sdkRev: { version: number; text: string; origin: st
 
 function normalizeImportState(
   raw: unknown,
-  at: string,
-  refuse: (why: string) => never,
+  position: number,
 ): MemoryExportPackage["entries"][number]["state"] {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(key => key !== "disabled")) refuse(`${at}的状态字段损坏`);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw) || Object.keys(raw).some(key => key !== "disabled")) throw memoryErrors.invalid("Invalid memory import state", { key: "workbench.memory.error.import-state", args: { position } });
   const mark = (raw as { disabled?: unknown }).disabled;
   if (mark === undefined) return {};
   if (!mark || typeof mark !== "object" || Array.isArray(mark)
-    || Object.keys(mark).some(key => key !== "reason" && key !== "at")) refuse(`${at}的状态字段损坏`);
+    || Object.keys(mark).some(key => key !== "reason" && key !== "at")) throw memoryErrors.invalid("Invalid memory import state", { key: "workbench.memory.error.import-state", args: { position } });
   const record = mark as { reason?: unknown; at?: unknown };
-  if (!isMemoryDisabledReason(record.reason)) refuse(`${at}的停用原因不是可识别的一种`);
-  const markAt = record.at === null || record.at === undefined ? null
-    : typeof record.at === "string" && Number.isFinite(Date.parse(record.at)) ? record.at
-      : refuse(`${at}的状态时间损坏`);
-  return { disabled: { reason: record.reason as MemoryDisabledReason, at: markAt } };
+  if (!isMemoryDisabledReason(record.reason)) throw memoryErrors.invalid("Unknown memory disable reason", { key: "workbench.memory.error.import-disable-reason", args: { position } });
+  const markAt = record.at ?? null;
+  if (markAt !== null && (typeof markAt !== "string" || !Number.isFinite(Date.parse(markAt))))
+    throw memoryErrors.invalid("Invalid memory state timestamp", { key: "workbench.memory.error.import-state", args: { position } });
+  return { disabled: { reason: record.reason, at: markAt } };
 }
 /** A package is read whole before anything is written: one malformed entry and the whole import is refused. */
 export function readPackage(pack: unknown): MemoryExportPackage["entries"] {
-  const refuse = (why: string): never => { throw memoryErrors.invalid(`记忆包无法导入：${why}；没有写入任何一条`); };
-  if (!pack || typeof pack !== "object") refuse("不是记忆包");
+  if (!pack || typeof pack !== "object") throw memoryErrors.invalid("Invalid memory package format", { key: "workbench.settings-memory.file-not-memory-package" });
   const value = pack as Partial<MemoryExportPackage>;
-  if (value.format !== "molis.memory") refuse("格式不认识");
-  if (value.version !== MEMORY_PACKAGE_VERSION) refuse(`版本 ${String(value.version)} 不认识`);
-  if (!Array.isArray(value.entries)) refuse("条目缺失");
-  return value.entries!.map((item, index) => {
-    const at = `第 ${index + 1} 条`;
-    if (!item || typeof item !== "object") refuse(`${at}损坏`);
-    if (typeof item.text !== "string" || !item.text.trim()) refuse(`${at}的内容不合格`);
-    if (!MEMORY_FORMAL_KINDS.includes(item.kind)) refuse(`${at}的类别不认识`);
-    if (typeof item.origin !== "string") refuse(`${at}缺少出处`);
+  if (value.format !== "molis.memory") throw memoryErrors.invalid("Invalid memory package format", { key: "workbench.settings-memory.file-not-memory-package" });
+  if (value.version !== MEMORY_PACKAGE_VERSION) throw memoryErrors.invalid("Unsupported memory package version", { key: "workbench.memory.error.import-version", args: { version: String(value.version) } });
+  if (!Array.isArray(value.entries)) throw memoryErrors.invalid("Memory package has no entries array", { key: "workbench.memory.error.import-entries" });
+  return value.entries.map((item, index) => {
+    const position = index + 1;
+    if (!item || typeof item !== "object") throw memoryErrors.invalid("Invalid memory package entry", { key: "workbench.memory.error.import-entry", args: { position } });
+    if (typeof item.text !== "string" || !item.text.trim()) throw memoryErrors.invalid("Invalid memory import text", { key: "workbench.memory.error.import-text", args: { position } });
+    if (!MEMORY_FORMAL_KINDS.includes(item.kind)) throw memoryErrors.invalid("Unknown memory import kind", { key: "workbench.memory.error.import-kind", args: { position } });
+    if (typeof item.origin !== "string") throw memoryErrors.invalid("Missing memory import origin", { key: "workbench.memory.error.import-origin", args: { position } });
     if (item.applies !== undefined) {
       if (typeof item.applies !== "object" || item.applies === null || Array.isArray(item.applies)
-        || Object.keys(item.applies).some(key => key !== "plugin_ids" && key.endsWith("_ids"))) refuse(`${at}的适用情境损坏`);
+        || Object.keys(item.applies).some(key => key !== "plugin_ids" && key.endsWith("_ids"))) throw memoryErrors.invalid("Invalid memory applicability", { key: "workbench.memory.error.import-applies", args: { position } });
       if (item.applies.objects !== undefined && (!Array.isArray(item.applies.objects)
         || item.applies.objects.some(obj => !obj || typeof obj !== "object" || Array.isArray(obj)
           || typeof obj.plugin_id !== "string" || !obj.plugin_id.trim()
           || typeof obj.kind !== "string" || !obj.kind.trim()
-          || typeof obj.id !== "string" || !obj.id.trim()))) refuse(`${at}的适用情境损坏`);
+          || typeof obj.id !== "string" || !obj.id.trim()))) throw memoryErrors.invalid("Invalid memory applicability", { key: "workbench.memory.error.import-applies", args: { position } });
     }
-    if (item.expires_at !== null && item.expires_at !== undefined && (typeof item.expires_at !== "string" || !Number.isFinite(Date.parse(item.expires_at)))) refuse(`${at}的有效期损坏`);
+    if (item.expires_at !== null && item.expires_at !== undefined && (typeof item.expires_at !== "string" || !Number.isFinite(Date.parse(item.expires_at)))) throw memoryErrors.invalid("Invalid memory import expiry", { key: "workbench.memory.error.import-expiry", args: { position } });
     const classification = item.classification;
     if (!classification || typeof classification !== "object" || Array.isArray(classification)
       || !Array.isArray(classification.scenes) || !classification.scenes.length || !classification.scenes.every(scene => typeof scene === "string" && scene.trim())
-      || typeof classification.lifecycle !== "string" || !classification.lifecycle.trim()) refuse(`${at}缺少明确分类，请先决定分类后导入`);
-    if (classification!.extra !== undefined && (!classification!.extra || typeof classification!.extra !== "object" || Array.isArray(classification!.extra)
-      || Object.values(classification!.extra).some(values => !Array.isArray(values) || !values.length || values.some(value => typeof value !== "string" || !value.trim())))) refuse(`${at}的分类扩展损坏`);
+      || typeof classification.lifecycle !== "string" || !classification.lifecycle.trim()) throw memoryErrors.invalid("Missing memory import classification", { key: "workbench.memory.error.import-classification", args: { position } });
+    if (classification.extra !== undefined && (!classification.extra || typeof classification.extra !== "object" || Array.isArray(classification.extra)
+      || Object.values(classification.extra).some(values => !Array.isArray(values) || !values.length || values.some(value => typeof value !== "string" || !value.trim())))) throw memoryErrors.invalid("Invalid memory classification extension", { key: "workbench.memory.error.import-classification", args: { position } });
     const session = item.session_ref;
     if (session !== undefined && (!session || session.kind !== "session" || typeof session.id !== "string" || !session.id.trim()
-      || !Number.isSafeInteger(session.revision) || session.revision < 1)) refuse(`${at}的会话关联损坏`);
-    if (item.namespace !== undefined && (typeof item.namespace !== "string" || !item.namespace.trim())) refuse(`${at}的命名空间损坏`);
-    if (item.basis !== null && !["explicit", "repeated", "inferred"].includes(item.basis)) refuse(`${at}的依据类别损坏`);
-    const normalizedState = item.state === undefined ? undefined : normalizeImportState(item.state, at, refuse);
+      || !Number.isSafeInteger(session.revision) || session.revision < 1)) throw memoryErrors.invalid("Invalid memory session reference", { key: "workbench.memory.error.import-session", args: { position } });
+    if (item.namespace !== undefined && (typeof item.namespace !== "string" || !item.namespace.trim())) throw memoryErrors.invalid("Invalid memory namespace", { key: "workbench.memory.error.import-entry", args: { position } });
+    if (item.basis !== null && !["explicit", "repeated", "inferred"].includes(item.basis)) throw memoryErrors.invalid("Invalid memory basis", { key: "workbench.memory.error.import-basis", args: { position } });
+    const normalizedState = item.state === undefined ? undefined : normalizeImportState(item.state, position);
     return { text: item.text.trim(), kind: item.kind, source: "imported", basis: item.basis, applies: structuredClone(item.applies ?? {}), origin: item.origin, expires_at: item.expires_at ?? null,
-      classification: structuredClone(classification!), ...(session ? { session_ref: { ...session } } : {}), ...(item.namespace ? { namespace: item.namespace } : {}),
+      classification: structuredClone(classification), ...(session ? { session_ref: { ...session } } : {}), ...(item.namespace ? { namespace: item.namespace } : {}),
       ...(normalizedState?.disabled ? { state: normalizedState } : {}) };
   });
 }

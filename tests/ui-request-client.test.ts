@@ -1,10 +1,11 @@
 import { pageText } from "./fixtures/page-text.js";
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
-import { pluginRequest } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { pluginRequest, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   UI_REQUEST_CLIENT_SCRIPT,
   createUiFailureView,
@@ -102,6 +103,20 @@ test("BSH-09 the SDK keeps project request fields, refusal details and individua
   project = "";
   await assert.rejects(client("GET", "/records"), { message: "missing project" });
   assert.equal(seen.length, 4);
+  // 104-2: the same intent sent again carries its one key, so a write the Host already did is refused as done, not done twice.
+  project = "p/一";
+  await failureOf(client("POST", "/records", body, undefined, "same-intent-key"));
+  await failureOf(client("POST", "/records", body, undefined, "same-intent-key"));
+  await failureOf(client("POST", "/records", body));
+  const keys = seen.slice(4).map(one => new Headers(one.init.headers as HeadersInit).get("x-molis-work-idempotency-key"));
+  assert.deepEqual(keys.slice(0, 2), ["same-intent-key", "same-intent-key"]);
+  assert.ok(keys[2] && keys[2] !== "same-intent-key", "without one every request gets a new key");
+  // The step a failure names is read as a field, never from words; it is any string the failure names (the failure view offers only the
+  // steps it knows), and none is null.
+  assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "open_model_settings" })), "open_model_settings");
+  assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "reinstall" })), "reinstall");
+  assert.equal(stepOf(new Error("x")), null);
+  assert.equal(stepOf(null), null);
 });
 
 test("a read carries no control token and no one-time key, and is never cached", async () => {
@@ -258,6 +273,8 @@ test("no answer: a read says the service cannot be reached, a write says the out
   const removal = await failureOf(request("/api/things/1", { method: "DELETE" }));
   assert.equal(removal.code, "ui_host.outcome_unknown", "a delete is a write");
   assert.equal(calls, 3, "one try each, whatever went wrong");
+  // The step each names for the person: asking again is safe for a read, a write is checked before anything else.
+  assert.deepEqual([read.recovery, write.recovery, removal.recovery], ["retry", "check_result", "check_result"]);
   for (const message of [read.message, write.message]) assert.doesNotMatch(message, /Failed to fetch/, "no browser English");
 });
 
@@ -314,13 +331,16 @@ class FakeNode {
   readonly classList = { add: (name: string) => { this.classes.add(name); }, remove: (name: string) => { this.classes.delete(name); } };
   get textContent(): string { return this.own + this.children.map(child => child.textContent).join(""); }
   set textContent(value: string | null) { this.own = value ?? ""; for (const child of this.children) child.parent = null; this.children = []; }
-  append(node: FakeNode) { node.parent = this; this.children.push(node); }
+  append(node: FakeNode | string) { const child = typeof node === "string" ? Object.assign(new FakeNode(), { own: node }) : node; child.parent = this; this.children.push(child); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   addEventListener(type: string, listener: () => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
   fire(type: string) { for (const listener of this.listeners.get(type) ?? []) listener(); }
-  closest(selector: string): FakeNode | null { return selector === "[data-molis-call-id]" && this.attributes.has("data-molis-call-id") ? this : null; }
+  closest(selector: string): FakeNode | null {
+    const attribute = selector.slice(1, -1);
+    return attribute.startsWith("data-molis-") && this.attributes.has(attribute) ? this : null;
+  }
   get button(): FakeNode | undefined { return this.children[0]; }
 }
 
@@ -362,6 +382,38 @@ test("show() writes the message and, when the Host gave a call ID, a diagnostic 
   view.show(box, new Error("换一条提示"));
   assert.equal(box.children.length, 0, "a new message replaces the old button");
   assert.equal(box.own, "换一条提示");
+});
+
+test("104-2 show() offers the one next step the failure names: the platform's settings as a link, the page's own steps only when given", () => {
+  const view = createUiFailureView(viewPorts().ports);
+  const document = { documentElement: { dataset: {} as Record<string, string | undefined> }, click: (_event: { target: unknown }) => {},
+    addEventListener(_type: "click", listener: (event: { target: unknown }) => void) { this.click = listener; } };
+  view.install(document);
+  const box = new FakeNode();
+  const failing = (recovery: string | null, callId: string | null = null) => Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId, body: null, recovery });
+  view.show(box, failing("open_model_settings", CALL_ID));
+  assert.deepEqual(box.children.filter(child => child.attributes.size > 0).map(child => [child.getAttribute("data-molis-failure-step"), child.getAttribute("href"), child.getAttribute("data-molis-call-id")]),
+    [["open_model_settings", ACTION_RECOVERY_SETTINGS.open_model_settings, null], [null, null, CALL_ID]], "the settings link, then the diagnostic ID");
+  assert.equal(box.children[0]!.textContent, fill("common.recovery.open-model-settings"));
+  assert.equal(box.textContent, `没能完成 ${fill("common.recovery.open-model-settings")} 诊断编号 ${CALL_ID.slice(0, 8)}`, "a word space parts each part from the next");
+  view.show(box, failing("reconnect"));
+  assert.equal(box.children[0]!.getAttribute("href"), ACTION_RECOVERY_SETTINGS.reconnect);
+  assert.equal(box.children[0]!.getAttribute("type"), null, "a link, not a button");
+  // A page's own step appears only when the failure names it and the page gives it, and a click runs exactly that.
+  const ran: string[] = [];
+  const steps = { retry: () => ran.push("retry"), retry_save: () => ran.push("retry_save"), check_result: () => ran.push("check_result") };
+  view.show(box, failing("retry_save"), undefined, steps);
+  assert.equal(box.children[0]!.getAttribute("data-molis-failure-step"), "retry_save");
+  assert.equal(box.children[0]!.getAttribute("type"), "button");
+  document.click({ target: box.children[0] });
+  assert.deepEqual(ran, ["retry_save"]);
+  view.show(box, failing("check_result"), undefined, { retry: () => ran.push("retry") });
+  assert.equal(box.children.length, 0, "an unknown outcome never gets the page's retry: only checking the result, which this page did not give");
+  view.show(box, failing(null), undefined, steps);
+  assert.equal(box.children.length, 0, "no step is offered that the failure did not name");
+  assert.equal(box.own, "没能完成", "and nothing follows the message");
+  view.show(box, failing("adjust_materials"), undefined, steps);
+  assert.equal(box.children.length, 0, "a step the page cannot carry out is not offered");
 });
 
 test("show() adds no button when there is no call ID: the page's own errors, browser errors and unlookable failures", () => {
@@ -448,6 +500,24 @@ test("toast(): an error toast with a diagnostic ID stays about eight seconds and
   assert.ok(!toast.classes.has("is-visible"));
   assert.equal(toast.style.pointerEvents, "", "gone, it no longer takes the pointer");
   assert.equal(toast.children.length, 0, "and its button can no longer be tabbed to");
+});
+
+test("104-2 toast(): a toast with a step and an ID is held like one with an ID, and hiding it takes both away", () => {
+  const { ports, clock } = viewPorts();
+  const view = createUiFailureView(ports);
+  const toast = new FakeNode();
+  view.toast(toast, Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId: CALL_ID, body: null, recovery: "open_model_settings" }), "兜底", { ms: 2200 });
+  assert.deepEqual(toast.children.filter(child => child.attributes.size > 0).map(child => child.getAttribute("data-molis-failure-step") ?? child.getAttribute("data-molis-call-id")),
+    ["open_model_settings", CALL_ID]);
+  assert.equal(toast.style.pointerEvents, "auto");
+  clock.tick(8100);
+  assert.ok(!toast.classes.has("is-visible"));
+  assert.equal(toast.children.filter(child => child.attributes.size > 0).length, 0, "nothing hidden stays reachable by keyboard or read aloud");
+  view.toast(toast, Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId: null, body: null, recovery: "reconnect" }), "兜底", { ms: 2200 });
+  clock.tick(2300);
+  assert.ok(toast.classes.has("is-visible"), "a step alone holds the toast as an ID does");
+  clock.tick(6000);
+  assert.equal(toast.children.length, 0);
 });
 
 test("toast(): an error without an ID keeps the page's own time and is never held", () => {

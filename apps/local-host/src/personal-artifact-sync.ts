@@ -23,7 +23,7 @@ const fixedVersionBindings = () => PLATFORM_SYNC_COLLECTIONS.filter(row => row.o
 type FixedVersionBinding = ReturnType<typeof fixedVersionBindings>[number];
 function libraryBinding(): FixedVersionBinding {
   const matches = fixedVersionBindings().filter(row => row.store === 'library');
-  if (matches.length !== 1) throw errors.version_sync_invalid('成果固定版本同步目录必须只有一个 owner');
+  if (matches.length !== 1) throw errors.version_sync_invalid('Expected one fixed version sync owner', { key: 'common.error.invalid' });
   return matches[0]!;
 }
 export const artifactSyncSelection = libraryBinding().selection;
@@ -38,10 +38,10 @@ function assertSystemMaterialsProducer(item: PortableProcessItem): void {
   if (claims(identity.producer_plugin_id, identity.producer_binding_signature)) {
     if (!exact(identity.producer_plugin_id, identity.producer_binding_signature) || item.versions.some(version =>
       !exact(version.producer_plugin_id, version.producer_binding_signature) || !SYSTEM_TYPES.has(`${version.artifact_type_id}@${version.schema_version}`))) {
-      throw errors.version_sync_invalid('过程项冒用平台资料来源，原件已保留');
+      throw errors.version_sync_invalid('Process item claimed a platform source', { key: 'workbench.personal.error.original-kept' });
     }
   } else if (item.versions.some(version => claims(version.producer_plugin_id, version.producer_binding_signature))) {
-    throw errors.version_sync_invalid('过程项冒用平台资料来源，原件已保留');
+    throw errors.version_sync_invalid('Process item claimed a platform source', { key: 'workbench.personal.error.original-kept' });
   }
 }
 
@@ -52,7 +52,7 @@ export function createPersonalFixedVersionBindings(home: string, spaceId: string
     ...createVersionRegistration(home, spaceId, userId, check, withCatalog, binding, readCatalog),
   }));
   const artifacts = bindings.find(binding => binding.store === 'library');
-  if (!artifacts) throw errors.version_sync_invalid('成果同步 owner 未登记');
+  if (!artifacts) throw errors.version_sync_invalid('Artifact sync owner not registered', { key: 'common.error.invalid' });
   return { artifacts, registrations: bindings.map(binding => binding.registration) };
 }
 /** Existing library entrypoint retained for trusted consumers; process items never pass through this library store. */
@@ -63,7 +63,7 @@ export function createPersonalArtifactRegistration(home: string, spaceId: string
 function createVersionRegistration(home: string, spaceId: string, userId: string, check: () => void, withCatalog: LocalWebCatalogRunner, declared: FixedVersionBinding, readCatalog?: SyncCatalogReader) {
   check();
   const space = ensureStorageSpace(home), library = declared.store === 'library';
-  if (space.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== userId) throw errors.version_sync_scope('固定版本同步空间不匹配');
+  if (space.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== userId) throw errors.version_sync_scope('Fixed version sync space mismatch', { key: 'common.error.forbidden' });
   const kind = library ? 'artifact' : 'process_item', journal = library ? 'artifacts' : 'process_items';
   const namespace = syncNamespace(declared.selection);
   const readProjects = cachedSyncCatalog(catalog => new Map(projectSyncCatalog(catalog).map(project => [
@@ -73,17 +73,17 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
   const projects = () => readCatalog ? readCatalog(readProjects) : refreshed;
   const decode = (key: string): [string, string, string] => {
     const value: unknown = JSON.parse(key);
-    if (!Array.isArray(value) || value.length !== 3 || value[1] !== kind || !value.every(part => typeof part === 'string' && part.length > 0 && part.length <= 200)) throw errors.version_sync_invalid('固定版本同步标识无效');
+    if (!Array.isArray(value) || value.length !== 3 || value[1] !== kind || !value.every(part => typeof part === 'string' && part.length > 0 && part.length <= 200)) throw errors.version_sync_invalid('Invalid fixed version sync key', { key: 'common.error.invalid' });
     return value as [string, string, string];
   };
   const borrow = syncOwnerConnection<LocalProjectDatabase>();
   const withProject = <T>(id: string, run: (store: LocalProjectDatabase, project: NonNullable<ReturnType<typeof refreshed.get>>) => T, requireLibrary = true): T => {
     check();
     const project = projects().get(id);
-    if (!project || requireLibrary && !project.enabled) throw errors.version_sync_unavailable('项目或成果插件暂不可用');
+    if (!project || requireLibrary && !project.enabled) throw errors.version_sync_unavailable('Project or artifact plugin unavailable', { key: 'workbench.personal.error.project-unavailable' });
     const { db: store, release } = borrow(project.path, () => new LocalProjectDatabase(project.path), project.path);
     try {
-      if (readDatabaseSpace(store.db)?.spaceId !== spaceId) throw errors.version_sync_scope('固定版本数据库不属于当前空间');
+      if (readDatabaseSpace(store.db)?.spaceId !== spaceId) throw errors.version_sync_scope('Fixed version database space mismatch', { key: 'common.error.forbidden' });
       check(); return run(store, project);
     } finally { release(); }
   };
@@ -95,17 +95,17 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
   const nonEmpty = (record: Record<string, unknown>) => Object.keys(record).length > 0 ? record : undefined;
   const parseEnvelope = (key: string, value: unknown, id: string, requireTrimmedTitle = false) => {
     const [projectId, , artifactId] = decode(key);
-    if (projectId !== id) throw errors.version_sync_invalid('固定版本项目不匹配');
-    const invalid = () => { throw errors.version_sync_invalid('固定版本同步内容或项目无效'); };
+    if (projectId !== id) throw errors.version_sync_invalid('Fixed version project mismatch', { key: 'common.error.invalid' });
+    const invalid = () => { throw errors.version_sync_invalid('Invalid fixed version content or project', { key: 'common.error.invalid' }); };
     const { fields: top, rest: envelopeRest } = splitFields(value, ['project', 'artifact'], invalid);
     if (!('project' in top) || !('artifact' in top)) invalid();
     const { fields: proj, rest: projectRest } = splitFields(top.project, ['id', 'title'], invalid);
     if (proj.id !== id || typeof proj.title !== 'string' || (requireTrimmedTitle && !proj.title.trim())) {
-      throw errors.version_sync_invalid(requireTrimmedTitle ? '固定版本项目定位无效' : '固定版本同步内容或项目无效');
+      throw errors.version_sync_invalid(requireTrimmedTitle ? 'Invalid fixed version project reference' : 'Invalid fixed version content or project', { key: 'common.error.invalid' });
     }
     const context = { spaceId, projectId: id, authorize: check };
     const { bundle, extras: artifactExtras } = splitFixedVersionBundle(top.artifact, context, library);
-    if (bundle.identity.artifact_id !== artifactId) throw errors.version_sync_invalid('固定版本身份不匹配');
+    if (bundle.identity.artifact_id !== artifactId) throw errors.version_sync_invalid('Fixed version identity mismatch', { key: 'common.error.invalid' });
     if (!library) assertSystemMaterialsProducer(bundle as PortableProcessItem);
     const eRest = nonEmpty(envelopeRest), pRest = nonEmpty(projectRest);
     const storedExtras: StoredArtifactExtras | undefined = eRest || pRest || artifactExtras
@@ -127,7 +127,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
       authorize: check, conflictState: createSyncConflictState, wholeJournalConflictPages: true,
       read(key) {
         const [projectId, , artifactId] = decode(key);
-        if (projectId !== id) throw errors.version_sync_invalid('固定版本项目不匹配');
+        if (projectId !== id) throw errors.version_sync_invalid('Fixed version project mismatch', { key: 'common.error.invalid' });
         const artifact = owner.read(artifactId);
         if (!artifact) return null;
         const extras = readReplicaExtras(replicaDb, key) as StoredArtifactExtras | undefined;
@@ -176,7 +176,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
       parseEnvelope(event.key, event.value, id, true);
       const present = await withCatalog({ homeDirectory: home }, async catalog => { check(); return catalog.listPartitions().some(project => project.project_id === id); });
       check();
-      if (!present) throw errors.version_sync_unavailable('项目分区尚未就绪，收到的内容等目录同步建好后再接收');
+      if (!present) throw errors.version_sync_unavailable('Waiting for project catalog sync', { key: 'workbench.personal.error.project-pending' });
     },
   };
   return {

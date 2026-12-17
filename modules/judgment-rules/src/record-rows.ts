@@ -82,7 +82,7 @@ const date = (value: unknown): value is string => typeof value === "string" && v
  * a save applies and separates unknown future fields into `extras` so sync owners can keep them in `replica_extras`.
  */
 export function readRuleDefinitionWithExtras(input: unknown): { definition: RuleDefinition; extras: Record<string, unknown> } {
-  const invalid = () => functionsErrors.invalid("判断规则的定义无效");
+  const invalid = () => functionsErrors.invalid("Invalid judgment rule definition", { key: "common.error.invalid" });
   const { fields: row, rest } = splitFields(input, RULE_DEFINITION_FIELDS, () => { throw invalid(); });
   for (const field of RULE_DEFINITION_FIELDS) if (!Object.hasOwn(row, field)) throw invalid();
   if (typeof row.name !== "string" || typeof row.function_key !== "string" || typeof row.primitive !== "string"

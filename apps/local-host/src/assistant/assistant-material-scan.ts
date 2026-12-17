@@ -1,5 +1,5 @@
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-values.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { assistantWords, savedFailure, type SavedFailure } from "./assistant-saved-text.js";
 import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
 import type { WorkIdentity } from "./assistant-relations.js";
@@ -13,7 +13,7 @@ export const NOTICE_TTL_MS = 48 * 60 * 60 * 1000;
 const materialSourceFailures = repeatingFailure("assistant", "material_source_failed");
 
 /** One project in a look for new material: how far the look got there. */
-export interface ScanLook { project_id: string; works: number; capabilities?: number; sources?: number; goals?: number; events?: number; problem?: string }
+export interface ScanLook { project_id: string; works: number; capabilities?: number; sources?: number; goals?: number; events?: number; problem?: SavedFailure }
 
 /**
  * What one look needs: the parts of the person's store it reads and writes, how a work is named in its relations, their own
@@ -55,9 +55,9 @@ export async function scanNewMaterialOnce(env: ScanEnvironment): Promise<number>
     let actions: PersonActions | null = null;
     const looked: ScanLook = { project_id: projectId, works: group.length };
     looks.push(looked);
-    try { actions = await scopeActions?.(group[0]!) ?? null; } catch (error) { actions = null; looked.problem = error instanceof Error ? error.message : String(error); }
+    try { actions = await scopeActions?.(group[0]!) ?? null; } catch (error) { actions = null; looked.problem = savedFailure(error); }
     if (!actions) continue;
-    const views = await actions.discover().catch((error: unknown) => { looked.problem = error instanceof Error ? error.message : String(error); return [] as ActionView[]; });
+    const views = await actions.discover().catch((error: unknown) => { looked.problem = savedFailure(error); return [] as ActionView[]; });
     const providers = views.filter(view => view.action.input_type === WORK_EVENTS_INPUT_TYPE && view.action.output_type === WORK_EVENTS_OUTPUT_TYPE && view.availability.available);
     looked.capabilities = views.length; looked.sources = providers.length;
     const read = async (subject: { kind: string; id: string }): Promise<ActionSubjectContext | null> => {

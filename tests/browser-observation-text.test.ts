@@ -88,25 +88,25 @@ test("viewport and page previews mark omissions and read the remaining frozen te
   assert.equal(next, null);
   assert.ok(fullOutline.includes(label) && fullOutline.endsWith(article));
   assert.ok(![outline, fullOutline].some(text => text.includes(secret)));
-  await assert.rejects(f.surface.readObservationText!(tree.id, 0, 10, surfaceContext("reader")), { code: "browser.load_failed" });
+  await assert.rejects(f.surface.readObservationText!(tree.id, 0, 10, surfaceContext("reader")), { code: "browser.load_failed", text_key: "workbench.computer.error.observation-expired" });
 
   const dom = decoder.decode(await observeSurface(f.surface, "dom", control)), wholePage = continuation(dom);
   const sample = dom.slice(dom.indexOf("\n\n") + 2);
   assert.equal(wholePage.offset, sample.length);
   assert.ok(!sample.includes(tail));
-  await assert.rejects(read(tree.id, 0), { code: "browser.load_failed" });
+  await assert.rejects(read(tree.id, 0), { code: "browser.load_failed", text_key: "workbench.computer.error.observation-expired" });
   const before = f.frames.length;
   const rest = await read(wholePage.id, wholePage.offset);
   assert.equal(rest.next, null);
   assert.ok((sample + rest.text).endsWith(article));
   assert.equal(f.frames.length, before, "continuation reads the capture without refreshing the live page");
   f.block(true);
-  await assert.rejects(read(wholePage.id, 0), { code: "actions.forbidden" });
+  await assert.rejects(read(wholePage.id, 0), { code: "actions.forbidden", text_key: "workbench.browser.error.site-blocked" });
   assert.equal(f.frames.length, before, "the blocked site was not queried again");
   f.block(false);
   f.page.setControl({ mode: "taken-over", work_id: "reader", activity: null });
   f.page.setControl({ mode: "person", work_id: null, activity: null });
-  await assert.rejects(read(wholePage.id, 0), { code: "browser.load_failed" });
+  await assert.rejects(read(wholePage.id, 0), { code: "browser.load_failed", text_key: "workbench.prologue.error.surface-changed" });
 
   assert.equal((await f.page.capture()).text, article, "a person hands over the whole readable page");
   const selected = `Original  selection\r\n\r\n${article}`;

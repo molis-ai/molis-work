@@ -18,7 +18,7 @@ import type {LocalWebCatalogRunner} from './web-project-settings.js';
  */
 export function createPersonalEnablementRegistration(home:string,spaceId:string,userId:string,authorize:()=>void,withCatalog:LocalWebCatalogRunner):SyncRegistration {
   authorize();const space=ensureStorageSpace(home);
-  if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new ActionError('actions.forbidden','插件启用清单不属于当前个人空间');
+  if(space.kind!=='personal'||space.spaceId!==spaceId||space.ownerUserId!==userId)throw new ActionError('actions.forbidden','Plugin enablement sync space mismatch', { text_key: 'common.error.forbidden' });
   const selection=partitionEnablementSyncSelection,namespace=syncNamespace(selection),options={spaceId,authorize,actorId:userId};let available=true;
   const protection=createLocalPayloadProtection({secrets:createLazyFileSecretStore(home),keyRef:'system:sync:partition-enablement:payload:v1',scope:JSON.stringify([spaceId,namespace]),authorize,
     hasProtectedData:()=>partitionEnablementHasProtectedData(home)||hasProtectedSyncPayloads(home,namespace)});
@@ -37,7 +37,7 @@ export function createPersonalEnablementRegistration(home:string,spaceId:string,
   return {selection,title:partitionEnablementTitle(),dependencies:[projectCatalogSyncSelection],available:()=>available,protection,content:createSyncJsonContent({spaceId,authorize}),
     locate:key=>{const {partition_id}=parsePartitionEnablementKey(key,options);return '/projects/'+encodeURIComponent(partition_id)+'/settings/plugins';},
     async refresh(){authorize();try{await withCatalog({homeDirectory:home},()=>{});withPartitionEnablementReplica(home,authorize,protection,userId,()=>{});available=true;}catch(error){authorize();const code=error&&typeof error==='object'&&'code' in error?error.code:undefined;const name=sqliteErrorName(error);if(name==='SQLITE_BUSY'||name==='SQLITE_LOCKED'||code==='storage.catalog_probe_busy')throw error;available=false;}},
-    withReplica(run){authorize();if(!available)throw catalogErrors.sync_enablement_unavailable('catalog.sync_enablement_unavailable');return withReplica(run);},
+    withReplica(run){authorize();if(!available)throw catalogErrors.sync_enablement_unavailable('Plugin enablement sync unavailable', { key: 'workbench.sync-error.enablement-unavailable' });return withReplica(run);},
     async prepare(event){
       const {partition_id}=parsePartitionEnablementKey(event.key,options);if(event.value===null)return;
       validatePortablePartitionEnablement(event.key,event.value,options);

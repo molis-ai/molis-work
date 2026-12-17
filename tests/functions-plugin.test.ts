@@ -750,7 +750,7 @@ test("invoke by key goes through the Functions actions, unfinished rules stay hi
     assert.equal(listedMcp.functions.some((item) => item.function_key === draft.function_key), false);
     await assert.rejects(
       () => actions.invoke(functionsActions.describe, { function_key: draft.function_key }),
-      /函数不存在/,
+      { code: "functions.not_found", kind: "not_found", text_key: "common.error.not-found" },
     );
     const invokedMcp = await actions.invoke(functionsActions.invoke, {
       function_key: live.function_key, input: "MCP test",

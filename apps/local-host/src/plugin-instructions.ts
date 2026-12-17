@@ -120,7 +120,7 @@ export function registerPluginAgentDefinitions(home: PluginPlatformHome | null |
   hostOwners ??= new Set(builtinRegistrations().map(row => row.owner_id));
   if (hostOwners.has(owner)) {
     if (!registration) return undefined;
-    throw pluginErrors.declaration_invalid(`${owner} 的 Agent 定义由平台自己登记，插件定义不能再登记第二个来源`);
+    throw pluginErrors.declaration_invalid(`Agent definitions for ${owner} are registered by the platform`, { key: "common.error.invalid" });
   }
 
   const key = installationKey(home, installId);
@@ -162,7 +162,7 @@ export const homeAgentDefinitions = (homeDirectory: string) => agentDefinitionsF
 export function pluginPrompts(definition: Pick<PluginDefinition, "manifest" | "prompt_bodies">): PromptDefinition[] {
   return (definition.manifest.prompts ?? []).map(prompt => {
     const body = definition.prompt_bodies?.[prompt.prompt_id];
-    if (body === undefined) throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 声明了 Prompt ${prompt.prompt_id}，包里没有 prompts/${prompt.prompt_id}.md`);
+    if (body === undefined) throw pluginErrors.declaration_invalid(`Plugin ${definition.manifest.plugin_uuid} lacks the declared prompt file for ${prompt.prompt_id}`, { key: "common.error.invalid" });
     return { ...prompt, body };
   });
 }

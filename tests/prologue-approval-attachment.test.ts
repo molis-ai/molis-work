@@ -238,7 +238,7 @@ test("command requires both review and receipts; capability overrides cannot wid
   const result = await adapter.readCommandOutput(session, { run_id: "run-1", call_id: "check" });
   assert.equal(result.exit_code, 7);
   assert.equal(result.stderr, "failed check");
-  await assert.rejects(adapter.readCommandOutput(session, { run_id: "other-run", call_id: "check" }), /不属于/);
+  await assert.rejects(adapter.readCommandOutput(session, { run_id: "other-run", call_id: "check" }), { code: "agent.run_unknown", text_key: "common.error.invalid" });
   assert.equal(reads, 1, "foreign run must not reach the receipt owner");
 });
 

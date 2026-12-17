@@ -27,6 +27,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 
 // S-68 (PG-087, PG-094 S9-0b): a plugin reaches the project's Attention entries and Context Ledger edges only through
 // `services.attention` and `services.contextLedger`. Each call asks the grants, the installation and the original caller of the action
@@ -263,8 +264,8 @@ function caller(permissions: readonly string[], extra: Partial<ActionCallContext
   let refusal: ActionError | undefined;
   const context: ActionCallContext = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: abort.signal,
     assert_authority_current: () => { if (refusal) throw refusal; }, ...extra };
-  return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); },
-    replace: () => { refusal = new ActionError("actions.provider_changed", "the caller's provider changed"); } };
+  return { context, cancel: () => abort.abort(), revoke: () => { refusal = new ActionError("actions.forbidden", "The caller was revoked", { text_key: "common.error.forbidden" }); },
+    replace: () => { refusal = new ActionError("actions.provider_changed", "The caller's provider changed", { text_key: "common.error.conflict" }); } };
 }
 
 const permissionsOf = (item: { write: string }) => [item.write, A_WRITE, L_WRITE, A_READ, L_READ];
@@ -597,7 +598,7 @@ test("S-68 an entry is added or deleted only for a kind of subject the Manifest 
   }
   main.reset();
   await assert.rejects(client.invoke(caller(permissionsOf(main)).context, main.act, { name: "undeclared-reason", step: "undeclared-reason" }),
-    { code: "actions.forbidden", message: /没有为这种对象声明这个原因/ });
+    { code: "actions.forbidden", message: /Undeclared reason for this attention subject/ });
   assert.equal(nothing(main.short, "undeclared-reason"), true, "C8: a reason the owner did not declare for the type is refused, and the plugin's own row goes with it");
   main.reset();
   assert.equal(await client.invoke(caller(permissionsOf(main)).context, main.act, { name: "declared", step: "both" }), true);
@@ -652,16 +653,16 @@ test("S-68 a Manifest declares attention subjects only with attention:write, in 
   const parse = (permissions: string[], attention: unknown) => parsePluginManifest({ ...base, permissions: permissions.map(permission), attention });
   const own = declaredSubject("goal_decision");
   assert.deepEqual(parse([A_WRITE], { subjects: [own] }).attention?.subjects[0], own);
-  assert.throws(() => parse([], { subjects: [own] }), /attention:write/);
+  assert.throws(() => parse([], { subjects: [own] }), declarationRefusal(/attention:write/));
   // Batch 44 C8: the platform keeps no list of types; a bare name, a type with no reason, or a reason that asks something else is refused.
-  assert.throws(() => parse([A_WRITE], { subjects: ["goal_decision"] }), /type、object_kind/);
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [] }] }), /至少要声明一个 reason/);
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision", attention: "urgent" }] }] }), /attention 只能是/);
-  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision" }, { id: "goal_decision" }] }] }), /reason 重复/);
-  assert.throws(() => parse([A_WRITE], { subjects: [own, own] }), /重复/);
-  assert.throws(() => parse([A_WRITE], { subjects: [own, { ...own, type: "another" }] }), /同一个 object_kind/);
-  assert.throws(() => parse([A_WRITE], { subjects: [] }), /至少/);
-  assert.throws(() => parse([A_WRITE], { subjects: [own], other: 1 }), /不认/);
+  assert.throws(() => parse([A_WRITE], { subjects: ["goal_decision"] }), declarationRefusal(/type、object_kind/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [] }] }), declarationRefusal(/至少要声明一个 reason/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision", attention: "urgent" }] }] }), declarationRefusal(/attention 只能是/));
+  assert.throws(() => parse([A_WRITE], { subjects: [{ ...own, reasons: [{ id: "goal_decision" }, { id: "goal_decision" }] }] }), declarationRefusal(/reason 重复/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own, own] }), declarationRefusal(/重复/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own, { ...own, type: "another" }] }), declarationRefusal(/同一个 object_kind/));
+  assert.throws(() => parse([A_WRITE], { subjects: [] }), declarationRefusal(/至少/));
+  assert.throws(() => parse([A_WRITE], { subjects: [own], other: 1 }), declarationRefusal(/不认/));
 });
 
 // RAC-280

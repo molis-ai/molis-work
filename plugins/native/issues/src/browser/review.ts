@@ -1,10 +1,9 @@
-import { codeOf, isAbort } from "./dom.js";
+import { codeOf, isAbort, stepOf } from "./dom.js";
 import { invalidNamingNote, issueNote } from "./note.js";
 import type { IssuesPage, NamedResult, QuestionResult, ReviewJob } from "./types.js";
 
 const t = globalThis.t;
 
-const MODEL_DOWN = ["actions.connection_required", "plugin.model_failed"];
 
 /**
  * Saved records: Issue suggests a title and type for what is in the editor (`issues.suggest_name`, ISSUE-51) and fills
@@ -36,7 +35,7 @@ export function installReview(page: IssuesPage): void {
       await page.stopReview();
       const code = codeOf(error);
       if (code === "issues.model_reply_invalid") page.flag(invalidNamingNote(error));
-      else if (code && MODEL_DOWN.includes(code)) page.flag(issueNote("issues.review.model-down", { models: true }));
+      else if (stepOf(error) === "open_model_settings") page.flag(issueNote("issues.review.model-down", { models: true }));
       else page.flag(t.text("issues.review.failed"));
       return;
     }

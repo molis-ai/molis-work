@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -586,7 +587,8 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
       assert.deepEqual(body.binding, inboxBinding);
       assert.deepEqual(body.binding?.function, inboxRef);
       assert.equal(body.summary?.available, !disconnected);
-      assert.equal(body.summary?.reason, disconnected ? "请先连接判断服务" : null);
+      // The rule names its refusal by key; the person reads the dictionary words of that key, never the raise site's message.
+      assert.equal(body.summary?.reason, disconnected ? pageText("zh")("common.error.connection-required") : null);
     } else {
       assert.deepEqual(body.choices.map(choice => choice.reference), refs.length > 1 ? [incompatible, feedRef] : [feedRef]);
       const valid = body.choices.at(-1);
@@ -599,7 +601,7 @@ test("BRC-05 Inbox and Feed HTTP candidate catalogs do the same full reads at ei
       assert.deepEqual(usage?.function, feedRef);
       assert.equal(usage?.revision, rule.revision);
       assert.equal(usage?.availability.available, !disconnected);
-      if (disconnected) assert.deepEqual(usage?.availability, { available: false, code: "actions.connection_required", reason: "请先连接判断服务" });
+      if (disconnected) assert.deepEqual(usage?.availability, { available: false, code: "actions.connection_required", reason: "Judgment service connection required", text_key: "common.error.connection-required" });
     }
   }
 

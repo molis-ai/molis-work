@@ -228,7 +228,9 @@ test("ASC-15 ASC-17 ASC-19: a failed local update preserves the working configur
   const original = withConnectorConnections(home.home, store => store.require(result.connectionId));
   writeFileSync(join(home.home, "bad.mjs"), "process.stderr.write('fixture-local-credential');process.exit(3);");
   await assert.rejects(connectLocalMcp(home.home, { ...plan, connectionId: result.connectionId, expectedRevision: original.updated_at,
-    launch: { ...plan.launch, args: ["bad.mjs"] } }, { beforeDispatch() {} }), error => error instanceof Error && /未完成启动/.test(error.message) && !error.message.includes("fixture-local-credential"));
+    launch: { ...plan.launch, args: ["bad.mjs"] } }, { beforeDispatch() {} }), error => error instanceof ActionError
+      && error.code === "connector.mcp.provider" && error.text_key === "workbench.connectors.error.local-failed"
+      && !error.message.includes("fixture-local-credential") && !JSON.stringify(error).includes("fixture-local-credential"));
   assert.deepEqual(withConnectorConnections(home.home, store => store.require(result.connectionId)), original);
   await home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: result.connectionId });
   await home.host.homeActionClient().invoke(caller, reference(result.connectionId), { text: "old remains usable" });
@@ -285,7 +287,8 @@ const withVariable = (plan: ReturnType<typeof input>, name: string) => ({ ...pla
   environment: { ...plan.environment, [name]: "--no-warnings" } });
 /** The refusal names the variable, in its details and in what the person reads, and says why. */
 const refusedFor = (name: string) => (error: unknown) => error instanceof ActionError && error.code === "connector.mcp.configuration"
-  && error.details?.variable === name && error.message.includes(name) && /执行别处的代码或读取别处的设置/u.test(error.message);
+  && error.details?.variable === name && error.text_args?.name === name
+  && error.text_key === "workbench.settings-connector-local.error.startup-code-variable";
 
 test("C-06 S-36 a local launch declaring a name on C-06's list is refused by that name, on launch and on preparing, before any program starts", async t => {
   const home = await openTestHome(t), plan = input(home.home);
@@ -486,7 +489,7 @@ test("C-06 S-36 a setting a person declares reaches the program, as does a crede
 
 test("S-36 ASC-14: local launch rejects a relative executable before executing", async t => {
   const home = await openTestHome(t), plan = input(home.home);
-  await assert.rejects(connectLocalMcp(home.home, { ...plan, launch: { ...plan.launch, executable: "node" } }, { beforeDispatch() {} }), /程序、参数/);
+  await assert.rejects(connectLocalMcp(home.home, { ...plan, launch: { ...plan.launch, executable: "node" } }, { beforeDispatch() {} }), { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.local-invalid" });
   assert.equal(existsSync(join(home.home, "child-pid")), false);
 });
 

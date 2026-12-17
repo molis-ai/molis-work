@@ -37,7 +37,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
   const scene: ActionSceneDefinition = { scene_id: `${id}.arrived`, version: 1, title: "到达", description: "处理到达的文字", trigger: "arrived", scope: "project",
     subject_kinds: ["feedback"], event_schema: textInput, input_schema: textInput, result_schema: decisionOutput, permissions: [...scenePermissions] };
   const state = { step: "write" as Step, hook: () => {}, outcome: undefined as unknown, prepared: undefined as unknown, services: undefined as PluginHostServices | undefined,
-    retained: undefined as (() => unknown) | undefined, bindings: new Map<string, ActionSceneBinding>(), entryId: "" };
+    retained: undefined as (() => unknown) | undefined, prepareEffect: false, bindings: new Map<string, ActionSceneBinding>(), entryId: "" };
   const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);\n${ATTENTION_TABLE_SQL}` };
   const manifest: PluginManifest = { plugin_uuid: id, name: id,
@@ -54,7 +54,7 @@ function sceneProbe(short: string, scenePermissions: readonly string[]) {
       // A read-only callback that tries to write: it is handed no way to.
       prepare: async (_caller, event) => {
         if (state.step === "write") try {
-          await state.services!.database!.transaction(async () => {}, tx => {
+          await state.services!.database!.transaction(async () => { state.prepareEffect = true; }, tx => {
             tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, ["from-prepare"]);
             state.services!.contextLedger!.join(tx, w => { w.put({ key: "edge-from-prepare", type: "probe.refers", source: ref("from-prepare"), target: ref("from-prepare-target"), cause: "测试" }); });
           });
@@ -182,6 +182,12 @@ const refusedFor = (outcome: unknown, why: RegExp) => {
   return error.code === "actions.forbidden" && why.test(error.message ?? "");
 };
 
+function writeRefused(outcome: unknown, why: string) {
+  assert.ok(outcome instanceof ActionError, why);
+  assert.equal(outcome.code, "actions.forbidden", why);
+  assert.equal(outcome.text_key, "common.error.forbidden", why);
+}
+
 test("RAC-847 S-88 a scene that declares attention:write writes Attention handling and contextLedger edges once its beforeEffect returned", async t => {
   const env = await platform(t, { sceneopen: [A_WRITE, L_WRITE], scenelean: [A_WRITE] });
   const open = env.probes.sceneopen!;
@@ -199,7 +205,10 @@ test("RAC-848 S-88 a read-only scene callback cannot write, and nothing of its a
   const open = env.probes.sceneopen!;
   await env.seedEntry(open, "after-prepare");
   assert.equal(await runScene(env, open, "write", "after-prepare"), "ran");
-  assert.ok(refusedFor(open.state.prepared, /只读/), `prepare ran read-only and was refused: ${String((open.state.prepared as Error)?.message)}`);
+  assert.ok(open.state.prepared instanceof ActionError);
+  assert.equal(open.state.prepared.code, "actions.forbidden");
+  assert.equal(open.state.prepared.text_key, "common.error.forbidden");
+  assert.equal(open.state.prepareEffect, false, "read-only prepare was refused before its transaction's beforeEffect");
   assert.equal(env.edge(open, "from-prepare"), undefined);
   assert.equal(env.noted(open, "from-prepare"), false);
 });
@@ -208,14 +217,17 @@ test("RAC-848 S-88 a scene that does not declare the permission cannot write it,
   const env = await platform(t, { scenelean: [A_WRITE], scenebare: [] });
   const lean = env.probes.scenelean!, bare = env.probes.scenebare!;
   const noEdge = await runScene(env, lean, "ledger", "needs-l-write");
-  assert.ok(refusedFor(noEdge, /场景自己声明了这项权限/), `a scene with attention:write only cannot write the ledger: ${String((noEdge as Error).message)}`);
+  writeRefused(noEdge, "a scene with attention:write only cannot write the ledger");
   assert.equal(env.edge(lean, "needs-l-write"), undefined);
   assert.equal(env.noted(lean, "needs-l-write"), false);
   const bareEntry = await env.seedEntry(bare, "needs-a-write");
   const noEntry = await runScene(env, bare, "write", "needs-a-write");
-  assert.ok(refusedFor(noEntry, /场景自己声明了这项权限/), `a scene that declares nothing writes nothing: ${String((noEntry as Error).message)}`);
+  writeRefused(noEntry, "a scene that declares nothing writes nothing");
   assert.equal(env.disposition(bare, bareEntry), undefined);
   assert.equal(env.noted(bare, "needs-a-write"), false);
+  const allowed = await env.seedEntry(lean, "needs-a-write");
+  assert.equal(await runScene(env, lean, "write", "needs-a-write"), "ran");
+  assert.deepEqual(env.disposition(lean, allowed), { project_id: DEMO_PROJECT_ID, status: "done" }, "a scene with attention:write can mark its entry done");
 });
 
 test("RAC-848 S-88 a scene callback writes only after its own beforeEffect returned: a no-op wait in its place is refused", async t => {
@@ -223,13 +235,17 @@ test("RAC-848 S-88 a scene callback writes only after its own beforeEffect retur
   const open = env.probes.sceneopen!;
   const entryId = await env.seedEntry(open, "skipped-wait");
   const outcome = await runScene(env, open, "no-before", "skipped-wait");
-  assert.ok(refusedFor(outcome, /beforeEffect/), String((outcome as Error).message));
+  writeRefused(outcome, "attention cannot be changed before beforeEffect");
   assert.equal(env.disposition(open, entryId), undefined);
   assert.equal(env.noted(open, "skipped-wait"), false);
   const ledgerOutcome = await runScene(env, open, "no-before-ledger", "skipped-wait-ledger");
-  assert.ok(refusedFor(ledgerOutcome, /beforeEffect/), String((ledgerOutcome as Error).message));
+  writeRefused(ledgerOutcome, "the ledger cannot be changed before beforeEffect");
   assert.equal(env.edge(open, "skipped-wait-ledger"), undefined);
   assert.equal(env.noted(open, "skipped-wait-ledger"), false);
+  assert.equal(await runScene(env, open, "write", "skipped-wait"), "ran");
+  assert.deepEqual(env.disposition(open, entryId), { project_id: DEMO_PROJECT_ID, status: "done" }, "the same entry after beforeEffect");
+  assert.equal(await runScene(env, open, "ledger", "skipped-wait-ledger"), "ran");
+  assert.deepEqual(env.edge(open, "skipped-wait-ledger"), { actor_id: OWNER }, "the same edge after beforeEffect");
 });
 
 test("RAC-849 S-88 a caller revoked after the callback's wait writes nothing, and a writer kept past the callback writes nothing", async t => {
@@ -241,6 +257,6 @@ test("RAC-849 S-88 a caller revoked after the callback's wait writes nothing, an
   assert.equal(env.disposition(open, entryId), undefined);
   assert.equal(env.noted(open, "revoked-entry"), false);
   assert.equal(await runScene(env, open, "retained", "kept-entry"), "ran");
-  assert.throws(() => open.state.retained!(), (error: ActionError) => refusedFor(error, /仍在执行的事务/));
+  assert.throws(() => open.state.retained!(), { code: "actions.forbidden", text_key: "common.error.forbidden" });
   assert.equal(env.edge(open, "kept-entry"), undefined);
 });

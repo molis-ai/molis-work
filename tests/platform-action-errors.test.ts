@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { createMcpClientProof } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -7,6 +8,7 @@ import { bindSearchEntriesHandler, defineFragmentOffersAction, defineObjectMoveA
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 const command: ActionDefinition<Record<string, never>, null> = {
   capability_id: "example.platform.save", operation: "command", action: {
@@ -19,7 +21,7 @@ test("W3-02-G1-01 real gateway preserves owner kind and details and marks only t
   const { host, home, origin, controlToken, createProject, grant, mcp } = await openTestHome(t);
   const project = await createProject("Gateway errors");
   const details = { current_version: 3, call_id: "owner-data-only", code: "owner-data-only" };
-  let failure: unknown = new ActionError("example.stale", "原资料已变化", { kind: "conflict", details });
+  let failure: unknown = new ActionError("example.stale", "The source record changed", { kind: "conflict", details, text_key: "common.error.conflict" });
   const writes: string[] = [];
   await host.withProject(project.reference, () => host.actionRegistry(project.reference).registerProvider({
     provider: { provider_id: "example-platform", title: "Example", kind: "plugin", plugin_id: "0716fa0f-6cdb-4a83-8045-e6001e3abcd9" },
@@ -39,14 +41,14 @@ test("W3-02-G1-01 real gateway preserves owner kind and details and marks only t
   const rawId = randomUUID();
   const denied = await send({ operation: "invoke", instance_id, call_id: rawId, capability: { capability_id: command.capability_id }, input: {} });
   assert.equal(denied.status, 409);
-  assert.deepEqual(await denied.json(), { error: "原资料已变化", code: "example.stale", details, call_id: rawId });
+  assert.deepEqual(await denied.json(), { error: pageText("zh")("common.error.conflict"), code: "example.stale", text_key: "common.error.conflict", details, call_id: rawId });
   assert.equal(denied.headers.get("x-molis-work-call-id"), rawId);
   assert.equal(host.callLog!.find(rawId).length, 1);
   const forwardedId = randomUUID();
   await withCallId(forwardedId, async () => {
     await assert.rejects(client.invoke(caller, command, {}), (error: unknown) => {
       assert.ok(error instanceof ActionError);
-      assert.deepEqual([error.code, error.message, error.kind, error.details], ["example.stale", "原资料已变化", "conflict", details]);
+      assert.deepEqual([error.code, error.message, error.kind, error.details, error.text_key], ["example.stale", pageText("zh")("common.error.conflict"), "conflict", details, "common.error.conflict"]);
       return true;
     });
     assert.equal(recordedCallId(), forwardedId, "the matching Host row is marked before the client throws");
@@ -85,7 +87,7 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
   for (const path of ["/api/home/dock-judgment", "/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
     const malformed = await post(path, "{");
     assert.equal(malformed.status, 400, path);
-    assert.deepEqual(await malformed.json(), { error: "请求不是有效 JSON", code: "actions.input_invalid" });
+    assert.deepEqual(await malformed.json(), { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" });
     const large = await post(path, aboveLimit);
     assert.equal(large.status, 413, path);
     const refused = await large.json() as { code: string; details: { max_bytes: number } };
@@ -99,11 +101,11 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
   assert.deepEqual(await accepted.json(), { ok: true });
   const empty = await post("/api/home/dock-judgment", "");
   assert.equal(empty.status, 400);
-  assert.deepEqual(await empty.json(), { error: "请选择已发布函数，或留空", code: "actions.input_invalid" }, "empty input still decodes to an object before owner validation");
+  assert.deepEqual(await empty.json(), { error: pageText("zh")("workbench.home.error.choose-function"), code: "actions.input_invalid", text_key: "workbench.home.error.choose-function" }, "empty input still decodes to an object before owner validation");
   for (const path of ["/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
     const method = await fetch(origin + prefix + path);
     assert.equal(method.status, 405);
-    assert.deepEqual(await method.json(), { error: "请求方法不受支持" });
+    assert.deepEqual(await method.json(), { error: pageText("zh")("common.error.method-not-allowed") });
   }
 });
 
@@ -123,7 +125,7 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   }]);
   const note = { id: "note-1", project_id: project.project_id, body: "原有正文" };
   const details = { current_version: 4, call_id: "owner-data-only", code: "owner-data-only" };
-  let failure: unknown = new ActionError("example.stale", "原资料已变化", { kind: "conflict", details });
+  let failure: unknown = new ActionError("example.stale", "The source record changed", { kind: "conflict", details, text_key: "common.error.conflict" });
   const writes: string[] = [];
   await host.withProject(project.reference, () => host.actionRegistry(project.reference).registerProvider({
     provider: { provider_id: "example-platform", title: "Example", kind: "plugin", plugin_id: "0716fa0f-6cdb-4a83-8045-e6001e3abcd9", project_id: project.project_id },
@@ -152,7 +154,7 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   for (const [path, body] of paths) {
     const refused = await post(path, body), answer = await refused.json();
     assert.equal(refused.status, 409, `${path}: ${JSON.stringify(answer)}`);
-    assert.deepEqual({ error: answer.error, code: answer.code, details: answer.details }, { error: "原资料已变化", code: "example.stale", details });
+    assert.deepEqual({ error: answer.error, code: answer.code, details: answer.details }, { error: pageText("zh")("common.error.conflict"), code: "example.stale", details });
     assert.equal(answer.call_id, refused.headers.get("x-molis-work-call-id"));
     assert.notEqual(answer.call_id, details.call_id);
     assert.ok(host.callLog!.find(answer.call_id).some(row => row.code === "example.stale"), "only the Host's recorded number appears at the top");
@@ -168,7 +170,9 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   const same = await post("/api/placement/move", { object: { kind: "example_note", id: note.id, project_id: project.project_id }, to_project_id: project.project_id });
   assert.equal(same.status, 400, "the existing same_location classification is invalid, including through HTTP");
   const sameBody = await same.json();
-  assert.deepEqual([sameBody.code, sameBody.error], ["placement.same_location", "它已经在这个位置"]);
+  assert.equal(sameBody.code, "placement.same_location");
+  assert.equal(sameBody.text_key, "workbench.index.s-already-here");
+  assert.equal(sameBody.error, pageTextForPacks("zh", chinesePagePacks())(sameBody.text_key));
   assert.deepEqual(writes, [], "a failed prepare or move never executes a write or a prepared action");
   assert.equal(note.body, "原有正文");
   const described = await post("/api/placement/describe", { object: { kind: "example_note", id: note.id, project_id: project.project_id } });
@@ -199,7 +203,7 @@ test("W3-02-G1-03 Search and Contextual HTTP preserve real Host refusals and unk
   const response = await search();
   assert.equal(response.status, 403);
   const answer = await response.json();
-  assert.deepEqual([answer.error, answer.code], ["搜索缺少当前项目运行环境", "actions.scope_mismatch"]);
+  assert.deepEqual([answer.error, answer.code], [pageText("zh")("common.error.forbidden"), "actions.scope_mismatch"]);
   assert.equal(answer.call_id, response.headers.get("x-molis-work-call-id"));
   assert.ok(host.callLog!.find(answer.call_id).some(row => row.code === "actions.scope_mismatch"));
   directoryFailure = new Error("目录读取失败");

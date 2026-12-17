@@ -1,5 +1,5 @@
 import type { PluginDefinition, PluginManifest } from "./plugin.js";
-import type { UiContribution } from "./ui.js";
+import type { UiPageContribution } from "./ui.js";
 
 /**
  * What the workbench shell loads for one built-in plugin (its package's own workbench entry) or platform surface: its contributions, its own frame stylesheet
@@ -10,9 +10,10 @@ import type { UiContribution } from "./ui.js";
 export interface PluginWorkbenchRegistration {
   /** Asset cascade/initialization order, independent of navigation order in the Manifest. */
   readonly order: number;
-  readonly contributions: readonly UiContribution[];
+  readonly contributions: readonly UiPageContribution[];
   readonly stylesheet?: string;
-  readonly clientFactory?: string;
+  /** A bundled client.mjs default export. The asset is opened only for a browser request. */
+  readonly clientFactory?: string | URL;
   /** This factory handles each declared interactive surface in its own root/frame using Host mount metadata. */
   readonly clientMounts?: "surfaces";
 }

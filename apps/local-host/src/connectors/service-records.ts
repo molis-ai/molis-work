@@ -119,7 +119,7 @@ export class HomeServices {
           declaration=excluded.declaration,words=excluded.words,mark=excluded.mark,generation=excluded.generation,installed=1,facts=excluded.facts
           WHERE plugin_id=excluded.plugin_id OR plugin_id=?`)
           .run(id, manifest.plugin_uuid, installId, declaration, words, mark ?? null, randomUUID(), facts(service), displaced?.get(id) ?? null);
-        if (!result.changes) throw pluginErrors.integration_declaration_conflict(`连接服务 ${id} 已由其他插件登记`);
+        if (!result.changes) throw pluginErrors.integration_declaration_conflict("Another plugin already registered this service", { key: "workbench.connectors.error.duplicate-service" });
         changed.push(id);
       }
     });

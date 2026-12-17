@@ -20,8 +20,8 @@ import { ownedConditionChecks, type OwnedConditionChecker } from "./prologue-own
 export const ACTION_QUERY_CHECKER = { id: "molis.action-query" } as const;
 export const FILE_PRESENT_CHECKER = { id: "molis.file-present" } as const;
 
-const REFUSED = agentErrors.collaboration_check_refused("").code;
-const NOT_READ = agentErrors.collaboration_check_not_read("").code;
+const REFUSED = agentErrors.collaboration_check_refused("Collaboration check refused", { key: "common.error.forbidden" }).code;
+const NOT_READ = agentErrors.collaboration_check_not_read("Collaboration check requires a read", { key: "common.error.forbidden" }).code;
 
 /** What a round leaves for the looks at the waits it registers. Kept in memory: after a restart there is none, and a look is refused. */
 interface RoundCheckAuthority {

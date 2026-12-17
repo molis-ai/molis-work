@@ -11,6 +11,7 @@ import { join, relative } from "node:path";
 import { after, before, test, type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
@@ -90,7 +91,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   // Nothing built yet: the sandbox says so, it does not throw.
   const unbuilt = await call<StudioSandboxReport>("plugin_builder.sandbox.test", { build_uuid: draft.build_uuid });
   assert.equal(unbuilt.ok, false);
-  assert.equal(unbuilt.problems[0]?.code, "build-missing");
+  assert.partialDeepStrictEqual(unbuilt.problems[0], { code: "build-missing", text_key: "workbench.plugin-studio.error.build-required" });
 
   const built = await call<{ ok: boolean; errors: unknown[] }>("plugin_builder.build", { build_uuid: draft.build_uuid });
   assert.deepEqual(built.errors, []);
@@ -112,6 +113,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   const network = await call<StudioSandboxCall>("plugin_builder.sandbox.invoke", { build_uuid: draft.build_uuid, capability_id: "notes.network" });
   assert.equal(network.ok, false);
   assert.ok(network.error?.text);
+  assert.partialDeepStrictEqual(network.error, { code: "plugin.grant_denied", text_key: "workbench.plugin-studio.error.permission-missing" });
 
   // Its library is in its own temporary partition; the Home gained only the staged code, which no reader of kept packages sees.
   // In a fresh folder of its own under the temporary root (`mkdtemp`), not at a name anyone can predict.
@@ -272,8 +274,8 @@ test("SLIM-17 cancelling the wait leaves an unfinished sandbox start for reset t
   await entered.promise;
   caller.abort();
   try {
-    await assert.rejects(start, { code: "actions.cancelled" });
-    await assert.rejects(queued, { code: "actions.cancelled" });
+    await assert.rejects(start, { code: "actions.cancelled", text_key: "common.error.cancelled" });
+    await assert.rejects(queued, { code: "actions.cancelled", text_key: "common.error.cancelled" });
     assert.equal(live.size, 1);
     assert.ok(files(data).some(path => path.includes(draft.build_uuid)));
     await sandbox.reset(draft.build_uuid);
@@ -317,6 +319,40 @@ test("SLIM-17 a caller who cancels stops waiting on a start that hangs, and on t
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);
 });
 
+test("SLIM-17 a sandbox refusal uses the draft's own words in the caller's language and cannot borrow platform words", async () => {
+  const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
+  const draft = await drafts.create("Translated notes");
+  const folders = drafts.folders(draft.build_uuid);
+  const locales = { default: "en", available: ["en", "ja"], text_prefix: "notes" };
+  writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...manifest(draft.plugin_uuid), ui: { contributions: [], locales } }));
+  mkdirSync(join(folders.draft, "locales"), { recursive: true });
+  for (const [locale, sentence] of Object.entries({ en: "Check {name}", ja: "「{name}」を確認してください" })) {
+    writeFileSync(join(folders.draft, "locales", locale + ".json"), JSON.stringify({
+      format_version: 1, owner: draft.plugin_uuid, locale, messages: { "notes.error.check": sentence },
+    }));
+  }
+  writeFileSync(join(folders.draft, "src/index.ts"), `
+    export default { start() { return { actions: [{ capability_id: "notes.check", version: 1, handle(_caller: any, input: any) {
+      throw Object.assign(new Error("Draft diagnostic"), { code: "notes.invalid", kind: "invalid",
+        text_key: input.foreign ? "workbench.plugin-studio.error.draft-missing" : "notes.error.check", text_args: { name: input.name } });
+    } }] }; } };`);
+  assert.deepEqual((await drafts.build(draft.build_uuid)).errors, []);
+  const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
+  const name = "  One & 二  ";
+  const check = (locale: string, foreign = false) => sandbox.invoke({ ...draft, build: folders.build, locale },
+    { capability_id: "notes.check", input: { name, foreign } });
+  try {
+    for (const [locale, text] of [["en", `Check ${name}`], ["ja", `「${name}」を確認してください`]] as const) {
+      const result = await check(locale);
+      assert.equal(result.ok, false);
+      assert.partialDeepStrictEqual(result.error, { code: "notes.invalid", text_key: "notes.error.check", text_args: { name }, text });
+    }
+    const foreign = await check("ja", true);
+    assert.partialDeepStrictEqual(foreign.error, { code: "notes.invalid", text_key: "common.error.invalid", text: workbenchPlatformText.pack("ja")!.messages["common.error.invalid"] });
+    assert.ok(foreign.error && !("text_args" in foreign.error));
+  } finally { await sandbox.reset(draft.build_uuid); }
+});
+
 test("SLIM-17 a build whose start throws is reported with its stack; closing the Host removes every sandbox", async () => {
   const sandbox = pluginStudioSandboxFor(home, { extensionHost: async () => host, dataRoot: data });
   const drafts = new StudioDrafts(home, () => join(home, "projects", "personal"));
@@ -327,8 +363,10 @@ test("SLIM-17 a build whose start throws is reported with its stack; closing the
   await drafts.build(draft.build_uuid);
   const report = await sandbox.start({ build_uuid: draft.build_uuid, plugin_uuid: draft.plugin_uuid, build: folders.build, locale: null });
   assert.equal(report.ok, false);
-  assert.match(report.problems[0]!.text, /not ready yet/);
+  assert.partialDeepStrictEqual(report.problems[0], { code: "start-failed", text_key: "workbench.plugin-studio.error.start-failed" });
+  assert.doesNotMatch(report.problems[0]!.text, /not ready yet/);
   assert.ok(report.problems[0]!.stack);
+  assert.match(report.problems[0]!.stack, /not ready yet/);
 
   writeFileSync(join(folders.draft, "src/index.ts"), "export default { start() { return { actions: [], views: [] }; } };\n");
   await drafts.build(draft.build_uuid);

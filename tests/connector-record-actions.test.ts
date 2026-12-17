@@ -83,9 +83,10 @@ test("RAC-2417 a cli connection whose service id names a prototype member has no
   const refusal = async (id: string) => {
     const error = await read(id).then(() => null, (failure: unknown) => failure);
     assert.ok(error instanceof ActionError, `an error, not ${String(error)}`);
-    return { code: error.code, message: error.message };
+    return { code: error.code, text_key: error.text_key, message: error.message };
   };
   const missing = await refusal(unknown!.connection_id);
   assert.equal(missing.code, "connector.records.unsupported", "a CLI without a record adapter is refused by the records contract");
+  assert.equal(missing.text_key, "workbench.connectors.error.records-unsupported");
   assert.deepEqual(await refusal(prototype!.connection_id), missing);
 });

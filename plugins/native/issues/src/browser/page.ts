@@ -2,6 +2,7 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { isAbort, required } from "./dom.js";
+import { renderIssuesWorkbench } from "./workbench.js";
 import { issuesRequest } from "./request.js";
 import { issueNoteText, type IssueNote } from "./note.js";
 import type { Current, EditorData, Issue, IssuesHost, IssuesPage, IssuesState, Pending } from "./types.js";
@@ -21,12 +22,13 @@ function initialState(): IssuesState {
   };
 }
 
-/** The page the parts share, mounted on the root the server drew; null when this view is not on the page. */
+/** Main and capture use the same page in their own frame. */
 export function issuesPage(host: IssuesHost): IssuesPage | null {
-  const root = host.root || document.querySelector<HTMLElement>('[data-issues="workbench"]');
+  const { root } = host;
   if (!root) return null;
   const scope = host.mountPluginClient(root);
   if (!scope) return null;
+  renderIssuesWorkbench(root);
   root.dataset.ready = "true";
   const style = document.createElement("style");
   style.textContent = ISSUES_CSS;

@@ -13,6 +13,7 @@ type PaletteItem = { id: string; title: string; plugin: string } & (
   | { kind: "work_item" }
   | { kind: "plugin" }
 );
+type Destination = SearchOpenTarget & { owner: string };
 type Report = (stage: "visible" | "degraded" | "failed" | "highlighted") => void;
 interface SearchResults extends Pick<SearchQueryResponse, "hits" | "sources"> {
   projects: NonNullable<SearchQueryResponse["projects"]>;
@@ -631,7 +632,9 @@ export const createGlobalSearch = (host: SearchHost) => {
   ) => {
     const current = destination(surface);
     const started = Date.now();
-    const reply = (shown: boolean) => {
+    // Closing a tab settles its pending requests before the workspace finishes switching panes.
+    const reply = (shown: boolean) => queueMicrotask(() => {
+      if (!current?.()) return;
       if (!shown) {
         report("failed");
         showToast?.(globalThis.t.text("workbench.global-search.record-not-shown"));
@@ -639,7 +642,7 @@ export const createGlobalSearch = (host: SearchHost) => {
       }
       report("visible");
       if (request.text) report("highlighted");
-    };
+    });
     const tick = () => {
       if (!current?.()) return;
       const claimed = !document.dispatchEvent(
@@ -654,31 +657,26 @@ export const createGlobalSearch = (host: SearchHost) => {
     };
     requestAnimationFrame(tick);
   };
-  const openHere = (target: SearchOpenTarget, kind: string, title: string, text: string, report: Report) => {
-    const view =
-      Object.hasOwn(RECORD_VIEWS, target.surface) && Object.hasOwn(RECORD_VIEWS[target.surface], kind)
-        ? RECORD_VIEWS[target.surface][kind]
-        : "";
+  const openHere = (target: Destination, kind: string, title: string, text: string, report: Report) => {
+    // A reader may name a surface local to its contribution. The record handler belongs to the plugin that declared the kind.
+    const { owner, id } = target;
+    const view = Object.hasOwn(RECORD_VIEWS, owner) && Object.hasOwn(RECORD_VIEWS[owner], kind) ? RECORD_VIEWS[owner][kind] : "";
     if (!view) {
       openTarget(target, kind, title);
       locate(target.surface, text, report);
       return;
     }
-    expandDirectory?.(target.surface);
-    const asItem = ITEM_TABS.includes(target.surface);
-    if (asItem) openTabItem?.(target.surface, target.id, title);
-    else openPlugin?.(target.surface, view);
+    expandDirectory?.(owner);
+    if (ITEM_TABS.includes(owner)) openTabItem?.(owner, id, title);
+    else openPlugin?.(owner, view);
     mobileDocument();
-    askRecord(target.surface, view, { kind, id: target.id, ...(text ? { text } : {}), reason: "search" }, report);
+    askRecord(owner, view, { kind, id, ...(text ? { text } : {}), reason: "search" }, report);
   };
   // The object's own space opens it the same way, on arrival: the page is addressed by project only, and the record and its words
   // wait in this tab's session for that page to take them.
-  const openElsewhere = (project: string, target: SearchOpenTarget, kind: string, title: string, text: string) => {
+  const openElsewhere = (project: string, target: Destination, kind: string, title: string, text: string) => {
     try {
-      sessionStorage.setItem(
-        LANDING,
-        JSON.stringify({ project, target: { surface: target.surface, id: target.id }, kind, title, text, at: Date.now() }),
-      );
+      sessionStorage.setItem(LANDING, JSON.stringify({ project, target, kind, title, text, at: Date.now() }));
     } catch {
       /* Without the session the space opens at its start. */
     }
@@ -693,7 +691,8 @@ export const createGlobalSearch = (host: SearchHost) => {
       sessionStorage.removeItem(LANDING);
       // A hand-off is for the navigation it started; one left behind by a page that never arrived opens nothing later.
       return Math.abs(Date.now() - Number(landing.at)) < 60000 &&
-        typeof landing.target?.surface === "string" &&
+        typeof landing.target?.owner === "string" &&
+        typeof landing.target.surface === "string" &&
         typeof landing.target?.id === "string"
         ? landing
         : null;
@@ -752,8 +751,9 @@ export const createGlobalSearch = (host: SearchHost) => {
         return;
       }
       close();
-      const target = opened.open || hit.open;
-      if (!target) return;
+      const address = opened.open || hit.open;
+      if (!address) return;
+      const target = { owner: hit.plugin_id, surface: address.surface, id: address.id };
       chosen?.locate("requested", subject!, undefined, { away: away(hit) });
       chosen?.locate("loading", subject!, undefined, { away: away(hit) });
       const text = hit.locator?.field !== "title" ? String(hit.locator?.text || "") : "";

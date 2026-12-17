@@ -27,7 +27,7 @@ return async function createProjectAndBindRuntimeContext(
     const actorId = ports.validation.requiredActorId(input.actor_id);
     const displayName = ports.validation.requiredName(input.display_name);
     if (input.binding_scope === "workspace_default" && !normalized.workspace) {
-      throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
+      throw bindingErrors.workspace_required("A folder default requires a workspace", { key: "workbench.private-work-context.error.workspace-required" });
     }
     const idempotencyKey = ports.validation.requiredContextIdempotencyKey(input.idempotency_key);
     const requestFingerprint = JSON.stringify({
@@ -38,8 +38,7 @@ return async function createProjectAndBindRuntimeContext(
     const replay = ports.records.findRuntimeContextSetupRequest(normalized, idempotencyKey);
     if (replay) {
       if (replay.request_fingerprint !== requestFingerprint) {
-        throw bindingErrors.idempotency_conflict("同一个项目创建请求键不能用于不同的项目名称或执行者",
-        );
+        throw bindingErrors.idempotency_conflict("Project creation key reused for another name or actor", { key: "common.error.invalid" });
       }
       const current = ports.bindings.resolveRuntimeContext(input.context);
       const replayMembership = !normalized.stable_work_context_id && normalized.workspace
@@ -49,8 +48,7 @@ return async function createProjectAndBindRuntimeContext(
         (current.status === "bound" && current.project?.project_id !== replay.project_id)
         || (current.status !== "bound" && !replayMembership)
       ) {
-        throw bindingErrors.idempotency_conflict("这个项目创建请求已被后续项目切换取代，不能用旧请求恢复连接",
-        );
+        throw bindingErrors.idempotency_conflict("A later project switch superseded this creation request", { key: "workbench.private-work-context.error.project-changed" });
       }
       return boundResolution(normalized, ports.getProject(replay.project_id));
     }
@@ -59,8 +57,7 @@ return async function createProjectAndBindRuntimeContext(
       ports.transaction(() => {
         const racedReplay = ports.records.findRuntimeContextSetupRequest(normalized, idempotencyKey);
         if (racedReplay) {
-          throw bindingErrors.idempotency_conflict("同一个项目创建请求正在或已经由另一个调用处理，请重新解析当前项目连接",
-          );
+          throw bindingErrors.idempotency_conflict("Another call claimed this project creation request", { key: "workbench.private-work-context.error.creation-pending" });
         }
         ports.registerProject(record, "project.created", actorId);
         const resolution = ports.bindings.bindRuntimeContextInTransaction({

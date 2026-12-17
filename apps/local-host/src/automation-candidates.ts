@@ -28,7 +28,7 @@ function candidateWord(key: AutomationCopyKey, locale: string | undefined): stri
   return readWorkbenchText(key, locale ?? DEFAULT_WEB_LOCALE);
 }
 
-const changed = () => new ActionError("actions.conflict", "建议的能力来源已变化，请重新查看");
+const changed = () => new ActionError("actions.conflict", "Suggested provider changed", { text_key: "workbench.automation.item-changed" });
 
 /** Only registrations already visible in the original directories can become candidates; whether one fits the project is the text model's call. */
 function skillCandidate(skill: SkillCatalogEntry, locale: string | undefined): AutomationCandidate {

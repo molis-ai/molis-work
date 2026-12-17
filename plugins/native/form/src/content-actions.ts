@@ -46,8 +46,8 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
   const pending = new Map<string, Handoff>();
   const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title || t.text("form.untitled") });
   const incomplete = (form: FormRecord & { truncated?: true }) => formErrors.invalid("Saved an incomplete handoff as an editable form draft",
-    { draft_id: form.id, json_invalid: true, ...(form.truncated ? { truncated: true } : {}) },
-    { key: "form.error.handoff-incomplete" });
+    { key: "form.error.handoff-incomplete" },
+    { draft_id: form.id, json_invalid: true, ...(form.truncated ? { truncated: true } : {}) });
   const draft = async (handoff: Handoff, caller: ActionExecutionContext) => {
     const { title, body, request_id } = handoff.input;
     const original = body.trim();
@@ -57,8 +57,8 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
       if (!handoff.answer.retry) throw new ActionError("actions.unavailable", "Cannot recheck the handoff answer", { text_key: "common.error.unavailable" });
       await handoff.answer.retry.recheck();
     } else {
-      if (!model) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
-      if (!original) throw formErrors.invalid("收到的内容没有正文");
+      if (!model) throw new ActionError("actions.model_required", "No text model for the form handoff", { text_key: "common.error.model-required" });
+      if (!original) throw formErrors.invalid("Form handoff body is empty", { key: "form.error.handoff-empty" });
       const { materials, text_materials } = planPromptMaterials({ source: "form-handoff", title, body: original },
         "Form handoff", AGENT_TEXT_MATERIAL_CHARS);
       const answer = await model.complete({ prompt_id: "form.receive-questions", data: "", materials }, {
@@ -67,7 +67,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
       const { text, value, json_invalid, truncated, retry } = answer;
       if (!value && !text.trim()) {
         retry?.release();
-        throw formErrors.invalid("模型没有提交结构化的问卷，交接尚未保存");
+        throw formErrors.invalid("The model returned no form for the handoff", { key: "form.error.handoff-no-form" });
       }
       handoff.answer = { text, value, json_invalid, truncated, retry };
       validateResult = answer.validateResult;
@@ -113,7 +113,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
             catch { lifetime.assertActive(); }
             continue;
           }
-          if (!isDeepStrictEqual(input, handoff.input)) throw formErrors.request_conflict("Handoff input changed before saving", undefined, { key: "common.error.conflict" });
+          if (!isDeepStrictEqual(input, handoff.input)) throw formErrors.request_conflict("Handoff input changed before saving", { key: "common.error.conflict" });
           // Serialize both generation and save retries. A failed write leaves the paid answer here for the next live caller.
           handoff.attempt = lifetime.wait(draft(handoff, caller)).finally(() => {
             delete handoff.attempt;

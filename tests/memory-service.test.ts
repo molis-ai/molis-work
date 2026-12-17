@@ -121,7 +121,7 @@ test("the write gate keeps explicit requests, a password included, holds instruc
   assert.match(project.memory!.origin, /^工作「季度复盘」· /);
 
   // An agent must bring the person's words.
-  await assert.rejects(memory.write(assistant(), { scope: "personal", text: "喜欢简短" }), /原话/);
+  await assert.rejects(memory.write(assistant(), { scope: "personal", text: "喜欢简短" }), { code: "memory.invalid", text_key: "workbench.memory.error.original-required" });
   // User decision 61 (refuse → keep): what the person asks to keep is kept, a password included; no shape of the text refuses or holds it.
   // `memory.erase` takes such a passage out again (tested below).
   const password = await memory.write(person(), { scope: "personal", text: "家里 Wi-Fi 的密码是 sunrise-2026-blue" });
@@ -163,7 +163,7 @@ test("the write gate keeps explicit requests, a password included, holds instruc
   assert.equal(restored.memory!.text, "以后回答都用要点列表，每条一句");
 
   // A personal work cannot keep project memories.
-  await assert.rejects(keep(memory, assistant(null), { scope: "project", text: "x", said: "记住 x" }), /没有项目/);
+  await assert.rejects(keep(memory, assistant(null), { scope: "project", text: "x", said: "记住 x" }), { code: "memory.scope", text_key: "workbench.memory.error.no-project" });
 });
 
 test("the gate records 'said' only when the text is the quote whole: a fragment, or words about something else, leave the Assistant's suggestion and never the person's memory", { timeout: 60_000 }, async t => {
@@ -385,7 +385,7 @@ test("repeated experience waits across restart, then a person's acceptance repla
   const [pending] = await reopened.candidates(person(), { scope: "project" });
   assert.equal(pending!.candidate_id, held.candidate!.candidate_id);
   assert.equal(pending!.state, "pending");
-  await assert.rejects(reopened.accept(assistant(), pending!.candidate_id), /只有本人/);
+  await assert.rejects(reopened.accept(assistant(), pending!.candidate_id), { code: "memory.forbidden", text_key: "workbench.memory.error.person-only" });
   const accepted = await reopened.accept(person(), pending!.candidate_id);
   assert.equal(accepted.memory!.memory_id, automatic.memory!.memory_id);
   assert.equal(accepted.memory!.kind, "experience");
@@ -394,7 +394,7 @@ test("repeated experience waits across restart, then a person's acceptance repla
   assert.deepEqual((await reopened.history(person(), accepted.memory!.memory_id)).revisions.map(item => [item.kind, item.text]), [
     ["convention", "发布前先检查告警"], ["experience", "缓存预热通常能减少发布告警"],
   ]);
-  await assert.rejects(reopened.undo(person(), automatic.change_id!), /不能撤销/);
+  await assert.rejects(reopened.undo(person(), automatic.change_id!), { code: "memory.invalid", text_key: "workbench.memory.error.undo-unavailable" });
   assert.ok((await reopened.recall(assistant(), { query: "缓存预热 发布告警" })).items.some(item => item.memory_id === accepted.memory!.memory_id));
 
   await env.close();
@@ -500,7 +500,7 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
   // A passage the memory does not hold erases nothing (nothing was written, so its own code). The Assistant erases only through the directory's
   // memory.erase, where the permission service lets it on the person's asking (tests/memory-actions.test.ts); this service called directly,
   // without that edit check, refuses it and any other agent.
-  await assert.rejects(memory.change(person(), { memory_id: kept.memory_id, action: "erase", passage: "不在里面" }), { code: "memory.invalid" });
+  await assert.rejects(memory.change(person(), { memory_id: kept.memory_id, action: "erase", passage: "不在里面" }), { code: "memory.invalid", text_key: "workbench.memory.error.passage-missing" });
   await assert.rejects(memory.change(assistant(), { memory_id: kept.memory_id, action: "erase", passage }), { code: "memory.forbidden" });
   await assert.rejects(memory.change({ ...assistant(), consumer: "agent" }, { memory_id: kept.memory_id, action: "erase", passage }), { code: "memory.forbidden" });
   // Another project's memory is not this one's to find, let alone erase.
@@ -535,10 +535,10 @@ test("decision 61: erasing a passage keeps the memory without it, and leaves the
   const stopping = new MemoryService({ backend: observeMemoryBackend(env.raw(), bound => ({ ...bound,
     write: async input => { const entry = await bound.write(input); stop.abort(); return entry; } })), ledger: env.ledger(), timeZone: "Asia/Shanghai" });
   await assert.rejects(stopping.change({ ...person(), operation_id, signal: stop.signal }, { memory_id: nas.memory_id, action: "erase", passage: other }),
-    (error: { code?: string; message?: string; details?: Record<string, unknown> }) => {
+    (error: { code?: string; text_key?: string; details?: Record<string, unknown> }) => {
       assert.equal(error.code, "memory.unavailable");
       assert.deepEqual([error.details?.erase, error.details?.original_memory_id], ["incomplete", nas.memory_id]);
-      assert.match(String(error.message), /抹掉没有做完：原来那条记忆（还带着这段内容）还在/);
+      assert.equal(error.text_key, "workbench.memory.error.erase-incomplete");
       return true;
     });
   assert.ok((await memory.list(person())).items.some(item => item.memory_id === nas.memory_id && item.text.includes(other)), "the original is still there, as the call said");
@@ -578,11 +578,11 @@ test("moving between personal and project keeps the text and drops project prove
 
   // At most three waiting per work; the same text is suggested once; left alone 14 days, it goes.
   for (const text of ["一", "二", "三"]) await memory.propose(assistant(), { scope: "project", text: `约定${text}`, kind: "convention", basis: "inferred", why: "两次", from: "work" });
-  await assert.rejects(memory.propose(assistant(), { scope: "project", text: "约定四", kind: "convention", basis: "inferred", why: "两次", from: "work" }), /3 条建议/);
-  await assert.rejects(memory.propose(assistant("project-a", { work_id: "work-2", title: "另一项" }), { scope: "project", text: "约定一", kind: "convention", basis: "inferred", why: "两次", from: "work" }), /已经建议过了/);
+  await assert.rejects(memory.propose(assistant(), { scope: "project", text: "约定四", kind: "convention", basis: "inferred", why: "两次", from: "work" }), { code: "memory.limit", text_key: "workbench.memory.error.suggestion-limit", text_args: { count: 3 } });
+  await assert.rejects(memory.propose(assistant("project-a", { work_id: "work-2", title: "另一项" }), { scope: "project", text: "约定一", kind: "convention", basis: "inferred", why: "两次", from: "work" }), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
   const [first] = await memory.candidates(person(), { scope: "project" });
   await memory.discard(person(), first!.candidate_id);
-  await assert.rejects(memory.propose(assistant("project-a", { work_id: "work-3", title: "第三项" }), { scope: "project", text: "约定一", kind: "convention", basis: "inferred", why: "两次", from: "work" }), /已经建议过了/);
+  await assert.rejects(memory.propose(assistant("project-a", { work_id: "work-3", title: "第三项" }), { scope: "project", text: "约定一", kind: "convention", basis: "inferred", why: "两次", from: "work" }), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" });
   const accepted = await memory.accept(person(), (await memory.candidates(person(), { scope: "project" }))[0]!.candidate_id, { text: "约定二（改写）" });
   assert.equal(accepted.memory!.source, "accepted");
   assert.match(accepted.memory!.origin, /^你认可的建议 · 工作「季度复盘」/);
@@ -590,7 +590,7 @@ test("moving between personal and project keeps the text and drops project prove
   assert.equal((await memory.candidates(person(), { scope: "project" })).length, 0, "expired after 14 days");
   // Learning from work switched off: no suggestions from work.
   memory.savePrefs(person(), "project", { learn_from_work: false });
-  await assert.rejects(memory.propose(assistant(), { scope: "project", text: "约定五", kind: "convention", basis: "inferred", why: "两次", from: "work" }), /没有允许/);
+  await assert.rejects(memory.propose(assistant(), { scope: "project", text: "约定五", kind: "convention", basis: "inferred", why: "两次", from: "work" }), { code: "memory.forbidden", text_key: "workbench.memory.error.project-learning-off" });
 });
 
 test("interface signals are counted once per event; single events never form a memory, and the threshold only suggests one", { timeout: 60_000 }, async t => {
@@ -662,7 +662,7 @@ test("undoing an automatic write cannot delete what the person has since said, a
   assert.equal(said.outcome, "duplicate");
   assert.equal(said.memory!.source, "said");
   assert.equal((await change(first.change_id)).undoable, false, "recent changes no longer offer to take back what the person said themselves");
-  await assert.rejects(memory.undo(person(), first.change_id!), /不能撤销/);
+  await assert.rejects(memory.undo(person(), first.change_id!), { code: "memory.invalid", text_key: "workbench.memory.error.undo-unavailable" });
   assert.deepEqual(await sources(), [["周报先写风险", "said"]], "the explicit memory is still there");
 
   // A record that still says it can be undone (made before this was closed) is refused at undo too: the entry is no longer the gate's.
@@ -672,7 +672,7 @@ test("undoing an automatic write cannot delete what the person has since said, a
   // A genuinely old receipt has no applied-version fact; its ownership check must still protect the person's memory.
   const { applied_version: _notRecorded, ...legacy } = record;
   env.ledger().saveChange({ ...legacy, undoable: true, undo: { action: "remove" } });
-  await assert.rejects(memory.undo(person(), first.change_id!), /你自己的记忆/);
+  await assert.rejects(memory.undo(person(), first.change_id!), { code: "memory.invalid", text_key: "workbench.memory.error.undo-adopted" });
   assert.equal((await change(first.change_id)).undoable, false, "and it stops offering itself");
   assert.deepEqual(await sources(), [["周报先写风险", "said"]]);
 
@@ -680,7 +680,7 @@ test("undoing an automatic write cannot delete what the person has since said, a
   const second = await auto("发布前先跑回归");
   await memory.change(person(), { memory_id: second.memory!.memory_id, action: "update", text: "发布前先跑全量回归" });
   assert.equal((await change(second.change_id)).undoable, false);
-  await assert.rejects(memory.undo(person(), second.change_id!), /不能撤销/);
+  await assert.rejects(memory.undo(person(), second.change_id!), { code: "memory.invalid", text_key: "workbench.memory.error.undo-unavailable" });
   assert.ok((await sources()).some(([text]) => text === "发布前先跑全量回归"));
 
   // Replaced by something the person said.
@@ -921,7 +921,7 @@ test("a correction or a suggestion that differs from a memory only by a symbol o
   // Intake rejects exact trimmed text already kept. A changed comparison or comma is another proposal, and accepting it adds a memory of its own
   // (it is not merged into the memory it looks like, which would leave the person's acceptance saying the opposite).
   const [a, b] = [(await memory.write(person(), { scope: "project", text: "金额>5000要先问我" })).memory!, (await memory.write(person(), { scope: "project", text: "不要发给他" })).memory!];
-  await assert.rejects(memory.propose(work(4), { scope: "project", text: "  金额>5000要先问我  ", kind: "convention", basis: "inferred", why: "又说了一遍", from: "work" }), /已经记着/);
+  await assert.rejects(memory.propose(work(4), { scope: "project", text: "  金额>5000要先问我  ", kind: "convention", basis: "inferred", why: "又说了一遍", from: "work" }), { code: "memory.invalid", text_key: "workbench.memory.error.already-kept" });
   for (const [n, text, like] of [[5, "金额<5000要先问我", a], [6, "不，要发给他", b]] as const) {
     const suggested = await memory.propose(work(n), { scope: "project", text, kind: "convention", basis: "inferred", why: "说法不一样", from: "work" });
     assert.equal(suggested.text, text);

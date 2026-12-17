@@ -12,11 +12,11 @@ export function parseQueryTimestamp(raw: string, endOfDayForDateOnly = false): s
   if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
     const expanded = endOfDayForDateOnly ? `${trimmed}T23:59:59.999` : `${trimmed}T00:00:00.000`;
     const ms = Date.parse(expanded);
-    if (!Number.isFinite(ms) || localDate(new Date(ms)) !== trimmed) throw observationErrors.invalid_query("日期格式无效");
+    if (!Number.isFinite(ms) || localDate(new Date(ms)) !== trimmed) throw observationErrors.invalid_query("Invalid observation query date", { key: "workbench.observation.error.date-invalid", args: { value: raw } });
     return new Date(ms).toISOString();
   }
   const ms = Date.parse(trimmed);
-  if (!Number.isFinite(ms)) throw observationErrors.invalid_query("时间格式无效");
+  if (!Number.isFinite(ms)) throw observationErrors.invalid_query("Invalid observation query time", { key: "workbench.observation.error.time-invalid", args: { value: raw } });
   return new Date(ms).toISOString();
 }
 

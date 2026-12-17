@@ -183,7 +183,7 @@ test("D0199 a second beforeStart refusal after Host acceptance adds no assistant
   await assert.rejects(service.send({ text: "Start once", request_id: "D0199-post-start" }, {
     project_ref: { project_id: "project", storage_key: "memory:post-start" },
     beforeStart: async () => { if (accepted) { refused++; throw new ActionError("actions.forbidden", "post-start authority refused"); } },
-  }), /post-start authority refused/);
+  }), { code: "assistant.pending_request", text_key: "workbench.assistant.error.pending-request" });
   assert.equal(accepted, true);
   assert.equal(refused, 1);
   const work = store.list("web-user")[0]!;

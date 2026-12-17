@@ -92,6 +92,7 @@ export function mountBoard(page: Page) {
   refs.subagents = subagentGroups({
     openConversation: (session, run, child) => host.view.openTask({ session, run, child }),
     ...s.ports, roleName: id => s.ROLE_NAMES[id] || id || "Agent", openIntegration: refs.integrations.open, usageSummary: usage => codingUsageSummary(usage, readText),
+    explainFailure: child => page.refs.timeline.explainFailure(child),
     prepareRework: async (id, runId, child, notes) => {
       if (s.current !== id) return;
       const instruction = uiText.text("coding.rework.instruction", { subagent: child.subagent_id, run: runId, path: child.workspace_path ?? "", task: child.task, notes });

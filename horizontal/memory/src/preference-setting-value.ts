@@ -30,14 +30,14 @@ export function encodePreferenceSetting(prefs: MemoryPrefs): JsonValue {
 
 /** The common settings handler checks the schema. This checks unique ids and the Memory owner's rules. */
 export function decodePreferenceSetting(value: JsonValue): MemoryPrefs {
-  if (!value || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.plugins)) throw memoryErrors.invalid("记忆偏好无效");
+  if (!value || typeof value !== "object" || Array.isArray(value) || !Array.isArray(value.plugins)) throw memoryErrors.invalid("Invalid memory preference value", { key: "workbench.memory.error.preferences-invalid" });
   const plugins = new Map<string, { allowed: JsonValue | undefined; kinds: JsonValue | undefined }>();
   for (const rule of value.plugins) {
     if (!rule || typeof rule !== "object" || Array.isArray(rule) || typeof rule.plugin_id !== "string" || plugins.has(rule.plugin_id))
-      throw memoryErrors.invalid("记忆偏好含无效或重复的插件规则");
+      throw memoryErrors.invalid("Invalid or duplicate plugin memory rule", { key: "workbench.memory.error.plugin-rule" });
     plugins.set(rule.plugin_id, { allowed: rule.allowed, kinds: rule.kinds });
   }
   const prefs = { ...value, plugins: Object.fromEntries(plugins) };
-  if (!isCompleteMemoryPrefs(prefs)) throw memoryErrors.invalid("记忆偏好含无效的规则");
+  if (!isCompleteMemoryPrefs(prefs)) throw memoryErrors.invalid("Invalid memory preference rule", { key: "workbench.memory.error.preferences-invalid" });
   return prefs;
 }

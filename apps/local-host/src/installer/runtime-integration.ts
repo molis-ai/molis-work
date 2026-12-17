@@ -1,5 +1,6 @@
 import { readTextOrNull, statOrNull } from "../file-reads.js";
-import { installerErrors } from "./errors.js";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { installerErrors, type InstallerFailure } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -99,7 +100,7 @@ export class RuntimeIntegrationService {
         confirmation.plan_id,
         null,
         null,
-        "找不到这份预览。它可能来自另一个服务进程，请重新生成预览。",
+        readWorkbenchText("workbench.installer.error.tool-plan-missing"),
       );
     }
     const plan = prepared.publicPlan;
@@ -110,7 +111,7 @@ export class RuntimeIntegrationService {
         confirmation.plan_id,
         null,
         null,
-        "确认与当前 Runtime 或当前预览不匹配，没有修改配置。",
+        readWorkbenchText("workbench.installer.error.confirmation-mismatch"),
       );
     }
     if (confirmation.decision === "declined") {
@@ -133,7 +134,7 @@ export class RuntimeIntegrationService {
     const current = await this.snapshot(prepared.adapter);
     assertCurrent();
     if (plan.action === "connect" && !current.artifacts) {
-      return integrationResult("unavailable", plan.runtime_id, plan.plan_id, null, null, "Molis Work 本体安装不完整，请先修复安装。");
+      return integrationResult("unavailable", plan.runtime_id, plan.plan_id, null, null, readWorkbenchText("workbench.installer.error.repair-installation"));
     }
     const receipt = await this.readReceipt(plan.runtime_id);
     assertCurrent();
@@ -146,7 +147,7 @@ export class RuntimeIntegrationService {
         plan.plan_id,
         null,
         this.receiptPath(plan.runtime_id),
-        "Runtime 配置或接入状态在预览后发生了变化。没有写入，请重新生成预览。",
+        readWorkbenchText("workbench.installer.error.tool-plan-stale"),
       );
     }
 
@@ -156,7 +157,7 @@ export class RuntimeIntegrationService {
       receiptPath: this.receiptPath(plan.runtime_id), validate: () => this.validateAppliedPlan(prepared, assertCurrent),
       writeBackup: (contents, mode) => captureRuntimeConfigBackup(this.homeDirectory, plan.runtime_id, plan.plan_id, contents, mode, assertCurrent),
       writeReceipt: (receipt, mode) => this.writeReceipt(receipt, assertCurrent, mode),
-      writeAttempt: (attemptPlan, status, message) => this.writeAttempt(attemptPlan, status, message, assertCurrent),
+      writeAttempt: (attemptPlan, status, error) => this.writeAttempt(attemptPlan, status, error, assertCurrent),
     });
   }
 
@@ -171,10 +172,10 @@ export class RuntimeIntegrationService {
     let configInspection: ConfigInspection;
     try {
       configInspection = adapter.inspectConfig(configText, desired);
-    } catch (error) {
+    } catch {
       configInspection = {
         state: "conflict",
-        summary: error instanceof Error ? error.message : String(error),
+        summary: readWorkbenchText("workbench.installer.error.config-invalid"),
         entryFingerprint: null,
       };
     }
@@ -235,16 +236,20 @@ export class RuntimeIntegrationService {
       return false;
     }
     const validate = this.options.validateConnection ?? validateMolisWorkMcpLauncher;
-    let problem: string | undefined;
+    let problem: ActionError | undefined;
     const valid = await validate({
       runtime_id: plan.runtime_id,
       launcher_path: prepared.artifacts.launcherPath,
       home_directory: this.homeDirectory,
       plan_id: plan.plan_id,
-      onProtocolError: (step, code) => { problem = step === "initialize" ? `启动连接时收到错误（${code}）` : `读取工具列表时收到错误（${code}），请检查当前安装是否已登录`; },
+      onProtocolError: (step, code) => {
+        problem = installerErrors["installer.installation_invalid"](`MCP ${step} failed with code ${code}`, {
+          key: step === "initialize" ? "workbench.installer.error.connect-failed" : "workbench.installer.error.tool-list-failed", args: { code },
+        });
+      },
     });
     assertCurrent();
-    if (!valid && problem) throw installerErrors["installer.installation_invalid"](problem);
+    if (!valid && problem) throw problem;
     return Boolean(valid);
   }
 
@@ -279,7 +284,7 @@ export class RuntimeIntegrationService {
     const read = readVersionedFile(RUNTIME_INTEGRATION_RECEIPT_FILE, filePath);
     if (read.status === "absent") return null;
     if (read.status === "current" && read.value.runtime_id === runtimeId) return read.value;
-    throw installerErrors["installer.receipt_invalid"](`Molis Work 接入收据无法解析: ${filePath}`);
+    throw installerErrors["installer.receipt_invalid"](`Cannot parse integration receipt for ${runtimeId}`, { key: "common.error.invalid" });
   }
 
   private async writeReceipt(receipt: IntegrationReceipt, assertCurrent?: () => void, mode?: number): Promise<{identity: import("node:fs").Stats; contents: string}> {
@@ -288,7 +293,7 @@ export class RuntimeIntegrationService {
     return { identity, contents };
   }
 
-  private async writeAttempt(plan: RuntimeIntegrationPlan, status: "rolled_back" | "conflict", message: string, assertCurrent?: () => void): Promise<void> {
+  private async writeAttempt(plan: RuntimeIntegrationPlan, status: "rolled_back" | "conflict", error: InstallerFailure, assertCurrent?: () => void): Promise<void> {
     const filePath = path.join(this.homeDirectory, "runtime-integration-attempts", `${plan.plan_id}-${randomUUID()}.json`);
     await writeAtomic(filePath, `${JSON.stringify({
       schema_version: 1,
@@ -297,7 +302,7 @@ export class RuntimeIntegrationService {
       runtime_id: plan.runtime_id,
       action: plan.action,
       status,
-      message,
+      error,
       recorded_at: new Date().toISOString(),
     }, null, 2)}\n`, undefined, assertCurrent);
   }

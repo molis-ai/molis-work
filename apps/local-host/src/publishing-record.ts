@@ -7,7 +7,7 @@ import { LocalProjectDatabase } from "./project-database.js";
 
 function library(home: string, partitionId: string): LocalProjectDatabase {
   const path = partitionDatabasePath(home, partitionId);
-  if (!existsSync(path)) throw new ActionError("placement.project_missing", "这台电脑上没有这个项目");
+  if (!existsSync(path)) throw new ActionError("placement.project_missing", "Published project missing locally", { text_key: "workbench.placement-actions.project-not-found" });
   return new LocalProjectDatabase(path, { existingOnly: true });
 }
 export function withPartitionLibrary<T>(home: string, partitionId: string, write: boolean, work: (db: PublishingDatabase) => T): T {

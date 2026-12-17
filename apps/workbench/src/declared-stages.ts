@@ -1,7 +1,7 @@
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { stageOpeningView, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import type { StagePagePresentation, UiContribution, UiRenderRequest, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { StagePagePresentation, UiPageContribution, UiPageData, UiRenderRequest, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { renderWorkbenchContribution, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
@@ -31,7 +31,7 @@ export function stageObjectAction(manifest: PluginManifest): ActionDefinition | 
 }
 
 /** Finite automatic mounts: explicit main surfaces, then directory/overlay surfaces in descriptor order. */
-export function stageSurfaceDescriptors(manifest: PluginManifest, contribution: UiContribution): readonly UiSurfaceDescriptor[] {
+export function stageSurfaceDescriptors(manifest: PluginManifest, contribution: UiPageContribution): readonly UiSurfaceDescriptor[] {
   const names = stageOpeningView(manifest)?.stage_surfaces ?? ["workbench"];
   const declared = contribution.descriptor.surfaces ?? [];
   const main = names.map(name => {
@@ -97,10 +97,10 @@ function withoutPagePublisher(model: unknown): unknown {
 }
 
 /** Draw once, then adopt a page publication only if the main surface and same-contribution overlays all succeeded. */
-export function renderStagePage(contribution: UiContribution, model: unknown, owner: string, pageOwner: boolean,
-  draw: (request: UiRenderRequest) => string = request => contribution.render(request),
+export function renderStagePage(contribution: UiPageContribution, model: unknown, owner: string, pageOwner: boolean,
+  draw: UiPageContribution["render"] = contribution.render,
   options?: { manifest?: PluginManifest; rendered?: ReadonlyArray<Pick<UiRenderRequest, "contribution_id" | "surface">>;
-    client?: Pick<PluginWorkbenchRegistration, "clientMounts"> & { readonly hasClient: boolean }; producer?: string }) {
+    client?: Pick<PluginWorkbenchRegistration, "clientMounts"> & { readonly hasClient: boolean }; producer?: string; projection?: string; title?: string }) {
   const contribution_id = contribution.descriptor.contribution_id;
   const client = options?.client;
   const selected = options?.manifest ? stageSurfaceDescriptors(options.manifest, contribution)
@@ -123,9 +123,25 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
     if (prior.has(surface)) return "";
     prior.add(surface); active = publishing;
     try {
-      const html = draw({ contribution_id, surface, model: publishing ? scoped : own });
       surfaces.push({ contribution_id, surface });
       const descriptor = contribution.descriptor.surfaces?.find(item => item.surface_id === surface);
+      if (!draw) {
+        const projection = options?.projection;
+        if (!descriptor || !(client?.hasClient || projection)) throw new Error(`No browser client for ${contribution_id}`);
+        const mount = { contribution_id, surface, target_slot_id: descriptor.target_slot_id };
+        const manifest = options?.manifest;
+        const title = options?.title ?? (manifest ? drawCatalogText(manifest, resolve => pluginNameWords(manifest, resolve).name) : contribution.descriptor.label);
+        const directory = mount.target_slot_id === "workbench.directory";
+        const stage = directory ? descriptor.stage_surface ?? "workbench" : surface;
+        if (directory && !selected.some(item => item.surface_id === stage && item.target_slot_id === "workbench.main")) {
+          throw new Error(`Directory target is not a declared stage of ${contribution_id}: ${stage}`);
+        }
+        const installed = projection ? { owner, page: projection + (directory ? "&directory=" + encodeURIComponent(surface) : "") } : undefined;
+        return renderPluginFrameSurface({ request: (own as UiPageData | null)?.request, query: Boolean(manifest && stageDataAction(manifest)) },
+          stage === "workbench" ? owner : `${owner}:${stage}`, title, !directory, false, owner, mount, owner,
+          options?.producer, false, installed, directory ? undefined : manifest?.ui.help);
+      }
+      const html = draw({ contribution_id, surface, model: publishing ? scoped : own });
       const surfaceMount = Boolean(client?.clientMounts === "surfaces" && client.hasClient);
       const frameMain = Boolean(descriptor?.target_slot_id === "workbench.main" && (options?.producer || client?.hasClient));
       const externalPanel = options?.producer && !client && descriptor?.target_slot_id === "workbench.directory";
@@ -184,7 +200,7 @@ export function renderDeclaredStages({ enabled, hostSurfaces = false, rendered, 
     const selected = stageSurfaceDescriptors(entry.manifest, contribution);
     if (selected.every(item => rendered.some(prior => prior.contribution_id === contributionId && prior.surface === item.surface_id))) return [];
     const result = renderStagePage(contribution, model(entry.manifest.plugin_uuid), entry.manifest.plugin_uuid, page_owner === entry.manifest.plugin_uuid,
-      request => renderWorkbenchContribution(request.contribution_id, request.surface, request.model), { manifest: entry.manifest, rendered, client: { hasClient: Boolean(entry.workbench.clientFactory), clientMounts: entry.workbench.clientMounts } });
+      contribution.render && (request => renderWorkbenchContribution(request.contribution_id, request.surface, request.model)), { manifest: entry.manifest, rendered, client: { hasClient: Boolean(entry.workbench.clientFactory), clientMounts: entry.workbench.clientMounts } });
     if (result.page) page = result.page;
     if (result.panels) panels[entry.manifest.plugin_uuid] = result.panels;
     if (result.overlays) overlays.push(result.overlays);

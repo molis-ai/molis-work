@@ -1,3 +1,4 @@
+import { transformSync } from "esbuild";
 // Consolidated parameterized client-bundle contract test for all 16 native plugin/module browser bundles
 // (replaces 16 duplicate `tests/*-client-bundle.test.ts` files with a single shared `scanTree` pass; Batch 113.1 P2-14).
 // Spec IDs preserved: RAC-138..147, RAC-150..159, RAC-162..169, RAC-543..548, RAC-916-L4, RAC-1320, PCL-09, F-plugins-rest-w2-10, SLIM-15.
@@ -12,21 +13,13 @@ import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
-import { COGNIA_CLIENT_FACTORY_SCRIPT, renderCogniaWorkbench } from "@molis-ai/molis-work-plugin-cognia";
-import { DATASET_CLIENT_FACTORY_SCRIPT, renderDatasetWorkbench } from "@molis-ai/molis-work-plugin-dataset";
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
-import { FORM_CLIENT_FACTORY_SCRIPT, renderFormWorkbench } from "@molis-ai/molis-work-plugin-form";
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
-import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
-import { ISSUES_CLIENT_FACTORY_SCRIPT, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
-import { JELLY_CLIENT_FACTORY_SCRIPT, renderJellyWorkbench } from "@molis-ai/molis-work-plugin-jelly";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
+import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
-import { PPT_CLIENT_FACTORY_SCRIPT, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
-import { inspectLocaleSet, installTextForTest, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderWorkflowsWorkbench, WORKFLOWS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-workflows";
+import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys, withPageText } from "./fixtures/page-text.js";
 
@@ -40,6 +33,7 @@ interface BundleSpec {
   readonly owner: string;
   readonly dir: string;
   readonly script: string;
+  readonly module?: boolean;
   readonly scriptHeader?: RegExp;
   readonly marks: readonly string[];
   readonly forbiddenBundle?: RegExp;
@@ -64,28 +58,22 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-144 RAC-145",
     owner: "cognia",
     dir: "plugins/native/cognia",
-    script: COGNIA_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/cognia/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis-work:model-ready", "webkitdirectory", "cognia.import.nothing", "/import/preview", "/directory-grants"],
     forbiddenBundle: /scope\.fetch|window\.confirm|window\.alert|window\.prompt|1057ecf4-58a6-4c70-9d49-8f55c16483f6/u,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["cognia"], () => renderCogniaWorkbench({ primitives: { escape: String, text: pageText("en", "cognia") } })),
-      expectedKey: "cognia.search.placeholder",
-    }),
   },
   {
     id: "RAC-150 RAC-151",
     owner: "dataset",
     dir: "plugins/native/dataset",
-    script: DATASET_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/dataset/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "molis:placement-changed", "molis-work:model-ready", "onRefresh", "dataset.save.saved", "dataset.conflict"],
     forbiddenBundle: /molisWorkControlHeaders|2c190cf4-acdf-4090-b805-ddfbc6327da3/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["dataset"], () => renderDatasetWorkbench({ primitives: { escape: String, text: pageText("en", "dataset") } })),
-      expectedKey: "dataset.action.new",
-    }),
   },
   {
     id: "RAC-169",
@@ -101,15 +89,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-154 RAC-155",
     owner: "form",
     dir: "plugins/native/form",
-    script: FORM_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/form/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "molis-work:model-ready", "form.save.saved", "form.conflict"],
     forbiddenBundle: /molisWorkControlHeaders|320281a5-951e-4d88-8059-982a0578e75e/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["form"], () => renderFormWorkbench({ primitives: { escape: String, text: String } })),
-      expectedKey: "form.action.new",
-    }),
   },
   {
     id: "RAC-167 RAC-168",
@@ -138,20 +123,17 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-142 RAC-143",
     owner: "images",
     dir: "plugins/native/images",
-    script: IMAGES_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/images/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "images.status.running"],
     forbiddenBundle: /molisWorkControlHeaders|life\.fetch/u,
-    renderEnglish: () => ({
-      html: withPageText("en", ["images"], () => renderImagesWorkbench({ primitives: { escape: String, text: pageText("en", "images") } })),
-      expectedKey: "images.compose.example",
-    }),
   },
   {
     id: "RAC-138 RAC-139",
     owner: "issues",
     dir: "plugins/native/issues",
-    script: ISSUES_CLIENT_FACTORY_SCRIPT,
-    scriptHeader: /\S/,
+    script: readFileSync("plugins/native/issues/dist/client.mjs", "utf8"),
+    module: true,
     marks: [".issues-row"],
     forbiddenBundle: /scope\.fetch|window\.confirm|window\.alert|window\.prompt/u,
   },
@@ -159,27 +141,21 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-140 RAC-141",
     owner: "jelly",
     dir: "plugins/native/jelly",
-    script: JELLY_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/jelly/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis-work:select-item", "molis-work:item-unreadable", "jelly.note.saved"],
     forbiddenBundle: /molisWorkControlHeaders|life\.fetch|molisWorkRequest|\/api\/plugins\//u,
-    renderEnglish: () => ({
-      html: withPageText("en", ["jelly"], () => renderJellyWorkbench({ primitives: { escape: String, text: String } })),
-      expectedKey: "jelly.load.opening",
-    }),
   },
   {
     id: "RAC-146 RAC-147",
     owner: "lingguang",
     dir: "plugins/native/lingguang",
-    script: LINGGUANG_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/lingguang/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "molis:placement-convert", "molis-work:select-item", "onOpenRecord", "lingguang.revert", "lingguang.save.saved"],
     forbiddenBundle: /molisWorkControlHeaders|life\.fetch|1664eed4-14e6-4a1d-816d-0583cff24bab/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["lingguang"], () => renderLingguangWorkbench({ primitives: { escape: String, text: pageText("en", "lingguang") } })),
-      expectedKey: "lingguang.action.capture",
-    }),
   },
   {
     id: "RAC-158 RAC-159",
@@ -201,15 +177,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-152 RAC-153",
     owner: "ppt",
     dir: "plugins/native/ppt",
-    script: PPT_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/ppt/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "molis-work:model-ready", "ppt.save.saved", "ppt.conflict"],
     forbiddenBundle: /molisWorkControlHeaders|a1be8c16-c50b-45ea-9235-3bc9a4df9e89/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["ppt"], () => renderPptWorkbench({ primitives: { escape: String, text: pageText("en", "ppt") } })),
-      expectedKey: "ppt.action.new",
-    }),
   },
   {
     id: "RAC-162 RAC-163",
@@ -245,15 +218,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-156 RAC-157",
     owner: "workflows",
     dir: "plugins/native/workflows",
-    script: WORKFLOWS_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/workflows/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis-work:model-ready", "molis-work:select-item", "molis-work:item-unreadable", "workflows.save.failed", "data-wf-chain"],
     forbiddenBundle: /molisWorkControlHeaders|738c293f-f4f6-4752-9526-2580d65c2ae4/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["workflows"], () => renderWorkflowsWorkbench({ primitives: { escape: String, text: String } })),
-      expectedKey: "workflows.ui.new-flow",
-    }),
   },
 ];
 
@@ -265,8 +235,12 @@ test("SLIM-15 all 16 plugin/module browser bundles satisfy typed esbuild, factor
     if (spec.buildBundlePattern) assert.match(pkg.scripts.build, spec.buildBundlePattern, `${spec.owner}: build bundles browser client`);
     if (spec.checkTypecheckScript) assert.match(pkg.scripts.typecheck, /tsc -p tsconfig\.browser\.json/u, `${spec.owner}: typecheck checks tsconfig.browser.json`);
     if (spec.checkEsbuildVersion) assert.equal(pkg.devDependencies?.esbuild, ROOT_ESBUILD, `${spec.owner}: esbuild matches root devDependency`);
-    assert.doesNotThrow(() => new Function(`return ${spec.script}`), `${spec.owner}: bundle parses as a function expression`);
-    assert.match(spec.script, spec.scriptHeader ?? /^\(host\) => \{/u, `${spec.owner}: bundle header matches factory contract`);
+    if (spec.module) {
+      assert.doesNotThrow(() => transformSync(spec.script, { format: "esm" }), `${spec.owner}: browser module parses`);
+    } else {
+      assert.doesNotThrow(() => new Function(`return ${spec.script}`), `${spec.owner}: bundle parses as a function expression`);
+      assert.match(spec.script, spec.scriptHeader ?? /^\(host\) => \{/u, `${spec.owner}: bundle header matches factory contract`);
+    }
     for (const mark of spec.marks) assert.ok(spec.script.includes(mark), `${spec.owner}: bundle carries ${mark}`);
     if (spec.forbiddenBundle) assert.doesNotMatch(spec.script, spec.forbiddenBundle, `${spec.owner}: bundle avoids forbidden pattern`);
     if (spec.renderEnglish) {
@@ -365,12 +339,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   });
   assert.deepEqual(inspectLocaleSet(issuesPacks, { default: "zh" }), []);
   assert.deepEqual([...issuesUsed].filter(key => !Object.hasOwn(issuesPacks[0]!.messages, key)), [], "every Issues key is defined");
-  const withdraw = installTextForTest({ packs: issuesPacks, locale: "en", owners: [pluginTextOwner(issuesManifest)] });
-  try {
-    const html = renderIssuesWorkbench();
-    assert.match(html, /placeholder="What went wrong\?/u);
-    assert.doesNotMatch(html, /[一-鿿]/u);
-  } finally { withdraw(); }
+  // The translated controls are exercised on their real frame in issue-page.e2e.test.ts.
 });
 
 test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => {

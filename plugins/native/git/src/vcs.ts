@@ -18,9 +18,9 @@ export interface GitRunFailure {
 // Held beside the error, not in its details: details reach whoever called the action, and a program's output stays with Git.
 const runFailures = new WeakMap<object, GitRunFailure>();
 
-/** A run that answered with a non-zero exit (`git.run_failed`), its message the last lines the program wrote to stderr. */
+/** A non-zero exit. Repository contents and credentials in program output stay in the private run record. */
 export function gitRunFailed(failure: GitRunFailure): Error {
-  const error = gitErrors.run_failed(failure.stderr.trim().split("\n").filter(Boolean).slice(-6).join("\n") || "命令没有成功");
+  const error = gitErrors.run_failed(`Git command exited with status ${failure.exit_code}`, { key: "git.error.command-failed" });
   runFailures.set(error, failure);
   return error;
 }

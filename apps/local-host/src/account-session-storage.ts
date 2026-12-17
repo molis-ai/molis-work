@@ -19,14 +19,14 @@ export function createHostAccountStorage(home: string, config: AccountEnvironmen
         if (text === null) return null;
         if (text.length > 64_000) throw new Error("Account session storage is invalid");
         return JSON.parse(text);
-      } catch { throw accountErrors.unavailable("Account session storage could not be read", { reason: "credential_store" }); }
+      } catch { throw accountErrors.unavailable("Account session storage could not be read", { key: "common.error.account-credential-store" }, { reason: "credential_store" }); }
     },
     write(record) {
       try {
         const text = JSON.stringify(record);
         if (text === undefined || text.length > 64_000) throw new Error("Account session storage is invalid");
         secrets.put(reference, text);
-      } catch { throw accountErrors.unavailable("Account session storage could not be saved", { reason: "credential_store" }); }
+      } catch { throw accountErrors.unavailable("Account session storage could not be saved", { key: "common.error.account-credential-store" }, { reason: "credential_store" }); }
     },
   };
 }

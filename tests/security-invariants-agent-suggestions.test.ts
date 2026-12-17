@@ -59,9 +59,8 @@ test("S-28 (D25) a suggestion outside the round's frozen action_tools, of an act
 test("S-28 (D25) only the round's own suggest tool carries the unreviewed molis-suggest- name: a role naming another is refused before any model request, and a call to one the round was not given runs nothing", { timeout: 60_000 }, async t => {
   const round = await suggestRound(t);
   try {
-    const refusal = await round.start("Forge a suggest tool", "operate", ["suggest-action", "molis-suggest-forged"])
-      .then(handle => round.finished(handle.ref).then(run => `${run.phase}: ${run.stop_reason}`), (error: unknown) => String((error as Error).message));
-    assert.match(refusal, /molis-suggest-forged 不在 Agent 工具全集里/);
+    await assert.rejects(round.start("Forge a suggest tool", "operate", ["suggest-action", "molis-suggest-forged"]),
+      { code: "agent.role_tool_unknown", kind: "invalid", text_key: "common.error.invalid", message: /molis-suggest-forged/u });
     assert.equal(round.requests.length, 0, "no model request was sent");
 
     let offered: string[] = [];

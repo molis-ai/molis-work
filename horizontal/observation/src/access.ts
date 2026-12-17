@@ -18,7 +18,7 @@ export function isPersonCaller(caller: ActionCallContext): boolean {
 /** Assert the caller is the local person themselves (never delegated, never a scene or runtime audience). */
 export function assertPersonCaller(caller: ActionCallContext): void {
   if (!isPersonCaller(caller)) {
-    throw observationErrors.forbidden("只有本人能管理工作记录设置与清理");
+    throw observationErrors.forbidden("Observation management requires the direct user", { key: "workbench.observation.error.manage-person-only" });
   }
 }
 
@@ -30,11 +30,18 @@ export function authorizeObservationUse(caller: ActionCallContext, requested: Ob
   const isPerson = isPersonCaller(caller);
   const effective: ObservationUse = requested ?? (isPerson ? "lookback" : "assistant");
   if (!isPerson && effective === "lookback") {
-    throw observationErrors.forbidden("只有本人能以本机回看用途读取工作记录");
+    throw observationErrors.forbidden("Local lookback requires the direct user", { key: "workbench.observation.error.lookback-person-only" });
   }
   const uses = usesViewOf(stored);
   if (!uses[effective]) {
-    throw observationErrors.use_disabled(`工作记录用途「${effective}」当前未开启`);
+    const keys = {
+      lookback: "common.error.forbidden",
+      assistant: "workbench.observation.error.assistant-disabled",
+      evaluation: "workbench.observation.error.evaluation-disabled",
+      export: "workbench.observation.error.export-disabled",
+      upload: "workbench.observation.error.upload-disabled",
+    } as const satisfies Record<ObservationUse, string>;
+    throw observationErrors.use_disabled(`Observation use disabled: ${effective}`, { key: keys[effective] });
   }
   return effective;
 }
@@ -67,16 +74,16 @@ export async function authorizeObservationScope(
 
   if (!isPerson) {
     if (input.all_projects === true) {
-      throw observationErrors.forbidden("只有本人能跨项目读取工作记录");
+      throw observationErrors.forbidden("Cross-project observation reads require the direct user", { key: "workbench.observation.error.cross-project-person-only" });
     }
     if (caller.project_id === null) {
-      throw observationErrors.forbidden("非项目上下文的调用不能读取工作记录");
+      throw observationErrors.forbidden("Observation read requires a project", { key: "common.error.forbidden" });
     }
     if (input.project_id !== undefined && input.project_id !== caller.project_id) {
-      throw observationErrors.forbidden("不能读取当前项目以外的工作记录");
+      throw observationErrors.forbidden("Observation read outside caller project", { key: "workbench.observation.error.outside-project" });
     }
     if (readable && !readable.has(caller.project_id)) {
-      throw observationErrors.forbidden("当前项目正在关闭或已不可读");
+      throw observationErrors.forbidden("Current project closing or unreadable", { key: "workbench.observation.error.project-unavailable" });
     }
     return { kind: "single", project_id: caller.project_id };
   }
@@ -87,7 +94,7 @@ export async function authorizeObservationScope(
   }
   if (typeof input.project_id === "string") {
     if (readable && !readable.has(input.project_id)) {
-      throw observationErrors.forbidden("所选项目不存在、已删除或正在关闭");
+      throw observationErrors.forbidden("Selected project missing or closing", { key: "workbench.observation.error.project-unavailable" });
     }
     return { kind: "single", project_id: input.project_id };
   }
@@ -95,7 +102,7 @@ export async function authorizeObservationScope(
     return readable ? { kind: "projects_and_home", project_ids: [...readable] } : { kind: "unrestricted_all" };
   }
   if (readable && !readable.has(caller.project_id)) {
-    throw observationErrors.forbidden("当前项目正在关闭或已不可读");
+    throw observationErrors.forbidden("Current project closing or unreadable", { key: "workbench.observation.error.project-unavailable" });
   }
   return { kind: "single", project_id: caller.project_id };
 }
@@ -112,15 +119,15 @@ export async function authorizeRecordProject(
   const readable = await resolveLiveReadableProjects(env);
   if (!isPerson) {
     if (caller.project_id === null || recordProjectId === null || recordProjectId !== caller.project_id) {
-      throw observationErrors.forbidden("不能读取当前项目以外的工作记录证据");
+      throw observationErrors.forbidden("Evidence requested outside caller project", { key: "workbench.observation.error.outside-project" });
     }
     if (readable && !readable.has(caller.project_id)) {
-      throw observationErrors.forbidden("当前项目正在关闭或已不可读");
+      throw observationErrors.forbidden("Current project closing or unreadable", { key: "workbench.observation.error.project-unavailable" });
     }
     return;
   }
   if (recordProjectId !== null && readable && !readable.has(recordProjectId)) {
-    throw observationErrors.forbidden("该记录所属项目已删除或正在关闭");
+    throw observationErrors.forbidden("Record project deleted or closing", { key: "workbench.observation.error.project-unavailable" });
   }
 }
 

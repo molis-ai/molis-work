@@ -7,7 +7,7 @@ import { materialSelection, resolveMaterials, resolveSupplementMaterials, savedM
 import { planForExecution } from "./plans.js";
 import { type Capabilities, type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
 import { codingActions, codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
-import { codingError, codingFailure, codingText } from "./words.js";
+import { codingErrors, codingText } from "./words.js";
 import { bodyOf, skillSelection, mcpSelection, mcpSources, unlessMissing } from "./route-selections.js";
 import type { CodingExecution } from "./routes.js";
 import { checkRoundNotices, roundImages, chosenEffort, nextConfiguration, runControl, text, filled, codingBudgetSelection } from "./run-inputs.js";
@@ -15,7 +15,6 @@ import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } fro
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
-import { modelUnavailableMessage } from "./models.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors } from "./store-errors.js";
 import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
@@ -129,7 +128,7 @@ async function readWorkspaceEnvironment(
 /** The workspace a send names, as the directory it will run in. */
 const directoryOf = async (api: Capabilities, workspaceId: unknown) => {
   const workspace = (await projectFolders(api)).find(entry => entry.workspace_id === workspaceId);
-  if (!workspace?.realpath_verified) throw codingError(codingSessionErrors.choose_workspace, "coding.server.choose-workspace");
+  if (!workspace?.realpath_verified) throw codingSessionErrors.choose_workspace("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
   return workspace.canonical_path;
 };
 /** Other conversations under way that overlap what a send names: its text, and its plan's steps when it runs one. */
@@ -160,7 +159,7 @@ const ROUTES: RouteMaker[] = [
   }),
   a => a.route("coding.list-sessions", async (request, _api, execution, beforeWrite) => {
     const archived = request.query.archived;
-    if (archived !== "true" && archived !== "false") throw new ActionError("actions.input_invalid", "请选择活动或已归档会话");
+    if (archived !== "true" && archived !== "false") throw new ActionError("actions.input_invalid", "Invalid session archive filter", { text_key: "coding.error.session-filter" });
     beforeWrite.assert_current();
     const page = execution.sessions.page(a.projectId, archived === "true",
       { cursor: request.query.cursor ?? null, ...(request.query.page_size === undefined ? {} : { page_size: Number(request.query.page_size) }) });
@@ -258,8 +257,8 @@ const ROUTES: RouteMaker[] = [
     return route("coding.compact-next", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
       const on = bodyOf(request).on;
-      if (typeof on !== "boolean") throw codingError(codingSessionErrors.compact_unclear, "coding.server.compact-unclear");
-      if (on && !record.runtime_session_id) throw codingError(codingSessionErrors.compact_nothing, "coding.server.compact-nothing");
+      if (typeof on !== "boolean") throw codingSessionErrors.compact_unclear("Expected a boolean compaction flag", { key: "common.error.invalid" });
+      if (on && !record.runtime_session_id) throw codingSessionErrors.compact_nothing("Session has no context to compact", { key: "coding.server.compact-nothing" });
       await beforeWrite(); beforeWrite.assert_current();
       if (on) context.services!.storage!.set(`compact-next:${record.session_id}`, "1");
       else context.services!.storage!.delete(`compact-next:${record.session_id}`);
@@ -272,10 +271,10 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution);
       const body = bodyOf(request);
       if (typeof body.archive === "boolean") return { session: await changeCodingSessionLifecycle(a, execution, record, body.archive, beforeWrite) };
-      if (record.archived) throw codingError(codingSessionErrors.archived_edit, "coding.server.archived-edit");
+      if (record.archived) throw codingSessionErrors.archived_edit("Cannot edit an archived session", { key: "coding.server.archived-edit" });
       const inputPatch=codingInputPatch(body);
       const materials = body.materials === undefined ? undefined : materialSelection(body.materials);
-      if (materials && busy.has(record.session_id)) throw codingError(codingSessionErrors.materials_busy, "coding.server.materials-busy");
+      if (materials && busy.has(record.session_id)) throw codingSessionErrors.materials_busy("Cannot change materials during submission or delivery", { key: "coding.server.materials-busy" });
       const configuration = body.configuration === undefined ? undefined : nextConfiguration(body.configuration);
       const picked = body.character === undefined ? undefined : characterSelection(body.character);
       // Keep the checked role reference and its title. The Host reads current content when the next round begins.
@@ -310,33 +309,33 @@ const ROUTES: RouteMaker[] = [
     const { context, projectId, busy, route } = a;
     return route("coding.start-run", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (record.archived) throw codingError(codingSessionErrors.archived_run, "coding.server.archived-run");
-      if (busy.has(record.session_id)) throw codingError(codingStoreErrors.session_busy, "coding.server.busy");
+      if (record.archived) throw codingSessionErrors.archived_run("Cannot start a round in an archived session", { key: "coding.server.archived-run" });
+      if (busy.has(record.session_id)) throw codingStoreErrors.session_busy("A submission is in progress", { key: "coding.server.busy" });
       busy.add(record.session_id);
       try {
         const body = bodyOf(request);
         // Only the activation's own wake loop can supply a stored origin or a wait outcome.
         if (body.resumes !== undefined)
-          throw codingFailure("coding.server.no-run-record");
+          throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from || body.nudge_reply !== undefined
           || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
           || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
           || body.executor_material !== undefined || body.resume_answer !== undefined))
-          throw codingFailure("coding.server.no-run-record");
+          throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
           "origin_task", "reask", "nudge_reply", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
-          throw codingFailure("coding.turn.redo-unavailable");
+          throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {
           if (record.state !== "queued" && error?.code === "actions.dependency_missing") return undefined;
           throw error;
         });
-        if (wait) throw codingError(codingSessionErrors.waiting, "coding.server.waiting");
+        if (wait) throw codingSessionErrors.waiting("Session has an open wait", { key: "coding.server.waiting" });
         // "等它完成后再开始": the round is held as an item waiting on the other work, and starts on its own when it is done.
         if (typeof body.wait_for === "string") {
           checkRoundNotices(body);
-          if (["running", "paused", "waiting-answer", "waiting-approval"].includes(record.state)) throw codingError(codingSessionErrors.wait_round_open, "coding.server.wait-round-open");
+          if (["running", "paused", "waiting-answer", "waiting-approval"].includes(record.state)) throw codingSessionErrors.wait_round_open("Cannot queue a wait with an active round", { key: "coding.server.wait-round-open" });
           const role = roleForIntent(body.intent);
           const savedInput = execution.sessions.inputs.read(record.session_id);
           roundImages(body.images);
@@ -348,18 +347,16 @@ const ROUTES: RouteMaker[] = [
               ...noticeFields(body.material_notice_offsets) }) || codingText("coding.turn.material");
           const workspaces = await projectFolders(api!);
           const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
-          if (!workspace?.realpath_verified) throw codingError(codingSessionErrors.choose_workspace, "coding.server.choose-workspace");
+          if (!workspace?.realpath_verified) throw codingSessionErrors.choose_workspace("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
           const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
           const directory = tree?.canonical_path ?? workspace.canonical_path;
           if (role === "writers") codingWriterAssignments(body.writer_assignments, true);
-          else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
-          const model = execution.models.list().find(entry => entry.provider_id === body.provider_id && entry.model_id === body.model_id);
-          const modelRefusal = model ? execution.models.unavailable(model) : modelUnavailableMessage();
-          if (!model || modelRefusal !== undefined) throw new ActionError("actions.input_invalid", modelRefusal ?? modelUnavailableMessage());
+          else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingErrors.invalid("Writer assignments require parallel mode", { key: "coding.server.parallel-only" });
+          const model = execution.models.requireChoice(body.provider_id, body.model_id);
           chosenEffort(body, model);
           const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
           const availability = roles.find(entry => entry.role_id === role);
-          if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", availability.reason) : codingFailure("coding.server.role-unavailable");
+          if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", "Selected role is unavailable", { text_key: "coding.server.role-unavailable" }) : codingErrors.invalid("Selected role is unavailable", { key: "coding.server.role-unavailable" });
           if (body.character !== undefined) characterSelection(body.character);
           if (body.character_skill_ids !== undefined) characterSkillSelection(body.character_skill_ids);
           if (body.action_tools !== undefined) parseExactActionReferences(body.action_tools);
@@ -368,7 +365,7 @@ const ROUTES: RouteMaker[] = [
           mcpSources(body.mcp_sources ?? []);
           const { overlaps } = await overlapsFor(a, api!, execution, record, body, beforeWrite, directory);
           const target = overlaps.find(overlap => overlap.runtime_session_id === body.wait_for);
-          if (!target) throw codingError(codingSessionErrors.wait_target_gone, "coding.server.wait-target-gone");
+          if (!target) throw codingSessionErrors.wait_target_gone("Wait target ended or no longer overlaps", { key: "coding.server.wait-target-gone" });
           // A wait is already a business write. Refuse unreadable selections before creating its Session or queue item;
           // the queued round reads these same references again with its authority when it can actually start.
           const materials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
@@ -382,7 +379,7 @@ const ROUTES: RouteMaker[] = [
           const rest = { ...sent, materials, ...(tree ? { worktree_id: tree.worktree_id } : {}) };
           // A cell on this conversation's board waits on that conversation; the send is kept here, by the wait, to start when it is done.
           const item = await codingActions(context, beforeWrite).invoke(agent.queueProjectRound, [record.runtime_id, { session, directory, task, after: target.runtime_session_id, title: record.title }]);
-          if (!item.wait_id) throw codingError(codingSessionErrors.wait_target_gone, "coding.server.wait-target-gone");
+          if (!item.wait_id) throw codingSessionErrors.wait_target_gone("Wait target ended or no longer overlaps", { key: "coding.server.wait-target-gone" });
           await beforeWrite(); beforeWrite.assert_current();
           a.waits.keepQueued(item.wait_id, rest);
           const cleared_input_revision = !plan && savedInput.draft === body.task && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
@@ -412,7 +409,7 @@ const ROUTES: RouteMaker[] = [
     const { projectId, busy, route } = a;
     return route("coding.queued-round", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution), wait = await a.waits.openWaitOf(record), action = bodyOf(request).action;
-      if (!wait || wait.wait.wait_id !== bodyOf(request).wait_id) throw codingError(codingSessionErrors.not_waiting, "coding.server.not-waiting");
+      if (!wait || wait.wait.wait_id !== bodyOf(request).wait_id) throw codingSessionErrors.not_waiting("Session is not waiting on this request", { key: "coding.server.not-waiting" });
       if (action === "cancel") {
         // Giving up a wait for an answer withdraws the request; for the person's own queue, its cell goes.
         await a.waits.cancel(record, wait, beforeWrite);
@@ -427,8 +424,8 @@ const ROUTES: RouteMaker[] = [
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
         return { cancelled: true };
       }
-      if (action !== "start") throw codingError(codingSessionErrors.wait_choose, "coding.server.wait-choose");
-      if (busy.has(record.session_id)) throw codingError(codingStoreErrors.session_busy, "coding.server.busy");
+      if (action !== "start") throw codingSessionErrors.wait_choose("Unknown wait action", { key: "coding.server.wait-choose" });
+      if (busy.has(record.session_id)) throw codingStoreErrors.session_busy("A submission is in progress", { key: "coding.server.busy" });
       busy.add(record.session_id);
       try {
         return await a.waits.goOn(api, execution, record, wait, beforeWrite);
@@ -453,12 +450,12 @@ const ROUTES: RouteMaker[] = [
     const { context, route, busy } = a;
     return route("coding.control-run", async (request, api, execution, beforeWrite) => {
       const record = selected(a, request, execution);
-      if (!record.runtime_session_id) throw codingError(codingSessionErrors.never_run, "coding.server.never-run");
+      if (!record.runtime_session_id) throw codingSessionErrors.never_run("Session has no execution", { key: "coding.server.session-no-run" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(context, beforeWrite).invoke(agent.readSession, [session]);
       const body = bodyOf(request);
       const run = snapshot.runs.find((entry) => entry.run_id === body.run_id);
-      if (!run) throw codingError(codingRunErrors.run_not_found, "coding.server.run-not-found");
+      if (!run) throw codingRunErrors.run_not_found("Session run not found", { key: "coding.server.run-not-found" });
       const control = await runControl(body, async () => execution.models.list());
       if (control.kind === "steer") {
         const materials = await resolveSupplementMaterials(context, control.materials, codingActionControl(beforeWrite));
@@ -467,14 +464,14 @@ const ROUTES: RouteMaker[] = [
       }
       if (control.kind === "withdraw") return { accepted: true, withdrawn: await context.services!.actions!.invoke(agentInputActions.withdraw, { ...session, run_id: run.run_id, input_id: control.input_id }, codingActionControl(beforeWrite)) };
       const view = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, run]);
-      if (isTerminalAgentPhase(view.phase)) throw codingError(codingRunErrors.round_ended, "coding.server.round-ended");
+      if (isTerminalAgentPhase(view.phase)) throw codingRunErrors.round_ended("Round has already ended", { key: "coding.server.round-ended" });
       const question = control.kind === "answer" ? view.awaiting_input.find(item => item.pending_id === control.pending_id) : undefined;
-      await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string; message?: string; details?: unknown; problems?: unknown }) => {
+      await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string; details?: unknown; problems?: unknown }) => {
         // A refused answer carries the questions it answered inside `details` so they survive ExtensionHost IPC and each field's line names the limit it crossed.
         if (error?.code === "agent.answer_invalid" && question?.questions) {
           const base = error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details as Record<string, unknown> : {};
           const problems = Array.isArray(error.problems) ? error.problems : Array.isArray(base.problems) ? base.problems : undefined;
-          throw new ActionError("agent.answer_invalid", error.message || "", { kind: "invalid", details: { ...base, ...(problems ? { problems } : {}), questions: question.questions } });
+          throw new ActionError("agent.answer_invalid", "Agent rejected the submitted answer", { kind: "invalid", text_key: "coding.server.answer-shape", details: { ...base, ...(problems ? { problems } : {}), questions: question.questions } });
         }
         throw error;
       });

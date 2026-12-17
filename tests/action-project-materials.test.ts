@@ -334,7 +334,7 @@ test("SSC-12, SSC-25: recent materials come back with an origin read just now an
 
 test("the refusals are declared codes of one error model, not error classes", () => {
   const cases = [
-    [projectDirectoryErrors.directory_read_only("x", { workspace_id: "ws1" }), "projects.directory_read_only", "forbidden"],
+    [projectDirectoryErrors.directory_read_only("x", undefined, { workspace_id: "ws1" }), "projects.directory_read_only", "forbidden"],
     [projectDirectoryErrors.directory_missing("x"), "projects.directory_missing", "not_found"],
     [projectDirectoryErrors.directory_unmapped("x"), "projects.directory_unmapped", "not_found"],
     [projectDirectoryErrors.directory_revoked("x"), "projects.directory_revoked", "forbidden"],

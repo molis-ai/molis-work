@@ -61,7 +61,7 @@ test("binding changes and deletion atomically preserve metadata, events, Ledger 
     const bind = (projectId: string, id = "first") => catalog.bindRuntimeContext({
       context: context(id), project_id: projectId, actor_id: "changing-user" });
     const unbind = () => catalog.unbindRuntimeContext({ context: context("first"), actor_id: "changing-user" });
-    assert.throws(() => bind("project-does-not-exist", "missing"), /项目/);
+    assert.throws(() => bind("project-does-not-exist", "missing"), { code: "catalog.project_not_found", text_key: "workbench.index.project-not-found" });
     assert.deepEqual(catalog.listRuntimeContextBindings(), data.bindings);
     assert.deepEqual(catalog.listRuntimeContextBindingEvents(), data.events);
     assert.equal(ledger.query.list(access).length, 2);

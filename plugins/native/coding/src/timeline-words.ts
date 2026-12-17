@@ -1,4 +1,13 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+
+/** What a run or subagent says about its failure, all structured: the explanation is read from these and nothing else. */
+export interface FailureFacts {
+  readonly error_code?: string;
+  readonly stop_category?: AgentStopCategory;
+  readonly model_failure?: ModelProviderCheckReason;
+}
 /**
  * The words the Coding timeline reads tool calls and failures with, from Coding's language files.
  */
@@ -19,6 +28,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     compact: "coding.call.compact",
     continue: "coding.call.continue",
     correct: "coding.call.correct",
+    subagent: "coding.field.subtask",
     dispatch: "coding.call.dispatch",
     edit: "coding.call.edit",
     glob: "coding.call.glob",
@@ -46,6 +56,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     compact: "coding.call.compact.doing",
     continue: "coding.call.continue.doing",
     correct: "coding.call.correct.doing",
+    subagent: "coding.call.subagent.doing",
     dispatch: "coding.call.dispatch.doing",
     edit: "coding.call.edit.doing",
     glob: "coding.call.glob.doing",
@@ -105,6 +116,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     list, "list-directory": list,
     "ask-user": kind("ask", "question"),
     reasoning: kind("think", "sparkles", ""),
+    subagent: kind("subagent", "workflow", ""),
     "dispatch-subagent": kind("dispatch", "workflow"),
     "await-subagents": kind("await-subagents", "clock", ""),
     "steer-subagent": kind("steer", "workflow"),
@@ -142,6 +154,8 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     context: ["coding.failure.context", "coding.failure.context.hint"],
     credential: ["coding.failure.credential", "coding.failure.credential.hint"],
     denied: ["coding.failure.denied", "coding.failure.denied.hint"],
+    permission: ["coding.failure.permission", "coding.failure.permission.hint"],
+    quota: ["coding.failure.quota", "coding.failure.quota.hint"],
     "rate-limit": ["coding.failure.rate-limit", "coding.failure.rate-limit.hint"],
     server: ["coding.failure.server", "coding.failure.server.hint"],
     provider: ["coding.failure.provider", "coding.failure.provider.hint"],
@@ -153,60 +167,60 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     response: ["coding.failure.response", "coding.failure.response.hint"],
     refused: ["coding.failure.refused", "coding.failure.refused.hint"],
     truncated: ["coding.failure.truncated", "coding.failure.truncated.hint"],
+    guardrail: ["coding.failure.guardrail", "coding.failure.guardrail.hint"],
+    "guardrail-error": ["coding.failure.guardrail-error", "coding.failure.guardrail-error.hint"],
+    protected: ["coding.failure.protected", "coding.failure.protected.hint"],
+    storage: ["coding.failure.storage", "coding.failure.storage.hint"],
+    memory: ["coding.failure.memory", "coding.failure.memory.hint"],
+    "compaction-cancelled": ["coding.failure.compaction-cancelled", "coding.failure.compaction-cancelled.hint"],
+    unconfirmed: ["coding.failure.unconfirmed", "coding.failure.unconfirmed.hint"],
+    question: ["coding.failure.question", "coding.failure.question.hint"],
+    suggestion: ["coding.failure.suggestion", "coding.failure.suggestion.hint"],
+    supplement: ["coding.failure.supplement", "coding.failure.supplement.hint"],
+    interrupted: ["coding.failure.interrupted", "coding.failure.interrupted.hint"],
   } as const;
   type FailureKind = keyof typeof FAILURE_KEYS;
-  // Specific runtime error codes take priority when finer than `stop_category` (e.g. `CREDENTIAL_*` vs `auth`,
-  // `RESOURCE_LIMIT_EXCEEDED` vs `model-error`, `EFFECT_NOT_AUTHORIZED`).
+  // Why the provider failed a model call is the platform's reading (`model_failure`, the same for a single call); Coding only says it.
+  const MODEL_FAILURE: Readonly<Record<ModelProviderCheckReason, FailureKind>> = {
+    key_rejected: "denied", permission_denied: "permission", quota_exhausted: "quota", rate_limited: "rate-limit",
+    request_refused: "provider", provider_failed: "server", unreachable: "network", keyless_remote: "provider", timed_out: "timeout",
+    response_invalid: "response", context_overflow: "context", content_refused: "refused", output_truncated: "truncated", check_failed: "provider",
+  };
+  // Runtime codes that are not the provider's and say more than `stop_category` does.
   const SPECIFIC_ERROR_CODE: Readonly<Record<string, FailureKind>> = {
     EFFECT_NOT_AUTHORIZED: "not-authorized",
     RESOURCE_CAPACITY_FULL: "room",
     RESOURCE_LIMIT_EXCEEDED: "too-large",
     CONTEXT_COMPACTION_INVALID: "compaction",
-    MODEL_CONTEXT_OVERFLOW: "context",
-    MODEL_REQUEST_TOO_LARGE: "context",
-    CONTEXT_BUDGET_EXCEEDED: "context",
-    MODEL_RESPONSE_INVALID: "response",
-    MODEL_STRUCTURED_INVALID: "response",
-    MODEL_TOOL_NOT_DECLARED: "response",
-    MODEL_NOT_FOUND: "provider",
-    MODEL_PROTOCOL_UNSUPPORTED: "provider",
-    MODEL_PARAM_UNSUPPORTED: "provider",
-    MODEL_REFUSED: "refused",
-    MODEL_OUTPUT_TRUNCATED: "truncated",
   };
-  const STOP_CATEGORY_FAILURE: Readonly<Record<string, FailureKind>> = {
+  // Every end that is not a plain stop or cancel has its words (those two only restate the round's title).
+  const STOP_CATEGORY_FAILURE: Readonly<Record<Exclude<AgentStopCategory, "stopped" | "cancelled">, FailureKind>> = {
     "model-idle": "quiet",
-    network: "network",
     "time-limit": "timeout",
-    "rate-limit": "rate-limit",
-    "service-unavailable": "server",
-    auth: "denied",
-    "context-overflow": "context",
     "compaction-failed": "compaction",
+    "compaction-cancelled": "compaction-cancelled",
     "room-full": "room",
     "turn-limit": "turns",
     budget: "budget",
-    refused: "refused",
-    "output-truncated": "truncated",
-    "request-refused": "provider",
     "model-error": "provider",
-  };
-  const GENERAL_ERROR_CODE: Readonly<Record<string, FailureKind>> = {
-    MODEL_NETWORK_FAILED: "network",
-    MODEL_HOST_NOT_FOUND: "network",
-    MODEL_TIMEOUT: "timeout",
-    MODEL_AUTH: "denied",
-    MODEL_RATE_LIMITED: "rate-limit",
-    MODEL_UNAVAILABLE: "server",
-    MODEL_HTTP_ERROR: "provider",
-    AGENT_BUDGET_EXCEEDED: "budget",
-    MODEL_BUDGET_EXCEEDED: "budget",
+    "model-failed": "provider",
+    "memory-permission": "memory",
+    interrupted: "interrupted",
+    guardrail: "guardrail",
+    "guardrail-error": "guardrail-error",
+    "outcome-unknown": "unconfirmed",
+    "path-protected": "protected",
+    "storage-unavailable": "storage",
+    "question-unreadable": "question",
+    "suggestion-unreadable": "suggestion",
+    "supplement-unavailable": "supplement",
   };
   /**
-   * Explain a failed run or subagent strictly from its structured `error_code` and `stop_category` fields
-   * (decisions 90 & 97); free-text stop reasons are never parsed with regexes.
+   * Explain a failed run or subagent strictly from its structured fields: the provider's reason, the runtime's code, the stop's
+   * category (decisions 90 & 97); free-text stop reasons are never read.
    */
-  const failureKindOf = (input: { readonly error_code?: string; readonly stop_category?: string }): FailureKind | null => {
+  const failureKindOf = (input: FailureFacts): FailureKind | null => {
+    if (input.model_failure) return MODEL_FAILURE[input.model_failure];
     const code = input.error_code;
     if (code) {
       if (SPECIFIC_ERROR_CODE[code]) return SPECIFIC_ERROR_CODE[code]!;
@@ -214,14 +228,9 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
       if (code.startsWith("CONTEXT_COMPACTION")) return "compaction";
     }
     const category = input.stop_category;
-    if (category && STOP_CATEGORY_FAILURE[category]) return STOP_CATEGORY_FAILURE[category]!;
-    if (code) {
-      if (GENERAL_ERROR_CODE[code]) return GENERAL_ERROR_CODE[code]!;
-      if (code.startsWith("NETWORK_")) return "network";
-    }
-    return null;
+    return category && category !== "stopped" && category !== "cancelled" ? STOP_CATEGORY_FAILURE[category] : null;
   };
-  const explainFailure = (input: { readonly error_code?: string; readonly stop_category?: string }) => {
+  const explainFailure = (input: FailureFacts) => {
     const kind = failureKindOf(input);
     if (!kind) return null;
     return {

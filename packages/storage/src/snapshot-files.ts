@@ -20,12 +20,12 @@ const same = (a: Stats, b: Stats) =>
   a.mtimeMs === b.mtimeMs &&
   a.ctimeMs === b.ctimeMs;
 const invalid = (file: string) =>
-  new ActionError("actions.input_invalid", `快照文件不是稳定的普通文件，或带有链接: ${file}`, {
-    kind: "invalid",
+  new ActionError("actions.input_invalid", `Snapshot source is linked or not a regular file: ${file}`, {
+    kind: "invalid", text_key: "workbench.storage.error.snapshot-file", text_args: { file },
   });
 const changed = (file: string) =>
-  new ActionError("actions.conflict", `快照文件不是稳定的普通文件，或带有链接: ${file}`, {
-    kind: "conflict",
+  new ActionError("actions.conflict", `File changed during snapshot: ${file}`, {
+    kind: "conflict", text_key: "workbench.storage.error.snapshot-changed", text_args: { file },
   });
 
 /** Metadata only: callers must exclude ownership databases before opening any file descriptor. */
@@ -77,8 +77,8 @@ export function readSnapshotFile(file: string, maximumBytes: number): Buffer {
   const { descriptor, before } = openFile(file);
   try {
     if (before.size > maximumBytes)
-      throw new ActionError("actions.input_invalid", `快照元数据超出允许大小: ${file}`, {
-        kind: "invalid",
+      throw new ActionError("actions.input_invalid", `Snapshot metadata exceeds size limit: ${file}`, {
+        kind: "invalid", text_key: "workbench.storage.error.snapshot-too-large", text_args: { file },
       });
     const bytes = Buffer.alloc(before.size);
     let offset = 0;

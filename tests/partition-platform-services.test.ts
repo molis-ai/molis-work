@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { refreshedOverview } from "./fixtures/overview-read.js";
 // The platform services batch 106 adds for the unified partitions (specs/unified-partition-plugins §4.1, §5, §6.1): the due registry with
 // 95-3's seven-day expiry, the evidence ledger, and how both follow a partition's and an installation's lifecycle.
@@ -700,11 +701,11 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.equal(parsed.overview_projection?.rolling_window, true);
   assert.equal(parsed.overview_projection?.event_window_days, 120);
   for (const days of [-1, 0, 1.5, "30"]) {
-    assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], event_window_days: days } })), /event_window_days/u);
+    assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], event_window_days: days } })), declarationRefusal(/event_window_days/u));
   }
   assert.throws(() => assertContributionMatchesManifest(parsed, {}), { code: "plugin.contribution_unredeemed" });
   assert.doesNotThrow(() => assertContributionMatchesManifest(parsed, { onDue: async () => ({}) }));
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], rolling_window: "yes" } })), /rolling_window/u);
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["event"], rolling_window: "yes" } })), declarationRefusal(/rolling_window/u));
   assert.deepEqual(parsed.overview_projection?.title_text, { key: "sample-todo.overview.title" });
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "待办" } } })), "literal TextRef accepted consistently");
   assert.doesNotThrow(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "common.control.confirm" } } })), "common key accepted");
@@ -716,14 +717,14 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
   assert.deepEqual(directoryPackProblems(parsed, { format_version: 1, owner: TODO_PLUGIN, locale: "zh", messages: { "sample-todo.overview.title": "待办" } }, "locales/zh.json"), []);
 
   // Invalid overview_projection.title_text rejected uniformly.
-  assert.throws(() => parsePluginManifest(base({ ui: { contributions: [] }, overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title" } } })), /ui\.locales/u);
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "other.overview.title" } } })), /本插件的键/u);
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", args: [{ name: "n", kind: "number", number: 1 }] } } })), /不接收参数/u);
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", fallback: "备选" } } })), /不接收参数或另一份后备文字/u);
-  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "多行\n标题" } } })), /必须为一行/u);
+  assert.throws(() => parsePluginManifest(base({ ui: { contributions: [] }, overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title" } } })), declarationRefusal(/ui\.locales/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "other.overview.title" } } })), declarationRefusal(/本插件的键/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", args: [{ name: "n", kind: "number", number: 1 }] } } })), declarationRefusal(/不接收参数/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { key: "sample-todo.overview.title", fallback: "备选" } } })), declarationRefusal(/不接收参数或另一份后备文字/u));
+  assert.throws(() => parsePluginManifest(base({ overview_projection: { kinds: ["task"], title_text: { literal: "多行\n标题" } } })), declarationRefusal(/必须为一行/u));
 
   // databases.home is retired under SLIM-05.2; only databases.partition is accepted.
-  assert.throws(() => parsePluginManifest(base({ databases: { partition: todoDb, home: todoDb } })), /只能声明 partition/u);
+  assert.throws(() => parsePluginManifest(base({ databases: { partition: todoDb, home: todoDb } })), declarationRefusal(/只能声明 partition/u, "plugin.manifest_invalid"));
   for (const [why, badSql] of [
     ["DROP TABLE", "CREATE TABLE todos (id TEXT PRIMARY KEY); DROP TABLE other;"],
     ["ATTACH DATABASE", "ATTACH DATABASE ':memory:' AS x; CREATE TABLE todos (id TEXT PRIMARY KEY);"],
@@ -733,15 +734,15 @@ test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overv
     ["CREATE TABLE AS SELECT", "CREATE TABLE todos AS SELECT 1 AS id;"],
     ["unclosed comment", "/* unclosed CREATE TABLE todos (id TEXT PRIMARY KEY);"],
   ] as const) {
-    assert.throws(() => parsePluginManifest(base({ databases: { partition: { ...todoDb, schema: badSql } } })), /databases\.partition\.schema/u, why);
+    assert.throws(() => parsePluginManifest(base({ databases: { partition: { ...todoDb, schema: badSql } } })), declarationRefusal(/databases\.partition\.schema/u, "plugin.manifest_invalid"), why);
   }
 
   // market, dependencies, and push checks.
-  assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), /market/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), /不能写插件自己/u);
-  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), /reason/u);
+  assert.throws(() => parsePluginManifest(base({ market: { category: "unknown" } })), declarationRefusal(/market/u));
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: TODO_PLUGIN, reason: "self" }] })), declarationRefusal(/不能写插件自己/u));
+  assert.throws(() => parsePluginManifest(base({ dependencies: [{ plugin_uuid: "fd13733d-67b3-4d9b-a111-ebe0b8febb87", reason: "   " }] })), declarationRefusal(/reason/u));
   for (const push of [null, {}, { kinds: [] }, { kinds: "todo" }]) {
-    assert.throws(() => parsePluginManifest(base({ push })), { code: "plugin.declaration_invalid", message: /push.*kinds/u });
+    assert.throws(() => parsePluginManifest(base({ push })), declarationRefusal(/push.*kinds/u));
   }
 });
 
@@ -903,7 +904,7 @@ test("S-98: a read-only call can neither hold nor give back, an action that does
       if (inside === "undeclared" && name === "hold") continue;
       const answer = await run(inside, use);
       assert.equal(answer.outcome, "actions.forbidden", `${inside} ${name}: ${JSON.stringify(answer)}`);
-      assert.match(answer.message!, inside === "query" ? /只读调用/ : /evidence:collect/, `${inside} ${name}`);
+      assert.match(answer.message!, inside === "query" ? /^Read-only call cannot/ : /evidence:collect/, `${inside} ${name}`);
     }
   }
   assert.deepEqual([bodies.has(body), bodies.has(loose)], [true, true], "the refused calls deleted nothing");

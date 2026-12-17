@@ -60,7 +60,8 @@ for (const memory of [false, true]) {
       assert.equal(receipt.actor_id, "local-reviewer");
       assert.equal(receipt.reason, input.reason);
       assert.equal(receipt.event_id, rig.bus.log(EVENT_BOARD)[0]!.event_id);
-      assert.throws(() => rig.bus.recover(EVENT_BOARD, "local-reviewer", input), { code: "plugin.event_recovery_changed" });
+      assert.throws(() => rig.bus.recover(EVENT_BOARD, "local-reviewer", input), { code: "plugin.event_recovery_changed",
+        text_key: "workbench.plugin-event-recovery.notification-has-been-handled-no-longer-available-close" });
       await rig.bus.drain();
       assert.equal(rig.count(), decision === "skip" ? 2 : 3);
       assert.equal(rig.bus.cursors(EVENT_BOARD)[0]!.delivered_sequence, 2);
@@ -101,7 +102,7 @@ test("a failed audit insert rolls back the cursor and a competing connection can
 test("wrong project, stale code, stopped installation and unbound history cannot authorize recovery", async t => {
   const rig = await fixture(t), view = rig.bus.recoveries(EVENT_BOARD)[0]!, input = confirmation(view);
   assert.throws(() => rig.bus.recover("other-board", "tester", input), { code: "plugin.event_identity_invalid" });
-  assert.throws(() => rig.bus.recover(EVENT_BOARD, "tester", { ...input, reason: " " }), { code: "plugin.event_recovery_invalid" });
+  assert.throws(() => rig.bus.recover(EVENT_BOARD, "tester", { ...input, reason: " " }), { code: "plugin.event_recovery_invalid", text_key: "workbench.plugin-runtime.error.review-notification" });
   const upgraded = { ...rig.subscriber, manifest: { ...rig.subscriber.manifest, name: "Replaced subscriber" } };
   await rig.supervisor.upgrade(EVENT_SUBSCRIBER, upgraded);
   assert.throws(() => rig.bus.recover(EVENT_BOARD, "tester", input), { code: "plugin.event_recovery_changed" });

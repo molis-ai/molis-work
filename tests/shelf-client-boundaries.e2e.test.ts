@@ -39,7 +39,7 @@ async function openShelfBrowser(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "shelf-client-boundaries-"));
   const shelf = openShelfService(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home));
   await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
-  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "请先配置 AI 模型" }))) }));
+  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.model_required", reason: "No usable test model", text_key: "common.error.model-required" }))) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
   let delayNextFile: (() => Promise<void>) | undefined;

@@ -6,6 +6,7 @@
  * deadline rejects the request in flight and is marked dead; a later call starts a fresh one.
  */
 
+import { CheckCauseError } from "./check-cause.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 
@@ -74,7 +75,6 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
   let documentVersion = 0;
   let buffer = Buffer.alloc(0);
   let alive = child.exitCode === null;
-  let stderr = "";
   const listeners = new Set<(method: string, params: unknown) => void>();
   const failAll = (error: Error) => {
     for (const [id, held] of pending) { held.cleanup(); held.reject(error); pending.delete(id); }
@@ -131,15 +131,15 @@ export function connectLanguageServer(child: ChildProcess, timeoutMs?: number): 
         if (held === undefined) continue;
         pending.delete(message.id);
         held.cleanup();
-        if (message.error !== undefined) held.reject(new Error(message.error.message ?? "the language server answered an error"));
+        if (message.error !== undefined) held.reject(new CheckCauseError("failed", "Language server rejected a request", { report: typeof message.error?.message === "string" ? message.error.message : "" }));
         else held.resolve(message.result);
       }
     }
   });
-  child.stderr!.on("data", (chunk: Buffer) => { stderr = (stderr + chunk.toString("utf8")).slice(-4_000); });
+  child.stderr?.resume();
   child.stdin!.on("error", () => poison("the language server closed its input"));
-  child.on("exit", () => { alive = false; failAll(new Error(`the language server exited${stderr ? `: ${stderr.trim().split("\n").at(-1)}` : ""}`)); });
-  child.on("error", (error) => { alive = false; failAll(new Error(`the language server could not start: ${error.message}`)); });
+  child.on("exit", () => { alive = false; failAll(new Error("The language server exited")); });
+  child.on("error", (error) => { alive = false; failAll(new Error("Language server could not start", { cause: error })); });
   const request = <T>(method: string, params: unknown, options?: number | LspRequestOptions): Promise<T> => new Promise<T>((resolve, reject) => {
     const resolved = typeof options === "number" ? { timeoutMs: options } : options;
     const signal = resolved?.signal;

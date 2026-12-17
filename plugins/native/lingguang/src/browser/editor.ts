@@ -193,7 +193,7 @@ export function installEditor(page: LingguangPage): void {
     page.showSave("unsaved");
     clearTimeout(s.saveTimer);
     s.saveTimer = setTimeout(() => {
-      void page.save().catch((error: unknown) => page.showNote((error as Error).message || uiText.text("lingguang.save.failed"), true));
+      void page.save().catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed")));
     }, 400);
   };
   // The title and body save after a pause: a reload (a language switch) saves them now, and waits for it.

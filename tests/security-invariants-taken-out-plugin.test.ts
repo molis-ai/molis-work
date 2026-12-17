@@ -100,7 +100,7 @@ test("RAC-580 S-72 the availability both the action directory and discovery use 
   const hiding = await home.createProject("Hides Todo", ["goals", "todo"].map(builtinPluginUuid)), showing = await home.createProject("Shows Todo", ["goals", "todo"].map(builtinPluginUuid));
   await hide(home, hiding, builtinPluginUuid("todo"));
   const availability = projectActionAvailability(home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog), home.home);
-  const refused = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" };
+  const refused = { available: false, code: "actions.plugin_disabled", reason: "Plugin disabled in this project", text_key: "common.error.plugin-disabled" };
   const states = async (caller: ActionCallContext, plugin: string) => {
     const discovery = await availability.snapshotForDiscovery(caller);
     return { live: await availability(caller, view(plugin)), snapshot: discovery(caller, view(plugin)) };

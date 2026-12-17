@@ -7,7 +7,7 @@ import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/
 import type { AgentFrozenRole, AgentRunOffer, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { changeExecutor, changeTool, assertPinnedMaterialResult, capabilityInput, offerWords, withPinnedKnowledgeRevision } from "./prologue-action-gateway.js";
-import { actionClientFailure, currentAction, runActionTool, type RoundReadResults } from "./prologue-action-invocation.js";
+import { actionClientFailure, currentAction, runActionTool, toolFeedback, type RoundReadResults } from "./prologue-action-invocation.js";
 import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
@@ -184,7 +184,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     const args = (call.args ?? {}) as Record<string, unknown>;
     const view = typeof args.action === "string" ? byName.get(args.action) : undefined;
     // Exactly the actions this round was given: a suggestion cannot reach for anything else (specs/ai-interaction-experience D25).
-    if (!view) throw new ActionError("actions.forbidden", feedback("ownTools"));
+    if (!view) throw toolFeedback(new ActionError("actions.forbidden", feedback("ownTools"), { text_key: "common.error.forbidden" }));
     const current = await currentAction(actions.client, view, feedback);
     const reference = { capability_id: current.capability_id, provider_id: current.provider.provider_id };
     const input = capabilityInput(current, args.input);
@@ -194,7 +194,7 @@ function suggestTool(actions: NonNullable<AgentFrozenRole["actions"]>, byName: R
     const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...offerWords(args, feedback), reference, input, action_digest: actionDigest(current) };
     const result = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });
     // The record travels in this result (prologue-stream.ts reads it back): one the SDK would cut short is refused, never told "shown".
-    if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw new ActionError("actions.input_too_large", feedback("offerLimit", { limit: SUGGEST_RESULT_BYTES / 1024 }));
+    if (Buffer.byteLength(result) > SUGGEST_RESULT_BYTES) throw toolFeedback(new ActionError("actions.input_too_large", feedback("offerLimit", { limit: SUGGEST_RESULT_BYTES / 1024 }), { text_key: "common.error.too-large" }));
     feedback("offered");
     return result;
   }, feedback);

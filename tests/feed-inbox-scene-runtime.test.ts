@@ -113,7 +113,7 @@ function inboxRuntime(over: { entry?: (id: string) => ReturnType<typeof entry>; 
 
 test("FI-1 RAC-482 Inbox binds only a published rule, and unbinding pauses the binding it has", async () => {
   const runtime = inboxRuntime({ capabilities: [action(FUNCTION)] });
-  await assert.rejects(async () => await runtime.ports.writeJudgment!("unknown-rule", caller), { code: "actions.binding_invalid" });
+  await assert.rejects(async () => await runtime.ports.writeJudgment!("unknown-rule", caller), { code: "actions.binding_invalid", text_key: "inbox.error.rule-required" });
   assert.deepEqual(runtime.bound, [] as ActionSceneBinding[]);
   assert.deepEqual(await runtime.ports.writeJudgment!("rule-a", caller), { function_key: "rule-a" });
   assert.equal(runtime.bound.length, 1);
@@ -191,7 +191,7 @@ test("FI-1 RAC-483 BP inbox judgment kept: Inbox keeps a judgment while its entr
   assert.equal((await run({ usages: [] })).judgments.length, 0, "no right to the scene gives none");
   assert.equal(first.recorded.length, 0);
   const finished = inboxRuntime({ entry: () => entry({ status: "dismissed" }) });
-  await assert.rejects(finished.ports.evaluateJudgment!(["entry-1"], caller), { code: "actions.subject_unavailable" });
+  await assert.rejects(finished.ports.evaluateJudgment!(["entry-1"], caller), { code: "actions.subject_unavailable", text_key: "inbox.error.reopen-required" });
   assert.deepEqual(await inboxRuntime().ports.evaluateJudgment!(["entry-1", "entry-1"], caller), { judgments: [{ ran: true }] }, "an id given twice is judged once");
 });
 
@@ -224,7 +224,8 @@ test("FI-6 a callback of the scene that no Inbox action started judges nothing f
   const feedEntry = { ...entry(), subject_type: "feed_item", subject_id: "item-1" };
   const runtime = inboxRuntime({ entry: () => feedEntry });
   const handler = runtime.handler as { prepare(caller: unknown, event: unknown): unknown };
-  assert.throws(() => handler.prepare(caller, { entry_key: "entry-1" }), { code: "actions.subject_unavailable" }, "the item's text arrives only with Inbox's own evaluate action");
+  assert.throws(() => handler.prepare(caller, { entry_key: "entry-1" }), { code: "actions.subject_unavailable", text_key: "inbox.error.evaluate-in-inbox" },
+    "the item's text arrives only with Inbox's own evaluate action");
   const staged = withStagedFeedContent(new Map([["item-1", { item_id: "item-1", revision: 1, title: "标题", summary: null, body: "正文", materials: [] }]]),
     () => handler.prepare(caller, { entry_key: "entry-1" })) as { input: { content: string } };
   assert.match(staged.input.content, /正文/u);

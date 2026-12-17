@@ -182,7 +182,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
       normalizeWorkspace: normalizeProjectWorkspace,
       prepareWorkspaceDirectory: (workspaceId, mode) => {
         const stored = repository.workspaces.storedPath(workspaceId);
-        if (stored === null) throw projectDirectoryErrors.directory_revoked("这个文件夹已经不是任何项目的目录");
+        if (stored === null) throw projectDirectoryErrors.directory_revoked("No project has access to this directory", { key: "workbench.projects.error.directory-revoked" });
         if (!stored.startsWith(PROJECT_OUTPUT_PATH_PREFIX)) return { path: stored, exists: true };
         return prepareProjectOutputDirectory(options.outputs_directory, stored.slice(PROJECT_OUTPUT_PATH_PREFIX.length), mode);
       },

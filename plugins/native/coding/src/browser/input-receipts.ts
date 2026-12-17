@@ -46,6 +46,11 @@ export interface InputReceipts {
   act(id: string, run: string): ReceiptActions;
   /** Normal owner reads may prove a lost response succeeded, including an input waiting for the next Run. */
   observe(id: string, keys: readonly (string | undefined)[]): void;
+  /**
+   * What a check of this session's lost words found after a read: `sent` when the read showed them arrive, `not-sent` when they are
+   * still lost (sending them again goes under the same key), `unknown` when there is nothing to tell.
+   */
+  settled(id: string): "sent" | "not-sent" | "unknown";
   /** The bubble a supplement shows while on its way; null when none is. */
   bubble(id: string, run: BubbleRun): HTMLElement | null;
 }
@@ -95,7 +100,11 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
     : mode === "interrupt" ? uiText.text("coding.sent.interrupt")
     : mode === "after-run" ? uiText.text("coding.sent.after-run") : "";
   const againText = () => uiText.text("coding.sent.again");
-  let item: Sent | null = null;
+  // The words each session has on their way, by session: a send in one session never settles another's.
+  const items = new Map<string, Sent>();
+  // Sessions whose lost words a read has shown arrived, until their check asks.
+  const arrived = new Set<string>();
+  const release = (sent: Sent) => { if (items.get(sent.id) === sent) items.delete(sent.id); };
   let initial: { signature: string; id: string } | undefined;
   const start = async <Result>(id: string, command: Record<string, unknown>): Promise<Result> => {
     const direct = typeof command.task === "string" && command.task.trim() && ["material_notice_offsets", "repeat_run_id", "continued_from", "reask", "plan_revision", "plan_version_uuid", "continue_plan_of", "origin_task", "wait_for"].every(key => command[key] === undefined);
@@ -113,12 +122,13 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
     // A refusal of this retry cannot disprove acceptance of an earlier attempt with the same identity.
     const previouslyLost = sent.lost;
     sent.lost = false;
-    item = sent;
+    items.set(sent.id, sent);
+    arrived.delete(sent.id);
     refresh();
     const writing = sent.mode === "interrupt" ? find(".coding-turn.is-writing") : null;
     try {
       const { receipt } = await supplement(sent.id, { run_id: sent.run, text: sent.text, key: sent.key, mode: sent.mode, command_prompt: sent.command, ...(sent.materials.length ? { materials: sent.materials } : {}) });
-      if (item === sent) item = null;
+      release(sent);
       if (writing && receipt.delivered === "run" && !receipt.replayed) {
         writing.classList.add("is-dropped");
         writing.append(small(uiText.text("coding.sent.dropped")));
@@ -127,30 +137,38 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
     } catch (error) {
       if (unsure(error) || previouslyLost) {
         sent.lost = true;
-        throw new Error(uiText.text(previouslyLost && !unsure(error) ? "coding.sent.unconfirmed-retry" : "coding.sent.unconfirmed"));
+        // Whether the words arrived is not known: the next step is checking, and sending them again goes under the same key.
+        throw Object.assign(new Error(uiText.text(previouslyLost && !unsure(error) ? "coding.sent.unconfirmed-retry" : "coding.sent.unconfirmed")),
+          { recovery: "check_result" as const });
       }
-      if (item === sent) item = null;
+      release(sent);
       throw error;
     } finally {
       refresh();
     }
   };
   const observe = (id: string, keys: readonly (string | undefined)[]) => {
-    if (item?.id !== id || !item.lost || !keys.includes(item.key)) return;
-    const sent = item;
-    item = null;
+    const sent = items.get(id);
+    if (!sent?.lost || !keys.includes(sent.key)) return;
+    items.delete(id);
+    arrived.add(id);
     sent.acknowledge?.();
     landed(sent, againText());
   };
   return {
     start,
     observe,
+    settled(id) {
+      if (arrived.delete(id)) return "sent";
+      return items.get(id)?.lost ? "not-sent" : "unknown";
+    },
     from(node, first) {
       const one = node?.origins?.[0];
       return one ? receipts.link(q("[data-coding-turns]"), one.input_id, first, "origin") : null;
     },
     steer(id, run, text, mode, materials = [], acknowledge, command) {
-      const again = item?.lost && item.id === id && item.run === run && item.text === text && item.mode === mode
+      const item = items.get(id);
+      const again = item?.lost && item.run === run && item.text === text && item.mode === mode
         && item.command === command && JSON.stringify(item.materials) === JSON.stringify(materials);
       return send({ id, run, text, mode, materials, command, acknowledge, key: again ? item!.key : "send." + crypto.randomUUID(), lost: !!again });
     },
@@ -167,7 +185,8 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
     },
     bubble(id, run) {
       observe(id, run.turns.map(turn => turn.steer?.key));
-      if (item?.id !== id) return null;
+      const item = items.get(id);
+      if (!item) return null;
       // `data-lost` stays "1"/"0" (read by tests and styles).
       const mark = item.lost ? "1" : "0";
       if (item.node?.dataset.lost !== mark) {

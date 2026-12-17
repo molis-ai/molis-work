@@ -3,10 +3,37 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { createPeriodicTasks } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // W4-09 (roadmap §4.11): the Host's periodic tasks are registered in one place, shown in 设置 › 诊断, and gone when the server stops.
+
+test("a failed task keeps its arguments and uses the reader’s language until the next successful run", async () => {
+  const tasks = createPeriodicTasks();
+  const name = "Draft  版";
+  let failed = true;
+  try {
+    tasks.every({ id: "pending", title: "Pending", owner: "test", intervalMs: 60_000, run() {
+      if (failed) throw new ActionError("test.pending", "Private diagnostic", {
+        text_key: "workbench.project-settings.unavailable", text_args: { name },
+      });
+    } });
+    tasks.wake();
+    for (const locale of ["zh", "en", "ja"] as const) {
+      assert.equal(runWithLocale(locale, () => tasks.list()[0]!.last_error),
+        readWorkbenchText("workbench.project-settings.unavailable", locale, [{ name: "name", kind: "text", text: name }]));
+    }
+    assert.equal(tasks.list()[0]!.runs, 1);
+    failed = false;
+    tasks.wake();
+    await Promise.resolve();
+    assert.equal(tasks.list()[0]!.runs, 2);
+    assert.equal(tasks.list()[0]!.last_error, null);
+  } finally { await tasks.stop(); }
+});
 
 /** Every interval created while `run` sets things up, and which of them are still running. */
 function trackIntervals() {

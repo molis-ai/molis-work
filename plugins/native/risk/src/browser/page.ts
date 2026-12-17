@@ -1,6 +1,6 @@
-import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage, renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RiskHost, RiskPage, RiskPageState } from "./types.js";
 
 const uiText = globalThis.t;
@@ -36,19 +36,28 @@ export const isPermission = (error: unknown) => {
   return status === 403 && typeof code === "string" && code.startsWith("actions.") && !SESSION_REFUSALS.has(code);
 };
 
+export function failureWords(page: RiskPage, error: unknown, fallback: string): string {
+  const { status, code } = failureOf(error);
+  return page.host.readRefusal(status ?? 0, code) || (status === 0 ? uiText.text("risk.error.no-answer") : fallback);
+}
+
 function initialState(): RiskPageState {
-  return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], next: null, overviewError: "",
-    loading: true, record: null, recordError: "", review: null, reviewError: "", recordId: "", editing: false, pop: "", busy: false,
+  return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], next: null, overviewError: null,
+    loading: true, record: null, recordError: null, review: null, reviewError: null, recordId: "", editing: false, pop: "", busy: false,
     overviewEpoch: 0, recordEpoch: 0, noteDraft: "" };
 }
 
-/** The page the parts share, on the root the server drew; null when this view is not on the page. */
+/** The overview and the compact record each own one frame and one draft store. */
 export function riskPage(host: RiskHost, render: (page: RiskPage) => void): RiskPage | null {
-  const root = host.root || document.querySelector<HTMLElement>('[data-risk="workbench"]');
-  const body = root?.querySelector<HTMLElement>("[data-risk-body]");
-  if (!root || !body) return null;
+  const { root, side } = host;
   const scope = host.mountPluginClient(root);
   if (!scope) return null;
+  if (side) root.dataset.riskSide = "";
+  mountPluginStage(root, {
+    dataset: "risk", label: uiText.text("risk.view.overview"),
+    body: `<div class="rk mw-layout-primitives" data-risk-body aria-live="polite"><p class="rk-muted" aria-busy="true">${uiText("risk.overview.loading")}</p></div>`,
+  });
+  const body = root.querySelector<HTMLElement>("[data-risk-body]")!;
   const style = document.createElement("style");
   style.textContent = RISK_CSS;
   root.appendChild(style);
@@ -59,7 +68,7 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
   scope.own(() => { style.remove(); toasts.remove(); });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const page: RiskPage = {
-    host, scope, root, body, side: root.hasAttribute("data-risk-side"), state: initialState(), drafts: new DraftStore(host.drafts), note: null,
+    host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null,
     render: () => { if (scope.alive) render(page); },
     async call<O>(capability: string, input: unknown): Promise<O> {
       const version = VERSIONS[capability];
@@ -69,10 +78,6 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
         const failure = failureOf(error);
         const body = failure.body as { details?: Record<string, unknown> } | undefined;
         if (body?.details) Object.assign(failure, { details: body.details });
-        // A refusal for who-may-read reasons is said as the platform says it; a missing answer is said plainly.
-        const refusal = host.readRefusal(failure.status ?? 0, failure.code);
-        if (refusal) failure.message = refusal;
-        else if (failure.status === 0) failure.message = uiText.text("risk.error.no-answer");
         throw error;
       }
     },
@@ -82,11 +87,20 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
       clearTimeout(timer);
       timer = setTimeout(() => { if (scope.alive) toasts.innerHTML = ""; }, failed ? 6000 : 2600);
     },
+    failure(error: unknown, steps?: UiFailureSteps) {
+      if (!scope.alive) return;
+      clearTimeout(timer);
+      toasts.innerHTML = renderToast({ message: "", tone: "danger", className: "rk-failure" });
+      const toast = toasts.querySelector<HTMLElement>("[data-slot=toast]")!;
+      molisWorkRequest.toast(toast, error, failureWords(page, error, uiText.text("risk.error.failed")), { steps, ms: 8000 });
+    },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {
         if (!scope.alive || isAbort(error)) return;
         page.state.busy = false;
-        page.toast(error instanceof Error && error.message ? error.message : uiText.text("risk.error.failed"), true);
+        // A write whose outcome is not known is checked by reading the page again, never by doing it again.
+        const recheck = page.recheck;
+        page.failure(error, recheck ? { check_result: () => page.run(recheck) } : undefined);
         page.render();
       });
     },

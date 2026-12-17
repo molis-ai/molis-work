@@ -9,8 +9,8 @@ import { requestHost } from "./web-http.js";
 /** HTTP binds the local owner, page language and request lifetime; accepted background work retains installation authority. */
 export function pluginRouteControl(signal: AbortSignal, assertCurrent: () => void, assertRequestCurrent?: () => void): PluginExecutionControl {
   const sessionCurrent = captureWebSessionAuthority();
-  const check = () => { requireSynchronous(assertCurrent(), "最终路由授权检查必须同步完成"); assertPluginRoutePermissions(); };
-  const request = () => { sessionCurrent(); signal.throwIfAborted(); check(); requireSynchronous(assertRequestCurrent?.()); };
+  const check = () => { requireSynchronous(assertCurrent(), "Final route authorization must be synchronous"); assertPluginRoutePermissions(); };
+  const request = () => { sessionCurrent(); signal.throwIfAborted(); check(); requireSynchronous(assertRequestCurrent?.(), "Request authorization must be synchronous"); };
   return { signal, locale: activeLocale() ?? undefined, beforeEffect: async () => { request(); }, assert_authority_current: request,
     retainBackgroundAuthority: () => {
       request();

@@ -1,5 +1,5 @@
 import type { LingguangConversation, LingguangMessage, LingguangSpark, LingguangSparkSummary } from "../contract.js";
-import type { UiClientScope, UiClientTranslate as Translate, UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientScope, UiClientTranslate as Translate, UiFailureSteps, UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 // The type brings `window.molisCopy` and `window.molisFit`, which the workbench page provides; nothing of the package is bundled.
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
@@ -13,7 +13,7 @@ export type Message = LingguangMessage;
 export type Scope = UiClientScope;
 
 /** What the workbench hands 灵光's client: the shared host fields it uses, the mount scope and the closing registration. */
-export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
+export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor"> {
   mountPluginClient(root: HTMLElement): Scope | null;
   readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
 }
@@ -97,6 +97,7 @@ export interface LingguangPage {
   /** The spark routes under this plugin. */
   readonly api: string;
   showNote(text: string, isError?: boolean): void;
+  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps): void;
   /** Shows the brainstorm pane in place of the editor, or the editor in place of the brainstorm. */
   showChat(on: boolean): void;
   ask(message: string, okLabel: string): Promise<boolean>;

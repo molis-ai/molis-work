@@ -22,9 +22,9 @@ export function mount(scope: SettingsContainer) {
       } catch (failure) {
         const error = failure as Error & { body?: { details?: { committed?: boolean } } };
         if (!card.isConnected) return;
-        const message = error?.message || globalThis.t.text("workbench.settings.plugin-enable-failed");
+        const fallback = globalThis.t.text("workbench.settings.plugin-enable-failed");
         if (error?.body?.details?.committed === true) {
-          if (statusEl) statusEl.textContent = message;
+          if (statusEl) molisWorkRequest.show(statusEl, error, fallback);
           button.remove();
           return;
         }
@@ -44,10 +44,10 @@ export function mount(scope: SettingsContainer) {
             expectedRevision = observed.revision;
             card.dataset.expectedRevision = expectedRevision;
           }
-          if (statusEl) statusEl.textContent = message;
+          if (statusEl) molisWorkRequest.show(statusEl, error, fallback);
           button.disabled = false;
         } catch (readError) {
-          if (statusEl) statusEl.textContent = (readError as Error)?.message || message;
+          if (statusEl) molisWorkRequest.show(statusEl, readError, fallback);
           button.disabled = false;
         }
       }

@@ -29,9 +29,9 @@ export interface GoalDeliverable {
  * The two ways a Goal links an exact version in the 成果库: handing it in (`goal.output`) and taking it as an input
  * (`goal.input`, A4b). Both follow the same rules; each has its own proposal edge and error codes.
  */
-interface LinkRole { readonly type: string; readonly proposal: string; readonly code: string; readonly noun: string }
-const OUTPUT_ROLE: LinkRole = { type: "goal.output", proposal: "goal.output.proposal", code: "goals.deliverable", noun: "交付物" };
-const INPUT_ROLE: LinkRole = { type: "goal.input", proposal: "goal.input.proposal", code: "goals.artifact_input", noun: "输入" };
+interface LinkRole { readonly type: string; readonly proposal: string; readonly code: string }
+const OUTPUT_ROLE: LinkRole = { type: "goal.output", proposal: "goal.output.proposal", code: "goals.deliverable" };
+const INPUT_ROLE: LinkRole = { type: "goal.input", proposal: "goal.input.proposal", code: "goals.artifact_input" };
 const subject = object({ kind: identifier, id: identifier });
 /** A link is written to the ledger and the version is read from its owner as the caller: both are asked of the caller's grants (see `usingServices`). */
 const linking = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> =>
@@ -110,7 +110,7 @@ export interface GoalDeliverablePorts {
 export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts): ActionHandlerBinding[] {
   const access = (caller: ActionCallContext): ContextAccess => ({ actor_id: goalActor(caller).actor_id, scope: { kind: "personal", id: ports.projectId } });
   const active = (at: ContextAccess, key: string) => { const edge = ports.ledger.query.get(at, key); return edge?.state === "active" ? edge : null; };
-  const requireGoal = (goalId: string) => { if (!ports.goalExists(goalId)) throw new ActionError("goals.not_found", "找不到这个目标"); };
+  const requireGoal = (goalId: string) => { if (!ports.goalExists(goalId)) throw new ActionError("goals.not_found", "Goal not found", { text_key: "goals.error.not-found" }); };
   type Headers = ReadonlyMap<string, GoalArtifactHeader | null>;
   const headersOf = async (caller: ActionExecutionContext, references: readonly ArtifactReference[]): Promise<Headers> => new Map(await Promise.all(
     [...new Map(references.map(reference => [artifactSubjectId(reference), reference])).values()].map(async reference => [artifactSubjectId(reference), await ports.readArtifact(caller, reference)] as const)));
@@ -131,8 +131,9 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     };
     const record = (caller: ActionCallContext, goalId: string, ref: ArtifactReference, reason: string | undefined, headers: Headers) => {
       const artifact = headers.get(artifactSubjectId(ref)) ?? null;
-      if (!artifact) throw new ActionError(`${role.code}_missing`, "成果库里没有这一版");
-      if (artifact.availability !== "available" || artifact.lifecycle_state !== "active") throw new ActionError(`${role.code}_unavailable`, `这一版已归档或不可用，不能作为${role.noun}`);
+      if (!artifact) throw new ActionError(`${role.code}_missing`, "Artifact version not found", { text_key: "goals.inputs.version-can-t-be-found" });
+      if (artifact.availability !== "available" || artifact.lifecycle_state !== "active") throw new ActionError(`${role.code}_unavailable`, "Artifact version is archived or unavailable",
+        { text_key: role === OUTPUT_ROLE ? "goals.error.deliverable-unavailable" : "goals.error.input-unavailable" });
       const at = access(caller), linked = active(at, keyOf(goalId, ref));
       if (linked) return result(view(linked, headers)!, true);
       // The person decides what a Goal used and delivered; everyone else proposes, and confirming retires the proposal.
@@ -147,7 +148,8 @@ export function createGoalsDeliverableActionHandlers(ports: GoalDeliverablePorts
     const remove = (caller: ActionCallContext, goalId: string, ref: ArtifactReference) => {
       const at = access(caller), linked = active(at, keyOf(goalId, ref)), proposal = active(at, keyOf(goalId, ref, role.proposal));
       // Others withdraw their proposals; only the person takes back a confirmed link or turns a proposal down.
-      if (!isDirectGoalHuman(caller) && linked && !proposal) throw new ActionError(`${role.code}_confirmed`, `已确认的${role.noun}只能由用户移除`);
+      if (!isDirectGoalHuman(caller) && linked && !proposal) throw new ActionError(`${role.code}_confirmed`, "Only a direct user action may remove a confirmed artifact link",
+        { text_key: role === OUTPUT_ROLE ? "goals.error.deliverable-confirmed" : "goals.error.input-confirmed" });
       const removed = [isDirectGoalHuman(caller) ? linked : null, proposal].filter((edge): edge is ContextEdge => edge !== null)
         .map(edge => ports.ledger.commands.remove(at, edge.key, edge.type === role.type ? `${role.code}_removed` : `${role.code}_declined`));
       return { removed: removed.some(Boolean) };

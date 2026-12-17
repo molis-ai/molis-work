@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { promisify } from "node:util";
-import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionErrorText, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
@@ -12,6 +12,7 @@ import { LOCAL_SEARCH_PATH_SYNTAX, type NodePty, hostSearchPath, hostSearchPathN
 import { homeIntegrationRegistry } from "../integration-registry.js";
 import type { RegisteredConnectionService } from "../integration-declarations.js";
 import { hostLog } from "../host-log.js";
+import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { liveObservation } from "../observation-live.js";
 import { cliIdentity, containsSecret, credentialEcho } from "./account-identity.js";
 import { authorizationInput, localSetupInput } from "./action-schema.js";
@@ -27,7 +28,11 @@ import { type ConnectorActivation, activateConnectorConnection } from "./oauth.j
 
 const execute = promisify(execFile);
 interface CliConfiguration extends ConnectorProtocolConfiguration { protocol: "cli"; fingerprint: string; binary: string }
-export class ConnectorCliError extends Error {}
+export class ConnectorCliError extends ActionError {
+  constructor(message: string, text: ActionErrorText, options?: ErrorOptions) {
+    super("connector.connection.invalid", message, { kind: "invalid", text_key: text.key, text_args: text.args, cause: options?.cause });
+  }
+}
 export function connectorCli(service: RegisteredConnectionService | undefined) {
   return service?.declaration.auth.methods.find(method => method.kind === "cli");
 }
@@ -35,7 +40,7 @@ export function connectorCli(service: RegisteredConnectionService | undefined) {
 export async function cliCall(home: string, service: string) {
   const registry = await homeIntegrationRegistry(home);
   const spec = connectorCli(registry.connectionService(service));
-  if (!spec) throw new ConnectorCliError("此服务没有已配置的官方 CLI");
+  if (!spec) throw new ConnectorCliError("No CLI configured for this service", { key: "workbench.connectors.error.cli-unavailable" });
   const root = resolve(home);
   const echoed = (value: string) => {
     for (const job of jobs.values()) {
@@ -58,7 +63,7 @@ function safeValue(value: unknown): unknown {
 }
 /** The client holds its own credentials. Refuse echoed secrets before releasing any service data. */
 function readData(raw: string, call: CliCall): unknown {
-  if (call.echoed(raw) || containsSecret(raw)) throw new ConnectorCliError("CLI response contains credentials");
+  if (call.echoed(raw) || containsSecret(raw)) throw new ConnectorCliError("CLI response contains credentials", { key: "common.error.invalid" });
   try { return safeValue(JSON.parse(raw)); } catch { return clean(raw); }
 }
 /**
@@ -80,7 +85,7 @@ const program = async (spec: PluginCliMethodDeclaration) => resolveLocalExecutab
  */
 export function cliAvailability(service: RegisteredConnectionService | undefined): CliAvailability {
   const spec = connectorCli(service);
-  if (!spec || !service) throw new ConnectorCliError("此服务没有已配置的官方 CLI");
+  if (!spec || !service) throw new ConnectorCliError("No CLI configured for this service", { key: "workbench.connectors.error.cli-unavailable" });
   const found = Boolean(resolveLocalExecutable(spec.binary, hostSearchPathNow()));
   return { state: !found ? "missing_program" : spec.powershell_module ? "unchecked" : "ready", binary: spec.binary, install_url: spec.install,
     ...(spec.powershell_module ? { powershell_module: spec.powershell_module } : {}), setup_available: Boolean(spec.setup),
@@ -165,10 +170,10 @@ function recordCliCheck(home: string, service: string, caller: ActionCallContext
 async function run({ spec, current }: CliCall, args: readonly string[], signal?: AbortSignal): Promise<string> {
   const binary = await program(spec);
   current(); signal?.throwIfAborted();
-  if (!binary) throw new ConnectorCliError(`尚未安装 ${spec.binary}；请按官方安装入口完成安装后重试`);
+  if (!binary) throw new ConnectorCliError("CLI executable not found", { key: "workbench.connectors.error.cli-install", args: { program: spec.binary } });
   // R8 L5-16: execFile buffers this account read in host memory.
   const result = await execute(binary, [...args], { signal, maxBuffer: 512_000, cwd: homedir(), env: cliEnvironment(spec) })
-    .catch(() => { signal?.throwIfAborted(); throw new ConnectorCliError(`${spec.binary} 读取失败，请完成登录并检查当前账号权限`); });
+    .catch(() => { signal?.throwIfAborted(); throw new ConnectorCliError("CLI account read failed", { key: "workbench.connectors.error.cli-read", args: { program: spec.binary } }); });
   current(); signal?.throwIfAborted();
   return result.stdout;
 }
@@ -179,11 +184,11 @@ async function run({ spec, current }: CliCall, args: readonly string[], signal?:
 function cliApiFetch(call: CliCall): typeof fetch {
   const { spec, current } = call;
   const api = spec.api;
-  if (!api) throw new ConnectorCliError("此 CLI 连接请通过连接设置中的只读操作使用");
+  if (!api) throw new ConnectorCliError("CLI does not expose an API", { key: "workbench.connectors.error.cli-settings" });
   return async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.origin !== api.origin || url.username || url.password || url.hash || !api.paths.some(path => new RegExp(`^(?:${path})$`, "u").test(url.pathname))
-      || (init?.method ?? (input instanceof Request ? input.method : "GET")) !== "GET") throw new ConnectorCliError(`${spec.binary} 只允许当前连接的只读接口`);
+      || (init?.method ?? (input instanceof Request ? input.method : "GET")) !== "GET") throw new ConnectorCliError("CLI request is outside the read-only API", { key: "workbench.connectors.error.cli-read-only", args: { program: spec.binary } });
     const args = api.args.map(arg => arg === "{path}" ? url.pathname : arg);
     if (url.search) args.push(api.params, JSON.stringify(Object.fromEntries(url.searchParams)));
     let output = "";
@@ -228,7 +233,7 @@ export async function readCliIdentity(call: CliCall, signal?: AbortSignal, befor
     return executeCommand(args);
   });
   check();
-  if (!account || call.echoed(account.label) || account.stable.some(call.echoed)) throw new ConnectorCliError("官方 CLI 未返回可确认的账号身份；请升级 CLI、登录后重试");
+  if (!account || call.echoed(account.label) || account.stable.some(call.echoed)) throw new ConnectorCliError("CLI did not return a verifiable account", { key: "workbench.connectors.error.cli-identity" });
   const fingerprint = createHash("sha256").update(JSON.stringify([service.declaration.service_id, account.shape, account.stable])).digest("hex");
   return { label: account.label, fingerprint };
 }
@@ -251,24 +256,24 @@ export async function connectCli(home: string, input: { serviceId: string; displ
 export async function inspectCliConnection(home: string, id: string, read = false, signal?: AbortSignal, beforeRead?: () => void | Promise<void>) {
   return withConnectorRequest(home, id, signal, async activeSignal => {
     const connection = withConnectorConnections(home, store => store.require(id), "required");
-    if (!connection.enabled || connection.disconnected_at || connection.auth_method !== "cli") throw new ConnectorCliError("CLI 连接已断开");
+    if (!connection.enabled || connection.disconnected_at || connection.auth_method !== "cli") throw new ConnectorCliError("CLI connection is disconnected", { key: "workbench.connectors.error.disconnected" });
     const config = withConnectorProtocols(home, store => store.get<CliConfiguration>(id), true);
-    if (!config || config.protocol !== "cli") throw new ConnectorCliError("请重新连接此 CLI");
+    if (!config || config.protocol !== "cli") throw new ConnectorCliError("CLI configuration is missing", { key: "workbench.connectors.error.reconnect" });
     const call = await cliCall(home, connection.service_id), { spec } = call;
     const assertCurrent = () => {
       activeSignal.throwIfAborted(); call.current();
       const current = withConnectorConnections(home, store => store.require(id), "required");
       if (!current.enabled || current.disconnected_at || current.updated_at !== connection.updated_at || spec.binary !== config.binary
-        || withConnectorConnections(home, store => store.addressChange(current), "required")) throw new ConnectorCliError("检查期间 CLI 连接已变化，请重新检查");
+        || withConnectorConnections(home, store => store.addressChange(current), "required")) throw new ConnectorCliError("CLI connection changed during verification", { key: "workbench.connectors.error.check-changed" });
     };
     assertCurrent();
     const account = await readCliIdentity(call, activeSignal, beforeRead);
     assertCurrent();
-    if (account.fingerprint !== config.fingerprint) throw new ConnectorCliError("CLI 当前账号已改变，请在设置中重新连接，避免读取另一账号");
+    if (account.fingerprint !== config.fingerprint) throw new ConnectorCliError("Current CLI account differs from the saved account", { key: "workbench.connectors.error.cli-changed" });
     if (read && spec.read) { await beforeRead?.(); assertCurrent(); }
     const output = read && spec.read ? readData(await run(call, spec.read, activeSignal), call) : undefined;
     assertCurrent();
-    if (read && spec.read && (await readCliIdentity(call, activeSignal, beforeRead)).fingerprint !== config.fingerprint) throw new ConnectorCliError("读取期间 CLI 账号已改变，请重新连接");
+    if (read && spec.read && (await readCliIdentity(call, activeSignal, beforeRead)).fingerprint !== config.fingerprint) throw new ConnectorCliError("Current CLI account differs from the saved account", { key: "workbench.connectors.error.cli-changed" });
     assertCurrent();
     return { account: connection.account_label, verified_account: { login: account.label, account_id: config.fingerprint },
       ...(read && spec.read && Array.isArray(output) ? { record_count: output.length } : {}), ...(output !== undefined ? { result: output } : {}) };
@@ -280,24 +285,26 @@ function cliLoginPty(): NodePty {
   try {
     return loadNodePty();
   } catch (cause) {
-    throw new ConnectorCliError("当前环境缺少终端原生组件，暂无法启动交互式 CLI 登录。请补齐运行环境或使用预构建安装包。", { cause });
+    throw new ConnectorCliError("CLI login requires the native terminal component", { key: "workbench.connectors.error.cli-terminal" }, { cause });
   }
 }
 
-type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string; submitted: { value: string; secret?: boolean }[]; input: (value: string) => void; kill: () => void };
+type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string;
+  failure?: Pick<ActionError, "code" | "text_key" | "text_args">;
+  submitted: { value: string; secret?: boolean }[]; input: (value: string) => void; kill: () => void };
 const jobs = new Map<string, LoginJob>();
 /** Only the declared login commands run in the terminal; no submitted shell or arguments. */
 export async function startCliLogin(home: string, service: string, request?: { id?: string; configure?: boolean; environment?: Record<string, string>; beforeEffect(): void | Promise<void>; complete?(signal: AbortSignal): Promise<unknown> }) {
   const call = await cliCall(home, service), { spec } = call, binary = await program(spec);
-  if (!binary) throw new ConnectorCliError(`请先安装 ${spec.binary}`);
+  if (!binary) throw new ConnectorCliError("CLI executable not found", { key: "workbench.connectors.error.cli-install", args: { program: spec.binary } });
   const args = request?.configure ? spec.setup : spec.login;
-  if (!args) throw new ConnectorCliError("此客户端没有交互配置操作");
+  if (!args) throw new ConnectorCliError("CLI has no interactive setup command", { key: "workbench.connectors.error.cli-setup" });
   const environment = request?.environment ?? {}, fields = spec.login_environment ?? [];
   if (Object.keys(environment).length && (request?.configure || Object.keys(environment).some(name => !fields.some(field => field.name === name))
-    || fields.some(field => !environment[field.name] || environment[field.name]!.length > 8192 || environment[field.name]!.includes("\0")))) throw new ConnectorCliError("请完整填写该客户端要求的应用信息，或全部留空使用已有配置");
+    || fields.some(field => !environment[field.name] || environment[field.name]!.length > 8192 || environment[field.name]!.includes("\0")))) throw new ConnectorCliError("Incomplete or invalid CLI login settings", { key: "workbench.connectors.error.cli-fields" });
   const pty = cliLoginPty();
   await request?.beforeEffect(); call.current();
-  if ([...jobs.values()].some(job => job.home === resolve(home) && job.service === service && job.status === "running")) throw new ConnectorCliError("该 CLI 登录已经在进行，请完成当前登录");
+  if ([...jobs.values()].some(job => job.home === resolve(home) && job.service === service && job.status === "running")) throw new ConnectorCliError("CLI login is already running", { key: "workbench.connectors.error.cli-running" });
   const id = randomUUID();
   const running = withConnectorRequest(home, request?.id ?? id, undefined, signal => new Promise<void>(done => {
     const child = pty.spawn(binary, [...args], { name: "xterm-color", cols: 90, rows: 24, cwd: homedir(), env: { ...cliEnvironment(spec), ...environment } });
@@ -322,8 +329,12 @@ export async function startCliLogin(home: string, service: string, request?: { i
         try {
           if (exitCode !== 0 || cancelled || signal.aborted) { job.status = "failed"; return; }
           call.current(); await request?.complete?.(signal); signal.throwIfAborted(); job.status = "succeeded";
-        } catch { job.status = "failed"; job.output = clean(job.output + "\n客户端操作已结束，但接入尚未完成。请检查当前请求和账号权限后重试。"); }
-        finally { setTimeout(() => jobs.delete(id), 10 * 60_000).unref(); done(); }
+        } catch (error) {
+          job.status = "failed";
+          job.failure = error instanceof ActionError
+            ? { code: error.code, text_key: error.text_key, text_args: error.text_args }
+            : { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-incomplete" };
+        } finally { setTimeout(() => jobs.delete(id), 10 * 60_000).unref(); done(); }
       })();
     });
   }));
@@ -333,16 +344,16 @@ export async function startCliLogin(home: string, service: string, request?: { i
 }
 export function cliLoginJob(home: string, id: string, input?: string, cancel = false) {
   const job = jobs.get(id);
-  if (!job || job.home !== resolve(home)) throw new ConnectorCliError("登录已结束或应用已重启，请重新开始");
+  if (!job || job.home !== resolve(home)) throw new ConnectorCliError("CLI login job not found", { key: "workbench.connectors.error.cli-ended" });
   if (cancel && job.status === "running") job.kill();
   if (input !== undefined && job.status === "running") {
-    if (input.length > 4096) throw new ConnectorCliError("输入过长");
+    if (input.length > 4096) throw new ConnectorCliError("CLI input exceeds the character limit", { key: "workbench.connectors.error.cli-input", args: { limit: 4096 } });
     if (input) job.submitted.push({ value: input });
     job.input(`${input}\r`);
   }
   // Some official CLIs echo input, even for a secret prompt. Mask submitted text
   // and any trailing prefix split across PTY chunks before sending output to the UI.
-  let output = job.output;
+  let output = job.failure ? clean(job.output + "\n" + (resolveActionErrorText(job.failure) ?? readWorkbenchText("workbench.connectors.error.cli-incomplete"))) : job.output;
   for (const { value: submitted } of job.submitted) {
     output = output.split(submitted).join("[redacted]");
     for (let length = Math.min(output.length, submitted.length - 1); length > 0; length--) {
@@ -364,21 +375,21 @@ const cliSetupInput = { type: "object", properties: { service_id: cliActionText,
 export type CliSetupInput = InferActionInput<typeof cliSetupInput>;
 /** A request to connect through the client already on this machine: the person installs it themselves; the Host never does. */
 async function cliSetupPlan(home: string, input: CliSetupInput): Promise<ConnectorSetupPlan> {
-  if (!connectorCli((await homeIntegrationRegistry(home)).connectionService(input.service_id))) throw connectorErrors["connector.connection.invalid"]("此服务没有已配置的官方 CLI");
-  if (!input.display_name.trim()) throw connectorErrors["connector.connection.invalid"]("请填写连接名称");
+  if (!connectorCli((await homeIntegrationRegistry(home)).connectionService(input.service_id))) throw connectorErrors["connector.connection.invalid"]("No CLI configured for this service", { key: "workbench.connectors.error.cli-unavailable" });
+  if (!input.display_name.trim()) throw connectorErrors["connector.connection.invalid"]("Missing connection name", { key: "workbench.connectors.error.name-required" });
   return { service_id: input.service_id, display_name: input.display_name.trim(), method: "cli" };
 }
 
 export function preparedCliRequest(home: string, id: string, service?: string) {
   const request = connectorAuthorizationStatus(home, id), setup = request?.setup;
-  if (!setup || setup.method !== "cli" || service && service !== setup.service_id || !(request.status === "prepared" || request.status === "failed")) throw connectorErrors["connector.connection.invalid"]("CLI 接入请求已开始、取消或过期，请查看当前状态");
+  if (!setup || setup.method !== "cli" || service && service !== setup.service_id || !(request.status === "prepared" || request.status === "failed")) throw connectorErrors["connector.connection.invalid"]("Setup request is no longer waiting for submission", { key: "workbench.connectors.error.setup-state" });
   return { request, setup };
 }
 
 /** A real account check consumes the same prepared request after the person finishes the official CLI login. */
 export async function connectPreparedCli(home: string, id: string, control: CliControl, service?: string) {
   const previous = connectorAuthorizationStatus(home, id);
-  if (previous?.setup?.method !== "cli" || service && previous.setup.service_id !== service) throw connectorErrors["connector.connection.invalid"]("CLI 账号与本次接入请求不同");
+  if (previous?.setup?.method !== "cli" || service && previous.setup.service_id !== service) throw connectorErrors["connector.connection.invalid"]("CLI service does not match the setup request", { key: "workbench.connectors.error.setup-mismatch" });
   await control.beforeEffect(); control.signal?.throwIfAborted();
   if (previous.status === "connected") return { status: "connected", connection: withConnectorConnections(home, store => store.view(store.require(previous.connection_id)), "required") };
   const { request, setup } = preparedCliRequest(home, id);
@@ -432,7 +443,7 @@ export function connectorCliHandlers(home: string): ActionHandlerBinding[] {
 export async function submitLocalMcpSetup(home: string, id: string, environment: Record<string, string> | undefined,
   remember: ConnectorMcpDirectory["remember"], control: { signal?: AbortSignal; beforeEffect(): void | Promise<void> }) {
   const request = connectorAuthorizationStatus(home, id), setup = request?.setup, plan = setup?.local_setup;
-  if (!setup || !plan || request?.status !== "prepared") throw connectorErrors["connector.connection.invalid"]("本地接入请求已开始或结束，请查看当前状态");
+  if (!setup || !plan || request?.status !== "prepared") throw connectorErrors["connector.connection.invalid"]("Setup request is no longer waiting for submission", { key: "workbench.connectors.error.setup-state" });
   if (environment === undefined && plan.environment_names.length) return { status: "needs_person" as const, authorization_id: id, url: `/settings/connections?setup=${id}` };
   // A program removed since preparation leaves the request prepared: the person installs it again and checks from the same page.
   const launch = { executable: plan.source.executable, args: plan.args, cwd: plan.cwd, environment_names: plan.environment_names };
@@ -444,7 +455,7 @@ export async function submitLocalMcpSetup(home: string, id: string, environment:
   const submitted = setup.connection_id ? withConnectorConnections(home, store => store.get(setup.connection_id!)?.updated_at, true) : undefined;
   const current = async () => {
     await control.beforeEffect(); control.signal?.throwIfAborted(); pending.assertCurrent();
-    if (setup.connection_id && withConnectorConnections(home, store => store.get(setup.connection_id!)?.updated_at, true) !== submitted) throw connectorErrors["connector.connection.invalid"]("原连接已变化，请重新准备接入");
+    if (setup.connection_id && withConnectorConnections(home, store => store.get(setup.connection_id!)?.updated_at, true) !== submitted) throw connectorErrors["connector.connection.invalid"]("Original connection changed before setup", { key: "workbench.connectors.error.setup-changed" });
   };
   try {
     return await withConnectorRequest(home, id, control.signal, async signal => {

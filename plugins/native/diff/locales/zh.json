@@ -7,6 +7,8 @@
     "diff.directory.name": "Diff",
     "diff.directory.summary": "比较固定版本，逐项阅读差异。",
     "diff.error.unreadable": "暂时读不到这个项目目录",
+    "diff.error.choose-change": "暂时读不到这份差异，请重新选择原来的改动。",
+    "diff.error.keep-conversation": "暂时读不到这一轮的改动。请保留原对话，稍后再试。",
     "diff.fold.reveal": "展开 {count} 行未改变",
     "diff.help.advanced": "还没有选中文件时，点「打开资料」即可挑选要对比的文件版本。",
     "diff.help.advanced-summary": "与资料和 Git 配合",

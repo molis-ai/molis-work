@@ -11,7 +11,7 @@ export type HomeReadSample = Awaited<ReturnType<typeof withSurfaceSample<Surface
 type ReadValues = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
 const key = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]);
 export const homeReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-export const homeChanged = () => new ActionError("actions.provider_changed", "原首页内容已变化，请重新读取");
+export const homeChanged = () => new ActionError("actions.provider_changed", "Home content changed", { text_key: "workbench.surfaces.error.home-changed" });
 
 export function homeOwnsView(entry: HomeDirectoryEntry, view: ActionView) {
   return view.provider.kind === "plugin" && view.provider.plugin_id === entry.plugin.plugin_id

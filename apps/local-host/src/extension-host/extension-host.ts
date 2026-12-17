@@ -13,21 +13,21 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
-import { ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginInvocation, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, isPluginRaised, platformRefusal, pluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { releaseChannelHandles, resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
 import type { NetworkForwarder } from "./network-forwarder.js";
 import { handleLifetime } from "./handle-lifetimes.js";
-import { encode, isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
+import { encode, isAsyncRef, platformErrorsAs, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * How long a plugin may leave the Host's main thread blocked on it without a word (no answer, no call back): the one wait this bounds is
@@ -42,21 +42,54 @@ export const EXTENSION_HOST_SILENCE_MS = 30_000;
 /** The members of a definition the Host calls as the plugin's activation rather than as one call. */
 const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as const;
 
-const kinds = new Set<string>(ACTION_ERROR_KIND_NAMES);
-// A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.
-receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
-  ...(sent.kind && kinds.has(sent.kind) ? { kind: sent.kind as ActionErrorKind } : {}),
-  ...(isRecord(sent.details) ? { details: sent.details } : {}),
-  ...(sent.text_key ? { text_key: sent.text_key } : {}),
-  ...(isRecord(sent.text_args) ? { text_args: sent.text_args as Record<string, string | number> } : {}),
-}));
+// A Host refusal a plugin was handed and throws on unchanged is the Host's own again: the platform's, or the owner whose door attributed it.
+// Held, not weakly referenced: once sent nothing else on the Host keeps it, and a collection before the plugin answers would lose its words.
+// The oldest give way past the bound; a ref that is gone reads as the kind's shared sentence, never as anything the plugin chose.
+const SENT_REFUSALS_KEPT = 4096;
+const sentRefusals = new Map<string, ActionError>();
+platformErrorsAs(error => {
+  // What arrived from a plugin's own code is not the Host's to vouch for, unless a door attributed it to its owner.
+  if (!(error instanceof ActionError) || isPluginRaised(error) && !refusingActivation(error)) return undefined;
+  const ref = randomBytes(16).toString("base64url");
+  sentRefusals.set(ref, error);
+  if (sentRefusals.size > SENT_REFUSALS_KEPT) sentRefusals.delete(sentRefusals.keys().next().value!);
+  return ref;
+}, (ref, sent) => {
+  const original = sentRefusals.get(ref);
+  if (!original || original.code !== sent.code || (original.text_key ?? undefined) !== (sent.text_key || undefined)) return undefined;
+  return refusingActivation(original) ? original : platformRefusal(original);
+});
+
+/** A route body a plugin answered with that names a Host refusal it was handed (`platform_ref`): that refusal, as the Host raised it. */
+export function restoredPlatformRefusal(body: unknown): ActionError | undefined {
+  if (!isRecord(body) || typeof body.platform_ref !== "string") return undefined;
+  const original = sentRefusals.get(body.platform_ref);
+  return original && original.code === body.code && (original.text_key ?? undefined) === (typeof body.text_key === "string" && body.text_key || undefined)
+    ? original : undefined;
+}
+
+// A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too. No door
+// has seen it yet, so the platform's own words are not its to name: such a key gives way to its kind's sentence here, and the error stays
+// the plugin's (`pluginRaised`) wherever the Host passes it on.
+receiveErrorsAs(sent => {
+  const kept = typeof sent.text_key === "string" && sent.text_key && (!isPlatformTextKey(sent.text_key) || isSharedRefusalTextKey(sent.text_key))
+    ? sent.text_key : undefined;
+  const textArgs = kept ? readTextArgs(sent.text_args) : undefined;
+  return pluginRaised(new ActionError(sent.code!, sent.message, {
+    ...(isActionErrorKind(sent.kind) ? { kind: sent.kind } : {}),
+    ...(isRecord(sent.details) ? { details: sent.details } : {}),
+    text_key: kept || ACTION_ERROR_TEXT_KEYS[actionErrorKind(sent)],
+    ...(textArgs ? { text_args: textArgs } : {}),
+    ...(isActionRecovery(sent.recovery) ? { recovery: sent.recovery } : {}),
+  }));
+});
 
 sendDatabaseBridges();
 sendLifetimesAs(handleLifetime);
 
-const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden" });
+const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden", text_key: "common.error.forbidden" });
 /** A call into a plugin instance that is not running, or that stopped while the call ran. */
-export const pluginStopped = (plugin_uuid: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { kind: "unavailable", details: { plugin_uuid } });
+export const pluginStopped = (plugin_uuid: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { text_key: "common.error.plugin-unavailable", kind: "unavailable", details: { plugin_uuid } });
 
 /** Which plugin an instance runs, for what the person and the logs are told about it. */
 export interface ExtensionHostPlugin {
@@ -164,7 +197,7 @@ class PluginChannel {
       // The Host blocks only on what must stay synchronous: an `async` function's caller gets a promise anyway.
       waitsOnAsync: false,
       startSyncWatch: () => this.#startSyncWatch(),
-      syncRequired: () => new ActionError("actions.async_required", "可用性检查必须同步完成"),
+      syncRequired: () => new ActionError("actions.async_required", "Availability checks must be synchronous", { text_key: "common.error.internal" }),
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
       resolveHandle: token => resolveLiveHandle(this.plugin, token),
     });
@@ -408,7 +441,7 @@ export class ExtensionHost {
   #notAnswering(plugin: string): Error {
     const about = this.#plugins.get(plugin)?.about, text_key = "workbench.extension-host.plugin-not-answering", text_args = { plugin: about?.name ?? plugin };
     // The Host's own words, raised around the plugin's call: they pass the plugin's door (`platformRefusal`), which drops foreign keys.
-    const error = platformRefusal(new ActionError("extension_host.not_answering", readWorkbenchText(text_key, null, textArgs(text_args)), {
+    const error = platformRefusal(new ActionError("extension_host.not_answering", "Plugin stopped responding", {
       kind: "timeout", details: { plugin_uuid: about?.plugin_uuid ?? plugin }, text_key, text_args,
     }));
     if (this.#end(plugin, error)) this.options.onExit?.(instanceOf(plugin), error);

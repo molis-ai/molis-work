@@ -48,7 +48,7 @@ interface Offer {
   withdraw(): void;
 }
 
-const stoppedAnswer = () => actionErrorResponse(new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"));
+const stoppedAnswer = () => actionErrorResponse(new ActionError("actions.forbidden", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
 
 function offer(contribution: PluginContribution, manifest: PluginManifest, context: PluginStartContext | undefined): Offer {
   if (!contribution.routes?.length) return { contribution, withdraw: () => undefined };

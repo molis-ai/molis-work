@@ -41,9 +41,9 @@ function assertSpaces(sourceHome: string, targetHome: string, targetSpaceId: str
   authorize();
   const source = readStorageSpace(sourceHome);
   const target = readStorageSpace(targetHome);
-  if (!source || source.kind !== "local") throw errors.copy_space_invalid("复制来源必须是本地空间");
+  if (!source || source.kind !== "local") throw errors.copy_space_invalid("Project copy source must be local", { key: "workbench.personal.error.local-source" });
   if (!target || target.kind !== "personal" || target.spaceId !== targetSpaceId) {
-    throw errors.copy_space_invalid("目标账号或个人空间已变化，请重新预览后确认");
+    throw errors.copy_space_invalid("Project copy destination changed", { key: "workbench.personal.error.target-changed" });
   }
   return { source, target };
 }
@@ -56,7 +56,7 @@ export async function listCopyableLocalProjects(
 ): Promise<readonly CopyableLocalProject[]> {
   authorize();
   const source = readStorageSpace(sourceHome);
-  if (!source || source.kind !== "local") throw errors.copy_space_invalid("复制来源必须是本地空间");
+  if (!source || source.kind !== "local") throw errors.copy_space_invalid("Project copy source must be local", { key: "workbench.personal.error.local-source" });
   return sourceWithCatalog({ homeDirectory: sourceHome }, catalog => {
     authorize();
     return catalog
@@ -91,7 +91,7 @@ function createProjectMetadataCopyOwner(
     snapshot(projectId) {
       authorize();
       const project = byProject.get(projectId);
-      if (!project) throw errors.copy_project_invalid("所选本地项目不存在或已回收");
+      if (!project) throw errors.copy_project_invalid("Local project missing or recycled", { key: "workbench.personal.error.copy-missing" });
       return [{ key: JSON.stringify([project.project_id, "project"]), value: { spaceId: sourceSpaceId, project } }];
     },
     references() {
@@ -127,14 +127,14 @@ export async function previewLocalProjectsCopy(
 ): Promise<LocalProjectsCopyPreviewResult> {
   const { source } = assertSpaces(context.sourceHome, context.targetHome, context.targetSpaceId, context.authorize);
   if (!Array.isArray(projectIds) || projectIds.length === 0 || projectIds.length > 100) {
-    throw errors.copy_project_invalid("请至少选择一个本地项目");
+    throw errors.copy_project_invalid("No local project selected", { key: "workbench.personal.error.select-project" });
   }
   const all = await listCopyableLocalProjects(context.sourceHome, context.sourceWithCatalog, context.authorize);
   const byId = new Map(all.map(item => [item.project_id, item]));
   const selected: CopyableLocalProject[] = [];
   for (const id of new Set(projectIds)) {
     const project = byId.get(id);
-    if (!project) throw errors.copy_project_invalid(`本地项目不可复制或不存在: ${id}`);
+    if (!project) throw errors.copy_project_invalid(`Local project unavailable for copy: ${id}`, { key: "workbench.personal.error.copy-missing" });
     selected.push(project);
   }
   const extra = context.extraSources ? await context.extraSources() : { sources: [], close() {} };
@@ -164,10 +164,10 @@ export async function executeLocalProjectsCopy(
   const checkSpaces = () => assertSpaces(context.sourceHome, context.targetHome, context.targetSpaceId, context.authorize);
   const { source } = checkSpaces();
   if (typeof input.operationId !== "string" || !input.operationId.trim() || input.operationId.length > 160) {
-    throw errors.copy_project_invalid("缺少有效的复制操作标识");
+    throw errors.copy_project_invalid("Invalid copy request identifier", { key: "common.error.invalid" });
   }
   if (typeof input.fingerprint !== "string" || !/^[a-f0-9]{64}$/u.test(input.fingerprint)) {
-    throw errors.copy_project_invalid("请先预览并确认当前复制内容");
+    throw errors.copy_project_invalid("Copy preview not confirmed", { key: "workbench.personal.error.preview-copy" });
   }
   // A completed copy belongs to the authorized target. Its source may have been recycled since publication.
   // Read read-only before target Home initialization so a fresh personal Home never gets placement/ created prematurely.
@@ -176,7 +176,7 @@ export async function executeLocalProjectsCopy(
     const selected = new Set(input.projectIds);
     if (done.plan.sourceSpaceId !== source.spaceId || done.plan.targetSpaceId !== context.targetSpaceId
       || done.plan.fingerprint !== input.fingerprint || selected.size !== done.plan.projects.length
-      || done.plan.projects.some(project => !selected.has(project.sourceId))) throw errors.copy_project_invalid("复制请求与已完成的项目不一致");
+      || done.plan.projects.some(project => !selected.has(project.sourceId))) throw errors.copy_project_invalid("Selected projects differ from completed copy", { key: "workbench.personal.error.copy-mismatch" });
     checkSpaces();
     return { receipt: done, status: "local_ready_pending_sync" };
   }
@@ -184,10 +184,10 @@ export async function executeLocalProjectsCopy(
   const byId = new Map(all.map(item => [item.project_id, item]));
   const selected = [...new Set(input.projectIds)].map(id => {
     const project = byId.get(id);
-    if (!project) throw errors.copy_project_invalid(`本地项目不可复制或不存在: ${id}`);
+    if (!project) throw errors.copy_project_invalid(`Local project unavailable for copy: ${id}`, { key: "workbench.personal.error.copy-missing" });
     return project;
   });
-  if (!selected.length) throw errors.copy_project_invalid("请至少选择一个本地项目");
+  if (!selected.length) throw errors.copy_project_invalid("No local project selected", { key: "workbench.personal.error.select-project" });
   const extra = context.extraSources ? await context.extraSources() : { sources: [], close() {} };
   try {
     const metaSource = createProjectMetadataCopyOwner(byId, source.spaceId, context.targetSpaceId, checkSpaces);
@@ -216,7 +216,7 @@ export async function executeLocalProjectsCopy(
           return { owner: metaSource.owner, close() {} };
         }
         const resolved = context.extraTarget?.(ownerId, check);
-        if (!resolved) throw new ActionError("actions.unavailable", `目标空间尚未接入复制所有者: ${ownerId}`);
+        if (!resolved) throw new ActionError("actions.unavailable", `Missing target copy owner: ${ownerId}`, { text_key: "workbench.sync-error.project-copy-unsupported" });
         return resolved;
       },
       async prepareProject(project, check) {

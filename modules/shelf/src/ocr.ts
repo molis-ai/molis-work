@@ -6,11 +6,6 @@ export interface ShelfOcrLine {
 }
 
 export const OCR_LOW_CONFIDENCE = 0.5;
-export const OCR_MISSING = "这台机器还没有本机文字识别";
-
-export function ocrMissingText(): string {
-  return tryUiText("shelf.bar.this-mac-has-no-on") ?? OCR_MISSING;
-}
 
 /** DropAgent `ImageText.markdown`: one line each, low confidence marked. */
 export function ocrMarkdown(pages: readonly { name: string; lines: readonly ShelfOcrLine[] }[]): string {

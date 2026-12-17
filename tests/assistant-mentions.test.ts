@@ -99,7 +99,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
     // A pointer that no longer holds is refused before anything starts, and the words say which one.
     const before = requests.length;
     await assert.rejects(service.send({ text: "再看看这个", request_id: "mention-send-2", work_id: sent.work.work_id, materials: [{ ...picked, reference: { hit_id: "forged-hit" } }] }, {}),
-      (error: unknown) => error instanceof ActionError && /引用的「供应商准入问卷」/.test(error.message));
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant-reference.unreadable" && error.text_args?.title === picked.title);
     assert.equal(requests.length, before, "no model call ran");
 
     // PMAT-17 / PMAT-23: a piece chosen in the project-knowledge picker names only its subject; the Host reads it through
@@ -114,7 +114,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
     const afterPiece = requests.length;
     await assert.rejects(service.send({ text: "还有这个", request_id: "mention-send-4", work_id: sent.work.work_id,
       materials: [{ ...piece, reference: { subject: { kind: found.subject.kind, id: "missing-form" } } }] }, {}),
-      (error: unknown) => error instanceof ActionError && /项目资料「供应商准入问卷」读不到/.test(error.message));
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.project-material" && error.text_args?.title === piece.title);
     assert.equal(requests.length, afterPiece, "a piece that cannot be read stops the round before any model call");
 
     // B10-R5: the shared + picker keeps its revision, uses the final work's project, and gives only resolved text to the round.

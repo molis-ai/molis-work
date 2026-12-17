@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { rankTextCandidates } from "@molis-ai/molis-work-storage";
 import { reportedPromptTotal, reportedTokenTotal, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
-import { memoryErrors } from "@molis-ai/molis-work-service-memory";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { MEMORY_RECALL } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration } from "../host-complete-text.js";
@@ -14,7 +14,7 @@ type Selection = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["
 export function modelMemorySelection(home: string, generation = hostTextGeneration): Selection {
   return { algorithm: "molis-full-text-model", rank: rankTextCandidates, async select(input) {
     const generate = generation({ homeDirectory: home, selection: input.model });
-    if (!generate) throw memoryErrors.unavailable("没有可用的文字模型");
+    if (!generate) throw new ActionError("actions.model_required", "No text model for memory selection", { text_key: "common.error.model-required" });
     const data = fencedMaterials({ task: input.query, candidates: input.candidates }, randomUUID());
     const prompt = materialPrompt(home, MEMORY_RECALL, data);
     const result = await generate(prompt.user, promptRequest(prompt, { signal: input.signal, beforeDispatch: input.beforeDispatch, assertDispatchCurrent: input.assertCurrent,

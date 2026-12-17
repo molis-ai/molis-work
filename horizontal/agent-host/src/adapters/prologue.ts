@@ -1,3 +1,4 @@
+import { refusalWords } from "./prologue-refusals.js";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { agentErrors } from "../errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -106,7 +107,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   readonly conversationBoard?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentConversationBoardCapability;
   readonly inputs: NonNullable<AgentRuntimeAdapter["inputs"]> = {
     notify: (input, control) => {
-      if (!this.#runtime.sessions.notify) throw agentErrors.capability_unavailable("当前运行时未接通会话通知");
+      if (!this.#runtime.sessions.notify) throw agentErrors.capability_unavailable("Session notifications unavailable", { key: "common.error.invalid" });
       return this.#runtime.sessions.notify(input, control);
     },
     findByKey: async (sessionId, key) => {
@@ -119,7 +120,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
         withdraw: (session, input) => this.#store.withQueuedInput(session, input, "withdraw", () => queue.withdraw(session, input)) };
     }, runId => this.#store.publish(runId),
       (session, identity, facts, check) => {
-        if (!this.#runtime.sessions.stageSupplement) throw agentErrors.capability_unavailable("当前运行时不能保留这条补充的来源");
+        if (!this.#runtime.sessions.stageSupplement) throw agentErrors.capability_unavailable("Supplement provenance storage unavailable", { key: "common.error.invalid" });
         return this.#runtime.sessions.stageSupplement(session, identity, facts, check);
       }),
     read: (ref: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentInputRef) => readSupplementaryInput(ref, {
@@ -175,15 +176,15 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       return {
         ok: false,
         status: "needs_setup",
-        message: "还没有配置可用的模型",
-        action: "在全局设置里选择模型并填写凭据",
+        message: refusalWords("common.error.model-required"),
+        action: refusalWords("common.recovery.open-model-settings"),
       };
     }
     return { ok: true, status: "ready", message: `已配置 ${configuration.model}` };
   }
 
   async createSession(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<AgentSessionRef> {
-    await execution?.beforeStart?.(); requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
+    await execution?.beforeStart?.(); requireSynchronous(execution?.assertBeforeStart?.(), "Final authorization check must be synchronous");
     const session = await this.#runtime.sessions.create(input, execution);
     this.#store.rememberSession(session.ref.id, { title: input.title, runs: [], owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id } });
     return { session_id: session.ref.id, runtime_id: PROLOGUE_RUNTIME_ID };
@@ -215,7 +216,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       if (restoring) await restoring;
       else {
         const saved = await this.#runtime.sessions.readStatus(session.session_id);
-        if (!saved) { this.#store.requireSession(session.session_id); throw agentErrors.session_unknown("找不到这条会话"); }
+        if (!saved) { this.#store.requireSession(session.session_id); throw agentErrors.session_unknown("Session not found", { key: "workbench.prologue.error.session-missing" }); }
         // A start/detail read may have completed while the SDK reads were in flight.
         if (!this.#store.sessions.has(session.session_id)) projected = saved;
       }
@@ -245,17 +246,17 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       ...(request.continued_from ? { continued_from: structuredClone(request.continued_from) } : {}) };
     request = { ...request, execution_plan: freezeExecutionPlan(request), text_materials: structuredClone(request.text_materials ?? []) };
     const session = await this.#store.loadSession(request.session.session_id);
-    if (session.recovery) throw agentErrors.session_busy(session.recovery.reason);
+    if (session.recovery) throw agentErrors.session_busy("Restored session requires attention", { key: "workbench.prologue.error.session-recovery" });
     if (this.#runtime.checkpoints?.busy?.(request.session) || this.#store.startingSessions.has(request.session.session_id)
       || !this.#store.latestEnded(session)) {
-      throw agentErrors.session_busy("这个会话仍在执行或保存上一轮；可以补充要求，结束后再开新一轮");
+      throw agentErrors.session_busy("Previous round is still running or saving", { key: "workbench.prologue.error.session-busy" });
     }
     return this.#store.withSessionHeld(request.session.session_id, async () => {
       if (request.resume_answer) {
         const expected = request.resume_answer, current = await this.readSession(request.session);
         if (!expected.run_id || !expected.pending_id || !expected.queued_input_id || current.latest_run?.ref.run_id !== expected.run_id
           || !isTerminalAgentPhase(current.latest_run.phase)
-          || queuedAnswerFor(current.queued_inputs, expected.run_id, expected.pending_id)?.input_id !== expected.queued_input_id) throw agentErrors.input_not_queued("原问题的已接受答案已不在这次执行的队列中");
+          || queuedAnswerFor(current.queued_inputs, expected.run_id, expected.pending_id)?.input_id !== expected.queued_input_id) throw agentErrors.input_not_queued("Accepted answer is no longer queued on this run", { key: "workbench.prologue.error.answer-unqueued" });
         // A normal answer starts the next session turn with its other waiting inputs. A narrow subtask
         // continuation can consume only the indicated answer, even if more inputs have arrived by now.
         if (request.queued !== "carry") request = { ...request, queued: [expected.queued_input_id] };
@@ -271,7 +272,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
 
   async read(run: AgentRunRef): Promise<AgentRunView> {
     const session = await this.#store.loadSession(run.session_id);
-    if (!session.runs.some(item => item.run_id === run.run_id)) throw agentErrors.run_unknown("这次执行不属于此会话");
+    if (!session.runs.some(item => item.run_id === run.run_id)) throw agentErrors.run_unknown("Run does not belong to this session", { key: "common.error.invalid" });
     const record = this.#store.requireRun(run.run_id);
     await this.#memoryUsage.record(record, session.owner);
     // A read hands its caller a view of its own; listeners share the frozen published one (`observe`).
@@ -284,14 +285,14 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (view.frozen.execution_plan) {
       try {
         view.step_board = await this.#runtime.readStepBoard?.(run);
-        if (!view.step_board) throw new Error("原步骤图不可读取");
+        if (!view.step_board) throw new Error("Original step board unavailable");
         view.step_board = applyUnknownCommandOutcomes(view, view.step_board);
-      } catch { view.step_board_error = "原步骤回报暂不可读；不能据此判断完成情况。"; }
+      } catch { view.step_board_error = refusalWords("workbench.prologue.error.steps-unreadable"); }
     }
     if (this.#runtime.readPendingQuestion) {
       view.awaiting_input = (await Promise.all(view.awaiting_input.map(async (question): Promise<AgentPendingQuestion | null> => {
         try {
-          if (question.pending_revision === undefined) throw new Error("旧问题缺少精确版本，不能提交答案");
+          if (question.pending_revision === undefined) throw new Error("Historical question has no revision");
           const original = await this.#runtime.readPendingQuestion!(run, question.pending_id, question.pending_revision);
           return original === null ? null : { ...original, sequence: question.sequence };
         } catch {
@@ -357,12 +358,12 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       const record = await this.#store.loadSession(run.session_id);
       const at = record.runs.findIndex(entry => entry.run_id === run.run_id);
       const later = record.runs.slice(at + 1).map(entry => this.#store.requireRun(entry.run_id).view);
-      if (later.some(view => view.frozen.execution_plan || !isTerminalAgentPhase(view.phase))) throw agentErrors.session_busy("这一轮之后已有新的计划轮或仍在进行的一轮，它的计划图不再调整；请在最新的计划轮上调整");
-      if (!current.step_board || current.step_board.terminal) throw agentErrors.session_busy("这一轮的计划图已经结束，不再调整；请调整计划后开始新一轮");
+      if (later.some(view => view.frozen.execution_plan || !isTerminalAgentPhase(view.phase))) throw agentErrors.session_busy("A newer plan or active run prevents editing", { key: "workbench.prologue.error.plan-superseded" });
+      if (!current.step_board || current.step_board.terminal) throw agentErrors.session_busy("Plan board has ended", { key: "workbench.prologue.error.plan-ended" });
     }
     await this.#runtime.collaboration!.revise(run, amendment, actorId, () => this.#store.requireRun(run.run_id).state.turns);
     const updated = await this.read(run);
-    if (!updated.step_board) throw new Error(updated.step_board_error ?? "原步骤图不可读取");
+    if (!updated.step_board) throw agentErrors.collaboration_unknown("Updated plan board unavailable", { key: "workbench.prologue.error.steps-unreadable" });
     return updated.step_board;
   }
 
@@ -389,10 +390,10 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
           break;
         case "answer": {
           const answer = this.#answerPending;
-          if (answer === undefined) throw agentErrors.capability_unavailable("没有接上回答通道，这条问题回答不了");
+          if (answer === undefined) throw agentErrors.capability_unavailable("Answer channel unavailable", { key: "workbench.agent-question-card.this-question-cannot-be-answered-right-now" });
           const question = record.state.awaiting_input.find(item => item.pending_id === control.pending_id);
           if (!question || isTerminalAgentPhase(record.view.phase) || question.pending_revision !== control.pending_revision) {
-            throw agentErrors.pending_not_open("这条问题不属于本轮当前等待，不能提交答案");
+            throw agentErrors.pending_not_open("Question is not pending on this run", { key: "workbench.prologue.error.question-inactive" });
           }
           // The Run owns whether the question is closed; drop it from the view only after the execution owner accepted the
           // answer. A parked Run ended with it: the session is read again, its next round no longer waits for checking.
@@ -407,8 +408,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
 
   async readWriteChecks(session: AgentSessionRef, runId: string, writeIds: string[]) {
     const record = await this.#store.loadSession(session.session_id);
-    if (!record.runs.some(run => run.run_id === runId)) throw agentErrors.run_unknown("这轮执行不属于所选会话");
-    if (!this.#runtime.readWriteChecks) throw agentErrors.capability_unavailable("这个 Runtime 没有接通写后检查回执");
+    if (!record.runs.some(run => run.run_id === runId)) throw agentErrors.run_unknown("Run does not belong to this session", { key: "common.error.invalid" });
+    if (!this.#runtime.readWriteChecks) throw agentErrors.capability_unavailable("Write check receipts unavailable", { key: "common.error.invalid" });
     return this.#runtime.readWriteChecks(session.session_id, runId, writeIds);
   }
 
@@ -417,8 +418,8 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     ref: AgentCommandOutputRef,
   ): Promise<AgentCommandOutput> {
     const record = await this.#store.loadSession(session.session_id);
-    if (!record.runs.some(run => run.run_id === ref.run_id)) throw agentErrors.run_unknown("这轮执行不属于所选会话");
-    if (!this.#runtime.readCommandOutput) throw agentErrors.capability_unavailable("这个 Runtime 没有接通命令回执");
+    if (!record.runs.some(run => run.run_id === ref.run_id)) throw agentErrors.run_unknown("Run does not belong to this session", { key: "common.error.invalid" });
+    if (!this.#runtime.readCommandOutput) throw agentErrors.capability_unavailable("Command receipts unavailable", { key: "common.error.invalid" });
     return this.#runtime.readCommandOutput(session.session_id, ref);
   }
 

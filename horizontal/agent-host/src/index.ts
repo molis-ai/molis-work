@@ -24,7 +24,7 @@ import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
 import { planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
-import { parseExactActionReferences, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, parseExactActionReferences, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./character-import.js";
 import type {
   AgentManifest,
@@ -131,7 +131,6 @@ export { PrologueApprovalBridge } from "./adapters/prologue-approvals.js";
 export {
   applyRunEvent,
   applyToolFailures,
-  classifyPrologueStopReason,
   closeInterruptedPrologueStream,
   emptyPrologueStreamState,
   prologuePhaseOf,
@@ -172,8 +171,8 @@ export type {
 /** A session names the role its rounds run as when it names one at all: that role must be the plugin's own. Where it works is each round's. */
 function assertSessionCreation(input: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCreateSessionRequest, authority: AgentStartAuthority): void {
   // A session is where the caller's declared roles run: a caller that declares none has nothing to run in one.
-  if (!authority.manifest.roles.length) throw agentErrors.role_not_declared("插件没有声明 Agent 角色");
-  if (input.role_id !== undefined && !authority.manifest.roles.some(row => row.role_id === input.role_id)) throw agentErrors.role_not_declared(`插件没有声明角色 ${input.role_id}`);
+  if (!authority.manifest.roles.length) throw agentErrors.role_not_declared("Plugin declares no agent roles", { key: "common.error.invalid" });
+  if (input.role_id !== undefined && !authority.manifest.roles.some(row => row.role_id === input.role_id)) throw agentErrors.role_not_declared(`Plugin did not declare role ${input.role_id}`, { key: "common.error.invalid" });
 }
 
 function sessionDelegation(owner: AgentSessionOwner, session: AgentSessionRef, role: string, generation: string): NonNullable<AgentStartAuthority["delegation"]> {
@@ -258,7 +257,7 @@ export interface AgentStartAuthority {
   worktrees?(): Promise<readonly AgentHostWorktree[]>;
   /**
    * Makes a read-write folder on disk if it is a default location not made yet (specs/shared-sources-and-surfaces §3 「碰磁盘的调用方」).
-   * Called once a session, a round or a stdio MCP server is to start in it, after its directory was checked; listing or reading makes
+   * Called once a round or a stdio MCP server is to start in it, after its directory was checked; listing or reading makes
    * nothing. Absent, the folder is taken to be there.
    */
   prepareFolder?(canonicalPath: string): Promise<void>;
@@ -342,7 +341,7 @@ export class AgentHost implements AgentHostApi {
       this.reviews = options.reviews;
       if (options.permissions) this.reviews.bindPermissions(options.permissions);
     } else {
-      if (!options?.permissions) throw agentErrors.review_not_permitted("AgentHost 需要 UnifiedPermissionService 或已绑定权限服务的审查队列");
+      if (!options?.permissions) throw agentErrors.review_not_permitted("Agent host requires a permission service or a bound review queue", { key: "common.error.forbidden" });
       this.reviews = new AgentReviewQueue({ permissions: options.permissions });
     }
     this.#prompts = options.prompts;
@@ -354,7 +353,7 @@ export class AgentHost implements AgentHostApi {
   }): void {
     const runtimeId = adapter.descriptor.runtime_id;
     if (this.#adapters.has(runtimeId)) {
-      throw agentErrors.runtime_duplicate(`Agent Runtime ${runtimeId} 已注册`);
+      throw agentErrors.runtime_duplicate(`Runtime ${runtimeId} is already registered`, { key: "common.error.invalid" });
     }
     // A child can continue after a restart, without starting its parent again. Keep the frozen version it actually sends.
     const register = this.#prompts;
@@ -385,7 +384,7 @@ export class AgentHost implements AgentHostApi {
   adapter(runtimeId: string): AgentRuntimeAdapter {
     const adapter = this.#adapters.get(runtimeId);
     if (!adapter) {
-      throw agentErrors.runtime_unknown(`没有注册 Agent Runtime ${runtimeId}`);
+      throw agentErrors.runtime_unknown(`Runtime ${runtimeId} is not registered`, { key: "common.error.invalid" });
     }
     return adapter;
   }
@@ -407,23 +406,22 @@ export class AgentHost implements AgentHostApi {
    * Roles this Runtime can actually carry, with a reason for each one it cannot.
    * The product shows an unavailable role as unavailable instead of hiding it.
    */
-  availableRoles(runtimeId: string, manifest: AgentManifest): Array<{
-    role_id: string;
-    available: boolean;
-    reason?: string;
-  }> {
-    const capabilities = this.adapter(runtimeId).descriptor.capabilities;
-    return manifest.roles.map((role) => {
-      try { assertKnownRoleTools(role, manifest); } catch (error) { return { role_id: role.role_id, available: false, reason: (error as Error).message }; }
-      if (role.subagent_workspaces && (!this.adapter(runtimeId).subagents?.workspaces || !manifest.subagents?.parent_role_ids.includes(role.role_id)) || manifest.subagents?.parent_role_ids.includes(role.role_id) && capabilities.subagents === "unsupported") return { role_id: role.role_id, available: false, reason: "当前运行时尚未接通这个协作方式" };
-      const missing = missingRuntimeCapabilities(this.adapter(runtimeId), role.host_tools ?? []);
-      return missing.length === 0
-        ? { role_id: role.role_id, available: true }
-        : {
-          role_id: role.role_id,
-          available: false,
-          reason: `${runtimeId} 不支持 ${missing.join("、")}`,
-        };
+  availableRoles(runtimeId: string, manifest: AgentManifest) {
+    const adapter = this.adapter(runtimeId), capabilities = adapter.descriptor.capabilities;
+    return manifest.roles.map(role => {
+      const role_id = role.role_id;
+      const unavailable = (reason: string, code = "agent.capability_unavailable", text_key = "workbench.agent-host.error.role-unsupported", text_args?: ActionError["text_args"]) =>
+        ({ role_id, available: false as const, code, reason, text_key, ...(text_args ? { text_args } : {}) });
+      try {
+        assertKnownRoleTools(role, manifest);
+      } catch (error) {
+        if (error instanceof ActionError) return unavailable(error.message, error.code, error.text_key, error.text_args);
+        return unavailable("Role validation failed");
+      }
+      if (role.subagent_workspaces && (!adapter.subagents?.workspaces || !manifest.subagents?.parent_role_ids.includes(role_id))
+        || manifest.subagents?.parent_role_ids.includes(role_id) && capabilities.subagents === "unsupported") return unavailable("Runtime does not support this collaboration mode");
+      const missing = missingRuntimeCapabilities(adapter, role.host_tools ?? []);
+      return missing.length === 0 ? { role_id, available: true as const } : unavailable(`Runtime ${runtimeId} lacks ${missing.join(", ")}`);
     });
   }
 
@@ -431,13 +429,13 @@ export class AgentHost implements AgentHostApi {
     const adapter = this.adapter(runtimeId);
     assertSessionCreation(input, authority);
     await authority.beforeStart?.();
-    requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
+    requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
     return adapter.createSession(input, { beforeStart: authority.beforeStart, assertBeforeStart: authority.assertBeforeStart });
   }
 
   mcpLibrary(runtimeId: string, authority: AgentStartAuthority) {
     const library = this.adapter(runtimeId).mcpLibrary;
-    if (!authority.manifest.mcp || !authority.mcp_owner || !library) throw agentErrors.capability_unavailable("当前插件或运行时尚未接通 MCP");
+    if (!authority.manifest.mcp || !authority.mcp_owner || !library) throw agentErrors.capability_unavailable("Plugin or runtime does not support MCP", { key: "common.error.invalid" });
     return { library, owner: authority.mcp_owner };
   }
 
@@ -466,12 +464,12 @@ export class AgentHost implements AgentHostApi {
     const settings = authority.base_settings;
     if (settings && (!authority.prompts?.includes(settings.declaration) || settings.declaration.kind !== "agent"
       || settings.declaration.class !== "internal" || settings.declaration.layer !== "base" || !settings.body.trim())) {
-      throw promptErrors.invalid("Settings must belong to a declared internal Agent base");
+      throw promptErrors.invalid("Settings must belong to a declared internal Agent base", { key: "common.error.invalid" });
     }
     const resolvePart = (prompt: PromptDefinition, owner_id?: string): AgentPromptText => {
       const layer = prompt.layer ? { layer: prompt.layer } : {};
       const origin = owner_id ? { owner_id } : {};
-      if (!resolve) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
+      if (!resolve) throw agentErrors.capability_unavailable("Runtime has no prompt registry", { key: "common.error.invalid" });
       const { body, use } = resolve.inForce(owner_id ?? request.plugin_id, prompt.prompt_id, prompt);
       uses.set(use.key, use);
       // As with confirmed project guidance, charge the registered default and freeze the actual settings text for this round.
@@ -486,7 +484,7 @@ export class AgentHost implements AgentHostApi {
       policies: authority.manifest.work_policies ? WORK_POLICIES.map(p => resolvePart(p, p.owner_id)) : [],
       prompts: declared.map(prompt => resolvePart(prompt)) };
     const adapter = this.adapter(runtimeId);
-    if (authority.delegation && !this.workDelegations(runtimeId)) throw agentErrors.capability_unavailable("当前运行时没有工作授权服务");
+    if (authority.delegation && !this.workDelegations(runtimeId)) throw agentErrors.capability_unavailable("Runtime has no work delegation service", { key: "common.error.invalid" });
     const worktrees = request.directory === undefined && !request.subagent_workspaces?.length ? [] : await worktreesFor(authority, request.directory, request.subagent_workspaces?.length);
     const { role, execution, place } = checkStartRole(adapter, runtimeId, request, authority, worktrees);
     const session = await adapter.readSession(request.session);
@@ -496,7 +494,7 @@ export class AgentHost implements AgentHostApi {
     const { character, hostTools: characterTools } = selectStartCharacter(role, request, authority);
     const { validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
-      throw agentErrors.role_execution_exceeded("当前角色未开放计划回报工具，请调整角色或取消角色选择后执行计划");
+      throw agentErrors.role_execution_exceeded("Character does not allow plan reporting", { key: "workbench.agent-host.error.plan-tools" });
     }
     // A round without a plan of its own keeps the board tools its role grants: it reads the project's board, and reads and
     // reports on steps handed to its session, even ones handed while it runs. The Host's board hook allows nothing else.
@@ -518,7 +516,7 @@ export class AgentHost implements AgentHostApi {
       text: JSON.stringify({ source: "skill-bindings", bindings }),
     }));
     const actionRefs = parseExactActionReferences(request.action_tools ?? []);
-    if (request.action_gateway && actionRefs.length) throw agentErrors.capability_unavailable("能力网关与逐项能力不能同时使用");
+    if (request.action_gateway && actionRefs.length) throw agentErrors.capability_unavailable("Action gateway and individual actions are mutually exclusive", { key: "common.error.invalid" });
     // The Skills the round's role works with (its declaration's, then its Character's): listed for the round to read when its task
     // needs one, under the same catalog rules as its own picks. A round the person asked to run without automatic Skills lists none.
     const assembled = assembledSkills(role.skills, character?.skills);
@@ -527,7 +525,7 @@ export class AgentHost implements AgentHostApi {
     // The catalog reads the Host adds for them are not a Character's tool picks, so its tool list does not refuse them; the catalog decides each read.
     const roleSkillReads: ExactActionReference[] = [];
     if (roleSkills.length) {
-      if (!resolve) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
+      if (!resolve) throw agentErrors.capability_unavailable("Runtime has no prompt registry", { key: "common.error.invalid" });
       const listed = roleSkillsMaterial(roleSkills, resolve.inForce(ROLE_SKILLS_PROMPT.owner_id, ROLE_SKILLS_PROMPT.prompt_id, ROLE_SKILLS_PROMPT), dispatch.tagMaterial);
       resolvedTextMaterials.push(listed.material);
       if (!request.action_gateway) for (const ref of listed.actions) {
@@ -552,13 +550,13 @@ export class AgentHost implements AgentHostApi {
     if (self) self.allow_roleless = true;
     const directories = runDirectoriesOf(authority, place);
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
-    if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw agentErrors.capability_unavailable("请先选择包含导入 Skills 的 Character");
+    if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw agentErrors.capability_unavailable("Imported skill selection requires a character with imported skills", { key: "workbench.agent-host.error.import-required" });
     const prompts = composeRolePrompts(role, promptAuthority);
     // Compaction and ending review have their own dispatch. A retry never spends a prompt twice.
     for (const prompt of prompts) {
       if (prompt.position === "round_tail") dispatch.select(REPLY_LANGUAGE);
       else if (prompt.layer === "project" && prompt.owner_id) {
-        if (!resolve) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
+        if (!resolve) throw agentErrors.capability_unavailable("Runtime has no prompt registry", { key: "common.error.invalid" });
         dispatch.add(resolve.inForce(prompt.owner_id, prompt.prompt_id).use);
       } else roundPrompts.add(promptKey(prompt.owner_id ?? request.plugin_id, prompt.prompt_id));
     }
@@ -574,7 +572,7 @@ export class AgentHost implements AgentHostApi {
       instructions.push(SKILL_BINDINGS);
     }
     const directives = instructions.map(part => {
-      if (part.class !== "internal") throw promptErrors.invalid("A round directive must be internal");
+      if (part.class !== "internal") throw promptErrors.invalid("A round directive must be internal", { key: "common.error.invalid" });
       const text = resolvePart(part, part.owner_id);
       roundPrompts.add(promptKey(part.owner_id, part.prompt_id));
       return { ...text, layer: "task" as const, position: "round_tail" as const };
@@ -637,7 +635,7 @@ export class AgentHost implements AgentHostApi {
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });
     if (widensFrozen(handle, { request, role, execution, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {
       await adapter.control(handle.ref, { kind: "cancel" });
-      throw agentErrors.role_execution_exceeded(`Runtime 返回的角色权限与 Manifest 冻结的不一致，已取消该 Run`);
+      throw agentErrors.role_execution_exceeded("Runtime widened the frozen role, run cancelled", { key: "common.error.invalid" });
     }
     return handle;
     } catch (error) { disposeDispatch(); throw error; }

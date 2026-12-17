@@ -38,13 +38,13 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
     existing?: { character_id: string }): { character: CharacterRecord; replayed: boolean } {
     let selected: CharacterImportSnapshot;
     try { selected = selectCharacterImportSnapshot(snapshot, selection); }
-    catch (error) { throw characterErrors.invalid((error as Error).message); }
+    catch { throw characterErrors.invalid("Invalid character import snapshot or selection", { key: "workbench.characters.error.import-selection-invalid" }); }
     const sameSource = (source: CharacterImportSnapshot | undefined) => source && source.runtime_id === selected.runtime_id
       && source.config_root === selected.config_root && source.project_root === selected.project_root;
     return this.repository.immediate(() => {
       if (existing) {
         const current = this.current(existing.character_id);
-        if (!sameSource(current.import_snapshot)) throw characterErrors.invalid("更新来源与原角色不同，请创建新的导入角色");
+        if (!sameSource(current.import_snapshot)) throw characterErrors.invalid("Character import source changed", { key: "workbench.characters.error.source-changed" });
 
         return { character: this.save({ ...current, import_snapshot: selected }), replayed: false };
       }
@@ -75,7 +75,7 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
     return this.transaction(() => {
       if (input.original) {
         const member = this.roles.memberRole(projectId, input.member_id);
-        if (!member) throw characterErrors.not_found("本项目里没有这个角色");
+        if (!member) throw characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
         const original = this.current(member.current.original.character_id), patch = normalizeMemberSections(input.original);
         const next = { ...original, ...patch.work_style, ...patch.capabilities };
         if (patch.capabilities && patch.capabilities.action_tools === undefined) delete next.action_tools;
@@ -88,16 +88,16 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
 
   private content(patch: CharacterCreateInput, previousActions?: CharacterRecord["action_tools"], previousSkills?: CharacterRecord["skills"]): CharacterRoleContent {
     const title = patch.title.trim();
-    if (!title) throw characterErrors.invalid("角色名称不能为空");
+    if (!title) throw characterErrors.invalid("Character name is empty", { key: "workbench.characters.error.name-required" });
     let host_tools: string[] | null;
     try { host_tools = parseCharacterTools(patch.host_tools); }
-    catch (error) { throw characterErrors.invalid((error as Error).message); }
+    catch { throw characterErrors.invalid("Invalid character tool selection", { key: "workbench.characters.error.tools-invalid" }); }
     let action_tools = previousActions;
     try { if (patch.action_tools !== undefined) action_tools = patch.action_tools === null ? null : parseExactActionReferences(patch.action_tools); }
-    catch (error) { throw characterErrors.invalid((error as Error).message); }
+    catch { throw characterErrors.invalid("Invalid character action references", { key: "workbench.characters.error.actions-invalid" }); }
     let skills = previousSkills;
     try { if (patch.skills !== undefined) skills = parseSkillRefs(patch.skills); }
-    catch (error) { throw characterErrors.invalid((error as Error).message); }
+    catch { throw characterErrors.invalid("Invalid character skill references", { key: "workbench.characters.error.skills-invalid" }); }
     return { title, instructions: patch.instructions, host_tools, ...(action_tools === undefined ? {} : { action_tools }),
       ...(skills?.length ? { skills } : {}) };
   }
@@ -111,14 +111,14 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   /** Disabled/deleted profiles cannot start new tasks; old frozen Runs need no lookup here. */
   requireActive(id: string): CharacterRecord {
     const current = this.current(id);
-    if (current.state !== "active") throw characterErrors.disabled("角色已停用，请启用或明确选择其他角色");
+    if (current.state !== "active") throw characterErrors.disabled("Character disabled", { key: "workbench.characters.must-enable" });
     return current;
   }
 
   private current(id: string): CharacterRecord {
     const current = this.get(id);
-    if (!current) throw characterErrors.not_found("找不到本人的角色");
-    if (current.state === "tombstoned") throw characterErrors.deleted("角色已删除");
+    if (!current) throw characterErrors.not_found("Personal character not found", { key: "workbench.characters.error.not-found" });
+    if (current.state === "tombstoned") throw characterErrors.deleted("Character deleted", { key: "workbench.characters.error.deleted" });
     return current;
   }
 

@@ -1,6 +1,6 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { ReviewDecision } from "./assistant-action-schema.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { assistantWords, savedFailure } from "./assistant-saved-text.js";
 import { isDeepStrictEqual } from "node:util";
 import { type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { recordAssistantResultCard } from "./assistant-result-card.js";
@@ -41,7 +41,7 @@ export class AssistantOutcomes {
 
   async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
-    if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("回答须为文字");
+    if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("Answer must be text", { key: "common.error.invalid" });
     const work = this.store.get(this.actorId, workId);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
     try { return await this.answerOriginal(work, input, caller, entry.assertCurrent, execution); }
@@ -56,37 +56,37 @@ export class AssistantOutcomes {
     const assertCurrent = () => {
       assertEntry(); assertLifetime?.(); original.assertCurrent(); execution?.assertCurrent();
       const current = this.store.get(this.actorId, workId);
-      if (current.archived || current.delegated_by?.taken_back_at) throw assistantErrors.state("这项工作已经归档或收回");
-      requireSynchronous(caller.assertBeforeStart?.());
+      if (current.archived || current.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
+      requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
     };
     const beforeEffect = async () => { await caller.beforeStart?.(); await execution?.beforeEffect(); assertCurrent(); };
     if (work.executor.kind === "plugin") {
       const executor = await this.link.executorOf(work, undefined, { control: { beforeEffect, assert_authority_current: assertCurrent } });
       const run = work.executor.session_id ? (await executor.read(work.executor.session_id, 6)).runs.find(item => item.ref.run_id === input.run_id) : undefined;
       const question = run?.awaiting_input.find(item => item.pending_id === input.pending_id);
-      if (!run || !question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("这个问题已经结束或被替换，回答没有发送");
+      if (!run || !question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
       await beforeEffect(); execution?.handed();
       const result = await executor.control(work.executor.session_id!, run.ref.run_id, { kind: "answer", pending_id: input.pending_id, pending_revision: exactRevision(input.pending_revision, question.pending_revision),
         ...(execution ? { continue_after_answer: false } : {}),
         ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
-      if (!result.accepted) throw assistantErrors.state("执行方没有接受这份答案", { answer_accepted: false });
+      if (!result.accepted) throw assistantErrors.state("Executor declined the answer", { key: "workbench.assistant.error.answer-declined" }, { answer_accepted: false });
       execution?.accepted();
       return this.link.read(workId);
     }
-    if (!this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("这个问题不属于这项工作");
+    if (!this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
     const adapter = host.adapter(RUNTIME);
     const run = await adapter.read({ session_id: work.session_id!, run_id: input.run_id });
     const question = run.awaiting_input.find(item => item.pending_id === input.pending_id);
     // A late answer to a question that is already closed or replaced starts nothing; one parked at a restart ends its round.
-    if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("这个问题已经结束或被替换，回答没有发送");
+    if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
       if (!("allowConnectionChoice" in caller) || !caller.allowConnectionChoice || caller.project_ref.project_id !== workPartition(work))
-        throw assistantErrors.scope("请在这项工作所在的项目里本人选择账号");
+        throw assistantErrors.scope("Account choice requires the person in the work project", { key: "workbench.assistant.error.account-project" });
       if (!question.answerable || exactRevision(input.pending_revision, question.pending_revision) !== question.pending_revision)
-        throw assistantErrors.stale("这张账号选择卡已更新，请刷新后再选");
+        throw assistantErrors.stale("Account choices changed", { key: "workbench.assistant.error.accounts-changed" });
       if (!adapter.withEffect || !this.ports.prepareConnectionAnswer)
-        throw assistantErrors.state("当前宿主无法保存这项工作的账号选择");
+        throw assistantErrors.state("Account choice storage unavailable", { key: "common.error.conflict" });
       commitChoice = await this.ports.prepareConnectionAnswer(work, question.questions, input.answers);
     }
     await beforeEffect(); execution?.handed();
@@ -118,7 +118,7 @@ export class AssistantOutcomes {
 
   async decide(workId: string, input: ReviewDecision & { remember?: "permanent" }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
-    if (subtaskRun && work.step_gate?.id === input.review_id && work.step_gate.run_id !== subtaskRun.run_id) throw assistantErrors.stale("下一步确认不属于这次原执行");
+    if (subtaskRun && work.step_gate?.id === input.review_id && work.step_gate.run_id !== subtaskRun.run_id) throw assistantErrors.stale("Step confirmation has a different run", { key: "common.error.conflict" });
     await boundary?.beforeEffect?.();
     // 「接着做下一步？」 is the Host's own confirmation (PWA-156), answered here the same as through the task's row.
     if (!input.remember && work.step_gate?.id === input.review_id && await this.link.stepGate?.answer(workId, input.review_id, input.version, input.decision, assertSubtaskCurrent)) return this.link.read(workId);
@@ -128,22 +128,22 @@ export class AssistantOutcomes {
     const session = work.executor.kind === "plugin" && work.executor.session_id
       ? (await (await this.link.executorOf(work)).read(work.executor.session_id, 1)).runtime_session_id ?? null : work.session_id;
     if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
-      || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("这项确认不属于这项工作");
-    if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("请选择允许或拒绝");
-    if (input.remember && (!review.remember_tool || work.reply_target || work.archived)) throw assistantErrors.invalid("请选择原审批支持的授权范围");
+      || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
+    if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
+    if (input.remember && (!review.remember_tool || work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
       assertCurrent: request => {
         const current = this.store.get(this.actorId, workId);
         if (ownerOf(current) !== request.project_id || current.session_id !== work.session_id || current.archived !== work.archived || !isDeepStrictEqual(current.executor, work.executor)) {
-          throw assistantErrors.scope("这项工作的执行归属已经改变，原确认没有提交");
+          throw assistantErrors.scope("Executor changed before approval", { key: "workbench.assistant.error.approval-owner" });
         }
         return boundary?.assertCurrent?.(request);
       },
     });
     if (receipt.delivery_error) {
-      throw assistantErrors.state(`决定已保存，但送达执行方失败，结果待核对：${receipt.delivery_error}`);
+      throw assistantErrors.state("Decision recorded but delivery unconfirmed", { key: "workbench.assistant.error.decision-undelivered" });
     }
     return this.link.read(workId);
   }
@@ -175,7 +175,7 @@ export class AssistantOutcomes {
     const source = input.source as { surface?: unknown; title?: unknown } | undefined;
     const text = (value: unknown) => typeof value === "string" && value.trim() && value.length <= 200 ? value.trim() : null;
     const kind = text(object?.kind), id = text(object?.id), from = text(source?.title) ?? text(source?.surface);
-    if (!kind || !id || !from) throw assistantErrors.invalid("交回的结果要说明对象种类、标识和来自哪里");
+    if (!kind || !id || !from) throw assistantErrors.invalid("Missing result subject or origin", { key: "common.error.invalid" });
     this.store.relations.link(identity(work), "result", { kind, id, revision: revisionOf(typeof object?.version === "number" || typeof object?.version === "string" ? object.version : undefined) }, `${from} 交回`);
     this.store.raiseNotice(this.actorId, { kind: "result", work_id: work.work_id, work_title: work.title,
       text: assistantWords("workbench.assistant-notice.result", { from, title: work.title }) }, `${work.work_id}:result:${kind}:${id}:${String(object?.version ?? "")}`);
@@ -206,7 +206,7 @@ export class AssistantOutcomes {
       if (undo.state !== "available" || undo.reference.capability_id !== view.capability_id
         || undo.reference.provider_id !== view.provider.provider_id) continue;
       if (!Object.entries(undo.input).every(([field, value]) => isDeepStrictEqual(given[field], value))) continue;
-      this.store.saveUndo(this.actorId, { ...undo, state: "undone", undone_at: this.now().toISOString() });
+      this.store.saveUndo(this.actorId, { ...undo, state: "undone", failure: undefined, undone_at: this.now().toISOString() });
     }
   }
 
@@ -227,9 +227,9 @@ export class AssistantOutcomes {
   async undo(workId: string, undoId: string, decision?: AssistantPersonDecision): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     const record = this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId);
-    if (!record) throw assistantErrors.invalid("这项修改不能在这里撤销");
+    if (!record) throw assistantErrors.invalid("No undo record for this change", { key: "workbench.assistant.error.no-undo" });
     if (record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) assertPersonDecisionProject(workPartition(work), decision);
-    if (record.state === "undone") throw assistantErrors.state("这项修改已经撤销过了");
+    if (record.state === "undone") throw assistantErrors.state("Change already undone", { key: "workbench.assistant.error.undone" });
     // Claimed before anything is sent: a second request while the owner's undo runs (another tab, a retry) gets this one's outcome and sends nothing.
     const claimed = this.#undoing.get(undoId);
     if (claimed) return claimed;
@@ -238,19 +238,18 @@ export class AssistantOutcomes {
       let actions: PersonActions | null = null;
       try { actions = await this.ports.scopeActions?.(work, decision) ?? null; } catch { actions = null; }
       decision?.assertCurrent();
-      if (!actions) throw assistantErrors.unsupported("现在不能撤销，请到原处修改");
+      if (!actions) throw assistantErrors.unsupported("Undo action unavailable", { key: "workbench.assistant.error.undo-unavailable" });
       try {
         const outcome = await actions.invoke(record.reference, record.input);
         const summary = record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID && outcome && typeof outcome === "object"
           && "summary" in outcome && typeof outcome.summary === "string" ? cutHead(outcome.summary, 600) : undefined;
-        this.store.saveUndo(this.actorId, { ...record, state: "undone", undone_at: this.now().toISOString(), detail: summary });
+        this.store.saveUndo(this.actorId, { ...record, state: "undone", failure: undefined, undone_at: this.now().toISOString(), detail: summary });
       } catch (error) {
         decision?.assertCurrent();
-        const detail = cutHead((error instanceof Error ? error.message : String(error)).replace(/^[A-Z_.]+:\s*/, ""), 300);
         // Spent meanwhile (the round made that very change itself): it is undone, whatever the owner said to this call.
         if (this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId)?.state === "undone") return this.link.read(workId);
-        this.store.saveUndo(this.actorId, { ...record, state: "failed", detail });
-        throw assistantErrors.failed(`没能撤销「${record.title}」：${detail}`);
+        this.store.saveUndo(this.actorId, { ...record, state: "failed", failure: savedFailure(error) });
+        throw assistantErrors.failed("Undo action failed", { key: "workbench.assistant.error.undo-failed", args: { title: record.title } });
       }
       return this.link.read(workId);
     })();

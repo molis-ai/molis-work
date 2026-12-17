@@ -21,7 +21,6 @@ import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMa
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, roundSkillsOf, withSkillTools } from "./skill-tools.js";
 import { resolveMaterials } from "./materials.js";
-import { modelUnavailableMessage } from "./models.js";
 import { attachMentions, workspaceFileReader } from "./mentions.js";
 import { executionSteps } from "./plan-content.js";
 import { planForExecution, planMaterial } from "./plans.js";
@@ -38,7 +37,7 @@ import { checkRoundNotices, chosenEffort, text } from "./run-inputs.js";
 import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
-import { codingFailure, codingText } from "./words.js";
+import { codingErrors, codingRefusalText, codingText } from "./words.js";
 
 // A round started here is followed until it settles, so the session's recorded state — which the directory and the
 // cross-project background list read — stays right while no page is open. The follower is the activation's `follow` job
@@ -49,7 +48,7 @@ import { codingFailure, codingText } from "./words.js";
 const follow = (a: CodingActivation, execution: CodingExecution, sessionId: string, session: { runtime_id: string; session_id: string }, workspaceId: string,
   model: { provider_id: string; model_id: string }) => {
   const { context, projectId, following } = a;
-  if (!context.services?.background) throw new ActionError("actions.unredeemed", "宿主没有提供后台作业（services.background），跟不住这一轮，不开始");
+  if (!context.services?.background) throw new ActionError("actions.unredeemed", "Background jobs are required to follow the round", { text_key: "common.error.unavailable" });
   let begin!: (accepted: { run: { session_id: string; run_id: string }; receipted: boolean } | null) => void;
   const accepted = new Promise<Parameters<typeof begin>[0]>(resolve => { begin = resolve; });
   const job = context.services.background.keep("follow", async control => {
@@ -128,7 +127,7 @@ function originalForStart(body: Record<string, unknown>, beforeWrite: CodingBefo
 
 export function roleForIntent(intent: unknown): "writers" | "coordinator" | "planner" | "reviewer" | "builder" | "writer" | "reader" {
   const role = intent === "parallel" ? "writers" : intent === "collaborate" ? "coordinator" : intent === "plan" ? "planner" : intent === "review" ? "reviewer" : intent === "execute" ? "builder" : intent === "edit" ? "writer" : intent === "discuss" ? "reader" : null;
-  if (!role) throw codingFailure("coding.server.pick-intent");
+  if (!role) throw codingErrors.invalid("Missing or unsupported round intent", { key: "coding.server.pick-intent" });
   return role;
 }
 
@@ -139,12 +138,12 @@ export function roleForIntent(intent: unknown): "writers" | "coordinator" | "pla
 export async function chosenWorktree(a: CodingActivation, body: Record<string, unknown>, workspaceId: string, writers: boolean, beforeWrite: CodingBeforeWrite) {
   if (body.worktree_id === undefined) return undefined;
   const worktreeId = text(body.worktree_id, "coding.field.worktree", 200);
-  if (writers) throw codingFailure("coding.server.worktree-parallel");
+  if (writers) throw codingErrors.invalid("Parallel mode cannot start inside a worktree", { key: "coding.server.worktree-parallel" });
   const actions = a.context.services!.actions!;
   // Without Git there are no worktrees: the one chosen earlier is gone like any other that went away.
   const tree = (gitAnswers(actions, GIT_ACTIONS.writersList) ? await actions.invoke(GIT_ACTIONS.writersList, { workspace_id: workspaceId }, codingActionControl(beforeWrite)) : [])
     .find(child => child.worktree_id === worktreeId && !child.problem);
-  if (!tree) throw codingFailure("coding.server.worktree-gone");
+  if (!tree) throw codingErrors.invalid("Selected worktree not found", { key: "coding.server.worktree-gone" });
   return tree;
 }
 
@@ -166,7 +165,7 @@ async function roundCodeRevision(a: CodingActivation, beforeWrite: CodingBeforeW
 async function roundCharacter(context: PluginStartContext, record: CodingSessionRecord, body: Record<string, unknown>, execution: CodingExecution, beforeWrite: CodingBeforeWrite,
   priorSession: () => Promise<AgentSessionView | null>) {
   const saved = savedCharacter(context, record.session_id), control = codingActionControl(beforeWrite);
-  if (body.character === undefined && saved === "unreadable") throw codingFailure("coding.server.character-reference");
+  if (body.character === undefined && saved === "unreadable") throw codingErrors.invalid("Invalid character reference", { key: "coding.server.character-reference" });
   let character = body.character === undefined ? (saved && saved !== "unreadable" ? saved.ref : null) : characterSelection(body.character);
   const character_skill_ids = body.character_skill_ids === undefined ? savedCharacterSkills(context, record.session_id) : characterSkillSelection(body.character_skill_ids);
   let characterTools: readonly ExactActionReference[] | null | undefined;
@@ -183,7 +182,7 @@ async function roundCharacter(context: PluginStartContext, record: CodingSession
     character = taken?.ref ?? null;
   }
   if (character) {
-    if (!await limited()) throw codingFailure("coding.server.character-unverified");
+    if (!await limited()) throw codingErrors.invalid("Runtime has not verified character tool limits", { key: "coding.server.character-unverified" });
     characterTools = await execution.characters.actionTools(character, control);
   }
   return { character, character_skill_ids, characterTools, pinCharacter };
@@ -227,7 +226,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
       return { run: { ref, frozen }, existing: true };
     }
     const snapshot = await actions.invoke(agent.readSession, [session]);
-    if (snapshot.recovery || snapshot.checkpoint_busy) throw codingFailure("coding.server.check-before-plan");
+    if (snapshot.recovery || snapshot.checkpoint_busy) throw codingErrors.invalid("Recovery must finish before executing the plan", { key: "coding.server.check-before-plan" });
     // A start that stopped before its run was recorded (a crash, a withdrawn grant) may still have started: the session's own runs say.
     if (runId === PLAN_STARTING) for (const ref of snapshot.runs) {
       const existing = await actions.invoke(agent.readRun, [session, ref]);
@@ -237,7 +236,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const role = roleForIntent(body.intent);
   const workspaces = await projectFolders(api!);
   const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
-  if (!workspace?.realpath_verified) throw codingFailure("coding.server.authorize-workspace");
+  if (!workspace?.realpath_verified) throw codingErrors.invalid("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
   const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
   const directory = { canonical_path: tree?.canonical_path ?? workspace.canonical_path, realpath_verified: true };
   if (plan) await requireLocalPlanningRun(api, record, plan, directory.canonical_path);
@@ -260,25 +259,23 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // worktree Git made of this folder, named by its `worktree_id`; agent-host checks it is still one when the round starts. Without Git
     // (or outside a repository) there are none to assign: parallel writers are refused and the round runs serially in the main workspace.
     const actions = context.services!.actions!;
-    if (!gitAnswers(actions, GIT_ACTIONS.writersList)) throw codingFailure("coding.server.writers-need-git");
+    if (!gitAnswers(actions, GIT_ACTIONS.writersList)) throw codingErrors.invalid("Parallel writing needs a Git repository", { key: "coding.server.writers-need-git" });
     const owned = (await actions.invoke(GIT_ACTIONS.writersList, { workspace_id: workspace.workspace_id }, codingActionControl(beforeWrite))).filter(child => !child.problem);
     const tasks = assignments.map(assignment => {
       const child = owned.find(child => child.worktree_id === assignment.worktree_id);
-      if (!child) throw codingFailure("coding.server.worktree-unauthorized");
+      if (!child) throw codingErrors.invalid("Worktree does not belong to the authorized repository", { key: "coding.server.worktree-unauthorized" });
       subagent_workspaces.push({ worktree_id: child.worktree_id, directory: { canonical_path: child.canonical_path, realpath_verified: true as const } });
       return { ...assignment, directory: child.canonical_path, branch: child.branch, base_commit: child.base_commit };
     });
     task = joinMaterialText(task, "\n\n", codingData("writer_assignments", tasks));
     writers = tasks.map(row => ({ directory: row.directory, task: row.task, branch: row.branch, base_commit: row.base_commit }));
-  } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingFailure("coding.server.parallel-only");
+  } else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingErrors.invalid("Writer assignments require parallel mode", { key: "coding.server.parallel-only" });
   // The one model list the platform keeps (`services.model`, PG-047): the chosen model must be on it and able to run now.
-  const model = execution.models.list().find((entry) => entry.provider_id === body.provider_id && entry.model_id === body.model_id);
-  const modelRefusal = model ? execution.models.unavailable(model) : modelUnavailableMessage();
-  if (!model || modelRefusal !== undefined) throw new ActionError("actions.input_invalid", modelRefusal ?? modelUnavailableMessage());
+  const model = execution.models.requireChoice(body.provider_id, body.model_id);
   const effort = chosenEffort(body, model);
   const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
   const availability = roles.find((entry) => entry.role_id === role);
-  if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", availability.reason) : codingFailure("coding.server.role-unavailable");
+  if (!availability?.available) throw availability?.reason ? new ActionError("actions.input_invalid", "Selected role is unavailable", { text_key: "coding.server.role-unavailable" }) : codingErrors.invalid("Selected role is unavailable", { key: "coding.server.role-unavailable" });
   // The session's earlier rounds, listed once: whether it has run decides if it takes a default role, and the rounds are read below.
   let listed: Promise<AgentSessionView | null> | undefined;
   const readSession = (session: { runtime_id: string; session_id: string }) => codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
@@ -298,7 +295,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const selectedActions = withKnowledgeTools(chosenActions, offered, characterTools);
   // Which MCP tools a read-only role may use is the Host's to judge, per tool (a trusted read is allowed); actions are checked here first.
   if (role === "planner" && (selectedActions.some(tool => !offered.some(action => action.capability_id === tool.capability_id
-    && action.provider.provider_id === tool.provider_id && action.operation === "query")))) throw codingFailure("coding.server.plan-tools");
+    && action.provider.provider_id === tool.provider_id && action.operation === "query")))) throw codingErrors.invalid("Planning only permits query actions", { key: "coding.server.plan-tools" });
   const action_tools = withSkillTools(selectedActions, offered, characterTools, roundSkills);
   // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
   const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
@@ -306,7 +303,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (body.executor_material !== undefined) {
     const material = body.executor_material as { material_id?: unknown; title?: unknown; text?: unknown; material_notice_offsets?: unknown } | null;
     if (!material || typeof material.material_id !== "string" || typeof material.title !== "string" || typeof material.text !== "string")
-      throw new ActionError("actions.input_invalid", "Invalid executor material");
+      throw new ActionError("actions.input_invalid", "Invalid executor material", { text_key: "common.error.invalid" });
     text_materials.push({ material_id: material.material_id, title: material.title, text: material.text, ...noticeFields(material.material_notice_offsets),
       delivery: "on-demand", read_by_range: true, total_chars: material.text.length, delivered_chars: 0 });
   }
@@ -428,11 +425,12 @@ export const roundAfterParkedAnswer = async (a: CodingActivation, record: Coding
     const current = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
     const latest = current.latest_run, queued = queuedAnswerFor(current.queued_inputs, runId, pendingId);
     if (!queued || latest?.ref.session_id !== session.session_id || latest.ref.run_id !== runId || !isTerminalAgentPhase(latest.phase))
-      throw codingFailure("coding.server.answer-followup-unknown");
+      throw codingErrors.invalid("Follow-up round start could not be verified", { key: "coding.server.answer-followup-unknown" });
     return startRound(a, record, { ...continuedBody(saved, { event: "parked_question_answered" }),
       resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: queued.input_id } }, api, execution, beforeWrite);
   };
-  const reason = (error: unknown) => error instanceof Error ? error.message : String(error);
+  const reason = (error: unknown) => codingRefusalText(error, (error as { code?: unknown }).code === "agent.session_busy"
+    ? "coding.error.session-recovering" : "coding.server.answer-followup-unknown");
   try { return { started: true, run_id: (await start()).run.ref.run_id }; } catch (error) {
     if ((error as { code?: unknown }).code !== "agent.session_busy") return { started: false, reason: reason(error) };
   }

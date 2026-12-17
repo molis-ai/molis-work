@@ -33,8 +33,8 @@ export function createWorkBriefPlugin(): PluginDefinition {
     async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
-    if (!projectId) throw new ActionError("actions.scope_mismatch", "简报只属于一个分区");
-    const missing = (): never => { throw workBriefErrors.unavailable("这里没有个人 Home，简报暂时不可用"); };
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Work Brief requires a partition", { text_key: "common.error.forbidden" });
+    const missing = (): never => { throw workBriefErrors.unavailable("Work Brief needs its database and the action directory", { key: "common.error.conflict" }); };
     const stores: Pick<BriefPorts, "read" | "write"> = database ? briefStores(database, projectId, context.services.fixedVersions) : { read: missing, write: missing };
     const ports: BriefPorts = { ...stores, now: () => new Date().toISOString(), newId: newBriefId,
       directory: () => directory ?? missing(),

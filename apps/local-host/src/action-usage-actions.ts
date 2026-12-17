@@ -1,4 +1,6 @@
-import { ActionError, bindActionHandler, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction,
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
+import { ActionError, actionErrorFromAvailability, bindActionHandler, ACTION_REFERENCE_SCHEMA, ACTION_USAGE_SCHEMA, ACTION_USAGES_INPUT_SCHEMA, ACTION_USAGES_INPUT_TYPE, ACTION_USAGES_OUTPUT_TYPE, defineActionUsagesAction,
   type ActionCallContext, type ActionClient, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration, type ActionReference, type ActionUsage, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-client-calls.js";
@@ -27,19 +29,21 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
     const directory = await client.discover(caller);
     const reporters = directory.filter(view => view.action.input_type === ACTION_USAGES_INPUT_TYPE && view.action.output_type === ACTION_USAGES_OUTPUT_TYPE);
     const usages: ReportedActionUsage[] = [], issues: string[] = [];
+    const report = (reporter: string, error: unknown) => issues.push(readWorkbenchText("workbench.action-usages.error.report", caller.locale,
+      textArgs({ reporter, reason: localizeWebErrorMessage(error, "common.error.unavailable", caller.locale) })));
     for (const reporter of reporters) {
-      if (!reporter.availability.available) { issues.push(`${reporter.provider.title}：${reporter.availability.reason}`); continue; }
+      if (!reporter.availability.available) { report(reporter.provider.title, actionErrorFromAvailability(reporter.availability)); continue; }
       const source = { capability_id: reporter.capability_id, provider_id: reporter.provider.provider_id };
       try {
         const result = await client.invoke(caller, source, { action: input.action }) as { usages: ActionUsage[] };
         const ids = new Set<string>();
         for (const usage of result.usages) {
-          if (ids.has(usage.usage_id)) throw new ActionError("actions.usage_invalid", "插件返回了重复的使用位置");
+          if (ids.has(usage.usage_id)) throw new ActionError("actions.usage_invalid", "Duplicate usage id from action reporter", { text_key: "common.error.invalid" });
           ids.add(usage.usage_id);
         }
         usages.push(...result.usages.map(usage => ({ ...usage, source, reporter: reporter.provider.title })));
       } catch (error) {
-        issues.push(`${reporter.provider.title}：${error instanceof ActionError ? error.message : "暂时无法读取使用位置"}`);
+        report(reporter.provider.title, error);
       }
     }
     return { usages, issues };

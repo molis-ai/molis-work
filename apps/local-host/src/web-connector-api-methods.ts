@@ -1,3 +1,4 @@
+import { managementErrors } from "./connectors/actions.js";
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
@@ -6,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, requestHost, sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
 import { startApiOAuth, completeApiOAuth, ApiOAuthError } from "./connectors/oauth.js";
 import { pollDeviceOAuth, startDeviceOAuth } from "./connectors/oauth.js";
-import { checkCli, cliAvailability, cliLoginJob, connectCli, ConnectorCliError, inspectCliConnection, startCliLogin } from "./connectors/cli.js";
+import { checkCli, cliAvailability, cliLoginJob, connectCli, inspectCliConnection, startCliLogin } from "./connectors/cli.js";
 import { inspectApiConnection } from "./connectors/access.js";
 import { withConnectorConnections } from "./connectors/store.js";
 import { inspectMcpConnection } from "./connectors/mcp-transport.js";
@@ -29,7 +30,7 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
   if (!item && !callback && !url.pathname.startsWith(`${ROOT}/oauth/`) && !url.pathname.startsWith(`${ROOT}/device/`) && !url.pathname.startsWith(`${ROOT}/cli/`)) return false;
   try {
     const host = requestHost(request);
-    if (!host) throw new ApiOAuthError("连接操作必须来自本机应用");
+    if (!host) throw new ApiOAuthError("Connection flow requires a local origin", { key: "workbench.connectors.error.local-only" });
     const origin = `http://${host}`;
     if (request.method === "GET" && callback) {
       const result = await completeApiOAuth(home, { origin, callback: `${origin}${url.pathname}`, state: url.searchParams.get("state") || "",
@@ -39,17 +40,17 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
       else connectorAuthorizationEnded(response, "connected", { service: result.service_id, connection: result.connection.connection_id });
       return true;
     }
-    if (request.method !== "POST") { json(response, 405, { error: "请使用应用内连接操作" }); return true; }
+    if (request.method !== "POST") { json(response, 405, { error: "Method not allowed" }); return true; }
     const body = await readLocalWebBody(request);
     const str = (key: string) => typeof body[key] === "string" ? body[key] as string : "";
     const additionalScopes = body.additional_scopes;
     if (additionalScopes !== undefined && (!Array.isArray(additionalScopes) || !additionalScopes.every(scope => typeof scope === "string")))
-      throw new ApiOAuthError("请从原账号选择服务声明的权限");
+      throw new ApiOAuthError("Invalid additional authorization scopes", { key: "workbench.connectors.error.scopes-invalid" });
     if (url.pathname === `${ROOT}/oauth/start`) {
       const settings: Record<string, string> = {};
       if (body.settings && typeof body.settings === "object" && !Array.isArray(body.settings)) for (const [key, value] of Object.entries(body.settings)) if (typeof value === "string" && value.length < 2048) settings[key] = value;
       let returnTo: ReturnType<typeof requestedOAuthReturn>;
-      try { returnTo = requestedOAuthReturn(home, body); } catch (refused) { throw new ApiOAuthError(refused instanceof Error ? refused.message : "请从来源清单重新发起连接"); }
+      try { returnTo = requestedOAuthReturn(home, body); } catch { throw new ApiOAuthError("Invalid onboarding return", { key: "workbench.connectors.error.restart-source" }); }
       json(response, 200, await startApiOAuth(home, { additionalScopes, serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), clientSecret: str("client_secret"), settings, origin, redirectUri: str("redirect_uri"), connectionId: str("connection_id") || undefined, setupId: str("setup_id") || undefined, returnTo }));
     } else if (url.pathname === `${ROOT}/oauth/complete`) json(response, 200, await completeApiOAuth(home, { origin, returnedUrl: str("returned_url") }));
     else if (url.pathname === `${ROOT}/device/start`) json(response, 200, await startDeviceOAuth(home, { additionalScopes, serviceId: str("service_id"), displayName: str("display_name"), clientId: str("client_id"), origin,
@@ -101,7 +102,7 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
         : row.auth_method === "cli"
           ? await inspectCliConnection(home, row.connection_id, item[2] === "preview", control?.signal, beforeEffect)
           : await inspectApiConnection(home, row.connection_id, item[2] === "preview", control?.signal, beforeEffect, undefined, control?.assertCurrent));
-    } else json(response, 404, { error: "连接操作不存在" });
+    } else throw managementErrors.operation_unknown("Unknown connector operation", { key: "common.error.not-found" });
   } catch (error) {
     if (request.method === "GET" && callback) {
       const cancelled = url.searchParams.get("error") === "access_denied";
@@ -110,8 +111,7 @@ export async function handleConnectorApiMethodsHttp(request: IncomingMessage, re
       else connectorAuthorizationEnded(response, cancelled ? "cancelled" : "failed", { service: error instanceof ApiOAuthError ? error.serviceId : undefined });
       return true;
     }
-    if (error instanceof ApiOAuthError || error instanceof ConnectorCliError) json(response, 400, { error: error.message });
-    else sendLocalWebRefusal(response, error);
+    sendLocalWebRefusal(response, error);
   }
   return true;
 }

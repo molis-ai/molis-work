@@ -1,4 +1,4 @@
-import { el, messageOf, type ActionRef, type CharacterRequest, type FindPart } from "./common.js";
+import { el, type ActionRef, type CharacterRequest, type FindPart } from "./common.js";
 
 /** A row of the common Agent action catalog (`GET /actions`): only what this view reads. */
 interface ActionRow {
@@ -89,7 +89,8 @@ export function characterActionClient(host: ActionHost): ActionClient {
       const data = await request<{ actions: ActionRow[] }>("GET", "/actions");
       rows = data.actions; list(); status.textContent = announce ? globalThis.t.text("workbench.characters.actions-updated") : "";
     } catch (error) {
-      const original = el("span", messageOf(error)); original.translate = false;
+      const original = el("span"); original.translate = false;
+      molisWorkRequest.show(original, error, globalThis.t.text("workbench.characters.request-failed"));
       status.replaceChildren(el("span", globalThis.t.text("workbench.characters.actions-failed")), original);
     } finally {
       reading = false; controls(busy);

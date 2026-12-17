@@ -4,6 +4,7 @@ import {
   type LocaleSetProblem, type PluginLocaleManifest, type PluginLocaleReader,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { checkUndeclaredPacks, declarationReader, declaredOwners, mentionManifest, readMessages, type PackDefinition } from "./repository.js";
+import { raiseMessagesInWords } from "./raise-messages.js";
 import { isSourceFile, ownerOf, scanSources } from "./scan.js";
 import type { TranslationCall, TranslationScan, TranslationSnapshot, TranslationSummary } from "./types.js";
 
@@ -12,6 +13,7 @@ export type * from "./types.js";
 export type TranslationIssue = LocaleSetProblem & { readonly line?: number; readonly prefix?: string };
 
 const DECLARE_LOCALES = "Declare ui.locales in the Manifest first.";
+const RAISE_MESSAGE = "a raise site's message is for developers: write it in English and name the words a person reads by key";
 const AREAS = /^(apps|horizontal|modules|packages|plugins|server|tooling)\//u;
 /** Code-generation template whose emitted `notes.*` locale files belong to scaffolded sample plugins, checked by `checkPluginTranslations`. */
 const SCAFFOLD_TEMPLATE = "tooling/plugin-cli/src/sample-source.ts";
@@ -28,6 +30,7 @@ export function scanTree(snapshot: TranslationSnapshot, isSource = isProductSour
   const include = (file: string) => file !== SCAFFOLD_TEMPLATE && isSource(file);
   const { scan, issues, problems } = check(snapshot, include);
   for (const { file, line, reason } of issues) problems.push(`${file}:${line}: ${reason}`);
+  for (const { file, line, callee } of raiseMessagesInWords(snapshot, include)) problems.push(`${file}:${line}: ${RAISE_MESSAGE} (${callee})`);
   return { ...scan, problems: [...new Set(problems)] };
 }
 
@@ -49,6 +52,10 @@ export function checkPluginTranslations(snapshot: TranslationSnapshot, manifest:
   for (const key of scan.dead) issues.push({
     file: pluginLocaleFilePath(locale), locale, key, code: "ui.locale_unreferenced_key", blocking: false,
     reason: "No reference found.", fix: "Remove unused words in every language.",
+  });
+  for (const { file, line, callee } of raiseMessagesInWords(snapshot, isSourceFile)) issues.push({
+    file, line, locale, key: null, code: "ui.raise_message_language", blocking: false,
+    reason: `${RAISE_MESSAGE} (${callee})`, fix: "Write the message in English and pass the words as { key, args }.",
   });
   for (const { file, line, prefix } of scan.dynamicCalls) issues.push({
     file, line, locale, key: null, code: "ui.locale_dynamic_key", blocking: false,

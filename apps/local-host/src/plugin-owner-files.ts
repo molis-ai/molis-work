@@ -6,7 +6,7 @@ import type { PluginOwnerFilesDeclaration, PluginOwnerFilesWriter } from "@molis
 import { ownerFileErrors, ownerFileHasCode, ownerFileNode, ownerFilePaths, unsafeOwnerFile, withOwnerFile } from "./plugin-owner-files-paths.js";
 
 const bytesOf = (bytes: Uint8Array) => {
-  if (!(bytes instanceof Uint8Array)) throw ownerFileErrors.owner_file_invalid("文件内容必须是字节");
+  if (!(bytes instanceof Uint8Array)) throw ownerFileErrors.owner_file_invalid("Owner file content must be bytes", { key: "common.error.invalid" });
   return bytes;
 };
 function readOwnerFile(file: string): Uint8Array {
@@ -17,7 +17,7 @@ function readOwnerFile(file: string): Uint8Array {
       const part = Buffer.allocUnsafe(65_536), size = readSync(fd, part);
       if (!size) break;
       total += size;
-      if (total > bufferConstants.MAX_LENGTH) throw ownerFileErrors.owner_file_invalid("文件超过运行环境可表示的字节长度");
+      if (total > bufferConstants.MAX_LENGTH) throw ownerFileErrors.owner_file_invalid("Owner file exceeds the buffer size limit", { key: "workbench.plugin-owner-files.error.too-large" });
       parts.push(part.subarray(0, size));
     }
     return Buffer.concat(parts, total);
@@ -54,10 +54,10 @@ export function openPluginOwnerFiles(base: string, declaration: PluginOwnerFiles
     },
     writeFile(relative, bytes, mode) {
       bytesOf(bytes);
-      if (mode !== "create" && mode !== "replace") throw ownerFileErrors.owner_file_invalid("文件写入模式无效");
+      if (mode !== "create" && mode !== "replace") throw ownerFileErrors.owner_file_invalid("Invalid owner file write mode", { key: "common.error.invalid" });
       const target = paths.inspect(relative, "file");
       if (mode === "create") {
-        if (target.stat) throw ownerFileErrors.owner_file_exists("文件已经存在");
+        if (target.stat) throw ownerFileErrors.owner_file_exists("Owner file already exists", { key: "workbench.plugin-owner-files.error.exists" });
         paths.directories(target.parts.slice(0, -1), true);
         create(target.path, bytes);
       } else {
@@ -87,14 +87,14 @@ export function openPluginOwnerFiles(base: string, declaration: PluginOwnerFiles
     },
     copyFile(source, target) {
       const from = paths.inspect(source, "file"), to = paths.inspect(target, "file");
-      if (to.stat) throw ownerFileErrors.owner_file_exists("目标文件已经存在");
+      if (to.stat) throw ownerFileErrors.owner_file_exists("Copy destination already exists", { key: "workbench.plugin-owner-files.error.exists" });
       const bytes = readOwnerFile(from.path);
       paths.directories(to.parts.slice(0, -1), true);
       create(to.path, bytes);
     },
     removeTree(relative) {
       const target = paths.inspect(relative);
-      if (target.parts.length === 1 && target.top === "directory") throw ownerFileErrors.owner_file_invalid("不能删除声明的顶层目录");
+      if (target.parts.length === 1 && target.top === "directory") throw ownerFileErrors.owner_file_invalid("Cannot remove a declared top-level directory", { key: "workbench.plugin-owner-files.error.root" });
       const plan: { path: string; directory: boolean }[] = [];
       const visit = (file: string) => {
         const stat = ownerFileNode(file);
@@ -109,7 +109,7 @@ export function openPluginOwnerFiles(base: string, declaration: PluginOwnerFiles
       }
     },
     setAccess(relative, access) {
-      if (access !== "readonly" && access !== "readwrite") throw ownerFileErrors.owner_file_invalid("文件访问模式无效");
+      if (access !== "readonly" && access !== "readwrite") throw ownerFileErrors.owner_file_invalid("Invalid owner file access mode", { key: "common.error.invalid" });
       const target = paths.inspect(relative), directory = target.stat?.isDirectory() === true;
       withOwnerFile(target.path, constants.O_RDONLY, directory ? "directory" : "file", fd => {
         // Only the user the Host runs as: no group or other bits on a plugin's files, read-only or not (V-30).

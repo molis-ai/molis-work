@@ -351,7 +351,13 @@ export function createAssistant(host: Host) {
       if (object) conversation.showObject(object);
       else if (id === "check") stripPanel.jumpTo(".assistant-problem");
       else if (id.startsWith("work:")) switchTo(id.slice(5));
-      else if (id === "retry" && last) { starters.setWords(last.text); input.focus(); }
+      else if (id === "retry" && last) {
+        // What the person typed since stays: only an empty box takes the round's words back. Its materials that name an object go
+        // back on the tray; nothing is sent until the person sends.
+        if (!String(input.value || "").trim()) starters.setWords(last.text);
+        messages.bringRound(last);
+        input.focus();
+      }
     } });
   display.presentation = createPresentation({island,panel});
   /* ─── Head controls ────────────────────────────────────────────────────── */

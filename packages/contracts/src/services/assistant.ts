@@ -1,3 +1,4 @@
+import type { ActionRecovery } from "../platform/action-errors.js";
 import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
 export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
@@ -489,7 +490,7 @@ export interface AssistantWorkView {
    */
   usage?: AssistantUsageTotals & { tokens: number };
   /** Why the work cannot run now, when it cannot (no model, a busy session…), with one next step. */
-  problem?: { message: string; action?: string; action_kind?: AssistantProblemActionKind };
+  problem?: { message: string; action?: string; recovery?: ActionRecovery };
   /**
    * What waits in the work's own session for its next round (specs/ai-input-receipts §4.4, D31), read only while none of its
    * rounds is live. Absent: not read this time (a round is live, or a plugin runs the work); `[]`: read, and nothing waits.
@@ -503,9 +504,6 @@ export interface AssistantRoundsPage {
   /** Where the page before this one ends, as in `AssistantWorkView.earlier_rounds`; absent at the work's first round. */
   earlier_rounds?: string;
 }
-
-/** Structured next-step action attached to an Assistant work or Send failure; replaces locale-fragile string matching on the client. */
-export type AssistantProblemActionKind = "open_model_settings";
 
 export type { AssistantRecovery } from "./assistant-recovery.js";
 

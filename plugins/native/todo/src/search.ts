@@ -87,7 +87,7 @@ export function createTodoSearchHandlers(read: <T>(run: (store: TodoStore) => T)
     bindActionHandler(todoSearchActions.subject, (input, caller) => read(store => {
       const item = store.get(input.subject_id, access(caller));
       // Readers treat an archived object as gone from use (the shared convention); Todo itself still lists it under 已归档.
-      if (item.archived_at) throw todoErrors.not_found("这件待办已归档");
+      if (item.archived_at) throw todoErrors.not_found("To-do is archived", { key: "todo.error.archived" });
       return subjectContextPage({ subject: { kind: TODO_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title,
         content: todoText(item), attached_to: attached(item), open: open(item.id) }, input, caller);
     })),

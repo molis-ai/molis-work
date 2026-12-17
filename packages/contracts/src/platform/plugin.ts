@@ -9,7 +9,7 @@ export type { PluginInteractionClient, PluginInteractionNextSteps, PluginInterac
 import type { IntegrationBinding } from "./plugin-integrations.js";
 import type { ConnectorDriver } from "../services/connector-host.js";
 import type { RawEventAdapter } from "./plugin-source-pull.js";
-import type { UiContribution } from "./ui.js";
+import type { UiPageContribution } from "./ui.js";
 import type { PluginEventRecord, PluginEventDeliveryContext, PluginEventType } from "./plugin-events.js";
 import type { PluginInputDeliveryContext, PluginUpstreamReadyInputs, PluginUpstreamUnavailableReason } from "./plugin-wiring.js";
 import type { AgentSkillDefinition, PluginMethodDefinition } from "./plugin-agent.js";
@@ -122,8 +122,8 @@ export interface PluginContribution {
   action_scenes?: readonly import("./actions.js").ActionSceneHandlerBinding[];
   /** The machines the code runs (`machine.describe()`); checked both ways against the Manifest's `state_machines`. */
   state_machines?: readonly StateMachineDeclaration[];
-  /** Renderers for the views the Manifest declares. */
-  views?: readonly UiContribution[];
+  /** Contributions for the views the Manifest declares. */
+  views?: readonly UiPageContribution[];
   /** Handlers for the routes the Manifest declares. */
   routes?: readonly PluginRouteBinding[];
   /** Complete, fixed input set. The Host never delivers a partial change. */

@@ -33,7 +33,7 @@ export function pluginSyncLibraryManifest(manifest: PluginManifest, declaration:
   const matches = partition !== undefined && (partition === declaration || (partition.version === declaration.version && partition.schema === declaration.schema));
   if (!matches) throw new Error('SYNC_LIBRARY_NOT_DECLARED');
   if (manifest.sync?.collections.some(row => row.id === fixedVersionsCollection.id))
-    throw new ActionError('actions.forbidden', '插件不能声明平台的固定版本同步集合');
+    throw new ActionError('actions.forbidden', 'The fixed version sync collection is reserved for the platform', { text_key: 'common.error.forbidden' });
   const collections = (manifest.sync?.collections ?? []).filter(collection =>
     !collection.private_document && !collection.owner_document);
   return {...manifest, ...(manifest.sync ? {sync: {...manifest.sync, collections}} : {})};
@@ -102,7 +102,7 @@ export function pluginSyncBusinessTables(declaration: PluginDatabaseDeclaration)
   platformTables ??= new Set(Object.keys(describeSqliteBaseline({version: declaration.version,
     schema: [PLUGIN_JOURNAL_SCHEMA_SQL, CONTEXT_LEDGER_SCHEMA, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL, FIXED_VERSIONS_SCHEMA_SQL].join('\n')}).tables));
   if (Object.keys(shape.tables).some(name => platformTables!.has(name.toLowerCase())))
-    throw new ActionError('actions.forbidden', '同步集合不能声明平台自有的数据表');
+    throw new ActionError('actions.forbidden', 'A plugin sync collection cannot own platform tables', { text_key: 'common.error.forbidden' });
   // C-11: names remapped by the replica connection cannot also be portable business tables.
   return new Map(Object.entries(shape.tables).filter(([name]) => name !== 'molis_storage_space' && !name.startsWith('replica_') && name !== 'aggregate_editor_versions' && name !== 'sync_context')
     .map(([name, table]) => [name, new Set(table.columns.map(column => column.name))]));

@@ -133,8 +133,8 @@ test("BLIND-20 when the model's runtime will not take a round's pictures, Coding
     const one = (id: string) => ({ material_id: id, title: id, media_type: "image/png", attachment: { subject: { kind: "conversation-attachment", id }, pin: { mode: "current", read_revision: "r" } } });
     const full = "Publishing this batch would pass the total resource capacity limit.", large = "A single resource may not exceed 33554432 bytes.";
     const refusals = [
-      { error: runtime.images_over_runtime_total(`模型运行时收下的图片合计已满：${full}`, { reason: full, image: "a" }), key: "common.error.images-over-runtime-total", reason: full },
-      { error: runtime.image_over_runtime_size(`模型运行时不收这张图片：${large}`, { reason: large, image: "a" }), key: "common.error.image-over-runtime-size", reason: large },
+      { error: runtime.images_over_runtime_total(`模型运行时收下的图片合计已满：${full}`, undefined, { reason: full, image: "a" }), key: "common.error.images-over-runtime-total", reason: full },
+      { error: runtime.image_over_runtime_size(`模型运行时不收这张图片：${large}`, undefined, { reason: large, image: "a" }), key: "common.error.image-over-runtime-size", reason: large },
     ];
     for (const { error, key, reason } of refusals) {
       f.next.refusal = error;

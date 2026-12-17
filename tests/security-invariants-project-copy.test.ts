@@ -150,7 +150,7 @@ m_images_copy_test('S-123 image copy preserves full saved bytes with independent
 m_images_copy_test('ARCV-19 S-123 image copy rejects corrupted bytes before writing files and rejects closed source handles',async t=>{
  const f=await fixture(t),a=await imageCopyFixture(f.runtime,f.context('source'),'original'),b=await imageCopyFixture(f.targetRuntime,f.context('target'),f.maps.project('original'));t.after(()=>{a.close();b.close();});
  const asset=a.owner.snapshot('original')[0]!,bad=structuredClone(asset);(bad.value as {images:{data_base64:string;byte_length:number}[]}).images[0]!.data_base64='eA==';(bad.value as {images:{byte_length:number}[]}).images[0]!.byte_length=1;
- m_images_copy_assert.throws(()=>a.owner.fork(bad,f.identity), { code: "images.invalid" });m_images_copy_assert.equal(b.owner.snapshot(f.maps.project('original')).length,0);a.close();m_images_copy_assert.throws(()=>a.owner.snapshot('original'),/已关闭/);
+ m_images_copy_assert.throws(()=>a.owner.fork(bad,f.identity), { code: "images.invalid" });m_images_copy_assert.equal(b.owner.snapshot(f.maps.project('original')).length,0);a.close();m_images_copy_assert.throws(()=>a.owner.snapshot('original'),{code:'actions.forbidden',text_key:'common.error.forbidden',message:/Project copy port closed/});
 });
 
 m_images_copy_test('S-123 image copy final authority refusal rolls back both the saved record and normal sync queue',async t=>{

@@ -1,5 +1,7 @@
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -64,7 +66,7 @@ test("the service stops while a terminal of the project is alive, and changes no
   const service = new ProjectDeletionService(withCatalog, ports);
 
   installHostUiText();
-  await assert.rejects(runWithLocale("zh", () => service.deleteProject(home, deletion(project.project_id))), { code: "catalog.project_terminal_live", message: /关闭.*终端/ });
+  await assert.rejects(runWithLocale("zh", () => service.deleteProject(home, deletion(project.project_id))), { code: "catalog.project_terminal_live", text_key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
   assert.deepEqual(ports.released, [], "the runtime is not let go of for a deletion that does not happen");
   assert.equal(existsSync(project.database_path), true);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "no receipt is written");
@@ -368,7 +370,10 @@ test("the settings page and the MCP tool refuse the same live terminal with the 
   const mcpBlocked = await callTool(mcp, "molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-live-terminal" });
   assert.equal(mcpBlocked.isError, true);
   assert.match(mcpBlocked.content[0]?.text ?? "", /catalog\.project_terminal_live/);
-  assert.match(((await page.json()) as { error: string }).error, /关闭.*终端/);
+  const blocked = await page.json() as { code: string; text_key: string; error: string };
+  assert.equal(blocked.code, "catalog.project_terminal_live");
+  assert.equal(blocked.text_key, "workbench.project-deletion-service.close-running-terminals-project-before-deleting");
+  assert.equal(blocked.error, readWorkbenchText(blocked.text_key));
 
   await closeTerminal();
   assert.equal((await web("page-live-terminal")).status, 200);
@@ -449,13 +454,15 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
       protocol: { runtimeSessionId: null, runtimeSessionIdSource: null }, call_id: randomUUID(),
       tool: { name: "molis_work_v1_project_delete", arguments: { project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-http" } } }) });
     assert.equal(reply.status, 409);
-    assert.deepEqual(await reply.json(), { error: "运行环境尚未释放", code: "example.runtime_busy", details, instance_id: localHost.instanceId, cache: { kind: "none" } });
+    // The raise's message never reaches the person: the answer carries the shared words for the refusal's kind (conflict).
+    const conflictWords = pageText("zh")("common.error.conflict");
+    assert.deepEqual(await reply.json(), { error: conflictWords, code: "example.runtime_busy", details, instance_id: localHost.instanceId, cache: { kind: "none" } });
     const forwarded = await callTool(mcp, "molis_work_v1_project_delete", {
       project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-mcp",
     });
     assert.equal(forwarded.isError, true);
     const text = forwarded.content[0]!.text;
-    assert.deepEqual(JSON.parse(text), { error: "运行环境尚未释放", code: "example.runtime_busy", details });
+    assert.deepEqual(JSON.parse(text), { error: conflictWords, code: "example.runtime_busy", text_key: "common.error.conflict", details });
     assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())), []);
     assert.equal(existsSync(project.database_path), true);
   } finally { localHost.closeProject = original; }
@@ -501,7 +508,7 @@ test("a Host of another Home refuses the MCP tool at the control-token gate with
   assert.equal(refused.isError, true, refused.content[0]?.text);
   // The call meets the gate while the MCP lists its tools (the action gateway's client), so it never reaches the deletion request.
   assert.match(refused.content[0]?.text ?? "", /"code":"host\.request_refused"/, "the gate's 403 carries the one opaque refusal code, which the gateway passes on as it is");
-  assert.match(refused.content[0]?.text ?? "", /本地控制请求校验失败/);
+  assert.equal(JSON.parse(refused.content[0]?.text ?? "{}").error, pageText("zh")("common.error.forbidden"), "the gate's refusal reads as the shared forbidden words");
   assert.doesNotMatch(refused.content[0]?.text ?? "", /home_mismatch/, "that code is only reached by a Host whose token matches");
   assert.equal(existsSync(project.database_path), true);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "the MCP process did not go on to delete in its own process");
@@ -571,12 +578,12 @@ test("SSC-23 deleting the default output directory's files with the project wait
   await writeFile(draft, "still being written\n");
   const request = { ...deletion(project.project_id), output_files: "delete" as const };
   const unanswered = recordingPorts();
-  await assert.rejects(new ProjectDeletionService(withCatalog, unanswered).deleteProject(home, request), { code: "catalog.project_storage_invalid", message: /运行状态尚未接入/ });
+  await assert.rejects(new ProjectDeletionService(withCatalog, unanswered).deleteProject(home, request), { code: "catalog.project_storage_invalid", text_key: "workbench.project.error.deletion-pending" });
   let busy = true;
   const asked: string[] = [];
   const ports = { ...recordingPorts(), isProjectBusy(databasePath: string) { asked.push(databasePath); return busy; } };
   const service = new ProjectDeletionService(withCatalog, ports);
-  await assert.rejects(service.deleteProject(home, request), { code: "catalog.project_task_live" });
+  await assert.rejects(service.deleteProject(home, request), { code: "catalog.project_task_live", text_key: "workbench.project-settings-folds.project-still-has-tasks-running-queued-they-may" });
   assert.deepEqual(asked, [project.database_path]);
   assert.deepEqual([...unanswered.released, ...ports.released], [], "the runtime is not let go of for a deletion that does not happen");
   assert.equal(existsSync(project.database_path), true);

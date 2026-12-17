@@ -222,7 +222,7 @@ test("an installed search provider resolves in its partition and loads only for 
   assert.ok(provider);
   await provider.resolve();
   assert.equal(workerLoads(), 0);
-  await assert.rejects(search.query({ query: "文字" }), { code: "connector.web_search.query_invalid" });
+  await assert.rejects(search.query({ query: "文字" }), { code: "connector.web_search.query_invalid", text_key: "workbench.connectors.error.search-limit" });
   assert.equal(workerLoads(), 0);
   assert.equal(sent.length, 0);
   assert.deepEqual((await search.query({ query: "文", count: 2 })).results, expected);
@@ -437,7 +437,7 @@ test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps t
     const id = connect(home, "tavily", "tvly-test-key");
     await search.choose(id);
     answer(() => new Response("{}", { status: 401 }));
-    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.needs_auth" });
+    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.needs_auth", text_key: "workbench.connectors.error.search-key", recovery: "reconnect" });
     const broken = await search.settings();
     assert.equal(broken.default_unusable, true);
     assert.equal(broken.default_source, id);
@@ -447,9 +447,9 @@ test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps t
     withConnectorConnections(home, store => store.replaceToken(id, "tvly-replacement-key"));
     assert.equal((await search.settings()).default_unusable, false);
     answer(() => new Response("{}", { status: 429, headers: { "retry-after": "30" } }));
-    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.rate_limited" });
+    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.rate_limited", text_key: "workbench.connectors.error.search-retry-at" });
     answer(() => new Response("{}", { status: 402 }));
-    await assert.rejects(search.query({ query: "molis" }), /余额不足/u);
+    await assert.rejects(search.query({ query: "molis" }), { code: "connector.web_search.provider", text_key: "workbench.connectors.error.search-balance" });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     answer(async () => { entered.resolve(); await release.promise; return Response.json({ results: [{ title: "T", url: "https://t.example/", content: "t" }] }); });
     const running = search.query({ query: "molis" });
@@ -468,7 +468,7 @@ test("SCAF-07: DeepSeek's query limit is checked in Unicode characters before di
     const id = connect(home, "deepseek-search", "deepseek-fixture");
     await search.choose(id);
     await search.query({ query: "🧭".repeat(128) });
-    await assert.rejects(search.query({ query: "🧭".repeat(129) }), { code: "connector.web_search.query_invalid" });
+    await assert.rejects(search.query({ query: "🧭".repeat(129) }), { code: "connector.web_search.query_invalid", text_key: "workbench.connectors.error.search-limit" });
     assert.equal(seen.length, 1);
   });
 });

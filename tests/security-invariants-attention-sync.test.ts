@@ -37,6 +37,8 @@ test('S-132 PCSYNC-14/22 Inbox dispositions restore handling without invoking su
  const mutation=a.replica.next()!;assert.ok(mutation);b.replica.receive({...mutation,revision:1});
  const value=b.owner.get('project', FEED_PLUGIN_ID, 'entry');assert.equal(value?.status,'done');assert.equal(value?.seen_incarnation,'inc-1');assert.equal(value?.content_digest,DIGEST);assert.equal(b.replica.next(),null,'remote restore is not a local modification');
  const before=b.owner.list('project');
+ assert.throws(() => record(b, 'dismissed', 0), { code: "attention.revision_conflict", kind: "conflict", text_key: "common.error.conflict" });
+ assert.deepEqual(b.owner.list('project'), before);
  let revision=1;for(const [change,code] of [[(r:Record<string,unknown>)=>{r.project_id='other';},'storage.replica_scope_mismatch'],[(r:Record<string,unknown>)=>{r.status='running';},'attention.invalid_reference'],[(r:Record<string,unknown>)=>{r.seen_revision=0;},'attention.invalid_reference'],[(r:Record<string,unknown>)=>{r.content_digest='not-hex';},'attention.invalid_reference']] as const){
   const wire=structuredClone(mutation.value) as {facts:{attention_content:{attention_dispositions:Record<string,unknown>[]}}};change(wire.facts.attention_content.attention_dispositions[0]!);
   b.replica.receive({key:mutation.key,operationId:crypto.randomUUID(),base:1,value:wire,revision:++revision});assert.equal(b.replica.counts().conflicts,1,'invalid content is isolated, not adopted');assert.throws(()=>b.replica.resolve(mutation.key,'remote',revision),{code});assert.deepEqual(b.owner.list('project'),before);

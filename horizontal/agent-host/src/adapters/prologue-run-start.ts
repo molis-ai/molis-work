@@ -5,7 +5,7 @@ import { isTerminalAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-
 import { agentErrors } from "../errors.js";
 import { promptIncludesCache } from "../inference.js";
 import { dispatchParts } from "../model-dispatch.js";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { STEP_TOOLS } from "../execution-plan.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -39,40 +39,40 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   const { textMaterials, imageMaterials, taskMaterialId } = validateRunAttachments(request, Boolean(runtime.images), runtime.budgets);
   const model = await context.ports.modelConfiguration(request.model_selection);
   if (model === null) {
-    throw agentErrors.model_not_configured("还没有配置可用的模型");
+    throw new ActionError("actions.model_required", "No model configured for the run", { text_key: "common.error.model-required" });
   }
   // A model the settings mark as not seeing images never gets them: nothing is sent, and the person hears why.
-  if (imageMaterials.length && model.vision === false) throw agentErrors.capability_unavailable(`模型设置里标注「${model.model}」不支持看图，图片没有发出；可以换一个支持看图的模型，或去掉图片再发`);
+  if (imageMaterials.length && model.vision === false) throw agentErrors.capability_unavailable("Selected model cannot process images", { key: "workbench.prologue.error.vision-unsupported", args: { model: model.model } });
   const role = request.role;
   if (role === undefined) {
-    throw agentErrors.role_not_frozen("宿主没有冻结角色定义，不能在没有角色 Prompt 的情况下起跑");
+    throw agentErrors.role_not_frozen("Host did not freeze the role definition", { key: "common.error.invalid" });
   }
   if (request.continue_plan_of !== undefined) {
     // Continuing a graph is only ever the same plan, in the same session, while that graph is unfinished.
-    if (!request.execution_plan) throw agentErrors.capability_unavailable("继续计划需要原确认计划");
+    if (!request.execution_plan) throw agentErrors.capability_unavailable("Plan continuation requires a confirmed plan", { key: "workbench.prologue.error.plan-required" });
     const earlier = await context.read({ session_id: request.session.session_id, run_id: request.continue_plan_of });
-    if (!isTerminalAgentPhase(earlier.phase)) throw agentErrors.session_busy("被继续的那一轮还没有结束");
-    if (JSON.stringify(earlier.frozen.execution_plan) !== JSON.stringify(request.execution_plan)) throw agentErrors.capability_unavailable("继续计划必须使用那一轮的同一版确认计划");
-    if (!earlier.step_board || earlier.step_board.terminal) throw agentErrors.capability_unavailable("那一轮的计划图已经结束，请调整计划后重新开始");
+    if (!isTerminalAgentPhase(earlier.phase)) throw agentErrors.session_busy("Previous plan run is still active", { key: "workbench.prologue.error.plan-running" });
+    if (JSON.stringify(earlier.frozen.execution_plan) !== JSON.stringify(request.execution_plan)) throw agentErrors.capability_unavailable("Continuation does not match the confirmed plan revision", { key: "workbench.prologue.error.plan-version" });
+    if (!earlier.step_board || earlier.step_board.terminal) throw agentErrors.capability_unavailable("Plan board has ended", { key: "workbench.prologue.error.plan-ended" });
   }
   if (request.execution_plan && (!runtime.readStepBoard || STEP_TOOLS.some(tool => !role.host_tools.includes(tool)))) {
-    throw agentErrors.capability_unavailable("当前运行时或角色尚未接通计划步骤回报");
+    throw agentErrors.capability_unavailable("Plan progress reporting unavailable", { key: "common.error.invalid" });
   }
   // Only Host-frozen workspace grants open the SDK write envelope for children.
   // The coordinator's Character still restricts its own tools to read/dispatch.
-  if (role.subagents?.length && !runtime.subagents) throw agentErrors.capability_unavailable("当前运行时未装配子代理观察和控制");
+  if (role.subagents?.length && !runtime.subagents) throw agentErrors.capability_unavailable("Subagent controls unavailable", { key: "common.error.invalid" });
   const mode = role.execution === "read-only" && !role.subagent_workspaces?.length ? "plan" as const : "build" as const;
   if (mode === "build" && descriptor.capabilities["text-edit"] === "unsupported") {
-    throw agentErrors.capability_unavailable("这个 Runtime 尚未接通副作用审批，不能运行会写入的角色");
+    throw agentErrors.capability_unavailable("Writable roles require effect approval support", { key: "common.error.invalid" });
   }
 
   const requested = (request.skills ?? []).map(skillSelectionKey), frozen = (role.skills ?? []).map(skill => skillSelectionKey(skill.ref));
   if (JSON.stringify(requested) !== JSON.stringify(frozen) || (frozen.length > 0 && !runtime.inlineMethods)) {
-    throw agentErrors.capability_unavailable("技能未由宿主解析或当前运行时不能展开技能");
+    throw agentErrors.capability_unavailable("Skill expansion unavailable", { key: "common.error.invalid" });
   }
-  if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("此运行时尚未接通 MCP 审查");
-  if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("上下文整理尚未接通");
-  if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime");
+  if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("MCP review is not connected to this runtime", { key: "common.error.invalid" });
+  if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("Context compaction unavailable", { key: "common.error.invalid" });
+  if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime", { key: "common.error.invalid" });
   return { textMaterials, imageMaterials, taskMaterialId, model, role, mode };
 }
 
@@ -148,7 +148,7 @@ export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonl
   try {
     for (const image of wanted) {
       const bytes = execution?.images?.find(one => one.material_id === image.material_id)?.bytes;
-      if (!bytes || !runtime.images) throw agentErrors.capability_unavailable(`图片「${image.title}」没有读到，没有发给模型`);
+      if (!bytes || !runtime.images) throw agentErrors.capability_unavailable("Image could not be read before dispatch", { key: "workbench.prologue.error.image-unreadable", args: { title: image.title } });
       const taken = await runtime.images.intake({ bytes, name: image.title });
       materials.push({ ...image, resource: taken.resource });
     }
@@ -159,7 +159,7 @@ export async function takeImagesIn(runtime: PrologueRuntimePort, wanted: readonl
 /** Start one round of a session already checked as idle: the runtime runs it, and the store follows it from its first event. */
 export async function startPrologueRun(context: RunStartContext, request: AgentStartRequest, session: SessionRecord, execution?: AgentStartExecution): Promise<AgentRunHandle> {
   const { runtime, store } = context;
-  if ((request.original_input || request.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("当前运行时没有初始原件读取能力");
+  if ((request.original_input || request.continued_from) && !runtime.sessions.originalInput) throw agentErrors.capability_unavailable("Original input reader unavailable", { key: "common.error.invalid" });
   const original = await runtime.sessions.originalInput?.(request.session.session_id, request);
   const { textMaterials, imageMaterials, taskMaterialId, model, role, mode } = await checkRoundStartable(context, request);
   const at = store.now().toISOString();
@@ -179,14 +179,14 @@ export async function startPrologueRun(context: RunStartContext, request: AgentS
     for (const item of textMaterials) if (!item.read_by_range) materialDispatch?.select(item.material_id);
     if (images.materials.length && model.vision === undefined) select?.(UNMARKED_IMAGES);
     await execution?.beforeStart?.();
-    requireSynchronous(execution?.assertBeforeStart?.(), "最终授权检查必须同步完成");
+    requireSynchronous(execution?.assertBeforeStart?.(), "Final authorization check must be synchronous");
   } catch (error) { images.release(); throw error; }
   const memoryBinding = new RunMemoryBinding(role.memory, check);
   const input = { selectPrompt: select, materialDispatch, onModelDispatch: sent, ...startInput(request, memoryBinding.role(role), persona, model, mode, { text_materials: textMaterials, image_materials: images.materials },
     { frozen, started_at: at, ...(paged ? { paged_task: paged } : {}), ...(materialDispatch?.taskSpans ? { task_spans: materialDispatch.taskSpans } : {}) }, held), ...(original ? { original_input: original } : {}) };
   // Every check before the hand-off is behind us: from here a refusal of the Host's or the runtime's leaves the outcome unknown.
   try {
-    requireSynchronous(execution?.handing?.(), "受理回调必须同步完成");
+    requireSynchronous(execution?.handing?.(), "Acceptance callback must be synchronous");
   } catch (error) {
     memoryBinding.close();
     images.release();

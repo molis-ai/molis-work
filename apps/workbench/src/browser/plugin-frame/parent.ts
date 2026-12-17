@@ -1,10 +1,11 @@
+import { toastFailure } from "../failure-toast.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLUGIN_ROUTE_OWNER_HEADER, UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
 import { collapsePage, pageRefreshTransport } from "./view.js";
-import { slowSurface } from "../shell/slow-surface.js";
+import { setSurfaceState, slowSurface } from "../shell/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
 import { pageReviews } from "./reviews.js";
@@ -18,10 +19,10 @@ import { downloadFrameFile, downloadPageBlob } from "./links.js";
 import { printPageDocument } from "./files.js";
 import { pageMessages } from "./messages.js";
 import { frameRequests } from "./fetch.js";
-import { frameDocument } from "./document.js";
+import { frameDocument, framePage } from "./document.js";
 import { frameTerminal } from "./terminal.js";
 import { handoffPageFiles, nativeFileInvoke } from "./native-files.js";
-import { readPageDocument } from "./view.js";
+import { readFrameData, readPageDocument } from "./view.js";
 import { copyFromPage } from "./clipboard.js";
 import { frameAssistantContext, writeFrameStorage } from "./frame-writes.js";
 import { frameContext } from "./context.js";
@@ -312,7 +313,7 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
       openPlugin(host, args[0], prefix, claimReload, consumeGesture, message.credential, args[1], args[2]);
     }
   } else if (message.name === "openItem" || message.name === "openBeside") {
-    if (!text(args[0], 101) || !WORK_SURFACE.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2])) || (args[3] !== undefined && !text(args[3], 100))) return;
+    if (!text(args[0], 101) || !WORK_SURFACE.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2], UI_ITEM_TITLE_LIMIT)) || (args[3] !== undefined && !text(args[3], 100))) return;
     const view = typeof args[3] === "string" ? args[3] : undefined;
     if (slot) {
       if (message.itemTabId === undefined) slot.open({ surface: args[0], itemId: args[1], title: args[2] }, view);
@@ -478,7 +479,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const route = host.route ?? (path => path), scope = prepared ?? host.mountPluginClient(root);
   if (!scope) throw new Error("View is already mounted");
   // The owner's deferred client already wrote the same guard before it called this; only the raw mounts own it.
-  let own = false;
+  const own = reloaded ?? root.dataset.uiClientState !== "loading";
+  if (own) setSurfaceState(root, "loading");
   // The person's「重新加载」on the still-loading note ends this attempt; its scope closes, so a late ready of it lands nowhere.
   const reload = new Error("View reloaded");
   try {
@@ -507,7 +509,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
     : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
   const pageRoutes = page?.pageRoutes ?? pack.pageRoutes, fragmentRoutes = page?.fragmentRoutes ?? pack.fragmentRoutes;
-  const clientModule = staticFrame ? undefined : codeClientModule(page ?? host.page?.() ?? null);
+  const content = framePage(root);
+  const clientModule = staticFrame ? undefined : content?.module
+    ? new URL("/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js", location.origin).href
+    : codeClientModule(page ?? host.page?.() ?? null);
   const surfaces = await surfacesRead;
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");
@@ -573,7 +578,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const terminal = frameTerminal(port, scope, grant.page_id);
   const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id);
   let childReady = false;
-  const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady, showToast: host.showToast });
+  const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body =>
     molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady);
   const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
@@ -621,7 +626,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
       event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
       () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); }, error => {
-      if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
+      if (scope.alive) toastFailure(error);
     });
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // The page's framed areas share one trusted layer and the same visibility and press checks.
@@ -640,11 +645,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     environment.publishState(shown);
     refresh.setVisible(shown);
   };
-  environment.observeState(state);
+  const stateChanges = environment.observeState(state);
   scope.whenVisible(() => { state(); navigation.focus(); return state; });
   const fail = (error: Error) => {
     settleSlow();
-    if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
+    if (own) setSurfaceState(root, "failed");
     readyReject(error);
   };
   const connectionSlot = pageConnectionSlot(port, scope, frame, root, grant.page_id, route, uiText.text);
@@ -914,7 +919,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       else if (message.type === "ready") {
         settleSlow();
         childReady = true;
-        if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "ready"; }
+        frame.style.removeProperty("opacity");
+        if (own) setSurfaceState(root, "ready");
         const sideRoot = root.closest<HTMLElement>("[data-side-view-root]");
         if (sideRoot) {
           sideRoot.inert = false;
@@ -926,7 +932,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       else if (message.type === "ui") {
         frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope, interactionGate.consume);
       } else if (message.type === "link") {
-        if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => host.showToast?.(String(error.message), true));
+        if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => toastFailure(error));
         else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pageRoutes);
       }
       else if (message.type === "context") {
@@ -946,7 +952,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
           }
         }
       }
-    } catch (error) { host.showToast?.(error instanceof Error ? error.message : String(error), true); }
+    } catch (error) { toastFailure(error); }
   };
   if (!staticFrame) {
     const peer = { port };
@@ -981,13 +987,16 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
     }
+    // A selection can unhide this frame and ask it to focus a row in the same turn.
+    if (stateChanges.takeRecords().length) state();
     port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey() } satisfies FrameDown);
   });
   scope.observe(new MutationObserver(() => {
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
-  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule), channel.port2, async () => ({
+  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content), channel.port2, async () => ({
+    initial: content?.query ? await readFrameData(root, route, grant.page_id, businessScope, { input: content.request }) : undefined,
     ...(staticFrame ? { static: true } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
@@ -1004,8 +1013,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });
-  own = reloaded ?? root.dataset.uiClientState !== "loading";
-  if (own) { root.inert = true; root.setAttribute("aria-busy", "true"); root.dataset.uiClientState = "loading"; }
+  frame.style.opacity = "0";
   frame.hidden = Boolean(root.dataset.previewTab);
   root.append(frame);
   const assetLayout = pageFrameAssets(port, scope, root, frame);
@@ -1015,7 +1023,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       scope.dispose();
       return mountFrame(root, host, pack, { task, own });
     }
-    if (own) { root.inert = false; root.removeAttribute("aria-busy"); root.dataset.uiClientState = "failed"; }
+    if (own) setSurfaceState(root, "failed");
     scope.dispose(); throw error;
   }
 }

@@ -4,8 +4,7 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { codingOverviewRow } from "./home-background.js";
 import { codingStoreErrors } from "./store-errors.js";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingLocalFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 import { CodingInputStore, CODING_INPUTS_SCHEMA_SQL, type codingInputPatch, writeInputsIn } from "./inputs.js";
 import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
@@ -151,7 +150,7 @@ export function nextUpdatedAt(previous: string): string {
 
 const sessionIn = (reader: PluginDatabaseReader, projectId: string, sessionId: string): CodingSessionRecord => {
   const row = reader.get("SELECT * FROM coding_sessions WHERE session_id = ?", [sessionId]);
-  if (!row) throw codingStoreErrors.session_unknown(`找不到这条会话：${sessionId}`);
+  if (!row) throw codingStoreErrors.session_unknown(`Session not found: ${sessionId}`, { key: "coding.error.session-missing" });
   return mapSession(row, projectId);
 };
 
@@ -217,7 +216,7 @@ export class CodingSessionStore {
       const current = sessionIn(tx, projectId, id);
       if (current.archived || intentChanged && (current.updated_at !== record.updated_at || current.runtime_id !== record.runtime_id
         || current.runtime_session_id !== record.runtime_session_id || configurationIn(tx, id) !== previous)) {
-        throw codingStoreErrors.session_busy("会话在保存下一轮方式时发生变化，请重试");
+        throw codingStoreErrors.session_busy("Session changed while saving the next mode", { key: "coding.error.session-changed" });
       }
       const savedInputs = inputs && writeInputsIn(tx, id, inputs.expected, inputs.value);
       if (configuration) writeConfigurationIn(tx, id, JSON.stringify(configuration));
@@ -254,15 +253,15 @@ export class CodingSessionStore {
       sessionIn(tx, projectId, sessionId);
       const clock = tx.get("SELECT revision FROM coding_plan_versions WHERE session_id=?", [sessionId]);
       if (expected !== undefined) {
-        if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingLocalFailure("coding.server.plan-revision", "计划修订无效");
-        if (Number(clock?.revision ?? 0) !== expected) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-changed-view") ?? "计划已变化，请重新查看当前修订");
+        if (!Number.isSafeInteger(expected) || expected < 0 || draft.revision !== expected + 1) throw codingErrors.invalid("Invalid plan revision", { key: "common.error.invalid" });
+        if (Number(clock?.revision ?? 0) !== expected) throw codingStoreErrors.plan_conflict("Plan revision changed", { key: "coding.server.plan-changed-view" });
         const exists = planIn(tx, projectId, sessionId);
         const result = !exists
           ? tx.run("INSERT OR IGNORE INTO coding_plan_drafts (session_id, revision, draft_json) VALUES (?, ?, ?)",
             [sessionId, draft.revision, JSON.stringify(draft)])
           : tx.run("UPDATE coding_plan_drafts SET revision = ?, draft_json = ? WHERE session_id = ? AND revision = ?",
             [draft.revision, JSON.stringify(draft), sessionId, expected]);
-        if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-changed-view") ?? "计划已变化，请重新查看当前修订");
+        if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict("Plan revision changed", { key: "coding.server.plan-changed-view" });
         tx.run("INSERT INTO coding_plan_versions VALUES (?,?) ON CONFLICT(session_id) DO UPDATE SET revision=excluded.revision", [sessionId, draft.revision]);
         return planIn(tx, projectId, sessionId)!;
       }
@@ -281,7 +280,7 @@ export class CodingSessionStore {
       guard?.(tx);
       const result = tx.run("UPDATE coding_plan_drafts SET draft_json = ? WHERE session_id = ? AND revision = ?",
         [JSON.stringify(draft), sessionId, draft.revision]);
-      if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict(tryUiText("coding.server.plan-changed-confirm") ?? "计划已变化，请重新查看并确认当前修订");
+      if (Number(result.changes) !== 1) throw codingStoreErrors.plan_conflict("Plan revision changed before confirmation", { key: "coding.server.plan-changed-confirm" });
       return planIn(tx, projectId, sessionId)!;
     });
   }
@@ -289,7 +288,7 @@ export class CodingSessionStore {
   async create(beforeEffect: CodingBeforeEffect, input: CreateCodingSessionInput): Promise<CodingSessionRecord> {
     return this.told(input.session_id, this.db.transaction(beforeEffect, tx => {
       if (tx.get("SELECT session_id FROM coding_sessions WHERE session_id = ?", [input.session_id])) {
-        throw codingStoreErrors.session_duplicate(`会话已存在：${input.session_id}`);
+        throw codingStoreErrors.session_duplicate(`Duplicate session: ${input.session_id}`, { key: "common.error.invalid" });
       }
       tx.run(`
         INSERT INTO coding_sessions
@@ -318,7 +317,7 @@ export class CodingSessionStore {
   /** The owner's directory one page at a time (50 unless asked); its cursor binds scope, archive choice and the ordering position. */
   page(projectId: string, archived: boolean, request: PageRequest): Page<CodingSessionRecord> {
     const asked = request.page_size ?? 50;
-    if (!Number.isSafeInteger(asked) || asked < 1) throw codingStoreErrors.session_unknown("会话分页数量无效");
+    if (!Number.isSafeInteger(asked) || asked < 1) throw codingStoreErrors.session_unknown("Invalid session page size", { key: "common.error.not-found" });
     // One row past the page says whether another follows; the largest size still leaves room for it.
     const size = Math.min(asked, Number.MAX_SAFE_INTEGER - 1);
     let position: [string, string] | undefined;
@@ -328,7 +327,7 @@ export class CodingSessionStore {
         if (!Array.isArray(value) || value.length !== 4 || value[0] !== projectId || value[1] !== archived
           || typeof value[2] !== "string" || typeof value[3] !== "string" || !value[2] || !value[3]) throw new Error("cursor");
         position = [value[2], value[3]];
-      } catch { throw codingStoreErrors.session_unknown("会话分页位置不属于当前项目或目录，请刷新"); }
+      } catch { throw codingStoreErrors.session_unknown("Invalid session directory cursor", { key: "common.error.not-found" }); }
     }
     const rows = this.db.all(`SELECT * FROM coding_sessions WHERE archived = ?
       ${position ? "AND (updated_at < ? OR (updated_at = ? AND session_id > ?))" : ""}
@@ -428,7 +427,7 @@ export class CodingSessionStore {
     return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       guard?.(tx);
       // Archiving an archived session (or restoring an active one) is refused, never a silent success.
-      if (sessionIn(tx, projectId, sessionId).archived === archived) throw codingStoreErrors.session_unknown(archived ? "会话已归档" : "会话没有归档");
+      if (sessionIn(tx, projectId, sessionId).archived === archived) throw codingStoreErrors.session_unknown("Session already has the requested archive state", { key: archived ? "coding.error.already-archived" : "coding.error.not-archived" });
       tx.run("UPDATE coding_sessions SET archived = ?, updated_at = ? WHERE session_id = ?", [archived ? 1 : 0, at, sessionId]);
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
@@ -451,7 +450,7 @@ export class CodingSessionStore {
     return this.told(sessionId, this.db.transaction(beforeEffect, tx => {
       const current = sessionIn(tx, projectId, sessionId);
       if (typeof runtimeSessionId !== "string" || !runtimeSessionId.trim() || current.runtime_session_id !== null && current.runtime_session_id !== runtimeSessionId)
-        throw codingStoreErrors.session_binding_conflict("原执行会话已经固定，不能改绑或清空");
+        throw codingStoreErrors.session_binding_conflict("Runtime session binding is immutable", { key: "common.error.conflict" });
       if (current.runtime_session_id === runtimeSessionId) return current;
       tx.run("UPDATE coding_sessions SET runtime_session_id = ?, updated_at = ? WHERE session_id = ?", [runtimeSessionId, at, sessionId]);
       this.summed(tx, sessionId);

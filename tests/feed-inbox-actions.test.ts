@@ -105,10 +105,10 @@ test("RAC-515: the material is the item's body once the source is still usable, 
     const read = await handlers(feed).material(item.item_id);
     assert.deepEqual([read.item_id, read.revision, read.title, read.body], [item.item_id, item.revision, item.title, "the body"]);
 
-    await assert.rejects(handlers(feed, { authorize: async () => ({ authorized: false, reason: "连接已断开" }) }).material(item.item_id),
-      { code: "actions.source_unavailable", message: /连接已断开/ });
+    await assert.rejects(handlers(feed, { authorize: async () => ({ authorized: false, reason: "Source account disconnected", text_key: "feed.error.account-disconnected" }) }).material(item.item_id),
+      { code: "actions.source_unavailable", text_key: "feed.error.account-disconnected" });
     await assert.rejects(handlers(feed, { hydrate: found => ({ ...found, body: "", summary: "", materials: [] }) }).material(item.item_id),
-      { code: "actions.subject_unavailable" });
+      { code: "actions.subject_unavailable", text_key: "feed.ui.message-has-no-displayable-body" });
     await assert.rejects(handlers(feed).material(item.item_id, caller("workflow", AbortSignal.abort())), { name: "AbortError" });
 
     // The item being saved while its source is checked is no reason to refuse: the reader gets the item as it is now (spec slimming §5.8).
@@ -117,20 +117,20 @@ test("RAC-515: the material is the item's body once the source is still usable, 
     // The source changing while it is checked is: what it allowed may no longer hold, so the reader is told to reload.
     await assert.rejects(handlers(feed, { authorize: async () => {
       const stored = feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID); feed.sources.upsert({ ...stored, enabled: false }); return { authorized: true };
-    } }).material(item.item_id), { code: "actions.offer_changed" });
+    } }).material(item.item_id), { code: "actions.offer_changed", text_key: "feed.error.source-changed" });
     feed.sources.upsert({ ...feed.sources.get(DEMO_PROJECT_ID, SOURCE_ID), enabled: true });
     // An item ignored while its source is checked is not read.
     const late = ingest(feed, "d3");
     await assert.rejects(handlers(feed, { authorize: async () => { feed.setDisposition(DEMO_PROJECT_ID, late.item_id, "archived"); return { authorized: true }; } }).material(late.item_id),
-      { code: "actions.subject_unavailable" });
+      { code: "actions.subject_unavailable", text_key: "feed.error.material-removed" });
 
     const ignored = ingest(feed, "d2");
     feed.setDisposition(DEMO_PROJECT_ID, ignored.item_id, "archived");
-    await assert.rejects(handlers(feed).material(ignored.item_id), { code: "actions.subject_unavailable" });
+    await assert.rejects(handlers(feed).material(ignored.item_id), { code: "actions.subject_unavailable", text_key: "feed.error.material-removed" });
     // The source is answered for first: an ignored item whose source is gone says so, so a recheck before a paid result is kept (C-09) is not
     // told only that the item is unavailable.
-    await assert.rejects(handlers(feed, { authorize: async () => ({ authorized: false, reason: "连接已断开" }) }).material(ignored.item_id),
-      { code: "actions.source_unavailable" });
+    await assert.rejects(handlers(feed, { authorize: async () => ({ authorized: false, reason: "Source account disconnected", text_key: "feed.error.account-disconnected" }) }).material(ignored.item_id),
+      { code: "actions.source_unavailable", text_key: "feed.error.account-disconnected" });
   });
 });
 

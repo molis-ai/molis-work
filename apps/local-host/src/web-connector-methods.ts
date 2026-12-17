@@ -23,12 +23,12 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
   // Whenever the person lists a connection's tools, the shared directory follows what the server offers now.
   const remember = directory.remember;
   const sessionCurrent = captureWebSessionAuthority();
-  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "连接操作已取消"));
+  const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Connection request cancelled", { text_key: "common.error.cancelled" }));
   // An installation keeps going after the page that started it closes (ASC-07): it checks the person and the Host, not this connection.
   const assertAuthorized = () => {
     sessionCurrent();
     assertAccountCurrent?.();
-    if (localHost.lifecycle() !== "running") throw connectorErrors["connector.connection.invalid"]("Host 已关闭，请重新打开接入请求");
+    if (localHost.lifecycle() !== "running") throw connectorErrors["connector.connection.invalid"]("Host closed during connection setup", { key: "workbench.connectors.error.closed" });
   };
   const assertCurrent = () => {
     disconnected.signal.throwIfAborted();
@@ -42,7 +42,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
     if (url.pathname !== `${PREFIX}/start` && url.pathname !== `${PREFIX}/complete` && url.pathname !== `${PREFIX}/callback` && url.pathname !== `${PREFIX}/trust` && !item) return false;
     try {
       const host = requestHost(request);
-      if (!host) throw connectorErrors["connector.mcp.configuration"]("授权回调必须来自本机地址");
+      if (!host) throw connectorErrors["connector.mcp.configuration"]("Authorization callback requires a local origin", { key: "workbench.connectors.error.local-only" });
       const origin = `http://${host}`;
       if (url.pathname === `${PREFIX}/callback` && request.method === "GET") {
         assertCurrent();
@@ -51,7 +51,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
         connectorAuthorizationEnded(response, "connected", { service: result.serviceId, connection: result.connectionId });
         return true;
       }
-      if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "不支持的 MCP 连接操作" }); return true; }
+      if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "Method not allowed" }); return true; }
       const body = await readLocalWebBody(request);
       assertCurrent();
       if (url.pathname === `${PREFIX}/trust`) {
@@ -97,28 +97,26 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       // Reading and calling run the same registered actions workflows, Agents and granted MCP clients use; connecting never calls tools.
       if (item && body.action === "read" && typeof body.uri === "string") {
         sendLocalWebJson(response, 200, await runThroughDirectory(localHost, directory, home, item[1]!, connectorMcpResourceCapabilityId(item[1]!), { uri: body.uri },
-          "此连接没有提供资源，请重新检查连接", mcpControl));
+          () => connectorErrors["connector.mcp.configuration"]("No MCP resources available", { key: "workbench.connectors.error.resources-missing" }), mcpControl));
         return true;
       }
       if (item && body.action === "call" && typeof body.name === "string" && body.arguments && typeof body.arguments === "object" && !Array.isArray(body.arguments)) {
         sendLocalWebJson(response, 200, await runThroughDirectory(localHost, directory, home, item[1]!, connectorMcpCapabilityId(item[1]!, body.name), body.arguments as Record<string, unknown>,
-          "此连接没有所选工具，请重新发现工具", mcpControl));
+          () => connectorErrors["connector.mcp.configuration"]("Selected MCP tool unavailable", { key: "workbench.connectors.error.tool-missing" }), mcpControl));
         return true;
       }
-      throw connectorErrors["connector.mcp.configuration"]("请选择检查连接，或填写要调用的 MCP 工具和参数");
+      throw connectorErrors["connector.mcp.configuration"]("Missing MCP operation or arguments", { key: "workbench.connectors.error.select-operation" });
     } catch (error) {
       if (request.method === "GET" && url.pathname === `${PREFIX}/callback`) {
         connectorAuthorizationEnded(response, url.searchParams.get("error") === "access_denied" ? "cancelled" : "failed");
         return true;
       }
-      if (error instanceof ActionError && Object.hasOwn(connectorErrors, error.code) && !error.code.startsWith("connector.mcp.")) {
-        sendLocalWebJson(response, 400, { error: "MCP 操作失败，请检查连接配置后重试", code: "connector.mcp.provider" });
-        return true;
-      }
+      const refusal = error instanceof ActionError && Object.hasOwn(connectorErrors, error.code) && !error.code.startsWith("connector.mcp.")
+        ? connectorErrors["connector.mcp.provider"]("MCP connection failed", { key: "workbench.connectors.error.mcp-failed" }) : error;
       respondLocalWebRefusal({ respond: (_status, body) => {
         const code = body.code === "actions.reauthorize" ? "connector.mcp.authorization" : body.code;
-        writeLocalJson(response, code === "connector.mcp.authorization" ? 401 : 400, { error: body.error, code });
-      } }, error);
+        writeLocalJson(response, code === "connector.mcp.authorization" ? 401 : 400, { error: body.error, code, text_key: body.text_key, text_args: body.text_args, recovery: body.recovery });
+      } }, refusal);
     }
     return true;
   } finally {
@@ -131,17 +129,17 @@ async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Rec
   const caller = localPersonCaller(undefined, []), permissions = host.permissions?.service;
   const { server_id: serverId, project_id: projectId, enabled } = body;
   if (!permissions || !isDirectHuman(caller) || enabled !== undefined && caller.allowed_effects) {
-    throw new ActionError("actions.forbidden", "Only the person can change MCP trust");
+    throw new ActionError("actions.forbidden", "Only the person can change MCP trust", { text_key: "common.error.forbidden" });
   }
   if (typeof serverId !== "string" || !serverId || serverId.includes(":")
     || projectId !== undefined && (typeof projectId !== "string" || !projectId)
     || enabled !== undefined && typeof enabled !== "boolean") {
-    throw connectorErrors["connector.mcp.configuration"]("Invalid MCP trust setting");
+    throw connectorErrors["connector.mcp.configuration"]("Invalid MCP trust setting", { key: "common.error.invalid" });
   }
   const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
   const project = projectId && (await (await host.projectMcp.library())?.catalog?.())?.find(
     row => row.owner.project_id === projectId && row.server.id === serverId);
-  if (projectId && !project) throw connectorErrors["connector.mcp.configuration"]("Unknown project MCP server");
+  if (projectId && !project) throw connectorErrors["connector.mcp.configuration"]("Unknown project MCP server", { key: "workbench.connectors.error.project-missing" });
   const connector = project ? undefined : await captureMcpOperationSource(home, serverId);
   const identity = project ? project.server.connection_identity : connector!.identity;
   const check = () => { assertCurrent(); connector?.check(); };
@@ -163,7 +161,7 @@ async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Rec
 
 /** A connection never listed before is listed once, then used through the directory like any other. */
 async function runThroughDirectory(localHost: MolisWorkLocalHost, directory: ConnectorMcpDirectory, home: string, connectionId: string, capabilityId: string,
-  input: Record<string, unknown>, missing: string, control: { signal: AbortSignal; beforeDispatch: () => void; assertCurrent: () => void }): Promise<unknown> {
+  input: Record<string, unknown>, missing: () => ActionError, control: { signal: AbortSignal; beforeDispatch: () => void; assertCurrent: () => void }): Promise<unknown> {
   const actions = bindLocalWebActions(localHost, undefined, [EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION], { signal: control.signal, assertCurrent: control.assertCurrent });
   let reference = directory.reference(connectionId, capabilityId);
   if (!reference) {
@@ -172,8 +170,8 @@ async function runThroughDirectory(localHost: MolisWorkLocalHost, directory: Con
     directory.remember(connectionId, inspected.tools as ConnectorMcpTool[], inspected.resources);
     reference = directory.reference(connectionId, capabilityId);
   }
-  if (!reference) throw connectorErrors["connector.mcp.configuration"](missing);
+  if (!reference) throw missing();
   const view = await actions.discoverOne(reference);
-  if (!view) throw connectorErrors["connector.mcp.configuration"](missing);
+  if (!view) throw missing();
   return actions.invoke(view, input);
 }

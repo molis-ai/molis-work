@@ -1,3 +1,4 @@
+import { platformRefusal } from "./plugin-refusal-door.js";
 import { enclosingPluginsOf } from "./enclosing-plugins.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext, type ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -10,6 +11,12 @@ import {
 export const backgroundErrors = defineErrorCodes("plugin", {
   background_action_required: "forbidden", background_undeclared: "forbidden", background_job_origin: "forbidden", background_job_unchecked: "forbidden",
 });
+
+function projectStopped(reason: "deleted" | "closed"): ActionError {
+  return reason === "deleted"
+    ? platformRefusal(new ActionError("actions.cancelled", "Project deletion stopped the background job", { text_key: "workbench.plugin-runtime.error.project-deleted" }))
+    : platformRefusal(new ActionError("actions.cancelled", "Project closure stopped the background job", { text_key: "workbench.plugin-runtime.error.project-closed" }));
+}
 
 /** What the Host tells one activation's jobs (PG-038). */
 export interface ActivationJobGate extends PluginInstance {
@@ -60,7 +67,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
   /** By a job's own checks record: the originating command's shared authority, inherited by any successor job it keeps. */
   const originByChecks = new WeakMap<object, SharedOriginAuthority>();
   /** Per project stopped, the last call begun then: a call still under way from before keeps nothing there. */
-  const stoppedUpTo = new Map<string, { readonly begun: number; readonly reason: string }>();
+  const stoppedUpTo = new Map<string, { readonly begun: number; readonly reason: "deleted" | "closed" }>();
   const sweep = () => {
     for (const [controller, job] of [...jobs]) {
       try { job.check(); } catch (error) { controller.abort(error); }
@@ -96,10 +103,10 @@ export function createActivationJobs(gate: ActivationJobGate) {
   } => {
     const scope = currentPluginInvocation();
     if (!scope) {
-      if (!window.getStore()?.open) throw backgroundErrors.background_job_origin("后台作业只能在本插件的命令、激活的 start() 或另一个后台作业里登记");
+      if (!window.getStore()?.open) throw backgroundErrors.background_job_origin("A job must be registered during startup or by a command or job of this plugin", { key: "common.error.forbidden" });
       return { project: gate.project_id ?? null, called: false, enclosing: {} };
     }
-    if (!inPluginInstance(scope, gate)) throw backgroundErrors.background_job_origin("这次调用属于另一个插件实例，不能为本插件登记后台作业");
+    if (!inPluginInstance(scope, gate)) throw backgroundErrors.background_job_origin("A different plugin instance cannot register a job", { key: "common.error.forbidden" });
     if ("job" in scope) {
       // A job stopped since (cancelled, its project closed or deleted) keeps no successor: its own checks answer first.
       assertCapturedPluginActionCurrent(scope, gate);
@@ -109,9 +116,9 @@ export function createActivationJobs(gate: ActivationJobGate) {
         enclosing: enclosingPluginsOf(scope.caller, gate.plugin_uuid), originAuth: inherited };
     }
     if (!("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
-      throw backgroundErrors.background_job_origin("后台作业只能由本插件的命令登记");
+      throw backgroundErrors.background_job_origin("Only this plugin's own commands can register jobs", { key: "common.error.forbidden" });
     }
-    if (!pluginActionChecked(scope)) throw backgroundErrors.background_job_unchecked("这次调用还没有通过最后一次授权检查，不能登记后台作业");
+    if (!pluginActionChecked(scope)) throw backgroundErrors.background_job_unchecked("Job registration requires a final authority check", { key: "common.error.forbidden" });
     // Having passed once is not enough: a call cancelled or revoked since its check keeps nothing.
     assertCapturedPluginActionCurrent(scope, gate);
     // Capture the originating call's authority so cancelling or revoking that call or its MCP grant immediately aborts the kept job (C-09, A2).
@@ -121,11 +128,11 @@ export function createActivationJobs(gate: ActivationJobGate) {
     const signal = retained ? retained.signal : scope.signal;
     const assertCurrent = retained
       ? () => {
-        requireSynchronous(retained.assertCurrent(), "后台作业原调用授权检查必须同步完成");
+        requireSynchronous(retained.assertCurrent(), "Originating job authority check must be synchronous");
       }
       : () => {
         scope.signal?.throwIfAborted();
-        requireSynchronous(scope.caller.assert_authority_current?.(), "后台作业原调用授权检查必须同步完成");
+        requireSynchronous(scope.caller.assert_authority_current?.(), "Originating job authority check must be synchronous");
       };
     const originAuth: SharedOriginAuthority = { signal, assertCurrent, refs: 1, dispose: retained?.dispose };
     // The plugins the call that keeps it passes through (another plugin that called this command, and those it came through) stay with the
@@ -133,15 +140,15 @@ export function createActivationJobs(gate: ActivationJobGate) {
     return { project: scope.caller.project_id, begun: scope.begun, called: true, enclosing: enclosingPluginsOf(scope.caller, gate.plugin_uuid), originAuth };
   };
   const keep = (job: string, work: (control: PluginJobControl) => Promise<void>): PluginKeptJob => {
-    if (closed) throw new ActionError("actions.plugin_unavailable", "插件后台执行已关闭");
+    if (closed) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin background execution is closed", { text_key: "common.error.plugin-unavailable" }));
     gate.assertActive();
     const declaration = gate.declarations.find(item => item.job_id === job);
-    if (!declaration) throw backgroundErrors.background_undeclared(`后台作业 ${job} 没有在 Manifest 的 background.jobs 里声明`);
+    if (!declaration) throw backgroundErrors.background_undeclared(`Background job ${job} is not declared`, { key: "common.error.forbidden" });
     const { project, begun, called, enclosing, originAuth } = origin();
     const stop = project === null ? undefined : stoppedUpTo.get(project);
     if (stop && begun !== undefined && begun <= stop.begun) {
       releaseOrigin(originAuth);
-      throw new ActionError("actions.cancelled", stop.reason);
+      throw projectStopped(stop.reason);
     }
     const controller = new AbortController();
     const permission_checks = {};
@@ -149,10 +156,10 @@ export function createActivationJobs(gate: ActivationJobGate) {
     if (originAuth) originByChecks.set(permission_checks, originAuth);
     let running = true;
     const check = (): void => outsidePluginAction(() => runInPluginJob(scope, () => {
-      if (!running || closed) throw new ActionError("actions.expired", "这个后台作业已经结束");
+      if (!running || closed) throw new ActionError("actions.expired", "The background job has ended", { text_key: "common.error.conflict" });
       controller.signal.throwIfAborted();
       gate.assertActive();
-      if (gate.activation && !pluginActivationOpen(gate.activation)) throw new ActionError("actions.plugin_unavailable", "插件实例已停止");
+      if (gate.activation && !pluginActivationOpen(gate.activation)) throw platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
       gate.assertInstallationCurrent();
       assertPluginPermissionChecks(permission_checks);
       for (const permission of declaration.permissions) gate.requireGrant(permission);
@@ -173,7 +180,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
     const onOriginAbort = () => {
       if (!controller.signal.aborted) {
         const reason = originAuth?.signal?.reason;
-        controller.abort(reason instanceof Error ? reason : new ActionError("actions.cancelled", "原调用已取消或撤权，后台作业已停止"));
+        controller.abort(reason instanceof Error ? reason : new ActionError("actions.cancelled", "Background job stopped after the originating call was cancelled or revoked", { text_key: "common.error.cancelled" }));
       }
     };
     if (originAuth?.signal) {
@@ -192,12 +199,12 @@ export function createActivationJobs(gate: ActivationJobGate) {
       jobs.delete(controller);
       originAuth?.signal?.removeEventListener("abort", onOriginAbort);
       releaseOrigin(originAuth);
-      if (!controller.signal.aborted) controller.abort(new ActionError("actions.expired", "这个后台作业已经结束"));
+      if (!controller.signal.aborted) controller.abort(new ActionError("actions.expired", "The background job has ended", { text_key: "common.error.conflict" }));
       dropSubscriptionIfIdle();
     });
     // The handle may be stored before its owner attaches a handler; a late refusal must still be observed.
     void done.catch(() => undefined);
-    return Object.freeze({ done, cancel: () => controller.abort(new ActionError("actions.cancelled", "后台作业已取消")) });
+    return Object.freeze({ done, cancel: () => controller.abort(new ActionError("actions.cancelled", "Background job cancelled", { text_key: "common.error.cancelled" })) });
   };
   return {
     keep,
@@ -210,10 +217,10 @@ export function createActivationJobs(gate: ActivationJobGate) {
       else close();
       return result;
     },
-    stopProject(projectId: string, reason: string) {
+    stopProject(projectId: string, reason: "deleted" | "closed") {
       stoppedUpTo.set(projectId, { begun: lastBegunPluginInvocation(), reason });
       for (const [controller, job] of jobs) {
-        if (job.project === projectId) controller.abort(new ActionError("actions.cancelled", reason));
+        if (job.project === projectId) controller.abort(projectStopped(reason));
       }
     },
     /**
@@ -236,7 +243,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
     },
     close() {
       closed = true;
-      for (const controller of jobs.keys()) controller.abort(new ActionError("actions.plugin_unavailable", "插件实例已停止"));
+      for (const controller of jobs.keys()) controller.abort(platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" })));
       jobs.clear();
       dropSubscriptionIfIdle();
     },

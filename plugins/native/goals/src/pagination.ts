@@ -30,5 +30,5 @@ export function orderedCursor(cursor: PageRequest["cursor"], types: readonly ("n
     const values: unknown = JSON.parse(cursor);
     if (Array.isArray(values) && values.length === types.length && types.every((type, index) => typeof values[index] === type)) return values;
   } catch { /* reported as an invalid action input below */ }
-  throw new ActionError("actions.input_invalid", "列表游标无效");
+  throw new ActionError("actions.input_invalid", "Invalid goal page cursor", { text_key: "common.error.invalid" });
 }

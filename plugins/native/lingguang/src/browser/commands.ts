@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { toggleListPick } from "./list.js";
 import type { LingguangPage, Spark } from "./types.js";
 
@@ -113,7 +112,7 @@ export function installCommands(page: LingguangPage): void {
       const row = target.closest<HTMLElement>("[data-lingguang-id]");
       if (row && el.list.contains(row)) await pick(row, event as MouseEvent);
     } catch (error) {
-      page.showNote(messageOf(error) || uiText.text("lingguang.error.request"), true);
+      page.showFailure(error);
     }
   });
   el.workspace.addEventListener("input", (event) => {

@@ -39,7 +39,9 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 const refused = { code: "agent.review_not_permitted" }, WITHDRAWN = { code: "agent.review_already_decided" };
-const STOPPED_WHILE_ASKED = { code: "actions.forbidden", message: /已停止/u }, CALLER_STOPPED = { code: "actions.forbidden", message: /已停止/u };
+// A Host refusal handed to a plugin names only a shared word, by kind, so the stop is told apart by the English diagnostic that stays on the error.
+const STOPPED_WHILE_ASKED = { code: "actions.forbidden", text_key: "common.error.forbidden", message: /Plugin instance stopped/u };
+const CALLER_STOPPED = { code: "actions.forbidden", text_key: "common.error.plugin-unavailable", message: /Plugin instance stopped/u };
 const READ = "workspace:read", VCS = "vcs:run";
 const pluginId = (name: string) => testPluginUuid(`com.example.${name}`);
 /** PW-4: the person denies a plugin one action in the project's space, through the Host's permission service (batch 113 P 0a). */
@@ -405,7 +407,7 @@ test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose 
   const holder = await h.start("holder", [...GIT_ACTION_GRANTS, READ]);
   const revision = await h.revisions(holder.actions);
   // The caller's own fence refuses (its route's call was withdrawn) right before the review would be created.
-  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
+  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
@@ -587,7 +589,7 @@ test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or wh
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [READ, VCS]);
   // The caller's own fence refuses (its route's call was withdrawn) right before the review would be created.
-  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
+  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call withdrawn", { text_key: "common.error.cancelled" }); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
   await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
@@ -745,7 +747,7 @@ test("BL worktree removal keeps the directory until approval, names dirty loss, 
   const remove = (operation_id: string) => holder.actions.invoke(gitActions.writersRemove, { workspace_id: h.workspaceId, worktree_id: tree.worktree_id, operation_id });
   const runtime = await h.reviewRuntime(); assert.ok(runtime);
   const idle = t.mock.method(runtime, "assertDirectoriesIdle", async (paths: readonly string[]) => {
-    assert.ok(paths.includes(tree.canonical_path)); throw new ActionError("actions.conflict", "writer is running");
+    assert.ok(paths.includes(tree.canonical_path)); throw new ActionError("actions.conflict", "writer is running", { text_key: "common.error.conflict" });
   });
   await assert.rejects(remove("removal-running"), /writer is running/);
   await access(tree.canonical_path); idle.mock.restore();

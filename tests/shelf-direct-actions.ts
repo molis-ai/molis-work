@@ -117,10 +117,7 @@ export class ShelfPluginRouteTable {
  * needs the Home instance's terminal service, so it is left out here.
  */
 export function shelfStoreProvider(store: () => ShelfService, ai: ShelfAiPorts = shelfTestAi()): ActionProviderRegistration {
-  const handlers = createShelfActionHandlers(shelfStorePorts(store, selection => {
-    const state = ai.status(selection);
-    return state.available ? { available: true } : { available: false, code: "actions.connection_required", reason: state.reason ?? "请先配置 AI 模型" };
-  }));
+  const handlers = createShelfActionHandlers(shelfStorePorts(store, selection => ai.status(selection)));
   return { provider: { provider_id: SHELF_PLUGIN_ID, plugin_id: SHELF_PLUGIN_ID, title: "Shelf", kind: "plugin" },
     definitions: SHELF_ACTIONS.filter(definition => handlers.some(row => row.capability_id === definition.capability_id)),
     handlers };

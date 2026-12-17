@@ -10,7 +10,7 @@ export async function ensureDirectory(directory: string): Promise<void> {
   const state = await lstatOrNull(directory);
   if (state?.isDirectory()) return;
   if (state) {
-    throw installerErrors["installer.home.not_directory"](`Molis Work 安装路径不是目录: ${directory}`);
+    throw installerErrors["installer.home.not_directory"]("Installation path is not a directory", { key: "workbench.installer.error.directory-required", args: { path: directory } });
   }
   await fs.mkdir(directory, { recursive: true });
 }
@@ -18,7 +18,7 @@ export async function ensureDirectory(directory: string): Promise<void> {
 export async function writeOwnedText(filePath: string, content: string, mutations: TextMutation[]): Promise<boolean> {
   const state = await lstatOrNull(filePath);
   if (state && (!state.isFile() || state.nlink !== 1)) {
-    throw installerErrors["installer.home.unknown_file"](`不会覆盖未知用户文件: ${filePath}`);
+    throw installerErrors["installer.home.unknown_file"]("Refusing to overwrite an unowned file", { key: "workbench.installer.error.file-not-owned", args: { path: filePath } });
   }
   const previous = await readTextOrNull(filePath);
   if (previous === content) {
@@ -28,7 +28,7 @@ export async function writeOwnedText(filePath: string, content: string, mutation
     previous != null
     && !isOwnedLauncherText(previous)
   ) {
-    throw installerErrors["installer.home.unknown_file"](`不会覆盖未知用户文件: ${filePath}`);
+    throw installerErrors["installer.home.unknown_file"]("Refusing to overwrite an unowned file", { key: "workbench.installer.error.file-not-owned", args: { path: filePath } });
   }
   const previousMode = state?.mode;
   mutations.push({ filePath, previous, ...(previousMode == null ? {} : { mode: previousMode & 0o777 }) });
@@ -43,9 +43,9 @@ export async function replaceOwnedJson(
 ): Promise<void> {
   const previous = await readTextOrNull(filePath);
   if (previous != null) {
-    const parsed = parseJson(previous, filePath);
+    const parsed = parseJson(previous);
     if (!isCurrentInstallManifest(parsed)) {
-      throw installerErrors["installer.home.unknown_file"](`不会覆盖未知用户文件: ${filePath}`);
+      throw installerErrors["installer.home.unknown_file"]("Refusing to overwrite an unowned file", { key: "workbench.installer.error.file-not-owned", args: { path: filePath } });
     }
   }
   const previousMode = previous == null ? undefined : (await lstatOrNull(filePath))?.mode;
@@ -56,9 +56,9 @@ export async function replaceOwnedJson(
 export async function readOwnedJson(filePath: string): Promise<InstallManifest | null> {
   const text = await readTextOrNull(filePath);
   if (text == null) return null;
-  const parsed = parseJson(text, filePath);
+  const parsed = parseJson(text);
   if (!isCurrentInstallManifest(parsed)) {
-    throw installerErrors["installer.home.unknown_file"](`不会读取或覆盖未知用户文件: ${filePath}`);
+    throw installerErrors["installer.home.unknown_file"]("Refusing to use an unowned installation file", { key: "workbench.installer.error.file-not-owned", args: { path: filePath } });
   }
   return parsed;
 }
@@ -70,7 +70,7 @@ export async function readInstalledRelease(homeDirectory: string) {
   const releasePath = path.join(homeDirectory, installation.release_path, "release.json");
   const release = await readJsonIfPresent<unknown>(releasePath);
   if (!isCurrentReleaseManifest(release) || !installationMatchesRelease(installation, release)) {
-    throw installerErrors["installer.release.conflict"](`Molis Work 安装引用的 release 元数据不受支持: ${releasePath}`);
+    throw installerErrors["installer.release.conflict"]("Release metadata does not match the installation", { key: "common.error.invalid" });
   }
   return { installation, release };
 }
@@ -90,20 +90,20 @@ export async function readText(filePath: string, code: "installer.source.asset_m
   try {
     return await fs.readFile(filePath, "utf8");
   } catch {
-    throw installerErrors[code](`Molis Work 安装源缺少文件: ${filePath}`);
+    throw installerErrors[code]("Installation source file is missing", { key: "workbench.installer.error.source-incomplete" });
   }
 }
 
 export async function readJsonIfPresent<T>(filePath: string): Promise<T | null> {
   const text = await readTextOrNull(filePath);
-  return text == null ? null : (parseJson(text, filePath) as T);
+  return text == null ? null : (parseJson(text) as T);
 }
 
-function parseJson(text: string, filePath: string): unknown {
+function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
-    throw installerErrors["installer.release.conflict"](`Molis Work 安装文件无法解析: ${filePath}`);
+    throw installerErrors["installer.release.conflict"]("Cannot parse installation metadata", { key: "common.error.invalid" });
   }
 }
 

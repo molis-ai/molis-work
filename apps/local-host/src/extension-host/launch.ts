@@ -70,11 +70,11 @@ export interface LinuxNetworkSandbox {
 
 const unavailable = (reason: string) => new ActionError("extension_host.runtime_unavailable",
   `Plugins cannot start with this Node.js installation. ${reason} Use the official Node.js build from nodejs.org and restart Molis Work.`,
-  { kind: "unavailable" });
+  { kind: "unavailable", text_key: "workbench.extension-host.error.node-unavailable" });
 
 const linuxSandboxUnavailable = (reason: string) => new ActionError("extension_host.runtime_unavailable",
   `Plugins cannot start on Linux without OS isolation. ${reason}`,
-  { kind: "unavailable" });
+  { kind: "unavailable", text_key: "common.error.unavailable" });
 
 /** The code roots of a Home: the ExtensionHost itself, the shipped built-in plugin bundles, and the plugin packages the Home installed. */
 export function extensionHostCodeRoots(home: string, directory = EXTENSION_HOST_DIRECTORY, builtins = BUILTIN_PLUGINS_DIRECTORY): string[] {
@@ -143,12 +143,12 @@ export function assertCodeRoots(roots: readonly string[], forbidden: { readonly 
   const packages = forbidden.home && join(resolveHomeDirectory(forbidden.home), "plugin-packages");
   const allowed = (forbidden.allowedInHome ?? []).map(root => join(resolveHomeDirectory(dirname(root)), basename(root)));
   const shipped = [EXTENSION_HOST_DIRECTORY, BUILTIN_PLUGINS_DIRECTORY].map(root => resolveHomeDirectory(root));
-  const refused = () => new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { kind: "forbidden" });
+  const refused = () => new ActionError("extension_host.code_root_refused", "A code root reaches a place of data or secrets", { text_key: "common.error.forbidden", kind: "forbidden" });
   if (allowed.some(root => !packages || !within(root, packages) || resolveHomeDirectory(root) !== root)) throw refused();
   const secrets = [join(homedir(), ".ssh"), join(homedir(), ".aws"), join(homedir(), ".gnupg")].map(canonicalRoot);
   const temporary = [...new Set([tmpdir(), "/tmp"].map(canonicalRoot))];
   return roots.map(root => {
-    if (!isAbsolute(root)) throw new ActionError("extension_host.code_root_refused", "A code root must be an absolute path", { kind: "invalid" });
+    if (!isAbsolute(root)) throw new ActionError("extension_host.code_root_refused", "A code root must be an absolute path", { text_key: "common.error.invalid", kind: "invalid" });
     const path = resolveHomeDirectory(root);
     const refusal = secrets.find(secret => within(path, secret) || within(secret, path))
       ?? temporary.find(place => within(place, path))
@@ -258,7 +258,7 @@ export function seatbeltProfile(paths: {
   if (paths.localAccess?.network) {
     const port = paths.forwarderPort;
     if (port === undefined || !Number.isInteger(port) || port < 1 || port > 65_535) {
-      throw new ActionError("extension_host.runtime_unavailable", "The network tier requires a listening Host forwarder", { kind: "unavailable" });
+      throw new ActionError("extension_host.runtime_unavailable", "The network tier requires a listening Host forwarder", { text_key: "common.error.unavailable", kind: "unavailable" });
     }
     networkRules += `\n(allow network-outbound (remote ip "localhost:${port}"))\n(deny network-inbound)`;
   }
@@ -471,7 +471,7 @@ export async function extensionHostLaunch(
 ): Promise<ExtensionHostLaunch> {
   const localAccess = options.localAccess?.files || options.localAccess?.network ? options.localAccess : undefined;
   if (localAccess?.files && !options.home) {
-    throw new ActionError("extension_host.code_root_refused", "Local file access requires the Home whose installation the sandbox protects", { kind: "forbidden" });
+    throw new ActionError("extension_host.code_root_refused", "Local file access requires the Home whose installation the sandbox protects", { text_key: "common.error.forbidden", kind: "forbidden" });
   }
   const forbidden = options.home ? { home: options.home, allowedInHome: [join(options.home, "plugin-packages")] } : {};
   // Node permits reads from the working directory independently of --allow-fs-read.
@@ -502,5 +502,5 @@ export async function extensionHostLaunch(
       ...(localAccess?.files ? { forwarderSocketRoot: forwarderSocketRoot() } : {}),
     });
   }
-  throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS or Linux", { kind: "unavailable" });
+  throw new ActionError("extension_host.unsupported_platform", "Plugins outside the Host need macOS or Linux", { text_key: "workbench.extension-host.error.platform", kind: "unavailable" });
 }

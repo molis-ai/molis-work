@@ -8,7 +8,7 @@ import { requireCognia } from "./types.js";
 export function cogniaRoutes(context: PluginStartContext): PluginRouteBinding[] {
   const body = (request: PluginRouteRequest): Record<string, unknown> => {
     const value = request.body ?? {};
-    requireCognia(value && typeof value === "object" && !Array.isArray(value), "请求必须是 JSON 对象");
+    requireCognia(value && typeof value === "object" && !Array.isArray(value), "Request body must be a JSON object", { key: "common.error.invalid" });
     return value as Record<string, unknown>;
   };
   const route = (action: ActionDefinition, routeId: string, input: (request: PluginRouteRequest) => unknown) =>
@@ -40,7 +40,8 @@ export function cogniaRoutes(context: PluginStartContext): PluginRouteBinding[] 
     { route_id: "cognia.preview", handle: request => (body(request).path !== undefined ? directory : upload).handle(request) },
     route(actions.commit, "cognia.commit", body), route(actions.cancel, "cognia.cancel", body),
     { route_id: "cognia.ai", handle(request) {
-      const input = body(request); requireCognia(input.mode === "synthesize" || input.mode === "query", "整理方式无效");
+      const input = body(request);
+      requireCognia(input.mode === "synthesize" || input.mode === "query", "Invalid draft mode", { key: "common.error.invalid" });
       return (input.mode === "synthesize" ? synthesis : question).handle(request);
     } },
     route(actions.draft, "cognia.draft.read", id), route(actions.saveDraft, "cognia.draft.save", id), route(actions.archiveDraft, "cognia.draft.archive", id),

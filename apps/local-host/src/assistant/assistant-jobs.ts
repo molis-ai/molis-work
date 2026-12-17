@@ -110,16 +110,16 @@ export class AssistantJobs {
     if (this.#listening === null) return null;
     const adapter = host.adapter(RUNTIME);
     const graphs = adapter.collaboration?.boards;
-    if (!graphs) throw assistantErrors.unsupported("当前运行时没有工作的任务图，不能跟进后台任务");
+    if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
     const inputHold = this.ports.store.permissionTransitions.holdWorkInput(work.work_id);
     try {
       const assertCurrent = () => {
-        if (this.#listening === null) throw assistantErrors.cancelled("服务已关闭");
+        if (this.#listening === null) throw assistantErrors.cancelled("Assistant job service closed", { key: "common.error.cancelled" });
         inputHold.assertCurrent();
         control?.assertCurrent();
         const current = this.ports.store.get(this.ports.actorId, work.work_id);
         if (current.archived || current.delegated_by?.taken_back_at || AssistantJobs.graphOf(current) !== taskboard_id) {
-          throw assistantErrors.state("这项工作已归档、收回或任务图已变化");
+          throw assistantErrors.state("Work archived, reassigned or detached", { key: "workbench.assistant.error.work-detached" });
         }
       };
       const effectControl: AgentActionReviewControl = {
@@ -171,17 +171,17 @@ export class AssistantJobs {
     if (this.#listening === null) return null;
     const adapter = host.adapter(RUNTIME);
     const graphs = adapter.collaboration?.boards;
-    if (!graphs) throw assistantErrors.unsupported("当前运行时没有工作的任务图，不能跟进后台任务");
+    if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
     const inputHold = this.ports.store.permissionTransitions.holdWorkInput(initial.work_id);
     try {
       const readCurrent = (): StoredWork => {
-        if (this.#listening === null) throw assistantErrors.cancelled("服务已关闭");
+        if (this.#listening === null) throw assistantErrors.cancelled("Assistant job service closed", { key: "common.error.cancelled" });
         inputHold.assertCurrent();
         control?.assertCurrent();
         const current = this.ports.store.get(this.ports.actorId, initial.work_id);
         if (current.archived || current.delegated_by?.taken_back_at || current.executor.kind !== "assistant"
           || ownerOf(current) !== ownerOf(initial)) {
-          throw assistantErrors.state("这项工作已归档、转交或收回");
+          throw assistantErrors.state("Work archived, reassigned or detached", { key: "workbench.assistant.error.work-detached" });
         }
         return current;
       };
@@ -193,7 +193,7 @@ export class AssistantJobs {
       const already = AssistantJobs.graphOf(current);
       if (already) return already;
       if (typeof graphs.open !== "function") {
-        throw assistantErrors.unsupported("当前运行时不能打开工作的任务图，不能跟进后台任务");
+        throw assistantErrors.unsupported("Cannot open task graph for background jobs", { key: "common.error.invalid" });
       }
 
       if (!current.session_id) {
@@ -218,7 +218,7 @@ export class AssistantJobs {
                 beforeStart: effectControl.beforeEffect,
                 assertBeforeStart: effectControl.assertCurrent,
               })
-            : (() => { throw assistantErrors.unsupported("当前运行时不能为工作创建会话，不能跟进后台任务"); })();
+            : (() => { throw assistantErrors.unsupported("Cannot create a session for background jobs", { key: "common.error.invalid" }); })();
         current = this.#persistSessionOnce(initial.work_id, readCurrent, created.session_id);
         const openedAlready = AssistantJobs.graphOf(current);
         if (openedAlready) return openedAlready;
@@ -243,7 +243,7 @@ export class AssistantJobs {
         if (!(error instanceof ActionError && error.code === "assistant.conflict")) throw error;
       }
     }
-    throw assistantErrors.conflict("这项工作已在别处持续更新，未能保存执行会话");
+    throw assistantErrors.conflict("Concurrent changes prevented saving the session", { key: "workbench.assistant.error.save-conflict" });
   }
 
   /**
@@ -268,9 +268,9 @@ export class AssistantJobs {
     const graph = AssistantJobs.graphOf(work);
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     const boards = adapter.collaboration?.boards;
-    if (!graph || !boards || typeof nodeId !== "string" || !nodeId.startsWith(`job.${work.work_id}.`)) throw assistantErrors.invalid("这项工作没有跟进这个任务");
+    if (!graph || !boards || typeof nodeId !== "string" || !nodeId.startsWith(`job.${work.work_id}.`)) throw assistantErrors.invalid("Job not followed by this work", { key: "workbench.assistant.error.job-not-followed" });
     const step = (await boards.read(graph)).find(one => one.node_id === nodeId);
-    if (!step?.job) throw assistantErrors.invalid("这项工作没有跟进这个任务");
+    if (!step?.job) throw assistantErrors.invalid("Job not followed by this work", { key: "workbench.assistant.error.job-not-followed" });
     if (!step.job.ended) await inAssistantWorkEffect(adapter, assistantEndControl(this.ports.store, work, caller),
       () => boards.end({ taskboard_id: graph, node_id: nodeId, actor_id: this.ports.actorId, note: "用户停止跟进这个后台任务" }));
   }
@@ -392,7 +392,7 @@ export class AssistantJobs {
 
   async #graphs(): Promise<AgentConversationBoardPort> {
     const graphs = (await this.ports.host()).adapter(RUNTIME).collaboration?.boards;
-    if (!graphs) throw assistantErrors.unsupported("当前运行时没有工作的任务图，不能跟进后台任务");
+    if (!graphs) throw assistantErrors.unsupported("No task graph for background jobs", { key: "common.error.invalid" });
     return graphs;
   }
 }

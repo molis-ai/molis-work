@@ -1,5 +1,5 @@
 import type { DatasetColumn, DatasetRecord, DatasetRow, DatasetSummary, DatasetVersionRecord } from "../contract.js";
-import type { UiClientScope as Scope, UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientScope as Scope, UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type { Scope, Translate };
 export type Dataset = DatasetRecord;
@@ -10,7 +10,7 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal"> {
+  "root" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -18,7 +18,7 @@ export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDi
 export type Failure = Error & { code?: string; body?: { details?: { json_invalid?: unknown; truncated?: unknown; text?: unknown } } };
 
 /** One request to Dataset's routes; `path` is under the plugin (`/datasets`, `/datasets/<id>/versions`). */
-export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
+export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
 
 /** What the person has typed into the editor: the title, the description and the table as the cells hold it. */
 export interface Draft { title: string; description: string; columns: Column[]; rows: Row[] }
@@ -76,6 +76,8 @@ export interface DatasetState {
   /** How many of the rows the filter lets through are drawn, and the table that count is for. */
   rowWindow: number;
   windowFor: string;
+  /** The column asked for and its one-time key: the same ask sent again carries the same key until a column is added. */
+  columnAttempt: { readonly fingerprint: string; readonly key: string } | null;
 }
 
 /**
@@ -92,6 +94,8 @@ export interface DatasetPage {
   /** The table routes under this plugin. */
   readonly api: string;
   showNote(text: string, isError?: boolean, reply?: string): void;
+  /** A failure as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
+  showFailure(error: unknown, fallback?: string, steps?: UiFailureSteps, reply?: string): void;
   arrive<T extends HTMLElement | null | undefined>(node: T): T;
   /** Tells the placement bar what happened and where the result is. */
   placed(detail: Record<string, unknown>): void;

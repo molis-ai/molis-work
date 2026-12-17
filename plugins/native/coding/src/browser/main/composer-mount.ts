@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerNotice, ComposerOutcome, ComposerPause, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -170,6 +171,12 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     void refreshState(page).then(() => readCurrent(page)).catch(error => status(page, errorMessage(error), true));
     return { state: "sent" };
   } catch (error) {
+    // Words whose arrival is not known are checked, never sent blind: reading the session shows whether they landed, and if they did
+    // not, sending them again goes under the same key.
+    if (stepOf(error) === "check_result") return { state: "unknown", check: async () => {
+      await refreshState(page).then(() => readCurrent(page));
+      return refs.inputReceipts.settled(id);
+    } };
     const sentMaterials = run && !isTerminalOrReconcilingAgentPhase(run.phase) ? picks : materials;
     const failures = failedMaterialsOf(error);
     const unreadable = input.materials.flatMap((item, index) => {

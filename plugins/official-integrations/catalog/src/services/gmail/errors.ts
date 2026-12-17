@@ -1,4 +1,6 @@
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { catalogAction } from "../../fallback-text.js";
+import { gmailSays } from "./words.js";
 import type { IntegrationProviderSyncResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }>;
@@ -8,10 +10,6 @@ export type GmailForbiddenDisposition =
   | "service_disabled"
   | "insufficient_scope"
   | "provider";
-
-const REAUTH_ACTION = "Settings › Service connections · Restart Gmail authorization";
-const ENABLE_GMAIL_API_ACTION =
-  "Enable Gmail API in Google Cloud Console, then retry sync";
 
 export function liveFailure(
   failure: ConnectorSyncFailure["failure"],
@@ -37,7 +35,7 @@ export function networkFailure(stage: GmailFailureStage): ConnectorSyncFailure {
         ? "Gmail message detail network error"
         : "Gmail list network error";
   return liveFailure("network", label, {
-    action: "Retry sync when the network is available",
+    action: catalogAction("catalog.error.network"),
   });
 }
 
@@ -48,7 +46,7 @@ function authFailure(stage: GmailFailureStage, status: number): ConnectorSyncFai
       ? `Gmail reauth required HTTP ${status} (history)`
       : `Gmail reauth required HTTP ${status}`;
   return liveFailure("needs_auth", label, {
-    action: REAUTH_ACTION,
+    action: catalogAction("catalog.error.reconnect"),
     httpStatus: status,
   });
 }
@@ -60,7 +58,7 @@ function configurationFailure(stage: GmailFailureStage, status: number): Connect
       ? "Gmail API is disabled for the selected Google Cloud project (history)"
       : "Gmail API is disabled for the selected Google Cloud project";
   return liveFailure("configuration", label, {
-    action: ENABLE_GMAIL_API_ACTION,
+    action: gmailSays("gmail.error.enable-mail"),
     httpStatus: status,
   });
 }
@@ -120,7 +118,7 @@ export function providerFailure(
         : stage === "detail"
           ? "Gmail message detail returned malformed response"
           : "Gmail list returned malformed response";
-    return liveFailure("provider", label, { action: "Retry sync later" });
+    return liveFailure("provider", label, { action: catalogAction("catalog.error.retry") });
   }
   const status = opts.httpStatus ?? 0;
   const label = stage === "profile"
@@ -131,24 +129,24 @@ export function providerFailure(
         ? `Gmail message detail HTTP ${status}`
         : `Gmail list HTTP ${status}`;
   return liveFailure("provider", label, {
-    action: "Retry sync later",
+    action: catalogAction("catalog.error.retry"),
     httpStatus: opts.httpStatus,
   });
 }
 
 export function staleHistoryFailure(): ConnectorSyncFailure {
   return liveFailure("stale_history", "Gmail history is too old to read - full resync required", {
-    action: "Manually rebuild Gmail sync progress (one bounded full resync) — not automatic",
+    action: gmailSays("gmail.error.resync"),
     httpStatus: 404,
   });
 }
 
 export function invalidCursorFailure(message: string): ConnectorSyncFailure {
   return liveFailure("provider", message, {
-    action: "Run a full Gmail resync to start fresh",
+    action: gmailSays("gmail.error.resync"),
   });
 }
 
 export function safeFetchUnavailableFailure(): ConnectorSyncFailure {
-  return liveFailure("provider", "Gmail fetch unavailable", { action: REAUTH_ACTION });
+  return liveFailure("provider", "Gmail fetch unavailable", { action: catalogAction("catalog.error.reconnect") });
 }

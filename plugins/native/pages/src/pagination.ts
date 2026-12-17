@@ -23,7 +23,7 @@ export function readPage<T>(db: PagesSql, request: PageRequest, table: string, o
     let key: unknown;
     try { key = JSON.parse(request.cursor); } catch { /* An opaque cursor must decode to this list's comparison tuple. */ }
     if (!Array.isArray(key) || key.length !== order.length || !key.every((part): part is Key => typeof part === "string" || Number.isFinite(part))) {
-      throw pagesErrors.invalid("分页位置无效");
+      throw pagesErrors.invalid("Invalid page cursor", { key: "common.error.invalid" });
     }
     predicates.push(`(${order.join(", ")}) ${descending ? "<" : ">"} (${order.map(() => "?").join(", ")})`);
     values.push(...key);

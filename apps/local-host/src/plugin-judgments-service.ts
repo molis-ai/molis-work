@@ -34,7 +34,7 @@ export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStar
   const gate = gateFor(context, ports.project_id, ports.assertActive, ports.record);
   const kindsOf = (sceneId: string): ReadonlySet<string> => {
     const own = scenes.filter(scene => scene.scene_id === sceneId);
-    if (own.length === 0) throw pluginErrors.scene_not_declared(`场景 ${sceneId} 不是这个插件在 Manifest 里声明的`);
+    if (own.length === 0) throw pluginErrors.scene_not_declared(`Plugin did not declare scene ${sceneId}`, { key: "common.error.forbidden" });
     return new Set(own.flatMap(scene => scene.subject_kinds));
   };
   const ledger = <T>(run: Parameters<typeof withFunctionsService<T>>[1]): T => withFunctionsService(ports.home_directory, run);
@@ -45,8 +45,8 @@ export function pluginJudgmentsFor(manifest: PluginManifest, context: PluginStar
     },
     record: (input: PluginJudgmentInput) => {
       gate.write(PLUGIN_JUDGMENTS_WRITE_PERMISSION);
-      if (!kindsOf(input.scene_id).has(input.subject.kind)) throw new ActionError("actions.forbidden", "场景没有声明这种对象");
-      if (input.subject.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "判断的对象不属于这个项目");
+      if (!kindsOf(input.scene_id).has(input.subject.kind)) throw new ActionError("actions.forbidden", "Scene did not declare this subject kind", { text_key: "common.error.forbidden" });
+      if (input.subject.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "Judgment subject belongs to another project", { text_key: "common.error.forbidden" });
       return ledger(service => service.recordSceneJudgment({
         function_key: ruleFunctionKey(input.function) ?? input.function.capability_id,
         subject: input.subject, scene_id: input.scene_id, scene_provenance: input.scene_provenance,

@@ -1,5 +1,5 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { jellyManifest, JELLY_CLIENT_FACTORY_SCRIPT, JELLY_STYLES, jellyUiContribution, createJellyPlugin } from "./index.js";
+import { jellyManifest, JELLY_STYLES, jellyUiContribution, createJellyPlugin } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -17,5 +17,5 @@ export const workbench: PluginWorkbenchRegistration = {
   order: 3,
   contributions: [jellyUiContribution],
   stylesheet: JELLY_STYLES,
-  clientFactory: JELLY_CLIENT_FACTORY_SCRIPT,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

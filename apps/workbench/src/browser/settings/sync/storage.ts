@@ -143,7 +143,7 @@ export function bindStorage(
       await load();
     } catch (failure) {
       error.hidden = false;
-      error.textContent = (failure as Error).message;
+      molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
     }
   });
   root.querySelector<HTMLElement>("[data-sync-copy-local]")!.addEventListener("click", async () => {
@@ -201,7 +201,7 @@ export function bindStorage(
       ]);
     } catch (failure) {
       error.hidden = false;
-      error.textContent = (failure as Error).message;
+      molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
     }
   });
 

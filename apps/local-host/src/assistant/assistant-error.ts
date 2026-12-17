@@ -1,28 +1,29 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { refusingActivation, refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorBody, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantErrors } from "./assistant-errors.js";
 import { localizeActionErrorResponse, readWorkbenchText } from "../ui-error-words.js";
 
-/**
- * Existing Assistant presentation failures; foreign owner codes and diagnostic details remain intact. The Host's own reasons
- * are said in the page's language (QA-001); structured `action_kind` picks the page control while `action` stays for compatibility.
- */
+/** Keep the owner's refusal intact. Only the Assistant's own session and setup cases need a different code. */
 export function assistantFailure(error: unknown): ActionError {
-    const code = (error as { code?: string })?.code ?? "";
-    if (code === "agent.model_not_configured") {
-      return assistantErrors.model_missing(
-        uiText.text("workbench.assistant-error.no-usable-model-configured-yet-so-assistant-can"),
-        { action: readWorkbenchText("workbench.assistant-error.open-model-settings"), action_kind: "open_model_settings" },
-      );
-    }
-    if (code === "agent.session_busy") return assistantErrors.busy(readWorkbenchText("workbench.assistant-error.session-busy"));
-    if (code === "agent.storage_busy") {
-      return assistantErrors.runtime_busy(
-        uiText.text("workbench.assistant-error.agent-service-use-another-process-try-again-shortly"),
-        { action: readWorkbenchText("workbench.assistant-error.close-other-service") },
-      );
-    }
-    const failure = localizeActionErrorResponse(error).body;
-    return new ActionError(failure.code, failure.error, { kind: actionErrorKind(error), details: failure.details, cause: error });
+  const code = (error as { code?: string })?.code;
+  if (code === "agent.model_not_configured") {
+    return new ActionError("actions.model_required", "No text model configured for the assistant", { text_key: "common.error.model-required" });
+  }
+  if (code === "agent.session_busy") return assistantErrors.busy("Assistant session is busy", { key: "workbench.assistant-error.session-busy" });
+  if (code === "agent.storage_busy") {
+    return assistantErrors.runtime_busy("Agent storage is busy in another process",
+      { key: "workbench.assistant-error.agent-service-use-another-process-try-again-shortly" },
+      { action: readWorkbenchText("workbench.assistant-error.close-other-service") });
+  }
+  if (error instanceof ActionError && (error.text_key || refusingActivation(error))) return error;
+  const failure = actionErrorBody(error), kind = actionErrorKind(error);
+  return new ActionError(failure.code, "Assistant operation failed", { kind, details: failure.details, cause: error,
+    text_key: failure.text_key ?? ACTION_ERROR_TEXT_KEYS[kind], text_args: failure.text_args, recovery: failure.recovery });
 }
+
+/** Only a view needs a sentence. */
+export const assistantFailureWords = (error: unknown) => localizeActionErrorResponse(assistantFailure(error)).body.error;
+
+export const unavailableWords = (state: ActionAvailability) =>
+  state.available ? "" : assistantFailureWords(refusalFromAvailability(state));

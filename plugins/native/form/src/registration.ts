@@ -1,5 +1,5 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createFormPlugin, formManifest, FORM_CLIENT_FACTORY_SCRIPT, FORM_STYLES, formUiContribution } from "./index.js";
+import { createFormPlugin, formManifest, FORM_STYLES, formUiContribution } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -17,5 +17,5 @@ export const workbench: PluginWorkbenchRegistration = {
   order: 10,
   contributions: [formUiContribution],
   stylesheet: FORM_STYLES,
-  clientFactory: FORM_CLIENT_FACTORY_SCRIPT,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

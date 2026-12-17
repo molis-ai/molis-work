@@ -3,7 +3,7 @@ import { workBriefErrors } from "./error.js";
 import { BRIEF_LIMITS } from "./model.js";
 
 export function requireBriefSync(value: unknown): asserts value {
-  if (!value) throw workBriefErrors.invalid("简报同步内容不合法");
+  if (!value) throw workBriefErrors.invalid("Synced brief content is not valid", { key: "common.error.invalid" });
 }
 
 export function object(value: unknown, required: readonly string[] = [], optional?: readonly string[]): Record<string, unknown> {
@@ -15,7 +15,7 @@ export function object(value: unknown, required: readonly string[] = [], optiona
 
 export function parse(value: unknown): unknown {
   requireBriefSync(typeof value === "string");
-  try { return JSON.parse(value); } catch { throw workBriefErrors.invalid("简报同步 JSON 不合法"); }
+  try { return JSON.parse(value); } catch { throw workBriefErrors.invalid("Synced brief content is not JSON", { key: "common.error.invalid" }); }
 }
 
 export function text(value: unknown, maximum = Number.POSITIVE_INFINITY): value is string {

@@ -56,8 +56,10 @@ test("HOME-L2 a layout is checked for its shape only: a block named twice or a c
   const { first, close } = databases();
   try {
     const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    await assert.rejects(mine.save({ blocks: [
+      { kind: "platform", block: "next" }, { kind: "platform", block: "next", hidden: true },
+    ] }, active, now), { code: "actions.input_invalid", text_key: "workbench.surfaces.error.duplicate-block" });
     for (const layout of [
-      { blocks: [{ kind: "platform", block: "next" }, { kind: "platform", block: "next", hidden: true }] },
       { blocks: [{ kind: "plugin", plugin_id: "p", count: 0 }] },
       { blocks: [{ kind: "text", block_id: "t", title: "x" }] },
     ]) await assert.rejects(mine.save(layout as HomeLayout, active, now), { code: "actions.input_invalid" });

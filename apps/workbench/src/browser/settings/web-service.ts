@@ -99,8 +99,11 @@ document.addEventListener("click", async (event) => {
       showStatus(plan.message);
       return;
     }
-    if (plan.status !== "ready")
-      throw new Error(plan.message || globalThis.t.text("workbench.settings-web-service.persistent-service-action-cannot-run-now"));
+    if (plan.status !== "ready") {
+      molisWorkRequest.show(error, plan, globalThis.t.text("workbench.settings-web-service.persistent-service-action-cannot-run-now"));
+      error.hidden = false;
+      return;
+    }
     dialog.querySelector("h2")!.textContent = globalThis.t.text("workbench.settings-web-service.preview-title", {
       operation: button.textContent!.trim(),
     });

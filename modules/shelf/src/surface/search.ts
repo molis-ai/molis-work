@@ -72,7 +72,7 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   if (item.reference_only || item.kind === "folder" || image) {
     return { text: item.preview_text ?? "" };
   }
-  if (!item.relative_path && item.failure_reason) return { text: "" };
+  if (!item.relative_path && item.status === "failed") return { text: "" };
   if (!plain && item.kind !== "pdf" && !format?.extractor && !format?.office) {
     return { text: tryUiText("shelf.subject.unsupported") ?? "无法读取文字：不支持这种文件格式。" };
   }
@@ -117,9 +117,9 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
 async function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext, readFile: ReadShelfFile, documents?: DocumentRead): Promise<ActionSubjectContext> {
   const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
-  if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
+  if (!item) throw shelfErrors.not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
   if (item.sensitive && !isDirectShelfHuman(caller)) {
-    throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+    throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
   }
   const { text, truncated = false } = item.sensitive ? { text: "" } : await subjectText(item, readFile, documents);
   const content = item.sensitive ? "" : [text, item.failure_reason].filter(Boolean).join("\n");
@@ -173,12 +173,12 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
     bindActionHandler(shelfFileContentAction, async ({ subject }, caller) => {
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
-      if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
+      if (!item) throw shelfErrors.not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
       if (item.sensitive && !isDirectShelfHuman(caller)) {
-        throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+        throw shelfErrors.forbidden("Only the owner can read sensitive material", { key: "workbench.shelf.error.sensitive-read" }, { floor: "C-03" });
       }
       if (item.reference_only) {
-        throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
+        throw shelfErrors.missing_output("Reference-only item has no local copy", { key: "workbench.shelf.error.reference-only" });
       }
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.

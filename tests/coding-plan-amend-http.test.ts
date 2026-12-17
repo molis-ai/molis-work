@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -5,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
@@ -37,7 +38,8 @@ test("plan changes are checked, applied through the Host's revise action, and to
       if (definition.capability_id === agent.readRun.capability_id) return { ref, phase: "running", step_board: board } as O;
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } } });
-  const server = createServer((req, res) => { void handleProjectPluginHttp(req, res, new URL(req.url!, "http://localhost"), withFakeAgentHost(host())).catch(error => { res.writeHead(500); res.end(String(error)); }); });
+  // The web server answers a request in the person's language (`runWithLocale`); the refusal told in the reply is read in it.
+  const server = createServer((req, res) => { void runWithLocale("zh", () => handleProjectPluginHttp(req, res, new URL(req.url!, "http://localhost"), withFakeAgentHost(host()))).catch(error => { res.writeHead(500); res.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const post = async (body: unknown, run = "r") => { const result = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/${run}/plan-amendments`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: result.status, body: await result.json() }; };
@@ -67,7 +69,10 @@ test("plan changes are checked, applied through the Host's revise action, and to
 
     steerFails = true;
     const skipped = await post({ amendment: { kind: "skip", node: "step-2", reason: "这次不做" } });
-    assert.equal(skipped.status, 200); assert.equal(skipped.body.steered, false); assert.match(skipped.body.steer_error, /not accepting input/, "a graph change stands even when the round could not be told; the person is told so");
+    assert.equal(skipped.status, 200); assert.equal(skipped.body.steered, false);
+    assert.equal(skipped.body.board.version, 6, "the graph change stands even when the round could not be told");
+    assert.equal(skipped.body.steer_error, pageText("zh", "coding")("coding.error.round-unreachable"));
+    assert.doesNotMatch(skipped.body.steer_error, /not accepting input/);
     steerFails = false;
     const skippedNoReason = await post({ amendment: { kind: "skip", node: "step-2", reason: "  " } });
     assert.equal(skippedNoReason.status, 200, "a skip reason is optional (Decision 70)");

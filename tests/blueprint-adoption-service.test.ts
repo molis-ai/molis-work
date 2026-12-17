@@ -69,7 +69,9 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     const savedIncomplete = await user.invoke(a.draftSave, { blueprint: incompleteBody });
     assert.ok(savedIncomplete.warnings && savedIncomplete.warnings.length > 0, "incomplete draft returns check warnings instead of refusing save");
     assert.deepEqual((await user.invoke(a.draftRead, { draft_id: savedIncomplete.draft.source.draft_id })).draft, savedIncomplete.draft);
-    await assert.rejects(user.invoke(a.preview, { source: savedIncomplete.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
+    await assert.rejects(user.invoke(a.preview, { source: savedIncomplete.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), {
+      code: "blueprints.part_unsupported", text_key: "workbench.blueprints.error.draft-invalid",
+    });
     const unfinished = await user.invoke(a.draftSave, { blueprint: { title: "写了一半" } as unknown as Blueprint });
     assert.deepEqual((await user.invoke(a.library, {})).drafts[0], { title: { literal: "写了一半" }, source: unfinished.draft.source });
     await assert.rejects(user.invoke(a.preview, { source: unfinished.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
@@ -432,7 +434,7 @@ test("P1-10: the scene library pages drafts and adoptions by cursor, so every re
       const add = db.prepare(`INSERT INTO adoptions (preview_id, actor_id, origin_project, project_id, preview_json, title_json, adoption_id, apply_request, selection_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (let index = 0; index < count; index++) {
-        add.run("preview-" + index, caller.actor_id, caller.project_id, caller.project_id, JSON.stringify({ target: { kind: "current_project" } }),
+        add.run("preview-" + index, caller.actor_id, caller.project_id, caller.project_id, JSON.stringify({ target: { kind: "current_project" }, parts: [] }),
           JSON.stringify({ literal: "Adoption " + index }), "adoption-" + index, "request-" + index, "[]");
       }
     } finally { db.close(); }

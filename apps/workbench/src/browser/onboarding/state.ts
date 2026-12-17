@@ -1,7 +1,7 @@
 import type { Config, Journey, NotTaken, SourceKind } from "./types.js";
 import type { Scan, Grant, UploadFile } from "./files.js";
 
-export type Problem = string | (object & { callId: unknown });
+export type Problem = string | object;
 export type Intro = "opening" | "language" | "appearance" | null;
 export interface SessionCounts {
   allowed: boolean;

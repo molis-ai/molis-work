@@ -1,3 +1,4 @@
+import { materialWorkerRefusal } from "./material-text.js";
 import { checkOfficeArchive } from "./assistant/ooxml-extract.js";
 import { OFFICE_ARCHIVE_LIMITS } from "./office-archive-limits.js";
 import { parentPort, workerData } from "node:worker_threads";
@@ -18,4 +19,4 @@ try {
   // The Markdown generator always writes the document's metadata as YAML front matter; the title is the import's, the rest is noise.
   const text = String(converted.value).replace(/^---\n[\s\S]*?\n---\n+/u, "").replace(/^(?:---\n+)+/u, "").trim();
   parentPort!.postMessage({ result: { text } });
-} catch (error) { parentPort!.postMessage({ error: error instanceof Error ? error.message : "文档提取失败" }); }
+} catch (error) { parentPort!.postMessage(materialWorkerRefusal(error)); }

@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -87,7 +88,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
-    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
+    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "runtime:lifecycle", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write"] };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const snapshot = () => host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
@@ -180,7 +181,7 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
-    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
+    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const token = "lifecycle-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
@@ -197,7 +198,11 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
     const trash = { trashed: true };
     for (const [path, action, body] of [["/active", goalsActions.active, {}], ["/archive", goalsActions.archive, { archived: true }], ["/trash", goalsActions.trash, trash]] as const) {
       denied.add(action.capability_id);
-      const response = await request(path, body); assert.equal(response.status, 403); assert.match(await response.text(), /Lifecycle disabled/);
+      const response = await request(path, body); assert.equal(response.status, 403);
+      // The refusal's own reason never reaches the person: the body carries the shared words for the code.
+      const refusal = await response.json() as { error: string; code: string };
+      assert.equal(refusal.code, "actions.plugin_disabled");
+      assert.equal(refusal.error, pageText("zh")("common.error.plugin-disabled"));
     }
     denied.clear();
     const saved = await request("/trash", trash); assert.equal(saved.status, 200);

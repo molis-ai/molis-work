@@ -5,11 +5,11 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { buildSync } from "esbuild";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pageText } from "./fixtures/page-text.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -27,6 +27,8 @@ import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 
 const ref = (definition: { capability_id: string }) => ({ capability_id: definition.capability_id });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
+/** A refusal's code and the words it names for the person, so a test checks which sentence they read without its wording. */
+const refusal = async (operation: Promise<unknown>) => { try { await operation; return ["accepted"]; } catch (error) { return error instanceof ActionError ? [error.code, error.text_key] : [String(error)]; } };
 
 test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones across personal Homes", { timeout: 90_000 }, async t => {
   const { owner, source, target } = await syncOwnerPair(t, ["risk"].map(builtinPluginUuid), 2);
@@ -154,13 +156,14 @@ test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed wi
   const closed = await call<{ risk: RiskRecord }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed", note: "已按期交付" });
   assert.equal(closed.risk.status, "closed");
   assert.ok(closed.risk.closed_at);
-  assert.equal(await code(call(riskActions.update, { risk_id: risk.risk_id, title: "改" })), "risk.closed");
-  assert.equal(await code(call(riskActions.addNote, { risk_id: risk.risk_id, text: "关掉之后又写一笔" })), "risk.closed", "a closed risk is read-only for notes too");
+  assert.deepEqual(await refusal(call(riskActions.update, { risk_id: risk.risk_id, title: "改" })), ["risk.closed", "risk.error.closed"]);
+  assert.deepEqual(await refusal(call(riskActions.addNote, { risk_id: risk.risk_id, text: "关掉之后又写一笔" })), ["risk.closed", "risk.error.closed"],
+    "a closed risk is read-only for notes too");
   const read = await call<{ events: Array<{ kind: string; detail: Record<string, unknown> }> }>(riskActions.get, { risk_id: risk.risk_id });
   assert.deepEqual(read.events.map(event => event.kind), ["status", "note", "updated", "updated", "updated", "created"]);
   assert.deepEqual(read.events[0]!.detail, { status: "closed", previous_status: "open", text: "已按期交付" }, "values and the person's words, no translated sentence");
   assert.deepEqual(read.events.slice(2, 5).map(event => event.detail), [{ fields: ["statement"] }, { fields: ["treatment"] }, { fields: ["treatment"] }]);
-  assert.equal(await code(call(riskActions.get, { risk_id: "risk-missing" })), "risk.not_found");
+  assert.deepEqual(await refusal(call(riskActions.get, { risk_id: "risk-missing" })), ["risk.not_found", "risk.error.not-found"]);
 });
 
 test("RISK-02 the overview lists open risks by default, filters, and pages by cursor", { timeout: 60_000 }, async t => {
@@ -795,12 +798,6 @@ test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades g
 });
 
 test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts danger confirmation before calling risk.status.set", async () => {
-  const script = buildSync({
-    stdin: { contents: 'export { mountRisk } from "./client.ts";', resolveDir: join(process.cwd(), "plugins/native/risk/src/browser") },
-    bundle: true, platform: "browser", format: "iife", globalName: "riskClient", write: false,
-    define: { RISK_CSS: '""' },
-  }).outputFiles[0]!.text;
-  const word = pageText("zh", "risk");
   const riskRecord: RiskRecord = {
     risk_id: "r1", title: "关键风险", statement: "可能延期", impact: "high", likelihood: "medium",
     treatment: "", owner_name: null, status: "open", closed_at: null, revision: 1, created_by: "owner",
@@ -838,6 +835,7 @@ test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts dan
   const controller = new AbortController();
   const host = {
     root: rootEl,
+    side: false,
     mountPluginClient: () => ({
       alive: true, signal: controller.signal, own() {},
       listen(target: unknown, name: string, cb: (event: unknown) => void) {
@@ -870,15 +868,14 @@ test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts dan
     projectTitle: () => "测试项目",
   };
   const ctx = {
-    t: { text: word },
     format: { date: (v: string) => v },
-    document: { activeElement: null, createElement: () => new FakeElement(), querySelector: () => rootEl, addEventListener() {}, removeEventListener() {} },
+    document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new FakeElement(), addEventListener() {}, removeEventListener() {} },
     HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
     CSS: { escape: (s: string) => s },
     AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
-  const mod = runInNewContext(script + "\nriskClient", ctx) as { mountRisk(h: typeof host): void };
-  mod.mountRisk(host);
+  const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
+  mount(host);
   const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
   await settle();
 

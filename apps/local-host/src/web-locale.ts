@@ -41,7 +41,7 @@ export function runWithLocale<T>(locale: WebLocale, fn: () => T, source: WebLoca
 
 /** Only the authenticated shell GET sets this. Even its late continuations cannot prepare more state. */
 export const inLanguagePreview = () => scopeStore.getStore()?.preview === true;
-export const languagePreviewUnavailable = () => new ActionError("actions.unavailable", t.text("workbench.language.project-closed"));
+export const languagePreviewUnavailable = () => new ActionError("actions.unavailable", "Project unavailable for language preview", { text_key: "workbench.language.project-closed" });
 
 /**
  * Work no page started (a timed round, a continuation, a periodic look) in a language scope of its own. The caller reads the language

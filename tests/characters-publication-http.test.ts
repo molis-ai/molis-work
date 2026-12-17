@@ -62,8 +62,8 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   assert.deepEqual(added.body.role.current.original, { kind: "personal", character_id: id });
   const frozen = resolveRoleCharacter(home, "web-user", first.project_id, choice);
   assert.deepEqual([frozen.instructions, frozen.owner_actor_id, frozen.project_id], [patch.instructions, "web-user", first.project_id]);
-  assert.throws(() => resolveRoleCharacter(home, "other-user", first.project_id, choice), /角色|不在/u, "another person never resolves this member");
-  assert.throws(() => resolveRoleCharacter(home, "web-user", second.project_id, choice), /角色|不在/u, "a member of one project is not another project's role");
+  assert.throws(() => resolveRoleCharacter(home, "other-user", first.project_id, choice), { code: "characters.disabled", kind: "invalid", text_key: "common.error.character-removed" }, "another person never resolves this member");
+  assert.throws(() => resolveRoleCharacter(home, "web-user", second.project_id, choice), { code: "characters.disabled", kind: "invalid", text_key: "common.error.character-removed" }, "a member of one project is not another project's role");
   // ROLE-07: the running round retains its admitted content across an edit.
   const edited = await a("PUT", path, { ...patch, instructions: "新的做事方式" });
   assert.equal(edited.status, 200, JSON.stringify(edited.body)); assert.equal(edited.body.character.instructions, "新的做事方式");
@@ -88,7 +88,7 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   assert.deepEqual([reopened.body.originals[0].ref.character_id, reopened.body.members[0].availability.available], [id, false]);
   // Deleting the original ends access for new and running rounds alike.
   assert.equal((await a("POST", path + "/state", { state: "tombstoned" })).status, 200);
-  assert.throws(() => readCurrentRole(home, "web-user", first.project_id, frozen.ref), /找不到|已删除/u);
+  assert.throws(() => readCurrentRole(home, "web-user", first.project_id, frozen.ref), { code: "characters.not_found", kind: "invalid", text_key: "workbench.characters.error.not-found" });
   // Plan C: the project's roles page is 项目设置 › 角色, embedded in project settings.
   const page = await fetch(`${origin}/projects/${first.project_id}/settings/characters?embed=1`, { headers: { "x-molis-work-control-token": token } }); assert.equal(page.status, 200);
   const html = await page.text(); assert.ok(html.includes('data-settings-panel="characters"')); assert.ok(html.includes('data-character-api="/projects/' + first.project_id));

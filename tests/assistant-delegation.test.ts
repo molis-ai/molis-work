@@ -333,7 +333,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
     assert.equal(stopped.work.state, "completed", "the parent's finished round stays finished");
     const child = await until(async () => { const view = await service.read(parent.delegated![0]!.work_id); return ["stopped", "failed"].includes(view.work.state) ? view : undefined; }, "child stopped");
     assert.equal(child.work.state, "stopped");
-    await assert.rejects(service.control(sent.work.work_id, { kind: "stop" }), /没有在执行/, "nothing left to stop");
+    await assert.rejects(service.control(sent.work.work_id, { kind: "stop" }), { code: "assistant.state", text_key: "workbench.assistant.error.nothing-to-stop" }, "nothing left to stop");
   } finally { releaseChild(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -382,7 +382,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     const checked = await service.delegation(store.get("web-user", sent.work.work_id))!.status({ work_ids: [childId] });
     assert.match(checked[0]!.note ?? "", /用户把这个子任务收回到这项工作：它已停下，已产出的保留。/, "a round still checking on it reads that it was taken back");
     await until(async () => ["stopped", "failed"].includes((await service.read(childId)).work.state), "child stopped");
-    await assert.rejects(service.takeBack(childId), /已经收回/);
+    await assert.rejects(service.takeBack(childId), { code: "assistant.invalid", text_key: "workbench.assistant.error.taken-back" });
     // The delegating work's next round hears it, and a follow-up to the sub-task is refused.
     await service.send({ work_id: sent.work.work_id, text: "结论那部分你自己接着写完", request_id: "req-delegation-takeback-2" }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
@@ -508,7 +508,7 @@ test("a sub-task the person put away still counts for the work that handed it ou
     // Put away is the person's decision and archives its execution session with it: the work that handed it out cannot set it going again.
     const rounds = f.store.rounds(childId).length;
     await assert.rejects(delegation.follow_up(childId, "再改改"), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.kind === "invalid"
-      && error.message === "用户已把这个子任务收起，不要再对它追加；还需要它时告诉用户，由用户先恢复它");
+      && error.text_key === "workbench.assistant.error.subtask-archived" && error.details?.reason === "delegateArchived");
     assert.equal(f.store.rounds(childId).length, rounds, "a refused follow-up starts no round");
     assert.equal((await f.service.read(childId)).work.state, "completed");
 
@@ -563,7 +563,7 @@ test("W2-18-DELEGATION-PLACED-01: a round in a finished sub-task that does not s
     await handedBack(2);
     const parent = f.store.get("web-user", sent.work.work_id), childId = f.store.delegatedBy("web-user", parent)[0]!.work_id;
     f.flags.model = false;
-    await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-refused-child" }, { project_ref: f.project })), /模型/);
+    await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-refused-child" }, { project_ref: f.project })), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     f.flags.model = true;
     const nodes = await f.adapter.collaboration!.boards!.read(parent.taskboard_id!);
     assert.deepEqual(nodes.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)).map(node => node.node_id), [], "no step of the part is left open");
@@ -595,15 +595,17 @@ test("W2-18-DELEGATION-PLACED-02: a round that does not start leaves alone the s
     await until(async () => f.store.rounds(sent.work.work_id).length === 2 && (await f.service.read(sent.work.work_id)).work.state === "completed", "handed back");
     const parent = f.store.get("web-user", sent.work.work_id), childId = f.store.delegatedBy("web-user", parent)[0]!.work_id;
     const steps = async () => (await f.adapter.collaboration!.boards!.read(parent.taskboard_id!)).filter(node => /\.r\d+$/.test(node.node_id));
+    const interrupted = new Error("Temporary turn failure");
     let first = true;
-    f.flags.partBeforeStart = async () => { if (!first) return; first = false; stopped.resolve(); await failing.promise; throw new Error("这一轮临时出错"); };
+    f.flags.partBeforeStart = async () => { if (!first) return; first = false; stopped.resolve(); await failing.promise; throw interrupted; };
     const a = f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-shared-a" }, { project_ref: f.project });
     a.catch(() => undefined);
     await stopped.promise;
     await f.service.send({ work_id: childId, text: "再加一句", request_id: "req-placed-shared-b" }, { project_ref: f.project });
     await until(async () => (await steps())[0]?.state === "running", "the second round runs on the step the first added");
     failing.resolve();
-    await assert.rejects(a, /临时出错/);
+    // The round the second one superseded is no longer the send in charge: its own failure reaches its caller as it was raised.
+    await assert.rejects(a, (error: unknown) => error === interrupted);
     assert.deepEqual((await steps()).map(step => [step.node_id.replace(/^.*\./, ""), step.state]), [["r1", "running"]], "one step for both rounds, still the second round's");
     held.resolve();
     await until(async () => (await steps())[0]?.state === "succeeded", "it ends as the second round did");
@@ -621,7 +623,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
     f.flags.model = false;
     // Seven failed starts: each says why, none is told the six are used up.
     for (let attempt = 0; attempt < 7; attempt++) {
-      await assert.rejects(delegation.start({ title: `子任务 ${attempt}`, brief: "做一点。", acceptance: "完成" }), (error: unknown) => !(error instanceof ActionError && error.code === "assistant.limit" && error.kind === "invalid") && /模型/.test(String((error as Error).message)));
+      await assert.rejects(delegation.start({ title: `子任务 ${attempt}`, brief: "做一点。", acceptance: "完成" }), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required");
     }
     assert.deepEqual(f.store.delegatedBy("web-user", parent), [], "no orphan is left on the board");
     // WG-04: nor on the graph — a part that never started leaves no step that still has something to do.
@@ -980,7 +982,7 @@ test("SAI-01/02/04/09: the actual Assistant role dispatches SDK children and con
     assert.ok(view.conversation.messages.some(one => one.text.includes("SDK child answer 0")));
     const text = "Make that exact sentence shorter.", command = { kind: "continue" as const, child_run: child.child_run, request_id: "sai-sdk-continue", text };
     const caller = { beforeEffect: async () => {}, assertCurrent: () => {}, original: { input_id: command.request_id, text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } };
-    await assert.rejects(f.service.sdkSubtasks.command(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command, { ...caller, original: undefined }), /原件/);
+    await assert.rejects(f.service.sdkSubtasks.command(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command, { ...caller, original: undefined }), { code: "assistant.scope", text_key: "common.error.forbidden" });
     const result = await f.service.sdkSubtasks.command(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command, caller);
     assert.equal(result.state, "applied");
     await until(async () => {
@@ -992,7 +994,7 @@ test("SAI-01/02/04/09: the actual Assistant role dispatches SDK children and con
     assert.deepEqual(await f.service.sdkSubtasks.command(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command, caller), result);
     assert.equal(childBodies.length, 2);
     const other = f.store.create({ actor_id: "web-user", title: "Other", scope: "board", project_ref: f.project, origin: null });
-    await assert.rejects(f.service.sdkSubtasks.read(other.work_id, child.parent_run.run_id, child.subagent_id), /原助理会话/);
+    await assert.rejects(f.service.sdkSubtasks.read(other.work_id, child.parent_run.run_id, child.subagent_id), { code: "assistant.scope", text_key: "workbench.assistant.error.session-unreadable" });
     // A parent that ended before its background child reported goes on once the runtime wakes it (the wait fails "back with you
     // unfinished" and continues anyway): let that round finish before putting the work away.
     await until(async () => (await f.service.read(parent.work.work_id)).work.state === "completed", "parent settled");

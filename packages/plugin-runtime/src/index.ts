@@ -12,13 +12,13 @@ import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
 export { registerPluginOffHere } from "./action-provider.js";
-export { platformRefusal, refusalFromAvailability, refusingActivation } from "./plugin-refusal-door.js";
+export { isPluginRaised, platformClient, platformRefusal, pluginRaised, refusalFromAvailability, refusingActivation } from "./plugin-refusal-door.js";
 import { outsidePluginAction } from "./action-scope.js";
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 import { NativePluginExecutor } from "./native-executor.js";
 import { assertRecoverableState, cloneRecord, definitionKey, installedContent, installIdentity, normalizeErrorCode, requireDefinition, requireInstall, runtimeFailureCodes, safeErrorCode, safeVersionDetails, sameStrings, selectedEntrypoint, startedInstall, startRefusal, validateManifest } from "./runtime-rules.js";
-import { captureStartControl, createActivationContext, releaseUnrecorded, stopActivation, type PluginServicePermits } from "./activation-context.js";
+import { captureStartControl, createActivationContext, missingGrant, releaseUnrecorded, stopActivation, type PluginServicePermits } from "./activation-context.js";
 export type { PluginServicePermits, PluginServiceUse } from "./activation-context.js";
 export { pluginHoldsNow, requirePluginReadGrant } from "./activation-context.js";
 import type { PluginContributionSource } from "./lifecycle.js";
@@ -88,7 +88,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       registerIntegrations?: (definition: PluginDefinition, activation: PluginStartContext) => void;
       actions?: PluginRuntimeActions },
   ) {
-    if (!options?.owners) throw pluginErrors.state_invalid("Runtime 需要宿主明确给出随构建发布的插件及其主人");
+    if (!options?.owners) throw pluginErrors.state_invalid("Missing ownership information for bundled plugins", { key: "common.error.invalid" });
     this.repository = lifecycleGuarded(repository, options.installationChanged);
     this.startedAt = options.hostStartedAt ?? (options.now?.() ?? new Date()).toISOString();
   }
@@ -96,14 +96,14 @@ export class PluginRuntime implements PluginRuntimeApi {
   /** Capture the original activation, grants and optional upper bound; used by owners and route admission. */
   capturePermission(installId: string, permission: string): () => void {
     const record = this.repository.get(installId);
-    if (!record || !this.permits(record, permission) || !["installed", "starting", "running"].includes(record.state)) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+    if (!record || !this.permits(record, permission) || !["installed", "starting", "running"].includes(record.state)) throw missingGrant(permission);
     requireDefinition(this.definitions, record);
     const activation = this.contexts.get(installId), check = activation?.capturePermission(permission);
     const current = () => {
       const now = this.repository.get(installId);
       if (!now || now.installation_generation !== record.installation_generation || now.plugin_id !== record.plugin_id || now.package_digest !== record.package_digest
         || !this.permits(now, permission) || !["installed", "starting", "running"].includes(now.state)
-        || activation && this.contexts.get(installId) !== activation) throw pluginErrors.grant_denied(`Plugin 没有 ${permission} grant`);
+        || activation && this.contexts.get(installId) !== activation) throw missingGrant(permission);
       check?.();
     };
     check?.(); return current;
@@ -122,7 +122,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const definition = platformDefinition(given); validateManifest(definition.manifest);
     const key = definitionKey(definition);
     const current = this.definitions.get(key);
-    if (current && definitionOrigin(current) !== definitionOrigin(definition)) throw pluginErrors.definition_conflict("同一插件的同一份内容不能注册两个实现");
+    if (current && definitionOrigin(current) !== definitionOrigin(definition)) throw pluginErrors.definition_conflict("The same plugin content cannot register two implementations", { key: "common.error.invalid" });
     this.definitions.set(key, definition);
   }
 
@@ -153,19 +153,19 @@ export class PluginRuntime implements PluginRuntimeApi {
     const entrypoint = selectedEntrypoint(manifest, input.deployment);
     const current = readCurrent !== undefined && installId === manifest.plugin_uuid ? readCurrent : this.repository.get(installId);
     if (current?.state === "uninstalled" && (current.last_error_code === UNINSTALL_PENDING || pendingOwnerFiles(current))) {
-      throw pluginErrors.uninstall_cleanup_pending("上次卸载还没清理完，请先重试卸载");
+      throw pluginErrors.uninstall_cleanup_pending("Previous uninstall cleanup is pending", { key: "workbench.plugin-runtime.error.uninstall-pending" });
     }
-    if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Plugin 卸载尚未完成，请等待卸载完成后再安装");
+    if (current?.state === "uninstalled" && this.locks.busy(installId)) throw pluginErrors.state_invalid("Cannot install while uninstall is in progress", { key: "workbench.plugin-runtime.error.uninstall-busy" });
 
     // C-12/S-75 ⑥: the execution boundary of an installation never changes, whatever its content.
-    if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能改变已安装插件的执行信任边界");
+    if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("Cannot change the execution boundary of an installed plugin", { key: "common.error.invalid" });
     const digest = pluginManifestDigest(manifest);
     const follow = recordToFollow(current, manifest, digest, owner);
     assertPresentationAdmitted(manifest, this.options.assertPresentation, { retained: follow ? undefined : current });
     // Decision 70: one installation per UUID and no version numbers. The same content (the package's digest, or the Manifest's when there
     // is no package) is the same installation; other content is a replacement the person confirms (`upgrade`), never a silent install.
     if (!follow && current && current.state !== "uninstalled" && installedContent(current) !== (input.definition.package_digest ?? digest)) {
-      throw pluginErrors.upgrade_required("插件内容已改变，请先确认替换");
+      throw pluginErrors.upgrade_required("Changed plugin content requires replacement approval", { key: "workbench.plugin-runtime.error.confirm-replacement" });
     }
     if (follow) {
       this.register(input.definition);
@@ -182,7 +182,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         this.repository.saveFrom(current, claimed, manifest);
         return this.receipt("install", claimed, true);
       }
-      throw pluginErrors.state_invalid("已有安装不能通过重复 install 静默改变部署环境或 grant");
+      throw pluginErrors.state_invalid("Reinstall cannot change deployment or grants", { key: "common.error.invalid" });
     }
     const now = this.now();
     const record: PluginInstanceRecord = {
@@ -223,18 +223,19 @@ export class PluginRuntime implements PluginRuntimeApi {
       const target = input.definition.manifest;
       validateManifest(target);
       const current = requireInstall(this.repository, input.install_id);
-      if (current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("不能在升级时改变执行信任边界");
+      if (current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("Cannot change the execution boundary of an installed plugin", { key: "common.error.invalid" });
       if (current.state === "uninstalled" || current.state === "quarantined") {
-        throw pluginErrors.state_invalid(`Plugin 当前状态 ${current.state} 不允许升级`);
+        throw pluginErrors.state_invalid(`Cannot upgrade a plugin in state ${current.state}`, current.state === "quarantined"
+          ? { key: "workbench.plugin-runtime.error.upgrade-blocked" } : { key: "workbench.plugin-runtime.error.not-installed" });
       }
       if (current.plugin_id !== target.plugin_uuid) {
-        throw pluginErrors.definition_conflict("升级目标必须属于同一插件 UUID");
+        throw pluginErrors.definition_conflict("Upgrade target UUID does not match the installed plugin", { key: "common.error.invalid" });
       }
       assertStartIdentity(input.definition, this.options.owners, this.options.inProcess, this.options.releaseIds, current.package_digest ? input.definition.package_digest : undefined);
       assertPresentationAdmitted(target, this.options.assertPresentation);
       const ceiling = input.definition.manifest, declaredPermissions = new Set(ceiling.permissions.map(permission => permission.permission));
       if (input.grants === undefined && current.grants.some(permission => !declaredPermissions.has(permission))) {
-        throw pluginErrors.grant_denied("升级会丢失已有授权，目标 Manifest 未保留全部 grant");
+        throw pluginErrors.grant_denied("Upgrade would drop existing grants", { key: "workbench.plugin-runtime.error.upgrade-permissions" });
       }
       const targetGrants = normalizeGrants(ceiling, input.grants ?? [...declaredPermissions]);
       const deployment = input.deployment ?? current.deployment;
@@ -361,7 +362,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     const activation = this.contexts.get(installId);
     return this.locks.run(installId, () => {
       // A failure queued behind a replacement belongs to the instance that reported it.
-      if (activation && this.contexts.get(installId) !== activation) throw pluginErrors.state_invalid("Plugin activation changed");
+      if (activation && this.contexts.get(installId) !== activation) throw pluginErrors.state_invalid("Plugin activation changed", { key: "workbench.plugin-runtime.error.installation-changed" });
       return this.reportCrashOnce(installId, errorCode);
     });
   }
@@ -377,7 +378,10 @@ export class PluginRuntime implements PluginRuntimeApi {
     assertCurrent?.();
     const current = requireInstall(this.repository, installId);
     if (current.state !== "installed" && current.state !== "disabled" && current.state !== "running") {
-      throw pluginErrors.state_invalid(`Plugin 当前状态 ${current.state} 不能直接启动`);
+      const key = current.state === "crashed" ? "workbench.project-plugin-stages.start-failed"
+        : current.state === "quarantined" ? "workbench.project-plugin-stages.quarantined"
+        : current.state === "uninstalled" ? "workbench.plugin-runtime.error.not-installed" : "common.error.invalid";
+      throw pluginErrors.state_invalid(`Cannot start a plugin in state ${current.state}`, { key });
     }
     const definition = requireDefinition(this.definitions, current);
     assertStartable(definition.manifest, current);
@@ -411,7 +415,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       await stopActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor);
       if (beforeEffect) await beforeEffect();
       assertCurrent?.();
-      if (cancelled) throw pluginErrors.state_invalid("启动被停用打断，没有记为崩溃");
+      if (cancelled) throw pluginErrors.state_invalid("Plugin disabled during startup", { key: "workbench.home-plugin-page.plugin-disabled" });
       const updated = {
         ...current,
         state: "crashed" as const,
@@ -435,7 +439,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     // release lifts that.
     const idle = current.state === "crashed" || current.state === "installed";
     if (current.state !== "running" && !(idle && !preserveEnabled) && !externallyClosed) {
-      throw pluginErrors.state_invalid(`Plugin 当前状态 ${current.state} 不能停止`);
+      throw pluginErrors.state_invalid(`Cannot stop a plugin in state ${current.state}`, { key: "common.error.invalid" });
     }
     // Nothing in this process was activated. Do not grant a context just to stop it.
     if (!this.hasLiveInstance(installId)) {
@@ -457,7 +461,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       if (activation) await outsidePluginAction(() => this.executor.stop(activation.definition, activation.context));
     } catch (error) {
       this.contributions.delete(installId);
-      if (externallyClosed) throw pluginErrors.executor_failed("Plugin 停止失败");
+      if (externallyClosed) throw pluginErrors.executor_failed("Plugin stop failed", { key: "workbench.plugin-runtime.error.stop-failed" });
       const crashed = {
         ...current,
         state: "crashed" as const,
@@ -465,7 +469,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         updated_at: this.now(),
       };
       this.repository.saveFrom(current, crashed);
-      throw pluginErrors.executor_failed("Plugin 停止失败，已记录为 crashed");
+      throw pluginErrors.executor_failed("Plugin stop failed and was recorded as a crash", { key: "workbench.plugin-runtime.error.stop-failed" });
     }
     this.contributions.delete(installId);
     if (externallyClosed) return this.receipt("stop", current, false);
@@ -485,7 +489,7 @@ export class PluginRuntime implements PluginRuntimeApi {
   ): Promise<PluginLifecycleReceipt> {
     const current = requireInstall(this.repository, installId);
     if (current.state !== "running") {
-      throw pluginErrors.state_invalid("只有运行中的 Plugin 能报告 crash");
+      throw pluginErrors.state_invalid("Only a running plugin can report a crash", { key: "common.error.invalid" });
     }
     const activation = this.hasLiveInstance(installId) ? this.contexts.get(installId) : undefined;
     if (activation) {
@@ -538,7 +542,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       // Let the activation go before anything is written: a write that fails must not leave it running.
       await stopActivation(startedContext ? { context: startedContext, definition } : undefined, this.executor);
       if (cancelled && releaseQuarantine) this.repository.saveFrom(stage, { ...current, updated_at: this.now() });
-      if (cancelled) throw pluginErrors.state_invalid("恢复被停用打断，没有记为崩溃");
+      if (cancelled) throw pluginErrors.state_invalid("Plugin disabled during recovery", { key: "workbench.home-plugin-page.plugin-disabled" });
       const quarantined = !isIdentityFailure(error) && (releaseQuarantine || recoveryCount >= maxAttempts);
       const updated = {
         ...current,
@@ -550,7 +554,8 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.repository.saveFrom(stage, updated);
       if (isIdentityFailure(error)) throw error;
       const refusal = !quarantined && startedContext && error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code) ? error
-        : (quarantined ? pluginErrors.quarantined : pluginErrors.executor_failed)(quarantined ? "Plugin 多次恢复失败，已隔离" : "Plugin 恢复失败，可以在策略上限内重试", safeVersionDetails(error));
+        : quarantined ? pluginErrors.quarantined("Repeated recovery failures quarantined the plugin", { key: "workbench.project-plugin-stages.quarantined" }, safeVersionDetails(error))
+        : pluginErrors.executor_failed("Plugin recovery failed", { key: "workbench.project-plugin-stages.start-failed" }, safeVersionDetails(error));
       throw refusal;
     }
   }
@@ -585,7 +590,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       } catch (error) {
         this.revokeContext(installId);
         this.repository.saveFrom(current, { ...current, state: "crashed", last_error_code: safeErrorCode(error), updated_at: this.now() });
-        throw pluginErrors.executor_failed("Plugin 停止失败，已撤销权限并记录为 crashed，可重试卸载");
+        throw pluginErrors.executor_failed("Plugin stop failed during uninstall after permissions were revoked", { key: "workbench.plugin-runtime.error.uninstall-stop-failed" });
       }
     }
     this.revokeContext(installId);
@@ -643,7 +648,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       const manifest = offeredManifest(definition.manifest, contribution);
       if ((manifest.actions?.length ?? 0) > 0 || (manifest.action_scenes?.length ?? 0) > 0) {
         const actions = this.options.actions, activation = this.liveContext(record.install_id);
-        if (!actions || !activation) throw pluginErrors.contribution_unredeemed("当前插件激活或宿主动作注册服务不可用");
+        if (!actions || !activation) throw pluginErrors.contribution_unredeemed("Action registration requires a live activation and registry", { key: "common.error.invalid" });
         const ownerActorId = executorActorId ?? actions.actor_id ?? activation.actor_id;
         const registration = pluginActionProvider(manifest, contribution, activation,
           resolveActionProviderId(record), actions.project_id, { record: () => this.repository.get(record.install_id), live: () => this.contexts.has(record.install_id),
@@ -661,7 +666,8 @@ export class PluginRuntime implements PluginRuntimeApi {
         // The Plugin already failed its contract; lifecycle state stays authoritative.
       }
       if (error instanceof ActionError) {
-        throw pluginErrors.contribution_unredeemed(error.message);
+        if (error.code === "plugin.contribution_unredeemed") throw error;
+        throw pluginErrors.contribution_unredeemed(`Plugin registration failed (${error.code})`, { key: "common.error.invalid" });
       }
       throw error;
     }

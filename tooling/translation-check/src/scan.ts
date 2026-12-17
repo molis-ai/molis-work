@@ -327,11 +327,30 @@ const readsWords = (callee: ts.Expression, sayAliases?: Set<string>, reference?:
   }
   return false;
 };
+/**
+ * The words of a `defineErrorCodes` raiser, `errors.reason(message, { key, args? }, details?)`: the second argument of a call of a
+ * member of a name bound to `defineErrorCodes(...)` (`raisers`, read from the sources), whatever names the message (a literal, a
+ * variable, words read for it). Another call with a `{ key }` second argument (`client.invoke(action, { key })`) passes data.
+ */
+function raisedWords(call: ts.Node, argument: ts.Expression, raisers?: ReadonlySet<string>): call is ts.CallExpression {
+  if (!raisers || !ts.isCallExpression(call) || call.arguments.length < 2 || call.arguments.length > 3 || call.arguments[1] !== argument) return false;
+  if (!ts.isPropertyAccessExpression(call.expression) && !ts.isElementAccessExpression(call.expression)) return false;
+  return ts.isIdentifier(call.expression.expression) && raisers.has(call.expression.expression.text);
+}
+
+/** The names bound to `defineErrorCodes(...)` in these sources. Read from the code's own text: a binding, not a person's words. */
+export function raiserNames(texts: Iterable<string>): Set<string> {
+  const names = new Set<string>();
+  for (const text of texts) for (const match of text.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*defineErrorCodes\s*\(/gu)) names.add(match[1]!);
+  return names;
+}
+
 function isTextKey(
   node: ts.Node,
   repository = true,
   sayAliases?: Set<string>,
   reference?: Reference,
+  raisers?: ReadonlySet<string>,
 ): node is ts.PropertyAssignment | ts.ShorthandPropertyAssignment {
   if (!ts.isPropertyAssignment(node) && !ts.isShorthandPropertyAssignment(node)) return false;
   const name = nameOf(node.name);
@@ -344,18 +363,17 @@ function isTextKey(
   const { outer, parent } = textRefContext(object);
   if (hasExplicitTextRefType(outer, parent)) return true;
   if (ts.isCallExpression(parent) && parent.arguments[0] === outer && readsWords(parent.expression, sayAliases, reference)) return true;
-  if (ts.isCallExpression(parent) && parent.arguments.length === 3 && parent.arguments[2] === outer
-    && ts.isPropertyAssignment(node) && object.properties.length === fields.length
+  if (raisedWords(parent, outer, raisers) && ts.isPropertyAssignment(node) && object.properties.length === fields.length
     && fields.every(field => { const fieldName = nameOf(field.name); return fieldName === "key" || fieldName === "args"; })) return true;
   // In third-party plugin mode, heuristic `{ key }` data literals must not block packaging;
-  // only explicit `text_key`, explicit `TextRef` annotations, `say`/`*.text` refs, and 3rd-arg ActionErrorText qualify.
+  // only explicit `text_key`, explicit `TextRef` annotations, `say`/`*.text` refs, and a raiser's ActionErrorText qualify.
   if (!repository) return false;
   if (fields.length > 1 || ts.isVariableDeclaration(object.parent) && object.parent.type && textReferenceType(object.parent.type)) return true;
   // A lone key in a partial update or a request's data argument also names records and resources.
   if (object.properties.length > 1) return false;
   if (ts.isCallExpression(object.parent)) {
     if (object.parent.arguments.length === 1) return readsWords(object.parent.expression, sayAliases, reference);
-    return object.parent.arguments[2] === object && ts.isPropertyAssignment(node);
+    return raisedWords(object.parent, object, raisers) && ts.isPropertyAssignment(node);
   }
   if (ts.isReturnStatement(object.parent)) {
     const fn = ts.findAncestor(object.parent, ts.isFunctionLike);
@@ -691,7 +709,8 @@ type ReadDeclaration = (source: ts.SourceFile, node: ts.ObjectLiteralExpression)
 
 type ModuleLinks = { sdkTables?: SdkTables; imports: Wrappers; exports: Wrappers; bindings: { from: string; name: string; local: string }[] };
 
-export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true, readDeclaration?: ReadDeclaration, links?: ModuleLinks) {
+export function scanFile(file: string, text: string, shared?: Wrappers, readModule?: ReadModule, repository = true, readDeclaration?: ReadDeclaration, links?: ModuleLinks,
+  raisers = raiserNames([text])) {
   const source = sourceOf(file, text);
   const reference = repository ? calleeText : pluginReference(source);
   const { names: imports, sayNames: sayImports } = sdkTranslators(source, reference, repository);
@@ -768,7 +787,7 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
           if (direct !== null) result.calls.push({ file, line, key: direct, inferred: false, callee, embedded });
         }
       }
-      if (isTextKey(node, repository, sayAliases, reference)) {
+      if (isTextKey(node, repository, sayAliases, reference, raisers)) {
         const value = ts.isPropertyAssignment(node) ? unwrap(node.initializer) : node.name;
         if (!forwards.has(value)) {
           const found = keysOf(value, tables, false);
@@ -798,6 +817,7 @@ export function scanFile(file: string, text: string, shared?: Wrappers, readModu
 
 export function scanSources(snapshot: TranslationSnapshot, isSource: (file: string) => boolean, plugin: boolean, readDeclaration?: ReadDeclaration) {
   const scans = new Map<string, TranslationFileScan>(), known = new Set(snapshot.files), definitions = new Map<string, ts.SourceFile>();
+  const raisers = raiserNames(snapshot.files.filter(isSource).map(file => snapshot.read(file) ?? ""));
   const definitionOf = (file: string) => {
     if (!definitions.has(file)) definitions.set(file, sourceOf(file, snapshot.read(file) ?? ""));
     return definitions.get(file)!;
@@ -825,13 +845,13 @@ export function scanSources(snapshot: TranslationSnapshot, isSource: (file: stri
   const rescan = (file: string, shared?: Wrappers) => {
     const links = modules.get(file);
     if (links) links.bindings.length = 0;
-    return scanFile(file, snapshot.read(file)!, shared, readModule, !plugin, readDeclaration, links);
+    return scanFile(file, snapshot.read(file)!, shared, readModule, !plugin, readDeclaration, links, raisers);
   };
   for (const file of snapshot.files.filter(isSource)) {
     const text = snapshot.read(file);
     if (text === null) continue;
     if (!plugin) modules.set(file, { imports: new Map(), exports: new Map(), bindings: [] });
-    scans.set(file, scanFile(file, text, undefined, readModule, !plugin, readDeclaration, modules.get(file)));
+    scans.set(file, scanFile(file, text, undefined, readModule, !plugin, readDeclaration, modules.get(file), raisers));
   }
   if (!plugin) {
     for (const [file, links] of modules) if (file.startsWith("packages/plugin-sdk/src/") && scans.get(file)?.dynamic.length) {

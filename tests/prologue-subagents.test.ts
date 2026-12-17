@@ -98,7 +98,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     changed!.activity!.length = 0; changed!.usage!.tokens.input = 0;
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before);
     const foreign=await adapter.createSession({...owner,title:'Other'});
-    await assert.rejects(adapter.subagents!.list({...handle.ref,session_id:foreign.session_id}),/不属于/);
+    await assert.rejects(adapter.subagents!.list({...handle.ref,session_id:foreign.session_id}),{ code: "agent.run_unknown", text_key: "common.error.invalid" });
     // MR19-05: empty historical runs require no read, and a different session cannot borrow this parent's children.
     const emptyHistory = Array.from({ length: 100 }, (_, n) => ({ ...handle.ref, run_id: `unused-${n}` }));
     const parentReads = t.mock.method(adapter, "read");
@@ -110,7 +110,7 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     const forbidden=structuredClone(codingAgentManifest);forbidden.subagents!.roles[0]!.host_tools!.push('write');
     await assert.rejects(host.start('prologue',{...owner,session,directory,role_id:'coordinator',task:'must not start'},
       {manifest:forbidden,prompts:codingPrompts,authorizedDirectories:[root]}),
-      (error: Error & {code?: string}) => error.code === "agent.role_execution_exceeded" && /子角色请求了当前父任务未开放的工具与目录/.test(error.message));
+      { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.child-tools" });
     const callCount=calls;await adapter.close();queue=new AgentReviewQueue({ permissions: testPermissionService() });adapter=await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref),before);assert.equal(calls,callCount,'restart never redispatches child');
     assert.equal((await adapter.readSession(session)).recovery,undefined);
@@ -319,7 +319,7 @@ for (const indexed of [false, true]) test(`C3 real Node child exact caller survi
         assert.ok(Date.now() < deadline); await new Promise(resolve => setTimeout(resolve, 10));
       }
       assert.ok(JSON.stringify(requests.at(-1)).includes("NEXT_CHILD_TASK"));
-    } else await assert.rejects(adapter.readSession({ runtime_id: "prologue", session_id: child.child_run!.session_id }), /会话|session/);
+    } else await assert.rejects(adapter.readSession({ runtime_id: "prologue", session_id: child.child_run!.session_id }), { code: "agent.session_unknown", text_key: "workbench.prologue.error.session-missing" });
     // Exercise attribution through the public Adapter after altering only the persisted fixture's body-free proof.
     await adapter.close();
     const inspector = createC3Host({ storageRoot: join(root, "runtime") });

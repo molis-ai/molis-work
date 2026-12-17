@@ -44,7 +44,7 @@ export function createImagesSearchHandlers(service: () => ImagesService): Action
       let job: ImageJob;
       try { job = service().getJob(callerProject(caller), input.subject_id); }
       catch (error) {
-        if (/not_found/u.test(String((error as { code?: string })?.code ?? ""))) throw imagesErrors.not_found("生成记录已删除");
+        if (/not_found/u.test(String((error as { code?: string })?.code ?? ""))) throw imagesErrors.not_found("Image job not found for subject", { key: "images.error.job-not-found" });
         throw error;
       }
       return subjectContextPage({ subject: { kind: "image_job", id: job.id }, revision: revisionOf(job), title: titleOf(job), content: [job.prompt, summaryOf(job)].filter(Boolean).join("\n"),

@@ -24,9 +24,6 @@ export const required = requiredQuery(selector => `Pages page is missing ${selec
 
 export const stop = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
 
-/** What a failure says: its own words, or the page's fallback. */
-export const said = (error: unknown, fallback: string): string => (error instanceof Error && error.message) || fallback;
-
 /** The failure's HTTP status, when it has one. */
 export { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 

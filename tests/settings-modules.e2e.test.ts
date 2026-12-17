@@ -103,7 +103,7 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
               pending: 0, decisionCount: 0, waitingCount: 0, conflicts: [] }] };
         }
         if (path.startsWith("/api/sync/history/keys?")) {
-          if (++reads.history === 1) throw Error("history offline");
+          if (++reads.history === 1) throw Object.assign(Error("history offline"), { recovery: "retry" });
           return { items: [{ key: "retained note" }], more: false };
         }
         return request(path, options);
@@ -117,8 +117,9 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     );
     await page.click("[data-sync-history] summary");
     await page.click("[data-sync-history] button");
-    await page.wait("document.querySelector('[data-sync-history-problem]')?.textContent === 'history offline'");
-    await page.click("[data-sync-dialog] .mw-form__body button");
+    await page.wait("document.querySelector('[data-sync-history-problem]')?.firstChild?.textContent.trim() === 'history offline'");
+    assert.equal(await page.evaluate("document.querySelectorAll('[data-sync-dialog] .mw-form__body button').length"), 1);
+    await page.click("[data-sync-history-problem] [data-molis-failure-step=retry]");
     await page.wait("document.querySelector('[data-sync-dialog] code')?.textContent === 'retained note'");
     assert.deepEqual(await page.evaluate("reads"), { status: 2, history: 2 });
 

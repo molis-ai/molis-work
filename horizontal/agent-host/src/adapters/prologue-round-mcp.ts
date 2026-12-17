@@ -40,7 +40,7 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       if (name === "read-mcp-resource") {
         const connection = args && typeof args === "object" && "connection" in args ? args.connection : undefined;
         const source = typeof connection === "string" ? sources.get(connection) : undefined;
-        if (!source) throw new Error("原轮没有选用这条 MCP 资料来源");
+        if (!source) throw new Error("MCP source not selected for this run");
         const transport = await library.holdTransport(owner, source);
         await transport.control.beforeEffect(); transport.control.assertCurrent();
         readers.set(transport.connection, transport);
@@ -49,12 +49,12 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       if (!name.startsWith("mcp:")) return;
       const ref = refs.get(name), key = origin?.toolCall;
       if (!ref || !key || !origin?.run || origin.session !== input.session_id || !args || typeof args !== "object" || Array.isArray(args)) {
-        throw new Error("原轮没有选用这条 MCP 工具或原调用不可读");
+        throw new Error("MCP tool not selected or call unavailable");
       }
-      if (calls.has(key)) throw new Error("原 MCP 调用编号正在使用");
+      if (calls.has(key)) throw new Error("MCP call ID already in use");
       const held = await library.holdTool(owner, ref, args as Record<string, unknown>);
       // A role that may not change anything calls only what the person trusts to read now (D-22), checked at each call.
-      if (input.provenance.frozen.execution !== "operate" && !held.trusted_read) throw new Error("当前角色只允许读取");
+      if (input.provenance.frozen.execution !== "operate" && !held.trusted_read) throw new Error("This role may only call trusted read-only MCP tools");
       await held.beforeEffect(); held.assertCurrent();
       calls.set(key, { name, origin, held, used: false });
       return held.trusted_read;

@@ -31,7 +31,7 @@ async function withInstallWriter<T>(home: string, operation: (writer: StorageOwn
   try { writer = acquireStorageOwner(installerDirectory(home)); }
   catch (error) {
     if (!(error instanceof ActionError) || error.code !== "storage.owner.busy") throw error;
-    throw installerErrors["installer.home.busy"]("Another installation owns this Home", undefined, { key: "workbench.cli.install-busy" });
+    throw installerErrors["installer.home.busy"]("Another installation owns this Home", { key: "workbench.cli.install-busy" });
   }
   try { return await operation(writer); }
   finally { writer.release(); }
@@ -79,7 +79,7 @@ async function installProgram(
   if (options.ifInstalled !== undefined) {
     const current = previousInstall ? `${previousInstall.version}@${previousInstall.content_digest}` : "absent";
     if (current !== options.ifInstalled) {
-      throw installerErrors["installer.release.conflict"]("Installed program changed since selection", undefined, { key: "workbench.cli.install-changed" });
+      throw installerErrors["installer.release.conflict"]("Installed program changed since selection", { key: "workbench.cli.install-changed" });
     }
   }
   const existingRelease = await inspectRelease(releaseDirectory, source.version, source.contentDigest, source.bundledNodePath != null, source.runtimeDependencies);

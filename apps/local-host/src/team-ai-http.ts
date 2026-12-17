@@ -12,7 +12,7 @@ export function teamAiInput(body: Record<string, unknown>) {
   if (Object.keys(body).some(key => !["track", "requestId", "prompt"].includes(key))
     || (body.track !== "managed" && body.track !== "byok") || typeof body.prompt !== "string" || !body.prompt.trim()
     || typeof body.requestId !== "string" || !/^[a-z\d_-]{1,128}$/i.test(body.requestId)) {
-    throw new ActionError("actions.input_invalid", "团队 AI 请求无效");
+    throw new ActionError("actions.input_invalid", "Invalid team AI request", { text_key: "common.error.invalid" });
   }
   return {track: body.track, requestId: body.requestId, prompt: body.prompt} as const;
 }
@@ -26,7 +26,7 @@ function assertRecipient(authority: TeamAiAuthority, signal: AbortSignal) {
 
 export async function handleTeamAiHttp(req: IncomingMessage, res: ServerResponse, authority: TeamAiAuthority,
   installation: string, teamHome: string, pageSignal: AbortSignal) {
-  if (req.method !== "POST") { sendLocalWebJson(res, 405, {error:"METHOD_NOT_ALLOWED"}); return; }
+  if (req.method !== "POST") { sendLocalWebJson(res, 405, { error: "Method not allowed" }); return; }
   const connection = requestAbortSignal(req, res);
   const signal = AbortSignal.any([authority.lease.signal, pageSignal, connection.signal]);
   try {

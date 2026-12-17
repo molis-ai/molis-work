@@ -40,7 +40,7 @@ export async function assertOriginsUntouched(
       if (ORIGINAL_GONE.has((error as { code?: unknown } | null)?.code as string)) return null;
       throw error;
     });
-    if (original && sha256(Buffer.from(original.bytes)) !== item.origin_hash) throw shelfErrors.origin_changed("原件 Hash 已变化，已停止这次任务");
+    if (original && sha256(Buffer.from(original.bytes)) !== item.origin_hash) throw shelfErrors.origin_changed("Original file digest changed", { key: "workbench.shelf.error.original-changed" });
   }
 }
 

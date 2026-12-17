@@ -18,7 +18,7 @@ function sourceLine(source: PagesQuote["source"]): Node {
 
 /** The position after the document's last block, where a landing whose positions went stale is put. */
 export function documentEnd(body: unknown): number {
-  try { return pagesSchema.nodeFromJSON(body).content.size; } catch { throw pagesErrors.invalid("文档内容无法读取"); }
+  try { return pagesSchema.nodeFromJSON(body).content.size; } catch { throw pagesErrors.invalid("Cannot parse the document for text placement", { key: "common.error.invalid" }); }
 }
 
 /**
@@ -29,19 +29,20 @@ export function documentEnd(body: unknown): number {
  */
 export function landPagesText(body: unknown, write: PagesLanding): unknown {
   let doc: Node;
-  try { doc = pagesSchema.nodeFromJSON(body); } catch { throw pagesErrors.invalid("文档内容无法读取"); }
+  try { doc = pagesSchema.nodeFromJSON(body); } catch { throw pagesErrors.invalid("Cannot parse the document for text placement", { key: "common.error.invalid" }); }
   const from = Math.min(write.anchor, write.head), to = Math.max(write.anchor, write.head);
-  if (to > doc.content.size) throw pagesErrors.invalid("落点不在文档里，请重新选择位置");
-  if (write.mode === "replace" ? from === to : from !== to) throw pagesErrors.invalid(write.mode === "replace" ? "没有选中要替换的文字" : "插入的位置应是光标处");
-  if (!write.text.trim()) throw pagesErrors.invalid("没有要放进去的文字");
-  if (write.mode === "quote" && !write.source.title.trim()) throw pagesErrors.invalid("引用需要出处");
+  if (to > doc.content.size) throw pagesErrors.invalid("Text position is outside the document", { key: "pages.error.position-outside" });
+  if (write.mode === "replace" && from === to) throw pagesErrors.invalid("Replacement requires a selection", { key: "pages.error.selection-required" });
+  if (write.mode !== "replace" && from !== to) throw pagesErrors.invalid("Insertion requires a cursor", { key: "pages.error.cursor-required" });
+  if (!write.text.trim()) throw pagesErrors.invalid("No text to place", { key: "pages.error.placement-empty" });
+  if (write.mode === "quote" && !write.source.title.trim()) throw pagesErrors.invalid("Missing quote source title", { key: "pages.error.quote-source" });
   const tr = EditorState.create({ doc }).tr;
   try {
     if (write.mode === "quote") tr.replaceRangeWith(from, to, pagesSchema.nodes.blockquote.create(null, [...paragraphs(write.text), sourceLine(write.source)]));
     // Open on both sides, as a paste is: one line joins the paragraph at the cursor, more lines split it.
     else tr.replaceRange(from, to, new Slice(Fragment.from(paragraphs(write.text)), 1, 1));
   } catch {
-    throw pagesErrors.invalid("这个位置放不进文字，请换一个位置");
+    throw pagesErrors.invalid("Cannot place text at this position", { key: "pages.error.position-invalid" });
   }
   return pagesNodeJSON(tr.doc);
 }

@@ -55,13 +55,13 @@ test("site readers accept only their public note or video paths", async () => {
     assert.equal(result.provider, "article");
   }
   const short = "https://b23.tv/abc";
-  await assert.rejects(readMaterialSource(short, { fetch: async () => page("https://example.com", "") }), { code: "material.source.redirect_mismatch" });
+  await assert.rejects(readMaterialSource(short, { fetch: async () => page("https://example.com", "") }), { code: "material.source.redirect_mismatch", text_key: "workbench.material.error.video-redirect" });
 });
 test("a site's embedded state is read as data without evaluating scripts", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc_123?token=opaque";
   const html = '<script>window.__INITIAL_STATE__={"noteDetailMap":{"abc_123":{"desc":"} undefined","missing":undefined}}}; evil()</script>';
   assert.equal((await readMaterialSource(url, { fetch: async () => page(url, html) })).text, "} undefined");
-  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, '<script>__INITIAL_STATE__={"x":(()=>{throw 1})()};</script>') }), { code: "material.source.unavailable" });
+  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, '<script>__INITIAL_STATE__={"x":(()=>{throw 1})()};</script>') }), { code: "material.source.unavailable", text_key: "workbench.material.error.page-unreadable" });
 });
 test("safe reader rejects credentialed, private, mapped IPv6 and reserved destinations before a network request", async () => {
   for (const ip of ["127.0.0.1", "10.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "192.0.2.1", "203.0.113.1", "::1", "::ffff:127.0.0.1", "2001:db8::1", "2002:7f00:1::"]) assert.equal(isMaterialPublicAddress(ip), false, ip);
@@ -88,17 +88,17 @@ test("known proxy synthetic answers resolve through system DNS while private and
   assert.equal(calls, 1);
   for (const values of [["127.0.0.1"], ["10.0.0.1"], ["fdfe:1234::1"], ["198.18.0.58", "10.0.0.1"], ["198.18.0.58", "8.8.8.8"]]) await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => values.map(address => ({ address, family: address.includes(":") ? 6 : 4 })), lookupRecords }), { code: "material.source.private_address" });
   assert.equal(calls, 1);
-  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [{ address: "10.0.0.1", family: 4 }] }), /内网地址/);
-  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [] }), /内网地址/);
+  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [{ address: "10.0.0.1", family: 4 }] }), { code: "material.source.private_address", text_key: "workbench.material.error.private-address" });
+  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [] }), { code: "material.source.private_address", text_key: "workbench.material.error.private-address" });
   assert.deepEqual(await resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [publicAddress], lookupRecords }), [publicAddress]); assert.equal(calls, 1);
 });
 test("public compressed bodies enforce both decoded and wire size without evaluating content", async () => {
   const text = Buffer.from("公开正文内容".repeat(30));
   for (const [encoding, compress] of [["gzip", gzipSync], ["br", brotliCompressSync], ["deflate", deflateSync]] as const) assert.deepEqual(await readMaterialPublicBody(Readable.from([compress(text)]), encoding, 4096), text);
-  await assert.rejects(readMaterialPublicBody(Readable.from([gzipSync(Buffer.from("a".repeat(100000)))]), "gzip", 1024), /解压后超过/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.alloc(2048)]), "identity", 1024), /超过读取限制/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.from("not-gzip")]), "gzip", 1024), /解压失败/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([text]), "unknown", 4096), /不支持/);
+  await assert.rejects(readMaterialPublicBody(Readable.from([gzipSync(Buffer.from("a".repeat(100000)))]), "gzip", 1024), { code: "material.source.too_large", text_key: "workbench.material.error.decoded-large" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.alloc(2048)]), "identity", 1024), { code: "material.source.too_large", text_key: "workbench.material.error.page-large" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.from("not-gzip")]), "gzip", 1024), { code: "material.source.invalid_encoding", text_key: "workbench.material.error.page-format" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([text]), "unknown", 4096), { code: "material.source.unsupported_encoding", text_key: "workbench.material.error.page-format" });
 });
 test("Bilibili prefers qualified subtitles in the active UI language and retains timestamps without a model download", async () => {
   const url = "https://www.bilibili.com/video/BVexample"; const seen: string[] = [];
@@ -175,13 +175,13 @@ test("Xiaohongshu exact note identity, source text and bounded images are preser
   const html = noteHTML(id, { noteId: id, title: "标题", desc: "原始正文内容", tagList: [{ name: "实践" }], imageList: [{ urlDefault: "https://cdn.example/image.png" }] });
   const result = await readMaterialSource(url, { async fetch(target, options) { if (target === url) return page(url, html); assert.equal(options?.headers?.referer, `https://www.xiaohongshu.com/explore/${id}`); assert.ok(options!.maxBytes! <= 25 * 1024 * 1024); return page(target, "image", "image/png"); }, async extractMaterial() { return material("图片上的文字"); } });
   assert.match(result.text, /原始正文内容/); assert.match(result.text, /图片上的文字/); assert.equal(result.pages?.[0]?.number, 1); assert.equal(result.coverage.status, "partial"); assert.equal(result.source_url, url);
-  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, noteHTML("different", { desc: "other" })) }), { code: "material.source.note_mismatch" });
+  await assert.rejects(readMaterialSource(url, { fetch: async () => page(url, noteHTML("different", { desc: "other" })) }), { code: "material.source.note_mismatch", text_key: "workbench.material.error.note-mismatch" });
 });
 test("restricted and redirected-to-other-note XHS pages stay explicit failures", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc";
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, "请登录后完成验证码"); } }), /公开页没有可读/);
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page("https://www.xiaohongshu.com/explore/other", noteHTML("other", { noteId: "other", desc: "别人的内容" })); } }), /ID 不一致/);
-  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, noteHTML("abc", { noteId: "abc", title: "只有标题", tags: ["只有标签"] })); } }), /只有标题或元数据/);
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, "请登录后完成验证码"); } }), { code: "material.source.restricted", text_key: "workbench.material.error.page-unreadable" });
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page("https://www.xiaohongshu.com/explore/other", noteHTML("other", { noteId: "other", desc: "别人的内容" })); } }), { code: "material.source.note_mismatch", text_key: "workbench.material.error.note-mismatch" });
+  await assert.rejects(readMaterialSource(url, { async fetch() { return page(url, noteHTML("abc", { noteId: "abc", title: "只有标题", tags: ["只有标签"] })); } }), { code: "material.source.insufficient", text_key: "workbench.material.error.note-empty" });
 });
 test("Batch 112: an XHS video note keeps its original body, says the video is not transcribed, and never fetches the video", async () => {
   const url = "https://www.xiaohongshu.com/explore/abc"; const seen: string[] = [];

@@ -4,7 +4,7 @@ import type { RealtimeDraftSpan } from '@molis-ai/molis-work-contracts/platform/
 import type { PartitionLibrary } from '@molis-ai/molis-work-storage';
 import type { TeamDraft } from './team-recovery-drafts.js';
 
-const invalid = () => new ActionError('actions.input_invalid', '协同草稿无效');
+const invalid = () => new ActionError('actions.input_invalid', 'Invalid collaborative draft', { text_key: 'common.error.invalid' });
 const scope = ' WHERE actor=? AND plugin=? AND install=? AND project=? AND room=?';
 function spans(raw: unknown): RealtimeDraftSpan[] {
   if (!Array.isArray(raw)) throw invalid();

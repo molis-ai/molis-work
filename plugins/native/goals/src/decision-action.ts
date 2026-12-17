@@ -10,11 +10,11 @@ function authority(caller: ActionCallContext): GoalEventTrustedAuthority {
   const provenance = caller.user_action;
   if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
     || !provenance?.conversation_ref.trim() || !provenance.message_ref.trim()) {
-    throw new ActionError("goals.event_decision.untrusted_actor", "用户决定需要受保护入口提供真实用户及操作出处");
+    throw new ActionError("goals.event_decision.untrusted_actor", "Decision lacks a verified user or action source", { text_key: "goals.error.decision-person-only" });
   }
   const source = goalEventTrustedAuthoritySources.find(value => value === provenance.source);
   if (!source) {
-    throw new ActionError("goals.event_decision.runtime_dialogue_not_user", "模型对话或自报确认不能替代受保护的用户操作");
+    throw new ActionError("goals.event_decision.runtime_dialogue_not_user", "A model conversation cannot authorize a decision", { text_key: "goals.error.decision-person-only" });
   }
   return { actor_id: caller.actor_id, actor_kind: "user", authority_source: source,
     conversation_ref: provenance.conversation_ref, message_ref: provenance.message_ref };
@@ -25,7 +25,7 @@ export function createGoalDecisionActionHandler(events: GoalEventApplication, pr
     events.recordTrustedDecision({ ...input, project_id: projectId, authority: authority(caller), acceptance })),
     availability(caller) {
       try { authority(caller); return { available: true }; }
-      catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message }; throw error; }
+      catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message, text_key: error.text_key, text_args: error.text_args }; throw error; }
     },
   };
 }

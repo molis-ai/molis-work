@@ -22,7 +22,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
   const reads = new ImReads(db), writes = new ImWrites(db, reads, events);
   const invites = new ImInvites(db, reads, events);
   const requireSession = (session: ImSession | null): ImSession => {
-    if (!session || session.expires_at <= Date.now()) throw new ImError("im.unauthenticated", "请先设置你的名字", 401);
+    if (!session || session.expires_at <= Date.now()) throw new ImError("im.unauthenticated", "IM session missing or expired", 401, { text_key: "workbench.discussion.name-prompt" });
     return session;
   };
 
@@ -30,11 +30,14 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     if (url.pathname !== "/im/api" && !url.pathname.startsWith("/im/api/")) return false;
     if (request.method === "GET" && /^\/im\/api\/rooms\/[^/]+\/events$/.test(url.pathname)) return false;
     try {
-      if (request.method !== "GET" && request.method !== "POST") throw new ImError("im.method_not_allowed", "不支持这个请求方法", 405);
+      if (request.method !== "GET" && request.method !== "POST") {
+        imJson(response, 405, { error: "Method not allowed" });
+        return true;
+      }
       let parts: string[];
       try { parts = url.pathname.slice("/im/api/".length).split("/").map(decodeURIComponent); }
-      catch { throw new ImError("im.invalid_path", "请求路径无效"); }
-      if (parts.some(part => !/^[A-Za-z0-9_-]{1,128}$/.test(part))) throw new ImError("im.invalid_path", "请求路径无效");
+      catch { throw new ImError("im.invalid_path", "Invalid IM request path", 400, { text_key: "common.error.invalid" }); }
+      if (parts.some(part => !/^[A-Za-z0-9_-]{1,128}$/.test(part))) throw new ImError("im.invalid_path", "Invalid IM request path", 400, { text_key: "common.error.invalid" });
       const current = requireSession(session);
       const body = request.method === "POST" ? await readImBody(request) : {};
       // Body reading yields. Recheck expiration before any domain operation.
@@ -66,12 +69,12 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           const subjects = body.subjects === undefined ? [] : messageSubjects(body.subjects);
           let assertObjects: (() => void) | undefined;
           if (subjects.length) {
-            if (get || (!createsThread && !messages)) throw new ImError("im.invalid_subjects", "只能在消息中引用对象");
-            if (!authorizeSubjects) throw new ImError("im.subjects_forbidden", "请从本机工作台的项目讨论引用对象", 403);
+            if (get || (!createsThread && !messages)) throw new ImError("im.invalid_subjects", "Subject references require a message", 400, { text_key: "workbench.local-collab.error.subjects-message-only" });
+            if (!authorizeSubjects) throw new ImError("im.subjects_forbidden", "Subject authorization unavailable outside the local project discussion", 403, { text_key: "workbench.local-collab.error.subjects-project-only" });
             const projectId = reads.discussionProject(roomId, member.id);
             const assertRoom = () => {
               identity.requireMember(current);
-              if (reads.discussionProject(roomId, member.id) !== projectId) throw new ImError("im.forbidden", "讨论不再属于当前项目", 403);
+              if (reads.discussionProject(roomId, member.id) !== projectId) throw new ImError("im.forbidden", "Discussion no longer belongs to the current project", 403, { text_key: "workbench.local-collab.error.discussion-moved" });
               if (threadId) reads.thread(roomId, threadId);
             };
             assertRoom();
@@ -84,7 +87,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           else if (parts.length === 3 && parts[2] === 'search' && get) result = reads.searchMessages(roomId,url.searchParams.get('q') ?? '',
             integerQuery(url.searchParams, "cursor", null), integerQuery(url.searchParams, "page_size", SEARCH_PAGE_SIZE)!);
           else if (parts.length === 3 && parts[2] === 'read') result = get ? reads.readPositions(roomId,member.id)
-            : mutation(unchanged => writes.markRead(roomId,member.id,textInput(body.message_id,'消息',100), unchanged));
+            : mutation(unchanged => writes.markRead(roomId,member.id,textInput(body.message_id,'id',100), unchanged));
           else if (parts.length === 3 && parts[2] === "invite" && get) result = invites.state(roomId, member.id);
           else if (parts.length === 4 && parts[2] === "invite" && parts[3] === "rotate" && !get) {
             invites.state(roomId, member.id);
@@ -100,9 +103,9 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
               : mutation(() => writes.send(roomId, threadId, member.id, body.body, subjects, body.quote_id), assertObjects);
           } else if (parts.length === 5 && threadId && parts[4] === "share" && !get) {
             result = mutation(() => writes.share(roomId, threadId, member.id, body));
-          } else throw new ImError("im.route_not_found", "找不到这个群聊操作", 404);
+          } else throw new ImError("im.route_not_found", "IM route not found", 404, { text_key: "common.error.endpoint-not-found" });
           assertObjects?.();
-        } else throw new ImError("im.route_not_found", "找不到这个群聊操作", 404);
+        } else throw new ImError("im.route_not_found", "IM route not found", 404, { text_key: "common.error.endpoint-not-found" });
       }
       imJson(response, 200, result);
     } catch (error) { imFailure(response, error); }
@@ -112,7 +115,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
   const discussionProject = (roomId: string, memberId: string) => {
     try { return reads.discussionProject(roomId, memberId); }
     catch (error) {
-      if (error instanceof ImError) throw new ActionError("actions.forbidden", "讨论已不可读");
+      if (error instanceof ImError) throw new ActionError("actions.forbidden", "Discussion no longer readable", { text_key: "workbench.local-collab.error.discussion-unavailable" });
       throw error;
     }
   };
@@ -122,7 +125,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     discussionProject,
     discussionReferences(projectId: string, roomId: string, session: ImSession, views: readonly DiscussionMessagePart[]) {
       const member = identity.requireMember(requireSession(session));
-      if (discussionProject(roomId, member.id) !== projectId) throw new ActionError("actions.forbidden", "讨论不属于当前项目");
+      if (discussionProject(roomId, member.id) !== projectId) throw new ActionError("actions.forbidden", "Discussion project mismatch", { text_key: "workbench.local-collab.error.discussion-moved" });
       return reads.objectReferences(roomId, views);
     },
   };

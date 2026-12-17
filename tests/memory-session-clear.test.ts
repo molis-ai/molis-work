@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCALE_COOKIE, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { MemoryService, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, observeMemoryBackend, originalMemorySources } from "./fixtures/memory-service-home.js";
 import { appStore } from "./fixtures/sdk-app-store.js";
@@ -220,10 +221,14 @@ test(`accepted fixed Session clear after public SDK purge validates the real ${o
     t.mock.method(adapter, "createSession", (...args: Parameters<typeof create>) => { creates++; return create(...args); });
     t.mock.method(lifecycle, "unarchive", (...args: Parameters<typeof restore>) => { restores++; return restore(...args); });
     // Read with the control token, as the calls before the restart do, so a refusal is the purged Session's and not a missing token's.
-    const overview = await fetch(web.origin + prefix + base + "/overview?scope=project", { headers: { accept: "application/json", origin: web.origin, "x-molis-work-control-token": token } });
+    const overview = await fetch(web.origin + prefix + base + "/overview?scope=project", { headers: {
+      accept: "application/json", origin: web.origin, "x-molis-work-control-token": token, cookie: `${LOCALE_COOKIE}=ja`,
+    } });
     const overviewBody = await overview.text();
     assert.equal(overview.status, 409, overviewBody);
-    assert.deepEqual(JSON.parse(overviewBody), { error: "原执行会话不可核验，请核对原清理操作", code: "memory.conflict", details: { cleanup: "needs-reconcile" } });
+    const text_key = "workbench.settings-memory.original-operation-needs-reconciliation-cleanup-unfinished";
+    assert.deepEqual(JSON.parse(overviewBody), { error: workbenchPlatformText.pack("ja")!.messages[text_key], text_key,
+      code: "memory.conflict", details: { cleanup: "needs-reconcile" } });
     await assert.rejects(web.post(prefix + base + "/items", { scope: "project", text: "Must not revive a purged Session", kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" }, operation_id: crypto.randomUUID() }), { code: "memory.conflict" });
     if (ownerFault === "original") {
       const done = await web.post<{ complete: boolean; items: Array<{ outcome: string; cleanup: string }> }>(prefix + base + "/clear", { operation_id: clearOperation });

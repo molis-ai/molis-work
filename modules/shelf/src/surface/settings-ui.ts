@@ -51,10 +51,10 @@ export const shelfSettingsUiContribution: UiContribution<SettingsPageModel<Shelf
   descriptor: shelfSettingsUiDescriptor,
   render(request: UiRenderRequest<SettingsPageModel<ShelfSnapshot>>): string {
     if (request.surface !== "settings") {
-      throw new Error(`Shelf settings surface ${request.surface} 不存在`);
+      throw new Error(`Unknown Shelf settings surface ${request.surface}`);
     }
     const { data, primitives } = request.model;
-    if (!data) throw new Error("Shelf 设置页缺少 settings_data 的结果");
+    if (!data) throw new Error("Shelf settings_data result is missing");
     return renderShelfSettings({ settings: data.settings, ai: data.ai, storage_path: data.root, primitives });
   },
 };

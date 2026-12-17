@@ -58,7 +58,7 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle = ""): PptOut
     current.bullets.push(bullet);
   }
   const chosen = slides.filter(slide => slide.title || slide.bullets.length || slide.notes.length);
-  if (!chosen.length) throw pptErrors.invalid("收到的内容里没有可以做成幻灯片的文字");
+  if (!chosen.length) throw pptErrors.invalid("Outline source has no slide content", { key: "ppt.outline.empty-text" });
   return { title: title || fallbackTitle,
     slides: chosen.map(slide => ({ title: slide.title, bullets: slide.bullets, notes: slide.notes.join("\n") })) };
 }

@@ -30,7 +30,7 @@ export const promptCall = (prompt: Pick<PromptDefinition, "prompt_id">, data: st
 /** The register of a Host test that keeps none: each round runs what its own definition declares, and nothing else. */
 export const declaredPrompts = {
   inForce(owner: string, id: string, declared?: PromptDefinition): { body: string; use: PromptUse } {
-    if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${owner}/${id}` });
+    if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key: `${owner}/${id}` });
     return { body: declared.body, use: { key: `${owner}/${id}`, hash: promptHash(declared.body), user_revision: null } };
   },
   recordUse(): void {},

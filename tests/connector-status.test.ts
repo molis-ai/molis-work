@@ -208,7 +208,9 @@ test("ASC-10 ASC-13 ASC-32: project MCP reports live state, caller scope and rea
   assert.equal((await status()).last_call?.outcome, "unknown"); assert.equal(calls, 3, "a lost result is not retried");
   assert.doesNotMatch(JSON.stringify(await status()), /private result/);
   rejectChecks = true;
-  await assert.rejects(client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id }), { message: /"tools\/list" got no final result/ });
+  await assert.rejects(client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id }), {
+    // The server's 503 on tools/list is a failed MCP call: the refusal names the Prologue code (the server's own prose is not carried) and says it in the shared upstream words.
+    code: "agent.mcp_refused", text_key: "common.error.upstream", message: "MCP operation failed (MCP_CALL_FAILED)" });
   assert.equal((await status()).connectivity.state, "failed");
   rejectChecks = false;
   await client.invoke(scope, connectorManagementActions.check, { connection_id: saved.id });

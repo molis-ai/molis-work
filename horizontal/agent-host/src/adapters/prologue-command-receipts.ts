@@ -9,12 +9,12 @@ export interface CommandReceiptMatch { event: CommandEvent; root: ExactRef<"auth
 /** Resolve the requested receipt identities in one pass through the original round. */
 export async function matchCommandReceipts({ runtime, index, state }: Pick<RunDeps, "runtime" | "index" | "state">, sessionId: string, runId: string, ids: Set<string>) {
   const saved = await index.read(sessionId);
-  if (!saved) throw new Error("会话执行索引不可用");
+  if (!saved) throw new Error("Session execution index is unavailable");
   const attempts = saved.attempts.filter(entry => entry.run_id === runId && entry.root_ref);
   const attempt = attempts[0];
-  if (attempts.length !== 1 || !attempt?.root_ref) throw new Error("找不到这一轮唯一的执行目录");
+  if (attempts.length !== 1 || !attempt?.root_ref) throw new Error("Run has no unique execution root");
   const session = await runtime.sessions.open(saved.ref);
-  if (!session) throw new Error("SDK 会话不可读");
+  if (!session) throw new Error("The SDK session is unreadable");
   const terminalRuns = await session.terminalRuns();
   const isTerminal = terminalRuns.some(run => run.id === runId);
   const cached = isTerminal ? undefined : state.commandEvents?.get(runId);
@@ -38,7 +38,7 @@ export async function readCommandReceipt(runtime: Runtime, runId: string, { even
     || typeof receipt.stdout !== "string" || typeof receipt.stderr !== "string" || typeof receipt.truncated !== "boolean"
     || typeof receipt.timedOut !== "boolean" || typeof receipt.cancelled !== "boolean"
     || receipt.exitCode !== undefined && !Number.isInteger(receipt.exitCode)
-    || receipt.stopReason !== undefined && !["cancelled", "timed-out"].includes(receipt.stopReason)) throw new Error("命令回执与这轮执行不一致，不能展示为已确认结果");
+    || receipt.stopReason !== undefined && !["cancelled", "timed-out"].includes(receipt.stopReason)) throw new Error("Command receipt does not match the run");
   return { ref: { run_id: runId, call_id: event.callId }, command: [record.executable, ...record.argv.map((arg: string) => JSON.stringify(arg))].join(" "),
     exit_code: receipt.exitCode ?? null, stdout: receipt.stdout, stderr: receipt.stderr, truncated: receipt.truncated,
     timed_out: receipt.timedOut, cancelled: receipt.cancelled, ...(receipt.stopReason ? { stop_reason: receipt.stopReason } : {}),

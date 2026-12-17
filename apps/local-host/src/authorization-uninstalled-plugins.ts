@@ -33,8 +33,8 @@ interface LeftAgreements {
   readonly grants: readonly PermissionGrantRecord[];
 }
 
-const missing = () => new ActionError("actions.missing", "找不到这份授权");
-const stale = (current: AuthorizationEntry) => new ActionError("actions.conflict", "授权已变化，请按当前状态重新决定", { details: { current } });
+const missing = () => new ActionError("actions.missing", "Grant not found", { text_key: "workbench.authorization.error.missing" });
+const stale = (current: AuthorizationEntry) => new ActionError("actions.conflict", "Grant changed", { text_key: "workbench.authorization.error.changed", details: { current } });
 
 async function pluginGrants(service: UnifiedPermissionService | undefined, caller: ActionCallContext, uuid?: string): Promise<PermissionGrantRecord[]> {
   if (!service) return [];
@@ -101,7 +101,7 @@ export async function uninstalledPluginAuthorization(home: string, uuid: string,
   await caller.beforeEffect();
   requireSynchronous(caller.assert_authority_current?.());
   const service = homePermissionServiceNow(home);
-  if (left.grants.length && !service) throw new ActionError("actions.service_unavailable", "权限服务暂时不可用");
+  if (left.grants.length && !service) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
   for (const grant of left.grants) await service!.revoke(caller, grant.grantId);
   if (left.consents.length) {
     const ledger = new HomeConsentLedger(home), at = new Date().toISOString();

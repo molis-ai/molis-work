@@ -1,8 +1,9 @@
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ACTION_ERROR_TEXT_KEYS, ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { actionErrorKind } from '@molis-ai/molis-work-plugin-sdk';
 import type { SyncMutation, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 export interface RuntimeSyncScope { spaceId: string; projectId: string | null }
-const invalid = () => new ActionError('actions.input_invalid', '同步插件内容与当前空间或项目不匹配');
+const invalid = () => new ActionError('actions.input_invalid', 'Sync content belongs to another space or project', { text_key: 'common.error.invalid' });
 export function runtimeSyncKey(key: string): { projectId: string | null; key: string } {
   let value: unknown;
   try { value = JSON.parse(key); } catch { throw invalid(); }
@@ -49,7 +50,9 @@ export function scopeRuntimeReplica(source: SyncReplicaAdapter, scope: RuntimeSy
       try { const next = source.next({ ...options, excludeKeys }); return next ? mutation(next) : null; }
       catch(error) {
         if(error instanceof ActionError && typeof error.details?.sync_key==='string')
-          throw new ActionError(error.code,error.message,{kind:error.kind,details:{...error.details,sync_key:wrapKey(error.details.sync_key)},cause:error});
+          throw new ActionError(error.code, "Failed to read next scoped sync mutation", { kind: error.kind,
+            text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)], text_args: error.text_args,
+            recovery: error.recovery, details: { ...error.details, sync_key: wrapKey(error.details.sync_key) }, cause: error });
         throw error;
       }
     },

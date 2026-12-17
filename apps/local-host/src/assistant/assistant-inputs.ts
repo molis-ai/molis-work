@@ -110,7 +110,7 @@ interface RunningRoundPort {
 
 /** The runtime's supplement port, or a refusal that says this runtime has none. */
 export function inputsOf(adapter: { readonly inputs?: AgentInputsPort }): AgentInputsPort {
-  if (!adapter.inputs) throw assistantErrors.unsupported("当前运行时不能向进行中的一轮补充要求");
+  if (!adapter.inputs) throw assistantErrors.unsupported("Supplement port unavailable", { key: "workbench.assistant.error.supplement-unavailable" });
   return adapter.inputs;
 }
 
@@ -120,14 +120,14 @@ export function inputsOf(adapter: { readonly inputs?: AgentInputsPort }): AgentI
  */
 export async function withdrawInput(work: StoredWork, rounds: ReadonlyArray<{ run_id: string }>, { run_id, input_id }: { run_id: string; input_id: string },
   via: { executor(): Promise<{ withdraw(sessionId: string, runId: string, inputId: string): Promise<void> }>; runtime(): Promise<AgentInputsPort>; beforeWithdraw(sessionId: string, inputId: string): void }): Promise<void> {
-  if (typeof run_id !== "string" || !run_id || typeof input_id !== "string" || !input_id) throw assistantErrors.invalid("撤回要指明是哪一轮的哪一条补充");
+  if (typeof run_id !== "string" || !run_id || typeof input_id !== "string" || !input_id) throw assistantErrors.invalid("Missing round or supplement reference", { key: "common.error.invalid" });
   if (work.executor.kind === "plugin") {
-    if (!work.executor.session_id) throw assistantErrors.state("这项工作还没有交给执行方的补充");
+    if (!work.executor.session_id) throw assistantErrors.state("No supplement sent to executor", { key: "workbench.assistant.error.no-supplement" });
     return (await via.executor()).withdraw(work.executor.session_id, run_id, input_id);
   }
-  if (!work.session_id || !rounds.some(round => round.run_id === run_id)) throw assistantErrors.scope("这条补充不属于这项工作");
+  if (!work.session_id || !rounds.some(round => round.run_id === run_id)) throw assistantErrors.scope("Supplement belongs to another work", { key: "common.error.forbidden" });
   const inputs = await via.runtime();
-  if (!inputs.withdraw) throw assistantErrors.unsupported("当前运行时不能撤回补充");
+  if (!inputs.withdraw) throw assistantErrors.unsupported("Withdrawal port unavailable", { key: "workbench.assistant.error.no-withdraw" });
   via.beforeWithdraw(work.session_id, input_id);
   await inputs.withdraw({ session_id: work.session_id, run_id }, input_id);
 }
@@ -143,7 +143,7 @@ export function queuedInputs(session: AgentSessionView | null): Pick<AssistantWo
 /** The revision an answer names: the first one given. An answer to a question no one numbered is not sent. */
 export function exactRevision(...revisions: Array<number | undefined>): number {
   const revision = revisions.find(value => value !== undefined);
-  if (revision === undefined) throw assistantErrors.stale("这个问题没有版本号，回答没有发送；请刷新后再回答");
+  if (revision === undefined) throw assistantErrors.stale("Missing question revision", { key: "workbench.assistant.error.answer-refresh" });
   return revision;
 }
 
@@ -161,18 +161,16 @@ export class AssistantInputs {
    */
   async deliver(round: AgentRunView, text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, port: RunningRoundPort, intent: SendIntent = {}): Promise<RoundInputOutcome> {
     if (carriesExternalSessionInput(materials, context)) {
-      throw assistantErrors.state(isTerminalAgentPhase(round.phase)
-        ? "这一轮刚结束，留给下一轮的话不能带外部会话内容：直接再发一次，就会在只限本轮的新一轮里带上"
-        : "这一轮还在进行，外部会话内容只在单独的新一轮里可见（不会留在后续轮次历史里）：请等这一轮结束后再发，或先停止这一轮");
+      throw assistantErrors.state("External context requires a new turn", { key: isTerminalAgentPhase(round.phase) ? "workbench.assistant.error.external-resend" : "workbench.assistant.error.external-next" });
     }
     const to = intent.answer_to;
     if (to) {
       const found = composerQuestion(round.awaiting_input), question = found && !found.field ? found.question : undefined;
       if (round.phase !== "awaiting-input" || !question || to.run_id !== round.ref.run_id
         || to.pending_id !== question.pending_id || to.pending_revision !== question.pending_revision) {
-        throw assistantErrors.stale("原来的问题已经变化或结束，这句话没有发送");
+        throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
       }
-      if (materials.length) throw assistantErrors.invalid("回答不能带材料；要带上材料，请改选「补充这一轮」");
+      if (materials.length) throw assistantErrors.invalid("Answer cannot include materials", { key: "workbench.assistant.error.answer-materials" });
       const words = question.questions?.length ? { answers: [{ question: question.questions[0]!.index, value: text }] } : { text };
       await port.answer({ kind: "answer", pending_id: question.pending_id, pending_revision: exactRevision(question.pending_revision), ...words });
       return "answered";
@@ -221,7 +219,7 @@ export class AssistantInputs {
       const material = materials[index]!;
       if (material.method?.kind === "role") {
         const mark = selected.get(roundMaterialId("role", material.material_id));
-        if (!mark || !material.text) throw assistantErrors.invalid("角色资料已变化，请重新选择");
+        if (!mark || !material.text) throw assistantErrors.invalid("Role material revision changed", { key: "workbench.assistant.error.role-changed" });
         const { start, end, use } = mark;
         const original = material.text;
         // sentMaterial keeps text last. Measure the extra escaping inside the outer JSON string.
@@ -253,8 +251,8 @@ export function addressesRound(intent?: RoundTarget): boolean {
  */
 export function assertRoundToAddress(hasRound: boolean, intent?: RoundTarget): void {
   if (hasRound) return;
-  if (intent?.answer_to) throw assistantErrors.stale("原来的问题已经结束，这句话没有发送");
-  if (addressesRound(intent)) throw assistantErrors.state("这项工作还没有开始过一轮，没有可以打断或排在后面的；这句话没有发送，可以直接发出开始第一轮");
+  if (intent?.answer_to) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
+  if (addressesRound(intent)) throw assistantErrors.state("No turn to interrupt or queue behind", { key: "workbench.assistant.error.no-first-round" });
 }
 
 /**

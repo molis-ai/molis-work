@@ -41,7 +41,7 @@ export const SHELF_RUNTIME_ACTIONS: readonly ActionDefinition[] = Object.values(
 /** What the artifact service refuses (a version that is not there) is the caller's mistake (400), not a failure of ours. */
 const refused = async <T>(run: () => T | Promise<T>): Promise<T> => {
   try { return await run(); }
-  catch (error) { throw error instanceof ActionError ? error : shelfErrors.invalid(error instanceof Error ? error.message : "Shelf 请求无效"); }
+  catch (error) { throw error instanceof ActionError ? error : shelfErrors.invalid("Artifact service request failed", { key: "common.error.invalid" }); }
 };
 
 /**
@@ -54,8 +54,8 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
   // `projectId` is the caller's: Shelf has no project of its own.
   const read = async (ref: ArtifactReference, projectId: string | null | undefined) => {
     const record = await refused(() => services?.artifacts?.read(ref));
-    if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") throw shelfErrors.unavailable("原成果已归档、不可用或不存在");
-    if (!dependencies || !projectId) throw shelfErrors.unavailable("项目成果接收尚未装配");
+    if (!record || record.version_uuid !== ref.version_uuid || record.lifecycle_state !== "active" || record.availability !== "available") throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "workbench.shelf.error.artifact-unavailable" });
+    if (!dependencies || !projectId) throw shelfErrors.unavailable("Artifact intake needs a project and an action directory", { key: "common.error.invalid" });
     const views = await refused(() => dependencies.discover());
     const owned = views.filter(view => view.availability.available && view.provider.plugin_id === record.producer_plugin_id);
     const docAction = owned.find(view => isArtifactDocumentAction(view.action));
@@ -68,7 +68,7 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
       const preview = await refused(() => dependencies.invoke<FileContent>({ capability_id: previewAction.capability_id, provider_id: previewAction.provider.provider_id }, { artifact: record }));
       return shelfCopyOf(record, documentFromPreview(record, preview), { project_id: projectId, project_path: `/projects/${encodeURIComponent(projectId)}` });
     }
-    throw shelfErrors.unavailable("原成果的提供方当前未提供正文读取能力");
+    throw shelfErrors.unavailable("Artifact producer has no document reader", { key: "workbench.shelf.error.artifact-unreadable" });
   };
   return [
     bindOwnerPluginAction(context, shelfRuntimeActions.results, async (_input, _beforeWrite, caller) => {
@@ -86,7 +86,7 @@ export function shelfRuntimeActionHandlers(context: PluginStartContext, store: (
     // The owner binding confirms a command before it runs; the reads above wait on the producer, so the call is confirmed once more right before the write.
     bindOwnerPluginAction(context, shelfRuntimeActions.receive, async (input, beforeWrite, caller) => {
       const value = await read(input.reference, caller.project_id);
-      if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("成果与已查看的版本不一致，请重新预览后接收");
+      if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "workbench.shelf.error.artifact-changed" });
       await beforeWrite();
       const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source });
       return { item, snapshot: await shelf.snapshot() };

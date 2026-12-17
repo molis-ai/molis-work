@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -97,16 +98,20 @@ test("RAC-2920 malformed sources and an over-limit pinned material are refused b
     const owner = { project_id: "b", plugin_id: "fixture", install_id: "i", actor_id: "u" }, directory = { canonical_path: f.root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Refused materials" });
     const plain = { material_id: "plain", title: "普通材料", text: "原文" };
-    const invalid: object[] = [
-      { source_version_uuid: undefined },
+    // Every refusal is one code and one set of words; the developer diagnostic says which part of the material was wrong.
+    const invalid: Array<[object, RegExp]> = [
+      [{ source_version_uuid: undefined }, /version UUID/],
       ...[null, 4, "", "7", "not-a-uuid", "00000000-0000-0000-0000-000000000000", "x".repeat(201), 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, NaN, Infinity]
-        .map(source_version_uuid => ({ source_version_uuid })),
-      { material_id: "" }, { material_id: "x".repeat(241) }, { title: "x".repeat(2001) }, { title: null },
+        .map((source_version_uuid): [object, RegExp] => [{ source_version_uuid }, /version UUID/]),
+      [{ material_id: "" }, /ID, title or body/], [{ material_id: "x".repeat(241) }, /ID, title or body/],
+      [{ title: "x".repeat(2001) }, /title exceeds/], [{ title: null }, /ID, title or body/],
     ];
-    for (const fields of invalid) {
+    for (const [fields, diagnostic] of invalid) {
       const material = { ...plain, ...fields } as AgentTextMaterial;
       await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: [material],
-        role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }), /材料/);
+        role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }),
+        (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid" && error.kind === "invalid"
+          && error.text_key === "common.error.invalid" && diagnostic.test(error.message), JSON.stringify(fields));
       assert.equal(f.requests.length, 0, "an invalid attachment sends no request");
     }
     // A pinned version must fit whole: one UTF-16 unit over the envelope is refused before dispatch.
@@ -146,12 +151,12 @@ test("RAC-2920 a batch exceeding the UTF-8 byte budget leaves no sent round", as
   const text_materials = Array.from({ length: 2250 }, (_, i) => ({ material_id: `m-${i}`, title: "文", text }));
   await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials,
     role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } },
-    { handing: () => assert.fail("an oversized batch was marked as sent") }), { code: "agent.material_batch_too_large" });
+    { handing: () => assert.fail("an oversized batch was marked as sent") }), { code: "agent.material_batch_too_large", text_key: "common.error.agent-materials-too-large" });
   assert.equal((await adapter.readSession(session)).latest_run, null);
   // P1AH4-03: the UTF-8 envelope of each entry fits easily, but each creates a separate resource file and record.
   const tiny = Array.from({ length: 32_769 }, (_, i) => ({ material_id: String(i), title: "t", text: "x" }));
   await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: tiny,
     role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } },
-    { handing: () => assert.fail("tiny resources over budget were marked as sent") }), { code: "agent.material_batch_too_large", kind: "too_large" });
+    { handing: () => assert.fail("tiny resources over budget were marked as sent") }), { code: "agent.material_batch_too_large", text_key: "common.error.agent-materials-too-large", kind: "too_large" });
   assert.equal((await adapter.readSession(session)).latest_run, null);
 });

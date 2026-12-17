@@ -1,6 +1,7 @@
 import type { sceneSettingValues } from "./scene-setting-values.js";
 import type { BlueprintAdoptionTarget, BlueprintApplyStep, BlueprintDraftResult, BlueprintLibraryResult, BlueprintPreviewChange, BlueprintPreviewPart, BlueprintStepError, UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
-import type { OwnedTextRef, TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const SCENE_WORD = {
   project: "workbench.scene.project",
@@ -159,9 +160,7 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
   function failureWords(failure: BlueprintStepError): string {
     const fallback = words("workbench.scene.step-failed");
     if (!failure.text_key) return fallback;
-    const args: TextArg[] = Object.entries(failure.text_args ?? {}).map(([name, value]) =>
-      typeof value === "number" ? { name, kind: "number", number: value } : { name, kind: "text", text: value });
-    return say({ owner: failure.text_owner ?? "workbench", key: failure.text_key, args, fallback });
+    return say({ owner: failure.text_owner ?? "workbench", key: failure.text_key, args: textArgs(failure.text_args ?? {}), fallback });
   }
   function check(part: BlueprintPreviewPart, label: string) {
     const row = node("label"), box = node("input"); box.type = "checkbox"; box.checked = selection.has(part.part_id);

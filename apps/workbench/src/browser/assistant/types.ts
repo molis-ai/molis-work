@@ -67,8 +67,8 @@ export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" |
 export type Api = <T = View>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown, route?: string) => Promise<T>;
 export interface Store { get(key: string): string | null; set(key: string, value: string | null): void }
 export interface Problem extends Error {
-  action?: string; action_kind?: string; code?: string; status?: number;
-  body?: { details?: { errors?: Record<string, string>; action?: string; action_kind?: string; work?: AssistantWork; unreadable?: { material_id: string; reason: string }[] } };
+  action?: string; recovery?: string; code?: string; status?: number;
+  body?: { recovery?: string; details?: { errors?: Record<string, string>; action?: string; work?: AssistantWork; unreadable?: { material_id: string; reason: string }[] } };
 }
 export interface Session {
   project: Project | null;

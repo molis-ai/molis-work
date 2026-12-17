@@ -29,10 +29,10 @@ export function createLingguangSearchHandlers(withStore: <T>(run: (store: Linggu
       let spark: LingguangSpark;
       try { spark = store.get(input.subject_id); }
       catch (error) {
-        if ((error as { code?: string })?.code === "lingguang.not_found") throw lingguangErrors.not_found("灵光已不存在");
+        if ((error as { code?: string })?.code === "lingguang.not_found") throw lingguangErrors.not_found("Spark not found", { key: "lingguang.error.gone" });
         throw error;
       }
-      if (spark.status === "discarded") throw lingguangErrors.not_found("这条灵光已丢弃");
+      if (spark.status === "discarded") throw lingguangErrors.not_found("The spark was discarded", { key: "lingguang.error.gone" });
       return subjectContextPage({ subject: { kind: "lingguang_spark", id: spark.id }, revision: revisionOf(spark), title: spark.title || searchText(spark.body, 80) || t.text("lingguang.untitled"),
         content: spark.body, open: { surface: LINGGUANG_PLUGIN_ID, id: spark.id } }, input, caller);
     })),

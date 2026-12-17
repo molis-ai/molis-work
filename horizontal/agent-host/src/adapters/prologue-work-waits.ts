@@ -6,7 +6,6 @@ const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
 const boardRef = (id: string) => ({ kind: "task-board", id, revision: 1 }) as ExactRef<"task-board">;
 const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
 const PART_BACK = "一个子任务交回了，其余的还在办";
-const TAKING_UP = "这项工作正在收下子任务交回的结果；先看完交回的结果，再交出新的子任务";
 
 /**
  * A work waits for its parts (specs/prologue-adoption §6.0n, specs/work-line/contract-design.md §9): its root waits, by the
@@ -48,7 +47,7 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
     await runtime.waits.arm({ session: step.session, reason, by: "app", arrangement: {
       scope: { kind: "board-step", board: graph, node: root, generation: step.generation }, on, mode: "all", until: "settled", onFailure: "continue",
       onEarlyContinue: "keep", autoContinue: true } })
-      .catch(error => { throw codeOf(error) === "TASKBOARD_CONTINUATION_CONFLICT" ? agentErrors.collaboration_conflict(TAKING_UP) : error; });
+      .catch(error => { throw codeOf(error) === "TASKBOARD_CONTINUATION_CONFLICT" ? agentErrors.collaboration_conflict("Previous task results are still being consumed", { key: "workbench.prologue.error.results-pending" }) : error; });
   };
   const partsOf = (wait: { on: readonly { kind: string; node?: string }[] }) => wait.on.flatMap(condition => condition.kind === "node" && condition.node ? [condition.node] : []);
   const NOT_NOW: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_CONTINUATION_CONFLICT", "WAIT_ALREADY_ARMED", "TASKBOARD_STALE_GENERATION"];
@@ -90,11 +89,11 @@ export function createWorkWaits(runtime: Runtime, root: string, isWorkGraph: (gr
      */
     handOut: (graph: string, part: { node: string; add: () => Promise<void>; remove?: () => Promise<void> }, reason: string) => serially(graph, async () => {
       const step = rootOf(graph);
-      if (!step || step.assignee?.kind !== "session") throw agentErrors.collaboration_unknown("工作的任务图上没有根");
+      if (!step || step.assignee?.kind !== "session") throw agentErrors.collaboration_unknown("Work graph has no root", { key: "common.error.invalid" });
       // The SDK hands the last wait's result to the round at its next model boundary; arming another before that would drop it.
-      if (step.continuation?.state === "claimed") throw agentErrors.collaboration_conflict(TAKING_UP);
-      if (open(graph).some(wait => wait.by !== "app")) throw agentErrors.collaboration_conflict("这项工作正在等它自己登记的事；等那件事有了结果，再交出新的子任务");
-      if (step.state !== "running") throw agentErrors.collaboration_conflict("这项工作现在没有在做的一轮，不能等它的子任务");
+      if (step.continuation?.state === "claimed") throw agentErrors.collaboration_conflict("Previous task results are still being consumed", { key: "workbench.prologue.error.results-pending" });
+      if (open(graph).some(wait => wait.by !== "app")) throw agentErrors.collaboration_conflict("Work already has a pending wait", { key: "workbench.prologue.error.work-waiting" });
+      if (step.state !== "running") throw agentErrors.collaboration_conflict("Cannot wait without an active round", { key: "workbench.prologue.error.work-idle" });
       const previous = open(graph).filter(one => one.by === "app").flatMap(partsOf);
       const inherited = step.continuation && runtime.waits.get(step.continuation.wait.ref.id);
       if (inherited?.by === "app") previous.push(...partsOf(inherited));

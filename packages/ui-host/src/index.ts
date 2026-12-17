@@ -17,7 +17,7 @@ export type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords
 export type { WorkbenchAppearance, WorkbenchAppearanceChoices, WorkbenchAppearancePorts } from "./appearance-view.js";
 export type { UiDeclaredMountHost } from "./declared-mount-host.js";
 export { UiViewRegistry } from "./view-registry.js";
-export { directoryEntryEnabled, directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView } from "./directory-placement.js";
+export { creatableKinds, directoryEntryEnabled, directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView } from "./directory-placement.js";
 export { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "./client-lifecycle.js";
 export { shortCallId } from "./call-id.js";
 export { createUiFailureView, createUiRequest, UI_REQUEST_CLIENT_SCRIPT } from "./request-client.js";
@@ -48,10 +48,10 @@ export class UiHost implements UiHostApi {
   register<TModel>(contribution: OwnedUiContribution<TModel>): void {
     const contributionId = contribution.descriptor.contribution_id.trim();
     if (!contributionId) {
-      throw uiHostErrors.surface_invalid("UI Contribution 必须声明稳定 ID");
+      throw uiHostErrors.surface_invalid("UI contribution requires a stable ID", { key: "common.error.invalid" });
     }
     if (this.contributions.has(contributionId)) {
-      throw uiHostErrors.contribution_conflict(`UI Contribution ${contributionId} 已注册`);
+      throw uiHostErrors.contribution_conflict(`UI contribution ${contributionId} is already registered`, { key: "common.error.conflict" });
     }
     this.contributions.set(contributionId, contribution as OwnedUiContribution<unknown>);
   }
@@ -69,33 +69,35 @@ export class UiHost implements UiHostApi {
   render<TModel>(request: UiRenderRequest<TModel>): string {
     const contribution = this.contributions.get(request.contribution_id);
     if (!contribution) {
-      throw uiHostErrors.contribution_not_found(`找不到 UI Contribution ${request.contribution_id}`);
+      throw uiHostErrors.contribution_not_found(`Unknown UI contribution ${request.contribution_id}`, { key: "common.error.not-found" });
     }
-    return this.drawingAs(contribution.descriptor.plugin_id, () => contribution.render(request as UiRenderRequest<unknown>));
+    const render = contribution.render;
+    if (!render) throw uiHostErrors.surface_invalid("This view is drawn in its browser frame", { key: "common.error.invalid" });
+    return this.drawingAs(contribution.descriptor.plugin_id, () => render(request as UiRenderRequest<unknown>));
   }
 
   mount<TModel>(request: UiMountRequest<TModel>): UiMountResult {
     const contribution = this.contributions.get(request.contribution.contribution_id);
     if (!contribution) {
-      throw uiHostErrors.contribution_not_found(`找不到 UI Contribution ${request.contribution.contribution_id}`);
+      throw uiHostErrors.contribution_not_found(`Unknown UI contribution ${request.contribution.contribution_id}`, { key: "common.error.not-found" });
     }
     const surface = contribution.descriptor.surfaces?.find(
       (candidate) => candidate.surface_id === request.contribution.surface,
     );
     if (!surface) {
-      throw uiHostErrors.surface_invalid(`UI Contribution ${request.contribution.contribution_id} 未声明 surface ${request.contribution.surface}`);
+      throw uiHostErrors.surface_invalid(`Undeclared surface ${request.contribution.surface} on ${request.contribution.contribution_id}`, { key: "common.error.invalid" });
     }
     if (
       surface.target_slot_id !== request.slot.slot_id ||
       !request.slot.accepts.includes(surface.format)
     ) {
-      throw uiHostErrors.slot_incompatible(`surface ${surface.surface_id} 不能挂载到 slot ${request.slot.slot_id}`);
+      throw uiHostErrors.slot_incompatible(`Surface ${surface.surface_id} cannot mount in slot ${request.slot.slot_id}`, { key: "common.error.invalid" });
     }
     return {
       slot_id: request.slot.slot_id,
       contribution_id: contribution.descriptor.contribution_id,
       surface: surface.surface_id,
-      html: this.drawingAs(contribution.descriptor.plugin_id, () => contribution.render(request.contribution as UiRenderRequest<unknown>)),
+      html: this.render(request.contribution),
     };
   }
 
@@ -108,18 +110,18 @@ export class UiHost implements UiHostApi {
   mountDeclared<TModel>(request: UiRenderRequest<TModel>, owner?: string): UiMountResult {
     const contribution = this.contributions.get(request.contribution_id);
     if (!contribution) {
-      throw uiHostErrors.contribution_not_found(`找不到 UI Contribution ${request.contribution_id}`);
+      throw uiHostErrors.contribution_not_found(`Unknown UI contribution ${request.contribution_id}`, { key: "common.error.not-found" });
     }
     if (owner !== undefined && contribution.descriptor.plugin_id !== owner) {
-      throw uiHostErrors.plugin_denied(`UI Contribution ${request.contribution_id} 不属于 ${owner}`);
+      throw uiHostErrors.plugin_denied(`UI contribution ${request.contribution_id} does not belong to ${owner}`, { key: "common.error.forbidden" });
     }
     const surface = contribution.descriptor.surfaces?.find((candidate) => candidate.surface_id === request.surface);
     if (!surface) {
-      throw uiHostErrors.surface_invalid(`UI Contribution ${request.contribution_id} 未声明 surface ${request.surface}`);
+      throw uiHostErrors.surface_invalid(`Undeclared surface ${request.surface} on ${request.contribution_id}`, { key: "common.error.invalid" });
     }
     const slot = this.slots.get(surface.target_slot_id);
     if (!slot) {
-      throw uiHostErrors.slot_incompatible(`surface ${surface.surface_id} 声明的 slot ${surface.target_slot_id} 不在这个宿主上`);
+      throw uiHostErrors.slot_incompatible(`Slot ${surface.target_slot_id} for ${surface.surface_id} is missing from this host`, { key: "common.error.invalid" });
     }
     return this.mount({ slot, contribution: request });
   }

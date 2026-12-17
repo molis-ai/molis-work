@@ -13,7 +13,7 @@ export function freezeExecutionPlan(request: AgentStartRequest): AgentExecutionP
   if (request.execution_plan === undefined) return undefined;
   const plan = request.execution_plan;
   const text = (value: unknown): value is string => typeof value === "string" && Boolean(value.trim());
-  const invalid = () => agentErrors.plan_not_admitted("执行计划与固定材料不一致，或步骤格式无效");
+  const invalid = () => agentErrors.plan_not_admitted("Plan does not match the pinned material or has invalid steps", { key: "workbench.agent-host.error.plan-invalid" });
   if (!plan || !text(plan.title) || !plan.source || !isUuid(plan.source.version_uuid)
     || !request.text_materials?.some(material => material.source_version_uuid === plan.source.version_uuid)
     || !Array.isArray(plan.steps) || !plan.steps.length) throw invalid();

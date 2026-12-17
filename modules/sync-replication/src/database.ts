@@ -26,7 +26,7 @@ export function withSyncDatabase<T>(home:string,run:(db:DatabaseSync)=>T):T {
   const cycle=cycleDatabase.getStore();
   if(cycle?.home===home){
     cycle.signal.throwIfAborted();
-    if(!cycle.database)throw new ActionError('sync.cycle_closed', 'SYNC_CYCLE_CLOSED', {kind: 'internal'});
+    if(!cycle.database)throw new ActionError('sync.cycle_closed', 'Sync cycle database already closed', { kind: 'internal', text_key: 'common.error.internal' });
     return run(cycle.database);
   }
   const db=openSyncDatabase(home);

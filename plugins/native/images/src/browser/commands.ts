@@ -1,5 +1,5 @@
 import { editConnection, loadConnections, openConnections, paintConn, paintConnections, syncParameters, usePreset } from "./connections.js";
-import { messageOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { loadJobs, readJob, rememberJob } from "./jobs.js";
 import { paintList, showCompose } from "./list.js";
 import { paintResult } from "./result.js";
@@ -121,6 +121,7 @@ async function openJob(page: ImagesPage, id: string, quiet = false): Promise<voi
     quiet = false;
   }
   if (!current()) return;
+  s.openerJobId = job?.id;
   if (!job) {
     showCompose(page);
     page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
@@ -141,6 +142,10 @@ function back(page: ImagesPage): void {
   page.root.dataset.expanded = "false";
   page.field("workspace").hidden = true;
   page.saveDraft();
+  // A refresh can replace the original button while the editor is open.
+  const id = page.s.openerJobId;
+  const row = id ? page.field("rows").querySelector<HTMLButtonElement>(`[data-images-job="${CSS.escape(id)}"]`) : null;
+  (row ?? page.field("new")).focus({ preventScroll: true });
 }
 
 const refresh: Run = (page, target) => whileBusy(page, target, async () => {
@@ -158,7 +163,7 @@ const COMMANDS: readonly { attr: string; run: Run }[] = [
   { attr: "data-images-edit-connection", run: (page, _target, value) => { if (!page.s.saving) editConnection(page, value); } },
   { attr: "data-images-delete-connection", run: (page, target, value) => deleteConnection(page, target, value) },
   { attr: "data-images-use-connection", run: (page, _target, value) => { page.s.cid = value; page.el.serviceMenu.open = false; syncParameters(page); page.saveDraft(); } },
-  { attr: "data-images-new", run: (page) => { page.say(""); showCompose(page, true); } },
+  { attr: "data-images-new", run: (page) => { page.s.openerJobId = undefined; page.say(""); showCompose(page, true); } },
   { attr: "data-images-back", run: (page) => back(page) },
   { attr: "data-images-refresh", run: refresh },
   { attr: "data-images-older", run: (page, target) => whileBusy(page, target, () => loadJobs(page, page.life.signal, { older: true })) },
@@ -182,7 +187,7 @@ async function click(page: ImagesPage, event: Event): Promise<void> {
   const command = COMMANDS.find(({ attr }) => target.hasAttribute(attr));
   if (!command) return;
   try { await command.run(page, target, target.getAttribute(command.attr) ?? ""); }
-  catch (error) { page.say(messageOf(error) || uiText.text("images.error.request"), true); }
+  catch (error) { page.showFailure(error); }
 }
 
 export function installCommands(page: ImagesPage): void {
@@ -191,6 +196,6 @@ export function installCommands(page: ImagesPage): void {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: boolean }>).detail;
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
-    void openJob(page, detail.itemId, detail.quiet).catch(error => page.say(messageOf(error) || uiText.text("images.error.history"), true));
+    void openJob(page, detail.itemId, detail.quiet).catch(error => page.showFailure(error, uiText.text("images.error.history")));
   });
 }

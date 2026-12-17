@@ -1,8 +1,6 @@
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { el, messageOf, type FindPart } from "./common.js";
-
-declare const molisWorkRequest: <T>(path: string, options: { body: unknown }) => Promise<T>;
+import { el, type FindPart } from "./common.js";
 
 export interface SkillHost { q: FindPart; changed: () => void }
 
@@ -68,7 +66,8 @@ export function characterSkillClient(host: SkillHost): SkillClient {
       status.textContent = "";
       list();
     } catch (error) {
-      const original = el("span", messageOf(error)); original.translate = false;
+      const original = el("span"); original.translate = false;
+      molisWorkRequest.show(original, error, globalThis.t.text("workbench.characters.request-failed"));
       status.replaceChildren(el("span", globalThis.t.text("workbench.characters.skills-failed")), original);
     }
   };

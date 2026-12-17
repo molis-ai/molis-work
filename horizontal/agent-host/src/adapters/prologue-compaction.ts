@@ -28,7 +28,13 @@ export function createPrologueCompactor(input: {
   });
   return request => {
     input.selectPrompt?.(COMPACTION);
-    return compact(request);
+    return compact(request).catch(error => {
+      if (error?.code === "CANCELLED") throw Object.assign(error, { text_key: "workbench.assistant-stop.compaction-cancelled" });
+      if (error?.code === "CONTEXT_COMPACTION_INVALID" || error?.code === "MODEL_OUTPUT_TRUNCATED") {
+        throw Object.assign(error, { text_key: "workbench.assistant-stop.compaction-failed" });
+      }
+      throw error;
+    });
   };
 }
 

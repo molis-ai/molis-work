@@ -17,10 +17,10 @@ export const cogniaCollection: PluginSyncCollectionDefinition = {
  statusScope: "library",
   tracking: tables.map(table => ({ table, key: [{literal:'cognia'}, {literal:'knowledge'}] })),
  create(db,context){
- const key=(value:string)=>requireCognia(value===KEY,'知识同步资产不匹配');
+ const key=(value:string)=>requireCognia(value===KEY,'Unexpected knowledge sync key', { key: 'common.error.invalid' });
  return {authorizeKey(id){key(id);context.authorize();},belongsToProject(id){key(id);return false;},
   read(id){key(id);const graph=readGraph(db);validateKnowledgeGraph(graph);return {format:1,spaceId:context.spaceId,graph};},
-  apply(id,value){key(id);const w=syncObject(value);requireCognia(Object.keys(w).sort().join(',')==='format,graph,spaceId'&&w.format===1&&w.spaceId===context.spaceId,'知识同步空间或字段不匹配');const g=validateKnowledgeGraph(w.graph);
+  apply(id,value){key(id);const w=syncObject(value);requireCognia(Object.keys(w).sort().join(',')==='format,graph,spaceId'&&w.format===1&&w.spaceId===context.spaceId,'Knowledge sync envelope or space mismatch', { key: 'common.error.invalid' });const g=validateKnowledgeGraph(w.graph);
    const localPaths=new Map(db.prepare('SELECT id,body FROM cognia_sources').all().map(s=>[String(s.id),(JSON.parse(String(s.body)) as Source).locator]));
    for(const table of [...tables].reverse())db.exec(`DELETE FROM ${table}`);
    for(const d of g.domains)db.prepare('INSERT INTO cognia_domains(id,name) VALUES (?,?)').run(d.id,d.name);
@@ -36,7 +36,7 @@ export const cogniaCollection: PluginSyncCollectionDefinition = {
 /** Only immutable version bytes use the blob projection; source directories never reach this layer. */
 export const cogniaSyncProjection={
   project(_key:string,input:unknown,put:(bytes:Uint8Array)=>SyncBlobReference){const wire=syncObject(input),graph=validateKnowledgeGraph(wire.graph);return {...wire,graph:{...graph,versions:graph.versions.map(v=>({...v,data:v.data?put(Buffer.from(v.data,'base64')):''}))}};},
-  async restore(_key:string,input:unknown,read:(reference:SyncBlobReference)=>Promise<Uint8Array>){const wire=syncObject(input),graph=syncObject(wire.graph);requireCognia(Array.isArray(graph.versions)&&graph.versions.length<=100000,'知识历史清单无效');const versions=[];
+  async restore(_key:string,input:unknown,read:(reference:SyncBlobReference)=>Promise<Uint8Array>){const wire=syncObject(input),graph=syncObject(wire.graph);requireCognia(Array.isArray(graph.versions)&&graph.versions.length<=100000,'Invalid synced version list', { key: 'common.error.invalid' });const versions=[];
    for(const entry of graph.versions){const v=syncObject(entry);versions.push({...v,data:v.data===''?'':Buffer.from(await read(v.data as SyncBlobReference)).toString('base64')});}
    const result={...wire,graph:{...graph,versions}};validateKnowledgeGraph(result.graph);return result;
   },

@@ -2,6 +2,8 @@ import { OVERVIEW_REFRESH_ENTRY_KEY } from "@molis-ai/molis-work-contracts/platf
 import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { readPartitionReachSync } from "./partition-plugin-reach.js";
+import { resolveActionErrorText } from "./ui-error-words.js";
+import { storedPluginFailureText } from "./installed-recovery-errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { definitionOrigin, installIdentity, registerPluginOffHere, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
@@ -269,7 +271,7 @@ export class PartitionPluginHost {
   /** Ports of the partitions opened now, with the `open` lease each enabled plugin holds there. */
   private readonly open = new Map<string, { ports: ProjectPluginPorts; leases: Map<string, PartitionPluginLease>; off: Map<string, () => void> }>();
   /** Why a plugin did not start in a partition the last time it was asked to; cleared when it starts. */
-  private readonly failures = new Map<string, { reason: string; code: string | null; details?: Readonly<Record<string, number>> }>();
+  private readonly failures = new Map<string, Pick<ActionError, "text_key" | "text_args"> & { code: string | null; details?: Readonly<Record<string, number>> }>();
   /** The failed startup generation and the call that last attempted it. Route discovery and rendering can share a page request. */
   private readonly incompleteStarts = new Map<string, { generation: string; call: string | undefined }>();
   private installs: ReturnType<typeof openHomePluginStore> | undefined;
@@ -405,7 +407,7 @@ export class PartitionPluginHost {
 
   /** The Host starts the services (due timer, overview) and the idle sweep, and says how a partition that is not open is opened. */
   startServices(opener: PartitionOpener): void {
-    if (this.closed) throw new Error("分区插件宿主已关闭");
+    if (this.closed) throw new Error("Partition plugin host closed");
     this.opener = opener;
     // A fired entry wakes only its (plugin, partition) instance and is handed to its `onDue` (batch 108); a reminder it raises goes to the
     // person. The entry is taken off only once this succeeded (`DueTimer`): a failure is tried again.
@@ -435,7 +437,7 @@ export class PartitionPluginHost {
   /** Hands one fallen-due entry to the running instance and tells the person the reminder it raises, if any; answers whether it told one. */
   private async deliverDue(entry: DueEntryRecord): Promise<boolean> {
     const platform = this.platform(entry.plugin_id, entry.partition_id), manifest = this.manifestOf(entry.plugin_id);
-    if (!platform || !manifest) throw new ActionError("actions.plugin_unavailable", "这个插件在这里没有运行");
+    if (!platform || !manifest) throw new ActionError("actions.plugin_unavailable", "Plugin not running in this partition", { text_key: "common.error.plugin-unavailable" });
     const nowMs = Date.now();
     const late = nowMs - Date.parse(entry.due_at) > REMINDER_LATE_MS;
     const outcome = await platform.deliverDue(entry.plugin_id, {
@@ -460,7 +462,7 @@ export class PartitionPluginHost {
     const at = entry.entry_key.indexOf(":");
     if (at < 1 || !this.services) return null;
     const [library] = partitionOverviewLibraries(this.home, [{ partition_id: entry.partition_id, plugins: [{ install_id: entry.install_id, manifest }] }]);
-    if (!library) throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
+    if (!library) throw new ActionError("actions.plugin_unavailable", "Reminder read unavailable", { text_key: "workbench.partition.error.reminders-unavailable" });
     const row = await this.services.overviewRow(library, entry.entry_key.slice(0, at), entry.entry_key.slice(at + 1));
     return typeof row?.fields.title === "string" && typeof row.fields.remind_at === "string" && Date.parse(row.fields.remind_at) === Date.parse(entry.due_at)
       ? { title: row.fields.title } : null;
@@ -529,7 +531,7 @@ export class PartitionPluginHost {
   }
 
   private installDatabase() {
-    if (this.closed) throw new ActionError("actions.plugin_unavailable", "分区插件宿主已关闭");
+    if (this.closed) throw new ActionError("actions.plugin_unavailable", "Partition plugin host closed", { text_key: "common.error.unavailable" });
     return (this.installs ??= openHomePluginStore(this.home)).db;
   }
 
@@ -540,13 +542,13 @@ export class PartitionPluginHost {
   }
 
   private async start(scope: import("./partition-plugin-assembly.js").PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginInstance> {
-    if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+    if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "Partition closing", { text_key: "workbench.partition.error.closing" });
     const entry = this.entryOf(scope.plugin_id);
-    if (!entry) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
+    if (!entry) throw new ActionError("actions.plugin_unavailable", "Plugin does not run per partition", { text_key: "common.error.unavailable" });
     const entries = [entry];
     const needsOpenPartition = reason === "open" || reason === "refresh";
     const run = async (ports: ProjectPluginPorts) => {
-      if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+      if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "Partition closing", { text_key: "workbench.partition.error.closing" });
       this.noteStore(ports.store, ports.projectId);
       // A failed start of an installed plugin stays as its instance, to be recovered there (`startPartitionPluginInstance`).
       const instance = await this.startInstance(ports, scope, entries, this.installDatabase(), this.partitionPeers(scope.partition_id), {
@@ -555,7 +557,7 @@ export class PartitionPluginHost {
       });
       if (this.closed || this.releasing.has(scope.partition_id)) {
         await instance.stop().catch(() => {});
-        throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+        throw new ActionError("actions.plugin_unavailable", "Partition closing", { text_key: "workbench.partition.error.closing" });
       }
       storeHosts.set(ports.store, this);
       return instance;
@@ -565,11 +567,11 @@ export class PartitionPluginHost {
       const instance = await run(opened.ports);
       if (needsOpenPartition && (this.open.get(scope.partition_id) !== opened || this.releasing.has(scope.partition_id))) {
         await instance.stop().catch(() => {});
-        throw new ActionError("actions.plugin_unavailable", "这个分区已关闭");
+        throw new ActionError("actions.plugin_unavailable", "Partition closed", { text_key: "workbench.partition.error.closed" });
       }
       return instance;
     }
-    if (needsOpenPartition || !this.opener) throw new ActionError("actions.plugin_unavailable", "这个分区现在没有打开");
+    if (needsOpenPartition || !this.opener) throw new ActionError("actions.plugin_unavailable", "Partition not open", { text_key: "workbench.partition.error.closed" });
     return this.opener(scope.partition_id, run);
   }
 
@@ -588,17 +590,17 @@ export class PartitionPluginHost {
    * lifecycle management (`install`, `disabled`-overlay restore, `upgrade`, `uninstall`) with an open lease tracked on the partition.
    */
   async openPluginInstance(pluginId: string, partitionId: string, installId: string): Promise<PluginPlatform> {
-    if (this.closed || this.releasing.has(partitionId)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+    if (this.closed || this.releasing.has(partitionId)) throw new ActionError("actions.plugin_unavailable", "Partition closing", { text_key: "workbench.partition.error.closing" });
     const opened = this.open.get(partitionId);
-    if (!opened) throw new ActionError("actions.plugin_unavailable", "这个分区现在没有打开");
+    if (!opened) throw new ActionError("actions.plugin_unavailable", "Partition not open", { text_key: "workbench.partition.error.closed" });
     const { handle, lease } = await this.assembly.attach(pluginId, partitionId, installId, async scope => {
       if (this.closed || this.releasing.has(partitionId) || this.open.get(partitionId) !== opened) {
-        throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+        throw new ActionError("actions.plugin_unavailable", "Partition closing", { text_key: "workbench.partition.error.closing" });
       }
       const instance = await this.startInstance(opened.ports, scope, [], this.installDatabase(), this.partitionPeers(partitionId), { keepFailedInstallation: true });
       if (this.closed || this.releasing.has(partitionId) || this.open.get(partitionId) !== opened) {
         await instance.stop().catch(() => {});
-        throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+        throw new ActionError("actions.plugin_unavailable", "Partition closing", { text_key: "workbench.partition.error.closing" });
       }
       storeHosts.set(opened.ports.store, this);
       return instance;
@@ -606,7 +608,7 @@ export class PartitionPluginHost {
     if (this.closed || this.releasing.has(partitionId) || this.open.get(partitionId) !== opened) {
       lease.release();
       if (!this.open.has(partitionId)) await this.assembly.stopPlugin(pluginId, partitionId).catch(() => {});
-      throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+      throw new ActionError("actions.plugin_unavailable", "Partition closing", { text_key: "workbench.partition.error.closing" });
     }
     if (opened.leases.has(pluginId)) lease.release();
     else opened.leases.set(pluginId, lease);
@@ -661,7 +663,7 @@ export class PartitionPluginHost {
       try { await this.assembly.stopPlugin(plugin, part, reason); } catch (error) { failures.push(error); }
     }
     if (failures.length === 1) throw failures[0];
-    if (failures.length) throw new AggregateError(failures, "插件实例停止失败");
+    if (failures.length) throw new AggregateError(failures, "Failed to stop plugin instances");
   }
 
   /** Every `(plugin, partition)` instance running in this partition (built-ins, fixtures, and installed packages from one `assembly`). */
@@ -694,7 +696,7 @@ export class PartitionPluginHost {
   failure(pluginId: string, partitionId: string): { reason: string; code: string | null; details?: Readonly<Record<string, number>> } | undefined {
     const recorded = this.failures.get(JSON.stringify([pluginId, partitionId]));
     // A plugin's own instance that did not start is said in the platform's words, read in the current language; the code says why.
-    if (recorded) return { reason: uiText.text("workbench.project-plugin-stages.start-failed"), code: recorded.code, ...(recorded.details ? { details: recorded.details } : {}) };
+    if (recorded) return { reason: resolveActionErrorText(recorded) ?? uiText.text("workbench.project-plugin-stages.start-failed"), code: recorded.code, ...(recorded.details ? { details: recorded.details } : {}) };
     // An instance kept in its failed state (`startPartitionPluginInstance`): its supervisor says why, with the Runtime's code for it.
     const platform = this.assembly.started(pluginId, partitionId)?.platform, state = platform?.supervisor.state(pluginId);
     if (!platform || !state || (state.status !== "failed" && state.status !== "blocked")) return undefined;
@@ -706,7 +708,7 @@ export class PartitionPluginHost {
 
   /** The partition is open: its enabled plugins start and stay up while it does. */
   async openPartition(ports: ProjectPluginPorts): Promise<void> {
-    if (this.closed) throw new ActionError("actions.plugin_unavailable", "分区插件宿主已关闭");
+    if (this.closed) throw new ActionError("actions.plugin_unavailable", "Partition plugin host closed", { text_key: "common.error.unavailable" });
     const partitionId = ports.projectId;
     if (ports.membersWithoutCatalog === "every shipped plugin" || everyShippedPluginWithoutCatalog(this.home)) {
       mkdirSync(partitionRoot(this.home, partitionId), { recursive: true, mode: 0o700 });
@@ -790,7 +792,7 @@ export class PartitionPluginHost {
             }
             const call = currentCallId();
             if (reason !== "open" || (call !== undefined && call === pending.call)) {
-              unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: state.message ?? uiText.text("workbench.project-plugin-stages.start-failed") });
+              unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: uiText.text("workbench.project-plugin-stages.start-failed") });
               continue;
             }
             waited = true;
@@ -801,7 +803,7 @@ export class PartitionPluginHost {
               this.failures.delete(key);
               bindDeclaredDefaults(existing.platform, partitionId, opened.ports.actorId);
             } else {
-              unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: retried.message ?? uiText.text("workbench.project-plugin-stages.start-failed") });
+              unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: uiText.text("workbench.project-plugin-stages.start-failed") });
             }
           }
           continue;
@@ -828,20 +830,19 @@ export class PartitionPluginHost {
           if (startedPlatform && startedState?.status === "failed" && startedState.code !== "plugin.revoked" && startedState.code !== "plugin.state_invalid") {
             const record = startedState.install_id && startedPlatform.installRecords.get(startedState.install_id);
             if (record && record.state === "crashed") this.incompleteStarts.set(key, { generation: record.installation_generation, call: currentCallId() });
-            unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: startedState.message ?? uiText.text("workbench.project-plugin-stages.start-failed") });
+            unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: uiText.text("workbench.project-plugin-stages.start-failed") });
           } else {
             this.incompleteStarts.delete(key);
           }
         } catch (error) {
           if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
-          const reason = error instanceof Error ? error.message : String(error);
           // Which plugin in which partition, and the platform's code for why: never the plugin's own words.
           const causeCode = error instanceof ActionError ? (error.details as { code?: unknown } | undefined)?.code ?? error.code : undefined;
           const code = typeof causeCode === "string" ? causeCode : null;
           const version = error instanceof ActionError && error.details && typeof (error.details as { version?: unknown }).version === "object" && (error.details as { version?: unknown }).version !== null
             ? (error.details as { version: Readonly<Record<string, number>> }).version : undefined;
           hostLog.warn("plugins", "partition_plugin_start_failed", error, { plugin_id: pluginId, partition_id: partitionId, code });
-          this.failures.set(key, { reason, code, ...(version ? { details: version } : {}) });
+          this.failures.set(key, { code, ...(version ? { details: version } : {}), ...storedPluginFailureText(error) });
           unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: uiText.text("workbench.project-plugin-stages.start-failed") });
         }
         continue;
@@ -865,7 +866,7 @@ export class PartitionPluginHost {
           await this.assembly.stopPlugin(pluginId, partitionId);
         } catch (error) {
           if (this.open.get(partitionId) !== opened || this.closed || this.releasing.has(partitionId)) return [];
-          unfinished.push({ plugin_id: pluginId, desired_enabled: false, reason: error instanceof Error ? error.message : String(error) });
+          unfinished.push({ plugin_id: pluginId, desired_enabled: false, reason: resolveActionErrorText(error) ?? uiText.text("workbench.installed.error.stop-failed") });
           continue;
         }
       }
@@ -948,6 +949,6 @@ export class PartitionPluginHost {
     forgetInstalledPackageEntry(this.home);
     if (hosts.get(this.home) === this) hosts.delete(this.home);
     for (const [given, real] of realHomes) if (real === this.home) realHomes.delete(given);
-    if (failures.length) throw new AggregateError(failures, "分区插件宿主关闭失败");
+    if (failures.length) throw new AggregateError(failures, "Partition plugin host close failed");
   }
 }

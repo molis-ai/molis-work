@@ -50,7 +50,7 @@ export async function assistantActionPolicyView(host: MolisWorkLocalHost, store:
   if (!selected || !(await reachable(host, reference))(selected)) return undefined;
   const assertCurrent = () => {
     const current = host.inspectActionMetadata(caller, reference).find(matches);
-    if (!current || current.action !== selected.action || current.provider !== selected.provider) throw assistantErrors.conflict("能力或提供方已经变化，请刷新后再决定");
+    if (!current || current.action !== selected.action || current.provider !== selected.provider) throw assistantErrors.conflict("Action or provider changed", { key: "workbench.assistant.error.action-changed" });
   };
   const words = resolveActionLibraryWords([selected], { host, projectReaders: await projectActionLocaleReaders(host, reference) });
   assertCurrent();
@@ -60,13 +60,13 @@ export async function assistantActionPolicyView(host: MolisWorkLocalHost, store:
 export async function changeAssistantActionPolicy(host: MolisWorkLocalHost, store: AssistantStore, reference: LocalHostProjectReference,
   action: ExactActionReference, input: { expected: string; enabled?: boolean; confirm_always?: boolean }, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   const selected = await assistantActionPolicyView(host, store, reference, action);
-  if (!selected) throw assistantErrors.not_found("当前目录找不到这项能力");
+  if (!selected) throw assistantErrors.not_found("Action missing from the directory", { key: "workbench.assistant.error.action-gone" });
   return writeAssistantActionPolicy(store, selected, input, control);
 }
 
 export async function writeAssistantActionPolicy(store: AssistantStore, selected: NonNullable<Awaited<ReturnType<typeof assistantActionPolicyView>>>,
   input: { expected: string; enabled?: boolean; confirm_always?: boolean }, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
-  if (input.confirm_always !== undefined && !selected.reversible) throw assistantErrors.invalid("这项能力没有可改的确认方式");
+  if (input.confirm_always !== undefined && !selected.reversible) throw assistantErrors.invalid("Action confirmation policy is fixed", { key: "workbench.assistant.error.confirmation-fixed" });
   await control.beforeEffect();
   return store.policies.change(LOCAL_PERSON_ACTOR_ID, actionKey(selected), input, () => {
     control.assertCurrent(); selected.assertCurrent();

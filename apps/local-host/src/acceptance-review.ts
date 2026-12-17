@@ -21,7 +21,7 @@ export const ACCEPTANCE_DECIDE_ACTION = {
   provider_id: ACCEPTANCE_PROVIDER_ID,
 } as const;
 
-const missing = () => new ActionError("actions.missing", "找不到当前项目里这份交付的待审请求");
+const missing = () => new ActionError("actions.missing", "No pending delivery review in this project", { text_key: "workbench.agent-review.review-missing" });
 const same = (a: unknown, b: unknown) => canonicalJsonText(a) === canonicalJsonText(b);
 const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
 
@@ -53,7 +53,7 @@ export async function assertAcceptanceObjectReadable(
     view.capability_id === reader.capability_id
     && view.provider.provider_id === subject.provider_id
     && view.availability.available));
-  if (!readable) throw new ActionError("actions.forbidden", "没有读取原对象的权限");
+  if (!readable) throw new ActionError("actions.forbidden", "Subject read access denied", { text_key: "workbench.acceptance.error.unreadable" });
 }
 
 function checkEvidence(requestId: string, itemId: string, check: AcceptanceCheck, owner: Extract<ReviewTarget["owner"], { kind: "system"; scope: "project" }>): ReviewEvidence {
@@ -134,7 +134,7 @@ export function buildAcceptanceReviewOffer(
       returns: [],
       availability: open.length > 0
         ? { available: true }
-        : { available: false, code: "actions.conflict", reason: { literal: "当前没有待本人认可的要求" } },
+        : { available: false, code: "actions.conflict", reason: { key: "workbench.acceptance.error.nothing-to-accept" } },
     },
     ...open.map(item => ({
       id: `accept:${item.id}`,
@@ -170,29 +170,29 @@ function buildDraftAcceptanceOffer(
   const rawReturns = Array.isArray(draft.returns) ? draft.returns : null;
   const expiresAt = draft.expires_at === undefined || draft.expires_at === null ? null : typeof draft.expires_at === "string" ? draft.expires_at : undefined;
   if (!version || !rawAccepts || !rawReturns || expiresAt === undefined || (expiresAt !== null && !Number.isFinite(Date.parse(expiresAt)))) {
-    throw acceptanceErrors.invalid("审查草稿缺少有效的交付版本或要求选择");
+    throw acceptanceErrors.invalid("Invalid delivery version or requirement selection", { key: "common.error.invalid" });
   }
   const accepts = rawAccepts.map(item => {
     if (!isRecord(item) || typeof item.id !== "string" || !item.id.trim() || !Number.isSafeInteger(item.version) || Number(item.version) < 1) {
-      throw acceptanceErrors.invalid("认可项需要有效编号与版本");
+      throw acceptanceErrors.invalid("Invalid accepted requirement id or version", { key: "common.error.invalid" });
     }
     return { id: item.id.trim(), version: Number(item.version) };
   });
   const returns = rawReturns.map(item => {
     if (!isRecord(item) || typeof item.id !== "string" || !item.id.trim() || !Number.isSafeInteger(item.version) || Number(item.version) < 1
       || (item.note !== undefined && typeof item.note !== "string")) {
-      throw acceptanceErrors.invalid("退回项需要有效编号与版本");
+      throw acceptanceErrors.invalid("Invalid returned requirement id or version", { key: "common.error.invalid" });
     }
     const note = typeof item.note === "string" ? item.note.trim() : "";
     return { id: item.id.trim(), version: Number(item.version), ...(note ? { note } : {}) };
   });
   const ids = [...accepts.map(item => item.id), ...returns.map(item => item.id)];
-  if (!ids.length || new Set(ids).size !== ids.length) throw acceptanceErrors.invalid("要列出认可或退回的要求，同一项只能出现一次");
-  if (view.version !== version) throw acceptanceErrors.selection_changed("交付的版本在你看过之后变了，请按现在的版本再看一遍", { version: view.version });
+  if (!ids.length || new Set(ids).size !== ids.length) throw acceptanceErrors.invalid("Empty or duplicate requirement selection", { key: "workbench.acceptance.error.selection" });
+  if (view.version !== version) throw acceptanceErrors.selection_changed("Delivery version changed", { key: "workbench.acceptance.error.delivery-changed" }, { version: view.version });
   for (const selected of [...accepts, ...returns]) {
     const current = view.requirements.find(item => item.id === selected.id);
-    if (!current) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", { requirement_id: selected.id });
-    if (current.version !== selected.version) throw acceptanceErrors.selection_changed("有一项要求在你看过之后变了，请按现在的内容再看一遍", { requirement_id: selected.id });
+    if (!current) throw acceptanceErrors.requirement_unknown("Requirement missing from delivery", { key: "workbench.acceptance.error.requirement-missing" }, { requirement_id: selected.id });
+    if (current.version !== selected.version) throw acceptanceErrors.selection_changed("Requirement version changed", { key: "workbench.acceptance.error.requirement-changed" }, { requirement_id: selected.id });
   }
   const command: AcceptanceDecideRequest = { subject: view.subject, version, accepts, returns };
   const label = returns.length ? (accepts.length ? "提交认可与退回" : "退回所选要求") : "认可所选要求";
@@ -236,7 +236,7 @@ export function assistantLineAcceptance(ports: {
       if (!openByWork.size) return new Map();
       const assertCurrent = () => {
         rawCaller?.signal?.throwIfAborted();
-        if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭");
+        if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
       };
       const caller = await projectReviewPerson({ host: ports.localHost, project }, rawCaller?.signal, assertCurrent);
       const entry: ReadReviewEntry = { caller, ...(rawCaller?.user_action ? { action: rawCaller.user_action } : {}), assertCurrent };
@@ -252,11 +252,11 @@ export function assistantLineAcceptance(ports: {
     async decide(work, input, boundary, rawCaller) {
       const project = work.project_ref;
       const userAction = rawCaller?.user_action;
-      if (!hasProtectedWebAction(userAction)) throw new ActionError("actions.forbidden", "这项操作需要在本人决定入口批准原请求");
+      if (!hasProtectedWebAction(userAction)) throw new ActionError("actions.forbidden", "Protected approval of the original request required", { text_key: "workbench.acceptance.error.original-request" });
       const assertCurrent = () => {
         rawCaller?.signal?.throwIfAborted();
         boundary?.assertCurrent?.();
-        if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭");
+        if (ports.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
       };
       await boundary?.beforeEffect?.();
       assertCurrent();
@@ -268,7 +268,7 @@ export function assistantLineAcceptance(ports: {
       };
       const subject = acceptanceSubjectOf(work), requestId = acceptanceRequestId(subject);
       const standing = await readProjectReview(ports.localHost, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: requestId }, entry);
-      if (standing.reference.version !== input.version) throw new ActionError("actions.conflict", "待审对象、范围或选项已变化，请重新查看");
+      if (standing.reference.version !== input.version) throw new ActionError("actions.conflict", "Review subject, scope or options changed", { text_key: "workbench.acceptance.error.review-changed" });
       if (input.decision === "approve") {
         await decideProjectReview(ports.localHost, project, { reference: standing.reference, choice_id: "accept_all", request_key: userAction.message_ref }, entry);
         return true;
@@ -277,7 +277,7 @@ export function assistantLineAcceptance(ports: {
       const view: AcceptanceView = await withProjectAcceptance(ports.localHost, project, service =>
         service.read({ project_id: project.project_id, actor_id: personCaller.actor_id, person: true, session: null }, { subjects: [subject] }).views[0]!);
       const openItems = view.requirements.filter(req => req.stands_on !== null && req.person === "pending" && req.recheck !== "returned");
-      if (!view.version || !openItems.length) throw new ActionError("actions.conflict", "当前没有待退回的要求");
+      if (!view.version || !openItems.length) throw new ActionError("actions.conflict", "No pending requirements to return", { text_key: "workbench.acceptance.error.nothing-to-return" });
       const prepared = await readProjectReview(ports.localHost, project, {
         action: ACCEPTANCE_DECIDE_ACTION,
         request_id: requestId,

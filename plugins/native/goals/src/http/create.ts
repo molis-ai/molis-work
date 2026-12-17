@@ -11,7 +11,7 @@ export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
     const body = context.body;
     const requiredText = (name: string): string => {
       const result = typeof body[name] === "string" ? body[name].trim() : "";
-      if (!result) throw new ActionError("actions.input_invalid", `${name} 不能为空`);
+      if (!result) throw new ActionError("actions.input_invalid", `Missing required goal field ${name}`, { text_key: "goals.error.goal.title-required" });
       return result;
     };
     const optionalText = (name: string): string | undefined => {
@@ -21,7 +21,7 @@ export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
     const draftText = (name: string): string => typeof body[name] === "string" ? body[name].trim() : "";
     const priority = body.priority == null ? undefined : Number(body.priority);
     if (priority != null && (!Number.isFinite(priority) || priority < 0 || priority > 100)) {
-      return goalsFailure(new ActionError("actions.input_invalid", "priority 必须是 0 到 100 的数字"));
+      return goalsFailure(new ActionError("actions.input_invalid", "Goal priority must be a number from 0 to 100", { text_key: "goals.error.priority-invalid" }));
     }
     const acceptanceStatements = [
       ...new Set(

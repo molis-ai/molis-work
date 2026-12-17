@@ -150,7 +150,7 @@ else process.exit(1);`);
   assert.doesNotMatch(JSON.stringify([finished, cli, checked]), /private-key/);
   assert.equal((await identify())?.ok, true);
   writeFileSync(join(fake.state, "secret"), "");
-  await assert.rejects(inspectCliConnection(home.home, cli.connection.connection_id), /账号身份/);
+  await assert.rejects(inspectCliConnection(home.home, cli.connection.connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.cli-identity" });
   assert.deepEqual(fake.calls().at(-1), [...pinned.identity]);
   const last = () => withConnectorConnections(home.home, store => lastConnectorCheck(store, connection_id));
   const previous = last();
@@ -254,5 +254,5 @@ test("S-connector-account-handle changing the credential form requires confirmat
   assert.equal(pending(), false);
   register("Account", "|");
   assert.equal(pending(), true);
-  await assert.rejects(inspectApiConnection(home.home, connection_id), /确认服务地址/);
+  await assert.rejects(inspectApiConnection(home.home, connection_id), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.confirm-address" });
 });

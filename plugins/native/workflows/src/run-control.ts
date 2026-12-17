@@ -15,13 +15,13 @@ export function createWorkflowRunControls(read: WorkflowsStores["read"]) {
       }, beforeEffect: async () => {
         await original.beforeEffect(); signal.throwIfAborted();
         const status = read(store => store.instance(id).status);
-        if (status === "stopped") throw new ActionError("actions.cancelled", "这一次已结束，未提交的步骤已取消");
+        if (status === "stopped") throw new ActionError("actions.cancelled", "Workflow run stopped before commit", { text_key: "workflows.error.run-cancelled" });
         original.assert_authority_current?.(); signal.throwIfAborted();
       } };
       return { caller, release() { calls.delete(controller); if (!calls.size) running.delete(id); } };
     },
     stop(id: string) {
-      for (const controller of running.get(id) ?? []) controller.abort(new ActionError("actions.cancelled", "这一次已结束，未提交的步骤已取消"));
+      for (const controller of running.get(id) ?? []) controller.abort(new ActionError("actions.cancelled", "Workflow run stopped before commit", { text_key: "workflows.error.run-cancelled" }));
     },
   };
 }

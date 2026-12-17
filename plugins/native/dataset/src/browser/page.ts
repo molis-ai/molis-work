@@ -37,7 +37,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
 
 const initialState = (): DatasetState => ({
   records: [], selected: null, read: null, saveTimer: undefined, editRev: 0, savedRev: 0, saveRun: null, saveError: null, busy: false,
-  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, renderedRowIds: new Set(), rowWindow: 0, windowFor: "",
+  aiAvailable: false, aiUnavailableReason: "", editorSeq: 0, listSeq: 0, renderedRowIds: new Set(), rowWindow: 0, windowFor: "", columnAttempt: null,
 });
 
 const notInstalled = (name: string) => () => { throw new Error(`Dataset page: ${name} is not installed`); };
@@ -47,6 +47,20 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
   const readText = uiText.text, el = elementsOf(bench);
   const page: DatasetPage = {
     host, scope, readText, el, s: initialState(), request: datasetRequest(host, scope), api: "/datasets",
+    showFailure(error, fallback = readText("dataset.error.request"), steps, reply) {
+      const { note } = el;
+      if (!scope.alive || !note) return;
+      note.hidden = false;
+      molisWorkRequest.show(note, error, fallback, steps);
+      if (reply !== undefined) {
+        const original = document.createElement("span");
+        original.className = "dataset-ai-reply";
+        original.textContent = reply;
+        note.append(original);
+      }
+      note.classList.add("is-error");
+      note.scrollIntoView({ block: "nearest" });
+    },
     showNote(text, isError, reply) {
       const { note } = el;
       if (!scope.alive || !note) return;

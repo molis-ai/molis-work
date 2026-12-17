@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type ActionDefinition, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type BoundActionClient, type HostOfferedOriginalFile } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SecretDecision } from "./context-onboarding-action-schema.js";
 import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import type { Readable } from "node:stream";
@@ -7,12 +7,12 @@ import { fencedMaterials, type OwnedPrompt, type PromptCall } from "@molis-ai/mo
 import { ONBOARDING_NOTES, ONBOARDING_PROPOSAL } from "./agent-definitions/system-prompts.js";
 import { createHash, randomUUID } from "node:crypto";
 import {
+  presentContextJourney,
   withContextJourneys,
   type CallTiming,
   type ContextJourney,
   type ContextReference,
 } from "./context-onboarding-store.js";
-import { expiredMailOAuthMessage } from "./connectors/oauth.js";
 import { codeRoot, contextFilePath, contextSources, type readContextSource } from "./context-onboarding-sources.js";
 import {
   classifyContextModelFailure,
@@ -37,7 +37,7 @@ import {
   stagedJourneyIds,
 } from "./context-onboarding-staging.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
-import { ONBOARDING_TEXT_MODEL_MISSING, onboardingTextModel, type OnboardingModelAnswer, type TextModelPort } from "./configured-text-port.js";
+import { onboardingTextModel, type OnboardingModelAnswer, type TextModelPort } from "./configured-text-port.js";
 import { sessionReadRefusal } from "./context-onboarding-sessions.js";
 import { readContextMaterials, type SessionReadGuard } from "./context-onboarding-read.js";
 import { partTitle, textParts } from "./context-onboarding-parts.js";
@@ -48,7 +48,7 @@ import { descriptionFromSummary, setProjectDescription } from "./project-arrival
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "./host-log.js";
-import { contextOnboardingErrors } from "./context-onboarding-errors.js";
+import { contextFailure, contextOnboardingErrors } from "./context-onboarding-errors.js";
 import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
@@ -86,24 +86,28 @@ const key = (home: string, id: string) => home + ":" + id;
 const STALE_EPOCH = Symbol("stale_epoch");
 
 export function readContextJourney(home: string, id: string, expectedProject?: string | null): ContextJourney {
+  return presentContextJourney(loadContextJourney(home, id, expectedProject));
+}
+
+function loadContextJourney(home: string, id: string, expectedProject?: string | null): ContextJourney {
   const journey = withContextJourneys(home, store => store.get(id));
   if (expectedProject !== undefined && (journey.existing ? journey.project_id : null) !== expectedProject) {
-    throw new Error(uiText.text("workbench.context-onboarding.request-failed-try-again"));
+    throw contextOnboardingErrors.invalid("Journey project mismatch", { key: "common.error.invalid" });
   }
   if (journey.staging_removed && journey.phase !== "complete") {
     journey.requires_reselection = true;
-    journey.error = "这轮整理超过 30 天没有继续，暂存的文件已清理以腾出空间。原记录已保留，请重新选择资料开始一轮整理。";
+    journey.failure = { code: "actions.expired", text_key: "common.error.conflict" };
     return journey;
   }
   if (journey.oauth_status === "pending" && Date.now() > (journey.oauth_expires_at ?? Date.parse(journey.updated_at) + 10 * 60_000)) {
     journey.oauth_status = "failed";
     journey.auto_start = false;
-    journey.error = expiredMailOAuthMessage(home, journey);
+    journey.failure = { code: "actions.reauthorize", text_key: "common.error.connection-required" };
     withContextJourneys(home, store => store.save(journey));
   }
   if (["reading", "adopting"].includes(journey.phase) && !running.has(key(home, id))) {
     journey.phase = "failed";
-    journey.error = journey.adoption ? "项目保存已中断，确认的内容仍在。可以继续保存。" : "上次整理已中断，已读取的材料仍在。可以继续。";
+    journey.failure = { code: "actions.stopped", text_key: "common.error.unavailable" };
     withContextJourneys(home, store => store.save(journey));
   }
   return journey;
@@ -144,9 +148,9 @@ function keepPreviousSummary(journey: ContextJourney): void {
 }
 
 export function selectContextSources(home: string, id: string, input: Record<string, unknown>): ContextJourney {
-  const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
-  if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("整理已经开始；请返回清单调整范围");
+  const journey = loadContextJourney(home, id);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("Cannot change the selection after processing started", { key: "common.error.invalid" });
   journey.sources = contextSources(input.sources).map(next => {
     const previous = journey.sources.find(s => s.kind === next.kind);
     return mergeSourceIncrementally(previous, next);
@@ -163,7 +167,7 @@ export function selectContextSources(home: string, id: string, input: Record<str
     journey.oauth_status = "cancelled";
     journey.auto_start = false;
   }
-  return withContextJourneys(home, store => store.save(journey));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
 }
 
 /**
@@ -182,10 +186,10 @@ export async function decideContextSecret(
 ): Promise<ContextJourney> {
   guard.assertCurrent();
   const { key: sKey, decision } = input;
-  if (!isStagedDigest(sKey)) throw contextOnboardingErrors.invalid("密钥处理选项无效");
-  const snapshot = readContextJourney(home, id);
-  if (snapshot.requires_reselection) throw contextOnboardingErrors.invalid(snapshot.error!);
-  if (snapshot.adoption || snapshot.phase === "complete") throw contextOnboardingErrors.invalid("当前正在保存或已经采用，不能更改来源");
+  if (!isStagedDigest(sKey)) throw contextOnboardingErrors.invalid("Invalid secret handling choice", { key: "common.error.invalid" });
+  const snapshot = loadContextJourney(home, id);
+  if (snapshot.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (snapshot.adoption || snapshot.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
   const { prepared } = await prepareHeldSecretDecision(home, snapshot, sKey, decision, guard.signal);
   await guard.beforeEffect();
   const staged = prepared ? await stageHeldSecretDecision(home, id, prepared, guard.assertCurrent) : undefined;
@@ -197,13 +201,13 @@ export async function decideContextSecret(
     controllers.delete(k);
     running.delete(k);
   }
-  const journey = wasRunning ? withContextJourneys(home, store => store.get(id)) : readContextJourney(home, id);
+  const journey = wasRunning ? withContextJourneys(home, store => store.get(id)) : loadContextJourney(home, id);
   if (journey.staging_removed && journey.phase !== "complete") {
     journey.requires_reselection = true;
-    journey.error = "这轮整理超过 30 天没有继续，暂存的文件已清理以腾出空间。原记录已保留，请重新选择资料开始一轮整理。";
+    journey.failure = { code: "actions.expired", text_key: "common.error.conflict" };
   }
-  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
-  if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("当前正在保存或已经采用，不能更改来源");
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
   journey.epoch = (journey.epoch ?? 0) + 1;
   commitHeldSecretDecision(journey, sKey, decision, staged);
   const selected = journey.sources.filter(s => s.selected);
@@ -216,7 +220,7 @@ export async function decideContextSecret(
     keepPreviousSummary(journey);
     journey.phase = "failed";
   } else if (!reorganize && decision === "exclude" && journey.phase === "failed" && !remainingHeld && !hasReadable) {
-    journey.error = "已排除疑似密钥文件；当前没有其余可读材料，请返回调整来源或直接创建空白项目。";
+    journey.failure = { code: "onboarding.context.invalid", text_key: "common.error.invalid" };
     journey.failure_kind = null;
   }
   withContextJourneys(home, store => store.save(journey));
@@ -229,21 +233,21 @@ export async function decideContextSecret(
  * `assertCurrent` is the original call, asked again once the whole file is here (C-09).
  */
 export async function stageContextFile(home: string, id: string, path: unknown, body: Readable | Buffer, assertCurrent?: () => void): Promise<{ path: string; staged: string; size_bytes: number }> {
-  const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
-  if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("整理已经开始；请返回清单调整范围");
+  const journey = loadContextJourney(home, id);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.phase !== "selecting" || journey.adoption) throw contextOnboardingErrors.invalid("Cannot change the selection after processing started", { key: "common.error.invalid" });
   const name = contextFilePath(path);
   const staged = await stageContextUpload(home, id, body, assertCurrent).catch(error => {
-    throw diskFull(error) ? contextOnboardingErrors.invalid("磁盘空间不足，这份文件没有存下。腾出空间后再上传。") : error;
+    throw diskFull(error) ? contextOnboardingErrors.invalid("Disk full while staging upload", { key: "common.error.invalid" }) : error;
   });
   return { path: name, staged: staged.sha256, size_bytes: staged.size_bytes };
 }
 /** The whole text read out of one of this round's materials (the cite dialog shows it); only a material of this journey. */
 export async function contextReferenceText(home: string, id: string, sha256: string): Promise<string> {
-  const journey = readContextJourney(home, id);
+  const journey = loadContextJourney(home, id);
   const refs = [...journey.summary?.references ?? [], ...journey.sources.flatMap(s => [...(s.references ?? []), ...(s.reused_references ?? [])])];
   const ref = isStagedDigest(sha256) ? refs.find(r => r.text?.sha256 === sha256) : undefined;
-  if (!ref) throw contextOnboardingErrors.invalid("找不到这份材料的正文");
+  if (!ref) throw contextOnboardingErrors.invalid("Material reference missing", { key: "common.error.invalid" });
   return readStagedText(home, id, ref.text);
 }
 
@@ -255,36 +259,36 @@ export async function contextReferenceText(home: string, id: string, sha256: str
  */
 export function reopenContextJourney(home: string, id: string): ContextJourney {
   const existing = withContextJourneys(home, store => store.get(id));
-  if (existing.adoption || existing.phase === "complete") throw contextOnboardingErrors.invalid("当前正在保存或已经采用，不能更改来源");
+  if (existing.adoption || existing.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
   const k = key(home, id);
   if (running.has(k)) {
     controllers.get(k)?.abort();
     controllers.delete(k);
     running.delete(k);
   }
-  const journey = readContextJourney(home, id);
-  if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("当前正在保存或已经采用，不能更改来源");
+  const journey = loadContextJourney(home, id);
+  if (journey.adoption || journey.phase === "complete") throw contextOnboardingErrors.invalid("Cannot change sources during or after adoption", { key: "common.error.invalid" });
   journey.epoch = (journey.epoch ?? 0) + 1;
   journey.phase = "selecting";
-  journey.error = null;
+  journey.failure = undefined;
   journey.failure_kind = null;
   journey.auto_start = false;
-  return withContextJourneys(home, store => store.save(journey));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
 }
 
 export function startContextJourney(home: string, id: string, ports: ContextOnboardingPorts): ContextJourney {
   const k = key(home, id);
   if (running.has(k)) return readContextJourney(home, id);
-  const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
-  if (journey.phase === "complete" || (journey.phase === "review" && journey.summary)) return journey;
-  if (journey.adoption) throw contextOnboardingErrors.invalid("已确认项目内容，请继续保存项目");
-  if (!journey.sources.some(s => s.selected)) throw contextOnboardingErrors.invalid("请选择至少一个来源，或创建空白项目");
+  const journey = loadContextJourney(home, id);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.phase === "complete" || (journey.phase === "review" && journey.summary)) return presentContextJourney(journey);
+  if (journey.adoption) throw contextOnboardingErrors.invalid("Project adoption already confirmed", { key: "common.error.invalid" });
+  if (!journey.sources.some(s => s.selected)) throw contextOnboardingErrors.invalid("No source selected", { key: "common.error.invalid" });
   const runEpoch = (journey.epoch ?? 0) + 1;
   journey.epoch = runEpoch;
   keepPreviousSummary(journey);
   journey.phase = "reading";
-  journey.error = null;
+  journey.failure = undefined;
   journey.failure_kind = null;
   journey.late_ignored = null;
   journey.auto_start = false;
@@ -300,7 +304,7 @@ export function startContextJourney(home: string, id: string, ports: ContextOnbo
       if (controllers.get(k) === controller) controllers.delete(k);
     });
   running.set(k, job);
-  return journey;
+  return presentContextJourney(journey);
 }
 
 export async function waitContextJourney(home: string, id: string): Promise<ContextJourney> {
@@ -325,23 +329,23 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     journey.last_read_paths = readScopePathTags(home, selectedSources);
     if (sessionSource && !sessionGuard) {
       for (const ref of sessionSource.references ?? []) ref.used_in_summary = false;
-      if (sessionSource.error) journey.drafts = undefined;
+      if (sessionSource.failure) journey.drafts = undefined;
     }
     const unique = deduplicateSelectedReferences(selectedSources.filter(source => source !== sessionSource || sessionGuard));
     save();
     if (!unique.length) {
       // The sessions were the round's material and could not be read (the permit is off, say): the organizing does not run, and says why.
-      const refused = selectedSources.find(s => s.kind === "sessions" && s.error);
-      if (refused && journey.existing) throw new Error(refused.error);
+      const refused = selectedSources.find(s => s.kind === "sessions" && s.failure);
+      if (refused?.failure && journey.existing) throw new ActionError(refused.failure.code, "Session source refused", refused.failure);
       if (selectedSources.some(s => s.held_secrets?.length)) {
-        throw new Error("检测到疑似密钥文件，默认未发送给模型；请先选择只发变量名、不发或原样发送。");
+        throw contextOnboardingErrors.invalid("Secret handling choice required", { key: "common.error.invalid" });
       }
-      throw new Error("还没有读到正文，请检查来源范围后重试");
+      throw contextOnboardingErrors.invalid("No readable source text", { key: "common.error.invalid" });
     }
     const ai = await onboardingTextModel(home, ports.model);
     signal.throwIfAborted();
     journey.model = ai.runtimeLabel ?? null; save();
-    if (!ai.completeText) { journey.needs_model = true; throw new Error(ai.unavailableReason ?? ONBOARDING_TEXT_MODEL_MISSING); }
+    if (!ai.completeText) { journey.needs_model = true; throw new ActionError("actions.model_required", "No text model for onboarding", { text_key: "common.error.model-required" }); }
     reachedModel = true;
     // Drafts come from the same materials, beside the overview; a failure there never stops the overview.
     const drafts = draftFromMaterials(home, journey, unique, signal, ports, save, sessionGuard);
@@ -364,7 +368,7 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     journey.scope_delta = null;
     journey.failure_kind = null;
     journey.phase = "review";
-    journey.error = null;
+    journey.failure = undefined;
     save();
   } catch (error) {
     if (error === STALE_EPOCH || !isCurrent()) {
@@ -383,13 +387,12 @@ async function organize(home: string, journey: ContextJourney, runEpoch: number,
     if (signal.aborted) return;
     const sessionError = sessionSource && sessionReadRefusal(error);
     if (sessionError) {
-      sessionSource.error = sessionError;
+      sessionSource.failure = sessionError;
       journey.drafts = undefined;
     }
-    // Whole characters, not UTF-16 units: unit 600 can fall inside a two-unit character. The first slice bounds what is spread.
     journey.phase = "failed";
     journey.failure_kind = classifyContextModelFailure(error, journey.needs_model === true);
-    journey.error = sessionError || (error instanceof Error ? [...error.message.slice(0, 1_200)].slice(0, 600).join("") : "整理失败，材料已保留");
+    journey.failure = sessionError ?? contextFailure(error);
     withContextJourneys(home, store => {
       const cur = store.find(journey.id);
       if (cur && (cur.epoch ?? 0) === runEpoch) store.save(journey);
@@ -526,7 +529,7 @@ async function summarizeContext(
       // The round did not get shorter, so another one would not end. Every note stays staged as the model wrote it (decision 70: paid
       // for); a retry, the person's choice, asks again only for the batches whose notes were no shorter than what they read.
       checkpoint.redo = notes.filter(note => !note.shrank).map(note => note.key); checkpoint.completed = 0; save();
-      throw contextOnboardingErrors.notes_not_shorter("模型未能归纳长材料：这一轮的笔记没有比原文短。写好的笔记都已保留；重试只重新整理没变短的几批，也可以更换模型。");
+      throw contextOnboardingErrors.notes_not_shorter("Summary notes did not shrink", { key: "common.error.upstream" });
     }
     evidence = () => noteEvidence(home, journey.id, notes);
   }
@@ -627,24 +630,23 @@ async function draftFromMaterials(
     drafts.status = "ready";
   } catch (error) {
     if (error === STALE_EPOCH || signal.aborted) return;
-    // Whole characters, not UTF-16 units: unit 300 can fall inside a two-unit character. The first slice bounds what is spread.
-    drafts.status = "failed"; drafts.error = error instanceof Error ? [...error.message.slice(0, 600)].slice(0, 300).join("") : "待办草稿没整理成";
+    drafts.status = "failed"; drafts.failure = contextFailure(error);
   }
   save();
 }
 
 export async function adoptContextJourney(home: string, id: string, input: Record<string, unknown>, ports: ContextOnboardingPorts): Promise<ContextJourney> {
   if (running.has(key(home, id))) { await running.get(key(home, id)); return readContextJourney(home, id); }
-  const journey = readContextJourney(home, id);
-  if (journey.requires_reselection) throw contextOnboardingErrors.invalid(journey.error!);
-  if (journey.phase === "complete") return journey;
+  const journey = loadContextJourney(home, id);
+  if (journey.requires_reselection) throw contextOnboardingErrors.invalid("Staged files expired", { key: "common.error.invalid" });
+  if (journey.phase === "complete") return presentContextJourney(journey);
   if (!journey.adoption && input.blank !== true && !(journey.phase === "review" && journey.summary)
-    && !(input.materials_only === true && journey.phase === "failed" && journey.sources.some(s => s.selected && s.references?.length))) throw contextOnboardingErrors.invalid("请先完成整理");
+    && !(input.materials_only === true && journey.phase === "failed" && journey.sources.some(s => s.selected && s.references?.length))) throw contextOnboardingErrors.invalid("Onboarding round is not ready for adoption", { key: "common.error.invalid" });
   const title = journey.adoption?.title ?? (typeof input.title === "string" ? input.title.trim() : "");
   const body = journey.adoption?.body ?? (input.blank === true ? "" : typeof input.body === "string" ? input.body.trim() : journey.summary?.body ?? "");
-  if (!title) throw contextOnboardingErrors.invalid("请输入项目名称");
+  if (!title) throw contextOnboardingErrors.invalid("Project name is required", { key: "common.error.invalid" });
   // A round for an existing project only adds what it read: no blank start, and no folder handed on as a new project's.
-  if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw contextOnboardingErrors.invalid("给已有项目补的材料只能采用整理结果");
+  if (journey.existing && !journey.adoption && (input.blank === true || typeof input.take === "string")) throw contextOnboardingErrors.invalid("Existing project requires the organized result", { key: "common.error.invalid" });
   // The round ends by writing down that onboarding is done. A record this build may not replace refuses here, before the accepted text is
   // kept or anything is made: the person stays where they were, with no project left behind (upgrade-chain-design §2.6).
   assertOnboardingWritable(home);
@@ -654,7 +656,7 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   // no choice, nothing is made and the person is told before the project exists.
   const chosen = journey.adoption?.documents ? undefined : chosenTaker(ports, "documents", typeof input.documents_taker === "string" ? input.documents_taker : undefined);
   const documents = journey.adoption?.documents ?? (chosen && { plugin_id: chosen.plugin_id });
-  if (!documents) throw contextOnboardingErrors.invalid((ports.takers?.("documents").length ?? 0) > 1 ? "请先选择用哪个插件保存文档" : "没有能保存文档的插件，项目没有建；装上一个能保存文档的插件后再继续");
+  if (!documents) throw contextOnboardingErrors.invalid((ports.takers?.("documents").length ?? 0) > 1 ? "Document plugin selection required" : "No document plugin available", { key: "common.error.invalid" });
   // Only drafts this round made can be kept, however many batches there were.
   const kept = Array.isArray(input.keep) ? input.keep.filter((value): value is string => typeof value === "string") : [];
   const drafted = new Set(journey.drafts?.batches.flatMap(batch => batch.snapshot?.candidates.map(candidate => candidate.candidate_id) ?? []) ?? []);
@@ -663,10 +665,10 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
   // round read it, never a path from the request (ONB-44, batch12-design §7.3).
   const wanted = typeof input.take === "string" && input.blank !== true ? input.take : null;
   const taker = wanted ? ports.takers?.("code_root").find(one => one.plugin_id === wanted) : undefined, root = wanted ? codeRoot(journey) : null;
-  if (wanted && !journey.adoption && !(taker && root)) throw contextOnboardingErrors.invalid("这个文件夹不能这样交出去：只有你自己选的、顶层有项目文件的文件夹，交给声明了能接手的插件");
+  if (wanted && !journey.adoption && !(taker && root)) throw contextOnboardingErrors.invalid("Folder does not qualify for handoff", { key: "common.error.invalid" });
   journey.adoption ??= { title, body, blank: input.blank === true, keep, ...(taker && root ? { take: { plugin_id: taker.plugin_id, surface: taker.surface, code_root: root } } : {}) };
   journey.adoption.documents ??= documents;
-  journey.phase = "adopting"; journey.error = null;
+  journey.phase = "adopting"; journey.failure = undefined;
   withContextJourneys(home, store => store.save(journey));
   // The person brings their own materials in (design §3「用户导入」): everything this adoption records, the actions it calls included, is an
   // import, kept apart from work done in the project later. The scope ends with the adoption.
@@ -699,12 +701,12 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       });
       // The chooser introduces the new project in the words the person accepted (a blank start has none). Safe to repeat.
       if (!journey.adoption!.blank && !journey.existing) setProjectDescription(home, journey.project_id, descriptionFromSummary(journey.adoption!.body));
-      if (!ports.actions) throw new Error("当前环境没有提供动作服务，已确认内容仍保留");
+      if (!ports.actions) throw new ActionError("actions.service_unavailable", "Adoption requires the action service", { text_key: "common.error.unavailable" });
       const client = await ports.actions(home, journey.project_id);
       const adoption = journey.adoption!, drafter = adoption.keep?.length && !journey.existing ? journey.drafts?.plugin_id : undefined;
       const actions = Object.assign(client, { forOriginal: (path: string) => ports.actions!(home, journey.project_id, { path, install_id: ARTIFACTS_PLUGIN_ID }) });
       const documentsTaker = ports.takers?.("documents").find(one => one.plugin_id === journey.adoption!.documents!.plugin_id);
-      if (!documentsTaker || !ports.take) throw new Error("保存文档的插件现在不可用，已确认内容仍保留；稍后可以继续保存");
+      if (!documentsTaker || !ports.take) throw new ActionError("actions.plugin_unavailable", "Document plugin unavailable during adoption", { text_key: "common.error.unavailable", recovery: "retry_save" });
       // The person's press is recorded as their agreement only once every check above passed, so a round that stops here leaves no allow.
       await ports.consent?.(home, journey.project_id, [adoption.documents!.plugin_id, ...(drafter ? [drafter] : []),
         ...(adoption.take && !journey.existing ? [adoption.take.plugin_id] : [])]);
@@ -713,13 +715,13 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
       await keepDrafts(home, journey, ports);
       await handToTaker(home, journey, handed, ports);
       if (!journey.existing) completeMolisWorkOnboarding(home, journey.project_id);
-      journey.phase = "complete"; journey.error = null;
+      journey.phase = "complete"; journey.failure = undefined;
       // The project now holds the materials; what the round staged goes. The project is made either way: a staging that cannot be
       // removed now is only space, and must not turn a finished project back into a failure.
       await removeJourneyStaging(home, id).catch(error => hostLog.warn("onboarding", "staging_not_removed", error));
     } catch (error) {
       journey.phase = "failed";
-      journey.error = diskFull(error) ? "磁盘空间不足，项目没有保存完；确认的内容仍在。腾出空间后可以继续保存。" : error instanceof Error ? error.message : "项目保存未完成，请重试";
+      journey.failure = diskFull(error) ? { code: "onboarding.context.disk_full", text_key: "common.error.unavailable" } : contextFailure(error);
     }
     withContextJourneys(home, store => store.save(journey));
   })).finally(() => running.delete(key(home, id)));
@@ -728,9 +730,9 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
 }
 
 export function updateContextDraft(home: string, id: string, input: Record<string, unknown>): ContextJourney {
-  const journey = readContextJourney(home, id);
-  if (journey.phase !== "review" || !journey.summary || journey.adoption) throw contextOnboardingErrors.invalid("这份摘要暂时不能修改");
-  if (typeof input.title !== "string" || typeof input.body !== "string") throw contextOnboardingErrors.invalid("摘要内容无效");
+  const journey = loadContextJourney(home, id);
+  if (journey.phase !== "review" || !journey.summary || journey.adoption) throw contextOnboardingErrors.invalid("Summary is not editable", { key: "common.error.invalid" });
+  if (typeof input.title !== "string" || typeof input.body !== "string") throw contextOnboardingErrors.invalid("Invalid summary fields", { key: "common.error.invalid" });
   journey.summary.title = input.title; journey.summary.body = input.body;
-  return withContextJourneys(home, store => store.save(journey));
+  return presentContextJourney(withContextJourneys(home, store => store.save(journey)));
 }

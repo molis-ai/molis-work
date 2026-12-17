@@ -11,17 +11,17 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
   const assertParent = () => {
     const role = authority.manifest.roles.find(one => one.role_id === parent.role_id);
     if (!role || (role.execution ?? "read-only") !== parent.execution || parent.host_tools.some(tool => !role.host_tools?.includes(tool))) {
-      throw agentErrors.role_execution_exceeded("原父角色或工具权限已不可用");
+      throw agentErrors.role_execution_exceeded("Parent role or tool permission is no longer available", { key: "workbench.agent-host.error.parent-unavailable" });
     }
     const character = parent.character;
     if (character) {
       const declared = authority.manifest.characters;
       if (declared?.selection !== "optional-role" || declared.scope !== "owner" || !declared.role_ids.includes(parent.role_id) || !authority.readCharacter) {
-        throw agentErrors.role_execution_exceeded("原角色已不可用");
+        throw agentErrors.role_execution_exceeded("Original role is no longer available", { key: "workbench.agent-host.error.role-unavailable" });
       }
       const current = authority.readCharacter(character.ref, owner.actor_id);
       if (!currentCharacterMatches(character, current, owner.project_id, owner.actor_id)) {
-        throw agentErrors.role_execution_exceeded("原角色已不可用");
+        throw agentErrors.role_execution_exceeded("Original role is no longer available", { key: "workbench.agent-host.error.role-unavailable" });
       }
     }
   };
@@ -31,19 +31,19 @@ export function subagentExecution(authority: AgentStartAuthority, runtimeId: str
     const current = declaration?.parent_role_ids.includes(parent.role_id)
       ? declaration.roles.find(one => one.role_id === role.role_id && (!one.parent_role_ids || one.parent_role_ids.includes(parent.role_id))) : undefined;
     if (!current || (current.execution ?? "read-only") !== role.execution || role.host_tools.some(tool => !current.host_tools?.includes(tool))) {
-      throw agentErrors.role_execution_exceeded("原子角色或工具权限已不可用");
+      throw agentErrors.role_execution_exceeded("Child role or tool permission is no longer available", { key: "workbench.agent-host.error.child-unavailable" });
     }
   };
   return {
     beforeStart: async () => { await authority.beforeStart?.(); assertParent(); },
-    assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); assertParent(); },
-    beforeDispatch: async () => { const fence = await authority.beforeDispatch?.(); assertParent(); return () => { requireSynchronous(fence?.(), "最终派发检查必须同步完成"); assertParent(); }; },
+    assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); assertParent(); },
+    beforeDispatch: async () => { const fence = await authority.beforeDispatch?.(); assertParent(); return () => { requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); assertParent(); }; },
     assertBeforeDispatch: () => { requireSynchronous(authority.assertBeforeDispatch?.()); assertParent(); },
     assertSubagent,
     async subagentGateway(role, session) {
       assertSubagent(role);
       if (!["read-only", "operate"].includes(role.execution) || !authority.actions) {
-        throw agentErrors.role_execution_exceeded("原子角色或工具权限已不可用");
+        throw agentErrors.role_execution_exceeded("Child role or tool permission is no longer available", { key: "workbench.agent-host.error.child-unavailable" });
       }
       const granted = await authority.actions(runtimeId, undefined, session, { consumer: "agent", named: structuredClone(authority.skillCatalog?.named ?? []), round: randomUUID() });
       // The child has its own session context and may use ordinary authorized actions/reviews. The parent's delegation,

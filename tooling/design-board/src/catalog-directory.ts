@@ -133,6 +133,6 @@ const chapterOf = new Map(Object.entries(CATALOG_DIRECTORY).flatMap(([chapter, t
 
 export function catalogTitleKey(id: string): string {
   const chapter = chapterOf.get(id);
-  if (!chapter) throw new Error(`组件板缺少 ${id} 的标题。`);
+  if (!chapter) throw new Error(`Board chapter ${id} has no title`);
   return CATALOG_DIRECTORY[chapter]![id]!;
 }

@@ -62,26 +62,26 @@ export function assertInstallIdentity(
   const { definition } = input, manifest = definition.manifest, id = manifest.plugin_uuid;
   assertConsentsDeclared(manifest, input.consents ?? []);
   if (definition.package_digest !== undefined && definition.execution !== "sandbox") {
-    throw pluginErrors.in_process_denied("安装包只能在隔离的扩展进程里运行");
+    throw pluginErrors.in_process_denied("Installed packages must run in the extension process", { key: "common.error.invalid" });
   }
   if (ownsDefinition(owners, definition)) {
     // The Host agrees to an owned definition's declarations on its build's behalf: that holds only for code shipped with the build,
     // never for an installed package carrying a `package_digest` (a wiring slip would otherwise agree to a package's default wirings).
     // Shipped built-in plugins run in the confined ExtensionHost (`execution: "sandbox"`, no `package_digest`) alongside packages.
-    if (definition.package_digest !== undefined) throw pluginErrors.grant_denied("装进来的代码包不能登记成宿主构建拥有的代码");
+    if (definition.package_digest !== undefined) throw pluginErrors.grant_denied("An installed package cannot claim build ownership", { key: "common.error.invalid" });
     return true;
   }
   assertIdUnowned(id, owners);
   // A bundled UUID is first installed from the release directory. Later starts select the bytes in its approved install row.
   if (release.has(id) && (definition.execution !== "sandbox" || !definition.package_digest || (definition.package_digest !== approvedDigest && !release.matches(id, definition.package_digest)))) {
-    throw pluginErrors.id_namespace_conflict(`插件 ${id} 是本次发布随包带的，只能从随包的那一份安装`);
+    throw pluginErrors.id_namespace_conflict(`Only the bundled release of plugin ${id} can be installed`, { key: "workbench.plugin-runtime.error.bundled-only" });
   }
   if ((definition.execution ?? "host") === "host" && inProcess && !inProcess.admit.has(definitionOrigin(definition))) {
-    throw pluginErrors.in_process_denied("在宿主进程里运行的代码只给随宿主发布的插件：别处来的插件要装成代码包，在扩展进程里运行（开发目录与测试夹具是宿主代码逐个放行的例外）");
+    throw pluginErrors.in_process_denied("Plugin is not admitted for in-process execution", { key: "common.error.invalid" });
   }
   // C-10 / S-80: an unowned personal package must run outside the Host process.
   if (manifest.runtime?.scope === "home" && definition.execution !== "sandbox") {
-    throw pluginErrors.home_scope_unavailable("个人空间的代码包必须在扩展进程里运行");
+    throw pluginErrors.home_scope_unavailable("Home packages must run in the extension process", { key: "common.error.invalid" });
   }
   return false;
 }
@@ -91,8 +91,8 @@ export function assertInstallIdentity(
  * (`plugin.id_namespace_conflict`): the Runtime asks it of code it does not own, and an install preview asks it before reading further.
  */
 export function assertIdUnowned(id: string, owners: Pick<PluginOwners, "ids">): void {
-  if (id.startsWith(PLATFORM_ID_PREFIX)) throw pluginErrors.id_namespace_conflict(`插件 ID ${id} 用了平台自己的前缀 ${PLATFORM_ID_PREFIX}，请换成你自己的名字`);
-  if (owners.ids.has(id)) throw pluginErrors.id_namespace_conflict(`插件 ${id} 已有主人，不能再装一份`);
+  if (id.startsWith(PLATFORM_ID_PREFIX)) throw pluginErrors.id_namespace_conflict(`Plugin UUID uses the reserved ${PLATFORM_ID_PREFIX} prefix`, { key: "workbench.plugin-runtime.error.name-reserved" });
+  if (owners.ids.has(id)) throw pluginErrors.id_namespace_conflict(`Plugin UUID ${id} is already owned`, { key: "workbench.plugin-runtime.error.already-included" });
 }
 
 /**
@@ -107,10 +107,11 @@ export function assertOwnedNames(manifest: Pick<PluginManifest, "plugin_uuid" | 
     const key = scene.default_rule?.function_key, owner = key === undefined ? undefined : ruleKeys.get(key);
     return key !== undefined && owner !== undefined && owner !== manifest.plugin_uuid ? [key] : [];
   });
-  if (taken.length) throw pluginErrors.rule_key_reserved(`默认规则 ${taken.join("、")} 已有主人，这个插件不能声明`);
+  if (taken.length) throw pluginErrors.rule_key_reserved(`Default rule keys already owned by another plugin: ${taken.join(", ")}`,
+    { key: "workbench.plugin-runtime.error.rule-conflict", args: { count: taken.length } });
   const prefix = manifest.ui?.locales?.text_prefix, prefixes = owners.textPrefixOwners();
   if (prefix !== undefined && prefixes.has(prefix) && prefixes.get(prefix) !== manifest.plugin_uuid) {
-    throw pluginErrors.id_namespace_conflict(`插件 ${manifest.plugin_uuid} 的 text_prefix 是平台自己的 ${prefix}，请换一个自己的名字`);
+    throw pluginErrors.id_namespace_conflict(`Locale prefix ${prefix} is already owned`, { key: "workbench.plugin-runtime.error.name-reserved" });
   }
 }
 

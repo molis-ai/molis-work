@@ -261,7 +261,7 @@ export function createCodeIntelligence(input: {
         if (clients.get(key) === client) clients.delete(key);
         await client.close().catch(() => undefined);
         if (closed) throw new Error("this round has ended; code intelligence is closed");
-        throw new Error(`the language server failed to start: ${error instanceof Error ? error.message : String(error)}`);
+        throw new CheckCauseError("failed", "Language server handshake failed", { cause: error, report: `${path.basename(resolved.command)}: initialize` });
       } finally {
         spawning.delete(client);
         starting.delete(key);
@@ -304,7 +304,7 @@ export function createCodeIntelligence(input: {
     const { client, languageId } = await clientFor(absolute, callSignal, onInstallStarted);
     const text = await readFile(absolute, "utf8");
     if (text.length > MAX_TEXT_CHARS) throw new ActionError("actions.input_too_large",
-      fillPrompt(toolReply(TOOL_PROMPTS.symbolSize, select), { limit: MAX_TEXT_CHARS }));
+      fillPrompt(toolReply(TOOL_PROMPTS.symbolSize, select), { limit: MAX_TEXT_CHARS }), { text_key: "common.error.too-large" });
     const previous = texts.get(absolute);
     // A restarted server has never seen the document, even when its text did not change while it was down.
     if (previous === undefined || openWith.get(absolute) !== client) {
@@ -343,7 +343,7 @@ export function createCodeIntelligence(input: {
       call.signal?.throwIfAborted();
       if (closed) throw new Error(toolReply(TOOL_PROMPTS.symbolClosed, select), { cause: error });
       if (error instanceof ActionError) {
-        if (error.code === "actions.input_invalid") throw new ActionError(error.code, toolReply(TOOL_PROMPTS.symbolInvalidPage, select), { cause: error });
+        if (error.code === "actions.input_invalid") throw new ActionError(error.code, toolReply(TOOL_PROMPTS.symbolInvalidPage, select), { text_key: "common.error.invalid", cause: error });
         throw error;
       }
       if (error instanceof CheckCauseError && error.check_cause === "no-server") {

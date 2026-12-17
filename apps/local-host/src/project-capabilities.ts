@@ -39,16 +39,16 @@ export interface ProjectCapabilityPorts {
   checkWorkspacePath?: WorkspacePathCheck;
 }
 
-const c03Forbidden = () => new ActionError("actions.forbidden", "目标路径未通过 C-03 路径边界核验", { details: { floor: "C-03" } });
+const c03Forbidden = () => new ActionError("actions.forbidden", "Workspace path failed C-03", { text_key: "common.error.forbidden", details: { floor: "C-03" } });
 
 const upsPathForbidden = (decision: PermissionDecision) => {
   if (decision.verdict === "deny" && decision.floorId === "C-03") return c03Forbidden();
   if (decision.verdict === "deny") {
-    return new ActionError("actions.forbidden", "当前调用方没有读取此工作区路径的权限", {
+    return new ActionError("actions.forbidden", "Caller cannot read this workspace path", { text_key: "common.error.forbidden",
       details: { floor: decision.floorId, reason: decision.reasonKey },
     });
   }
-  return new ActionError("actions.forbidden", "当前调用方没有读取此工作区路径的权限", {
+  return new ActionError("actions.forbidden", "Caller cannot read this workspace path", { text_key: "common.error.forbidden",
     details: { verdict: decision.verdict },
   });
 };
@@ -145,7 +145,7 @@ export function registerProjectCapabilities(
   const made = async (projectId: string, workspaceId: string) => !ports.prepareDirectory || (await ports.prepareDirectory(projectId, workspaceId, "read")).exists;
   const readFile = bindActionHandler(workspaceReadActions.file, async (query, caller): Promise<WorkspaceFileResult> => {
     // Only the trusted plugin provenance can read a whole file for preview.
-    if (query.kind === "bytes" && !caller.host_plugin) throw new ActionError("actions.forbidden", "整份文件只供宿主运行的插件预览，请读取目录或文本");
+    if (query.kind === "bytes" && !caller.host_plugin) throw new ActionError("actions.forbidden", "Full file preview requires a host plugin", { text_key: "workbench.project.error.preview-denied" });
     const projectId = caller.project_id!;
     const selected = await current(projectId);
     const folder = selected.find(item => item.workspace_id === query.workspace_id);
@@ -161,7 +161,7 @@ export function registerProjectCapabilities(
     const projectId = caller.project_id!;
     const selected = await current(projectId);
     const folder = selected.find(item => item.workspace_id === query.workspace_id && item.realpath_verified);
-    if (!folder) throw new ActionError("actions.forbidden", "此工作区不属于当前项目或已取消授权");
+    if (!folder) throw new ActionError("actions.forbidden", "Workspace is outside the project or access was revoked", { text_key: "workbench.project.error.directory-revoked" });
     if (!await made(projectId, folder.workspace_id)) return { commands: [] };
     workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller)(folder.canonical_path, folder.workspace_id);
     const commands = await projectPromptCommands(folder.canonical_path);

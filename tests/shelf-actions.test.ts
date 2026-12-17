@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, actionReachesAudience, bindActionClient, findSubjectReader, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import type { ShelfJobFailure } from "@molis-ai/molis-work-module-shelf/contract";
 import { createExtractablePdf, isShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
@@ -224,7 +225,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿" });
 
     // Without a configured model the automatic action refuses before creating a job, with the platform's word for it (as Jelly, Todo, Form and Dataset do).
-    await assert.rejects(bound.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.connection_required" });
+    await assert.rejects(bound.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     await bound.invoke(a.hide, { item_id: item.item_id });
     assert.ok(!(await bound.invoke(a.list, {})).materials.some(row => row.item_id === item.item_id));
 
@@ -347,7 +348,11 @@ for (const mode of ["source", "model", "shortcut"] as const) {
 }
 
 // A failure always leaves its row: the step's own timeout or a model failure closes the job as failed, with the reason filed beside it.
-for (const [label, failure] of [["timeout", () => new ActionError("actions.timeout", "模型调用超时")], ["model", () => new Error("模型不可用")]] as const) {
+for (const [label, failure, reason] of [
+  ["timeout", () => new ActionError("actions.timeout", "Test inference timed out", { text_key: "common.error.timeout" }),
+    { code: "actions.timeout", text_key: "common.error.timeout" }],
+  ["model", () => new Error("Test model failed"), { code: "shelf.job_failed", text_key: "shelf.panes.the-job-failed" }],
+] as const) {
   test(`Shelf records a ${label} failure as a failed job with its reason`, async () => {
     const home = await mkdtemp(join(tmpdir(), "shelf-failed-"));
     const store = openTestShelfStore(home, {}, shelfTestAi(async () => { throw failure(); }));
@@ -355,13 +360,13 @@ for (const [label, failure] of [["timeout", () => new ActionError("actions.timeo
       const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("原材料") });
       await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.job_failed" });
       const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as {
-        jobs: Array<{ status: string; error: string | null }>; items: Array<{ group: string; status?: string; failure_reason?: string | null; source_item_ids?: string[] }> };
+        jobs: Array<{ status: string; error: ShelfJobFailure | null }>; items: Array<{ group: string; status?: string; failure_reason?: ShelfJobFailure | null; source_item_ids?: string[] }> };
       assert.equal(catalog.jobs[0]!.status, "failed");
-      assert.ok(catalog.jobs[0]!.error);
+      assert.deepEqual(catalog.jobs[0]!.error, reason);
       const filed = catalog.items.filter(row => row.group === "result");
       assert.equal(filed.length, 1);
       assert.equal(filed[0]!.status, "failed");
-      assert.equal(filed[0]!.failure_reason, catalog.jobs[0]!.error);
+      assert.deepEqual(filed[0]!.failure_reason, reason);
       assert.deepEqual(filed[0]!.source_item_ids, [item.item_id]);
     } finally {
       await rm(home, { recursive: true, force: true });
@@ -396,7 +401,7 @@ test("F-modules-server-19 recordFailure preserves cancelled status under concurr
         (error: unknown) => isShelfFailure(error) && error.code === "shelf.cancelled",
       );
       assert.equal(simulated, true, "concurrent cancel happened right before recordFailure");
-      const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as { jobs: Array<{ status: string; error: string | null }> };
+      const catalog = JSON.parse(readFileSync(join(store.root, "catalog.json"), "utf8")) as { jobs: Array<{ status: string; error: ShelfJobFailure | null }> };
       assert.equal(catalog.jobs[0]!.status, "cancelled");
       assert.equal(catalog.jobs[0]!.error, null);
       assert.equal((await store.snapshot()).results.length, 0);

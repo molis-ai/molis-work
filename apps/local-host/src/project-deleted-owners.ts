@@ -39,12 +39,12 @@ export const EXTERNAL_SESSIONS_OWNER = { id: "external-sessions", label: session
  */
 export function memoryOwnerWithoutService(home: string): ProjectDeletedOwner {
   const check = () => {
-    if (hasStorageBusinessFiles(agentRuntimeDirectory(home))) throw new ProjectDeletedDeferred("记忆放在 Agent 执行服务里，这个入口不运行它；由运行中的 Molis Work 清理，它会接着做", true);
+    if (hasStorageBusinessFiles(agentRuntimeDirectory(home))) throw new ProjectDeletedDeferred("Memory cleanup requires the agent runtime", true);
   };
   return {
     ...MEMORY_OWNER, check,
     async clear(projectId, receipt) {
-      if (receipt && (receipt.project_id !== projectId || !receipt.deletion_id.trim())) throw memoryErrors.forbidden("项目删除回执不属于当前清理范围");
+      if (receipt && (receipt.project_id !== projectId || !receipt.deletion_id.trim())) throw memoryErrors.forbidden("Project deletion receipt is outside the cleanup scope", { key: "common.error.forbidden" });
       check();
       if (!hasMemoryLedger(home)) return;
       const ledger = openMemoryLedger({ homeDirectory: home });
@@ -67,7 +67,7 @@ export function memoryOwnerWithoutService(home: string): ProjectDeletedOwner {
  */
 export function agentSessionsOwnerWithoutService(home: string): ProjectDeletedOwner {
   const check = () => {
-    if (hasStorageBusinessFiles(agentRuntimeDirectory(home))) throw new ProjectDeletedDeferred("对话放在 Agent 执行服务里，这个入口不运行它；由运行中的 Molis Work 清理，它会接着做", true);
+    if (hasStorageBusinessFiles(agentRuntimeDirectory(home))) throw new ProjectDeletedDeferred("Conversation cleanup requires the agent runtime", true);
   };
   return { ...AGENT_SESSIONS_OWNER, check, clear: () => { check(); } };
 }
@@ -75,7 +75,7 @@ export function agentSessionsOwnerWithoutService(home: string): ProjectDeletedOw
 /** The search index is kept up by the Host that runs the search service; a process without it leaves the project's entries to that Host. */
 function searchOwnerWithoutService(home: string): ProjectDeletedOwner {
   const check = () => {
-    if (existsSync(homeSqlitePath(home, TEXT_SEARCH_STORE))) throw new ProjectDeletedDeferred("搜索索引由运行中的 Molis Work 维护；它会接着清掉这个项目的条目", true);
+    if (existsSync(homeSqlitePath(home, TEXT_SEARCH_STORE))) throw new ProjectDeletedDeferred("Index cleanup requires the running host", true);
   };
   return { ...SEARCH_OWNER, check, clear: check };
 }

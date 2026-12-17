@@ -1,4 +1,5 @@
 import { emptyFixedVersions } from "./fixtures/published-object.js";
+import { noWorkflowModel } from "./fixtures/workflows-actions.js";
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import {openWorkflowsStore} from "./fixtures/plugin-sync-stores.js";
 import assert from "node:assert/strict";
@@ -12,6 +13,8 @@ import { type AggregateReplicaContext } from "@molis-ai/molis-work-module-sync-r
 import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import {createWorkflowsActionHandlers, manualLink, newStation, workflowsActions, type WorkflowsActionPorts, WORKFLOWS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-workflows";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
+
+const importedRun = { code: "workflows.invalid", text_key: "workflows.error.run-other-device" };
 
 function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workflows-sync-"));
@@ -54,9 +57,9 @@ test("workflow definitions and instance history transfer without handing executi
   f.deliver(history);
   assert.deepEqual(b!.get(flow.workflow_id).stations, flow.stations);
   assert.deepEqual(b!.instance(instance.instance_id).steps, instance.steps);
-  assert.throws(() => b!.assertExecutableInstance(instance.instance_id), /仅可查看/);
-  assert.throws(() => b!.stopInstance(instance.instance_id), /仅可查看/);
-  assert.throws(() => b!.saveInstance(instance, { ...instance, status: "done" }), /仅可查看/);
+  assert.throws(() => b!.assertExecutableInstance(instance.instance_id), importedRun);
+  assert.throws(() => b!.stopInstance(instance.instance_id), importedRun);
+  assert.throws(() => b!.saveInstance(instance, { ...instance, status: "done" }), importedRun);
   assert.equal(f.replicas[1]!.next(), null);
   const previous = b!.get(flow.workflow_id);
   a!.update(flow.workflow_id, { title: "新版流程" });
@@ -133,7 +136,7 @@ test("imported workflow history is blocked at the public continue action before 
       invoke: async () => { dispatched++; throw new Error("action invocation must not run"); },
       check: async () => { dispatched++; throw new Error("action validation must not run"); },
     }),
-    textModel: () => ({ available: false, code: "actions.connection_required", reason: "No model in this test" }),
+    textModel: () => noWorkflowModel,
   };
   const handler = createWorkflowsActionHandlers("project", ports)
     .find(row => row.capability_id === workflowsActions.continue.capability_id);
@@ -144,7 +147,7 @@ test("imported workflow history is blocked at the public continue action before 
       permissions: ["workflows:read", "workflows:write", "model:invoke"],
       beforeEffect: async () => {},
     } as never, { id: instance.instance_id }) as Promise<unknown>,
-    /仅可查看/,
+    importedRun,
   );
   assert.equal(dispatched, 0, "the handler must not dispatch downstream");
 });
@@ -163,7 +166,7 @@ test("imported workflow execution marker and history survive reopening the targe
   const reopened = openWorkflowsStore(f.homes[1]!, "project");
   try {
     assert.deepEqual(reopened.instance(instance.instance_id), received);
-    assert.throws(() => reopened.assertExecutableInstance(instance.instance_id), /仅可查看/);
+    assert.throws(() => reopened.assertExecutableInstance(instance.instance_id), importedRun);
   } finally { reopened.close(); }
 });
 

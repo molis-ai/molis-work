@@ -101,8 +101,7 @@ export function renderRecord(page: RiskPage): string {
   const { state } = page;
   const back = page.side ? "" : `<div class="rk-back">${renderButton({ label: globalThis.t.text("risk.overview.title"), variant: "link", size: "sm", icon: "chevron-left", attrs: { "data-rk-act": "back" } })}</div>`;
   if (state.recordError) {
-    return back + renderFrame({ title: globalThis.t.text("risk.overview.title"), panel: renderAlert({ tone: "danger", title: globalThis.t.text("risk.record.failed"), body: state.recordError,
-      actions: [{ label: globalThis.t.text("risk.action.retry"), icon: "refresh", attrs: { "data-rk-act": "reload-record" } }] }), className: "rk-frame" });
+    return back + renderFrame({ title: globalThis.t.text("risk.overview.title"), panel: renderAlert({ tone: "danger", title: globalThis.t.text("risk.record.failed"), attrs: { "data-rk-failure": "record" } }), className: "rk-frame" });
   }
   if (!state.record) return `${back}<p class="rk-muted" aria-busy="true">${esc(globalThis.t.text("risk.overview.loading"))}</p>`;
   const risk = state.record.risk;

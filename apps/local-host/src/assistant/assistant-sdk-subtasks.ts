@@ -1,3 +1,4 @@
+import { assistantFailureWords } from "./assistant-error.js";
 import { assistantWorkPermission, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
 import { requireSynchronous, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentSubagentCommand, AgentSubagentConversation, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -20,14 +21,14 @@ export class AssistantSdkSubtasks {
     private readonly watchSubagent?: (parentRun: AgentRunRef, childId: string) => void) {}
   private async original(workId: string, parentRunId?: string) {
     const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter("prologue");
-    if (!work.session_id) throw assistantErrors.scope("原助理会话不可读取");
+    if (!work.session_id) throw assistantErrors.scope("Cannot read original assistant session", { key: "workbench.assistant.error.session-unreadable" });
     const owner = (await adapter.sessionLifecycle?.read(sessionRef(work)))?.owner;
     if (!owner || owner.actor_id !== this.actorId || owner.project_id !== ownerOf(work) || owner.plugin_id !== ASSISTANT_PLUGIN_ID || owner.install_id !== ASSISTANT_INSTALL_ID)
-      throw assistantErrors.scope("子任务不属于这项助理工作");
+      throw assistantErrors.scope("Subtask belongs to another work", { key: "workbench.assistant.error.subtask-scope" });
     const session = await adapter.readSession(sessionRef(work));
     const run = parentRunId === undefined ? undefined : session.runs.find(one => one.run_id === parentRunId);
-    if (parentRunId !== undefined && !run) throw assistantErrors.scope("原执行不属于这项助理工作");
-    if (!adapter.subagents) throw assistantErrors.unsupported("当前运行时不能读取子任务");
+    if (parentRunId !== undefined && !run) throw assistantErrors.scope("Run belongs to another assistant work", { key: "common.error.forbidden" });
+    if (!adapter.subagents) throw assistantErrors.unsupported("Subtask reader unavailable", { key: "common.error.invalid" });
     return { work, adapter, port: adapter.subagents, session, run };
   }
   async list(workId: string): Promise<AgentSubagentView[]> {
@@ -86,12 +87,12 @@ export class AssistantSdkSubtasks {
   }
   async read(workId: string, parentRunId: string, childId: string) {
     const { work, run, port } = await this.original(workId, parentRunId);
-    if (!port.conversation) throw assistantErrors.unsupported("当前运行时不能读取子任务对话");
+    if (!port.conversation) throw assistantErrors.unsupported("Subtask reader unavailable", { key: "common.error.invalid" });
     const conversation = await port.conversation(run!, childId);
     const view = await this.present(work, conversation);
     try { this.current(work); } catch (error) {
       delete view.conversation.extend_budget_available;
-      view.conversation.input_unavailable = error instanceof Error ? error.message : "原工作不可操作";
+      view.conversation.input_unavailable = assistantFailureWords(error);
     }
     return view;
   }
@@ -102,13 +103,13 @@ export class AssistantSdkSubtasks {
   }
   async check(workId: string, parentRunId: string, childId: string, requestId: string) {
     const { run, port } = await this.original(workId, parentRunId);
-    if (!port.checkRequest) throw assistantErrors.unsupported("当前运行时不能核对原请求");
+    if (!port.checkRequest) throw assistantErrors.unsupported("Original request lookup unavailable", { key: "common.error.invalid" });
     return port.checkRequest(run!, childId, requestId, this.actorId);
   }
   private current(work: StoredWork): void {
     const now = this.store.get(this.actorId, work.work_id);
     if (now.archived || now.session_id !== work.session_id || now.executor.kind !== "assistant" || now.delegated_by?.taken_back_at)
-      throw assistantErrors.stale("原助理工作已归档、收回或换了执行者，请回到原工作查看");
+      throw assistantErrors.stale("Work archived, reassigned or detached", { key: "workbench.assistant.error.work-detached" });
   }
   async review(workId: string, parentRunId: string, childId: string, input: AssistantSdkSubtaskReview,
     caller: { beforeEffect(): Promise<void>; assertCurrent(request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest): void }) {
@@ -119,22 +120,22 @@ export class AssistantSdkSubtasks {
     const assertLifetime = await holdAssistantWorkLifetime(await this.ports.host(), work);
     const assertInput = () => { entry.assertCurrent(); assertLifetime?.(); this.current(work); };
     assertInput();
-    if (!port.assertCurrent) throw assistantErrors.unsupported("当前运行时不能核对审批提交边界");
+    if (!port.assertCurrent) throw assistantErrors.unsupported("Approval commit guard unavailable", { key: "common.error.invalid" });
     const child = (await port.list(run!)).find(one => one.subagent_id === childId);
     if (!child?.child_run || !input.child_run || child.child_run.run_id !== input.child_run.run_id || child.child_run.session_id !== input.child_run.session_id)
-      throw assistantErrors.stale("原子任务执行已改变，未批准其他执行");
+      throw assistantErrors.stale("Subtask run changed before approval", { key: "workbench.assistant.error.subtask-approval" });
     const host = await this.ports.host(), review = host.reviews.get(input.review_id);
     if (!review || review.project_id !== ownerOf(work) || review.run?.run_id !== child.child_run.run_id || review.run.session_id !== child.child_run.session_id)
-      throw assistantErrors.scope("这项审批不属于指定子任务");
-    if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("请选择允许或拒绝");
-    if (input.remember !== undefined && input.remember !== "permanent") throw assistantErrors.invalid("请选择原审批支持的授权范围");
-    if (input.lifespan !== undefined && input.lifespan !== "permanent" && input.lifespan !== "once") throw assistantErrors.invalid("请选择原审批支持的授权范围");
+      throw assistantErrors.scope("Review belongs to another subtask", { key: "common.error.forbidden" });
+    if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
+    if (input.remember !== undefined && input.remember !== "permanent") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
+    if (input.lifespan !== undefined && input.lifespan !== "permanent" && input.lifespan !== "once") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
     const authority = await this.ports.authority(work), parent = await adapter.read(run!);
-    if (!child.host_tools) throw assistantErrors.stale("原子角色已不可核对");
+    if (!child.host_tools) throw assistantErrors.stale("Cannot verify original subtask role", { key: "common.error.conflict" });
     const role = { role_id: child.role_id, execution: child.execution, host_tools: child.host_tools };
     const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.actorId, project_id: ownerOf(work) });
     const current = () => {
-      requireSynchronous(caller.assertCurrent(review), "最终授权检查必须同步完成");
+      requireSynchronous(caller.assertCurrent(review), "Final authority check must be synchronous");
       execution.assertBeforeStart?.(); execution.assertSubagent?.(role); assertInput();
       port.assertCurrent!(run!, childId, input.child_run);
     };
@@ -157,15 +158,15 @@ export class AssistantSdkSubtasks {
     const assertLifetime = await holdAssistantWorkLifetime(await this.ports.host(), work);
     const assertInput = () => { entry.assertCurrent(); assertLifetime?.(); this.current(work); };
     assertInput();
-    if (!port.command) throw assistantErrors.unsupported("当前运行时不能操作子任务");
+    if (!port.command) throw assistantErrors.unsupported("Subtask controls unavailable", { key: "common.error.invalid" });
     const text = input.kind === "send" || input.kind === "continue" ? input.text : undefined;
     if (text !== undefined && (!caller.original || caller.original.written_by !== "person" || caller.original.install_id !== ASSISTANT_INSTALL_ID
-      || caller.original.input_id !== input.request_id || caller.original.text !== text)) throw assistantErrors.scope("缺少这次本人输入的原件证明");
+      || caller.original.input_id !== input.request_id || caller.original.text !== text)) throw assistantErrors.scope("Personal input lacks proof of origin", { key: "common.error.forbidden" });
     const authority = await this.ports.authority(work), parent = await adapter.read(run!);
     const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.actorId, project_id: ownerOf(work) });
     const outcome = await port.command(run!, childId, input, { actor_id: this.actorId, original_text: text, execution: { ...execution, delegation: assistantWorkPermission(work),
       beforeStart: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); assertInput(); },
-      assertBeforeStart: () => { requireSynchronous(caller.assertCurrent(), "最终授权检查必须同步完成"); execution.assertBeforeStart?.(); assertInput(); },
+      assertBeforeStart: () => { requireSynchronous(caller.assertCurrent(), "Final authority check must be synchronous"); execution.assertBeforeStart?.(); assertInput(); },
     } });
     this.watchSubagent?.(run!, childId);
     this.ports.onProgress?.();

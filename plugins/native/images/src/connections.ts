@@ -78,7 +78,7 @@ export class ImagesConnections {
       }),
       planDelete: id => edit(list => list.map(item => item.id === id ? { ...item, deleting: true as const } : item)),
       delete: id => edit(list => {
-        if (!list.some(item => item.id === id)) throw imagesErrors.not_found("找不到要删除的生图服务。");
+        if (!list.some(item => item.id === id)) throw imagesErrors.not_found("Image service to delete not found", { key: "images.error.service-not-found" });
         return list.filter(item => item.id !== id);
       }),
     });

@@ -39,7 +39,7 @@ export async function withSurfaceSample<Result>(store: LocalProjectDatabase, pos
   try {
     const description = await reading.run(sample, compose);
     const { catalog, actionsCurrent, views } = sample;
-    if (!sample.catalogRetained) throw new ActionError("actions.unavailable", "没有本次呈现的插件目录");
+    if (!sample.catalogRetained) throw new ActionError("actions.unavailable", "Presentation plugin directory missing", { text_key: "common.error.unavailable" });
     const assertCurrent = () => { sample.actionsCurrent?.(); catalog.assertCurrent(); };
     assertCurrent();
     return { description, catalog, assertCurrent, actionsCurrent, views, deadline, discussionGroups, attention: sample.attention,
@@ -50,13 +50,13 @@ export async function withSurfaceSample<Result>(store: LocalProjectDatabase, pos
         return () => { active?.(); catalog.assertCurrent(); };
       },
       pin(selected: readonly ActionView[]) {
-        if (!sample.directory) throw new ActionError("actions.unavailable", "没有本次呈现的动作目录");
+        if (!sample.directory) throw new ActionError("actions.unavailable", "Presentation action directory missing", { text_key: "common.error.unavailable" });
         const current = sample.directory.pin(selected);
         current();
         return current;
       },
       retain(selected: readonly ActionView[]) {
-        if (!sample.directory) throw new ActionError("actions.unavailable", "没有本次呈现的动作目录");
+        if (!sample.directory) throw new ActionError("actions.unavailable", "Presentation action directory missing", { text_key: "common.error.unavailable" });
         sample.actionsCurrent = sample.directory.retain(selected);
         for (const view of selected) views.add(view);
         assertCurrent();

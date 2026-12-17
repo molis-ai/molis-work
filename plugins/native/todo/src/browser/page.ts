@@ -72,21 +72,29 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const showNote = (text: string, options: NoteOptions = {}) => {
     clearTimeout(state.noteTimer);
     el.note.hidden = !text;
-    el.noteText.textContent = text || "";
-    el.note.classList.toggle("is-error", Boolean(options.error));
+    if (options.failure) molisWorkRequest.show(el.noteText, options.failure.error, text, options.failure.steps);
+    else el.noteText.textContent = text;
+    el.note.classList.toggle("is-error", Boolean(options.failure));
     state.undo = options.undo || null;
     el.undoButton.hidden = !state.undo;
     state.noteView = options.view || null;
     el.viewButton.hidden = !state.noteView;
-    if (text && !options.error) {
+    if (text && !options.failure) {
       state.noteTimer = window.setTimeout(() => { el.note.hidden = true; state.undo = null; state.noteView = null; }, options.undo ? 12000 : 4000);
     }
   };
-  const detailHint = (text: string, error?: boolean, reload?: boolean) => {
+  const detailHint = (text: string) => {
     el.detailNote.hidden = !text;
-    $("[data-todo-detail-note-text]").textContent = text || "";
-    el.detailNote.classList.toggle("is-error", Boolean(error));
+    $("[data-todo-detail-note-text]").textContent = text;
+    el.detailNote.classList.remove("is-error");
+    $("[data-todo-reload-here]").hidden = true;
+  };
+  const detailFailure = (error: unknown, reload = false) => {
+    el.detailNote.hidden = false;
+    el.detailNote.classList.add("is-error");
     $("[data-todo-reload-here]").hidden = !reload;
+    molisWorkRequest.show($("[data-todo-detail-note-text]"), error,
+      reload ? uiText.text("todo.error.conflict") : uiText.text("todo.error.request"));
   };
   // The shared box (host.confirmBox): with a run function the request goes out inside it and a refusal is said there.
   const ask = (message: string, okLabel: string, run?: () => Promise<unknown>) => {
@@ -128,7 +136,10 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   };
 
   const page = {
-    host, readText, el, state, request, $, projectId, dayDiff, dayLabel, timeLabel, showNote, detailHint, ask,
+    host, readText, el, state, request, $, projectId, dayDiff, dayLabel, timeLabel, showNote, detailHint, detailFailure, ask,
+    showFailure(error, fallback = uiText.text("todo.error.request"), steps) {
+      page.showNote(fallback, { failure: { error, steps } });
+    },
     tellAssistant, publishContext, post, candidateOf, statusName: (status: string) => STATUS_KEYS[status] ? uiText.text(STATUS_KEYS[status]!) : status,
     field: (name: string) => $<HTMLInputElement | HTMLTextAreaElement>(`[data-todo-field="${name}"]`),
   } as TodoPage;

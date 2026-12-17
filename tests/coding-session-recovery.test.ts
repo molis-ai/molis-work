@@ -14,7 +14,7 @@ import { codingExecutorActions } from "../plugins/native/coding/dist/executor-ac
 import { codingInputPatch } from "../plugins/native/coding/dist/inputs.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
-import { chinesePagePacks, shippedPagePack } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 
 let restoreText: (() => void) | undefined;
 function useText(locale: "zh" | "en" | "ja") {
@@ -153,8 +153,9 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
   const route=codingRoutes(context,sessions).find(item=>item.route_id==='coding.control-run')!;
   const call=async()=>(await route.handle({params:{sessionId:'app'},body:{kind:'answer',run_id:'parked',pending_id:'asked',pending_revision:1,answers:[{question:0,value:45}]}} as unknown as PluginRouteRequest)).body as {accepted:boolean;next_round?:{started:boolean;reason?:string};message:string};
   try {
+    const zh = pageTextForPacks("zh", chinesePagePacks("coding"));
     const unknown=await call();
-    assert.deepEqual(unknown.next_round,{started:false,reason:'读不到这一轮是怎样开始的'},'without how the parked round started, no round is guessed');
+    assert.deepEqual(unknown.next_round,{started:false,reason:zh("coding.server.start-unknown")},'without how the parked round started, no round is guessed');
     assert.ok(unknown.message.includes(unknown.next_round!.reason!));
     const last = {intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'web-user',origin_task:'约复盘会'};
     for (const [locale, accepted, unverified, view, queue] of [
@@ -185,10 +186,10 @@ test("AC-07 an answer to a round parked at a restart opens the next round, or sa
     assert.equal(calls.filter(id=>id===projectDirectoryActions.get.capability_id).length,2,'busy: the round is tried once more, not in a loop');
     assert.equal(calls.filter(id=>id===agent.inspectRecovery.capability_id).length,1,'after one look at the session');
     assert.equal(refused.next_round?.started,false);
-    assert.equal(refused.next_round?.reason,'这个会话正在恢复，请稍后再试');
+    assert.equal(refused.next_round?.reason,zh("coding.error.session-recovering"));
     busy=1;calls.length=0;
     const later=await call();
-    assert.equal(later.next_round?.reason,'请先给这个项目选择已授权的项目目录','busy once, the second try is a real start, refused here for its own reason');
+    assert.equal(later.next_round?.reason,zh("coding.server.authorize-workspace"),'busy once, the second try is a real start, refused here for its own reason');
     assert.equal(calls.filter(id=>id===agent.controlRun.capability_id).length,1,'the answer itself was handed over once');
   }finally{db.close();}
 });
@@ -249,6 +250,12 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
       assert.equal(rejected.status, 400);
       assert.equal(started.length, 3, "the page cannot manufacture a queue handoff");
     }
+
+    // A listed model can lose its connection. Keep the platform's refusal, including its arguments.
+    const refusal = { code: "actions.connection_required", kind: "unavailable", text_key: "common.error.unavailable", text_args: { model: "M" } };
+    Object.assign(context.services!.model!, { availability: () => ({ available: false, reason: "Model service disconnected", ...refusal }) });
+    await assert.rejects(start(), { ...refusal, recovery: "reconnect" });
+    assert.equal(started.length, 3, "no further start after the model service refused");
   }finally{db.close();}
 });
 

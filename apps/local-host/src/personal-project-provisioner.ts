@@ -36,8 +36,8 @@ export class PersonalProjectProvisioner {
   async prepareSyncedProjectRestore(input: CreateMolisWorkProjectInput, beforeEffect: () => void, teamSpaceId?:string): Promise<ProjectRecord> {
     beforeEffect();
     if (!this.acceptsReplica(teamSpaceId) || !input.project_id || !this.projects.recycle.isRecycled(input.project_id)
-      || this.projects.query.listProjectDeletions().some(row => row.project_id === input.project_id)) throw new Error('此项目不能准备同步恢复');
-    try { this.projects.recycle.inspect(input.project_id); throw new Error('项目原件已存在，无需准备恢复'); }
+      || this.projects.query.listProjectDeletions().some(row => row.project_id === input.project_id)) throw new Error('Project ineligible for staged sync restore');
+    try { this.projects.recycle.inspect(input.project_id); throw new Error('Project originals already exist'); }
     catch(error) { if(!error || typeof error!=='object' || !('code' in error) || error.code!=='catalog.recycle_missing')throw error; }
     const record=await this.files.createProject(input,true,beforeEffect);beforeEffect();return record;
   }
@@ -45,9 +45,9 @@ export class PersonalProjectProvisioner {
   async ensureSyncedProject(input: CreateMolisWorkProjectInput, beforeEffect: () => void, teamSpaceId?:string): Promise<ProjectRecord> {
     beforeEffect();
     if (!this.acceptsReplica(teamSpaceId)) throw new Error('SPACE_OWNERSHIP_MISMATCH');
-    if (this.projects.recycle.isRecycled(input.project_id ?? '') || this.projects.query.listProjectDeletions().some(row => row.project_id === input.project_id)) throw new Error('已删除的项目不会通过同步自动恢复');
+    if (this.projects.recycle.isRecycled(input.project_id ?? '') || this.projects.query.listProjectDeletions().some(row => row.project_id === input.project_id)) throw new Error('Sync cannot automatically restore a deleted project');
     // Sync never makes or takes the personal space (S-personal-partition-reserved): Home initialization already made it.
-    if (typeof input.project_id === 'string' && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space('个人空间是保留的，不能由同步接收建立');
+    if (typeof input.project_id === 'string' && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space('Sync cannot provision the reserved personal space', { key: 'common.error.invalid' });
     return this.files.createProject(input, true, beforeEffect);
   }
 
@@ -71,10 +71,10 @@ export class PersonalProjectProvisioner {
     }
     const projectId = input.project_id?.trim();
     if (!projectId || !(isPrefixedUuid(projectId, 'project-') || isPrefixedUuid(projectId, 'project-onboarding-'))) {
-      throw new Error('无效的恢复项目标识');
+      throw catalogErrors.project_storage_invalid('Invalid staged project identifier', { key: 'common.error.invalid' });
     }
     if (this.projects.query.listProjectDeletions().some(row => row.project_id === projectId)) {
-      throw new Error('已删除的项目不能重新暂存');
+      throw new Error('Deleted project cannot be staged again');
     }
     return this.files.provisionCreatedProject(
       { displayName: input.display_name, actorId: input.actor_id, projectId },

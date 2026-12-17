@@ -88,7 +88,7 @@ function ensurePublishedChildRole(runtime: Runtime, id: string, role: ChildRole,
 
 async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, tools: readonly string[], delivery: ReturnType<typeof childPromptDelivery>, budgets: typeof DEFAULT_ASSISTANT_BUDGETS) {
   if (delivery.instructions.length > budgets.instructionChars) {
-    throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${budgets.instructionChars} 字符预算，未启动执行。`);
+    throw agentErrors.capability_unavailable("Round instructions exceed the configured character limit", { key: "workbench.agent-host.error.instruction-limit", args: { limit: budgets.instructionChars } });
   }
   const expected = modelPersona(role.execution);
   try {
@@ -110,18 +110,18 @@ async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, t
 /** The Host can re-register only the frozen role it originally registered for this exact child. */
 export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_BUDGETS) {
   return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, gateway: boolean, delivery: ReturnType<typeof childPromptDelivery>): Promise<void> => {
-    if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("原子角色不可核验");
+    if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("Cannot verify the original child role", { key: "common.error.invalid" });
     try {
       const one = runtime.characters.resolve(ref);
       const expected = modelPersona(role.execution);
-      if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("原子角色登记不可用");
+      if (!sameRef(one.ref, ref) || one.input.name !== expected.name || one.input.role !== expected.role) throw agentErrors.role_not_declared("Child role registration does not match the original", { key: "common.error.invalid" });
       if (one.input.instructionsRef && runtime.resources.inspect(one.input.instructionsRef)) return;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
     }
     const tools = [...role.host_tools.map(prologueToolName), ...(gateway ? childGatewayTools(child.tools ?? [], role.execution) : [])];
     const one = await ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets);
-    if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("原子角色引用不一致");
+    if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("Unexpected child role reference", { key: "common.error.invalid" });
   };
 }
 
@@ -135,7 +135,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
     // forbidding a child root that equals or contains the main workspace or overlaps another sibling child root.
     const sameOrContainsMain = grant.directory.canonical_path === input.root_path || overlaps(grant.directory.canonical_path, input.root_path!);
     const overlapsSibling = childRoots.some(other => overlaps(other.path, grant.directory.canonical_path) || overlaps(grant.directory.canonical_path, other.path));
-    if (sameOrContainsMain || overlapsSibling) throw agentErrors.directory_unauthorized("子任务目录必须与主目录及其他子目录互不包含");
+    if (sameOrContainsMain || overlapsSibling) throw agentErrors.directory_unauthorized("Subtask workspace overlaps a parent or sibling workspace", { key: "workbench.agent-host.error.folders-overlap" });
     const authorized = await runtime.workspace.authorize({ path: grant.directory.canonical_path });
     childRoots.push({ id: grant.worktree_id, rootRef: authorized.ref, path: grant.directory.canonical_path });
   }
@@ -197,10 +197,10 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
   const parts = roundGateway(deps, { session_id: ref.id, action_gateway: gateway, selectPrompt: authority.selectPrompt,
     assertBeforeDispatch: authority.assertCurrent, character: { tools: role.host_tools } }, false, authority.stopping, authority.work, undefined);
   const tools = parts.actionTools;
-  if (!tools) throw agentErrors.capability_unavailable("子任务缺少能力网关绑定");
+  if (!tools) throw agentErrors.capability_unavailable("Subtask has no bound gateway tools", { key: "common.error.invalid" });
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.
   const allowed = [...role.host_tools.map(prologueToolName), ...childGatewayTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
-  if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("子任务请求了当前未授权的能力工具");
+  if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("Subtask requested unauthorized action tools", { key: "workbench.agent-host.error.subtask-tools" });
   // Never bind the parent's original-text reader. Each child can only read the results of its own grants.
   const readers = promptReader ? [promptReader] : [];
   if (requested.includes(ROUND_TEXT_READER)) readers.push(roundTextReader(async (id, offset, length) => {
@@ -210,7 +210,7 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
     return page;
   }, ref.id, authority.selectPrompt));
   const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches), ...readers] });
-  if (!session) throw agentErrors.session_unknown("子会话不存在");
+  if (!session) throw agentErrors.session_unknown("Child session not found", { key: "workbench.agent-host.error.session-missing" });
   deps.state.sessions.set(ref.id, ref);
   deps.state.actionToolSessions.add(ref.id);
   deps.state.childActionControllers.get(ref.id)?.abort();

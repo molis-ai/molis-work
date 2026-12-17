@@ -10,7 +10,6 @@ import type { PluginActionClient, PluginDatabase, PluginHostServices, PluginPriv
 import { projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_DATABASE, CodingSessionStore, createCodingPlugin, type CodingBeforeEffect } from "@molis-ai/molis-work-plugin-coding";
-import { pageText } from "./fixtures/page-text.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { codingFixtureRoutes } from "./fixtures/coding-surface.js";
@@ -85,7 +84,7 @@ test("W5-01-CODING-16 a write that touches several rows is one transaction, and 
     assert.equal(database.committed(), refused, "the body ran for a refused call");
     // Failed inside the body: rolled back, the earlier plan is untouched.
     await assert.rejects(sessions.savePlan(noEffect, P, "s1", 0, draft(1, "另一页面的修改")), {
-      code: "coding.plan_conflict", message: pageText("zh", "coding")("coding.server.plan-changed-view"),
+      code: "coding.plan_conflict", kind: "conflict", text_key: "coding.server.plan-changed-view",
     });
     assert.equal(sessions.plan(P, "s1")?.content.title, "计划");
     assert.deepEqual([sessions.get(P, "s1").title, sessions.get(P, "s1").updated_at], ["按首句命名", AT]);
@@ -96,7 +95,7 @@ test("W5-01-CODING-17 Coding builds its store from the service the platform lend
   const definition = createCodingPlugin();
   // A Host that lends no library: the plugin says so in words and does not start.
   const without = startContext({});
-  await assert.rejects(definition.start(without), /services\.database/);
+  await assert.rejects(definition.start(without), /Coding requires a database to store sessions/);
   // With the real service (the Host lends Coding no port of its own since C2): it starts, and the session a route
   // makes is in Coding's own library in the partition, which a second client of the same file reads back.
   const fixture = await codingSdkRuntime(t);
@@ -320,18 +319,18 @@ test("Coding archive through the person's entry refuses a repeat; only a change 
     return runtimes.invoke(definition as never, input as never);
   } } });
   const update = (sessionId: string, archive: boolean) => h.call("coding.update-session", { method: "PATCH", params: { sessionId }, body: { archive }, execution: callControl().execution });
-  const refusedWith = (response: Awaited<ReturnType<typeof update>>, message: string) => {
+  const refusedWith = (response: Awaited<ReturnType<typeof update>>, textKey: string) => {
     assert.ok(response.status >= 400, JSON.stringify(response.body));
     assert.equal((response.body as { code?: string }).code, "coding.session_unknown", JSON.stringify(response.body));
-    assert.match(JSON.stringify(response.body), new RegExp(message));
+    assert.equal((response.body as { text_key?: string }).text_key, textKey);
   };
   try {
     // A session with no execution session: archive once, then the same request again is refused, not a silent success.
     await h.sessions.create(noEffect, { project_id: "board", session_id: "plain", title: "没有执行会话", runtime_id: "prologue", at: AT });
     { const first = await update("plain", true); assert.equal(first.status, 200, JSON.stringify(first.body)); }
-    refusedWith(await update("plain", true), "会话已归档");
+    refusedWith(await update("plain", true), "coding.error.already-archived");
     assert.equal((await update("plain", false)).status, 200);
-    refusedWith(await update("plain", false), "会话没有归档");
+    refusedWith(await update("plain", false), "coding.error.not-archived");
 
     // A change left half done: the execution session is archived, the business record is not. The same request finishes it.
     await h.sessions.create(noEffect, { project_id: "board", session_id: "bound", title: "有执行会话", runtime_id: "prologue", at: AT });
@@ -340,7 +339,7 @@ test("Coding archive through the person's entry refuses a repeat; only a change 
     assert.equal((await update("bound", true)).status, 200);
     assert.equal(h.sessions.get("board", "bound").archived, true);
     // Both halves are there now: a repeat is refused and changes nothing.
-    refusedWith(await update("bound", true), "会话已归档");
+    refusedWith(await update("bound", true), "coding.error.already-archived");
     assert.deepEqual([h.sessions.get("board", "bound").archived, executionArchived], [true, true]);
     assert.deepEqual(lifecycleCalls, [endSessionWork.capability_id], "a retry finishes work authorization without archiving the runtime again");
 

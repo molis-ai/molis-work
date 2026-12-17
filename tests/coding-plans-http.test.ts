@@ -148,7 +148,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const refused = await request("/runs", "POST", { task: "制定计划", intent: "plan", workspace_id: "work", provider_id: "p", model_id: "m",
       action_tools: [{ capability_id: "coding.sessions.update", provider_id: codingManifest.plugin_uuid }] });
     assert.equal(refused.status, 400);
-    assert.equal(refused.body.error, pageText("zh", "coding")("coding.server.plan-tools"));
+    assert.deepEqual([refused.body.code, refused.body.text_key], ["coding.invalid", "coding.server.plan-tools"]);
+    assert.equal(refused.body.error, pageText("zh", "coding")(refused.body.text_key));
     let response = await request("/plan", "POST", { run_id: "proposal", content: { title: "伪造" } });
     assert.equal(response.status, 200, JSON.stringify(response.body));assert.deepEqual(response.body.plan.content, content, "an empty blockers list means none, so the plan can be confirmed");
     assert.equal((await request("/plan", "POST", { run_id: "malformed" })).status, 400);
@@ -207,7 +208,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
       const refused=await request(`/plan?version_uuid=${artifact.version_uuid}`);
       assert.equal(refused.status,400,JSON.stringify(refused.body));
       if(schema_version===2)assert.equal(refused.body.code,"artifacts.plugin_incompatible");
-      else assert.match(refused.body.error,/计划来源与当前会话不一致/);
+      else assert.deepEqual([refused.body.code, refused.body.text_key], ["coding.invalid", "coding.server.plan-source-mismatch"]);
       assert.equal(Object.hasOwn(refused.body,"plan"),false,"old schema and native-path-shaped fixed plans are not portable facts");
     }
     assert.equal((await start({ workspace_id: "foreign" })).status, 409, "a plan made in the output does not run in another of the project's folders");
@@ -262,7 +263,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     const redo = (run: string) => start({ plan_revision: undefined, plan_version_uuid: undefined, repeat_run_id: run, auto_skills: false });
     const blocked = await redo("execute-1");
     assert.equal(blocked.status, 400);
-    assert.equal(blocked.body.error, pageText("zh", "coding")("coding.turn.redo-unavailable"));
+    assert.deepEqual([blocked.body.code, blocked.body.text_key], ["coding.invalid", "coding.turn.redo-unavailable"]);
+    assert.equal(blocked.body.error, pageText("zh", "coding")(blocked.body.text_key));
     assert.equal(starts.length, 1, "a skill redo cannot detach execution from the confirmed plan or its board");
     const adjusted = { ...content, title: "新计划", change_reason: "增加边界检查", blockers: "尚缺折扣约定" };
     response = await request("/plan", "POST", { content: adjusted });assert.equal(response.status, 200, JSON.stringify(response.body));assert.equal(response.body.plan.revision, 2);
@@ -432,7 +434,7 @@ test("Coding routes obey Ruling A6: uncoded internal throws return 500 without l
   try {
     db.exec(CODING_DATABASE.schema);
     const plugin = createCodingPlugin();
-    const started = await plugin.start({
+    const context = {
       plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
       install_id: "coding-test",
       project_id: "project-a",
@@ -451,7 +453,8 @@ test("Coding routes obey Ruling A6: uncoded internal throws return 500 without l
           invoke: async () => { throw new Error("SQLITE_CORRUPT: /private/secret/internal.db"); },
         },
       },
-    } as never);
+    } as never;
+    const started = await plugin.start(context);
     const route = started.routes!.find(r => r.route_id === "coding.read-plan")!;
     const internal = await route.handle({
       method: "GET", pathname: "/plan", params: { sessionId: "s1" }, query: {}, body: {}, actor_id: "web-user",
@@ -462,9 +465,9 @@ test("Coding routes obey Ruling A6: uncoded internal throws return 500 without l
 
     assert.throws(
       () => parseCodingPlan(null),
-      (error: unknown) => (error as { code?: string; kind?: string })?.code === "coding.invalid" && (error as { kind?: string })?.kind === "invalid",
+      { code: "coding.invalid", kind: "invalid", text_key: "common.error.invalid" },
     );
-    await plugin.stop?.();
+    await plugin.stop?.(context);
   } finally {
     db.close();
   }

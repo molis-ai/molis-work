@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isHostSurfaceRefusal, type HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { browserTransport, focusResponse } from "./fixtures/surface-transport.js";
 import { observeSurface, performSurface, surfaceTarget } from "./fixtures/surface-target.js";
@@ -41,7 +42,9 @@ async function fixture(t: TestContext, blocked: (origin: string) => boolean = ()
   return { ...f, surface, inputs: () => f.frames.filter(frame => frame.method.startsWith("Input.") || frame.method === "Page.navigate" || frame.method === "DOM.setFileInputFiles") };
 }
 
-const partial = (error: unknown) => isHostSurfaceRefusal(error) && error.partial === true;
+const loadFailure = (text_key: string) => ({ code: "browser.load_failed", kind: "invalid", text_key });
+const partial = (error: unknown) => isHostSurfaceRefusal(error) && error.partial === true
+  && error instanceof ActionError && error.code === "browser.load_failed" && error.text_key === "workbench.browser.error.check-result";
 const tokenOf = (bytes: Uint8Array) => { const match = /node=(node_\w+)/u.exec(new TextDecoder().decode(bytes)); assert.ok(match); return match[1]!; };
 
 test("APR-11: browser startup cannot lend a revoked original round to a later page", { timeout: 15_000 }, async t => {
@@ -63,14 +66,14 @@ test("APR-11: the CDP send fence runs after serialization and refuses an asynchr
 test("APR-11: a delayed old node release leaves the new same-session round's nodes and activity intact", { timeout: 15_000 }, async t => {
   const f = await fixture(t), old = context(), next = context();
   const oldToken = tokenOf(await observeSurface(f.surface, "accessibility-tree", old.control));
-  await assert.rejects(f.surface.identity(next.control), /另一个轮次/u);
+  await assert.rejects(f.surface.identity(next.control), loadFailure("workbench.prologue.error.surface-busy"));
   const barrier = f.holdNext("Runtime.releaseObjectGroup"), released = f.surface.release!(old.control);
   await barrier.reached;
   const newToken = tokenOf(await observeSurface(f.surface, "accessibility-tree", next.control));
   assert.notEqual(oldToken, newToken); barrier.release(); await released;
   assert.equal(f.page.snapshot().control.mode, "assistant");
   assert.equal(await surfaceTarget(f.surface, next.control).then(expected => f.surface.describeNode!(newToken, next.control, expected)), "Original button");
-  await assert.rejects(surfaceTarget(f.surface, old.control).then(expected => f.surface.describeNode!(oldToken, old.control, expected)), /已释放/u);
+  await assert.rejects(surfaceTarget(f.surface, old.control).then(expected => f.surface.describeNode!(oldToken, old.control, expected)), loadFailure("workbench.prologue.error.surface-released"));
   await f.surface.release!(old.control);
   assert.equal(await surfaceTarget(f.surface, next.control).then(expected => f.surface.describeNode!(newToken, next.control, expected)), "Original button");
 });
@@ -78,7 +81,7 @@ test("APR-11: a delayed old node release leaves the new same-session round's nod
 test("APR-11: an old screenshot removes only its own mask and cannot authorize bytes after release", { timeout: 15_000 }, async t => {
   const f = await fixture(t), old = context(), next = context();
   const capture = f.holdNext("Page.captureScreenshot");
-  const rejected = assert.rejects(observeSurface(f.surface, "screenshot", old.control), /已释放/u);
+  const rejected = assert.rejects(observeSurface(f.surface, "screenshot", old.control), loadFailure("workbench.prologue.error.surface-released"));
   await capture.reached; await f.surface.release!(old.control);
   const later = f.holdNext("Page.captureScreenshot"), shown = observeSurface(f.surface, "screenshot", next.control);
   await later.reached;
@@ -96,13 +99,13 @@ test("APR-11: an old screenshot removes only its own mask and cannot authorize b
 test("APR-13: unreadable or sensitive browser focus never silently becomes a safe empty field", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context();
   const barrier = f.holdNext("Runtime.evaluate");
-  const read = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), /无法读取/u);
+  const read = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), loadFailure("workbench.browser.error.field-unreadable"));
   await barrier.reached; barrier.release({ exceptionDetails: { text: "denied" } }); await read;
   const sensitive = f.holdNext("Runtime.evaluate", frame => Boolean(frame.params.serializationOptions)), focused = surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected));
   await sensitive.reached; sensitive.release(focusResponse({ sensitive: true }));
   assert.deepEqual(await focused, { label: "Original field", sensitive: true, focus: "7" }); assert.deepEqual(f.inputs(), []);
   const closedShadow = f.holdNext("Runtime.evaluate", frame => Boolean(frame.params.serializationOptions));
-  const hidden = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), /无法核对/u);
+  const hidden = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), loadFailure("workbench.computer.error.field"));
   await closedShadow.reached; closedShadow.release(focusResponse({ hidden: true })); await hidden;
 });
 
@@ -141,7 +144,7 @@ test("APR-11: a lost key-down response still releases that original key without 
 
 test("APR-11: a popup appearing during a text field read cannot receive the old input", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(), barrier = f.holdNext("Runtime.evaluate");
-  const rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "original-only" }, original.control), /原页面/u);
+  const rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "original-only" }, original.control), loadFailure("workbench.browser.error.page-unavailable"));
   await barrier.reached; await f.page.adoptPopup("later-popup");
   barrier.release({ result: { value: JSON.stringify({ label: "Old field", sensitive: false }) } }); await rejected;
   assert.deepEqual(f.inputs(), []);
@@ -158,17 +161,17 @@ test("APR-11: a successful original browser round observes, types, selects files
     ["Input.insertText", { text: "complete input" }], ["DOM.setFileInputFiles", { files: ["/private/original.txt"], backendNodeId: 9 }],
   ]);
   await f.surface.release!(original.control); assert.equal(f.page.snapshot().control.mode, "person");
-  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control), /已释放/u);
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control), loadFailure("workbench.prologue.error.surface-released"));
 });
 
 test("APR-13: browser text, printable keys and paste refuse a sensitive focus at actual dispatch", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context();
   for (const action of [{ what: "text", text: "secret" }, { what: "key", keys: ["a"] }, { what: "key", keys: ["Control", "v"] }] as const) {
-    const barrier = f.holdNext("Runtime.evaluate", frame => Boolean(frame.params.serializationOptions)), rejected = assert.rejects(performSurface(f.surface, action, original.control), /密码类/u);
+    const barrier = f.holdNext("Runtime.evaluate", frame => Boolean(frame.params.serializationOptions)), rejected = assert.rejects(performSurface(f.surface, action, original.control), loadFailure("workbench.browser.error.sensitive-field"));
     await barrier.reached; barrier.release(focusResponse({ sensitive: true })); await rejected;
   }
   assert.deepEqual(f.inputs(), []);
-  const absent = f.holdNext("Runtime.evaluate"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "secret" }, original.control), /无法核对/u);
+  const absent = f.holdNext("Runtime.evaluate"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "secret" }, original.control), loadFailure("workbench.computer.error.field"));
   await absent.reached; absent.release({ result: { value: "null" } }); await rejected; assert.deepEqual(f.inputs(), []);
 });
 
@@ -183,15 +186,18 @@ test("APR-13: Enter, Space and typing keys press on a focused button or the page
     await barrier.reached; barrier.release(focus); await done;
   }
   assert.deepEqual(keyDowns(f), [["Enter", "Enter", 13, "\r", 0], [" ", "Space", 32, " ", 0], ["k", "KeyK", 75, "k", 0]]);
-  for (const [keys, focus] of [[["Enter"], focusResponse({ sensitive: true })], [["Space"], focusResponse({ hidden: true, editable: false })],
-    [["k"], focusResponse({ sensitive: true, editable: false })],
-    [["x"], { result: { deepSerializedValue: { type: "null" } } }]] as const) {
-    const barrier = f.holdNext("Runtime.evaluate", focusRead), refused = assert.rejects(performSurface(f.surface, { what: "key", keys }, original.control), /密码类|无法核对/u);
+  for (const [keys, focus, key] of [
+    [["Enter"], focusResponse({ sensitive: true }), "workbench.browser.error.sensitive-field"],
+    [["Space"], focusResponse({ hidden: true, editable: false }), "workbench.computer.error.field"],
+    [["k"], focusResponse({ sensitive: true, editable: false }), "workbench.browser.error.sensitive-field"],
+    [["x"], { result: { deepSerializedValue: { type: "null" } } }, "workbench.computer.error.field"],
+  ] as const) {
+    const barrier = f.holdNext("Runtime.evaluate", focusRead), refused = assert.rejects(performSurface(f.surface, { what: "key", keys }, original.control), loadFailure(key));
     await barrier.reached; barrier.release(focus); await refused;
   }
   assert.equal(keyDowns(f).length, 3);
   // Text still needs a field to go into.
-  const page = f.holdNext("Runtime.evaluate", focusRead), text = assert.rejects(performSurface(f.surface, { what: "text", text: "nowhere" }, original.control), /无法核对/u);
+  const page = f.holdNext("Runtime.evaluate", focusRead), text = assert.rejects(performSurface(f.surface, { what: "text", text: "nowhere" }, original.control), loadFailure("workbench.computer.error.field"));
   await page.reached; page.release(focusResponse({ page: true })); await text;
   assert.equal(f.inputs().filter(frame => frame.method === "Input.insertText").length, 0);
 });
@@ -214,13 +220,15 @@ test("LH4D: one key parser reads punctuation, Insert, the plus key and Shift cas
     assert.deepEqual(keyDowns(f).slice(before), [expected], keys.join(" "));
   }
   // Shift+Insert pastes, so it meets the same field check as Control+V.
-  const paste = f.holdNext("Runtime.evaluate", focusRead), refused = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Shift+Insert"] }, original.control), /密码类/u);
+  const paste = f.holdNext("Runtime.evaluate", focusRead), refused = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Shift+Insert"] }, original.control), loadFailure("workbench.browser.error.sensitive-field"));
   await paste.reached; paste.release(focusResponse({ sensitive: true })); await refused;
   const sent = keyDowns(f).length;
-  for (const [keys, message] of [[["Ctrl+"], /认不出按键/u], [["+a"], /认不出按键/u], [["a+b"], /一次只能按一个键/u], [["Hyper"], /认不出按键/u], [[""], /认不出按键/u],
-    [["constructor"], /认不出按键/u], [["__proto__"], /认不出按键/u], [["Control+toString"], /认不出按键/u]] as const) {
-    await assert.rejects(performSurface(f.surface, { what: "key", keys: [...keys] }, original.control), message, keys.join(" "));
+  for (const [input, name] of [["Ctrl+", "Ctrl+"], ["+a", "+a"], ["Hyper", "Hyper"], ["", ""],
+    ["constructor", "constructor"], ["__proto__", "__proto__"], ["Control+toString", "toString"]] as const) {
+    await assert.rejects(performSurface(f.surface, { what: "key", keys: [input] }, original.control),
+      { ...loadFailure("workbench.browser.error.unknown-key"), text_args: { name } }, input);
   }
+  await assert.rejects(performSurface(f.surface, { what: "key", keys: ["a+b"] }, original.control), loadFailure("workbench.browser.error.one-key"));
   assert.equal(keyDowns(f).length, sent);
 });
 
@@ -234,7 +242,7 @@ test("LH4D: a wait ends as soon as its round is cancelled", { timeout: 15_000 },
 
 test("APR-11: a same-URL document replacement invalidates an original field and identity", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(), identity = await f.surface.identity(original.control);
-  const barrier = f.holdNext("Runtime.evaluate"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old document only" }, original.control), /文档/u);
+  const barrier = f.holdNext("Runtime.evaluate"), rejected = assert.rejects(performSurface(f.surface, { what: "text", text: "old document only" }, original.control), loadFailure("workbench.browser.error.page-unavailable"));
   await barrier.reached;
   const before = f.page.documentGeneration, target = (await f.page.session()).targetId;
   f.event("Page.frameNavigated", { frame: { id: target, url: "https://original.example/" } });
@@ -246,12 +254,14 @@ test("APR-11: a same-URL document replacement invalidates an original field and 
 
 test("APR-11: explicit blocked destinations send no navigation and a known navigation rejection keeps its receipt", { timeout: 15_000 }, async t => {
   const f = await fixture(t, origin => origin === "https://blocked.example"), original = context();
-  await assert.rejects(performSurface(f.surface, { what: "navigate", url: "https://blocked.example/" }, original.control), /禁止/u);
+  await assert.rejects(performSurface(f.surface, { what: "navigate", url: "https://blocked.example/" }, original.control), { code: "actions.forbidden", text_key: "workbench.browser.error.site-blocked" });
   assert.deepEqual(f.inputs(), []);
   const barrier = f.holdNext("Page.navigate");
-  const rejected = assert.rejects(performSurface(f.surface, { what: "navigate", url: "https://allowed.example/" }, original.control), error => error instanceof Error && error.message === "net::ERR_NAME_NOT_RESOLVED" && !partial(error));
+  const rejected = assert.rejects(performSurface(f.surface, { what: "navigate", url: "https://allowed.example/" }, original.control), error =>
+    error instanceof ActionError && error.code === "browser.load_failed" && error.text_key === "workbench.side-panel-browser.problem-load-name-not-resolved" && !isHostSurfaceRefusal(error));
   await barrier.reached; barrier.release({ errorText: "net::ERR_NAME_NOT_RESOLVED" }); await rejected;
-  assert.equal(f.page.snapshot().loading, false); assert.ok(f.page.snapshot().problem);
+  assert.equal(f.page.snapshot().loading, false);
+  assert.deepEqual(f.page.snapshot().problem, { code: "browser.load_failed", detail: "name_not_resolved" });
   assert.equal(f.inputs().filter(frame => frame.method === "Page.navigate").length, 1);
 });
 
@@ -269,7 +279,7 @@ test("APR-11: a new round cannot press its key until the old round's key-up clea
 test("APR-11: a same-address document replacement during node resolution refuses before any input", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(), node = tokenOf(await observeSurface(f.surface, "accessibility-tree", original.control));
   const barrier = f.holdNext("Runtime.evaluate", frame => frame.params.expression === "document");
-  const rejected = assert.rejects(performSurface(f.surface, { what: "pointer", node, x: 999, y: 999, button: "left", clicks: 1 }, original.control), /原页面文档/u);
+  const rejected = assert.rejects(performSurface(f.surface, { what: "pointer", node, x: 999, y: 999, button: "left", clicks: 1 }, original.control), loadFailure("workbench.browser.error.page-unavailable"));
   await barrier.reached;
   f.event("Page.frameNavigated", { frame: { id: "replacement-document", url: "https://original.example/" } });
   await setImmediate(); await setImmediate(); barrier.release({ result: { objectId: "original-document" } }); await rejected;
@@ -282,8 +292,8 @@ test("APR-11: an unconfirmed popup cannot borrow the old origin and its late rep
   const before = await f.surface.identity(original.control), pending = f.holdNext("Target.getTargetInfo");
   const popup = f.page.adoptPopup("popup-one"); await pending.reached;
   const reads = f.frames.filter(frame => frame.method === "Runtime.evaluate").length;
-  await assert.rejects(observeSurface(f.surface, "dom", original.control), /原页面文档/u);
-  await assert.rejects(f.surface.scope(original.control), /来源尚未确认/u);
+  await assert.rejects(observeSurface(f.surface, "dom", original.control), loadFailure("workbench.browser.error.page-unavailable"));
+  await assert.rejects(f.surface.scope(original.control), loadFailure("workbench.browser.error.site-unconfirmed"));
   assert.equal(f.frames.filter(frame => frame.method === "Runtime.evaluate").length, reads);
   const restore = f.holdNext("Target.getTargetInfo"); f.page.targetGone("popup-one", false); await restore.reached;
   restore.release({ targetInfo: { url: "https://original.example/", title: "Original page" } });
@@ -293,14 +303,14 @@ test("APR-11: an unconfirmed popup cannot borrow the old origin and its late rep
   assert.notEqual(await f.surface.identity(original.control), before);
   const blocked = f.holdNext("Target.getTargetInfo"), another = f.page.adoptPopup("popup-two"); await blocked.reached;
   blocked.release({ targetInfo: { url: "https://blocked.example/", title: "Blocked popup" } }); await another;
-  await assert.rejects(observeSurface(f.surface, "dom", original.control), /禁止/u);
+  await assert.rejects(observeSurface(f.surface, "dom", original.control), { code: "actions.forbidden", text_key: "workbench.browser.error.site-blocked" });
   assert.equal(f.frames.filter(frame => frame.method === "Runtime.evaluate").length, reads); assert.deepEqual(f.inputs(), []);
 });
 
 test("APR-11: a known navigation refusal stays known when authority is lost with its response", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(), barrier = f.holdNext("Page.navigate");
   const rejected = assert.rejects(performSurface(f.surface, { what: "navigate", url: "https://original.example/missing" }, original.control), error =>
-    error instanceof Error && error.message === "net::ERR_BLOCKED_BY_CLIENT" && !isHostSurfaceRefusal(error));
+    error instanceof ActionError && error.code === "browser.load_failed" && error.text_key === "workbench.side-panel-browser.problem-load-blocked-by-client" && !isHostSurfaceRefusal(error));
   await barrier.reached; const saved = f.page.snapshot(); original.revoke();
   barrier.release({ errorText: "net::ERR_BLOCKED_BY_CLIENT" }); await rejected;
   assert.deepEqual(f.page.snapshot(), saved);
@@ -310,7 +320,7 @@ test("APR-11: a known navigation refusal stays known when authority is lost with
 test("APR-11: agent session acquisition never restores a forbidden retained address before its target fence", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(); await f.page.navigate("https://original.example/"); await f.host.restart();
   const before = f.inputs().length;
-  await assert.rejects(observeSurface(f.surface, "dom", original.control), /原页面文档/u);
+  await assert.rejects(observeSurface(f.surface, "dom", original.control), loadFailure("workbench.browser.error.page-unavailable"));
   assert.equal(f.inputs().length, before);
   await f.page.ensure();
   assert.equal(f.inputs().length, before + 1); assert.equal(f.inputs().at(-1)?.params.url, "https://original.example/");
@@ -320,7 +330,7 @@ test("APR-11: opaque internal popup sources are not treated as an approved blank
   const f = await fixture(t), original = context();
   for (const url of ["data:text/html,private", "file:///private/example.html", "about:srcdoc"]) {
     const session = await f.page.session(); f.page.targetInfo({ targetId: session.targetId, url, title: "Opaque" });
-    await assert.rejects(observeSurface(f.surface, "screenshot", original.control), /来源/u);
+    await assert.rejects(observeSurface(f.surface, "screenshot", original.control), loadFailure("workbench.browser.error.unsupported-page"));
   }
   assert.equal(f.frames.some(frame => frame.method === "Page.captureScreenshot"), false);
 });
@@ -339,7 +349,7 @@ test("APR-11: an isolated focus object received after revocation is released onl
 test("APR-11: an explicit destination never consumes a retained address even after Chrome confirms the replacement blank page", { timeout: 15_000 }, async t => {
   const f = await fixture(t, origin => origin === "https://previous.example"), original = context();
   await f.page.navigate("https://previous.example/"); await f.host.restart();
-  await assert.rejects(f.page.session(), /原页面文档/u);
+  await assert.rejects(f.page.session(), loadFailure("workbench.browser.error.page-unavailable"));
   const id = String(f.frames.filter(frame => frame.method === "Target.attachToTarget").at(-1)!.params.targetId);
   f.page.targetInfo({ targetId: id, url: "about:blank", title: "" });
   const before = f.inputs().length;

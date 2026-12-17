@@ -61,7 +61,7 @@ export const commandTierActions = {
     description: "本人把这个空间的命令执行设为谨慎或高效工作区；改回谨慎马上生效，按原档位自动执行的那一轮停下。",
     input_schema: { type: "object", properties: { tier: { enum: ["cautious", "workspace-auto"] } }, required: ["tier"] } },
   async (entry, input, caller) => {
-    if (!entry.exists) throw new ActionError("actions.missing", "找不到这个空间");
+    if (!entry.exists) throw new ActionError("actions.missing", "Space not found", { text_key: "workbench.authorization.error.space-missing" });
     await caller.beforeEffect(); await entry.page?.beforeEffect();
     // The person's own call is the only caller the permission service lets change it (C-05); turning it off stops the turns it answered (C-09).
     await entry.permissions.setProjectTrustTier(caller, entry.partitionId, input.tier);

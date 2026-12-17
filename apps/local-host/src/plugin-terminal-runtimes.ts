@@ -46,9 +46,9 @@ export function terminalSearchPath(): Promise<string> {
  * path, a name with shell syntax) is refused; a name that is not on the PATH is unavailable.
  */
 export function terminalCommandPath(command: string, searchPath: string): string {
-  if (!isTerminalCommand(command)) throw new ActionError("actions.input_invalid", "终端启动参数无效");
+  if (!isTerminalCommand(command)) throw new ActionError("actions.input_invalid", "Invalid terminal command", { text_key: "common.error.invalid" });
   if (command.startsWith("/")) return command;
   const found = resolveLocalExecutable(command, searchPath);
-  if (!found) throw new ActionError("actions.unavailable", `找不到命令：${command}，请先安装，或确认它在 PATH 中。`);
+  if (!found) throw new ActionError("actions.unavailable", "Terminal command not found on PATH", { text_key: "workbench.runtime-host.error.command-missing", text_args: { command } });
   return found;
 }

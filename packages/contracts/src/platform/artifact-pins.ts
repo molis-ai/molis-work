@@ -1,6 +1,6 @@
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { ActionError } from "./action-errors.js";
-import { retainActionAuthority } from "./action-client.js";
+import { actionErrorFromAvailability, retainActionAuthority } from "./action-client.js";
 import type { ActionCallContext, ActionClient, ActionDefinition, ActionExecutionContext, ActionHandlerBinding } from "./actions.js";
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
@@ -72,11 +72,12 @@ export async function pinActionSubject(client: ActionClient, caller: ActionExecu
   const matches = (await client.discover(caller)).filter(view => isArtifactPinAction(view.action) && view.action.subject_kinds.includes(subject.kind));
   await caller.beforeEffect();
   const available = matches.filter(view => view.availability.available);
-  if (available.length > 1) throw new ActionError("actions.subject_ambiguous", "有多个插件能固定这类对象，不能任意选择");
+  if (available.length > 1) throw new ActionError("actions.subject_ambiguous", "Multiple plugins can pin the subject", { text_key: "workbench.artifacts.error.pin-ambiguous" });
   const selected = available[0];
   if (!selected) {
     const state = matches[0]?.availability;
-    throw new ActionError(state && !state.available ? state.code : "actions.subject_unavailable", state && !state.available ? state.reason : "没有插件能把这类对象固定为成果");
+    if (state && !state.available) throw actionErrorFromAvailability(state);
+    throw new ActionError("actions.subject_unavailable", "No plugin can pin this subject", { text_key: "workbench.artifacts.error.pin-unavailable" });
   }
   const owner = { capability_id: selected.capability_id, provider_id: selected.provider.provider_id };
   return await client.invoke(retainActionAuthority(caller, owner, caller.beforeEffect), owner, { subject_id: subject.id }) as ArtifactPinResult;
@@ -119,7 +120,7 @@ export function isFixedArtifact(artifact: Pick<ArtifactVersionRecord, "content_k
 /** A version's content: the 成果库's own copy, or for a version the owner keeps itself, the owner's read of it. */
 export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid" | "payload">, kept?: KeptVersionReader): Promise<unknown> {
   if (isFixedArtifact(artifact)) {
-    if (!kept) throw new ActionError("actions.unavailable", "这一版由插件自己保存，现在读不到");
+    if (!kept) throw new ActionError("actions.unavailable", "Pinned version is unavailable from its owner", { text_key: "workbench.artifacts.error.owner-unavailable" });
     return kept(artifact.version_uuid);
   }
   return artifact.payload;
@@ -136,7 +137,7 @@ export function bindArtifactCompare(definition: ActionDefinition<ArtifactCompare
   elsewhere?: (objectId: string, caller: ActionCallContext) => boolean, kept?: KeptVersionReader): ActionHandlerBinding {
   if (kept) return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
-    if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "这一版不是这个插件固定下来的");
+    if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "Version was not pinned by this plugin", { text_key: "workbench.plugin-runtime.error.own-version" });
     const objectId = artifact.origin.subject.id;
     const object = await current(objectId, caller);
     if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
@@ -144,7 +145,7 @@ export function bindArtifactCompare(definition: ActionDefinition<ArtifactCompare
   });
   return bindActionHandler(definition, (input, caller) => {
     const artifact = input.artifact;
-    if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "这一版不是这个插件固定下来的");
+    if (artifact?.artifact_type_id !== artifactTypeId || artifact.origin?.kind !== "pinned") throw new ActionError("actions.input_invalid", "Version was not pinned by this plugin", { text_key: "workbench.plugin-runtime.error.own-version" });
     const objectId = artifact.origin.subject.id;
     const object = current(objectId, caller);
     if (object == null) return { state: elsewhere?.(objectId, caller) ? "moved" : "missing" } satisfies ArtifactCompareResult;
@@ -214,7 +215,7 @@ export function bindArtifactContinue(definition: ActionDefinition<ArtifactContin
   kept?: KeptVersionReader): ActionHandlerBinding {
   return bindActionHandler(definition, async (input, caller) => {
     const artifact = input.artifact;
-    if (!artifact || !artifactTypeIds.includes(artifact.artifact_type_id) || artifact.availability !== "available") throw new ActionError("actions.input_invalid", "这一版不能在这个插件里继续");
+    if (!artifact || !artifactTypeIds.includes(artifact.artifact_type_id) || artifact.availability !== "available") throw new ActionError("actions.input_invalid", "Cannot continue from this artifact version", { text_key: "workbench.artifacts.error.continue-unavailable" });
     return { open: await start(artifact, caller, await artifactContentOf(artifact, kept), input.request_id) } satisfies ArtifactContinueResult;
   });
 }

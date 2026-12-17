@@ -10,7 +10,7 @@ import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ToolRunner } from "@prologue/sdk";
 import type { RoundTool } from "./prologue-action-tools.js";
-import { actionReasonForModel, actionSchemaForModel, actionViewFor, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, actionReasonForModel, actionSchemaForModel, actionViewFor, isIrreversible, ActionError, type ServiceSelection, type COMMON_ACTION_FIELD_KEYS, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -20,7 +20,7 @@ import { agentErrors } from "../errors.js";
 import { presentToolReview, reviewField, reviewText, type ToolReviewField } from "../review-presentation.js";
 import type { AgentActionClient, AgentActionOffer, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
-import { actionClientFailure, modelActionFailure, runActionTool, UnknownSkillHandle, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
+import { actionClientFailure, modelActionFailure, runActionTool, toolFeedback, unavailableAction, UnknownSkillHandle, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
 import { accountPostQuery, actionDescription, actionReads, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
@@ -41,7 +41,7 @@ const MAX_DELEGATE_WAIT_SECONDS = 50;
 export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report, ROUND_REPORT_TOOL, STEP_PROGRESS_TOOL,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.erase, MEMORY_TOOLS.propose];
 function lookupPage(args: Record<string, unknown>): PageRequest {
-  if (args.cursor != null && typeof args.cursor !== "string") throw new ActionError("actions.input_invalid", "cursor");
+  if (args.cursor != null && typeof args.cursor !== "string") throw new ActionError("actions.input_invalid", "Invalid capability cursor", { text_key: "common.error.invalid" });
   return { cursor: args.cursor, ...(args.page_size !== undefined ? { page_size: pageSize(args.page_size, 1) } : {}) };
 }
 
@@ -93,8 +93,8 @@ function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
 }
 
 function memoryExecutors(reader: string, given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner, feedback: GatewayFeedback): Record<string, ToolRunner> {
-  const available = () => { if (!given) throw new ActionError("actions.forbidden", feedback("memoryOff")); return given; };
-  const without = (tool: string): never => { throw new ActionError("actions.forbidden", feedback("memoryUnavailable", { tool })); };
+  const available = () => { if (!given) throw toolFeedback(new ActionError("actions.forbidden", feedback("memoryOff"), { text_key: "common.error.forbidden" })); return given; };
+  const without = (tool: string): never => { throw toolFeedback(new ActionError("actions.forbidden", feedback("memoryUnavailable", { tool }), { text_key: "common.error.forbidden" })); };
   const text = (value: unknown, field: string) => requireText(feedback, value, field);
   const receipt = <T extends { note?: Parameters<GatewayFeedback>[0] }>(result: T) =>
     result.note ? { ...result, note: feedback(result.note) } : result;
@@ -103,18 +103,20 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
     try { return await run(...args); }
     catch (error) {
       if (!(error instanceof ActionError) || !(error.code.startsWith("memory.") || error.code.startsWith("assistant."))) throw error;
-      throw new ActionError(error.code, memoryRefusal(error, feedback), { kind: error.kind });
+      throw toolFeedback(new ActionError(error.code, memoryRefusal(error, feedback), {
+        kind: error.kind, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? "invalid"], text_args: error.text_args,
+      }));
     }
   });
   return {
     [MEMORY_TOOLS.remember]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : args.scope === "character" ? "character" : null;
-      if (!scope) throw new ActionError("actions.reference_invalid", feedback("memoryScope"));
+      if (!scope) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("memoryScope"), { text_key: "common.error.invalid" }));
       const kind = args.kind === undefined ? undefined : ["preference", "convention", "fact", "experience"].includes(String(args.kind)) ? args.kind as "preference" | "convention" | "fact" | "experience" : null;
-      if (kind === null) throw new ActionError("actions.reference_invalid", feedback("memoryKind"));
+      if (kind === null) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("memoryKind"), { text_key: "common.error.invalid" }));
       const expires = args.expires_at === undefined ? undefined : typeof args.expires_at === "string" ? Date.parse(args.expires_at) : Number.NaN;
       if (expires !== undefined && (!Number.isFinite(expires) || expires <= Date.now()))
-        throw new ActionError("actions.reference_invalid", feedback("memoryExpires"));
+        throw toolFeedback(new ActionError("actions.reference_invalid", feedback("memoryExpires"), { text_key: "common.error.invalid" }));
       const remember = available().remember ?? without(MEMORY_TOOLS.remember);
       const result = await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text"), scope, said: text(args.said, "said"),
         ...(kind ? { kind } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces") } : {}),
@@ -141,9 +143,9 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
     }),
     [MEMORY_TOOLS.propose]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : null;
-      if (!scope) throw new ActionError("actions.reference_invalid", feedback("suggestScope"));
+      if (!scope) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("suggestScope"), { text_key: "common.error.invalid" }));
       const propose = available().propose;
-      if (!propose) throw new ActionError("actions.forbidden", feedback("noProposal"));
+      if (!propose) throw toolFeedback(new ActionError("actions.forbidden", feedback("noProposal"), { text_key: "common.error.forbidden" }));
       const result = await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text"), scope, why: text(args.why, "why"), applies: text(args.applies, "applies") }, { signal, operation_id }));
       return JSON.stringify(receipt(result));
     }),
@@ -215,7 +217,7 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
         const current = await exactBoundActionView(gateway.client, { provider_id: original.provider.provider_id, capability_id: original.capability_id });
         if (!current || !current.action.audiences.includes("agent") || key(current) !== key(original) || current.provider.plugin_install_id !== original.provider.plugin_install_id ||
           capabilityDirectory([current], total, next_cursor, gateway, feedback) !== text) {
-          throw new ActionError("actions.definition_changed", feedback("changed"));
+          throw toolFeedback(new ActionError("actions.definition_changed", feedback("changed"), { text_key: "common.error.conflict" }));
         }
       }) };
     }
@@ -231,7 +233,9 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
  * under that name is said as such, with where the capability is offered.
  */
 function notOffered(feedback: GatewayFeedback, views: readonly ActionView[], args: Identity, offered: ReadonlySet<string>): ActionError {
-  return new ActionError(offered.has(identityKey(args)) ? "actions.unavailable" : "actions.missing", notOfferedReason(feedback, views, args, offered));
+  const removed = offered.has(identityKey(args));
+  return toolFeedback(new ActionError(removed ? "actions.unavailable" : "actions.missing", notOfferedReason(feedback, views, args, offered),
+    { text_key: removed ? "common.error.unavailable" : "common.error.not-found" }));
 }
 
 /** The words of `notOffered`: taken away (`actions.unavailable`) or a wrong identity (`actions.missing`), with what the round may do. */
@@ -247,7 +251,7 @@ function notOfferedReason(feedback: GatewayFeedback, views: readonly ActionView[
 
 function parseCapability(feedback: GatewayFeedback, args: Record<string, unknown>): CapabilityArgs {
   for (const field of ["capability_id", "provider_id"] as const) {
-    if (typeof args[field] !== "string" || !args[field]) throw new ActionError("actions.reference_invalid", feedback("missingId", { field }));
+    if (typeof args[field] !== "string" || !args[field]) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("missingId", { field }), { text_key: "common.error.invalid" }));
   }
   const { capability_id: _id, provider_id: _provider, input, ...beside } = args;
   return { capability_id: args.capability_id as string, provider_id: args.provider_id as string, input, beside: Object.keys(beside) };
@@ -258,8 +262,7 @@ function parseCapability(feedback: GatewayFeedback, args: Record<string, unknown
  * into it; the call is refused with the capability's contract instead, as any other input that does not match it.
  */
 function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
-  if (args.beside.length) throw new ActionError("actions.input_invalid", "actions.input_invalid",
-    { text_key: "common.error.invalid" });
+  if (args.beside.length) throw new ActionError("actions.input_invalid", "Fields outside capability input", { text_key: "common.error.invalid" });
   return capabilityInput(view, args.input);
 }
 
@@ -279,16 +282,10 @@ function fitsContract(client: AgentActionClient, view: ActionView, args: Capabil
  * only send the round back to reshaping an input that already fits it.
  */
 async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: ActionView, fits: () => Promise<boolean>): Promise<unknown> {
-  const message = error instanceof Error ? error.message : String(error);
   const code = (error as { code?: string })?.code;
-  // 词表：必要兜底（决定 90）；只认第三方校验器只给文字的报错（如 MCP 或外装插件的 "input schema" / "does not match"）。
-  // Molis 自己的拒绝都带 `actions.input_invalid` 码，从不按自家中文原句认。
-  if (code !== undefined ? code !== "actions.input_invalid" : !/input schema|does not match/i.test(message)) return error;
-  if (error instanceof UnknownSkillHandle) return new ActionError(error.code, feedback("skillHandle"));
-  if (error instanceof ActionError && await fits()) {
-    if (view.provider.kind === "system" || error.text_key) return error;
-    return new ActionError(error.code, `${cutCharacters(message, 600)} (${feedback("ownerRefused")})`);
-  }
+  if (code !== "actions.input_invalid") return error;
+  if (error instanceof UnknownSkillHandle) return toolFeedback(new ActionError(error.code, feedback("skillHandle"), { text_key: "common.error.invalid" }));
+  if (error instanceof ActionError && await fits()) return error;
   // Unknown Host exceptions are clipped to 240 characters by the SDK. Use its declared argument error so the
   // current contract survives into the next model turn; carry no user values or arbitrary exception text.
   return createPrologueError("TOOL_ARGUMENTS_INVALID", `${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}. ${feedback("objectFields")}`);
@@ -305,7 +302,11 @@ function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSig
         const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
         // The runtime carries only its own code; the Host's is stored first so the step never has to be read back from these words.
         if (!missing) await refused?.(call.callId, error.code).catch(() => undefined);
-        throw createPrologueError(missing ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", modelActionFailure(error));
+        // Only an unkeyed external owner supplies feedback for a valid input. Bound the model reply at the SDK exit.
+        const reply = modelActionFailure(error);
+        const why = error.code === "actions.input_invalid" && !error.text_key
+          ? `${cutCharacters(reply, error.code.length + 2 + 600)} (${feedback("ownerRefused")})` : reply;
+        throw createPrologueError(missing ? "HOST_CAPABILITY_MISSING" : "HOST_RESPONSE_INVALID", why);
       }
       throw error;
     } finally { reviews?.release(call.callId); }
@@ -351,7 +352,7 @@ export function withPinnedKnowledgeRevision(
     const pin = refRec.pin as { mode?: unknown; read_revision?: unknown } | undefined;
     if (pin && typeof pin === "object" && pin.mode === "current") {
       if (pin.read_revision !== undefined && pin.read_revision !== expected) {
-        throw agentErrors.pinned_revision_mismatch(feedback("readRevision"));
+        throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("readRevision"), { key: "common.error.conflict" }));
       }
       return { ...record, ref: { ...rawRef, pin: { ...pin, read_revision: expected } } };
     }
@@ -370,7 +371,7 @@ export function withPinnedKnowledgeRevision(
   }
   if (expected === undefined) return input;
   if (record.expected_revision !== undefined && record.expected_revision !== expected) {
-    throw agentErrors.pinned_revision_mismatch(feedback("expectedRevision"));
+    throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("expectedRevision"), { key: "common.error.conflict" }));
   }
   return { ...record, expected_revision: expected };
 }
@@ -390,7 +391,7 @@ export function assertPinnedMaterialResult(
   if (expected === undefined || !result || typeof result !== "object") return;
   const out = result as { state?: unknown; read_revision?: unknown };
   if (out.state === "changed" || (typeof out.read_revision === "string" && out.read_revision !== expected)) {
-    throw agentErrors.pinned_revision_mismatch(feedback("mixedRevision"));
+    throw toolFeedback(agentErrors.pinned_revision_mismatch(feedback("mixedRevision"), { key: "common.error.conflict" }));
   }
 }
 
@@ -505,7 +506,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
 export function changeExecutor(gateway: Gateway, feedback: GatewayFeedback, runSignal: AbortSignal | undefined,
   authority: PrologueActionReviews | ((args: CapabilityArgs) => Promise<ActionView>), refused?: GatewayRefusalRecorder, results?: RoundReadResults): ToolRunner {
   return guardGatewayTool(async (args, execution) => {
-    if (!gateway.operate) throw new ActionError("actions.forbidden", feedback("readOnly"));
+    if (!gateway.operate) throw toolFeedback(new ActionError("actions.forbidden", feedback("readOnly"), { text_key: "common.error.forbidden" }));
     const parsed = parseCapability(feedback, args);
     if (typeof authority === "function") return invokeGatewayAction(feedback, gateway.client, parsed, await authority(parsed), execution);
     const held = authority.forCall(execution.callId, GATEWAY_TOOLS.change, args);
@@ -539,10 +540,10 @@ export function prologueActionGateway(
       throw notOffered(feedback, views, args, offered);
     }
     known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
-    if (!view.availability.available) throw new ActionError(view.availability.code, actionReasonForModel(view.provider, view.availability));
+    if (!view.availability.available) throw unavailableAction(view, view.availability);
     const reads = actionReads(view);
-    if (write && reads) throw new ActionError("actions.gateway_mismatch", feedback("readRequired"));
-    if (!write && !reads) throw new ActionError("actions.gateway_mismatch", feedback("changeRequired"));
+    if (write && reads) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("readRequired"), { text_key: "common.error.invalid" }));
+    if (!write && !reads) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("changeRequired"), { text_key: "common.error.invalid" }));
     return view;
   };
   const executors: Record<string, ToolRunner> = {
@@ -559,12 +560,17 @@ export function prologueActionGateway(
     }),
     // A proposal for the person: recorded by the caller, checked against the capability as it is now; runs nothing.
     [GATEWAY_TOOLS.suggest]: guarded(async (args, { signal, dispatchWrite }) => {
-      if (!gateway.client.offer) throw new ActionError("actions.forbidden", feedback("noOffer"));
+      if (!gateway.client.offer) throw toolFeedback(new ActionError("actions.forbidden", feedback("noOffer"), { text_key: "common.error.forbidden" }));
       // The button's own words sit beside the identity; anything else there is refused with the capability's contract.
       const { title: _title, summary: _summary, editable: _editable, missing: _missing, ...call } = args;
       const parsed = parseCapability(feedback, call);
-      const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
-      if (!view || !view.action.audiences.includes("agent") || !view.availability.available) throw new ActionError("actions.unavailable", feedback("offerGone"));
+      const candidate = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
+      const view = candidate?.action.audiences.includes("agent") ? candidate : undefined;
+      const blocked = view && !view.availability.available ? view.availability : undefined;
+      if (!view || blocked) {
+        if (view && blocked?.code === "actions.model_required") throw unavailableAction(view, blocked);
+        throw toolFeedback(new ActionError("actions.unavailable", feedback("offerGone"), { text_key: "common.error.unavailable" }));
+      }
       try {
         const offer = { ...offerWords(args, feedback),
           reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) };
@@ -579,11 +585,11 @@ export function prologueActionGateway(
     [GATEWAY_TOOLS.change]: changeExecutor(gateway, feedback, runSignal, reviews ?? (args => current(args, true)), refused, results),
     // A change that says how it is undone, which the person lets run without asking: it runs now and can be taken back.
     [GATEWAY_TOOLS.direct]: guarded(async (args, execution) => {
-      if (!gateway.operate) throw new ActionError("actions.forbidden", feedback("readOnly"));
+      if (!gateway.operate) throw toolFeedback(new ActionError("actions.forbidden", feedback("readOnly"), { text_key: "common.error.forbidden" }));
       const parsed = parseCapability(feedback, args);
       const held = reviews?.forCall(execution.callId, GATEWAY_TOOLS.direct, args);
       const view = held?.view ?? await current(parsed, true);
-      if (!mayRunDirect(view, gateway.client.direct?.(view))) throw new ActionError("actions.gateway_mismatch", feedback("directDenied"));
+      if (!mayRunDirect(view, gateway.client.direct?.(view))) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("directDenied"), { text_key: "common.error.invalid" }));
       await held?.control.beforeEffect();
       held?.control.assertCurrent();
       const output = await invokeGatewayAction(feedback, gateway.client, parsed, view, execution, held);
@@ -634,7 +640,7 @@ const DELEGATE_PLACEMENT = {
 } as const;
 
 function requireText(feedback: GatewayFeedback, value: unknown, field: string): string {
-  if (typeof value !== "string" || !value.trim()) throw new ActionError("actions.reference_invalid", feedback("text", { field }));
+  if (typeof value !== "string" || !value.trim()) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("text", { field }), { text_key: "common.error.invalid" }));
   return value.trim();
 }
 
@@ -644,13 +650,15 @@ function delegationTool<Port>(given: Port | undefined, guarded: (run: GatewayToo
   feedback: GatewayFeedback, unavailable: "noDelivery" | "noDelegate") {
   return (run: (port: NonNullable<Port>, ...args: Parameters<GatewayToolRun>) => Promise<string>) =>
     guarded(async (...args) => {
-      if (!given) throw new ActionError("actions.forbidden", feedback(unavailable));
+      if (!given) throw toolFeedback(new ActionError("actions.forbidden", feedback(unavailable), { text_key: "common.error.forbidden" }));
       try { return await run(given, ...args); }
       catch (error) {
         if (!(error instanceof ActionError) || !isDelegationRefusal(error.details?.reason)) throw error;
         const limit = error.details.limit;
         const message = feedback(error.details.reason, typeof limit === "number" ? { limit } : undefined);
-        throw new ActionError(error.code, message, { kind: error.kind });
+        throw toolFeedback(new ActionError(error.code, message, {
+          kind: error.kind, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? "invalid"], text_args: error.text_args,
+        }));
       }
     });
 }
@@ -659,7 +667,7 @@ function delegationTool<Port>(given: Port | undefined, guarded: (run: GatewayToo
 function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: GatewayToolRun) => ToolRunner, feedback: GatewayFeedback): Record<string, ToolRunner> {
   const ids = (value: unknown, field: string) => {
     if (value === undefined) return undefined;
-    if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", feedback("idList", { field }));
+    if (!Array.isArray(value)) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("idList", { field }), { text_key: "common.error.invalid" }));
     return value.map((item, index) => requireText(feedback, item, `${field}[${index}]`));
   };
   const tool = delegationTool(given, guarded, feedback, "noDelivery");
@@ -667,15 +675,15 @@ function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: G
     [DELIVERY_TOOLS.report]: tool(async (delivery, args, { signal, dispatchWrite }) => {
       // The object, the version and the round are the Host's to name (S-assistant-delivery-own-object): the tool's declared input has no
       // field for any of them, the runtime refuses a call that carries one, and nothing below reads one.
-      if (!Array.isArray(args.checks) || !args.checks.length) throw new ActionError("actions.reference_invalid", feedback("checks"));
+      if (!Array.isArray(args.checks) || !args.checks.length) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("checks"), { text_key: "common.error.invalid" }));
       const checks = args.checks.map((raw, index) => {
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>, at = `checks[${index}]`;
-        if (item.verdict !== "supports" && item.verdict !== "contradicts") throw new ActionError("actions.reference_invalid", feedback("verdict", { at }));
+        if (item.verdict !== "supports" && item.verdict !== "contradicts") throw toolFeedback(new ActionError("actions.reference_invalid", feedback("verdict", { at }), { text_key: "common.error.invalid" }));
         const artifacts = item.artifacts === undefined ? undefined : Array.isArray(item.artifacts) ? item.artifacts.map((one, place) => {
           const artifact = (one && typeof one === "object" ? one : {}) as Record<string, unknown>;
-          if (!isUuid(artifact.version_uuid)) throw new ActionError("actions.reference_invalid", feedback("version", { at, place }));
+          if (!isUuid(artifact.version_uuid)) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("version", { at, place }), { text_key: "common.error.invalid" }));
           return { version_uuid: artifact.version_uuid };
-        }) : (() => { throw new ActionError("actions.reference_invalid", feedback("artifacts", { at })); })();
+        }) : (() => { throw toolFeedback(new ActionError("actions.reference_invalid", feedback("artifacts", { at }), { text_key: "common.error.invalid" })); })();
         const calls = ids(item.command_call_ids, `${at}.command_call_ids`);
         return { requirement_id: requireText(feedback, item.requirement_id, `${at}.requirement_id`), verdict: item.verdict as "supports" | "contradicts", method: requireText(feedback, item.method, `${at}.method`), observed: requireText(feedback, item.observed, `${at}.observed`),
           ...(item.hands_on === true ? { hands_on: true } : {}), ...(artifacts?.length ? { artifacts } : {}), ...(calls?.length ? { command_call_ids: calls } : {}) };
@@ -702,8 +710,8 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
       const character = typeof args.character === "string" && args.character.trim() ? args.character.trim() : undefined;
       const event = args.for_event as { kind?: unknown; id?: unknown } | undefined;
       const for_event = event && typeof event === "object" ? { kind: requireText(feedback, event.kind, "for_event.kind"), id: requireText(feedback, event.id, "for_event.id") } : undefined;
-      if (for_event && args.track === true) throw new ActionError("actions.reference_invalid", feedback("event"));
-      if (args.requirements !== undefined && !Array.isArray(args.requirements)) throw new ActionError("actions.reference_invalid", feedback("requirements"));
+      if (for_event && args.track === true) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("event"), { text_key: "common.error.invalid" }));
+      if (args.requirements !== undefined && !Array.isArray(args.requirements)) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("requirements"), { text_key: "common.error.invalid" }));
       const requirements = ((args.requirements as unknown[] | undefined) ?? []).map((raw, index) => {
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
         return { statement: requireText(feedback, item.statement, `requirements[${index}].statement`), ...(item.expected === undefined ? {} : { expected: requireText(feedback, item.expected, `requirements[${index}].expected`) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
@@ -715,8 +723,8 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
     [DELEGATION_TOOLS.check]: tool(async (delegate, args, { signal }) => {
       if (args.report !== undefined) {
         const report = args.report as { work_id?: unknown; request_id?: unknown; run_id?: unknown; offset?: unknown; length?: unknown } | null;
-        if (!report || typeof report.work_id !== "string" || typeof report.request_id !== "string" || typeof report.run_id !== "string" || typeof report.offset !== "number" || report.length !== undefined && typeof report.length !== "number") throw new ActionError("actions.input_invalid", feedback("reportRange"));
-        if (!delegate.readReport) throw new ActionError("actions.unavailable", feedback("noReport"));
+        if (!report || typeof report.work_id !== "string" || typeof report.request_id !== "string" || typeof report.run_id !== "string" || typeof report.offset !== "number" || report.length !== undefined && typeof report.length !== "number") throw toolFeedback(new ActionError("actions.input_invalid", feedback("reportRange"), { text_key: "common.error.invalid" }));
+        if (!delegate.readReport) throw toolFeedback(new ActionError("actions.unavailable", feedback("noReport"), { text_key: "common.error.unavailable" }));
         return JSON.stringify(await delegate.readReport({ work_id: report.work_id, request_id: report.request_id, run_id: report.run_id, offset: report.offset, ...(report.length === undefined ? {} : { length: report.length }) }, signal));
       }
       const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string") : undefined;
@@ -733,7 +741,7 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
 
 /** A suggestion's own words beside its action: the button, what clicking does, what the person may adjust and what is still missing. */
 export function offerWords(args: Record<string, unknown>, feedback: GatewayFeedback): Pick<AgentActionOffer, "title" | "summary" | "editable" | "missing"> {
-  const text = (value: unknown, field: string, max: number) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", feedback("offerLength", { field, max })); return value.trim(); };
+  const text = (value: unknown, field: string, max: number) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw toolFeedback(new ActionError("actions.reference_invalid", feedback("offerLength", { field, max }), { text_key: "common.error.invalid" })); return value.trim(); };
   const editable = Array.isArray(args.editable) ? args.editable.filter((item): item is string => typeof item === "string").slice(0, 20) : undefined;
   const missing = Array.isArray(args.missing) ? args.missing.flatMap(item => item && typeof item === "object" && typeof (item as { field?: unknown }).field === "string" && typeof (item as { question?: unknown }).question === "string"
     ? [{ field: (item as { field: string }).field, question: (item as { question: string }).question.slice(0, 300) }] : []).slice(0, 10) : undefined;

@@ -2,8 +2,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type Act
 import { capability, permissionScopeKey, type PermissionCaller, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
-import { readErrorWord } from "./ui-error-words.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
 
@@ -174,7 +173,7 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
       sendLocalWebJson(response, 200, state);
       return true;
     }
-    sendLocalWebJson(response, 405, { error: readErrorWord("common.error.method-not-allowed") });
+    writeLocalJson(response, 405, { error: "Method not allowed" });
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
   }

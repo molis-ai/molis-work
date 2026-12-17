@@ -13,7 +13,7 @@ import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/servic
 import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
-import type { ActionDefinition, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const actionToolsModule = () => import('../horizontal/agent-host/dist/adapters/prologue-action-tools.js');
@@ -141,6 +141,13 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "0c2219f9-e946-44cc-b2bf-6b2810f4e6d0", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
+  let refusal: unknown;
+  const start = adapter.start.bind(adapter);
+  t.mock.method(adapter, "start", (...[request, execution]: Parameters<typeof start>) => start(request, {
+    ...execution, assertBeforeDispatch() {
+      try { execution?.assertBeforeDispatch?.(); } catch (error) { refusal = error; throw error; }
+    },
+  }));
   try {
     const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, title: "Action tools" });
@@ -187,7 +194,11 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
         // ROLE-08: the role's fixed version is rechecked before every model dispatch: once it is removed, the round stops instead of
         // sending again, and says it was refused rather than blaming the network.
         assert.equal(run.phase, "failed");
-        assert.match(run.stop_reason ?? "", /EFFECT_NOT_AUTHORIZED[\s\S]*已移出或删除/);
+        assert.equal(run.error_code, "EFFECT_NOT_AUTHORIZED");
+        assert.ok(refusal instanceof ActionError);
+        assert.equal(refusal.code, "agent.capability_unavailable");
+        assert.equal(refusal.text_key, "common.error.character-removed");
+        assert.ok(run.stop_reason?.includes(refusal.message));
         assert.doesNotMatch(run.stop_reason ?? "", /MODEL_NETWORK_FAILED/);
         assert.equal(requests.length, requestsBeforeApproval, "a removed role must not send a subsequent model request");
       } else {

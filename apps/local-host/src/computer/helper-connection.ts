@@ -4,7 +4,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { defaultSelfPids } from "./app-tiers.js";
 import { computerErrors, helperFailure, markHelper } from "./computer-errors.js";
@@ -63,9 +63,6 @@ const MAX_RESTARTS_PER_MINUTE = 3;
 
 function darwinMajor(): number { return Number(os.release().split(".")[0]) || 0; }
 
-function described(error: { readonly code: string; readonly message: string }): { readonly code: HelperProblem; readonly message: string } {
-  return { code: error.code as HelperProblem, message: error.message };
-}
 
 export class HelperConnection {
   private server: net.Server | null = null;
@@ -88,12 +85,12 @@ export class HelperConnection {
   constructor(private readonly options: HelperConnectionOptions) {}
 
   /** Why the helper is not usable at all on this install, before anything is started; null when it may be started. */
-  unsupported(): { readonly code: HelperProblem; readonly message: string } | null {
+  unsupported(): ActionError | null {
     const platform = this.options.platform ?? { os: process.platform, darwinMajor: darwinMajor() };
-    if (platform.os !== "darwin") return described(computerErrors.unsupported("操作电脑只支持 macOS。"));
+    if (platform.os !== "darwin") return computerErrors.unsupported("Computer control requires macOS 14 or newer", { key: "workbench.side-panel-computer.using-computer-needs-mac-os-14-later" });
     // Darwin 23 is macOS 14, the first with the screenshot interface the helper uses (D11).
-    if (platform.darwinMajor < 23) return described(computerErrors.unsupported("操作电脑需要 macOS 14 或更新的系统。"));
-    if (!this.options.appPath || !fs.existsSync(this.options.appPath)) return described(computerErrors.missing("这次安装里没有电脑助手（Molis Work Computer Helper）。"));
+    if (platform.darwinMajor < 23) return computerErrors.unsupported("Computer control requires macOS 14 or newer", { key: "workbench.side-panel-computer.using-computer-needs-mac-os-14-later" });
+    if (!this.options.appPath || !fs.existsSync(this.options.appPath)) return computerErrors.missing("Computer helper missing", { key: "workbench.computer.error.helper-missing" });
     return null;
   }
 
@@ -111,15 +108,15 @@ export class HelperConnection {
 
   /** Starts the helper when it is not running and waits for it to say hello. */
   async ensure(): Promise<HelperStatus> {
-    if (this.closed) throw markHelper(computerErrors.closed("电脑助手已关闭"));
+    if (this.closed) throw markHelper(computerErrors.closed("Computer helper closed", { key: "common.error.unavailable" }));
     if (this.ready && this.last) return this.last;
     if (this.starting) return this.starting;
     const unsupported = this.unsupported();
-    if (unsupported) { this.problemCode = unsupported.code; throw markHelper(unsupported.code === "computer.missing" ? computerErrors.missing(unsupported.message) : computerErrors.unsupported(unsupported.message)); }
+    if (unsupported) { this.problemCode = unsupported.code as HelperProblem; throw markHelper(unsupported); }
     const now = Date.now();
     while (this.restarts.length && now - this.restarts[0]! > 60_000) this.restarts.shift();
     if (this.restarts.length >= MAX_RESTARTS_PER_MINUTE) {
-      const error = computerErrors.restarting_too_often("电脑助手一分钟内反复退出，先停下；稍后再试。");
+      const error = computerErrors.restarting_too_often("Computer helper restart limit reached", { key: "workbench.computer.error.helper-restarts" });
       this.problemCode = "computer.restarting_too_often";
       throw markHelper(error);
     }
@@ -130,7 +127,7 @@ export class HelperConnection {
 
   private async start(): Promise<HelperStatus> {
     await this.listen();
-    if (this.closed) throw markHelper(computerErrors.closed("电脑助手已关闭"));
+    if (this.closed) throw markHelper(computerErrors.closed("Computer helper closed", { key: "common.error.unavailable" }));
     this.token = randomBytes(24).toString("hex");
     const selfPids = defaultSelfPids();
     const args = ["--socket", this.socketPath, "--token", this.token, ...(selfPids.length ? ["--self-pids", selfPids.join(",")] : [])];
@@ -152,7 +149,7 @@ export class HelperConnection {
         this.hello = { resolve, reject };
         timer = setTimeout(() => {
           this.problemCode = "computer.start_failed";
-          reject(markHelper(computerErrors.start_failed("电脑助手没有按时启动。")));
+          reject(markHelper(computerErrors.start_failed("Computer helper startup timed out", { key: "workbench.computer.error.helper-start" })));
         }, this.options.startTimeoutMs ?? 15_000);
         launch(this.options.appPath!, args);
       });
@@ -228,7 +225,7 @@ export class HelperConnection {
   private rejectOutstanding(): void {
     for (const entry of this.waiting.values()) {
       clearTimeout(entry.timer);
-      entry.reject(markHelper(computerErrors.crashed("电脑助手中途退出了，这一步结果不确定。")));
+      entry.reject(markHelper(computerErrors.crashed("Computer helper exited during a step", { key: "workbench.computer.error.check-result" })));
     }
     this.waiting.clear();
   }
@@ -249,8 +246,8 @@ export class HelperConnection {
     if (message.ok === true) entry.resolve(message.result);
     else {
       const error = (message.error ?? {}) as { code?: string; message?: string; partial?: boolean };
-      const text = error.message ?? "电脑助手没能完成这一步";
-      entry.reject(error.code ? helperFailure(error.code, text, error.partial) : markHelper(computerErrors.failed(text)));
+      entry.reject(error.code ? helperFailure(error.code, "Computer helper request failed", error.partial)
+        : markHelper(computerErrors.failed("Computer helper request failed", { key: "common.error.internal" })));
     }
   }
 
@@ -263,18 +260,18 @@ export class HelperConnection {
     await this.ensure();
     requireSynchronous(assertCurrent?.());
     const socket = this.socket;
-    if (!socket) throw markHelper(computerErrors.crashed("电脑助手不在运行"));
+    if (!socket) throw markHelper(computerErrors.crashed("Computer helper is not running", { key: "common.error.unavailable" }));
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiting.delete(id);
-        reject(markHelper(computerErrors.timeout("电脑助手没有按时回答，这一步结果不确定。")));
+        reject(markHelper(computerErrors.timeout("Computer helper response timed out", { key: "workbench.computer.error.check-result" })));
       }, timeoutMs ?? this.options.requestTimeoutMs ?? 20_000);
       this.waiting.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
       try {
         const frame = `${JSON.stringify({ id, op, params })}\n`;
         requireSynchronous(assertCurrent?.());
-        if (this.socket !== socket || socket.destroyed) throw markHelper(computerErrors.crashed("原电脑助手连接已断开"));
+        if (this.socket !== socket || socket.destroyed) throw markHelper(computerErrors.crashed("Computer helper connection lost", { key: "common.error.unavailable" }));
         requireSynchronous(onDispatch?.());
         socket.write(frame);
       } catch (error) { clearTimeout(timer); this.waiting.delete(id); reject(error); }
@@ -284,7 +281,7 @@ export class HelperConnection {
   /** Stops the helper (it exits when its socket closes) and removes the socket. */
   async close(): Promise<void> {
     this.closed = true;
-    this.hello?.reject(markHelper(computerErrors.closed("电脑助手已关闭")));
+    this.hello?.reject(markHelper(computerErrors.closed("Computer helper closed", { key: "common.error.unavailable" })));
     this.socket?.destroy();
     this.socket = null;
     this.rejectOutstanding();

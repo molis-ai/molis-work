@@ -114,13 +114,16 @@ function testHomeEntryErrors(kind: "cli" | "web") {
         let native: NodeJS.ErrnoException | undefined;
         try { realpathSync(home); } catch (error) { native = error as NodeJS.ErrnoException; }
         assert.equal(native?.code, code, "the filesystem itself produces the required refusal");
-        const reason = code === "EACCES" ? "权限不足" : "符号链接循环";
+        const key = code === "EACCES" ? "workbench.storage.error.folder-permission" : "workbench.storage.error.folder-loop";
+        let diagnostic = "";
         const checkError = (value: unknown): boolean => {
           assert.ok(value instanceof Error);
-          const error = value as NodeJS.ErrnoException;
+          const error = value as NodeJS.ErrnoException & { text_key?: string; text_args?: { path: string } };
           for (const field of ["code", "path", "syscall", "errno", "cause"] as const) assert.equal(error[field], native![field]);
           assert.ok(error.message.includes(JSON.stringify(home)), "the complete configured Home, not only the failing ancestor");
-          assert.ok(error.message.includes(reason));
+          assert.equal(error.text_key, key);
+          assert.deepEqual(error.text_args, { path: home });
+          diagnostic = error.message;
           assert.ok(error.message.includes("--home") && error.message.includes("MOLIS_WORK_HOME"));
           assert.ok(error.message.endsWith(native!.message), "the original system diagnosis is retained");
           return true;
@@ -136,7 +139,7 @@ function testHomeEntryErrors(kind: "cli" | "web") {
         const result = await runHomeEntry(t, kind, args, source === "MOLIS_WORK_HOME" ? home : undefined);
         assert.equal(result.code, 1, result.stderr);
         assert.equal(result.stdout, "", "neither a snapshot nor a listening Web server is announced");
-        for (const text of [JSON.stringify(home), reason, code, "--home", "MOLIS_WORK_HOME"]) assert.ok(result.stderr.includes(text), result.stderr);
+        for (const text of [JSON.stringify(home), diagnostic, native!.message, code, "--home", "MOLIS_WORK_HOME"]) assert.ok(result.stderr.includes(text), result.stderr);
         if (kind === "cli") assert.ok(result.stderr.startsWith("错误: "), "native errors retain the existing CLI text exit, including --json");
         await assert.rejects(lstat(snapshot), { code: "ENOENT" }, "no snapshot is published");
         assert.deepEqual((await readdir(area)).sort(), originalEntries, "no Home, lock, business record or staging is created");

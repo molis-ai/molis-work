@@ -59,6 +59,10 @@ function readingHtml(page: CogniaPage, data: Detail): string {
     + `<section class="cognia-relations"><h3>${tx(page, "cognia.reading.outgoing")}</h3>${outgoingLinks(page, data.outgoing) || none}<h3>${tx(page, "cognia.reading.backlinks")}</h3>${incoming || none}</section>`;
 }
 
+export function readMaterial(page: CogniaPage, id: string, revision?: string | number, signal?: AbortSignal): Promise<Detail> {
+  return page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + revision : ""), undefined, signal);
+}
+
 /** Opens a material (one fixed version when `revision` is given). Only the one opened last takes the reader: an earlier one, or folding, answered late does not. */
 export async function openMaterial(page: CogniaPage, id: string, revision?: string | number,
   { refresh, quiet, listReady }: { refresh?: AbortSignal; quiet?: boolean; listReady?: Promise<void> } = {}): Promise<void> {
@@ -79,7 +83,7 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
       await listReady;
       if (signal.aborted) return;
     }
-    data = await page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + revision : ""), undefined, signal);
+    data = await readMaterial(page, id, revision, signal);
   } catch (error) {
     if (signal.aborted || page.dialog.open) return;
     throw error;
@@ -91,6 +95,10 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
     }
   }
   if (signal.aborted || page.dialog.open) return;
+  showMaterial(page, data, revision, !!refresh);
+}
+
+export function showMaterial(page: CogniaPage, data: Detail, revision?: string | number, refresh = false): void {
   page.fixedRevision = revision;
   const material = data.material;
   page.cur = material;
@@ -104,7 +112,7 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   q(page, "[data-cognia-workspace]").hidden = false;
   const heading = q(page, "[data-cognia-heading]");
   heading.textContent = material.title;
-  q<HTMLAnchorElement>(page, "[data-cognia-download]").href = libraryUrl(page.host, `/materials/${encodeURIComponent(id)}/download?revision=${material.revision}`);
+  q<HTMLAnchorElement>(page, "[data-cognia-download]").href = libraryUrl(page.host, `/materials/${encodeURIComponent(material.id)}/download?revision=${material.revision}`);
   q(page, '[data-cognia-action="edit-material"]').hidden = !!revision || !canEditMaterial(material);
   q(page, '[data-cognia-action="delete-material"]').hidden = !!revision;
   const reading = q(page, "[data-cognia-reading]");
@@ -112,5 +120,5 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   if (refresh) return;
   reading.scrollTop = 0;
   heading.setAttribute("tabindex", "-1");
-  heading.focus();
+  if (document.hasFocus()) heading.focus();
 }

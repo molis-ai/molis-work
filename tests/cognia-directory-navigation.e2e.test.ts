@@ -126,13 +126,19 @@ test("Cognia opens the editable current version from the directory while reading
   await frame.waitFor(visible(citation));
   await frame.click(citation);
   await frame.waitFor(shown(original));
+  assert.equal(await frame.evaluate("document.hasFocus() && document.activeElement.matches('[data-cognia-heading]')"), true);
   assert.ok((await frame.evaluate<string>(reading)).includes(original.body));
   assert.equal(await frame.evaluate(visible(edit)), false);
 
+  await browser.setViewport(390, 844);
+  const directory = "document.querySelector('[data-workspace]').dataset.directory";
+  await browser.waitFor(`${directory} === 'closed'`);
   await browser.click("[data-directory-toggle]");
   await browser.waitFor(visible(entry(latest)));
   await browser.click(entry(latest));
   await frame.waitFor(shown(latest));
+  await browser.waitFor(`${directory} === 'closed'`);
+  assert.equal(await browser.evaluate("document.activeElement.matches('[data-directory-toggle]')"), true);
   assert.ok((await frame.evaluate<string>(reading)).includes(latest.body));
   assert.equal(await frame.evaluate(visible(edit)), true);
   await frame.click(edit);
@@ -208,4 +214,15 @@ test("Cognia finishes a real save without overriding a newer directory choice or
     await frame.waitFor(`!${current} && !${visible(back)}`);
   });
   assert.equal(await frame.evaluate(`!${current} && !${visible(back)} && ${visible(row(other))}`), true);
+  const { material: meadow } = await browser.web.get<{ material: Material }>(`${library}/materials/${first.id}`);
+  await browser.click(entry(meadow));
+  const latest = "Meadow survey, revised";
+  await saveWhile(meadow, latest, async () => {
+    await frame.click(edit);
+    await frame.waitFor(visible(body));
+    assert.equal(await frame.evaluate(`document.querySelector('${body}').value`), latest);
+  });
+  await frame.click("[data-cognia-action=close]");
+  await frame.waitFor(`!${visible(body)} && ${shown({ ...meadow, revision: meadow.revision + 1 })}`);
+  assert.ok((await frame.evaluate<string>(reading)).includes(latest));
 });

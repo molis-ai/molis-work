@@ -1,5 +1,7 @@
 import { requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import { drawComparison } from "./comparison.js";
+import { renderDiffStage } from "./workbench.js";
 import type { Host, StateAnswer } from "./types.js";
 
 const uiText = globalThis.t;
@@ -7,15 +9,15 @@ const uiText = globalThis.t;
 const required = requiredQuery(selector => `Diff page: ${selector} is missing`);
 
 /**
- * Diff's page: the comparison of the change being looked at, drawn by the Host. It is read when the page is shown, when
- * Refresh is chosen, when the Host says it changed (`host.onRefresh`) and when another file of the change is chosen; a link
- * to another plugin opens that plugin.
+ * Diff's page: the comparison of the change being looked at, drawn from its saved data. It is read when the page is shown, when
+ * Refresh is chosen, when the Host says it changed (`host.onRefresh`) and when another file of the change is chosen.
+ * Open materials brings the file reader alongside the comparison.
  */
 export function diffPage(host: Host): void {
   const root = host.root;
-  if (!(root instanceof HTMLElement) || !root.matches("[data-companion]")) return;
   const lifetime = host.mountPluginClient(root);
   if (!lifetime) return;
+  renderDiffStage(host);
   const reload = required<HTMLButtonElement>(root, "[data-companion-refresh]"), body = required(root, "[data-companion-content]"), note = required(root, "[data-companion-status]");
   const spin = required(reload, ".mw-spinner");
   let read = 0, view: AbortSignal | undefined, index = 0;
@@ -38,7 +40,7 @@ export function diffPage(host: Host): void {
         lifetime.assertCurrent(signal);
         if (id !== read) return;
       }
-      body.innerHTML = state.html ?? "";
+      body.innerHTML = drawComparison(state.view);
       body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => button.setAttribute("aria-pressed", String(Number(button.dataset.changeIndex) === selected)));
       note.textContent = "";
     } catch (error) {
@@ -52,7 +54,7 @@ export function diffPage(host: Host): void {
   };
   lifetime.listen(root, "click", event => {
     const target = event.target as Element, file = target.closest<HTMLElement>('[data-action="code.show-file"]'), open = target.closest<HTMLElement>("[data-companion-open]");
-    if (open) host.openPlugin?.(open.dataset.companionOpen ?? "");
+    if (open) host.messages.send({ type: "molis:side-open", tab: "files", focus: true });
     else if (file) { index = Number(file.dataset.changeIndex); void load(); }
     else if (target.closest("[data-companion-refresh]")) void load();
   });

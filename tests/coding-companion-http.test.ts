@@ -87,7 +87,8 @@ test("Standalone companion HTTP routes admit only enabled surfaces", async () =>
     await writeFile(path.join(files.directory, "note.txt"), "中文🙂\nsecond\n");
     const fixedAfter = await fixMaterial(files, "after", "中文🙂\nsecond\n"); assert.equal(fixedAfter.status, 200, JSON.stringify(fixedAfter.body));
     const diff = await request(api(files.id, "diff")); assert.equal(diff.body.view.phase, "ready"); assert.equal(diff.body.view.identical, false);
-    assert.match(diff.body.html, /first/); assert.match(diff.body.html, /second/, "the default materials→Diff graph carries both fixed texts");
+    assert.ok(!("html" in diff.body));
+    assert.deepEqual(diff.body.view.rows.map((row: { text: string }) => row.text), ["中文🙂", "first", "second"], "the default materials→Diff graph carries both fixed texts");
 
     const gitProject = projects.get("git")!;
     // Git's fixed change is read in Diff, which this project enables on its own (S-72).
@@ -103,7 +104,8 @@ test("Standalone companion HTTP routes admit only enabled surfaces", async () =>
     const suffix = `/state?version_uuid=${encodeURIComponent(fixed.version_uuid)}`;
     const fixedDiff = await request(api(gitProject.id, "diff", suffix));
     assert.equal(fixedDiff.body.view.phase, "ready");
-    assert.match(fixedDiff.body.html, /first/); assert.match(fixedDiff.body.html, /changed/, "the fixed Git→Diff reader carries the selected change");
+    assert.ok(!("html" in fixedDiff.body));
+    assert.deepEqual(fixedDiff.body.view.rows.map((row: { text: string }) => row.text), ["中文🙂", "first", "changed"], "the fixed Git→Diff reader carries the selected change");
     assert.equal((await request(api(files.id, "diff", suffix))).status, 400, "fixed artifacts remain scoped to their project");
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));

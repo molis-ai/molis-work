@@ -12,8 +12,8 @@ const PAGES = builtinPluginUuid("pages"), TODO = builtinPluginUuid("todo");
 const settled = "new Promise(resolve => setTimeout(() => requestAnimationFrame(() => Promise.allSettled(document.getAnimations().filter(a => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity).map(a => a.finished)).then(() => requestAnimationFrame(() => resolve(true)))), 60))";
 type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 
-async function open(t: TestContext, width = 1440, height = 900) {
-  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo"] });
+async function open(t: TestContext, width = 1440, height = 900, extra: string[] = []) {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["pages", "todo", ...extra] });
   if (!b) return null;
   const api = `/projects/${b.projectId}/api/plugins/`;
   const body = Array.from({ length: 40 }, (_, at) => `Paragraph ${at + 1}: volunteers arrive an hour early and check the list, the chairs and the power.`).join("\n\n");
@@ -24,8 +24,11 @@ async function open(t: TestContext, width = 1440, height = 900) {
   await b.waitFor("document.querySelector('.mw-bar-circles') && document.querySelector('[data-directory]')");
   const box = (selector: string) => b.evaluate<Box>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; })()`);
   const key = async (key: string, modifiers = 0) => {
-    const code = { Escape: 27, ArrowDown: 40, ArrowUp: 38 }[key] ?? 0;
-    for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, modifiers }, b.sessionId);
+    const code = { Escape: 27, ArrowDown: 40, ArrowUp: 38, Tab: 9, Enter: 13 }[key] ?? 0;
+    const event = { key, code: key, windowsVirtualKeyCode: code, modifiers };
+    const down = key === "Enter" && !modifiers ? { type: "keyDown", text: "\r", unmodifiedText: "\r" } : { type: "rawKeyDown" };
+    await b.command("Input.dispatchKeyEvent", { ...event, ...down }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { ...event, type: "keyUp" }, b.sessionId);
   };
   const plugin = async (id: string) => {
     await b.click('[data-bar-menu="plugins"]');
@@ -239,6 +242,84 @@ test("the circles' panels open one at a time, by key too, and give the focus bac
   const first = await b.focus();
   await b.key("ArrowDown");
   assert.notEqual(await b.focus(), first);
+});
+
+test("choosing a plugin keeps the next key in the workbench and releases a late panel read", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 900, ["risk"]);
+  if (!b) return;
+  await b.plugin(PAGES);
+  await b.surfaceReady(PAGES);
+  const home = "/api/host/surface-home";
+  const held = Promise.withResolvers<string>();
+  const released = Promise.withResolvers<{ status: number; refs: string[] }>();
+  const off = b.on("Fetch.requestPaused", (event, session) => {
+    if (session !== b.sessionId) return;
+    const { postData } = event.request as { postData?: string };
+    if (postData === "{}") {
+      held.resolve(String(event.requestId));
+      return;
+    }
+    const refs = postData && JSON.parse(postData).release_text;
+    if (refs) released.resolve({ status: Number(event.responseStatusCode), refs });
+    void b.command("Fetch.continueRequest", { requestId: event.requestId }, session);
+  });
+  await b.command("Fetch.enable", { patterns: [{ urlPattern: "*" + home, requestStage: "Response" }] }, b.sessionId);
+  try {
+    await b.click('[data-bar-menu="plugins"]');
+    const requestId = await held.promise;
+    const { body, base64Encoded } = await b.command<{ body: string; base64Encoded: boolean }>("Fetch.getResponseBody", { requestId }, b.sessionId);
+    const result = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString() : body);
+    const refs: string[] = (result.surface_text ?? []).map((entry: { ref: string }) => entry.ref);
+    assert.ok(refs.length, "the panel received text references it will not display");
+    await b.click(`[data-bar-panel="plugins"] [data-plugin-id="${TODO}"]`);
+    await b.waitFor(`document.querySelector('[data-bar-panel="plugins"]').hidden`);
+    await b.command("Fetch.continueRequest", { requestId }, b.sessionId);
+    await b.surfaceReady(TODO);
+    await b.settle();
+    assert.deepEqual(await released.promise, { status: 200, refs }, "the panel gave back every unused text reference");
+    assert.equal(await b.evaluate("document.hasFocus() && document.activeElement !== document.body && document.activeElement.checkVisibility()"), true);
+    await b.key("Tab");
+    const visibleFocus = "document.hasFocus() && document.activeElement.matches(':focus-visible:not(body)') && document.activeElement.checkVisibility()";
+    if (await b.evaluate(`document.activeElement.matches('iframe[data-plugin-frame="${TODO}"]')`)) {
+      const todo = await pluginFrameBrowser(t, b, TODO);
+      await todo.waitFor(visibleFocus);
+    } else await b.waitFor(visibleFocus);
+
+    // A warm page already has a frame. There is no new load to move focus out of the hidden panel.
+    await b.plugin(PAGES);
+    await b.settle();
+    await b.waitFor("document.hasFocus() && document.activeElement.matches('button[data-bar-menu=plugins]')");
+    await b.key("Tab");
+    await b.waitFor("document.hasFocus() && document.activeElement !== document.body && document.activeElement.checkVisibility()");
+  } finally {
+    off();
+    await b.command("Fetch.disable", {}, b.sessionId);
+  }
+});
+
+test("opening a plugin beside the current page from search gives the keyboard back to the bar", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  await b.surfaceReady(PAGES);
+  const menu = 'button[data-bar-menu="plugins"]';
+  await b.click(menu);
+  await b.waitFor("document.activeElement.matches('input[type=search]')");
+  const name = await b.evaluate<string>(`document.querySelector('[data-bar-panel="plugins"] button[data-plugin-id="${TODO}"]').textContent.trim()`);
+  assert.ok(name);
+  await b.command("Input.insertText", { text: name }, b.sessionId);
+  await b.key("Enter", 1);
+  await b.waitFor(`document.querySelector('${menu}').getAttribute('aria-expanded') === 'false'`);
+  await b.surfaceReady(TODO);
+  await b.settle();
+  for (const id of [PAGES, TODO]) {
+    assert.equal(await b.evaluate(`document.querySelector('iframe[data-plugin-frame="${id}"]')?.checkVisibility()`), true);
+  }
+  assert.equal(await b.evaluate(`document.hasFocus() && document.activeElement.matches('${menu}')`), true);
+  await b.key("Enter");
+  await b.waitFor("document.activeElement.matches('input[type=search]')");
+  await b.key("Escape");
+  await b.waitFor(`document.activeElement.matches('${menu}')`);
 });
 
 test("at every width the bar's parts keep clear of each other", sandboxTimeout, async t => {

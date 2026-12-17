@@ -297,6 +297,8 @@ export const createSidePane = ({
       if (shows(key) && !phone.matches) {
         ops.foldSide(getState(), key, true);
         draw();
+        givenBack = views.block(key)?.querySelector<HTMLElement>("[data-side-fold]") ?? null;
+        givenBack?.focus({ preventScroll: true });
         save();
       } else open(key);
     }

@@ -229,8 +229,11 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
 }
 
 test("a carried object is offered to move and copy: its partition's exporter is what offers it, with no mover of the old kind (batch 107)", async () => {
-  const described = await carryWorld().service().describe(old);
-  assert.deepEqual([described.state, described.can.move, described.can.copy], ["ok", true, true]);
+  const { notes, service } = carryWorld();
+  const offered = async (object: typeof old) => { const { state, can } = await service().describe(object); return [state, can.move, can.copy]; };
+  assert.deepEqual(await offered(old), ["ok", true, false], "from the personal space a copy goes as a version the person publishes (publish-and-reference §1)");
+  notes.set("q4", notes.get("personal")!).delete("personal");
+  assert.deepEqual(await offered({ ...old, project_id: "q4" }), ["ok", true, true]);
 });
 
 test("S-35 a carried move whose remove is refused takes back what it put: the note is only where it was, and no carry is left", async () => {

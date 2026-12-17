@@ -104,7 +104,7 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
     }),
     bindDirectoryListHandler(imagesActions.directoryList, caller => [{
       rows: ports.service().listJobs(callerProject(caller)).map(job => ({
-        id: job.id, title: job.prompt, ...(job.status === "running" ? { state: job.status } : {}),
+        id: job.id, title: job.prompt, kind: "image_job", ...(job.status === "running" ? { state: job.status } : {}),
       })),
     }]),
     ...createImagesSearchHandlers(ports.service),

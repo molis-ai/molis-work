@@ -9,6 +9,7 @@ import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfigurat
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import {
   applyRunEvent,
+  POST_TERMINAL_EVENTS,
   prologuePhaseOf,
   replaceActivity,
   withRunFacts,
@@ -248,6 +249,10 @@ export class PrologueRunStore {
     const unsubscribeEvents = run.subscribe((event) => {
       if (isSubmitted(event)) return;
       const at = this.now().toISOString();
+      // Before the view: an event that changes nothing on screen (a supplement taken in, a settled question) is still something that happened.
+      if (!isTerminalAgentPhase(record.state.phase) || POST_TERMINAL_EVENTS.has(event.type)) {
+        try { observe?.event(event); } catch { /* A record that cannot be made never stops or slows the round it describes. */ }
+      }
       if (!applyRunEvent(record.state, event, at, waiting => this.#runtime.unexecutedApprovalCall?.(ref, waiting))) return;
       if (sanitize && record.state.turns.length > sanitizedTurns) {
         for (let i = sanitizedTurns; i < record.state.turns.length; i += 1) {
@@ -256,7 +261,6 @@ export class PrologueRunStore {
         }
         sanitizedTurns = record.state.turns.length;
       }
-      try { observe?.event(event); } catch { /* A record that cannot be made never stops or slows the round it describes. */ }
       // A held ending reads as what was wrong with it; one that ended still only announcing says nothing was done.
       if (event.type === "model-response-repair" && event.reason === "stop-held") {
         const label = ports.stopHeld?.(ref.run_id), held = [...record.state.activity].reverse().find(item => item.call_id.startsWith("model-held-"));

@@ -39,9 +39,9 @@ test("Goals visits current work in tree order and keeps unfinished children of c
     invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input) }] });
   const list = (limit: number) => boundActions.invoke({ capability_id: "goals.directory.list" }, { limit });
   assert.deepEqual(await list(10), { sections: [{ rows: [
-    { id: "start", title: "Plan start" }, { id: "run", title: "Plan run", state: "running" },
-    { id: "step", title: "Plan step" }, { id: "decide", title: "Plan decide", state: "waiting" },
-    { id: "later", title: "Plan later" }, { id: "child", title: "Plan child" },
+    { id: "start", title: "Plan start", kind: "goal" }, { id: "run", title: "Plan run", kind: "goal", state: "running" },
+    { id: "step", title: "Plan step", kind: "goal" }, { id: "decide", title: "Plan decide", kind: "goal", state: "waiting" },
+    { id: "later", title: "Plan later", kind: "goal" }, { id: "child", title: "Plan child", kind: "goal" },
   ] }], more: 0 });
 
   const renderer = createGoalsRendererFactories(unused).tree({ translate: String, escapeHtml: String, icon: String,

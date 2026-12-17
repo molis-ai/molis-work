@@ -288,7 +288,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindDirectoryListHandler(pagesActions.directoryList, () => ports.read(store => {
       const documents = store.list(), folders = store.listFolders(), named = new Set(folders.map(folder => folder.id));
       const rows = (folder: string | null) => documents.filter(item => (item.folder_id && named.has(item.folder_id) ? item.folder_id : null) === folder)
-        .map(item => ({ id: item.id, title: pagesDisplayTitle(item) }));
+        .map(item => ({ id: item.id, title: pagesDisplayTitle(item), kind: PAGES_SUBJECT_KIND }));
       return [{ rows: rows(null) }, ...folders.map(folder => ({ title: folder.title, rows: rows(folder.id) }))];
     })),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {

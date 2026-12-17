@@ -14,23 +14,16 @@ import {
   type ObservationQueriedRecord,
   type ObservationService,
   type ObservationSourceClass,
+  type ObservationWorkSummary,
 } from "@molis-ai/molis-work-contracts/services/observation";
 
 /**
  * Declared owner & mode classification helpers shared by funnel attribution, action-command inspection,
  * and delivery-source checks. Defaults preserve existing evaluation semantics while avoiding scattered literals.
  */
-export const DEFAULT_BUSINESS_WORK_SERVICES: ReadonlySet<ObservationService> = new Set<ObservationService>(["assistant"]);
 export const ACTION_COMMAND_SERVICE: ObservationService = "gateway";
 export const AGENT_DELIVERY_SERVICE: ObservationService = "agent";
 export const REPLY_EXPECTED_WORK_MODES: ReadonlySet<EvaluationWorkMode> = new Set<EvaluationWorkMode>(["assistant"]);
-
-export function isBusinessWorkOwner(
-  owner: ObservationQueriedRecord["owner"],
-  services: ReadonlySet<ObservationService> = DEFAULT_BUSINESS_WORK_SERVICES,
-): boolean {
-  return owner.kind === "plugin" || (owner.kind === "service" && services.has(owner.id));
-}
 
 export function isActionCommandRecord(
   record: ObservationQueriedRecord,
@@ -52,93 +45,16 @@ export function workModeExpectsReply(workMode: EvaluationWorkMode): boolean {
   return REPLY_EXPECTED_WORK_MODES.has(workMode);
 }
 
-const PRESENTED_FACTS = new Set([
-  "ui.opportunity.presented",
-  "ui.suggestion.presented",
-  "assistant.opportunity.presented",
-  "assistant.suggestion.presented",
-]);
-
-const VIEWED_FACTS = new Set([
-  "ui.opportunity.viewed",
-  "ui.suggestion.viewed",
-  "ui.view.opened",
-]);
-
-const SELECTED_FACTS = new Set([
-  "ui.opportunity.selected",
-  "ui.suggestion.selected",
-  "ui.action.triggered",
-]);
-
-const ADOPTED_FACTS = new Set([
-  "ui.outcome.adopted",
-  "ui.suggestion.adopted",
-]);
-
-const MODIFIED_AFTER_ADOPTION_FACTS = new Set([
-  "ui.outcome.modified_after_adoption",
-  "ui.adoption.modified",
-]);
-
-const UNDONE_OR_REWORKED_FACTS = new Set([
-  "ui.outcome.undone",
-  "ui.outcome.reworked",
-  "ui.action.undone",
-]);
-
-export type FunnelStage = Exclude<keyof EvaluationFunnelCounts, "execution_basis">;
-
-export function emptyFunnelSets(): Record<FunnelStage, Set<string>> {
+/**
+ * The funnel as the platform's one summary counts it (`observation.records.summarize`, 63-1). Evaluation keeps no list of stages, owners or units of
+ * its own, so a run's funnel, the statistics page and the records behind them can be checked against each other.
+ */
+export function funnelOf(work: ObservationWorkSummary | undefined): EvaluationFunnelCounts {
+  const n = (stage: Exclude<keyof EvaluationFunnelCounts, "execution_basis">) => work?.[stage] ?? 0;
   return {
-    presented: new Set(), viewed: new Set(), selected: new Set(), executed: new Set(),
-    completed: new Set(), adopted: new Set(), modified_after_adoption: new Set(), undone_or_reworked: new Set(),
+    execution_basis: "owner_work", presented: n("presented"), viewed: n("viewed"), selected: n("selected"), executed: n("executed"), completed: n("completed"),
+    adopted: n("adopted"), modified_after_adoption: n("modified_after_adoption"), undone_or_reworked: n("undone_or_reworked"),
   };
-}
-
-export function funnelCounts(sets: Record<FunnelStage, Set<string>>): EvaluationFunnelCounts {
-  return {
-    execution_basis: "owner_work", presented: sets.presented.size, viewed: sets.viewed.size,
-    selected: sets.selected.size, executed: sets.executed.size, completed: sets.completed.size,
-    adopted: sets.adopted.size, modified_after_adoption: sets.modified_after_adoption.size,
-    undone_or_reworked: sets.undone_or_reworked.size,
-  };
-}
-
-export function collectFunnel(
-  records: readonly ObservationQueriedRecord[],
-  businessWorkServices: ReadonlySet<ObservationService> = DEFAULT_BUSINESS_WORK_SERVICES,
-): Record<FunnelStage, Set<string>> {
-  const stages = emptyFunnelSets();
-  for (const record of records) {
-    const owner = [record.project_id, record.install_id, record.owner.kind, "id" in record.owner ? record.owner.id : null];
-    const work = record.work.work_ref;
-    const businessOwner = isBusinessWorkOwner(record.owner, businessWorkServices);
-    if (businessOwner && work && (record.stage === "executed" || record.stage === "completed")) {
-      const key = JSON.stringify([...owner, work]);
-      if (record.outcome === "succeeded" || record.stage === "executed" && record.outcome === "failed") stages.executed.add(key);
-      if (record.stage === "completed" && record.outcome === "succeeded") stages.completed.add(key);
-    }
-    if (record.outcome !== "succeeded" && record.outcome !== "waiting") continue;
-    const stageKeys = record.subjects.length ? record.subjects.map(s => [s.kind, s.id, s.version]) : [null];
-    const add = (stage: FunnelStage) => {
-      if (!work && !record.detail.receipt_id) {
-        stages[stage].add(record.record_id);
-        return;
-      }
-      for (const subject of stageKeys) {
-        stages[stage].add(JSON.stringify([...owner, work, record.detail.receipt_id ?? null, subject]));
-      }
-    };
-    if (PRESENTED_FACTS.has(record.fact) || record.stage === "presented") add("presented");
-    if (VIEWED_FACTS.has(record.fact) || record.stage === "viewed") add("viewed");
-    if (record.outcome !== "succeeded") continue;
-    if (SELECTED_FACTS.has(record.fact) || record.stage === "selected" || (record.fact === "ui.candidates" && record.stage === "chosen")) add("selected");
-    if (ADOPTED_FACTS.has(record.fact) || record.stage === "adopted" || record.detail.adopted === true) add("adopted");
-    if (MODIFIED_AFTER_ADOPTION_FACTS.has(record.fact) || record.stage === "modified_after_adoption" || record.detail.modified_after_adoption === true) add("modified_after_adoption");
-    if (UNDONE_OR_REWORKED_FACTS.has(record.fact) || record.stage === "undone" || record.stage === "reworked" || record.detail.undone === true || record.detail.reworked === true) add("undone_or_reworked");
-  }
-  return stages;
 }
 
 export function extractObservedConditions(records: readonly ObservationQueriedRecord[]): EvaluationObservedConditions {

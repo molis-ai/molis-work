@@ -23,6 +23,9 @@ export const OBSERVATION_OUTCOMES = ["succeeded", "failed", "refused", "cancelle
 /** The way in, supplied by the trusted caller. `host` when it cannot be told. */
 export const OBSERVATION_ENTRIES = ["workbench", "desktop", "assistant", "mcp", "cli", "workflow", "schedule", "plugin", "agent", "background", "host"] as const;
 
+/** Where the records may be used (design §6, OCL-11). `lookback` is always on for the person; `upload` is not offered in this version. */
+export const OBSERVATION_USES = ["lookback", "assistant", "evaluation", "export", "upload"] as const;
+
 /** The five user-facing record kinds (design §8), each bound to one `--mark-*` tone. */
 export const OBSERVATION_RECORD_KINDS = ["user", "ai", "content", "flow", "present"] as const;
 
@@ -39,6 +42,7 @@ export const OBSERVATION_QUERY_FIELDS = {
   invocation_id: observationToken,
   runtime_session_id: observationToken,
   run_id: observationToken,
+  tool_call_id: observationToken,
   replay_id: observationToken,
   subject: objectSchema({ kind: observationToken, id: observationToken, version: observationVersion }, ["kind"]),
   fact: { type: "string", minLength: 1 },

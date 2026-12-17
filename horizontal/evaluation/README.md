@@ -15,7 +15,7 @@
 | [src/observation-bridge.ts](src/observation-bridge.ts) | 经 `ActionClient` 调用 `system.observation`（`use: "evaluation"`）读取记录、证据、覆盖与管理留存 |
 | [src/store.ts](src/store.ts) | 评测的表在 Home 块 `observation`（`<Home>/observation/observation.db`）里的读写，每次调用借用一次：样本版本冻结校验、运行入库、人工复查追加 |
 | [src/rules.ts](src/rules.ts) | 三类判定规则引擎（确定性检查、带标识与版本的评估器、人工对照标准）及证据追溯指针 |
-| [src/unknown-and-funnel.ts](src/unknown-and-funnel.ts) | 覆盖缺口与窗口未完转化为 `unknown`、呈现→查看→采用→返工分阶段漏斗计数与运行条件提取 |
+| [src/unknown-and-funnel.ts](src/unknown-and-funnel.ts) | 覆盖缺口与窗口未完转化为 `unknown`、把统一汇总的结果取成漏斗、运行条件提取 |
 | [src/comparison-and-metrics.ts](src/comparison-and-metrics.ts) | 跨版本六阶段对比（`understanding`～`delivery`）与按 `tuning`／`validation` 分桶的群体指标汇总 |
 | [src/replay.ts](src/replay.ts) | 隔离回放执行器：进入 `replay` 来源作用域并阻断外部发送与连接器副作用 |
 | [src/errors.ts](src/errors.ts) | `evaluation.*` 动作错误码工厂 |
@@ -23,7 +23,7 @@
 
 设计与取舍见 [specs/observation-collection/evaluation-path-design.md](../../specs/observation-collection/evaluation-path-design.md)。
 
-交付判定可以用 `evidence_source` 固定事实及正文角色。模型回复只在 `agent.reply` 的 `reply` 正文里核对词语。运行的执行和完成数按项目、安装、事实主人和工作引用去重。定时会话的工作引用来自 Schedule 保存的结果轮次。同一件交付被不同样本引用或重复评测，在汇总漏斗中只计一次。呈现和选择按工作与候选分开统计，采用和撤回按主人回执识别。`excluded_execution_runs` 统计缺少执行与完成身份依据的运行。汇总经工作记录的评测用途重读本轮回放回执或逐项预期所引的记录。六个互动阶段分别按已查实的身份去重。某阶段的原次数超过能查实的身份数时，汇总保留剩余次数，并在 `funnel_totals.unattributed_interactions` 单列这部分。各阶段的总数减去这部分，就是有身份依据且已跨运行去重的数量。
+交付判定可以用 `evidence_source` 固定事实及正文角色。模型回复只在 `agent.reply` 的 `reply` 正文里核对词语。漏斗各阶段都由采集层的 `observation.records.summarize` 数，本包不另列阶段、主人或去重规则。执行和完成数按项目、安装、事实主人和工作引用去重。定时会话的工作引用来自 Schedule 保存的结果轮次。同一件交付被不同样本引用或重复评测，在汇总漏斗中只计一次。呈现和选择按工作与候选分开统计，采用和撤回按主人回执识别。`excluded_execution_runs` 统计缺少执行与完成身份依据的运行。汇总经工作记录的评测用途重读本轮回放回执或逐项预期所引的记录。六个互动阶段分别按已查实的身份去重。某阶段的原次数超过能查实的身份数时，汇总保留剩余次数，并在 `funnel_totals.unattributed_interactions` 单列这部分。各阶段的总数减去这部分，就是有身份依据且已跨运行去重的数量。
 
 指标中的 `selected_sample_count` 包含窗口结束前已登记、目前仍可用的样本以及窗口内评过、之后移除的样本。`sample_count` 是该窗评过的不同样本数，`denominator`、`evaluable_count` 和 `verdict_counts` 按评测尝试计，`work_outcome_counts` 汇总各次运行读到的原始记录结局。
 

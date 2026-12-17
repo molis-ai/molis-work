@@ -138,6 +138,13 @@ ${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}
 ${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
 ${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px 9px 10px}
+/* What waits to be published stands before the others, so none of them moves when it comes or goes. */
+${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle .22s var(--ease-quint)}
+@keyframes publish-circle{from{opacity:0;transform:scale(.6)}}
+@media (prefers-reduced-motion:reduce){${BAR} [data-bar-menu="publish"]{animation:none}}
+/* A newer version of something published here waits to be looked at, behind the closed directory. */
+${PAGE} .immersive-workspace:not([data-directory="open"]) [data-directory-toggle][data-news]::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 2px var(--page)}
+${PAGE} [data-directory-toggle]{position:relative}
 ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 10px 11px 8px}
 .mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600;line-height:16px;text-align:center}
 .mw-bar-tool__count[hidden]{display:none}
@@ -253,6 +260,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}::before{border-radius:18px!important;mask-image:none!important}
   ${BAR} .work-line-row{grid-template-columns:auto minmax(0,1fr);padding:6px 11px 12px}
   ${BAR} .mw-bar-circles{justify-self:start;margin:0 0 8px 4px}
+  ${BAR} [data-bar-menu="publish"]{order:0}
   ${BAR} .mw-bar-tools{grid-column:2;padding:0 4px 8px}
   ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
   ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}

@@ -25,6 +25,7 @@ export {
   MICRO_INTERACTION_STYLES,
   CRAFT_FINISH_STYLES,
   CRAFT_FINISH_CLIENT_SCRIPT,
+  TRANSFER_CLIENT_SCRIPT,
   type MolisWorkDensity,
   type MolisWorkTerminalTheme,
   type MolisWorkTheme,

@@ -100,9 +100,11 @@ async function open(t: TestContext) {
     await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, browser.sessionId);
     await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, browser.sessionId);
   };
-  const space = async () => {
-    await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " }, browser.sessionId);
-    await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 }, browser.sessionId);
+  /** `at`: when the key was pressed, in ms since the epoch, however late a busy runner brings it to the page (steady-press.ts). */
+  const space = async (at?: number) => {
+    const stamp = at === undefined ? {} : { timestamp: at / 1000 };
+    await browser.command("Input.dispatchKeyEvent", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " ", ...stamp }, browser.sessionId);
+    await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32, ...stamp }, browser.sessionId);
   };
   const settle = (ms = 650) => new Promise(resolve => setTimeout(resolve, ms));
   /** As a person waits: the card has held still for the steady time and shows ready. */
@@ -231,9 +233,9 @@ test("S-plugin-connection-card ASC-68 C3-4 C3-8 C3-9 ASC-67 a press counts only 
   // C3-4: the focus arrives on the account (as by Tab) and Space follows within 100 ms.
   await p.ready();
   // Focus the account afresh (the earlier press left it focused), as Tab arriving on it would.
-  await browser.evaluate(`(() => { document.activeElement?.blur(); document.querySelector(${JSON.stringify(p.control(use))}).focus(); })()`);
+  const focused = await browser.evaluate<number>(`(() => { document.activeElement?.blur(); document.querySelector(${JSON.stringify(p.control(use))}).focus(); return performance.timeOrigin + performance.now(); })()`);
   await p.settle(60);
-  await p.space();
+  await p.space(focused + 60);
   await p.settle(250);
   assert.deepEqual(await p.writes(), [], "C3-4 a key press right after the focus arrived does not write");
   await browser.evaluate("document.activeElement.blur()");

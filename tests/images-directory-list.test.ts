@@ -38,8 +38,8 @@ test("the directory opens jobs newest first and marks only a live generation as 
   });
   const list = () => boundActions.invoke(imagesActions.directoryList, { limit: 2 });
   assert.deepEqual(await list(), { sections: [{ rows: [
-    { id: "new", title: prompt, state: "running" }, { id: "old", title: "Lake" },
+    { id: "new", title: prompt, kind: "image_job", state: "running" }, { id: "old", title: "Lake", kind: "image_job" },
   ] }], more: 0 });
   await service.recover({ beforeEffect: async () => {} });
-  assert.deepEqual(await list(), { sections: [{ rows: [{ id: "new", title: prompt }, { id: "old", title: "Lake" }] }], more: 0 });
+  assert.deepEqual(await list(), { sections: [{ rows: [{ id: "new", title: prompt, kind: "image_job" }, { id: "old", title: "Lake", kind: "image_job" }] }], more: 0 });
 });

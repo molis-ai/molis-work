@@ -16,6 +16,7 @@ import { skillCatalogProvider } from "./skill-catalog-actions.js";
 import { scopeInstallations, scopeInstallationsFor } from "../scope-installations.js";
 import { activeSkillScenePlugins, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
 import { SkillCatalog, type SkillCatalogPorts } from "./skill-catalog.js";
+import { recordSkillStage } from "./skill-round-records.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
 import { categoryAvailability, homeCategoryAccounts, type CategoryAccounts } from "./skill-connector-categories.js";
 import type { CatalogSkill } from "./skill-catalog.js";
@@ -160,7 +161,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
     }
     return use(result, activeScenes);
   };
-  return { definitions, withSkills, resource: (skill, path) => {
+  return { definitions, withSkills, recordStage: (caller, stage, refs) => recordSkillStage(home, caller, stage, refs), resource: (skill, path) => {
     const system = systemPacks().find(pack => systemPackInstallId(pack.manifest.plugin_uuid) === skill.ref.install_id);
     if (!system) return packages.skillResource(skill.ref.source.plugin_id, skill.ref.skill_id, path);
     const bytes = system.file(path);

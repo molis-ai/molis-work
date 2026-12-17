@@ -171,7 +171,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       id => objectOrMissing(() => read(store => fixedDatasetContent(store.get(id)))),
       (content, current) => sameArtifactFields(content, current, ["title", "description", "columns", "rows"]), undefined, kept),
     bindDirectoryListHandler(datasetActions.directoryList, () => read(store => [{
-      rows: store.list().map(dataset => ({ id: dataset.id, title: datasetDisplayTitle(dataset) })),
+      rows: store.list().map(dataset => ({ id: dataset.id, title: datasetDisplayTitle(dataset), kind: "dataset" })),
     }])),
     ...createDatasetSearchHandlers(read),
     bindActionHandler(datasetActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),

@@ -51,7 +51,7 @@ export function renderProjectHome(name: string, { escapeHtml: e }: ImmersiveShel
         })}` : ""}
         <div class="home-read-state" data-home-status aria-live="polite"></div>
         <div class="home-groups" data-home-groups></div>
-        <section class="placement-related" data-placement-related aria-label="${uiText("workbench.project-home.linked-materials")}" hidden></section>
+        ${personal ? `<section class="placement-related" data-home-published aria-label="${uiText("workbench.publishing.published")}" hidden></section>` : `<section class="placement-related" data-placement-related aria-label="${uiText("workbench.project-home.linked-materials")}" hidden></section>`}
       </div>
       <div class="home-margin" data-home-margin></div>
     </div></div>

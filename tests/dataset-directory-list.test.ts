@@ -27,6 +27,6 @@ test("the directory lists tables by last edit", async t => {
       .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input),
   }] });
   assert.deepEqual(await boundActions.invoke(datasetActions.directoryList, { limit: 2 }), {
-    sections: [{ rows: [{ id: first.id, title: "Workshop attendance" }, { id: blank.id, title: "未命名数据表" }] }], more: 0,
+    sections: [{ rows: [{ id: first.id, title: "Workshop attendance", kind: "dataset" }, { id: blank.id, title: "未命名数据表", kind: "dataset" }] }], more: 0,
   });
 });

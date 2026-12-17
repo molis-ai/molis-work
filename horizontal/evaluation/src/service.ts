@@ -36,10 +36,10 @@ import { evaluationErrors } from "./errors.js";
 import {
   commitEvaluationSampleHold,
   readSampleHold,
-  readRunFunnelEvidence,
   releaseEvaluationSampleHolds,
   resolveSampleHoldRecordIds,
   sampleHoldTarget,
+  summarizeRunEvidence,
 } from "./observation-bridge.js";
 import type { EvaluationReplayScenario } from "./replay.js";
 import { isPluginDeliveryRole } from "./rules.js";
@@ -346,7 +346,7 @@ export class EvaluationService {
         const normalized = validateMetricsWindow(input);
         const { runs, sampleCount } = this.store.queryRunsForMetrics(normalized);
         const nested = retainActionAuthority(caller, originOf(caller, evaluationActions.metricsSummarize));
-        const evidence = await readRunFunnelEvidence(this.options.clientFor(caller), nested, runs.map(run => run.view));
+        const evidence = await summarizeRunEvidence(this.options.clientFor(caller), nested, runs.map(run => run.view));
         return summarizeEvaluationMetrics(normalized, runs, sampleCount, evidence);
       }),
     ];

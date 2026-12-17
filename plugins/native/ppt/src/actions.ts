@@ -243,7 +243,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     withAuthority(pptActions.placementRemove, (input, caller) => changedWrite(caller, store => ({ subject: input.subject, removed: store.removeCarried(input.subject.id, input.revision) }))),
     bindDirectoryListHandler(pptActions.directoryList, () => ports.read(store => [{
       // The page keeps sub-second edits in order; the search listing rounds to seconds.
-      rows: collectPagesSync(cursor => store.listPage({ cursor })).map(deck => ({ id: deck.id, title: deck.title || t.text("ppt.deck.untitled") })),
+      rows: collectPagesSync(cursor => store.listPage({ cursor })).map(deck => ({ id: deck.id, title: deck.title || t.text("ppt.deck.untitled"), kind: PPT_SUBJECT_KIND })),
     }])),
     ...createPptSearchHandlers(ports.read),
   ];

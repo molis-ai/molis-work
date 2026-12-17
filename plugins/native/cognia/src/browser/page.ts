@@ -31,8 +31,8 @@ export interface CogniaPage {
   nextCursor: string | null;
   filterKey: string;
   fixedRevision?: string | number;
-  /** Counts the materials opened; only the one opened last takes the reader. */
-  opened: number;
+  /** A newer selection or a return to the list cancels the reader's pending request. */
+  opening?: AbortController;
   timer: number | undefined;
   /** Runs after each read of the list paints the model: the resume prompt waiting for the model the settings just set up. */
   modelRead?: () => void;
@@ -52,7 +52,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
     dialog: part<HTMLDialogElement>("[data-cognia-dialog]"), form: part<HTMLFormElement>("[data-cognia-form]"),
     content: part("[data-cognia-dialog-content]"), submit: part<HTMLButtonElement>("[data-cognia-submit]"),
     state: { materials: [], domains: [], sources: [], drafts: [], ai_available: false, ai_runtime: null, ai_unavailable_reason: null },
-    selected: new Set(), cur: null, preview: null, receipt: null, draft: null, flow: "", busy: false, loaded: false, seq: 0, nextCursor: null, filterKey: "", opened: 0,
+    selected: new Set(), cur: null, preview: null, receipt: null, draft: null, flow: "", busy: false, loaded: false, seq: 0, nextCursor: null, filterKey: "",
     timer: undefined, returnFocus: null, listScroll: 0, listFocus: null,
   };
 }

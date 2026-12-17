@@ -1,6 +1,7 @@
 // The package's public entries. Host assembly uses `ObservationLayer` and its nine registered actions; the low-level read-back
 // functions remain available for direct storage tests (contract-design §1, §16).
 export { withObservationSource, currentObservationSource } from "./source-scope.js";
+export { withToolAttempt, type ToolAttempt } from "./attempt-scope.js";
 export { observationKeys, OBSERVATION_EVIDENCE_KEY_REF, OBSERVATION_DIGEST_KEY_REF } from "./keys.js";
 export { type ObservationEnvironment } from "./records.js";
 export { type ExitAction, type ExitObservation } from "./exit.js";

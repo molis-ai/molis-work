@@ -38,6 +38,44 @@ export const MOTION_STYLES = `
   ::view-transition-group(craft-carried) { animation-duration: var(--dur-arrive, 420ms); animation-timing-function: var(--ease-quint); }
   ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--dur-move, 250ms); }
   @media (prefers-reduced-motion: reduce) { [data-craft-turn], [data-craft-ask] { animation: none; } }
+  /* Something went from one place to another (molisCraft.transfer, spatial transfer): a picture of it above the page lifts,
+     arcs into a token and is taken in where it went. The script moves it (translate, scale, opacity, the paper's clip-path);
+     these rules only draw it. Stacked sheets behind say several went together, the count says how many more. */
+  .craft-transfer {
+    position: fixed; z-index: 2147482000; left: 0; top: 0; pointer-events: none; contain: layout style;
+    --transfer-shadow: drop-shadow(0 10px 18px color-mix(in srgb, var(--shadow-color) 16%, transparent)) drop-shadow(0 1px 2px color-mix(in srgb, var(--shadow-color) 12%, transparent));
+    --transfer-sheet: color-mix(in srgb, var(--ink) 9%, var(--paper));
+    filter: var(--transfer-shadow);
+  }
+  .craft-transfer[data-stack="2"] { filter: drop-shadow(3px 3px 0 var(--transfer-sheet)) var(--transfer-shadow); }
+  .craft-transfer[data-stack="3"] { filter: drop-shadow(3px 3px 0 var(--transfer-sheet)) drop-shadow(3px 3px 0 var(--transfer-sheet)) var(--transfer-shadow); }
+  .craft-transfer__lane { position: absolute; left: 0; top: 0; }
+  .craft-transfer__paper { position: absolute; inset: 0; background: var(--paper); box-shadow: inset 0 1px 0 var(--edge-highlight); }
+  .craft-transfer__card { position: absolute; inset: 0; display: flex; align-items: center; gap: 10px; padding: 0 14px; color: var(--ink); font-size: 13px; line-height: 1.4; }
+  .craft-transfer[data-layout="card"] .craft-transfer__card { align-items: flex-start; padding: 14px; }
+  .craft-transfer[data-layout="media"] .craft-transfer__card { flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+  .craft-transfer__picture { display: block; width: 100%; min-height: 0; flex: 1; }
+  .craft-transfer[data-layout="media"] .craft-transfer__words { padding: 9px 12px 10px; }
+  .craft-transfer__mark { flex: none; width: 16px; height: 16px; color: var(--transfer-hue, var(--ink-soft)); }
+  canvas.craft-transfer__mark { width: 24px; height: 24px; border-radius: var(--r-tag); }
+  .craft-transfer[data-layout="card"] svg.craft-transfer__mark { margin-top: 1px; }
+  .craft-transfer__words { display: grid; gap: 2px; min-width: 0; }
+  .craft-transfer__words :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .craft-transfer__words b { font-weight: 600; }
+  .craft-transfer[data-layout="card"] .craft-transfer__words b { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .craft-transfer__words small { color: var(--muted); font-size: 12px; }
+  .craft-transfer__token { position: absolute; display: grid; place-items: center; color: var(--transfer-hue, var(--ink)); }
+  .craft-transfer__token svg { width: 16px; height: 16px; }
+  .craft-transfer__face { width: 100%; height: 100%; border-radius: 50%; }
+  .craft-transfer__count {
+    position: absolute; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; box-shadow: 0 0 0 2px var(--paper);
+    background: var(--ink); color: var(--paper); font-size: 11px; font-style: normal; font-weight: 600; line-height: 18px; text-align: center;
+  }
+  .craft-transfer__count:empty { display: none; }
+  /* A mark no larger than 32px catches it with one spring. */
+  [data-craft-catch] { transform-origin: center; animation: craft-catch var(--dur-arrive, 420ms) var(--ease-spring); }
+  @keyframes craft-catch { 40% { scale: var(--transfer-catch, 1.07); } }
+  @media (prefers-reduced-motion: reduce) { [data-craft-catch] { animation: none; } .craft-transfer { display: none; } }
 `;
 
 /** Plugin-frame motion vocabulary: same keyframes and data-craft-* animations without shell-only view transitions. */

@@ -27,6 +27,6 @@ test("the directory lists forms by last edit", async t => {
       .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input),
   }] });
   assert.deepEqual(await boundActions.invoke(formActions.directoryList, { limit: 2 }), {
-    sections: [{ rows: [{ id: first.id, title: "Workshop feedback" }, { id: blank.id, title: "未命名问卷" }] }], more: 0,
+    sections: [{ rows: [{ id: first.id, title: "Workshop feedback", kind: "form" }, { id: blank.id, title: "未命名问卷", kind: "form" }] }], more: 0,
   });
 });

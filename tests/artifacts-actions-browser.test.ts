@@ -7,7 +7,8 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 
-test("RAC-2345 actual platform Artifact import, exact Goal input, English navigation and handoff work without Plugin membership", { timeout: 90_000 }, async t => {
+// Eight full page loads in a real browser: alone on a CI runner it takes about 70 s on main, so 90 s left no room beside a busy shard.
+test("RAC-2345 actual platform Artifact import, exact Goal input, English navigation and handoff work without Plugin membership", { timeout: 180_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, projectId } = b;
   const prefix = `/projects/${projectId}`;

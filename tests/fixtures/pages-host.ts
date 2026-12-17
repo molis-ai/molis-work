@@ -1,3 +1,4 @@
+import { buildSync } from "esbuild";
 import { chinesePagePacks, pageTextForPacks } from "./page-text-packs.js";
 import { pageRequest } from "./page-request.js";
 import type { fakeLifetime } from "./fake-client-lifetime.js";
@@ -19,4 +20,12 @@ export function pagesHost(lifetime: ReturnType<typeof fakeLifetime>, overrides: 
     projectId: () => "project-pages", readRefusal: () => "", messages: { send() {}, listen: () => () => {} },
     mountPluginClient: lifetime.mount, view: lifetime.view, ...overrides,
   };
+}
+
+// Keep editor transport controllable while exercising the same frame entry as the browser.
+const bundle = buildSync({ entryPoints: ["plugins/native/pages/src/browser/client.ts"], bundle: true,
+  platform: "browser", format: "iife", globalName: "client", write: false }).outputFiles[0]!.text;
+export function mountPagesClient(host: ReturnType<typeof pagesHost>) {
+  const mount = Function(bundle + "\nreturn client.pagesClient;")();
+  mount(host, (window as unknown as { editor: unknown }).editor);
 }

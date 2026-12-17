@@ -1,6 +1,6 @@
 # Pages 文档入口
 
-本机文档：列表、写作、自动保存、块、评论、卡、挂 Goal 与 Promote。数据在每个分区自己的 `libraries/<plugin_uuid>.db`。编辑器用 ProseMirror，单独打成浏览器脚本，不进工作台 factory 字符串。
+本机文档：列表、写作、自动保存、块、评论、卡、挂 Goal 与 Promote。数据在每个分区自己的 `libraries/<plugin_uuid>.db`。页面模块在隔离框内挂载 ProseMirror。导出网页和打印时，编辑器按本次文档快照生成目录与日历，宿主不加载这段绘制代码。
 
 `pages.generate` 接收调用方已解析的材料快照，通过同一模型配置执行；缺少模型时目录及调用明确拒绝，不生成占位文稿。插件内部的 `generatePagesFromMaterials` 通过短 Store 操作保存 `page_generations`，不跨模型等待持有数据库。历史按项目和请求保存要求、采用版本、错误和文稿 ID；失败或取消保留快照，重试成功后返回原文稿，不覆盖手工编辑。Workbench 的 Inbox 提供材料选择、要求与恢复入口，生成不会自动完成 Inbox。编辑器与 MCP 的 AI 使用统一文字模型配置；候选正文由用户确认或后续创建/修改动作保存。生成前后核对文档版本和取消状态，过期候选不提交。
 
@@ -70,7 +70,6 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
   - 被取消或撤权的生成不写任何业务记录（调用记录里的“未执行”诊断行除外），本进程可以立即接手重试；其他进程的尝试仍守租约。
   - 上传文件由 Runtime 的 `services.materials.readDocuments`（`materials:read`，只能在本插件自己声明了该权限的 concurrent 动作里调；ZIP/DOCX/编码解析归 Host worker）读成公共 MaterialDocumentBatch，Pages 的 `preparePagesImport` 只把它转换为编辑器正文；平台的 `material.*` 拒绝按 `pages.invalid` 说给人听。解析等待不占项目串行队列，返回后复查授权/取消（W5-01-PAGES-01、-03）。
   - 导入预览不写入；批量写入一个事务，同一请求重试不覆盖编辑、不重复创建。
-  - 编辑器单独打成浏览器脚本，不进工作台 factory 字符串。
   - 编辑命令由 `src/commands.ts` 显式汇总既有出口；实现按选区与菜单、块变更、内容插入、列表与容器、光标与代码、格式、Markdown 分在 `commands-*.ts`。命令族直接依赖所需的内部模块，不回指汇总入口；选区/位置读取不依赖编辑命令，函数不跨模块保留编辑状态。
   - 工具定义、heading/list 命令工厂、分组与 pressed/opens 投影、选区矩形归 `src/editor-tools.ts`；每次 tools/screen 调用都读当次 view/state，不缓存编辑器或选区。runTool 仍由入口路由原弹层或命令；列表工厂只捕获固定类型，工具定义的创建与翻译顺序保持。
   - 链接与评论预览的 DOM、绘制、按钮、120ms blur 和滚动/resize 跟随归 `src/editor-previews.ts`；工厂仅返回两根节点及操作，内部按钮不外露。入口保留原挂载、绑定与释放时点，先解除跟随，再关闭表单，最后移除预览；不另存 view 或选区，翻译与 onScreen 仍动态读取原 options。
@@ -82,7 +81,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
   - 块菜单的 DOM、模式、选中项和操作归 `src/editor-block-menu.ts`，从原编辑器实时读取当前位置；块选择的唯一 PluginKey 与共用命令归 `src/editor-block-selection.ts`。`src/editor-block-plugin.ts` 拥有选择状态与按键/装饰投影，`src/editor-block-handle.ts` 协调手柄、菜单和监听生命周期，定位归 `src/editor-block-handle-position.ts`；`src/editor-block-drag.ts` 只持有当前手势，绘制与 ghost 归 `src/editor-block-drag-render.ts`。菜单不存第二份块选择，内部模块不回指主入口；正文变化、取消与销毁仍结束原手势，预览不写正文，释放后才提交移动或复制。
   - 编辑器弹层（状态、冻结范围、停靠到上下文工具栏或落回舞台）归 `src/editor-popup.ts`；备注、颜色、提示块样式表单在 `src/editor-popup-forms.ts` 的 `createBlockForms`，链接与评论表单在 `createTextForms`；写作请求与候选归 `src/editor-ai.ts`；节点视图表和输入、点击、鼠标、复制剪切的处理归 `src/editor-view-props.ts`。入口 `mount` 只装配这些并创建视图；`hidePop` 是 `createEditorPopup` 返回的稳定函数，别处不再换它。`PagesStore` 的生成一组在 `src/store-generations.ts` 的基类里。
   - 「新建文档」立刻建一条，离开时（返回列表、打开另一篇、再新建、导入后打开、工作台藏起本页、刷新或关窗口）不论内容是否为空都留着：决定 70（`specs/slimming-and-unified-permissions/spec.md` §5.4 B-1）推翻了 W2-18 决定 6 的「离开时收回空白文档」，本页不替人判断空白文档该不该留，不要的由本人删除。`pages.discard` 只作新建动作的撤销（助理与快捷新建的撤销卡片），必须凭 `pages.create` 签发的一次性 `creation_token` 且只在文档新建后未改过时删除，删后销毁凭据（决定 88 / 口径二十八 D1，C-08）。关掉编辑器时（`closeEditor`，经 `syncEditorChrome`）本页同时更新 `data-assistant-context`，不再把已关掉的文档当作当前对象：助理、放置条和工作台判断「这条记录开着没有」都读这个属性（`tests/pages-blank-documents.test.ts`）。生命周期用 Host 注入的 `mountPluginClient`。
-  - 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/pages-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，`--minify`）；`src/client.ts` 的 `PAGES_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `PagesPage` 对象里（`page.ts`），各部分是拿它当第一个参数的函数：`list.ts`（画列表、文件夹与折叠）、`document.ts`（读写、保存队列、收藏、移动、发布、导出打印）、`editor.ts`（挂载与填充编辑器、保存队列）、`blank.ts`（新建后留空的收回）、`landing.ts`、`import.ts`（导入对话框）、`menus.ts`、`context.ts`（对助理与选区条说明手上有什么）、`click.ts` 与 `events.ts`（事件）、`notes.ts`、`dom.ts`；请求只经工作台的 `molisWorkRequest`（`request.ts`，路径在 `/pages` 之后，路由由 `host.pluginRoute` 按 Manifest 身份给出，项目由宿主绑定、不再随请求发送）。界面文字用 `pages.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。 编辑器控件也用这一份词包；文稿、评论和用户命名原样显示。改动后跑 `tests/plugin-client-bundles.test.ts`。
+  - 浏览器按需加载 `dist/client.mjs`，在隔离框内绘制文档库、编辑器或跟随当前文档的评论右栏。esbuild 从 `src/browser/factory.ts` 打包编辑器和页面，模板正文只在创建时读取。页面状态在一个 `PagesPage` 对象里（`page.ts`），各部分是拿它当第一个参数的函数：`list.ts`（画列表、文件夹与折叠）、`document.ts`（读写、保存队列、收藏、移动、发布、导出打印）、`editor.ts`（挂载与填充编辑器、保存队列）、`blank.ts`（新建后留空的收回）、`landing.ts`、`import.ts`（导入对话框）、`menus.ts`、`context.ts`（对助理与选区条说明手上有什么）、`click.ts` 与 `events.ts`（事件）、`notes.ts`、`dom.ts`；请求只经工作台的 `molisWorkRequest`（`request.ts`，路径在 `/pages` 之后，路由由 `host.pluginRoute` 按 Manifest 身份给出，项目由宿主绑定、不再随请求发送）。界面文字用 `pages.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。 编辑器控件也用这一份词包；文稿、评论和用户命名原样显示。改动后跑 `tests/plugin-client-bundles.test.ts`。
   - 跨分区移动由放置服务搬（读出→在目标放入→去掉原来那份）：原来那份去掉时连同它还能撤回的修改（`page_changes`）与未用新建凭据（`page_creations`）一起去掉，撤回历史不跟到新位置，因为那些修改记的是原分区里的版本链；目标里已有同一文档时只认完全相同的一份（重试同一次移动），否则报冲突、不覆盖。
   - 项目被删除时平台删掉这个分区自己的整份库（`<分区根>/libraries/<plugin_uuid>.db` 与它的日志），也就删掉了文稿与文件夹，连同生成与导入回执和还能撤回的修改；确认框里的说法与顺序来自 Manifest 的 `databases.partition.deletion`（`src/database.ts`）。插件的代码不参与，库不存在时不创建，重复运行没有副作用（PG-024，第 107 批起）。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-plugin-pages run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
@@ -94,7 +93,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 
 评论回归：`node scripts/run-tests.mjs tests/pages-comments.test.ts tests/assistant-thread-reply.test.ts`。第二项经过真实 Host/Prologue（本机流式模型夹具）。
 
-评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论、块备注与引用的原文按输入原样整段保存，输入框、动作 schema（`src/action-schema.ts`）和库（`src/comments-store.ts`）都不设字数上限、不截断；只去掉首尾空白。交给助理的评论上下文受宿主 100,000 单位上限约束：正文与较早的讨论各取至多 30,000 单位并标明只取了部分，引用原文不截断，放不下时明确拒绝。
+评论和编辑器共用 `dist/client.mjs`。通过 `host.side` 区分入口，单独打开侧栏就能挂载评论，无须先启动主区编辑器。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论、块备注与引用的原文按输入原样整段保存，输入框、动作 schema（`src/action-schema.ts`）和库（`src/comments-store.ts`）都不设字数上限、不截断；只去掉首尾空白。交给助理的评论上下文受宿主 100,000 单位上限约束：正文与较早的讨论各取至多 30,000 单位并标明只取了部分，引用原文不截断，放不下时明确拒绝。
 
 ### Team editing
 

@@ -1,12 +1,10 @@
-export { PAGES_UI_CONTRIBUTION_ID, pagesUiContribution, pagesUiDescriptor, renderPagesWorkbench } from "./ui.js";
-export type { PagesUiModel, PagesUiPrimitives, PagesUiSurface } from "./ui.js";
+export { PAGES_UI_CONTRIBUTION_ID, pagesUiContribution } from "./ui.js";
 import { PAGES_STYLES as PAGES_BASE_STYLES } from "./styles.js";
-import { PAGES_COMMENT_STYLES } from "./comment-side-view.js";
+import { PAGES_COMMENT_STYLES } from "./comment-styles.js";
 import { PAGES_IMPORT_STYLES } from "./import-styles.js";
 /** Pages' stylesheet: the workbench, and its own import dialog (restored 2026-10-03 at the user's request). */
 export const PAGES_STYLES = PAGES_BASE_STYLES + PAGES_IMPORT_STYLES + PAGES_COMMENT_STYLES;
 export { pagesPrompts } from "./prompts.js";
-export { PAGES_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { PAGES_PLUGIN_ID, pagesManifest } from "./manifest.js";
 export { pagesSkills } from "./skills.js";
 export { ownPagesStores, PagesStore, PAGES_DATABASE } from "./store.js";

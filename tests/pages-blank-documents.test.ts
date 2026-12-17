@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
-import { PAGES_CLIENT_FACTORY_SCRIPT, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
+import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
-import { pagesHost } from "./fixtures/pages-host.js";
+import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
 
 // BP pages blank documents stay: decision 70 (specs/slimming-and-unified-permissions/spec.md §5.4 B-1) replaces W2-18
@@ -58,11 +58,15 @@ const text = (value: string) => ({ type: "doc", content: [{ type: "paragraph", c
 
 interface Doc { id: string; title: string; body: unknown; version: number; goal_id: string; fixed_ordinal: number }
 
-type EditorConfig = { doc: unknown; onChange: () => void };
+type EditorConfig = {
+  doc: unknown;
+  onChange: () => void;
+  onCreateFromAi(input: { title: string; text: string; request_id: string }, current: () => boolean): Promise<void>;
+};
 async function mounted(t: TestContext, initial: Doc[]) {
   const store = new Map<string, Doc>(initial.map(doc => [doc.id, doc]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
-  let editorBody: unknown = EMPTY, change: (() => void) | null = null, created = 0;
+  let editorBody: unknown = EMPTY, editor: EditorConfig | undefined, created = 0;
   // The page registers nothing to run when it goes away: unload() has nothing to send.
   const lifetime = fakeLifetime({ close() { assert.fail("the page registered a closing action"); } });
   const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, window: (globalThis as { window?: unknown }).window };
@@ -96,10 +100,10 @@ async function mounted(t: TestContext, initial: Doc[]) {
       listeners: new Map<string, Array<(event: { type?: string; detail?: unknown }) => void>>(),
       dispatchEvent(event: { type: string; detail?: unknown }) { for (const fn of this.listeners.get(event.type) ?? []) fn(event); },
       addEventListener(type: string, fn: (event: { type?: string; detail?: unknown }) => void) { const list = this.listeners.get(type) ?? []; list.push(fn); this.listeners.set(type, list); },
-      MolisWorkPagesEditor: {
+      editor: {
         emptyDoc: () => EMPTY, canShow: () => true,
         bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), // This fixture tests discard; real comments are covered by the editor/browser regressions.
-        mount: (_host: unknown, given: EditorConfig) => { editorBody = given.doc; change = given.onChange; return { id: "editor" }; },
+        mount: (_host: unknown, given: EditorConfig) => { editorBody = given.doc; editor = given; return { id: "editor" }; },
         endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks: () => [],
       },
     },
@@ -140,10 +144,9 @@ async function mounted(t: TestContext, initial: Doc[]) {
     return json({ document: current });
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
-  const factory = Function(`return (${PAGES_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof pagesHost>) => void;
   let onRefresh: (event: RefreshEvent) => void | Promise<void>;
   // The frame's shared confirmation box, answering yes: its request (when it has one) runs first, as in the page.
-  factory(pagesHost(lifetime, { onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
+  mountPagesClient(pagesHost(lifetime, { root: workbench, onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
     confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { await run?.(); return true; } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
@@ -151,10 +154,11 @@ async function mounted(t: TestContext, initial: Doc[]) {
     store, calls, titleInput, note, fire, parts, lifetime,
     refresh: (target?: RefreshEvent["target"], signal = new AbortController().signal) => onRefresh({ trigger: target ? "invalidated" : "manual", target, signal }),
     editor: () => editorBody,
+    createFromDraft: (input: Parameters<EditorConfig["onCreateFromAi"]>[0]) => editor!.onCreateFromAi(input, () => true),
     /** The person types: the editor and title change, and the 400 ms autosave runs unless `wait` is false (it is still pending). */
     async write(next: { title?: string; body?: unknown }, wait = true) {
       if (next.title !== undefined) { titleInput.value = next.title; await titleInput.listeners.input?.({}); }
-      if (next.body !== undefined) { editorBody = next.body; change?.(); }
+      if (next.body !== undefined) { editorBody = next.body; editor?.onChange(); }
       if (wait) t.mock.timers.tick(400);
       await flush();
     },
@@ -297,6 +301,29 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
     assert.deepEqual(page.discards(), [], "no leaving takes a document back");
     assert.deepEqual([...page.store.keys()].sort(), ["A", "I6", "N1", "N2", "N3", "N4", "N5", "N7"], "every blank document is still there");
     assert.equal(page.note.textContent, "");
+  } finally { page.restore(); }
+});
+
+test("Pages sends a repeated create to its plugin path with the same draft request id", async t => {
+  const page = await mounted(t, [existing("A", "Source")]);
+  try {
+    await page.fire(click("button[data-page-id]", { pageId: "A" }));
+    const draft = { title: "Notes", text: "Keep these words", request_id: "pages-draft-save" };
+    const send = globalThis.fetch, attempts: Array<{ path: string; key: string | null; id: string }> = [];
+    globalThis.fetch = async (url, init) => {
+      if (init?.method === "POST") {
+        attempts.push({ path: new URL(String(url)).pathname, key: new Headers(init.headers).get("x-molis-work-idempotency-key"),
+          id: JSON.parse(String(init.body)).request_id });
+        if (attempts.length === 1) return new Response(null, { status: 503 });
+      }
+      return send(url, init);
+    };
+    await assert.rejects(page.createFromDraft(draft), { status: 503 });
+    assert.equal(attempts.length, 1);
+    await page.createFromDraft(draft);
+    const expected = { path: "/api/plugins/" + pagesManifest.plugin_uuid + "/pages", key: draft.request_id, id: draft.request_id };
+    assert.deepEqual(attempts, [expected, expected]);
+    assert.equal(page.store.get("N1")?.title, draft.title);
   } finally { page.restore(); }
 });
 

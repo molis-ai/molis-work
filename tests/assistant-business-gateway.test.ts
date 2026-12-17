@@ -1000,11 +1000,14 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
 });
 
 // PWA-136: an effect of unknown outcome is shown as not known and checked, never re-sent.
-for (const scenario of ["stop", "carry", "replay"] as const) test({
-  stop: "APR-08/11 ADH-12: stopping a change preserves the original unknown effect, then records its owner's late receipt for a freshly authorized round (PWA-136)",
-  carry: "APR-08/11 ADH-12: a confirmed handoff reflects the late receipt and allows writes without a manual check",
-  replay: "APR-08/11 ADH-12: replay after an SDK commit and a late receipt restores the same successor and original checks",
-}[scenario], { timeout: 60_000 }, async t => {
+test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect, then records its owner's late receipt for a freshly authorized round (PWA-136)",
+  { timeout: 60_000 }, t => lateWriteReceipt(t, "stop"));
+test("APR-08/11 ADH-12: a confirmed handoff reflects the late receipt and allows writes without a manual check",
+  { timeout: 60_000 }, t => lateWriteReceipt(t, "carry"));
+test("APR-08/11 ADH-12: replay after an SDK commit and a late receipt restores the same successor and original checks",
+  { timeout: 60_000 }, t => lateWriteReceipt(t, "replay"));
+
+async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "replay") {
   const carry = scenario !== "stop";
   const slow: ActionDefinition = { ...write, capability_id: "fixture.slow.write", action: { ...write.action, title: "Save slowly",
     subject_kinds: ["note"], result_subject: { id: "id", revision: "version" },
@@ -1209,7 +1212,7 @@ for (const scenario of ["stop", "carry", "replay"] as const) test({
     assert.equal(next.unsettled, undefined, "told, so no longer listed");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "exactly one effect");
   } finally { finish(); await f.close(); }
-});
+}
 
 test("APR-08/11: stopping after the SDK permit but before ActionService invocation closes the original effect as unsent", { timeout: 60_000 }, async t => {
   const entered = Promise.withResolvers<void>(), continueCall = Promise.withResolvers<void>();

@@ -54,7 +54,7 @@ export const WORKSPACE_FRAME_STYLES = `
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
     &[data-dot]::after { content: ""; position: absolute; inset-inline-end: 1px; top: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--page); }
     &[data-dot="wait"]::after { background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
-    &[data-badge]::after { content: attr(data-badge); position: absolute; inset-inline-end: -3px; top: -3px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 0 0 2px var(--page); font-size: 10px; font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
+    &[data-badge]::after { content: attr(data-badge); position: absolute; inset-inline-end: -3px; top: -3px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 0 0 2px var(--page); font-size: 11px; font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
     &[data-badge-tone="wait"]::after { background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); color: #1d1400; }
     &[hidden] { display: none; }
   }

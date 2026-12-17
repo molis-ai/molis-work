@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact,
   type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -10,6 +13,13 @@ import { sessionRef, workPartition } from "./assistant-service-shared.js";
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const changed = () => assistantErrors.stale("Review the latest handoff facts", undefined, { key: "workbench.handoff.changed" });
 const busy = () => assistantErrors.busy("The source session has not settled", undefined, { key: "workbench.handoff.busy" });
+
+// If the SDK was busy after withdrawal, retry from the same receipts. They confer no new authority.
+function handoffReviews(view: AssistantWorkView) {
+  const last = view.rounds.at(-1);
+  return [...view.reviews, ...(view.withdrawn_reviews ?? []).filter(row => row.run_id === last?.run_id)]
+    .sort((left, right) => left.review_id.localeCompare(right.review_id));
+}
 
 /** Use only attributed inputs, answered questions, effects and the current structured task list. No generated history digest. */
 export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<string>): AssistantHandoffFact[] {
@@ -45,7 +55,7 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
       if (action.verb === "ask" && action.answer) put("decision", action.answer);
     }
   }
-  for (const review of view.reviews) put("approval", review.summary);
+  for (const review of handoffReviews(view)) facts.push({ kind: "approval", text: review.summary });
   for (const item of view.unsettled ?? []) if (item.state === "pending") put("unknown", item.title);
   for (const card of view.cards) if (card.status === "unknown") put("unknown", card.title);
   // A correction invalidates the old plan. Only a later round's current, still open steps can be carried.
@@ -64,7 +74,10 @@ export function selectHandoff(preview: AssistantHandoffPreview, choice: Assistan
   return preview.facts.filter((_, index) => !omit.has(index));
 }
 
-export type SessionTransfer = (adapter: AgentRuntimeAdapter, control: AgentActionReviewControl) => Promise<void>;
+export interface SessionTransfer {
+  withdraw?(host: AgentHost, adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<void>;
+  commit(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<void>;
+}
 
 export class AssistantHandoff {
   constructor(private readonly store: AssistantStore, private readonly actor: string,
@@ -79,6 +92,10 @@ export class AssistantHandoff {
   }
 
   async preview(id: string, project: string): Promise<AssistantHandoffPreview> {
+    return (await this.snapshot(id, project)).preview;
+  }
+
+  private async snapshot(id: string, project: string) {
     const work = this.work(id, project);
     const view = await this.source.read(id);
     let before = view.earlier_rounds;
@@ -90,10 +107,16 @@ export class AssistantHandoff {
     const originals = new Set(this.store.rounds(id).filter(row => !row.written_by && !row.opening && !row.handover).map(row => row.run_id));
     const facts = handoffFacts(view, originals);
     const state = view.work.state;
-    return { facts, revision: digest([work.session_id, view.rounds.at(-1)?.run_id, facts]),
-      busy: work.archived || assistantUnderWay(state) || assistantStateUnknown(state) || state === "needs-check" ||
-        !!view.queued_inputs?.length || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state))
-        || view.rounds.some(row => row.phase === "unknown") };
+    const last = view.rounds.at(-1), children = view.sdk_subtasks;
+    const reviews = view.reviews.map(({ review_id, version }) => ({ review_id, version }));
+    const canWithdraw = state === "waiting-review" && last?.phase === "awaiting-review" && !last.awaiting_input.length &&
+      reviews.length > 0 && view.reviews.every(row => row.kind !== "next-step" && row.run_id === last.run_id && row.decisions.reject.available);
+    const revision = digest([work.session_id, last?.run_id, facts, handoffReviews(view).map(row => [row.review_id, row.version])]);
+    const blocked = work.archived || assistantStateUnknown(state) || (assistantUnderWay(state) && !canWithdraw) ||
+      !!view.queued_inputs?.length || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state)) ||
+      !!children && ("error" in children || children.children.some(child => child.state === "running" || child.state === "reconcile-required")) ||
+      view.rounds.some(row => row.phase === "unknown" || row.phase === "reconcile-required") || facts.some(item => item.kind === "unknown");
+    return { preview: { facts, revision, busy: blocked }, reviews, run_id: last?.run_id };
   }
 
   async start(id: string, project: string, choice: AssistantHandoffChoice, caller: AgentActionReviewControl) {
@@ -105,11 +128,31 @@ export class AssistantHandoff {
       if (!work.archived) await this.archive(id, caller);
       return { work_id: next.work_id };
     }
-    const preview = await this.preview(id, project);
+    const { preview, reviews, run_id } = await this.snapshot(id, project);
     const facts = selectHandoff(preview, choice);
     if (preview.busy) throw busy();
     const title = work.title;
-    await this.archive(id, caller, async (adapter, control) => {
+    const withdraw: SessionTransfer["withdraw"] = async (host, adapter, control) => {
+      if (!adapter.sessionLifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable");
+      const fresh = await this.preview(id, project);
+      if (fresh.busy || fresh.revision !== preview.revision || !run_id || this.work(id, project).revision !== work.revision) throw changed();
+      const run = { session_id: work.session_id!, run_id };
+      // Denial can wake the model. Hold the original round before delivering any of its decisions.
+      await inAssistantWorkEffect(adapter, control, () => adapter.control(run, { kind: "pause" }));
+      const note = readWorkbenchText("workbench.handoff.withdrawn");
+      const results = await host.reviews.respondMany({ actor_id: this.actor, submission_id: key,
+        items: reviews.map(row => ({ ...row, decision: "reject", note })) }, {
+        withdrawForHandoff: true,
+        beforeEffect: async () => { await control.beforeEffect(); },
+        assertCurrent: request => {
+          control.assertCurrent();
+          if (request.project_id !== project || request.run?.session_id !== run.session_id || request.run.run_id !== run_id) throw changed();
+        },
+      });
+      if (results.some(row => !("receipt" in row) || row.receipt.status !== "rejected" || row.receipt.delivery_error || row.receipt.decision_save_error)) throw changed();
+      await stopOriginalRun(adapter, run, control);
+    };
+    const commit: SessionTransfer["commit"] = async (adapter, control) => {
       const lifecycle = adapter.sessionLifecycle;
       if (!lifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable");
       const current = this.work(id, project);
@@ -126,7 +169,8 @@ export class AssistantHandoff {
         character: work.character, ask_each_step: work.ask_each_step,
         project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
         handoff: { source: id, key, session_id: session.session_id, facts } });
-    });
+    };
+    await this.archive(id, caller, { commit, ...(reviews.length ? { withdraw } : {}) });
     if (!next) throw changed();
     return { work_id: (next as StoredWork).work_id };
   }

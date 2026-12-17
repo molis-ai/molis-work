@@ -332,7 +332,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
       // The SDK already reports a bare refusal of its own tool. Steering again could keep a declined
       // permission open after the round lost authority. Host actions need their bound identity, and
       // a person's note always needs an explicit handoff.
-      if (receipt.source?.kind !== "person" || (!action && !receipt.note?.trim())) return;
+      if (receipt.source?.kind !== "person" || receipt.source.handoff || (!action && !receipt.note?.trim())) return;
       // Deliver once to the original live run before denying. A second session-level input could race
       // completion and leave this decision for an unrelated round. A saved reason must never be silently lost.
       const active = pending.origin.run && deps.state.activeRuns.get(pending.origin.run);

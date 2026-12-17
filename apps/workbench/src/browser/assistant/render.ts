@@ -170,6 +170,11 @@ export function createRender({
       conversation.renderReview(card, work!, review);
       put(card);
     });
+    if (work) for (const review of session.view!.withdrawn_reviews ?? []) {
+      const card = keyed(thread, "data-withdrawn", review.review_id, () => el("div", "assistant-card assistant-card--review"));
+      card.replaceChildren(el("strong", "", review.summary), el("p", "", readText("workbench.handoff.withdrawn")));
+      put(card);
+    }
     handoff.after(work && session.view, put);
     thread.querySelector<HTMLElement>(":scope > .assistant-problem")?.remove();
     const shown = session.problem || (work && session.view!.problem) || null;

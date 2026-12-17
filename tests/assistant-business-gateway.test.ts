@@ -1041,6 +1041,21 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
     assert.ok(f.queue.receipt(reviewId)?.effect_uncertain);
     const ended = (await f.adapter.delegations.list()).find(row => row.subject.kind === "work" && row.subject.work.id === sent.work.work_id)!;
     assert.equal(ended.lifecycle, "ended");
+    const preview = await f.service.handoff.preview(sent.work.work_id, f.project.project_id);
+    assert.equal(preview.busy, true);
+    const unknown = preview.facts.findIndex(item => item.kind === "unknown" && item.text === "Slow · Save slowly");
+    assert.ok(unknown >= 0);
+    const transfer = (omit: number[]) => f.service.handoff.start(sent.work.work_id, f.project.project_id, { revision: preview.revision, omit },
+      { beforeEffect() {}, assertCurrent() {} });
+    await assert.rejects(transfer([unknown]), { code: "assistant.invalid" });
+    await assert.rejects(transfer([]), { code: "assistant.busy" });
+    // This SDK can close an uncertain dispatch only on proof. Verify its own barrier separately.
+    await assert.rejects(f.adapter.withEffect!({ beforeEffect: async () => {}, assert_current() {} }, () =>
+      f.adapter.sessionLifecycle!.handoff!({ session_id: originalRun.session_id, runtime_id: "prologue" }, "check-unknown", "Check the note")),
+      { code: "SESSION_HANDOFF_BUSY" });
+    assert.equal((await f.adapter.read(originalRun)).phase, "reconcile-required");
+    assert.equal(f.requests.length, 1);
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
     // The owner finishes after all: it happened once, and the work says so.
     finish();
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");

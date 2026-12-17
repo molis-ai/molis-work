@@ -52,6 +52,8 @@ export interface DecisionOwner {
   permission?: ReviewPermission;
 }
 interface DecisionBoundary {
+  /** Host-only rejection for a conversation transfer. Retain the reason on the receipt without steering the old run. */
+  readonly withdrawForHandoff?: true;
   readonly submissionId?: string;
   beforeEffect?(): Promise<void>;
   /** A source can check that it still offers the pending decision when it is about to be saved. */
@@ -675,7 +677,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
     const inputs = items.map(({ review_id, version, decision, note, lifespan, remember }) =>
       ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}), ...(remember ? { remember } : {}) }));
-    const results = await this.#respondBatch(inputs, { kind: "person", actor_id }, boundary, submission_id);
+    const handoff = boundary?.withdrawForHandoff && items.every(item => item.decision === "reject");
+    const results = await this.#respondBatch(inputs, { kind: "person", actor_id, ...(handoff ? { handoff: true } : {}) }, boundary, submission_id);
     return results.map((result, index) => {
       const { review_id } = inputs[index]!;
       return result.status === "fulfilled" ? { review_id, receipt: result.value.receipt } : returnedChoice(review_id, result.reason);

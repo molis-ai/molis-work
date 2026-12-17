@@ -27,13 +27,6 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   const beforeEffect = async () => { await caller?.beforeEffect(); current(); };
   const control = { beforeEffect, assertCurrent: current };
   current();
-  const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member, true))) : [];
-  // A running round is stopped first; one paused or waiting on the person or a check is dealt with first.
-  if (states.includes("running")) throw assistantErrors.state("这项工作还有一轮在进行，先停止它再归档");
-  if (states.some(assistantStateUnknown)) throw assistantErrors.state("暂时读不到这项工作的状态，请稍后再归档");
-  // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
-  if (states.some(assistantUnderWay)) throw assistantErrors.state("这项工作还有一轮暂停着或在等处理，先处理它再归档");
-  if (!archived && store.successor(actorId, workId)) throw assistantErrors.state("This session has a successor", undefined, { key: "workbench.handoff.closed" });
   let sessionArchived = false;
   if (adapter) {
     if (!lifecycle || !adapter.withEffect) throw assistantErrors.unsupported("运行时未接通会话归档与恢复，业务状态未改变");
@@ -41,13 +34,26 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     if (found.owner.actor_id !== actorId || found.owner.plugin_id !== ASSISTANT_PLUGIN_ID || found.owner.install_id !== ASSISTANT_INSTALL_ID
       || found.owner.project_id !== workPartition(expected)) throw assistantErrors.scope("原执行会话不属于这项助理工作");
     sessionArchived = found.view.state === "archived";
+    if (archived && host && transfer?.withdraw) {
+      if (sessionArchived) throw assistantErrors.state("The source is already archived");
+      await transfer.withdraw(host, adapter, control);
+    }
+  }
+  const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member, true))) : [];
+  // A running round is stopped first; one paused or waiting on the person or a check is dealt with first.
+  if (states.includes("running")) throw assistantErrors.state("这项工作还有一轮在进行，先停止它再归档");
+  if (states.some(assistantStateUnknown)) throw assistantErrors.state("暂时读不到这项工作的状态，请稍后再归档");
+  // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
+  if (states.some(assistantUnderWay)) throw assistantErrors.state("这项工作还有一轮暂停着或在等处理，先处理它再归档");
+  if (!archived && store.successor(actorId, workId)) throw assistantErrors.state("This session has a successor", undefined, { key: "workbench.handoff.closed" });
+  if (adapter) {
     const view = await adapter.readSession(sessionRef(expected));
     if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) throw assistantErrors.state("原执行会话仍在进行或待核对");
   }
   current();
   if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("原工作仍在归档，请稍后重试");
   try {
-    if (transfer && archived && adapter) await transfer(adapter, control);
+    if (transfer && archived && adapter) await transfer.commit(adapter, control);
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
       if (followUps.list(member.work_id).some(item => item.enabled)) await followUps.stopForArchive(member.work_id,

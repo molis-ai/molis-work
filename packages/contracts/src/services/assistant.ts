@@ -460,6 +460,7 @@ export interface AssistantHandoffChoice { revision: string; omit: number[] }
 
 export interface AssistantWorkView {
   handoff?: AssistantHandoffFact[];
+  withdrawn_reviews?: Pick<AssistantPendingReview, "review_id" | "version" | "run_id" | "summary">[];
   /** Original SDK dispatches, separate from delegated Works; read failure is never an empty child list. */
   sdk_subtasks?: { children: import("./agent-host.js").AgentSubagentView[] } | { error: string };
   work: AssistantWork;

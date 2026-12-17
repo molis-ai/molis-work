@@ -673,3 +673,48 @@ test("handoff keeps the latest correction to each ledger input and requires only
   assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [] }), facts);
   await service.control(id, { kind: "stop" });
 });
+
+test("handoff withdraws the old review without execution and a new round needs a fresh decision", { timeout: 45_000 }, async t => {
+  const propose = () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write",
+    provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "East gate at 18:30" } } });
+  const f = await assistantGateway(t, [propose, propose, () => reply()]);
+  t.after(() => f.close());
+  const { service, project } = f;
+  const caller = { project_ref: project };
+  const control = { beforeEffect() {}, assertCurrent() {} };
+  const source = (await service.send({ text: "Save East gate at 18:30", request_id: "review-before" }, caller)).work.work_id;
+  const pending = (id: string) => until(async () => (await service.read(id)).reviews[0], "live review");
+  const old = await pending(source);
+  const preview = await service.handoff.preview(source, project.project_id);
+  const at = preview.facts.findIndex(fact => fact.kind === "approval" && fact.text === old.summary);
+  assert.ok(at >= 0);
+  assert.equal(preview.busy, false);
+  const start = (omit: number[]) => service.handoff.start(source, project.project_id, { revision: preview.revision, omit }, control);
+  await assert.rejects(start([at]), { code: "assistant.invalid" });
+  assert.equal((await pending(source)).review_id, old.review_id);
+  // Another SDK blocker can surface after the Host delivered the refusal. Retry must retain that fact.
+  t.mock.method(f.adapter.sessionLifecycle!, "handoff", async () => { throw Object.assign(new Error("busy"), { code: "SESSION_HANDOFF_BUSY" }); }, { times: 1 });
+  await assert.rejects(start([]), { code: "assistant.busy" });
+  assert.deepEqual(await service.handoff.preview(source, project.project_id), preview);
+  const next = await start([]);
+  const receipt = f.queue.receipt(old.review_id)!;
+  assert.equal(receipt.status, "rejected");
+  assert.ok(receipt.note?.includes("交接"));
+  assert.equal(receipt.effect_settled, false);
+  const archived = await service.read(source);
+  assert.equal(archived.work.archived, true);
+  assert.deepEqual(archived.withdrawn_reviews, [{ review_id: old.review_id, version: old.version, run_id: old.run_id, summary: old.summary }]);
+  assert.deepEqual((await service.read(next.work_id)).handoff?.find(fact => fact.kind === "approval"), preview.facts[at]);
+  assert.deepEqual(await start([]), next);
+  assert.equal(f.requests.length, 1, "a rejection must not wake the old model or start the new one");
+  assert.equal(f.calls.length, 0);
+  await service.send({ work_id: next.work_id, text: "Continue", request_id: "review-after" }, caller);
+  const fresh = await pending(next.work_id);
+  assert.ok(JSON.stringify(f.requests[1]).includes(old.summary));
+  assert.notEqual(fresh.review_id, old.review_id);
+  assert.equal(f.calls.length, 0);
+  await service.outcomes.decide(next.work_id, { review_id: fresh.review_id, version: fresh.version, decision: "approve" });
+  await until(async () => (await service.read(next.work_id)).work.state === "completed", "approved change");
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
+});

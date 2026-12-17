@@ -248,8 +248,14 @@ export function createConversation({
   const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round"));
     const put = placer(node);
-    // A later round begins with when it began, so a long work reads as a sequence of sittings.
-    if (session.view && session.view.rounds.indexOf(round) > 0) {
+    const update = round.trigger === "subtask-update";
+    const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
+    // Automatic updates belong to the same sitting. Keep their time and
+    // origin on the section without inserting a new date and a Host bubble.
+    if (update) {
+      node.setAttribute("aria-label", round.text);
+      node.setAttribute("aria-description", when(round.started_at));
+    } else if (session.view && session.view.rounds.indexOf(round) > 0) {
       const stamp = keyed(node, "data-entry", "time", () => el("p", "assistant-round-time"));
       setText(stamp, when(round.started_at));
       put(stamp);
@@ -259,6 +265,7 @@ export function createConversation({
     const reports = new Map<string, string[]>();
     const children = new Set(round.activity.filter(item => item.verb === "child").map(item => item.call_id));
     round.turns.forEach((turn, index) => {
+      if (update && turn === opening) return;
       // Keep the verified report intact with its original activity. Reports arriving in another run stand on their own.
       if (turn.kind === "notice" && turn.report_for && children.has(turn.report_for)) {
         const group = reports.get(turn.report_for) ?? [];
@@ -300,7 +307,9 @@ export function createConversation({
         carried.replaceChildren(...shown.map(material => attachmentChip(material, round)));
       }
     }
-    if (!round.turns.some((turn) => turn.kind === "user")) {
+    if (update || !round.text) {
+      if (carried) { put(carried); carried = null; }
+    } else if (!round.turns.some(turn => turn.kind === "user")) {
       const own = keyed(node, "data-entry", "task", () => round.written_by === "host" ? el("div", "assistant-msg assistant-msg--host")
         : pending.take(round.submission_id) ?? el("div", "assistant-msg assistant-msg--user"));
       setText(own, round.text);
@@ -308,7 +317,6 @@ export function createConversation({
       if (carried) { put(carried); carried = null; }
     } else {
       const early = node.querySelector<HTMLElement>(':scope > [data-entry="task"]');
-      const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
       if (early && opening) early.dataset.entry = "t:" + opening.turn_id;
       else early?.remove();
     }
@@ -320,7 +328,7 @@ export function createConversation({
     for (const entry of entries) {
       if (entry.turn) {
         const turn = entry.turn;
-        // Words the Host wrote (a timed round, a work going on when its sub-tasks came back) are not shown as the person's; a supplement is the person's, whoever wrote the round.
+        // A supplement is the person's, even in a round the Host started.
         const kind = turn.kind === "user" ? (round.written_by === "host" && !turn.steer ? "host" : "user") : turn.kind === "assistant" ? "assistant" : "note";
         const bubble = keyed(node, "data-entry", entry.key, () =>
           (kind === "user" ? pending.take(turn.steer ? undefined : round.submission_id, turn.steer?.key) : undefined)

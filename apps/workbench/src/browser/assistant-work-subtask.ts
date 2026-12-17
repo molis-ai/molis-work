@@ -151,7 +151,9 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
       return { state: "available", view: { target, binding: token, title: work.title, parent: { target: result.parent_subtask && work.delegated_by ? JSON.stringify(["work", work.delegated_by.work_id]) : "", title: work.delegated_by?.title ?? t.text("workbench.subtask-conversation.parent-task") },
         summary: work.delegated_by?.acceptance, status: { state, label: t.text(phase === "unknown" ? "workbench.subtask-conversation.reconcile" : PHASE_WORD[parked ? "awaiting-input" : phase]) }, running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
         messages: rounds.flatMap(round => [
-          { id: `${round.run_id}:input`, role: round.written_by === "host" ? "notice" as const : "user" as const, content: { text: round.text } },
+          ...round.trigger === "subtask-update" ? [] : [
+            { id: `${round.run_id}:input`, role: round.written_by === "host" ? "notice" as const : "user" as const, content: { text: round.text } },
+          ],
           ...round.turns.filter(turn => turn.kind !== "user" || turn.steer).map(turn => ({ id: `${round.run_id}:${turn.turn_id}`, role: turn.kind === "user" ? "user" as const : turn.kind === "assistant" ? "assistant" as const : "notice" as const, content: { text: turn.steer?.original?.text ?? (turn.kind === "notice" && !turn.text && turn.notice ? t.text(NOTICE_WORD[turn.notice]) : turn.text) }, ...(turn.steer ? { receipt: t.text(RECEIPT_WORD[turn.steer.state]) } : {}) })),
         ]),
         children: original.delegated?.map(child => ({ target: JSON.stringify(["work", child.work_id]), title: child.title })),

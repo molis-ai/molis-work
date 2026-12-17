@@ -482,6 +482,10 @@ test("decision 91 a new work starts named by the whole request, an automatic tit
   const round = store.rounds(sent.work.work_id).at(-1)!;
   assert.deepEqual([round.text, round.context?.selection?.text, round.materials[0]!.title, round.materials[0]!.text], [request, selection, name, material], "stored as typed");
 
+  const seen = (await service.read(sent.work.work_id)).rounds[0]!;
+  assert.equal(seen.turns[0]!.text, request, "read the person's words, not the task assembled with the selection and attachment");
+  assert.equal(exec.started.at(-1)!.task, task, "the executor keeps the full task");
+
   answer = { title: "加法函数" };
   gate.open.resolve();
   assert.equal((await eventually(() => store.get("web-user", sent.work.work_id), work => work.title !== request.trim())).title, "加法函数");
@@ -689,6 +693,19 @@ test("a cancelled send with an outstanding executor receipt does not persist a r
   assert.equal(store.get("web-user", work.work_id).pending_handover, true);
   await assert.rejects(service.send(request, caller), { code: "assistant.pending_request" });
   assert.equal(exec.started.length, 1, "the command left this Host, so the original key cannot be reissued");
+  const run = exec.sessions.get(exec.started[0]!.session_id)!.runs[0]!;
+  run.turns[0]!.text = "Internal task assembled by the executor";
+  run.turns.push({ kind: "assistant", turn_id: "reply", text: "The result", at: null });
+  const latest = async () => (await service.read(work.work_id)).rounds.at(-1)!;
+  const unbound = await latest();
+  assert.equal(unbound.text, "");
+  assert.deepEqual(unbound.turns.map(turn => turn.text), ["The result"], "keep the result without claiming authorship of the executor's input");
+  run.original_input = { ref: { session_id: exec.started[0]!.session_id, input_id: request.request_id, version: 1 },
+    text: request.text, written_by: "person", occurred_at: run.started_at };
+  const recovered = await latest();
+  assert.equal(recovered.text, request.text);
+  assert.deepEqual(recovered.turns.map(turn => turn.text), [request.text, "The result"]);
+  assert.equal(store.rounds(work.work_id).length, 0, "reading the executor's record never accepts a cancelled send");
 });
 
 test("an installed external executor receives whole handovers and provenance; revoking its grant prevents further supplements", { timeout: 60_000 }, async t => {

@@ -56,19 +56,19 @@ export async function activityTitles(ports: AssistantServicePorts, work: StoredW
   return titles;
 }
 
-/** The Host knows its own opening and the runtime identifies empty self-notices.
- * The words of a person, report or model can quote any protocol verbatim. */
-export function spokenTurns(turns: readonly AgentTurnView[], round: Pick<StoredRound, "opening" | "written_by" | "handover">, opening: string): AgentTurnView[] {
-  const first = round.handover || round.opening || round.written_by === "host"
-    ? turns.findIndex(turn => turn.kind === "user" && !turn.steer) : -1;
+/** The opening comes from the round's original, never the model task (which
+ * can include attachments and private context). Only its place comes from the transcript. */
+export function spokenTurns(turns: readonly AgentTurnView[], round: Pick<StoredRound, "opening">, opening: string): AgentTurnView[] {
+  const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
   return turns.flatMap((turn, index) => {
+    if (index === first) return opening ? [{ ...turn, text: opening }] : [];
     if (round.opening?.kind === "subtask-update" && turn.kind === "notice" && turn.self_update && !turn.text) return [];
     if (turn.steer && (turn.kind === "user" || turn.kind === "notice")) {
       const text = personalInputText(turn.text, turn.steer);
       if (text !== undefined) return [{ ...turn, kind: "user" as const, text }];
     }
     // The HTTP renderer adds localized HTML without mutating the frozen events.
-    return [index === first ? { ...turn, text: opening } : { ...turn }];
+    return [{ ...turn }];
   });
 }
 

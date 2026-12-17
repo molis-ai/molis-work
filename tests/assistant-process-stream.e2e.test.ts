@@ -235,3 +235,37 @@ test("CUI-10: a long target cannot hide a single missing receipt or drop its foc
   assert.equal(await evaluate("groupHead.parentElement.lastElementChild.innerText.includes(operation.target)"), true);
   assert.equal(browser.model!.requests.length, 1, "reading the receipt never retries the original action");
 });
+
+test("CUI-16: automatic handbacks keep reports, supplements and replies in place without another opening", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t);
+  if (!browser) return;
+  const { evaluate, waitFor } = browser;
+  await evaluate(`(() => {
+    const add = (run_id, trigger, turns) => sample.rounds.push({
+      run_id, phase: "completed", text: "回传", written_by: "host", trigger,
+      started_at: sample.rounds[0].started_at, context:null, turns, awaiting_input:[], materials:[], activity:[]
+    });
+    const start = { kind: "user", turn_id: "a", text: "回传" };
+    const reply = { kind: "assistant", turn_id: "b", text: "回传", html: "<p>回传</p>" };
+    add("scheduled", undefined, [start, reply]);
+    add("question", "subtask-update", [start, reply]);
+    add("report", "subtask-update", [start,
+      { kind:"notice", turn_id:"n", text:"支付 120 笔" },
+      { ...start, turn_id:"s", steer:{key:"send.keep", state:"applied"} }, reply]);
+    sample.work.state = "completed";
+    snapshot();
+  })()`);
+  await waitFor(`document.querySelector('[data-round="report"] .assistant-msg--assistant')`);
+  const messages = () => evaluate(`["scheduled","question","report"].map(id => {
+    const round = document.querySelector('[data-round="'+id+'"]');
+    return [!!round.querySelector('.assistant-round-time'), ...Array.from(round.querySelectorAll('.assistant-msg'), n => n.textContent)];
+  })`);
+  const expected = [[true, "回传", "回传"], [false, "回传"], [false, "支付 120 笔", "回传", "回传"]];
+  assert.deepEqual(await messages(), expected);
+  await evaluate(`(() => {
+    sample.rounds.at(-1).turns.push({kind:"notice",turn_id:"late",text:"退款还在核对"});
+    snapshot(); snapshot();
+  })()`);
+  await waitFor(`document.querySelector('[data-round="report"]').innerText.includes("退款还在核对")`);
+  assert.deepEqual(await messages(), [expected[0], expected[1], [...expected[2]!, "退款还在核对"]]);
+});

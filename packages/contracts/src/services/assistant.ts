@@ -354,6 +354,8 @@ export interface AssistantRound {
   text: string;
   /** Set when the Host wrote `text`, not the person: a timed round, or the round a work goes on in when its sub-tasks came back. */
   written_by?: "host";
+  /** A background child woke this same conversation. The Host opening is context for that update, not another request. */
+  trigger?: "subtask-update";
   materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired">>;
   context: AssistantContextSnapshot | null;
   started_at: string;

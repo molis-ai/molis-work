@@ -118,8 +118,14 @@ export class AssistantWorkReads {
     const visible = read.runs.filter((run, index) => index < boundary || stored.has(run.ref.run_id));
     const rounds: AssistantRound[] = visible.map(run => {
       const own = stored.get(run.ref.run_id);
-      const first = run.turns.find(turn => turn.kind === "user")?.text ?? "";
-      const view = this.roundView(own ?? { run_id: run.ref.run_id, text: first, materials: [], context: null, started_at: run.started_at }, run, undefined);
+      // A round opened elsewhere, or a start whose reply was lost, can still have
+      // an original in the executor's session. An unbound task is no such receipt.
+      const original = run.original_input;
+      const view = this.roundView(own ?? {
+        run_id: run.ref.run_id, executor: "plugin", text: original?.text ?? "",
+        ...(original?.written_by === "host" ? { written_by: "host" } : {}),
+        materials: [], context: null, started_at: run.started_at,
+      }, run, undefined);
       // Only the executor can re-ask its own question. Keep it in the step history after the run ends.
       return { ...view, executor: "plugin" as const, awaiting_input: isTerminalAgentPhase(run.phase) ? [] : view.awaiting_input };
     });
@@ -425,6 +431,7 @@ export class AssistantWorkReads {
     const text = openingText(round);
     const turns = spokenTurns(view?.turns ?? [], round, text);
     return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
+      ...(round.opening?.kind === "subtask-update" ? { trigger: round.opening.kind } : {}),
       materials: round.materials.map((material: ReadMaterial) => {
         const { text: _text, reading: _reading, ...rest } = material;
         if (isMaterialExcerpt(material)) rest.truncated = true;

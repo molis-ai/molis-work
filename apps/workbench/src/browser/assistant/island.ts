@@ -141,7 +141,7 @@ export function createAssistant(host: Host) {
   // `about`: the event the conversation is about. A work that is the conversation about an opened event is shown as that event's.
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
-    recipients.closeSendTo(false); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
+    recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
     session.curEvent = about; session.curId = id; remember(); session.problem = null; session.view = null; targeting.pendingChar = undefined;
     follower.stop();
     if (!layout.spacious()) display.drawerOpen = false;

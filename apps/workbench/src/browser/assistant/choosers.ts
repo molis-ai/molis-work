@@ -53,7 +53,11 @@ export function createChoosers({
     return promise;
   };
   const ensureExecutors = (force = false) => force || executorsFor !== selectedPartition() ? loadExecutors() : executorsLoaded;
+  // The dialog is mounted outside this island. Its directory belongs to the work that opened it.
+  let picker: AbortController | undefined;
+  const closeRolePicker = () => { picker?.abort(); picker = undefined; };
   const onExecutorPluginsChanged = (event: Event) => {
+    closeRolePicker();
     const gone = (event as CustomEvent<{ gone?: string[] }>).detail?.gone || [];
     if (gone.length && session.project && executorsFor === session.project.id) {
       executors = executors.filter((one) => !gone.includes(one.plugin_id));
@@ -101,13 +105,15 @@ export function createChoosers({
   const roleButtonLabel = () => getWork()?.character_selection_required && targeting.pendingChar === undefined ? readText("workbench.assistant-dock.which-character-carries")
     : chosenCharacter()?.title || readText("workbench.assistant-island.role");
   const openRolePicker = () => {
+    closeRolePicker();
+    const { signal } = picker = new AbortController();
     const at = roleTarget();
     const open = () => {
-      if (!island.isConnected || !allowsCharacter() || at !== roleTarget()) return;
-      const work = getWork(), required = work?.character_selection_required && targeting.pendingChar === undefined;
+      if (signal.aborted || !island.isConnected || !allowsCharacter() || at !== roleTarget()) return;
+      const work = getWork(), scope = selectedPartition(), required = work?.character_selection_required && targeting.pendingChar === undefined;
       island.dispatchEvent(new CustomEvent("molis-work:task-role-picker", { bubbles: true, detail: {
-        target: at, project_id: selectedPartition() === personalSpaceId ? null : selectedPartition(), work_id: work?.work_id,
-        required, new_work: !work, signal: session.signal,
+        target: at, project_id: scope === personalSpaceId ? null : scope, work_id: work?.work_id,
+        required, new_work: !work, signal,
         selection: required ? undefined : chosenCharacter()?.ref ?? (work ? null : targeting.nextChar),
       } }));
     };
@@ -115,8 +121,13 @@ export function createChoosers({
     const path = CHARACTERS_CLIENT_PATH;
     const held = document.querySelector<HTMLScriptElement>('script[src="' + path + '"]');
     const script = held || document.createElement("script");
-    script.addEventListener("load", open, { once: true });
-    script.addEventListener("error", () => { script.remove(); showError(new Error(readText("workbench.characters.request-failed"))); }, { once: true });
+    const failed = () => {
+      script.remove();
+      if (!signal.aborted) showError(new Error(readText("workbench.characters.request-failed")));
+    };
+    // A loaded script stays in the document. Release the other listener with its old island.
+    script.addEventListener("load", () => { script.removeEventListener("error", failed); open(); }, { once: true });
+    script.addEventListener("error", failed, { once: true });
     if (!held) { script.src = path; script.dataset.charactersClient = ""; document.head.append(script); }
   };
   island.addEventListener("molis-work:task-role-picked", (event) => {
@@ -143,9 +154,10 @@ export function createChoosers({
     executors = []; executorRequest++; executorsFor = null; executorsReady = false; executorsLoaded = Promise.resolve();
   };
   const disposeChoosers = () => {
+    closeRolePicker();
     executorRequest++; executorsFor = null; executorsReady = false;
     document.removeEventListener("molis-work:plugins-changed", onExecutorPluginsChanged);
   };
 
-  return { executorIssue, executorOffer, ensureExecutors, selectedPartition, modeOffer, modeRows, executorChoices, roleButtonLabel, get executors() { return executors; }, openRolePicker, applyMode, allowsCharacter, roleKey, partitionApi, chosenCharacter, characterChoices, resetChoosers, projectExecutors, disposeChoosers };
+  return { executorIssue, executorOffer, ensureExecutors, selectedPartition, modeOffer, modeRows, executorChoices, roleButtonLabel, get executors() { return executors; }, openRolePicker, closeRolePicker, applyMode, allowsCharacter, roleKey, partitionApi, chosenCharacter, characterChoices, resetChoosers, projectExecutors, disposeChoosers };
 }

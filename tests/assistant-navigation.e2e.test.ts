@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openDetails, openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 
 const chrome = sharedGoalChrome();
 const nav = "document.querySelector('[data-assistant-works]')";
@@ -193,6 +193,68 @@ test("a page hands over only its materials while the person's separate draft and
     assert.deepEqual(await page.evaluate(files), selected);
     assert.equal(await page.evaluate(field + ".value"), original.work.draft);
   } finally { await barrier.close(); }
+});
+
+test("First role picker uses this work’s live tools and directory in personal and project scope", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true, [], {}, chrome);
+  if (!page) return;
+  const records = openCharacters(page.homeDirectory, "web-user");
+  try {
+    for (const [title, tool] of [["查原件", "read-file"], ["运行程序", "run-command"], ["只在个人目录", "search"]] as const) {
+      const role = records.service.create({ title, instructions: "核对原件", host_tools: [tool] });
+      if (tool !== "search") records.service.roles.addMember(page.projectId!, role.character_id);
+    }
+  } finally { records.close(); }
+  // The drawer is closed at split-screen width, so the role picker is in More.
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 600, height: 900, deviceScaleFactor: 1, mobile: false }, page.sessionId);
+  const ids = [await seedWork(page, "项目里的资料"), await seedWork(page, "自己的资料", "personal")];
+  const initial = page.model!.requests.length;
+  const open = async () => {
+    await page.waitFor("document.querySelector('[data-assistant-composer] [data-composer-more]')?.checkVisibility()");
+    await page.click("[data-assistant-composer] [data-composer-more]");
+    await page.click("[data-assistant-composer] [data-composer-control=character]");
+  };
+  const focused = "document.activeElement.matches('[data-task-role-picker] [role=combobox]')";
+  const key = async (key: string) => {
+    for (const type of ["keyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key, code: key }, page.sessionId);
+  };
+  for (const [i, id] of ids.entries()) {
+    await openWork(page, id);
+    await open();
+    await page.waitFor(focused);
+    await key("ArrowDown");
+    await page.waitFor("document.activeElement.matches('[data-task-role-picker] [role=option]')");
+    const options = await page.evaluate<Array<[string, boolean]>>("Array.from(document.activeElement.parentElement.querySelectorAll('[role=option]'), o => [o.textContent, o.disabled])");
+    assert.equal(options.find(([name]) => name.includes("查原件"))?.[1], false);
+    assert.equal(options.find(([name]) => name.includes("运行程序"))?.[1], true);
+    assert.equal(options.some(([name]) => name.includes("只在个人目录")), i === 1);
+    await key("Escape");
+    await page.waitFor(focused);
+    await page.click("[data-task-role-act=close]");
+    await page.waitFor("!document.querySelector('[data-task-role-picker]')");
+    await page.waitFor("document.activeElement.matches('[data-composer-more]')");
+  }
+  const barrier = await sendBarrier(page, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);
+  try {
+    await open();
+    await barrier.drop(await barrier.next());
+    await page.waitFor("document.activeElement.matches('[data-task-role-act=retry]')");
+    assert.equal(await page.evaluate("!!document.querySelector('[data-task-role-picker] .mw-loading')"), false);
+    await page.click("[data-task-role-act=retry]");
+    const held = await barrier.next();
+    assert.equal(new URL(held.request.url).searchParams.get("work"), ids[1]);
+    await openWork(page, ids[0]!);
+    // Leaving cancels the pending read. Closing the barrier releases any remaining paused response.
+    await page.waitFor("!document.querySelector('[data-task-role-picker]')");
+  } finally { await barrier.close(); }
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, page.sessionId);
+  await openDetails(page);
+  await page.click("[data-assistant-role-picker]");
+  await page.waitFor(focused);
+  assert.equal(await page.evaluate("document.querySelector('[data-task-role-picker]').textContent.includes('只在个人目录')"), false);
+  await page.click("[data-task-role-act=close]");
+  await page.waitFor("document.activeElement.matches('[data-assistant-role-picker]')");
+  assert.equal(page.model!.requests.length, initial);
 });
 
 test("Send to preserves keyboard focus during a slow role load, shows failure in place and rereads on retry", { timeout: 90_000 }, async t => {

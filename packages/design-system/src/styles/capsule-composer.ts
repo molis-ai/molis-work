@@ -108,6 +108,4 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${PHONE} .mw-composer__end { grid-area: 8 / 4 / 9 / -1; justify-content: flex-end; }
     ${PHONE} .mw-composer__end :is(.mw-btn--sm, .mw-btn-group > .mw-btn) { padding-inline: 4px; min-width: var(--capsule-h); }
   }
-  /* A phone's one line keeps its words: the scene's choices come once the person is in it. */
-  @media (max-width: 600px) { ${DOCK}:not(:focus-within) > ${REST} .mw-composer__more { display: none; } }
 `;

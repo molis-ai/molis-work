@@ -50,7 +50,33 @@ export interface ModelTemplateChoice {
   readonly no_key?: true;
 }
 
+export interface ModelSettingsManagedModel {
+  readonly model_id: string;
+  readonly display_name: string;
+  readonly supports_vision: boolean;
+  readonly context_tokens: number;
+  readonly est_credits_hint: string;
+}
+
+export interface ModelSettingsManaged {
+  readonly signed_in: boolean;
+  readonly space_kind: "local" | "personal" | "team";
+  readonly owner_kind: "USER" | "TENANT";
+  readonly active_track: "managed" | "byok";
+  readonly selected_model_id: string;
+  readonly available_credits: number | null;
+  readonly monthly_used_credits: number | null;
+  readonly monthly_request_count: number | null;
+  readonly cache_hit_ratio: number | null;
+  readonly plan_name: string | null;
+  readonly period_ends_at: number | null;
+  readonly billing_console_url: string | null;
+  readonly unavailable_reason: string | null;
+  readonly models: readonly ModelSettingsManagedModel[];
+}
+
 export interface ModelSettingsModel {
+  readonly managed?: ModelSettingsManaged;
   readonly providers: readonly ModelProviderRecord[];
   readonly health: readonly ModelProviderHealth[];
   /** The one-click choices the Host offers, in the order shown. */
@@ -115,9 +141,14 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
   const selected = model.draft_provider ?? model.providers.find(
     (provider) => provider.provider_id === model.selected_provider_id,
   ) ?? model.providers[0];
+  const managed = model.managed;
+  const spaceText = managed === undefined ? ""
+    : managed.space_kind === "team" ? uiText("workbench.settings-models.managed-space-team")
+      : managed.space_kind === "personal" ? uiText("workbench.settings-models.managed-space-personal")
+        : uiText("workbench.settings-models.managed-space-local");
   return `<section class="settings-document model-settings-document" aria-labelledby="settings-title" data-model-settings>
     <header class="settings-heading">
-      <div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-models.models")}</h1></div>
+      <div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-models.models")}</h1>${managed === undefined ? "" : `<span class="model-managed-space" data-managed-space>${spaceText}</span>`}</div>
       <div class="model-settings-head">
         <p>${uiText("workbench.settings-models.configure-model-providers")}</p>
         <div class="model-settings-actions">
@@ -127,6 +158,7 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
       </div>
     </header>
     <p role="status" aria-live="polite" data-model-status></p>
+    ${managed === undefined ? "" : renderManagedTrack(managed, p)}
     <div data-model-released hidden><p></p><button class="mw-btn" type="button" data-model-released-remove>${uiText("workbench.settings-models.remove-old-key")}</button><button class="mw-btn mw-btn--ghost" type="button" data-model-released-keep>${uiText("workbench.settings-models.keep")}</button></div>
     ${renderModelBody(model, selected)}
   </section>`;
@@ -136,10 +168,67 @@ export function renderModelSettingsDocument(model: ModelSettingsModel): string {
  * With providers, the list and the open provider share the column. With none, there is no list to reserve:
  * the choices (and the first draft) sit in the same centered column as the title, the way other settings pages do.
  */
+function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimitives): string {
+  const billingUrl = typeof managed.billing_console_url === "string" && /^https?:\/\//u.test(managed.billing_console_url)
+    ? managed.billing_console_url : "";
+  const subscribe = billingUrl === "" ? ""
+    : `<a class="mw-btn mw-btn--secondary" href="${p.escape(billingUrl)}" target="_blank" rel="noopener noreferrer" data-managed-subscribe>${uiText("workbench.settings-models.managed-manage-subscription")}</a>`;
+  const credits = managed.available_credits === null
+    ? uiText("workbench.settings-models.managed-credits-unavailable")
+    : uiText("workbench.settings-models.managed-credits-value", { credits: managed.available_credits });
+  const used = managed.monthly_used_credits === null
+    ? uiText("workbench.settings-models.managed-credits-unavailable")
+    : uiText("workbench.settings-models.managed-credits-value", { credits: managed.monthly_used_credits });
+  const usageSub = managed.monthly_request_count === null || managed.monthly_used_credits === null
+    ? uiText("workbench.settings-models.managed-monthly-usage-unavailable")
+    : uiText("workbench.settings-models.managed-monthly-usage", {
+      count: managed.monthly_request_count,
+      ratio: managed.cache_hit_ratio === null ? 0 : Math.round(managed.cache_hit_ratio * 100),
+    });
+  const billed = managed.owner_kind === "TENANT"
+    ? uiText("workbench.settings-models.managed-billed-tenant")
+    : uiText("workbench.settings-models.managed-billed-user");
+  const options = managed.models.map((entry) => `<option value="${p.escape(entry.model_id)}"${entry.model_id === managed.selected_model_id ? " selected" : ""}>${p.escape(entry.display_name)}</option>`).join("");
+  const lowCredits = managed.signed_in && managed.available_credits === 0;
+  const warning = lowCredits ? `<div class="model-managed-warning" role="status" data-managed-low-credits>
+      <p>${uiText("workbench.settings-models.managed-low-credits")}</p>
+      <div class="model-managed-warning__actions">
+        ${billingUrl === "" ? "" : `<a class="mw-btn mw-btn--secondary" href="${p.escape(billingUrl)}" target="_blank" rel="noopener noreferrer" data-managed-subscribe>${uiText("workbench.settings-models.managed-go-subscribe")}</a>`}
+        <button type="button" class="mw-btn mw-btn--secondary" data-managed-switch-byok>${uiText("workbench.settings-models.managed-switch-byok")}</button>
+      </div>
+    </div>` : "";
+  const notice = !managed.signed_in ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-signed-out")}</p>`
+    : managed.unavailable_reason === "gateway_unavailable" ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-unavailable")}</p>`
+      : "";
+  return `<section class="model-managed-track" aria-labelledby="managed-track-title" data-managed-track>
+    <header class="model-managed-head">
+      <div class="model-managed-title">
+        <h2 id="managed-track-title">${uiText("workbench.settings-models.managed-track-title")}</h2>
+        <p>${uiText("workbench.settings-models.managed-track-subtitle")}</p>
+      </div>
+      ${subscribe}
+    </header>
+    <div class="model-managed-metrics">
+      <div class="model-managed-metric"><span>${uiText("workbench.settings-models.managed-available-credits")}</span><strong class="tabular-nums" data-managed-available>${credits}</strong></div>
+      <div class="model-managed-metric"><span>${uiText("workbench.settings-models.managed-monthly-used")}</span><strong class="tabular-nums" data-managed-used>${used}</strong><small>${usageSub}</small></div>
+      <div class="model-managed-metric"><span>${uiText("workbench.settings-models.managed-billed-to")}</span><strong>${billed}</strong></div>
+    </div>
+    <div class="model-managed-controls">
+      ${renderSwitch({ label: uiText.text("workbench.settings-models.managed-enable"), checked: managed.active_track === "managed", attrs: { "data-managed-enabled": "" } })}
+      <label class="model-managed-select"><span>${uiText("workbench.settings-models.managed-default-model")}</span>
+        <select class="mw-select" data-managed-model aria-label="${uiText("workbench.settings-models.managed-default-model")}">${options}</select>
+      </label>
+    </div>
+    ${warning}${notice}
+  </section>`;
+}
+
 function renderModelBody(model: ModelSettingsModel, selected: ModelProviderRecord | undefined): string {
   const detail = selected === undefined ? renderEmptyDetail(model) : renderProviderDetail(selected, model, selected === model.draft_provider);
-  if (model.providers.length === 0) return detail;
-  return `<div class="model-settings-panes">
+  const trackHead = model.managed === undefined ? ""
+    : `<div class="model-track-head"><h2>${uiText("workbench.settings-models.byok-track-title")}</h2><p>${uiText("workbench.settings-models.byok-track-subtitle")}</p></div>`;
+  if (model.providers.length === 0) return `${trackHead}${detail}`;
+  return `${trackHead}<div class="model-settings-panes">
       ${renderProviderList(model, selected?.provider_id ?? null)}
       ${detail}
     </div>`;
@@ -147,16 +236,21 @@ function renderModelBody(model: ModelSettingsModel, selected: ModelProviderRecor
 
 function renderProviderList(model: ModelSettingsModel, selectedId: string | null): string {
   const { primitives: p } = model;
+  const managedActive = model.managed?.active_track === "managed";
   const rows = model.providers.map((provider) => {
     const health = model.health.find((entry) => entry.provider_id === provider.provider_id);
     const status = health?.status ?? "needs-credential";
     const current = provider.provider_id === selectedId;
-    return `<button type="button" class="model-provider-row${current ? " is-current" : ""}"
-      data-model-provider="${p.escape(provider.provider_id)}"${current ? ' aria-current="true"' : ""}>
-      ${p.icon("package")}
-      <span class="model-provider-name">${p.escape(provider.display_name)}</span>
-      <span class="mw-status" data-tone="${STATUS_TONE[status]}" title="${p.escape(health?.detail ?? "")}">${renderStateRing({ state: STATUS_RING[status] })}</span>
-    </button>`;
+    const mark = managedActive ? `<span class="model-provider-track">${uiText("workbench.settings-models.managed-not-default")}</span>
+      <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-managed-switch-byok>${uiText("workbench.settings-models.managed-switch-this")}</button>` : "";
+    return `<div class="model-provider-item">
+      <button type="button" class="model-provider-row${current ? " is-current" : ""}"
+        data-model-provider="${p.escape(provider.provider_id)}"${current ? ' aria-current="true"' : ""}>
+        ${p.icon("package")}
+        <span class="model-provider-name">${p.escape(provider.display_name)}</span>
+        <span class="mw-status" data-tone="${STATUS_TONE[status]}" title="${p.escape(health?.detail ?? "")}">${renderStateRing({ state: STATUS_RING[status] })}</span>
+      </button>${mark}
+    </div>`;
   }).join("");
   return `<nav class="model-provider-list" aria-label="${uiText("workbench.settings-models.providers")}">
     <h2 class="model-provider-group">${uiText("workbench.settings-models.custom-providers")}</h2>

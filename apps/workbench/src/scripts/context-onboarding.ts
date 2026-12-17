@@ -649,7 +649,15 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
     }finally{preparing='';busy=wasBusy;render();}
   }
   async function start() {
-    globalThis.molisWorkOnboardingModel?.close();
+    const modelApi = globalThis.molisWorkOnboardingModel;
+    if (modelApi?.isManagedTab?.()) {
+      await modelApi.saveManagedSelection();
+      await globalThis.molisWorkOnboardingModelHost.reload();
+    } else if (modelApi?.needsByokPersist?.()) {
+      await modelApi.saveByokSelection();
+      await globalThis.molisWorkOnboardingModelHost.reload();
+    }
+    modelApi?.close();
     if(journey.phase==='selecting') {
       if(picked().some(s=>!previewReady(s)))throw new Error(globalThis.t.text("workbench.context-onboarding.complete-sources-skip-what-don-t-need-time"));
       // No limits (2026-10-22): each chosen file goes up on its own into the round's staging, and the selection names it by digest.

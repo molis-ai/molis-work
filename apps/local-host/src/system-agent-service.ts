@@ -9,6 +9,7 @@ import { QUESTION_CARD_TYPES, hostReferenceKinds } from "./agent-question-surfac
 import { referenceKindsPort } from "./agent-reference-kinds.js";
 import { createAgentConnectorPorts } from "./agent-connector-ports.js";
 import { openConfiguredModels } from "./configured-models.js";
+import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, isManagedModelId, managedAccountLease, managedModelRecord, managedPreferences } from "./managed-models.js";
 import { bindPrologueInference } from "./prologue-inference-host.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
@@ -95,7 +96,18 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelIdleMinutes: () => localHost.assistantStore?.().preferences.modelIdleMinutes(LOCAL_PERSON_ACTOR_ID),
-        modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
+        modelConfiguration: selection => models(store => {
+          if (!store) return null;
+          const preferences = managedPreferences(store);
+          const explicitManaged = selection?.provider_id === MANAGED_PROVIDER_ID;
+          if (explicitManaged || preferences.active_track === "managed") {
+            const modelId = explicitManaged && isManagedModelId(selection?.model_id) ? selection.model_id : preferences.model_id;
+            const managed = managedModelRecord(storageHome, modelId);
+            // Never silently fall back to BYOK when the managed track is selected or explicitly requested.
+            return managed ? prologueModelConfiguration({ provider: managed.provider, model: managed.model, api_key: "" }) : null;
+          }
+          return prologueModelConfiguration(store.resolveConfiguration(selection));
+        }),
         // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
         permissions: (() => {
           const service = localHost.permissions?.service;
@@ -103,8 +115,18 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
           return service;
         })(),
         boardPermission: hostBoardPermission(localHost.permissions?.service),
-        resolveCredential: (ref, channel, control) => {
+        resolveCredential: async (ref, channel, control) => {
           if (channel === "mcp") return connectors.resolveMcpCredential(ref, control);
+          if (ref === MANAGED_CREDENTIAL_REF) {
+            const lease = managedAccountLease(storageHome);
+            if (!lease) return null;
+            try {
+              lease.assertCurrent();
+              return await lease.accessToken();
+            } catch {
+              return null;
+            }
+          }
           return models(store => {
             const provider = store?.list().find(entry => entry.credential_ref === ref);
             return provider ? store?.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null : null;

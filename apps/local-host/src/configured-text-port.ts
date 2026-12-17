@@ -22,7 +22,10 @@ export async function onboardingTextModel(homeDirectory: string, injected?: (hom
     const selected = catalog && selectConfiguredTextModel(homeDirectory, catalog.store);
     if (!selected) return { unavailableReason: ONBOARDING_TEXT_MODEL_MISSING };
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
-    return { runtimeLabel: `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
+    const managed = selected.provider.auth_mode === "molis_account";
+    return { runtimeLabel: managed
+        ? `${selected.provider.display_name} · ${selected.model.display_name ?? selected.model.model_id}`
+        : `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
       ...(complete ? { completeText: (prompt, request) => {
         const sent = preparePrompt(homeDirectory, { material_notice_offsets: [0], owner_id: ONBOARDING_OWNER, prompt_id: prompt.prompt_id, data: prompt.data, caller: ONBOARDING_OWNER });
         return complete(sent.user, promptRequest(sent, request));

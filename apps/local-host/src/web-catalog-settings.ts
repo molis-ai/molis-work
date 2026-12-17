@@ -28,6 +28,7 @@ import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { escapeHtml, pluginTextOwner, renderSettingRow, renderSettingsSection, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { managedPreferences, managedSettingsView } from "./managed-models.js";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
 import { withConnectorConnections } from "./connectors/store.js";
@@ -104,26 +105,33 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     ...homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
   }),
   diagnostics: ({ ctx: { localHost, url, composition } }) => ({ ...callDiagnosticsView(localHost.callLog, url), periodic_tasks: composition.periodicTasks.list() }),
-  models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => ({ model_settings: await composition.withCatalog({ homeDirectory }, catalog => {
-    const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
-    const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
-    const selected = url.searchParams.get("provider");
-    const shown = templates.draft_provider ?? providers.find((provider) => provider.provider_id === selected) ?? providers[0];
-    // Which key each provider holds, read in one pass over the connections rather than one open per provider and connection.
-    const refs = connections.length ? withConnectorConnections(homeDirectory!, (store) =>
-      new Map(connections.map((connection) => [store.require(connection.connection_id).credential_ref, connection.connection_id])), "required") : new Map<string | null, string>();
-    return {
-      // Each provider's last real check, so the page says "checked at …" or "never checked" rather than guessing (PF-A04).
-      providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
-      selected_connection_ids: Object.fromEntries(providers.map((provider) => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
-      selected_provider_id: selected,
-      ...(shown ? {
-        key_hint: modelKeyHint(shown.base_url, templates.draft_template_id),
-        address_from_template: modelAddressFromTemplate(shown.base_url, templates.draft_template_id),
-      } : {}),
-      ...templates,
-    };
-  }) }),
+  models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => {
+    const read = await composition.withCatalog({ homeDirectory }, catalog => {
+      const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
+      const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);
+      const selected = url.searchParams.get("provider");
+      const shown = templates.draft_provider ?? providers.find((provider) => provider.provider_id === selected) ?? providers[0];
+      // Which key each provider holds, read in one pass over the connections rather than one open per provider and connection.
+      const refs = connections.length ? withConnectorConnections(homeDirectory!, (store) =>
+        new Map(connections.map((connection) => [store.require(connection.connection_id).credential_ref, connection.connection_id])), "required") : new Map<string | null, string>();
+      return {
+        preferences: managedPreferences(catalog.models),
+        model_settings: {
+          // Each provider's last real check, so the page says "checked at …" or "never checked" rather than guessing (PF-A04).
+          providers, health: withModelChecks(homeDirectory, providers, catalog.models.health()), connections,
+          selected_connection_ids: Object.fromEntries(providers.map((provider) => [provider.provider_id, refs.get(provider.credential_ref) ?? ""])),
+          selected_provider_id: selected,
+          ...(shown ? {
+            key_hint: modelKeyHint(shown.base_url, templates.draft_template_id),
+            address_from_template: modelAddressFromTemplate(shown.base_url, templates.draft_template_id),
+          } : {}),
+          ...templates,
+        },
+      };
+    });
+    const managed = homeDirectory ? await managedSettingsView(homeDirectory, { preferences: read.preferences }) : undefined;
+    return { model_settings: { ...read.model_settings, ...(managed ? { managed } : {}) } };
+  },
   prompts: ({ ctx: { serverOptions: { homeDirectory } } }) => homeDirectory && inLanguagePreview()
     ? { agent_display_model: agentDisplayModel(openedAgentDefinitions(homeDirectory)?.registrations() ?? [], currentLocale() ?? undefined) } : {},
   // 外部 AI 工具: the tools on this machine, and what each may use of Molis Work (the former 对外接入).

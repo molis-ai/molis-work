@@ -8,6 +8,8 @@ import { testConfiguredModel } from "./model-provider-test.js";
 import { commitModelProvider, modelCheckProblem, modelSetupOffer, planConnectionCheck, removeModelProvider, verifyModelConnection, type ModelProviderSave } from "./model-provider-setup.js";
 import { fetchModelsForSettings, modelListKey, readModelListBody } from "./model-provider-list.js";
 import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks } from "./model-provider-checks.js";
+import { resolveConfiguredHome } from "./product-home.js";
+import { isManagedModelId, managedPreferences, managedSettingsView, saveManagedPreferences, type ManagedModelId, type ManagedTrack } from "./managed-models.js";
 
 /** What the settings page itself gets wrong: each refusal carries its code and its words, in the page's language. */
 const modelSettingsErrors = defineErrorCodes("model_provider", {
@@ -27,14 +29,31 @@ export async function handleModelSettingsHttp(
     if (request.method === "GET" && !providerId) {
       const read = await withCatalog({ homeDirectory }, (catalog) => ({
         providers: catalog.models.list(), health: catalog.models.health(),
+        preferences: managedPreferences(catalog.models),
       }));
       // Each provider's last real check comes with it, so the page can tell "never verified" from "verified" (PF-A04).
-      const listed = { ...read, health: withModelChecks(homeDirectory, read.providers, read.health) };
-      if (url.searchParams.get("setup") !== "1") sendLocalWebJson(response, 200, listed);
+      const listed = { providers: read.providers, health: withModelChecks(homeDirectory, read.providers, read.health) };
+      const home = homeDirectory ?? resolveConfiguredHome();
+      const managed = await managedSettingsView(home, { preferences: read.preferences });
+      if (url.searchParams.get("setup") !== "1") sendLocalWebJson(response, 200, { ...listed, managed });
       else {
         const offer = modelSetupOffer(url.searchParams.get("template"));
-        sendLocalWebJson(response, 200, { ...listed, templates: offer.templates, ...(offer.draft ? { draft: offer.draft } : {}) });
+        sendLocalWebJson(response, 200, { ...listed, managed, templates: offer.templates, ...(offer.draft ? { draft: offer.draft } : {}) });
       }
+    } else if (request.method === "POST" && providerId === "managed" && !match[2]) {
+      const body = await readLocalWebBody(request);
+      if ((body.active_track !== "managed" && body.active_track !== "byok")
+        || (body.model_id !== undefined && !isManagedModelId(body.model_id))
+        || Object.keys(body).some((key) => !["active_track", "model_id"].includes(key))) {
+        throw refuse("settings_invalid", "workbench.model-settings-http.provider-form-invalid");
+      }
+      const home = homeDirectory ?? resolveConfiguredHome();
+      const preferences = await withCatalog({ homeDirectory }, (catalog) => saveManagedPreferences(home, {
+        active_track: body.active_track as ManagedTrack,
+        ...(body.model_id === undefined ? {} : { model_id: body.model_id as ManagedModelId }),
+      }, catalog.models));
+      const managed = await managedSettingsView(home, { preferences });
+      sendLocalWebJson(response, 200, { managed });
     } else if (request.method === "POST" && providerId && match[2] === "/models") {
       // The models the service offers, to pick from (§13.2). Nothing is stored; the key is resolved inside the catalog,
       // the request waits on the network outside it.
@@ -64,6 +83,7 @@ export async function handleModelSettingsHttp(
       if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "connected");
       sendLocalWebJson(response, 200, result);
     } else if (request.method === "POST" && providerId && !match[2]) {
+      if (providerId === "molis-managed") throw refuse("settings_invalid", "workbench.model-settings-http.provider-form-invalid");
       const body = await readLocalWebBody(request);
       if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
         || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
@@ -114,7 +134,12 @@ export async function handleModelSettingsHttp(
         response.once("close", () => { if (!response.writableFinished) closed.abort(); });
         await verifyModelConnection(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: closed.signal });
       }
-      const result = await withCatalog({ homeDirectory }, (catalog) => commitModelProvider(catalog, homeDirectory, save));
+      const result = await withCatalog({ homeDirectory }, (catalog) => {
+        const committed = commitModelProvider(catalog, homeDirectory, save);
+        // Saving a BYOK provider is an explicit track choice; never switch the other way silently.
+        catalog.models.setPreference("model.active_track", "byok");
+        return committed;
+      });
       // The check passed for exactly what was just written: remember it against that version of the provider and its key.
       // The commit has just written the key's connection; its version is read right after, with nothing awaited in between.
       if (selection && homeDirectory) rememberModelCheck(homeDirectory, result.provider, modelCheckTarget(homeDirectory, result.provider), "connected");

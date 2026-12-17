@@ -82,8 +82,10 @@ export const DEFAULT_PROMPT_CACHE_MODE: ModelPromptCacheMode = "best-effort";
 /**
  * How a provider is reached. `key`: with the API key its connection holds. `none`: with no key at all, as a model served on this
  * machine (Ollama, LM Studio) is (D-30); the runtime sends no key to it, and reaches only a loopback address that way.
+ * `molis_account`: the managed Molis platform-credit gateway, reached with the signed-in account's central access token. No upstream
+ * key lives in the local SecretStore; the Host trusts only its own built-in managed provider (`molis-managed`).
  */
-export type ModelAuthMode = "key" | "none";
+export type ModelAuthMode = "key" | "none" | "molis_account";
 
 /**
  * A fixed thinking budget (BLIND-19): the model may spend up to `budget_tokens` thinking before it answers. This is the shape
@@ -220,7 +222,7 @@ export function providerHealth(
   if (!provider.enabled) {
     return { provider_id: provider.provider_id, status: "disabled", detail: "已关闭" };
   }
-  if (!hasCredential && provider.auth_mode !== "none") {
+  if (!hasCredential && provider.auth_mode !== "none" && provider.auth_mode !== "molis_account") {
     return { provider_id: provider.provider_id, status: "needs-credential", detail: "还没有填 API Key" };
   }
   if (provider.api_format !== "typesafe" && !provider.models.some((model) => model.enabled)) {

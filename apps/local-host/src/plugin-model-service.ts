@@ -18,6 +18,7 @@ import { pluginPrompts } from "./plugin-instructions.js";
 import type { PreparedPrompt } from "@molis-ai/molis-work-service-prompts";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
+import { readManagedPreferences } from "./managed-models.js";
 
 /**
  * `services.model` for a plugin this Host runs: declared `model:read` or `model:invoke`, on a platform that reaches a Home. A
@@ -42,14 +43,19 @@ const unavailable = (reason: string): ActionAvailability => ({ available: false,
  * A call sends only prompts the calling definition declares, with the bodies its package ships. The register also keeps other installations' and not-running ones (PG-051 Q1 b), which are not this one's to send.
  */
 export function createPluginModelPort(home: PluginPlatformHome, declared: () => readonly PromptDefinition[]): PluginModelPort {
+  const teamUsesManaged = (team: ReturnType<typeof teamPluginModelHome>) =>
+    Boolean(team) && readManagedPreferences(home.directory).active_track === "managed";
   const configured = (selection: PluginModelSelection | undefined, team: ReturnType<typeof teamPluginModelHome>) => {
-    if (!team) return hostTextGeneration({ homeDirectory: home.directory, selection });
+    if (!team || teamUsesManaged(team)) return hostTextGeneration({ homeDirectory: home.directory, selection });
     const selected = selection ?? configuredModelChoices(team.directory)[0];
     if (!selected) return undefined;
     return hostTextGeneration({ homeDirectory: team.directory, selection: selected, resolveInference: () => resolvePrologueInference(home.directory) });
   };
   return {
-    choices: () => configuredModelChoices(teamPluginModelHome(home.directory)?.directory ?? home.directory),
+    choices: () => {
+      const team = teamPluginModelHome(home.directory);
+      return configuredModelChoices(team && !teamUsesManaged(team) ? team.directory : home.directory);
+    },
     availability(selection) {
       const team = teamPluginModelHome(home.directory);
       const injected = team ? undefined : home.completeText();
@@ -60,7 +66,7 @@ export function createPluginModelPort(home: PluginPlatformHome, declared: () => 
         let label: string | undefined, vision: boolean | undefined;
         const state = textModelAvailability(() => {
           if (!configured(selection, team)) return false;
-          const modelHome = team?.directory ?? home.directory;
+          const modelHome = team && !teamUsesManaged(team) ? team.directory : home.directory;
           const catalog = openConfiguredModels(modelHome);
           try {
             const selected = catalog && selectConfiguredTextModel(modelHome, catalog.store, selection);

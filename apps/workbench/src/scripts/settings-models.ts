@@ -141,6 +141,14 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
           locked.forEach((control) => { control.disabled = true; });
         };
         try {
+          if (button.matches('[data-managed-switch-byok]')) {
+            begin(); status(globalThis.t.text("workbench.settings-models.managed-saving"));
+            await mutate('managed', { active_track: 'byok' });
+            dirty = false;
+            await refresh();
+            status(globalThis.t.text("workbench.settings-models.managed-saved-byok"));
+            return;
+          }
           if (button.matches('[data-model-add]')) {
             find('[data-model-rows]').append(find('[data-model-row-template]').content.cloneNode(true));
             find('[data-model-rows]').querySelectorAll('.model-field-hint').forEach((node) => node.remove());
@@ -270,6 +278,17 @@ export const MODEL_SETTINGS_CLIENT_SCRIPT = readFileSync(new URL("../../dist/mod
       };
       syncKeyField();
       root.addEventListener('change', (event) => {
+        if (event.target.matches('[data-managed-enabled]') || event.target.matches('[data-managed-model]')) {
+          const enabled = find('[data-managed-enabled]');
+          const track = event.target.matches('[data-managed-enabled]')
+            ? (event.target.checked ? 'managed' : 'byok')
+            : (enabled && enabled.checked ? 'managed' : 'byok');
+          const model = find('[data-managed-model]');
+          void mutate('managed', { active_track: track, ...(model ? { model_id: model.value } : {}) })
+            .then(async () => { dirty = false; await refresh(); })
+            .catch((error) => status(molisWorkRequest.text(error, globalThis.t.text("workbench.settings-models.model-settings-operation-failed")), true));
+          return;
+        }
         if (event.target.matches('[data-model-connection]')) syncKeyField();
         if (event.target.matches('[data-model-thinking]')) { const field = find('[data-model-thinking-budget-field]'); if (field) field.hidden = event.target.value !== 'budget'; }
         if (event.target.matches('[data-model-no-key]')) { const area = find('[data-model-key-area]'); if (area) area.hidden = event.target.checked; clearRefusal(); }

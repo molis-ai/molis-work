@@ -19,6 +19,7 @@ import { markTeamRevoked, resumeTeamEvictions } from './team-revocation.js';
 import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
 import { PluginRealtimeRooms } from './plugin-realtime.js';
 import { bindTeamAi } from './team-ai.js';
+import { bindManagedAccount } from './managed-models.js';
 import { bindTeamCatalogAuthority } from './team-catalog-access.js';
 import { handleTeamAiHttp } from './team-ai-http.js';
 import { handleTeamMemoryHttp } from './team-memory-http.js';
@@ -450,6 +451,8 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       if(initialLease&&selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw spaceChangedError();
     };
     const surfaceLease=initialLease?{...initialLease,assertCurrent:assertAccountCurrent,signal:AbortSignal.any([initialLease.signal,retired.signal])}:undefined;
+    // The signed-in account lease serves local, personal and team managed inference spaces alike.
+    const releaseManaged=surfaceLease?bindManagedAccount(directory,{lease:surfaceLease,assertCurrent:assertAccountCurrent}):undefined;
     const auth=selected.session?.auth, teamId=space.kind==='team'?space.teamId:null;
     const onTeamRevoked=teamId&&initialLease ? () => {
       try { assertAccountCurrent(); } catch { return; }
@@ -471,7 +474,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:!!initialLease,localWorkbench:space.kind==='local',teamReadOnly:readOnly,teamRealtime,onTeamRevoked,...(auth?{account:{environment:auth.config,session:auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(surfaceLease&&space.kind!=='local'?{cloudImLease:surfaceLease}:{}),...(surfaceLease?{isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent}:{})}));
     core.address=address;
     result={home:directory,space,token,server:core,readOnly,owner:initialLease?.signal,teamRealtime,users:new Map(),connections:new Map(),responses:new Map()};
-    if(space.kind==='local')result.releaseAuthority=()=>retired.abort();
+    if(space.kind==='local')result.releaseAuthority=()=>{retired.abort();releaseManaged?.();};
     else {
       const current=result;
       let bootstrapping=true;current.finishBootstrap=()=>{bootstrapping=false;};
@@ -493,7 +496,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       const releaseCatalog=teamId&&surfaceLease?bindTeamCatalogAuthority(directory,{
         readStatus:()=>readTeamStatus(surfaceLease,teamId),assertCurrent:assertAccountCurrent,
       }):undefined;
-      current.releaseAuthority=()=>{retired.abort();releaseCatalog?.();releaseAi?.();release();};
+      current.releaseAuthority=()=>{retired.abort();releaseCatalog?.();releaseAi?.();releaseManaged?.();release();};
     }
     surfaces.set(space.spaceId,result);
     return result;

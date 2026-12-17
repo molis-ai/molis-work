@@ -14,8 +14,62 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
   let active = false, opening = false, saving = false, checking = false, fetching = false, turn = 0;
   let data = null, templateId = null, draft = null, errorText = '', statusText = '', fetchError = '';
   let showKey = false, editModel = false, fetchedModels = null;
+  let tab = 'byok', managedModel = '';
   const typed = { key: '', modelId: '', base: '' };
   const templateOf = id => (data?.templates || []).find(item => item.template_id === id) || null;
+  const managedData = () => (data && data.managed) || { signed_in: false, space_kind: 'local', active_track: 'byok', selected_model_id: 'molis/deepseek-flash', available_credits: null, billing_console_url: null, unavailable_reason: 'not_signed_in', models: [] };
+  const managedReady = () => { const m = managedData(); return Boolean(m.signed_in && m.available_credits != null && Number(m.available_credits) > 0); };
+  const managedModels = () => {
+    const m = managedData();
+    if (Array.isArray(m.models) && m.models.length) return m.models;
+    return [
+      { model_id: 'molis/deepseek-flash', display_name: 'DeepSeek V4.1 Flash', supports_vision: true, est_credits_hint: '≈ 25–201 Credits' },
+      { model_id: 'molis/deepseek-v4-pro', display_name: 'DeepSeek V4 Pro', supports_vision: false, est_credits_hint: '≈ 202+ Credits' },
+    ];
+  };
+  const chooseTab = () => { const m = managedData(); const credits = Number(m.available_credits || 0); return (m.signed_in && credits > 0 && m.active_track !== 'byok') ? 'managed' : 'byok'; };
+  const chooseManagedModel = () => {
+    const m = managedData(), models = managedModels();
+    const preferred = m.selected_model_id;
+    if (preferred && models.some(item => item.model_id === preferred)) return preferred;
+    return (models[0] && models[0].model_id) || 'molis/deepseek-flash';
+  };
+  const numberText = value => (globalThis.format && typeof globalThis.format.number === 'function') ? globalThis.format.number(value) : String(value);
+  const tabsHtml = () => '<div class="ob-track-tabs" role="tablist" aria-label="' + esc(readText("workbench.onboarding-model-slide.tablist-label")) + '">'
+    + '<button type="button" role="tab" class="ob-track-tab' + (tab === 'managed' ? ' is-active' : '') + '" aria-selected="' + (tab === 'managed' ? 'true' : 'false') + '" data-ob-model-act="tab-managed" data-ob-track="managed">'
+    + '<span class="ob-track-tab__name">' + esc(readText("workbench.onboarding-model-slide.tab-managed")) + '</span>'
+    + '<span class="ob-track-tab__tag">' + esc(readText("workbench.onboarding-model-slide.tab-managed-tag")) + '</span></button>'
+    + '<button type="button" role="tab" class="ob-track-tab' + (tab === 'byok' ? ' is-active' : '') + '" aria-selected="' + (tab === 'byok' ? 'true' : 'false') + '" data-ob-model-act="tab-byok" data-ob-track="byok">'
+    + '<span class="ob-track-tab__name">' + esc(readText("workbench.onboarding-model-slide.tab-byok")) + '</span></button></div>';
+  const managedPanel = () => {
+    const m = managedData(), models = managedModels();
+    if (!managedModel || !models.some(item => item.model_id === managedModel)) managedModel = chooseManagedModel();
+    const ledger = readText(m.space_kind === 'team' ? "workbench.onboarding-model-slide.managed-ledger-team" : m.space_kind === 'personal' ? "workbench.onboarding-model-slide.managed-ledger-personal" : "workbench.onboarding-model-slide.managed-ledger-local");
+    const balance = m.available_credits != null ? numberText(m.available_credits) + ' Credits' : '—';
+    const bill = typeof m.billing_console_url === 'string' && /^https?:\/\//.test(m.billing_console_url)
+      ? ' <a class="ob-managed-bill" href="' + esc(m.billing_console_url) + '" target="_blank" rel="noopener noreferrer">' + esc(readText("workbench.onboarding-model-slide.managed-view-billing")) + '</a>' : '';
+    const notice = !m.signed_in
+      ? '<p class="ob-managed-notice">' + esc(readText("workbench.onboarding-model-slide.managed-sign-in-hint")) + '</p>'
+      : m.available_credits === 0
+        ? '<p class="ob-managed-notice">' + esc(readText("workbench.onboarding-model-slide.managed-no-credits-hint")) + '</p>'
+        : m.unavailable_reason === 'gateway_unavailable'
+          ? '<p class="ob-managed-notice">' + esc(readText("workbench.onboarding-model-slide.managed-unavailable-hint")) + '</p>' : '';
+    const list = models.map(item => {
+      const picked = item.model_id === managedModel;
+      const tag = item.model_id === 'molis/deepseek-flash'
+        ? readText("workbench.onboarding-model-slide.managed-tag-flash")
+        : readText("workbench.onboarding-model-slide.managed-tag-pro");
+      return '<button type="button" role="radio" aria-checked="' + (picked ? 'true' : 'false') + '" class="ob-managed-model' + (picked ? ' is-picked' : '') + '" data-ob-model-act="pick-managed-model" data-ob-pick-model="' + esc(item.model_id) + '">'
+        + '<span class="ob-managed-model__radio" aria-hidden="true">' + (picked ? glyph('check') : '') + '</span>'
+        + '<span class="ob-managed-model__body"><span class="ob-managed-model__name">' + esc(item.display_name || item.model_id) + '</span><span class="ob-managed-model__tag">' + esc(tag) + '</span></span>'
+        + '<span class="ob-managed-model__hint">' + esc(item.est_credits_hint || '') + '</span></button>';
+    }).join('');
+    return '<div class="ob-managed-panel" role="tabpanel" data-ob-managed' + (tab === 'managed' ? '' : ' hidden') + '>'
+      + '<div class="ob-managed-top"><span class="ob-managed-ledger">' + esc(ledger) + '</span><span class="ob-managed-credit"><strong>' + esc(balance) + '</strong>' + bill + '</span></div>'
+      + notice
+      + '<div class="ob-managed-models" role="radiogroup" aria-label="' + esc(readText("workbench.onboarding-model-slide.managed-models-label")) + '">' + list + '</div>'
+      + '<p class="ob-managed-note">' + esc(readText("workbench.onboarding-model-slide.managed-track-note")) + '</p></div>';
+  };
   const hostOf = url => { try { const u = new URL(url); return u.host + (u.pathname && u.pathname !== '/' ? u.pathname.replace(/\/+$/, '') : ''); } catch { return url || ''; } };
   const remember = () => {
     const key = document.querySelector('[data-ob-key]');
@@ -116,19 +170,25 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
         + '<button type="button" class="ob-inline-act" data-action="model-test"' + (saving || fetching ? ' disabled' : '') + '>' + glyph('link') + '<span>' + esc(readText("workbench.onboarding-model-slide.test-connection")) + '</span></button>'
         + '</div>'
         + '</div>';
-    return draw.stageHead(readText("workbench.onboarding-model-slide.common-providers"), esc(connected))
+    const byokPanel = '<div class="ob-byok-panel" role="tabpanel" data-ob-byok' + (tab === 'byok' ? '' : ' hidden') + '>' + groups + form + '</div>';
+    return draw.stageHead(readText("workbench.onboarding-model-slide.choose-model-source"), esc(connected))
       + problemLine
+      + tabsHtml()
       + (errorText && !draft ? '<p class="ob-error" role="alert">' + esc(errorText) + '</p>' : '')
-      + groups + form + (host.staleSummaryHtml ? host.staleSummaryHtml() : '');
+      + managedPanel() + byokPanel
+      + (host.staleSummaryHtml ? host.staleSummaryHtml() : '');
   };
   const leftNotes = () => '<div class="ob-model-notes">'
-    + '<p class="ob-model-note">' + glyph('shield') + '<span>' + esc(readText("workbench.onboarding-model-slide.note-local-key")) + '</span></p>'
+    + '<p class="ob-model-note">' + glyph('shield') + '<span>' + esc(readText("workbench.onboarding-model-slide.note-tracks-independent")) + '</span></p>'
     + '<p class="ob-model-note">' + glyph('sparkles') + '<span>' + esc(readText("workbench.onboarding-model-slide.note-fetch-and-organize")) + '</span></p>'
     + '</div>';
   const view = () => {
     const offer = host.startOffer();
-    const proceed = draw.primaryText(offer.label, 'start', { disabled: offer.disabled || saving });
-    const skipGhost = draw.btn({ variant: 'ghost', label: offer.label, disabled: offer.disabled || saving, attrs: { 'data-action': 'start' } });
+    const managedMode = tab === 'managed';
+    const proceedLabel = managedMode ? readText("workbench.context-onboarding.start-organizing") : offer.label;
+    const proceedDisabled = offer.disabled || saving || (managedMode && !managedReady());
+    const proceed = draw.primaryText(proceedLabel, 'start', { disabled: proceedDisabled });
+    const skipGhost = draw.btn({ variant: 'ghost', label: proceedLabel, disabled: proceedDisabled, attrs: { 'data-action': 'start' } });
     return {
       kind: 'onboard', view: 'model', step: 'model',
       left: draw.question(readText("workbench.onboarding-model-slide.connect-text-model"), readText("workbench.onboarding-model-slide.originals-kept-device-connect-write-summary-later")) + leftNotes() + (host.scopeDeltaHtml ? host.scopeDeltaHtml() : ''),
@@ -137,7 +197,7 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
         start: draw.exitButton() + draw.stepsBar('model'),
         center: draft
           ? (saving ? draw.barStatus({ glyph: 'key', title: readText("workbench.onboarding-model-slide.text-model"), caption: readText(checking ? "workbench.onboarding-model-slide.checking-connection" : "workbench.onboarding-model-slide.saving") }) : skipGhost)
-          : '',
+          : (saving ? draw.barStatus({ glyph: 'sparkles', title: readText("workbench.onboarding-model-slide.tab-managed"), caption: readText("workbench.onboarding-model-slide.saving") }) : ''),
         end: draft
           ? draw.secondary("common.control.back", 'model-back', { icon: 'back' })
             + draw.primary("workbench.onboarding-model-slide.save-configuration", 'model-save', { disabled: saving })
@@ -156,9 +216,40 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
       void this.act('model');
     },
     close() { turn += 1; active = false; opening = false; saving = false; fetching = false; },
+    isManagedTab() { return active && tab === 'managed'; },
+    needsByokPersist() { return active && tab === 'byok' && managedData().active_track !== 'byok'; },
+    async saveByokSelection() {
+      await molisWorkRequest('/api/settings/models/managed', {
+        method: 'POST', fallback: readText("workbench.onboarding-model-slide.model-settings-operation-failed"),
+        body: { active_track: 'byok' },
+      });
+    },
+    async saveManagedSelection() {
+      const m = managedData(), models = managedModels();
+      const modelId = models.some(item => item.model_id === managedModel) ? managedModel : chooseManagedModel();
+      await molisWorkRequest('/api/settings/models/managed', {
+        method: 'POST', fallback: readText("workbench.onboarding-model-slide.model-settings-operation-failed"),
+        body: { active_track: 'managed', model_id: modelId },
+      });
+      managedModel = modelId;
+    },
     view,
     async ui(kind, value) {
-      if (!active || !draft) return;
+      if (!active) return;
+      if (kind === 'tab-managed' || kind === 'tab-byok') {
+        if (draft) remember();
+        tab = kind === 'tab-byok' ? 'byok' : 'managed';
+        errorText = ''; fetchError = '';
+        paint(undefined, 'right');
+        return;
+      }
+      if (kind === 'pick-managed-model' && value) {
+        managedModel = value;
+        errorText = '';
+        paint(undefined, 'right');
+        return;
+      }
+      if (!draft) return;
       remember();
       if (kind === 'toggle-key') {
         showKey = !showKey;
@@ -226,10 +317,12 @@ export const ONBOARDING_MODEL_SLIDE_CLIENT = String.raw`
           templateId = null; draft = null; errorText = ''; statusText = ''; fetchError = '';
           showKey = false; editModel = false; fetchedModels = null;
           typed.key = ''; typed.modelId = ''; typed.base = '';
+          tab = chooseTab(); managedModel = chooseManagedModel();
           active = true;
         } catch (error) {
           if (mine !== turn) return;
-          data = { templates: [] }; draft = null; templateId = null;
+          data = { templates: [], managed: { signed_in: false, space_kind: 'local', active_track: 'byok', selected_model_id: 'molis/deepseek-flash', available_credits: null, billing_console_url: null, unavailable_reason: 'not_signed_in', models: [] } };
+          draft = null; templateId = null; tab = 'byok'; managedModel = chooseManagedModel();
           errorText = fail(error); active = true;
         } finally { opening = false; }
         if (mine === turn) host.render();

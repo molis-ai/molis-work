@@ -108,7 +108,8 @@ function mapProvider(row: Row): ModelProviderRecord {
     base_url: String(row.base_url),
     api_format: String(row.api_format) as ModelApiFormat,
     credential_ref: String(row.credential_ref),
-    ...(row.auth_mode === "none" ? { auth_mode: "none" as const } : {}),
+    ...(row.auth_mode === "none" ? { auth_mode: "none" as const }
+      : row.auth_mode === "molis_account" ? { auth_mode: "molis_account" as const } : {}),
     enabled: Number(row.enabled) === 1,
     prompt_cache: String(row.prompt_cache) as ModelPromptCacheMode,
     thinking: readThinking(row.thinking),
@@ -154,6 +155,21 @@ export class ModelProviderStore {
     ).all() as Row[]).map(mapProvider);
   }
 
+  /** Structured model-track preferences stored beside providers, never as provider credentials. */
+  getPreference(key: string): string | null {
+    try {
+      const row = this.#db.prepare("SELECT value FROM model_preferences WHERE key = ?").get(key) as { value?: unknown } | undefined;
+      return typeof row?.value === "string" ? row.value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  setPreference(key: string, value: string): void {
+    this.#db.exec("CREATE TABLE IF NOT EXISTS model_preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    this.#db.prepare("INSERT INTO model_preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+  }
+
   get(providerId: string): ModelProviderRecord | null {
     const row = this.#db.prepare(
       "SELECT * FROM model_providers WHERE provider_id = ?",
@@ -196,6 +212,9 @@ export class ModelProviderStore {
   check(input: ModelProviderInput): ModelProviderRecord {
     if (!PROVIDER_ID.test(input.provider_id)) {
       throw modelProviderErrors.invalid(`供应商 id 不合法：${input.provider_id}`);
+    }
+    if (input.provider_id === "molis-managed") {
+      throw modelProviderErrors.invalid("molis-managed 是内置的平台积分模型，不能作为自带密钥供应商保存");
     }
     if (!API_FORMATS.includes(input.api_format)) {
       throw modelProviderErrors.invalid(`不认识的 API 格式：${input.api_format}`);

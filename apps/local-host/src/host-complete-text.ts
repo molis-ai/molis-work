@@ -14,6 +14,7 @@ import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contr
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
 import { configuredTextModelSnapshot, openConfiguredModels, selectConfiguredTextModel, validateTextModelUrl, type TextModelSelection } from "./configured-models.js";
+import { MANAGED_CREDENTIAL_REF, MANAGED_PROVIDER_ID, managedAccountLease, managedPreferences } from "./managed-models.js";
 import type { ModelProviderStore } from "./model-provider-store.js";
 import { rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { hostLog } from "./host-log.js";
@@ -146,18 +147,50 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
             ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
             ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }) };
           // A model reached without a key (D-30) is sent none: an empty reference names no key to the runtime.
+          const managed = before.provider.auth_mode === "molis_account";
           const keyless = before.provider.auth_mode === "none";
-          const apiKey = keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
-          if (!keyless && !apiKey) throw unavailable();
-          const bound = textModelBinding(home, before);
-          const changed = () => textModelBinding(home, current()) !== bound;
-          return await guardedGeneration(() => completeTextRequest(config, keyless ? "" : before.provider.credential_ref, () => {
+          const lease = managed ? managedAccountLease(home) : undefined;
+          if (managed && !lease) throw unavailable();
+          const apiKey = managed || keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+          if (!managed && !keyless && !apiKey) throw unavailable();
+          const credentialRef = managed ? MANAGED_CREDENTIAL_REF : keyless ? "" : before.provider.credential_ref;
+          const leaseKey = lease ? `${lease.userId}:${lease.authOrigin}:${lease.applicationId}` : "";
+          const snapshot = () => {
+            const next = current();
+            if (!next) return "";
+            if (lease) {
+              try { lease.assertCurrent(); } catch { return ""; }
+              if (!managedAccountLease(home)) return "";
+            }
+            return textModelBinding(home, next) + leaseKey;
+          };
+          const bound = snapshot();
+          const changed = () => snapshot() !== bound;
+          let managedToken = "";
+          if (managed && lease) {
+            try {
+              lease.assertCurrent();
+              managedToken = await lease.accessToken();
+            } catch (error) {
+              if (error instanceof ActionError) throw error;
+              throw unavailable();
+            }
+            request?.signal?.throwIfAborted();
             if (changed()) throw unavailable();
-            return apiKey;
-          }, prompt, home, sent, options.resolveInference, changed), changed);
+          }
+          const resolver = managed && lease
+            ? managedResolver(options.resolveInference ?? resolvePrologueInference, lease)
+            : options.resolveInference;
+          return await guardedGeneration(() => completeTextRequest(config, credentialRef, () => {
+            if (changed()) throw unavailable();
+            return managed ? managedToken : apiKey;
+          }, prompt, home, sent, resolver, changed), changed);
         } finally { catalog.close(); }
       };
     }
+    // A managed track that cannot run never falls back to saved BYOK providers or an environment credential.
+    if (managedPreferences(opened.store).active_track === "managed"
+      || options.selection?.provider_id === MANAGED_PROVIDER_ID) return undefined;
     // A disabled/invalid saved provider must not silently activate an environment credential.
     if (opened.store.list().length) return undefined;
   } finally { opened.storage.close(); }
@@ -241,6 +274,70 @@ async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed
   }
 }
 
+/** Maps a managed gateway refusal (402/403/400/401) to the person's structured model_provider error with locale text_key. */
+function mapManagedGatewayError(error: unknown): ActionError | null {
+  if (error instanceof ActionError) return null;
+  const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number"
+    ? error.status : undefined;
+  const text = [
+    typeof error === "object" && error !== null && "message" in error ? String(error.message) : "",
+    typeof error === "object" && error !== null && "code" in error ? String(error.code) : "",
+    typeof error === "object" && error !== null && "providerReason" in error ? String(error.providerReason) : "",
+  ].join(" ");
+  if (status === 402 || /INSUFFICIENT_CREDITS|insufficient_quota|quota-exceeded/i.test(text)) {
+    return new ActionError("model_provider.credits_insufficient", "Molis platform credits are insufficient for this space", {
+      kind: "invalid", text_key: "workbench.model-provider.credits-insufficient", details: { status: 402 },
+    });
+  }
+  if (status === 401) {
+    return new ActionError("model_provider.not_signed_in", "Sign in to use Molis platform credits", {
+      kind: "unavailable", text_key: "workbench.model-provider.not-signed-in", details: { status: 401 },
+    });
+  }
+  if (status === 403) {
+    if (/TENANT_DISABLED|tenant_disabled|tenant disabled/i.test(text)) {
+      return new ActionError("model_provider.tenant_disabled", "This team is disabled", {
+        kind: "forbidden", text_key: "workbench.model-provider.tenant-disabled", details: { status: 403 },
+      });
+    }
+    return new ActionError("model_provider.team_seat_required", "An active team seat is required for team credits", {
+      kind: "forbidden", text_key: "workbench.model-provider.team-seat-required", details: { status: 403 },
+    });
+  }
+  if (status === 400) {
+    return new ActionError("model_provider.vision_unsupported", "This model cannot accept image input", {
+      kind: "invalid", text_key: "workbench.model-provider.vision-unsupported", details: { status: 400 },
+    });
+  }
+  return null;
+}
+
+function managedResolver(base: typeof resolvePrologueInference, lease: ReturnType<typeof managedAccountLease>): typeof resolvePrologueInference {
+  return async (directory?: string) => {
+    const client = await base(directory);
+    return new Proxy(client, {
+      get(target, property) {
+        if (property === "completeTextResult") {
+          return async (input: Parameters<typeof client.completeTextResult>[0]) => {
+            try {
+              return await target.completeTextResult(input);
+            } catch (error) {
+              if (lease) {
+                try { lease.assertCurrent(); } catch { throw error; }
+              }
+              const mapped = mapManagedGatewayError(error);
+              if (mapped) throw mapped;
+              throw error;
+            }
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  };
+}
+
 /** Names the environment key to the model runtime; it is not a stored credential. */
 const ENVIRONMENT_CREDENTIAL = "environment:text-model";
 
@@ -268,7 +365,12 @@ function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; 
 
 /** One rule with an Agent round's (decision 51 ③): only a model marked as not seeing images is refused; an unmarked one is sent the pictures. */
 function assertVisionInput(request: HostTextRequestOptions | undefined, vision: boolean | undefined): void {
-  if (request?.images?.length && vision === false) throw new ActionError("actions.connection_required", "当前模型在模型设置里标为不能看图，原图未发送；请换一个能看图的模型");
+  if (request?.images?.length && vision === false) {
+    throw new ActionError("actions.connection_required", "当前模型在模型设置里标为不能看图，原图未发送；请换一个能看图的模型", {
+      kind: "invalid",
+      text_key: "workbench.model-provider.vision-unsupported",
+    });
+  }
 }
 
 /** An unmarked model sent pictures is told, as an Agent round's is, to say so if it cannot see them rather than guess. */

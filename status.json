@@ -1,6 +1,6 @@
 {
   "revision": "425c6fad5d18fd25201e8124219864f8bbafcda1",
-  "generatedAt": "2026-12-17T13:42:26Z",
+  "generatedAt": "2026-12-17T13:51:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6554,15 +6554,17 @@
         "3322",
         "3324",
         "3337",
-        "3346"
+        "3346",
+        "3349"
       ],
       "openPrs": [
         "3337",
-        "3346"
+        "3346",
+        "3349"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3337 codex/129-2-ready-pages、#3346 codex/129-2-ship-git-focus。此前首页按已声明的页面入口打开原记录并恢复已有分屏的焦点。余下插件主视图、设置页、弹层、旧路径清理和整体验收待交付。",
+      "note": "开放 PR：#3337 codex/129-2-ready-pages、#3346 codex/129-2-ship-git-focus、#3349 codex/129-2-ship-dataset-nav。此前首页按已声明的页面入口打开原记录并恢复已有分屏的焦点。余下插件主视图、设置页、弹层、旧路径清理和整体验收待交付。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

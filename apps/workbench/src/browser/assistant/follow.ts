@@ -7,7 +7,7 @@ interface FollowEntry {
 }
 
 /** Coalesce updates from the shell stream. A stopped entry can never publish to its successor. */
-export const createFollower = (input: { read(id: string, signal: AbortSignal): Promise<View>; current(): string | null; show(view: View): void; followed(view: View): boolean; onMissing?(id: string, error: unknown): void }) => {
+export const createFollower = (input: { read(id: string, signal: AbortSignal): Promise<View>; current(): string | null; show(view: View): boolean; followed(view: View): boolean; onMissing?(id: string, error: unknown): void }) => {
   let active: FollowEntry | null = null;
   const stop = () => {
     if (!active) return;
@@ -37,7 +37,9 @@ export const createFollower = (input: { read(id: string, signal: AbortSignal): P
     try {
       const next = await input.read(entry.id, entry.controller.signal);
       if (entry.stopped || active !== entry || input.current() !== entry.id) return;
-      input.show(next);
+      // A newer view came in while this read was on its way (an action's answer, say): read once more, so what is in front is at least
+      // as new as both, and decide whether to keep following from that read.
+      if (!input.show(next)) { entry.queued = true; return; }
       if (!input.followed(next)) { stop(); return; }
     } catch (error) {
       if (entry.stopped || entry.controller.signal.aborted) return;

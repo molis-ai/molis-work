@@ -232,7 +232,7 @@ export function createAssistant(host: Host) {
   // A work is followed while it, its last round (stopped, the work answers before the round has ended) or a sub-task it handed out is live.
   const followed = (seen: View) => isLive(seen.work.state) || /^(starting|running|compacting)$/.test(seen.rounds?.at(-1)?.phase || "") || (seen.delegated || []).some((child) => !child.taken_back && isLive(child.state)) || (seen.sdk_subtasks?.children || []).some(child => child.state === "running");
   const follower = createFollower({ read: (id, signal) => numbered(molisWorkRequest<View>(host.route("/api/assistant/works/" + encodeURIComponent(id)), { signal }), true), followed,
-    current: () => session.curId, show: (next) => { adoptView(next.work.work_id, next); },
+    current: () => session.curId, show: (next) => adoptView(next.work.work_id, next),
     onMissing: (id) => { if (session.curId === id) { session.curId = null; remember(); session.view = null; renderer.render(); } } });
   const poll = () => { if (session.curId && session.view && session.view.work.work_id === session.curId && followed(session.view)) follower.follow(session.curId); else follower.stop(); };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { reload().then(poll); listing.loadWorks(); } });

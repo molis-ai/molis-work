@@ -59,6 +59,8 @@
 
 ## 111-3a 怎么做
 
+**已确认（用户 2026-12-17，[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）。**
+
 `b-publish.js` 里放进待发布、发布、换版、另存、撤回改的是同一份状态，在个人空间发出去，换到项目里就能看到。内容、时间和断线是模拟的，规则照已合入的 [111-1 引擎](../../../specs/unified-partition-plugins/publish-and-reference.md)。日文只有这一批的屏写全。
 
 **挑在哪，发在哪**（用户 2026-12-17 定，[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）

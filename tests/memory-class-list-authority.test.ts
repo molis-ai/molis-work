@@ -66,7 +66,7 @@ test("one synchronous scope filter reads settings at its boundaries, skips empty
   assert.equal(prefs.mock.callCount(), 0, "empty input does not read settings");
   rows = persisted;
   const session = await f.adapter().createSession({ actor_id: person.actor_id, project_id: null as unknown as string, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: "Excluded long-term entries" });
+    install_id: "coding", role_id: "coding", title: "Excluded long-term entries" });
   prefs.mock.resetCalls();
   await assert.rejects(service.history({ ...person, memory_session: { session, current_scene: "coding",
     target: { kind: "coding", id: "different-session", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } }, persisted[0]!.memory_id), { code: "memory.not_found" });

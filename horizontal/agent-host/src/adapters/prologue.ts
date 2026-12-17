@@ -1,7 +1,6 @@
 import { refusalWords } from "./prologue-refusals.js";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { agentErrors } from "../errors.js";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -25,7 +24,6 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { freezeExecutionPlan } from "../execution-plan.js";
-import { assertSessionCreation } from "./prologue-frozen.js";
 import { switchRunModel } from "./prologue-model-switch.js";
 import { controlFailure } from "./prologue-control-errors.js";
 import { PrologueMemoryUsage } from "./prologue-memory-usage.js";
@@ -186,10 +184,9 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
   }
 
   async createSession(input: AgentCreateSessionRequest, execution?: AgentStartExecution): Promise<AgentSessionRef> {
-    assertSessionCreation(input, this.#runtime.workspaceNone, this.descriptor.supports_workspace_business);
     await execution?.beforeStart?.(); requireSynchronous(execution?.assertBeforeStart?.(), "Final authorization check must be synchronous");
     const session = await this.#runtime.sessions.create(input, execution);
-    this.#store.rememberSession(session.ref.id, { title: input.title, workspace: input.workspace ?? "required", runs: [], owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id } });
+    this.#store.rememberSession(session.ref.id, { title: input.title, runs: [], owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id } });
     return { session_id: session.ref.id, runtime_id: PROLOGUE_RUNTIME_ID };
   }
 
@@ -199,7 +196,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     // Read only while no round is live (ended, or stopped for checking): what a live round takes is its own (specs/ai-input-receipts D31).
     const queued = view && !isTerminalOrReconcilingAgentPhase(view.phase) ? undefined : await this.#runtime.sessions.queued?.(session.session_id);
     return {
-      session: { ...session }, owner: { ...record.owner }, workspace: record.workspace, title: record.title,
+      session: { ...session }, owner: { ...record.owner }, title: record.title,
       runs: record.runs.map((ref) => ({ ...ref })),
       checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
       latest_run: view,
@@ -249,22 +246,6 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
       ...(request.continued_from ? { continued_from: structuredClone(request.continued_from) } : {}) };
     request = { ...request, execution_plan: freezeExecutionPlan(request), text_materials: structuredClone(request.text_materials ?? []) };
     const session = await this.#store.loadSession(request.session.session_id);
-    if (session.workspace !== (request.workspace ?? "required") || request.role?.workspace === "none" && request.workspace !== "none"
-      || request.role?.workspace === "business" && request.workspace !== "business") {
-      throw agentErrors.session_unknown("Cannot change a session's original workspace mode", { key: "common.error.invalid" });
-    }
-    if (request.workspace === "none" && (!this.#runtime.workspaceNone || request.role?.workspace !== "none" || request.directory !== undefined
-      || request.role.execution !== "read-only" || request.role.host_tools.length || request.role.actions?.tools.length || request.role.subagents?.length
-      || request.action_tools?.length || request.mcp_tools?.length || request.mcp_sources?.length || request.skills?.length || request.execution_plan || request.subagent_workspaces?.length)) {
-      throw agentErrors.capability_unavailable("Workspace-free sessions require frozen tool-free inference", { key: "common.error.invalid" });
-    }
-    // Business work: no directory, the Host's frozen actions and root-free tools only; nothing file- or child-shaped.
-    if (request.workspace === "business" && (!this.descriptor.supports_workspace_business || request.role?.workspace !== "business" || request.directory !== undefined
-      || !["read-only", "operate"].includes(request.role.execution) || request.role.host_tools.some(tool => !([...BUSINESS_HOST_TOOLS, ...(request.role?.subagents?.length ? BUSINESS_SUBAGENT_HOST_TOOLS : [])] as readonly string[]).includes(tool))
-      || request.role.subagent_workspaces?.length || request.mcp_tools?.length || request.mcp_sources?.length
-      || request.execution_plan || request.subagent_workspaces?.length)) {
-      throw agentErrors.capability_unavailable("Business session requested tools outside its frozen selection", { key: "common.error.invalid" });
-    }
     if (session.recovery) throw agentErrors.session_busy("Restored session requires attention", { key: "workbench.prologue.error.session-recovery" });
     if (this.#runtime.checkpoints?.busy?.(request.session) || this.#store.startingSessions.has(request.session.session_id)
       || !this.#store.latestEnded(session)) {

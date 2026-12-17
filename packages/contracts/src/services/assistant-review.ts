@@ -16,6 +16,8 @@ export interface AssistantPendingReview {
   decisions: AgentReviewDecisions;
   /** The original live approval can offer a separate permission for future rounds. */
   permission_available?: true;
+  /** Only the original MCP review owner can offer a lasting UPS tool permission. */
+  remember_tool?: true;
   /** What is held: a business change, a file edit, a command, an MCP call… The fields read accordingly. */
   kind: AgentReviewDocument["kind"] | typeof ASSISTANT_NEXT_STEP_REVIEW;
   run_id: string | null;

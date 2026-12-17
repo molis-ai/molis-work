@@ -156,7 +156,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     events: { publishes: [], subscribes: [] },
     ui: { contributions: [] },
     agent: {
-      roles: [{ role_id: "reader", name: "Alt Coder Reader", execution: "read-only" }],
+      roles: [{ role_id: "reader", name: "Alt Coder Reader", execution: "read-only", host_tools: ["read-file"] }],
     },
     actions: [bindingAction, runAction, enqueueAction, learningRunAction],
     routes: [
@@ -212,7 +212,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
             }
             const directory = { canonical_path: dirPath, realpath_verified: true };
             if (!record.runtime_session_id) {
-              const created = await context.services!.actions!.invoke(agent.createSession, ["prologue", { directory, title: sessionId }], {
+              const created = await context.services!.actions!.invoke(agent.createSession, ["prologue", { title: sessionId }], {
                 beforeEffect: call.beforeEffect,
                 ...(call.signal ? { signal: call.signal } : {}),
               });

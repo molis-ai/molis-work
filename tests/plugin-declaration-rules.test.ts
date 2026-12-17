@@ -393,7 +393,6 @@ for (const { rule, manifest, expected } of MANIFEST_RULES) {
 const reader = { role_id: "reader", name: "Reader" };
 const promptOf = (prompt_id: string, over: Part = {}): Part => ({ prompt_id, kind: "agent", class: "editable", reply_language: "follow", title: { literal: prompt_id }, ...over });
 const readerPrompt = promptOf("reader");
-const BUSINESS_ROLE_ERROR = "业务角色 reader 只能只读或经审查操作，工具限于无目录业务工具；派发须显式声明子角色";
 const TASK_DELEGATE = { role_id: "child", name: "Child" };
 
 /** An Agent block that satisfies every rule, with `over` laid over it; its `prompts` are the Manifest's own (`agentParts`). */
@@ -425,18 +424,18 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a prompt in the task layer", agent: agentOf({ prompts: [readerPrompt, promptOf("other", { layer: "task" })] }), expected: "Prompt other: layer task cannot be declared" },
   { rule: "a role with a bad id", agent: agentOf({ roles: [reader, { role_id: "Bad", name: "Bad" }] }), expected: "Agent 角色声明不合法" },
   { rule: "a role twice", agent: agentOf({ roles: [reader, reader] }), expected: "Agent 角色重复：reader" },
-  { rule: "a role with an unknown workspace", agent: roleOf({ workspace: "elsewhere" }), expected: "Agent 角色 reader 的工作区声明无效" },
-  { rule: "a business role that writes", agent: roleOf({ workspace: "business", execution: "workspace-write" }), expected: BUSINESS_ROLE_ERROR },
-  { rule: "a business role with a tool outside the business set", agent: roleOf({ workspace: "business", host_tools: ["write"] }), expected: BUSINESS_ROLE_ERROR },
-  { rule: "SAI-01: a business role with declared child roles can dispatch", agent: withChild({}, { roles: [{ ...reader, workspace: "business", host_tools: ["dispatch-subagent"] }] }), expected: "" },
-  { rule: "SAI-08: a business role cannot dispatch without declared children", agent: roleOf({ workspace: "business", host_tools: ["dispatch-subagent"] }), expected: BUSINESS_ROLE_ERROR },
-  { rule: "a conforming operating business role", agent: roleOf({ workspace: "business", execution: "operate", host_tools: ["ask-user"] }), expected: "" },
-  { rule: "ASC-19: a business role can declare persistent waiting", agent: roleOf({ workspace: "business", execution: "operate", host_tools: ["board-wait"] }), expected: "" },
-  { rule: "operate outside a business role", agent: roleOf({ execution: "operate" }), expected: "Agent 角色 reader 的 operate 执行方式只用于业务角色" },
-  { rule: "a no-workspace role that writes", agent: roleOf({ workspace: "none", execution: "text-edit" }), expected: "无工作区角色 reader 必须为不使用工具、技能或子任务的只读推理" },
-  { rule: "a no-workspace role with tools", agent: roleOf({ workspace: "none", host_tools: ["read-file"] }), expected: "无工作区角色 reader 必须为不使用工具、技能或子任务的只读推理" },
-  { rule: "a no-workspace role with Skills", agent: roleOf({ workspace: "none", skills: [{ source: { kind: "plugin", plugin_id: DECLARATION_PLUGIN_ID }, skill_id: "method" }] }),
-    expected: "无工作区角色 reader 必须为不使用工具、技能或子任务的只读推理；角色装配了技能（agent.roles[].skills），需要声明 skills:read 权限" },
+  { rule: "a role with an unknown execution level", agent: roleOf({ execution: "elsewhere" }), expected: "Agent 角色 reader 的执行方式无效" },
+  { rule: "an operating role may combine commands and conversation tools", agent: roleOf({ execution: "operate", host_tools: ["run-command", "ask-user"] }), expected: "" },
+  { rule: "a text editor may combine file and conversation tools", agent: roleOf({ execution: "text-edit", host_tools: ["write", "ask-user"] }), expected: "" },
+  { rule: "SAI-01: a role with declared children can dispatch", agent: withChild({}, { roles: [{ ...reader, host_tools: ["dispatch-subagent"] }] }), expected: "" },
+  { rule: "SAI-08: a role cannot dispatch without declared children", agent: roleOf({ host_tools: ["dispatch-subagent"] }), expected: "Agent 角色 reader 没有声明子角色，不能持有分派子任务的工具" },
+  { rule: "an operating role may hold only conversation tools", agent: roleOf({ execution: "operate", host_tools: ["ask-user"] }), expected: "" },
+  { rule: "ASC-19: a role can declare persistent waiting", agent: roleOf({ execution: "operate", host_tools: ["board-wait"] }), expected: "" },
+  { rule: "operate does not require a tool declaration", agent: roleOf({ execution: "operate" }), expected: "" },
+  { rule: "text-edit does not require a tool declaration", agent: roleOf({ execution: "text-edit" }), expected: "" },
+  { rule: "a read-only role can name a folder tool without a directory port", agent: roleOf({ host_tools: ["read-file"] }), expected: "" },
+  { rule: "a role without host tools still needs permission to use Skills", agent: roleOf({ skills: [{ source: { kind: "plugin", plugin_id: DECLARATION_PLUGIN_ID }, skill_id: "method" }] }),
+    expected: "角色装配了技能（agent.roles[].skills），需要声明 skills:read 权限" },
   { rule: "a role with no prompt of its own and none named", agent: { roles: [reader] }, expected: "Agent 角色 reader 既没有声明 prompts，也没有同名 Prompt" },
   { rule: "a role that names its prompts", agent: { roles: [{ ...reader, prompts: ["shared"] }], prompts: [promptOf("shared")] }, expected: "" },
   { rule: "a parent of own workspaces that is not read-only", agent: roleOf({ subagent_workspaces: "required", execution: "text-edit" }), expected: "Agent 角色 reader 要求独立子目录时必须是只读父角色" },
@@ -455,9 +454,10 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "a sub-Agent role twice", agent: agentOf({ prompts: [readerPrompt, promptOf("child")], subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE, TASK_DELEGATE] } }), expected: "子 Agent 角色重复：child" },
   { rule: "a sub-Agent role without a prompt of its id", agent: agentOf({ subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE] } }), expected: "子 Agent 角色 child 没有对应 Prompt 声明" },
   { rule: "a sub-Agent role naming a parent the block did not register", agent: withChild({ parent_role_ids: ["other"] }), expected: "子 Agent 角色 child 引用了未登记的父角色 other" },
-  { rule: "a sub-Agent that writes under a parent without own directories", agent: withChild({ execution: "workspace-write" }), expected: "可写子 Agent child 只能属于要求独立子目录的父角色" },
-  { rule: "a sub-Agent that writes under a parent with own directories", agent: withChild({ execution: "workspace-write" }, { roles: [{ ...reader, subagent_workspaces: "required" }] }), expected: "" },
-  { rule: "a sub-Agent that only runs commands", agent: withChild({ execution: "workspace-write", host_tools: ["read-file", "run-command"] }), expected: "" },
+  { rule: "a sub-Agent that writes under a parent without own directories", agent: withChild({ execution: "operate" }), expected: "可写子 Agent child 只能属于要求独立子目录的父角色" },
+  { rule: "a sub-Agent that writes under a parent with own directories", agent: withChild({ execution: "operate" }, { roles: [{ ...reader, subagent_workspaces: "required" }] }), expected: "" },
+  { rule: "a text-edit child that edits files also needs an independent directory", agent: withChild({ execution: "text-edit", host_tools: ["edit-file"] }), expected: "可写子 Agent child 只能属于要求独立子目录的父角色" },
+  { rule: "a sub-Agent that only runs commands", agent: withChild({ execution: "operate", host_tools: ["read-file", "run-command"] }), expected: "" },
 ];
 
 for (const { rule, agent, ports, expected } of AGENT_RULES) {
@@ -479,7 +479,7 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     prompts: [readerPrompt, promptOf("Bad"), promptOf("chat", { layer: "task" }), readerPrompt, promptOf("old", { layer: "system" })],
     directory_input_port: "elsewhere",
     text_sources: [{ input_port: "nowhere", output_port: "text", artifact_type_id: "example.text", schema_version: 0 }],
-    roles: [{ ...reader, prompts: ["nowhere"], workspace: "none", execution: "text-edit" }, { role_id: "Bad2", name: "Bad" }, reader],
+    roles: [{ ...reader, prompts: ["nowhere"], execution: "unknown" }, { role_id: "Bad2", name: "Bad" }, reader],
     characters: { selection: "any", scope: "owner", role_ids: ["reader"] },
     compaction: { prompt_id: "nowhere", above_tokens: 0 },
     skills: [agentSkill({ skill_id: "tooling", tools: [] })],
@@ -494,7 +494,7 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     "Prompt chat: layer task cannot be declared",
     "Prompt reader: declared twice",
     "Prompt old: layer system cannot be declared",
-    "无工作区角色 reader 必须为不使用工具、技能或子任务的只读推理",
+    "Agent 角色 reader 的执行方式无效",
     "Agent 角色声明不合法",
     "Agent 角色重复：reader",
     "Agent Character 必须声明本人范围、角色选择和已声明的角色",

@@ -62,7 +62,7 @@ async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<Age
     }),
     ...(answerPending === undefined ? {} : { answerPending: async (run, answer) => (await answerPending(run, answer)) ?? "delivered" }),
   });
-  await adapter.createSession({ title: "t", project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "a", directory: { canonical_path: "/tmp/ws", realpath_verified: true } });
+  await adapter.createSession({ title: "t", project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "a" });
   const handle = await adapter.start(startRequest());
   return { adapter, emit: double.emit, ref: handle.ref };
 }

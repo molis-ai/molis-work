@@ -1,17 +1,17 @@
 import { methodBody } from "./native-markdown.js";
 import { TODO_PLUGIN_ID } from "./contract.js";
-import { BUSINESS_HOST_TOOLS, type AgentManifest, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { CONVERSATION_HOST_TOOLS, type AgentManifest, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 export const TODO_ORGANIZER_ROLE = "organizer";
 
 /**
- * 待办整理师: an optional specialist the Assistant can hand organizing to, or the person can pick. A business role: no
+ * 待办整理师: an optional specialist the Assistant can hand organizing to, or the person can pick. A role with no folder tools: no
  * directory, only the unified actions it is given; every write still goes through the person's review.
  */
 export const todoAgentManifest: AgentManifest = {
   roles: [
-    { role_id: TODO_ORGANIZER_ROLE, name: "待办整理师", execution: "operate", workspace: "business",
-      prompts: ["todo-organizer"], host_tools: [...BUSINESS_HOST_TOOLS],
+    { role_id: TODO_ORGANIZER_ROLE, name: "待办整理师", execution: "operate",
+      prompts: ["todo-organizer"], host_tools: [...CONVERSATION_HOST_TOOLS],
       skills: ["todo-organize", "todo-advance", "todo-find-work"].map(skill_id => ({ source: { kind: "plugin" as const, plugin_id: TODO_PLUGIN_ID }, skill_id })) },
   ],
 };

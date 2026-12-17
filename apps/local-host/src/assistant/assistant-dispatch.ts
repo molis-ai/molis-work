@@ -27,7 +27,7 @@ import { WorkExecutor, executorProviders, offerExecutors, type ExecutorRunContro
 import type { ExecutorHanded } from "./assistant-executor-input.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
 import { carriesExternalSessionInput, chosenFile, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
-import { ownerOf, roundStartInput } from "./assistant-round-start.js";
+import { ownerOf, roundGetsSidePanel, roundStartInput } from "./assistant-round-start.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { recoveryAction } from "./assistant-parked-answer.js";
 import { RUNTIME, sessionRef, assertSendCurrent, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
@@ -359,7 +359,7 @@ export class AssistantDispatch {
     const role = work.reply_target ? "thread-reply" : intent?.report_only ? ASSISTANT_REPORT_ROLE_ID : work.delegated_by ? ASSISTANT_DELEGATED_ROLE_ID : ASSISTANT_ROLE_ID;
     if (!work.session_id) {
       const session = await host.createSession(RUNTIME, { project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID,
-        actor_id: this.actorId, title: work.title, workspace: "business", role_id: role }, authority);
+        actor_id: this.actorId, title: work.title, role_id: role }, authority);
       // The session exists once created (the runtime keeps no way to take one back): recording it on the work is a fact that already
       // happened, so a send refused while it was being made leaves a session the next send uses, not one nobody holds. Only while the
       // work is still where and whose it was: a work moved to another project, handed to another executor or taken back meanwhile is not
@@ -446,7 +446,7 @@ export class AssistantDispatch {
           ...(intent?.subtask && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] } : {}),
           ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
-          { ...authority, ...(delegation ? { delegation } : {}),
+          { ...authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
             round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
             handing: () => intent?.handed?.() });
         handoff.accepted(started.ref.run_id); return started;

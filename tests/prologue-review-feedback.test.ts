@@ -39,7 +39,7 @@ test('AC-11: packed SDK: rejected review feedback reaches the next model request
   let adapter=await make();
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true as const};
-    const session=await adapter.createSession({...owner,directory,title:'review feedback'});
+    const session=await adapter.createSession({...owner,title:'review feedback'});
     const prompts = homePrompts(root), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const handle = await host.start("prologue", { ...owner,directory,session,task:'Change a.ts after host review.', role_id: "writer" }, {
@@ -95,11 +95,11 @@ test('AC-11: packed SDK: a refused command carries its reason, naming the comman
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'test'}),resolveCredential:()=> 'test-only'});
   try{
     const owner={project_id:'board',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'installed',actor_id:'user'},directory={canonical_path:project,realpath_verified:true as const};
-    const session=await adapter.createSession({...owner,directory,title:'command feedback'});
+    const session=await adapter.createSession({...owner,title:'command feedback'});
     const prompts = homePrompts(root), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const handle = await host.start("prologue", { ...owner,directory,session,task:'Touch a file.', role_id: "builder" }, {
-      authorizedDirectories: [project], manifest: { directory_input_port: "project", roles: [{ name: "builder", role_id:'builder',execution:'workspace-write',prompts:[],host_tools:['read-file','run-command'] }] },
+      authorizedDirectories: [project], manifest: { directory_input_port: "project", roles: [{ name: "builder", role_id:'builder',execution:'operate',prompts:[],host_tools:['read-file','run-command'] }] },
     });
     const asked=await until(async()=>{const review=queue.list('board','pending')[0];const view=await adapter.read(handle.ref);if(!review && ['failed','completed'].includes(view.phase))throw new Error(JSON.stringify({view,requests}));return review;});
     assert.equal(asked.document.kind,'command');

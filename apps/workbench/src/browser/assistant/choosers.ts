@@ -1,6 +1,5 @@
 import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AssistantWork, AssistantExecutorOffer, AssistantCharacterRef, AssistantCharacter,
 } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -97,7 +96,7 @@ export function createChoosers({
       if (!island.isConnected || !allowsCharacter() || at !== roleTarget()) return;
       const work = getWork(), required = work?.character_selection_required && targeting.pendingChar === undefined;
       island.dispatchEvent(new CustomEvent("molis-work:task-role-picker", { bubbles: true, detail: {
-        target: at, project_id: selectedPartition(), required, new_work: !work,
+        target: at, project_id: selectedPartition(), required, new_work: !work, role_tools: roleTools,
         selection: required ? undefined : chosenCharacter()?.ref ?? (work ? null : targeting.nextChar),
       } }));
     };
@@ -119,14 +118,15 @@ export function createChoosers({
     else return;
     paintAim(); paintSum();
   });
+  // The tools of the role a chosen Character runs as, as the Host reported them with the catalog.
+  let roleTools: readonly string[] = [];
   const roleChoices = (catalog: CharacterRoleCatalog) => {
     if (!catalog) return [];
     const rows = catalog.in_project
       ? catalog.members.map((one) => ({ ...one, ref: { kind: "project" as const, member_id: one.role.current.member_id }, character_id: one.role.current.original.character_id }))
       : catalog.originals.map((one) => ({ ...one, character_id: one.ref.character_id }));
-    const tools: readonly string[] = BUSINESS_HOST_TOOLS;
     return rows.map((one) => ({ ref: one.ref, title: one.title, character_id: one.character_id,
-      available: one.availability.available && (one.host_tools === null || one.host_tools.every(tool => tools.includes(tool))) }));
+      available: one.availability.available && (one.host_tools === null || one.host_tools.every(tool => roleTools.includes(tool))) }));
   };
   // The conversation menu holds one directory read per work (or scope for a new one) for up to a minute.
   const characterCache = new Map<string, { at: number; choices: ReturnType<typeof roleChoices> | null }>();
@@ -135,7 +135,8 @@ export function createChoosers({
     if (held && Date.now() - held.at < 60000) return held.choices;
     characterCache.set(key, { at: Date.now(), choices: held ? held.choices : null });
     const path = "/api/assistant/characters" + (work ? "?work=" + encodeURIComponent(work.work_id) : "");
-    api<{ catalog: CharacterRoleCatalog }>("", "GET", undefined, (scope ? "/projects/" + encodeURIComponent(scope) : "") + path).then((res) => {
+    api<{ catalog: CharacterRoleCatalog; role_tools: string[] }>("", "GET", undefined, (scope ? "/projects/" + encodeURIComponent(scope) : "") + path).then((res) => {
+      roleTools = res.role_tools;
       characterCache.set(key, { at: Date.now(), choices: roleChoices(res.catalog) }); paintSum(); paintAim(); if (sendToOpen()) paintSendTo();
     }).catch(() => { characterCache.set(key, { at: Date.now(), choices: [] }); });
     return held ? held.choices : null;

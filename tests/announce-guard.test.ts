@@ -41,18 +41,18 @@ test("only identifiers the Host handed the model count as internal: no pattern g
 
 test("D-61 / D18: reviewEnding triggers only on structured write-claim signals, never on ordinary replies without tools", () => {
   const empty = emptyRoundFacts();
-  assert.equal(hasStructuredWriteClaimSignal(empty, "周会定在周三下午两点，要我把它记到哪里吗？", { suggestionsOnly: false, business: true }), false);
-  assert.equal(hasStructuredWriteClaimSignal(empty, "本周周报：测试报告已保存到共享盘。", { suggestionsOnly: false, business: true }), false);
+  assert.equal(hasStructuredWriteClaimSignal(empty, "周会定在周三下午两点，要我把它记到哪里吗？", { suggestionsOnly: false, actions: true }), false);
+  assert.equal(hasStructuredWriteClaimSignal(empty, "本周周报：测试报告已保存到共享盘。", { suggestionsOnly: false, actions: true }), false);
   const readOnly = emptyRoundFacts();
   noteRoundEvent(readOnly, { type: "tool-call", call: { id: "r1", name: "find-capabilities" } });
   noteRoundEvent(readOnly, { type: "tool-result", callId: "r1", name: "find-capabilities", outcome: "returned", text: "{}" });
-  assert.equal(hasStructuredWriteClaimSignal(readOnly, "我已经查过了。", { suggestionsOnly: false, business: true }), false);
-  assert.equal(hasStructuredWriteClaimSignal(readOnly, "已保存。", { suggestionsOnly: true, business: true }), true);
+  assert.equal(hasStructuredWriteClaimSignal(readOnly, "我已经查过了。", { suggestionsOnly: false, actions: true }), false);
+  assert.equal(hasStructuredWriteClaimSignal(readOnly, "已保存。", { suggestionsOnly: true, actions: true }), true);
   const failedWrite = emptyRoundFacts();
   noteRoundEvent(failedWrite, { type: "tool-call", call: { id: "w1", name: "remember" } });
   noteRoundEvent(failedWrite, { type: "tool-result", callId: "w1", name: "remember", outcome: "failed", text: "denied" });
-  assert.equal(hasStructuredWriteClaimSignal(failedWrite, "好的。", { suggestionsOnly: false, business: true }), true);
-  assert.equal(hasStructuredWriteClaimSignal(empty, "[suggest-action]\ncapability_id: pages.create\n[/suggest-action]", { suggestionsOnly: false, business: true }), true);
+  assert.equal(hasStructuredWriteClaimSignal(failedWrite, "好的。", { suggestionsOnly: false, actions: true }), true);
+  assert.equal(hasStructuredWriteClaimSignal(empty, "[suggest-action]\ncapability_id: pages.create\n[/suggest-action]", { suggestionsOnly: false, actions: true }), true);
 });
 
 test("ASC-27 ASC-28: connection links stay usable and an external status value is not an internal identifier", () => {
@@ -89,7 +89,7 @@ test("a round's facts come from its events: each call and how it ended, and the 
 
 const reviewModel = { instructions: "Review.", protocol: "anthropic-compatible", endpoint: "http://127.0.0.1:1", model: "fixture", credentialRef: undefined,
   dispatch: <T>(operation: () => Promise<T>) => operation() };
-const reviewRound = { business: true, reply: "已处理。", facts: emptyRoundFacts(), materials: [] };
+const reviewRound = { actions: true, reply: "已处理。", facts: emptyRoundFacts(), materials: [] };
 
 // Exercise the review from dispatch through the SDK collector and schema check.
 test("the tool-free ending review reads checked claims and lets an invalid or unfinished review through", async () => {
@@ -101,9 +101,9 @@ test("the tool-free ending review reads checked claims and lets an invalid or un
       emit({ type: "text-delta", text }); emit({ type: terminal }); return () => {};
     } };
   } }) } };
-  const run = (reply: string, protocol: string, business = true) => {
+  const run = (reply: string, protocol: string, actions = true) => {
     text = reply;
-    return reviewEnding(runtime as never, { ...reviewModel, protocol }, { ...reviewRound, business }, new AbortController().signal);
+    return reviewEnding(runtime as never, { ...reviewModel, protocol }, { ...reviewRound, actions }, new AbortController().signal);
   };
   const valid = { last: "next_step", changed: "已保存。", kept: "记住了。", forgot: " ", button: "" };
   for (const protocol of ["openai-compatible", "anthropic-compatible"]) {
@@ -141,7 +141,7 @@ test("the ending review is sent the person's request exactly as they asked it", 
   assert.equal(data.request, request);
 });
 
-test("the guards know every tool a business round can be given, the side panel's browser and the runtime's own included", () => {
+test("the guards know every tool a round with actions can be given, the side panel's browser and the runtime's own included", () => {
   for (const name of ["surface-list", "surface-observe", "surface-act", "find-tools", "context-remaining", "stop-delegated-work", "change-reversible", "suggest-memory"]) {
     assert.ok(GUARDED_TOOL_NAMES.includes(name), name);
   }

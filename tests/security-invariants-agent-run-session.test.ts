@@ -51,7 +51,7 @@ function sessionKeeper() {
     name: "Round sessions", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    agent: { roles: [{ role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }] } },
+    agent: { roles: [{ role_id: "builder", name: "Builder", execution: "operate", prompts: ["builder"], host_tools: ["read-file"] }] } },
     prompt_bodies: bodiesOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]),
     async start(context) { contexts.push(context); return {}; } };
   return { definition, contexts };

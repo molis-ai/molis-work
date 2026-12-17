@@ -19,6 +19,12 @@ export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOffere
   return Object.freeze({ ...offered });
 }
 
+/** The project's side panel is the person's work surface: the Assistant's own conversation may use it; a work delegated in the
+ * background, a reply in a thread and a report never drive it. The Host attaches it only where this says so (`sidePanel`). */
+export function roundGetsSidePanel(work: Pick<StoredWork, "delegated_by" | "reply_target">, reportOnly: boolean | undefined): boolean {
+  return !(work.delegated_by || work.reply_target || reportOnly);
+}
+
 /**
  * What a round of `work` asks the Host for: whose it is, the session and role it runs as, what it is told and shown,
  * and how far it may go. The Host checks all of it again when it starts the round.
@@ -29,7 +35,7 @@ export function roundStartInput(work: StoredWork, round: {
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
   queued?: AgentStartRequest["queued"];
-  /** A round that only reports: it never drives the side panel's browser. */
+  /** A round that only reports. */
   report_only?: true;
   /** The person asked for this round to run without automatic Skills. */
   auto_skills?: false;
@@ -37,7 +43,7 @@ export function roundStartInput(work: StoredWork, round: {
   const { materials } = round;
   return {
     project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: round.actor_id,
-    session: round.session, role_id: round.role_id, workspace: "business", task: round.task.text,
+    session: round.session, role_id: round.role_id, task: round.task.text,
     ...(round.task.material_notice_offsets ? { material_notice_offsets: round.task.material_notice_offsets } : {}),
     action_gateway: !work.reply_target,
     text_materials: round.text_materials,
@@ -48,9 +54,7 @@ export function roundStartInput(work: StoredWork, round: {
     // Pictures the person added: the Agent Host reads them from the platform's attachments and the runtime shows them to the model in this round (refused if the model cannot see).
     ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
       .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
-    history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), mcp_tools: [], mcp_sources: [], session_title: work.title,
-    // The project's side panel browser is the person's work surface: a work delegated in the background never drives it.
-    ...(work.delegated_by || work.reply_target || round.report_only ? { browser: false as const } : {}),
+    history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
     // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.
     ...(work.character ? { character: work.character.ref } : {}),
   };

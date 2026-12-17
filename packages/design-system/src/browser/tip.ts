@@ -104,7 +104,8 @@ function targetOf(event: Event): HTMLElement | null {
 document.addEventListener("pointerover", (event) => {
   if (!hoverable.matches || event.pointerType === "touch") return;
   const node = targetOf(event);
-  if (node) queue(node, 420, event.target as Element);
+  // A name shows after a short rest of the pointer, as the prototype's (250 ms); moving on from one shown shows the next at once.
+  if (node) queue(node, 250, event.target as Element);
 });
 document.addEventListener("pointerout", (event) => {
   const about = owner ?? waiting;

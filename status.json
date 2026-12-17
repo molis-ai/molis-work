@@ -1,6 +1,6 @@
 {
   "revision": "969bd569c2f95ff989a5e0ed7153b1d4c660b801",
-  "generatedAt": "2026-12-17T16:27:31Z",
+  "generatedAt": "2026-12-17T16:45:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6531,12 +6531,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "3351"
+        "3351",
+        "3358"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3358"
+      ],
       "parts": [],
       "who": "",
-      "note": "合同 ui-transfer、molisCraft.transfer 动效内核（飞行脚本只进外壳与整页）、captureTransferSnapshot、组件板「空间传递」标本；本人 12-17 按推荐值定样（420ms、20%、32px、1.07）。host.transfer 与 dom-events 登记随 128-2 桥接。",
+      "note": "合同 ui-transfer、molisCraft.transfer 动效内核（飞行脚本只进外壳与整页）、captureTransferSnapshot、组件板「空间传递」标本；本人 12-17 按推荐值定样（420ms、20%、32px、1.07）。host.transfer 与 dom-events 登记随 128-2 桥接。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

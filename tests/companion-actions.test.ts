@@ -20,7 +20,8 @@ import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { allowClientActions, clientGrants } from "./fixtures/mcp-client-grants.js";
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { pageRequest } from "./fixtures/page-request.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 test("headless runtime companions are discovered and called by the official MCP client with live project and client grants", { timeout: 120_000 }, async () => {
@@ -486,7 +487,7 @@ function mountGitClientHarness(
   };
   t.after(() => { alive = false; setVisible(false); lifeController.abort(); });
 
-  const molisWorkRequest = async (url: string, init: { method?: string; body?: Record<string, unknown>; signal?: AbortSignal } = {}) => {
+  const route = async (url: string, init: { method?: string; body?: Record<string, unknown>; signal?: AbortSignal } = {}) => {
     const method = (init.method ?? "GET").toUpperCase();
     const parsed = new URL(url, "http://127.0.0.1");
     const key = `${method} ${parsed.pathname}`;
@@ -531,7 +532,12 @@ function mountGitClientHarness(
     HTMLElement: MiniElement,
     Element: MiniElement,
     MutationObserver: FakeMutationObserver,
-    molisWorkRequest,
+    molisWorkRequest: pageRequest({
+      origin: "http://127.0.0.1", token: () => "page", newKey: randomUUID, readText: pageText(options.locale ?? "zh", "git"),
+      fetch: async (url, init) => Response.json(await route(url, {
+        method: init.method, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined, signal: init.signal,
+      })),
+    }, fakeDocument.createElement),
     crypto: { randomUUID, subtle: globalThis.crypto.subtle },
     URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder,
     Uint8Array, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
@@ -583,31 +589,38 @@ function mountGitClientHarness(
     decide: (state: string) => { assert.ok(decide, "review onDecision registered"); return decide(state); } };
 }
 
-test("VUX-40: Git's browser shows branch counts in the page language and treats original refusals as plain text", async t => {
+test("VUX-40: Git localizes status failures and branch counts, and displays file names as plain text", async t => {
   installHostUiText();
   const gitWords = registeredBuiltinText(gitManifest)!;
   for (const locale of ["zh", "en", "ja"] as const) {
     const refusal = (message: string) => runWithLocale(locale, () => runWithRegisteredText(gitWords, () => projectGit({ phase: "error", status: null, message })));
+    const unreadable = pageText(locale, "git")("git.error.status-unreadable");
     let view = refusal("first");
     const f = mountGitClientHarness(t, path => {
       if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
         branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: [], conflicted: [], merging: false, revision: "one",
       } };
       if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [] };
-      return { ...gitStateAnswer("ws"), view };
+      const result = gitStateAnswer("ws", view.phase === "ready" ? ["刷新.md", "<b>local</b>"] : []);
+      return { ...result, view: { ...view, counts: result.view.counts } };
     }, { locale });
     f.setVisible(true);
     const status = f.q("[data-git-status]");
-    await waitUntil(() => status.textContent === "first", "Git mounted in " + locale);
+    await waitUntil(() => status.textContent === unreadable, "Git mounted in " + locale);
     for (const message of ["! [rejected] main -> main (fetch first)", "冲突路径已变化，原操作未执行", "原操作未完成；具体说明保留在宿主审查记录中。", "刷新.md", "<b>local</b>"]) {
       view = refusal(message);
       assert.equal(view.message, message);
       await f.fireRefresh();
-      assert.equal(status.textContent, message);
+      // The projection keeps the original. The page says the plugin's own failure sentence (decision 97).
+      assert.equal(status.textContent, unreadable);
+      assert.notEqual(status.textContent, message);
       assert.equal(status.childElementCount, 0);
     }
     view = { ...view, phase: "ready", head: "main", upstream: { name: "origin/main", ahead: 2, behind: 1 }, message: "" };
     await f.fireRefresh();
+    const labels = f.root.querySelectorAll("[data-git-path] strong");
+    assert.deepEqual(labels.map(label => label.textContent), ["刷新.md", "<b>local</b>"]);
+    for (const label of labels) assert.equal(label.childElementCount, 0);
     assert.ok(status.textContent.includes("origin/main"));
     if (locale === "en") assert.equal(status.textContent, "main · origin/main: 2 ahead · 1 behind");
   }

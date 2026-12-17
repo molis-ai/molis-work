@@ -13,10 +13,6 @@ function mountHelp() {
   const titleEl = root.querySelector<HTMLElement>("[data-side-help-title]");
   const ctxEl = root.querySelector<HTMLElement>("[data-side-help-ctx]");
   const bodyEl = root.querySelector<HTMLElement>("[data-side-help-body]");
-  const closeBtn = root.querySelector<HTMLElement>("[data-side-help-close]");
-  const helpTab = () => document.querySelector<HTMLElement>('[data-side-tab="help"]');
-  let openedSideForHelp = false;
-  let previousTab: string | null = null;
 
   const str = (v: unknown) => (typeof v === "string" ? v : "");
   const mk = (tag: string, cls: string, text?: string) => {
@@ -28,9 +24,11 @@ function mountHelp() {
 
   function paint(target: HelpTopic) {
     if (!target || typeof target !== "object") return;
-    const baseTitle = globalThis.t?.text("workbench.side-panel-tab.help") || "Help";
     const topicTitle = str(target.title);
-    if (titleEl) titleEl.textContent = topicTitle ? baseTitle + " · " + topicTitle : baseTitle;
+    if (titleEl) {
+      titleEl.textContent = topicTitle;
+      titleEl.hidden = !topicTitle;
+    }
     const ctx = str(target.context);
     if (ctxEl) {
       ctxEl.textContent = ctx;
@@ -78,65 +76,11 @@ function mountHelp() {
     }
   }
 
-  function closeHelpSide() {
-    const tab = helpTab();
-    if (tab) tab.hidden = true;
-    if (openedSideForHelp) {
-      openedSideForHelp = false;
-      previousTab = null;
-      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "help", close: true } }));
-    } else if (previousTab) {
-      const back = previousTab;
-      previousTab = null;
-      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: back, focus: false } }));
-    } else {
-      document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "help", close: true } }));
-    }
-  }
-
-  document.addEventListener(
-    "molis:side-open",
-    (event) => {
-      const detail = (event as CustomEvent<{ tab: string; close?: boolean }>).detail;
-      if (!detail || detail.tab !== "help" || detail.close === true) return;
-      const wasOpen = document.body.dataset.sideOpen === "true";
-      if (!wasOpen) {
-        openedSideForHelp = true;
-        previousTab = null;
-      } else {
-        const active = document.querySelector<HTMLElement>('[data-side-tab][aria-selected="true"]');
-        if (active && active.dataset.sideTab !== "help") previousTab = active.dataset.sideTab!;
-      }
-      const tab = helpTab();
-      if (tab) tab.hidden = false;
-    },
-    true,
-  );
-
   document.addEventListener("molis:side-shown", (event) => {
-    const detail = (event as SideShown<HelpTopic>).detail;
-    if (!detail) return;
-    if (detail.open && detail.tab === "help") {
-      if (detail.target) paint(detail.target);
-      root.focus({ preventScroll: true });
-    } else {
-      const tab = helpTab();
-      if (tab) tab.hidden = true;
-      openedSideForHelp = false;
-      previousTab = null;
-    }
-  });
-
-  closeBtn?.addEventListener("click", (event) => {
-    event.stopPropagation();
-    closeHelpSide();
-  });
-  root.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      event.stopPropagation();
-      closeHelpSide();
-    }
+    const { detail } = event as SideShown<HelpTopic>;
+    if (detail?.tab !== "help" || !detail.open) return;
+    if (detail.target) paint(detail.target);
+    root.focus({ preventScroll: true });
   });
 }
 

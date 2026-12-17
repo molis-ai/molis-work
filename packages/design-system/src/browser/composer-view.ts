@@ -57,8 +57,8 @@ export function paint(c: Composer, controls = false) {
   const list = c.box.querySelector<HTMLElement>(".mw-composer__files");
   const shown = list ? ([...list.children] as HTMLElement[]).map((row) => row.dataset.composerFile).join(" ") : "";
   const moves = Boolean(list) && c.items.length > 0 && c.items.map((item) => item.key).join(" ") !== shown;
-  const run = () => { if (moves && window.molisReflow) window.molisReflow(list!, () => draw(c, controls)); else draw(c, controls); };
-  if (c.shell.hasAttribute("data-rest") !== atRest(c)) settle(c, run); else run();
+  const rest = atRest(c), run = () => { if (moves && window.molisReflow) window.molisReflow(list!, () => draw(c, controls, rest)); else draw(c, controls, rest); };
+  if (c.shell.hasAttribute("data-rest") !== rest) settle(c, run); else run();
 }
 
 function shownState(c: Composer) {
@@ -66,9 +66,23 @@ function shownState(c: Composer) {
   return c.phase === "failed" || c.phase === "sending" || c.phase === "unknown" ? c.phase : c.ai && c.running ? "running" : undefined;
 }
 
-/** At rest: nothing written, attached or brought back, nothing to say and no state (the SDK's first screen marks it the same way). */
+/**
+ * The words take no more than the one row's line. Measured as that row, so the answer does not change with where the words are
+ * now; only where the page sheet lays it out (`--composer-row`), elsewhere any word is past rest.
+ */
+function oneLine({ shell, field }: Composer) {
+  if (!field.value || field.value.includes("\n")) return !field.value;
+  if (!getComputedStyle(shell).getPropertyValue("--composer-row")) return false;
+  const was = shell.hasAttribute("data-rest"), top = field.scrollTop;
+  if (!was) shell.setAttribute("data-rest", "");
+  const fits = field.scrollHeight <= field.clientHeight + 2;
+  if (!was) { shell.removeAttribute("data-rest"); field.scrollTop = top; }
+  return fits;
+}
+
+/** At rest: no more than a line written, nothing attached or brought back, nothing to say and no state (the SDK's first screen marks an empty one the same way). */
 function atRest(c: Composer) {
-  return c.delivery === "next-boundary" && !c.field.value && !c.field.disabled && !c.items.length && !c.restored && !shownState(c) && !status(c);
+  return c.delivery === "next-boundary" && oneLine(c) && !c.field.disabled && !c.items.length && !c.restored && !shownState(c) && !status(c);
 }
 
 const SETTLE = "mw-composer-settle";
@@ -112,7 +126,7 @@ function settle(c: Composer, change: () => void) {
   });
 }
 
-function draw(c: Composer, controls: boolean) {
+function draw(c: Composer, controls: boolean, rest: boolean) {
   const { shell } = c;
   const state = shownState(c);
   const now = status(c);
@@ -128,7 +142,7 @@ function draw(c: Composer, controls: boolean) {
   fresh.innerHTML = renderComposer(drawn);
   const next = fresh.content.firstElementChild as HTMLElement;
   if (state) shell.dataset.state = state; else delete shell.dataset.state;
-  shell.toggleAttribute("data-rest", atRest(c));
+  shell.toggleAttribute("data-rest", rest);
   const was = shell.querySelector(".mw-composer__status"), line = next.querySelector(".mw-composer__status");
   if (line) was ? was.replaceWith(line) : shell.querySelector(".mw-composer__text")!.after(line); else was?.remove();
   // The receiver tag is part of the start of the bar: kept when it reads the same, so a part easing between one row and rows keeps its motion.

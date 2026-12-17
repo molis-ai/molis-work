@@ -76,8 +76,9 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         if (!entry || typeof entry !== "object") return [];
         const record = entry as Record<string, unknown>;
         const relative = stringValue(record.relative);
-        const encoded = stringValue(record.bytes_base64);
-        if (!relative || !encoded) return [];
+        // A zero-byte child has a valid empty base64 string.
+        if (!relative || typeof record.bytes_base64 !== "string") return [];
+        const encoded = record.bytes_base64;
         const mime = stringValue(record.mime);
         return [{ relative, bytes_base64: encoded, ...(mime ? { mime } : {}) }];
       });

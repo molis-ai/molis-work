@@ -1,7 +1,8 @@
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pagesDisplayTitle } from "./presentation.js";
-import { callerProject, bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
 import { actionAvailabilityForCaller, type KeptVersionReader, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -106,6 +107,8 @@ export const pagesActions = {
   intakeOffers: defineFragmentOffersAction("pages.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
   searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note" }], "documents", read)),
+  /** The workbench directory: loose documents, then each folder by name. */
+  directoryList: defineDirectoryListAction("pages.directory.list", read),
   /** The side panel's file tab (specs/archive/side-panel): documents by folder; the preview reads the same `subject` text. */
   fileEntries: defineFileEntriesAction("pages.files.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID }], "Pages 文档", read),
   /** The document as Markdown, the same conversion Pages uses when it hands a page to another plugin. */
@@ -282,6 +285,12 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindSearchEntriesHandler(pagesActions.searchEntries, () => ports.read(store => store.list().map(document => ({
       subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document), summary: "",
       updated_at: document.updated_at, content: "context" as const, open: { surface: PAGES_PLUGIN_ID, id: document.id } })))),
+    bindDirectoryListHandler(pagesActions.directoryList, () => ports.read(store => {
+      const documents = store.list(), folders = store.listFolders(), named = new Set(folders.map(folder => folder.id));
+      const rows = (folder: string | null) => documents.filter(item => (item.folder_id && named.has(item.folder_id) ? item.folder_id : null) === folder)
+        .map(item => ({ id: item.id, title: pagesDisplayTitle(item) }));
+      return [{ rows: rows(null) }, ...folders.map(folder => ({ title: folder.title, rows: rows(folder.id) }))];
+    })),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {
       const folders = new Map(store.listFolders().map(folder => [folder.id, folder.title]));
       return store.list().map(document => ({

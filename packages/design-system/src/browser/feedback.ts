@@ -152,7 +152,7 @@ function ensureHostToast(): HTMLDivElement {
   if (hostToastNode && hostToastNode.isConnected) {
     return hostToastNode;
   }
-  const existing = document.querySelector<HTMLDivElement>("[data-toast], [data-settings-toast], [data-molis-host-toast]");
+  const existing = document.querySelector<HTMLDivElement>("[data-toast], [data-molis-host-toast]");
   if (existing) {
     hostToastNode = existing;
     hostToastOwned = existing.hasAttribute("data-molis-host-toast");

@@ -43,10 +43,9 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
       assert.ok(pages && typeof pages !== "string");
       assert.equal(read("workbench.assistant-attachments.pages", { count }), fillMessage(pages.forms[count === 1 ? "one" : "other"]!, { count }));
       assert.equal(read("workbench.catalog-skill-packs.count-count-skill-skills-off-choose-which-to", { count }), `${count} ${skills} off. Choose which to use under Skills.`);
-      // T01-MODEL-COUNT-01, T01-TAB-COUNT-01, T01-REPOSITORY-COUNT-01.
+      // T01-MODEL-COUNT-01, T01-REPOSITORY-COUNT-01.
       assert.equal(read("workbench.settings-models.service-offers-count-count-pick-one-add", { count }),
         `The service offers ${count} ${count === 1 ? "model" : "models"}. Pick one to add it.`);
-      assert.equal(read("workbench.navigation-specimens.n-n", { n: count }), `${count} ${count === 1 ? "tab" : "tabs"}`);
       const noun = count === 1 ? "repository" : "repositories";
       assert.equal(read("workbench.service-connection-specimens.account-personal-sees-count-count", { account: "sample", count }), `sample · personal · sees ${count} ${noun}`);
       assert.equal(read("workbench.service-connection-specimens.account-team-sees-count-count-molis-ai", { account: "sample", count }), `sample · team · sees ${count} ${noun} in molis-ai`);

@@ -113,7 +113,7 @@ function sourceSelectors(source: string): string[] {
 // A `:has()` makes Chrome re-check its compound whenever something its argument names changes inside it; on the page root, or
 // placed before a combinator, a match restyles everything under it. Measured on the plugin switch (VUX-35, VUX-36): the
 // switcher's whole list and the work area were restyled on every press. Such state is marked on the element instead.
-const LARGE = /^(?:html|body|:root)\b|\.immersive-workspace|\[data-workspace\]|\.tab-workspace(?:-panes)?\b|\.plugin-picker(?![\w-])|\[data-plugin-picker\]|\[data-dock\]|\.workbench-bar(?![\w-])/;
+const LARGE = /^(?:html|body|:root)\b|\.immersive-workspace|\[data-workspace\]|\.tab-workspace(?:-panes)?\b|\.plugin-picker(?![\w-])|\[data-plugin-picker\]|\[data-(?:bar|plugin|project)-panel\b|\.bar-panel\b|\[data-dock\]|\.workbench-bar(?![\w-])/;
 // Only in short windows (max-height: 560px): an editing record form belongs to a plugin surface, and the bar is the host's.
 const KNOWN = new Set([".immersive-workspace:has(.is-editing-record)"]);
 
@@ -173,7 +173,7 @@ test("VUX-36 the checks recognise each page-wide shape, and only those", () => {
   const bad = [
     "body:has(> .direct, .deep)", "body:has(.deep, > .direct)", "html:has(> :is(.a, .b), .deep)",
     "html:has(.x) .y", "body:has(.x)", ":root:has(.x)", ".immersive-workspace:has(.x) .y", "[data-workspace]:has(.x) > .y", ".tab-workspace:has(.x) .y",
-    ".plugin-picker:has(.x) .y", "[data-dock]:has(.x) .y", ".workbench-bar:has(.x) > .y",
+    "[data-plugin-panel]:has(.x) .y", "[data-bar-panel=plugins]:has(.x) .y", "[data-dock]:has(.x) .y", ".workbench-bar:has(.x) > .y",
     ".a:has(input:checked) strong", ".b:has(.c) > :not(.d)", ".b:has(.c) > *", ".e:has(.f) :is(.g, span)",
     "details:not([open]):has(> .mw-menu)::details-content", ".a:has(.b) input::placeholder", ".a:has(.b) .c::first-line", "li:not(:has(.x))::first-letter",
   ];

@@ -1,5 +1,5 @@
 import { SHELF_PLUGIN_ID } from "../../contract.js";
-import { admitFiles, admitFolderEntry, showAdmissionError } from "./admit.js";
+import { admitFiles } from "./admit.js";
 import { renderBar } from "./bar.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closest } from "./dom.js";
@@ -24,26 +24,10 @@ const isExternalFileDrag = (event: Event): boolean => {
 const shelfDropSelector = `[data-shelf], [data-plugin-section="${SHELF_PLUGIN_ID}"]`;
 const insideShelfDrop = (event: Event): boolean => Boolean(closest(event, shelfDropSelector));
 
-/** A drop of files or folders from outside: every entry goes to the shelf, and the failures are reported together. */
-async function dropFiles(page: ShelfPage, event: Event): Promise<void> {
-  const transfer = (event as DragEvent).dataTransfer;
-  const entries = [...(transfer?.items || [])].map((item) => item.webkitGetAsEntry?.() ?? null).filter((entry): entry is FileSystemEntry => Boolean(entry));
-  if (!entries.some((entry) => entry.isDirectory)) {
-    const files = [...(transfer?.files || [])];
-    try { if (files.length) await admitFiles(page, files); } catch (error) { if (page.lifetime.alive) showAdmissionError(page, error); }
-    return;
-  }
-  const failures: string[] = [];
-  for (const entry of entries) {
-    try {
-      if (entry.isDirectory) await admitFolderEntry(page, entry as FileSystemDirectoryEntry);
-      else if (entry.isFile) await admitFiles(page, [await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject))]);
-    } catch (error) {
-      if (!page.lifetime.alive) return;
-      failures.push(uiText.text("shelf.admit.file-reason", { name: entry.name, reason: messageOf(error) }));
-    }
-  }
-  if (failures.length) showAdmissionError(page, new Error(failures.join(" · ")));
+function dropFiles(page: ShelfPage, event: Event): Promise<void> {
+  const transfer = (event as DragEvent).dataTransfer!;
+  const entries = [...transfer.items].map(item => item.webkitGetAsEntry?.()).filter((entry): entry is FileSystemEntry => !!entry);
+  return admitFiles(page, entries.some(entry => entry.isDirectory) ? entries : [...transfer.files]);
 }
 
 async function pasteIntoShelf(page: ShelfPage, event: Event): Promise<void> {
@@ -87,8 +71,10 @@ async function walkList(page: ShelfPage, event: KeyboardEvent): Promise<void> {
 async function deleteSelection(page: ShelfPage): Promise<void> {
   try {
     if (page.clipSelection.size) {
+      const ids = [...page.clipSelection];
+      if (!await page.host.confirm({ title: uiText.text("shelf.rows.delete-clips", { count: ids.length }), tone: "danger", confirmLabel: uiText.text("shelf.rows.delete-entry") })) return;
       let next = page.snapshot;
-      for (const id of [...page.clipSelection]) next = (await post<SnapshotAnswer>(page, "/clipboard/" + encodeURIComponent(id) + "/delete")).snapshot;
+      for (const id of ids) next = (await post<SnapshotAnswer>(page, "/clipboard/" + encodeURIComponent(id) + "/delete")).snapshot;
       page.selClip = null;
       page.clipSelection = new Set();
       applySnapshot(page, next);
@@ -102,14 +88,14 @@ async function deleteSelection(page: ShelfPage): Promise<void> {
 }
 
 async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
-  if (page.bench.hidden) return;
+  if (page.bench.hidden || event.defaultPrevented || event.isComposing) return;
   if (matchesPanelKey(page, event, "hide") && page.editing) {
     event.preventDefault();
     await stopEdit(page);
     return;
   }
-  if (closest(event, INPUTS)) return;
-  if (event.key === "ArrowUp" || event.key === "ArrowDown") { await walkList(page, event); return; }
+  if (closest(event, INPUTS + ",select,.mw-media-zoom")) return;
+  if (page.bench.dataset.expanded === "true" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { await walkList(page, event); return; }
   if (matchesPanelKey(page, event, "copy")) {
     event.preventDefault();
     try {
@@ -168,11 +154,6 @@ export function installDocument(page: ShelfPage): void {
 /** Messages other pages leave for this one: open an item, a notice for the hint, a refresh. */
 export function installPageEvents(page: ShelfPage): void {
   const { lifetime, bench } = page;
-  if (typeof ResizeObserver === "function") {
-    lifetime.observe(new ResizeObserver((entries) => {
-      for (const entry of entries) page.stage.classList.toggle("is-narrow", entry.contentRect.width < 640);
-    }), page.stage);
-  }
   lifetime.listen(bench, "molis-work:select-item", async (event) => {
     const id = (event as CustomEvent<{ itemId?: string } | null>).detail?.itemId;
     if (!id) return;

@@ -104,6 +104,8 @@ export { definePlacementRelationAction, type PlacementRelationCandidates, type P
   type PlacementRelationResult, type PlacementRelationSubjectInput, type PlacementRelationTargetInput } from "@molis-ai/molis-work-contracts/platform/actions";
 /** System search: list what your plugin can find (by version) and read it through your subject reader. */
 export { defineSearchEntriesAction, searchText, searchRevisionOf, SEARCH_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
+/** The workbench's directory: the rows your plugin lists while a page of it is in front. */
+export { defineDirectoryListAction, type DirectoryList, type DirectoryListInput, type DirectoryListRow, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 export { defineFileEntriesAction, defineFileContentAction, fileContentOf, FILE_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FileEntry, FileContent, FileSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Taking on work the Assistant hands over: publish all six roles at once; the Assistant calls them as the person at this computer. */
@@ -332,6 +334,7 @@ export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './sy
 export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./attention-entries.js";
 export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";
+export { bindDirectoryListHandler, directoryList } from "./directory-list.js";
 export { bindSearchEntriesHandler, bindFileEntriesHandler, searchEntriesPage, fileEntriesPage } from "./source-pages.js";
 export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFileHandlerMimeType } from "./file-handler-declarations.js";
 export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placement-declarations.js";

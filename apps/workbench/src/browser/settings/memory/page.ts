@@ -71,19 +71,10 @@ export function button(text: string, variant = "mw-btn--ghost", label?: string) 
   return node;
 }
 
-const board = () => document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]");
-export const toast = (text: string) => {
-  const box = board();
-  if (!box) return;
-  box.textContent = text;
-  box.classList.remove("is-error");
-  box.classList.add("is-visible");
-  setTimeout(() => box.classList.remove("is-visible"), 2600);
-};
+export const toast = (text: string) => window.molisToast?.(text);
 
 export function showFailure(error: HTMLElement, failure: unknown) {
   molisWorkRequest.show(error, failure);
   error.hidden = false;
-  const box = board();
-  if (box) molisWorkRequest.toast(box, failure, undefined, { ms: 5000 });
+  window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
 }

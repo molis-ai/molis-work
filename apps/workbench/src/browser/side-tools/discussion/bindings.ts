@@ -7,7 +7,7 @@ import type { Sender } from "./send.js";
 
 export function createBindings(
   state: DiscussionState,
-  { draftKey, writeDraft }: Drafts,
+  { draftKey, writeDraft, saveSubjects }: Drafts,
   view: DiscussionView,
   room: Room,
   { sendMessage }: Sender,
@@ -278,6 +278,7 @@ export function createBindings(
                   btn.addEventListener("click", () => {
                     if (!state.subjects.some((s) => s.kind === item.kind && s.id === item.id)) {
                       state.subjects.push({ kind: item.kind, id: item.id, label: item.label || item.id });
+                      saveSubjects();
                     }
                     if (objectDialog.open) objectDialog.close();
                     paintAll();

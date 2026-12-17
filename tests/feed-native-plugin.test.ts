@@ -229,14 +229,6 @@ test("Workbench registers the Feed UI Contribution through the generic UI Host",
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
 
-  const directory = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
-    surface: "directory",
-    model: model(),
-  });
-  assert.equal(directory, "");
-  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${FEED_PLUGIN_ID}"`));
-
   const workbench = drawFeed(host, {
     contribution_id: FEED_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -300,11 +292,6 @@ test("Feed capture rules belong to a task, not the directory", () => {
       { rule_id: "rule-global", name: "Global", enabled: true, contains: "global", source_id: null, source_kind: null, judgment: null },
     ],
   });
-  const directory = drawFeed(host, {
-    contribution_id: FEED_UI_CONTRIBUTION_ID,
-    surface: "directory",
-    model: uiModel,
-  });
   const workbench = drawFeed(host, {
     contribution_id: FEED_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -315,7 +302,6 @@ test("Feed capture rules belong to a task, not the directory", () => {
     surface: "workbench",
     model: uiModel,
   });
-  assert.equal(directory, "");
   assert.doesNotMatch(workbench, /data-feed-advanced-open|<dialog[^>]*data-feed-sources-dialog/);
   assert.match(workbench, /data-feed-source-rail/);
   assert.match(workbench, /data-feed-view="rules"/);

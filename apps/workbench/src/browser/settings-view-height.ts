@@ -24,7 +24,7 @@ if (typeof ResizeObserver === "function" && !page.molisSettingsViewHeight) {
 }
 
 function applySettingsNavFilter(input: HTMLInputElement): void {
-  const scope = input.closest(".settings-navigation, .plugin-section-body");
+  const scope = input.closest(".settings-navigation, .settings-directory");
   if (!scope) return;
   const list = scope.querySelector(".settings-nav-body, [data-settings-directory-nav]");
   if (!list) return;

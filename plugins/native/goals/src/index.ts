@@ -20,7 +20,6 @@ export * from "./tree-order.js";
 export * from "./relation-ui.js";
 export * from "./relation-ui-model.js";
 export * from "./relation-presentation.js";
-export * from "./tree-ui.js";
 export * from "./tree-ui-model.js";
 export * from "./collection-model.js";
 export * from "./tree-presentation.js";

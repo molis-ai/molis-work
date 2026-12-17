@@ -38,7 +38,7 @@ export const GALLERY_STYLES = `
   .mw-topics a[aria-current]::after { content: ""; position: absolute; bottom: 0; inset-inline: 0; height: 2px; border-radius: 4px; background: currentColor; }
   .mw-catalog[data-gallery] .mw-topics a:focus-visible { outline-offset: -2px; }
   .mw-catalog-page:not([data-show-notes]) [data-gallery] :is(.mw-catalog__chapter > p,.mw-catalog__chapter > small),
-  .mw-catalog-page:not([data-show-notes]) [data-gallery=topic] :is([data-lead] > h2,.mw-catalog__hint,.mw-catalog__note,.mw-nav-section__note,.mw-comp-reading,[data-example] > figcaption,[data-example] > figure > figcaption),
+  .mw-catalog-page:not([data-show-notes]) [data-gallery=topic] :is([data-lead] > h2,.mw-catalog__hint,.mw-catalog__note,.mw-wls-section__note,.mw-comp-reading,[data-example] > figcaption,[data-example] > figure > figcaption),
   [data-gallery=topic] :is([data-example]:not([data-current-example]),[data-dormant],:is(#composition-settings,#arrival) > .mw-catalog__specimens,.mw-walkthrough figcaption),
   [data-gallery=all] :is(.mw-example-nav,.mw-walkthrough,.mw-style-preview) { display: none; }
   .mw-catalog-page [data-gallery=topic] .mw-catalog__section > h2 { font-size: 16px; letter-spacing: -.015em; margin: 10px 0 19px; }
@@ -222,7 +222,7 @@ export const GALLERY_STYLES = `
   [data-gallery=topic] .mw-settings-board .mw-settings-section__head { padding: 0 12px; margin-bottom: 12px; }
   [data-gallery=topic] .mw-settings-board .mw-settings-section__head h2 { font-size: 20px; }
   [data-gallery=topic] .mw-cond-params { gap: 18px 26px; margin-bottom: 24px; }
-  [data-gallery=topic] :is(.mw-cond-frame,.mw-nav-frame,.mw-catalog-bar-frame,.mw-asst-frame) { display: block; margin-inline: auto; box-shadow: none; border: 0; border-radius: 15px; }
+  [data-gallery=topic] :is(.mw-cond-frame,.mw-wls-frame,.mw-catalog-bar-frame,.mw-asst-frame) { display: block; margin-inline: auto; box-shadow: none; border: 0; border-radius: 15px; }
   [data-gallery=topic] .mw-cond-params .mw-toggle-group { box-shadow: none; border-color: transparent; background: var(--gallery-quiet); }
   [data-gallery=topic] #rows .mw-items, [data-gallery=topic] #reflow .mw-reflow-demo { width: 100%; max-width: 780px; }
   [data-gallery=topic] :is(#rows,#reflow) .mw-item { min-height: 58px; }

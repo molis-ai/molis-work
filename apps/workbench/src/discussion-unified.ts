@@ -82,7 +82,7 @@ export function renderDiscussionDockedPane(glyph: (name: PluginIconName) => stri
       </div>
       <div class="mw-disc-dock-acts">
         <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-dock-topics-toggle aria-expanded="false" aria-label="${uiText("workbench.discussion.topics-heading")}" title="${uiText("workbench.discussion.topics-heading")}">${glyph("list")}</button>
-        <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm" data-discussion-return-bottom aria-label="${uiText("workbench.discussion.return-bottom")}" title="${uiText("workbench.discussion.return-bottom")}">${uiText("workbench.discussion.return-bottom")}</button>
+        ${renderButton({ variant: "ghost", size: "sm", icon: "back", iconOnly: true, label: uiText.text("workbench.discussion.return-bottom"), attrs: { "data-discussion-return-bottom": "", title: uiText.text("workbench.discussion.return-bottom") } })}
       </div>
     </header>
     <div class="mw-disc-dock-drawer" data-discussion-dock-drawer hidden>
@@ -149,20 +149,20 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-name-gate[hidden]{display:none}
 .mw-disc-name-gate>p{margin:0;font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-name-form{display:flex;gap:8px;align-items:center}
-.mw-disc-name-form>input{flex:1 1 auto;min-width:0}
+.mw-disc-name-form>input{flex:1 1 0;min-width:0}
 .mw-disc-source-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 12px;border-bottom:1px solid var(--line);background:var(--surface);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-source-bar[hidden]{display:none}
 .mw-disc-source-copy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-scroll{flex:1 1 auto;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
 .mw-disc-empty{margin:auto 0;text-align:center;color:var(--muted);font-size:var(--type-note-size,12px)}
 .mw-disc-empty[hidden]{display:none}
-.mw-disc-msg{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--r-row,8px);border:1px solid transparent;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
+.mw-disc-msg{overflow-wrap:anywhere;display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:var(--r-row,8px);border:1px solid transparent;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
 .mw-disc-msg:hover{background:var(--surface);border-color:var(--line)}
 .mw-disc-msg[data-highlight="true"]{background:var(--accent-soft);border-color:var(--accent)}
-.mw-disc-msg-head{display:flex;align-items:baseline;gap:8px;min-width:0}
+.mw-disc-msg-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;min-width:0}
 .mw-disc-msg-author{font-size:var(--type-control-size,13px);font-weight:600;color:var(--ink)}
 .mw-disc-msg-time{font-size:var(--type-note-size,12px);color:var(--muted)}
-.mw-disc-msg-acts{margin-left:auto;display:inline-flex;gap:4px;opacity:0;pointer-events:none;transition:opacity var(--dur-hover) var(--ease-out)}
+.mw-disc-msg-acts{margin-left:auto;display:inline-flex;max-width:100%;flex-wrap:wrap;justify-content:flex-end;gap:4px;opacity:0;pointer-events:none;transition:opacity var(--dur-hover) var(--ease-out)}
 .mw-disc-msg:hover .mw-disc-msg-acts,.mw-disc-msg:focus-within .mw-disc-msg-acts{opacity:1;pointer-events:auto}
 @media (hover:none),(pointer:coarse){.mw-disc-msg-acts{opacity:1;pointer-events:auto}}
 .mw-disc-msg-quote{padding:4px 8px;border-left:2px solid var(--line-strong);color:var(--muted);font-size:var(--type-note-size,12px);background:var(--surface);border-radius:var(--r-tag,6px)}
@@ -176,14 +176,16 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-quote-copy{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-subjects-bar{display:flex;flex-wrap:wrap;gap:6px;padding:4px 10px}
 .mw-disc-subjects-bar[hidden]{display:none}
-.mw-disc-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface);border:1px solid var(--line);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
+.mw-disc-chip>span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mw-disc-chip{display:inline-flex;max-width:100%;align-items:center;gap:4px;padding:2px 8px;border-radius:var(--r-tag,6px);background:var(--surface);border:1px solid var(--line);font-size:var(--type-note-size,12px);color:var(--ink-soft)}
 .mw-disc-dock-composer{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid var(--line);background:var(--paper);flex:none}
 .mw-disc-dock-input-row{display:flex}
 .mw-disc-dock-input{flex:1 1 auto;min-width:0;min-height:36px;max-height:120px;resize:none;font-size:var(--type-control-size,13px)}
-.mw-disc-dock-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
-.mw-disc-dock-status{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-note-size,12px);color:var(--muted)}
-.mw-disc-dock-status.is-error{color:var(--danger)}
-.mw-disc-status{margin:0;padding:6px 12px;font-size:var(--type-note-size,12px);color:var(--danger);background:var(--surface);border-bottom:1px solid var(--line)}
+.mw-disc-dock-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;min-height:28px}
+.mw-disc-dock-status:not(:empty){order:-1;flex-basis:100%;overflow-wrap:anywhere}
+.mw-disc-dock-status{flex:1 1 auto;min-width:0;font-size:var(--type-note-size,12px);color:var(--muted)}
+.mw-disc-dock-status.is-error{color:var(--red)}
+.mw-disc-status{margin:0;padding:6px 12px;font-size:var(--type-note-size,12px);color:var(--red);background:var(--surface);border-bottom:1px solid var(--line)}
 .mw-disc-status[hidden]{display:none}
 .mw-disc-side{display:flex;flex-direction:column;gap:14px;padding:10px 12px;overflow:auto;min-height:0;flex:1 1 auto}
 .mw-disc-side[hidden]{display:none}
@@ -198,6 +200,7 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-topic-item{display:flex;align-items:center;gap:8px;width:100%;padding:7px 9px;border:1px solid transparent;border-radius:var(--r-row,8px);background:none;color:var(--ink);font:inherit;font-size:var(--type-control-size,13px);text-align:left;cursor:pointer;transition:background-color var(--dur-hover) var(--ease-out),border-color var(--dur-hover) var(--ease-out)}
 .mw-disc-topic-item:hover{background:var(--surface)}
 .mw-disc-topic-item[aria-current="true"]{background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 28%,transparent);font-weight:500}
+.mw-disc-topic-item[data-unread]{font-weight:600}
 .mw-disc-topic-name{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mw-disc-unread-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--accent)}
 .mw-disc-unread-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:var(--r-tag,6px);background:var(--accent-soft);color:var(--accent);font-size:var(--type-note-size,12px);font-variant-numeric:tabular-nums;font-weight:600}
@@ -206,9 +209,12 @@ export const DISCUSSION_UNIFIED_STYLES = String.raw`
 .mw-disc-new-topic-acts{display:flex;justify-content:flex-end;gap:6px}
 .mw-disc-members{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
 .mw-disc-members>li{font-size:var(--type-control-size,13px);color:var(--ink-soft);padding:3px 6px;border-radius:var(--r-tag,6px)}
+@media(pointer:coarse){
+  :is(.mw-disc-dock,.mw-disc-stream-host,.mw-disc-side) :is(.mw-btn,.mw-disc-topic-item,.mw-disc-dock-input){min-height:44px;min-width:44px}
+}
 .mw-disc-object-dialog{width:min(420px,calc(100vw - 32px));padding:12px;border:1px solid var(--line);border-radius:var(--r-card,12px);background:var(--paper);color:var(--ink)}
 .mw-disc-object-dialog-head{display:flex;gap:8px;align-items:center;margin-bottom:8px}
 .mw-disc-object-dialog-head>input{flex:1 1 auto;min-width:0}
 .mw-disc-object-choices{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow:auto}
-.mw-disc-search-error{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:var(--r-row,8px);background:var(--surface);color:var(--danger);font-size:var(--type-note-size,12px)}
+.mw-disc-search-error{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:var(--r-row,8px);background:var(--surface);color:var(--red);font-size:var(--type-note-size,12px)}
 `;

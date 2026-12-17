@@ -131,34 +131,17 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
 test("PRR-12 工作台按声明挂上灵光工作面和右栏入口", () => {
   const html = renderMolisWorkWeb(hostFacts(emptyView()));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${LINGGUANG_PLUGIN_ID}"`));
-  // Top strip (WLN-16, 第 32 批): the start page behind ＋ lists every entry of the project, then the person's own tray and
-  // the project button; the Assistant sits in the work line at the foot. 灵光 is a tab of the side panel, right after
-  // Shelf, the platform part, and still opens as a full stage from the start page.
-  const stack = html.slice(html.indexOf('class="workbench-header immersive-titlebar"'), html.indexOf('id="shell-directory-pane"'));
-  const stripAt = stack.indexOf("data-plugin-strip"), assistantAt = stack.indexOf("data-assistant-island");
-  // specs/screen-polish §3 方案 C (POLISH-05): the right end is the side's switch, the layout button and the project; no tray of the person's own.
-  const sideAt = stack.indexOf("data-side-toggle"), projectAt = stack.indexOf("data-project-island"), footAt = stack.indexOf('class="workbench-bar"');
-  assert.ok(stripAt >= 0 && sideAt > stripAt && projectAt > sideAt && footAt > projectAt && assistantAt > footAt, "顶条：插件入口、侧边开关、项目圆钮；助手在底部的线上");
-  assert.doesNotMatch(stack, /class="bar-side bar-own"/);
-  assert.doesNotMatch(stack, /data-bar-resident/);
-  // The side's tabs sit at the right end of the title bar since 07-S1, not in the bar.
-  // From the element itself, not a script that queries `[data-side-tabs]` (the page's scripts carry markup of their own).
-  const tabsAt = html.search(/data-side-tabs[ >]/);
-  const strip = html.slice(tabsAt, html.indexOf("</div></div>", tabsAt));
-  const tabs = [...strip.matchAll(/data-side-tab="([^"]+)"/g)].map(match => match[1]);
+  const stack = html.split("data-work-bar")[1]!.split("<script")[0]!;
+  const tabs = [...stack.matchAll(/data-side-tool="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(tabs.slice(0, 6), [`plugin:${SHELF_PLUGIN_ID}/side`, `plugin:${LINGGUANG_PLUGIN_ID}/side`, "files", "browser", "computer", "discussion"], "侧栏的格按 order 排：Shelf（平台部件）、灵光、文件、浏览器、电脑、讨论，没写 order 的插件格排在后面");
-  assert.match(stack.slice(stripAt, sideAt), new RegExp(String.raw`data-work-surface-open="${LINGGUANG_PLUGIN_ID}"`), "插件切换列表是项目的全部入口，灵光也在其中");
   assert.match(stack, /data-assistant-island/);
-  assert.doesNotMatch(stack, /data-assistant-toggle/, "助手是 Dock 里的一个容器，不再是浮窗开关");
   assert.match(stack, /data-assistant-composer/);
   // #1761（BL-953）把输入框改成一行起步的 textarea，才能保留多行粘贴的换行。
-  // K3: the Dock's input is the platform's unified composer, still a one-line textarea to start.
+  // K3: the bar uses the platform's unified composer, still a one-line textarea to start.
   assert.match(stack, /<textarea class="mw-composer__input"[^>]*\brows="1"/);
   assert.doesNotMatch(stack, /assistant-composer-toolbar/);
   assert.doesNotMatch(stack, /<input class="mw-composer__input"/);
   assert.match(stack, /data-assistant-thread/);
-  // 一个输入框（第 11 批 O1）：「发给」从框上方一行移到脚条里 ＋ 旁的标签，「发给：」由读屏念出。
-  assert.match(stack, /class="mw-composer__to"><span class="mw-composer__to-label">发给：/, "输入框说明下一次发送给谁");
   assert.match(stack, /data-composer-send/);
   assert.doesNotMatch(html, /data-lingguang="workbench"/);
 });

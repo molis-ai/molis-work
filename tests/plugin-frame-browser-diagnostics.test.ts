@@ -327,7 +327,7 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / �
       document: {
         body: { hasAttribute: () => false },
         querySelectorAll: () => [],
-        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-corner-mainline]" || sel === "[data-work-bar]" || sel === '[data-directory-open="settings"]') ? {} : null,
+        querySelector: (sel: string) => workbench && (sel.includes("[data-tab-workspace]") || sel === "[data-project-matters]" || sel === "[data-work-bar]" || sel === '[data-directory-open="settings"]') ? {} : null,
         dispatchEvent: (event: FakeKeyboardEvent) => { heard.push(event.init); return true; },
         hasFocus: () => false,
       },
@@ -1710,6 +1710,7 @@ test("X1-05 the SDK serializes each handler, merges hidden work and aborts on un
 test("X1-10 P1-1 a follower whose first attention read races tab restore paints the current line and then follows only its partition", async () => {
   let surface = "", resume: (() => void) | undefined;
   const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: { projectId: "p" } },
+    createElement: () => ({ dataset: {} }),
     querySelector: (selector: string) => selector.startsWith("meta") ? { content: "proof.scope.transport" }
       : selector.includes("[aria-current]") && surface ? { dataset: { workSurfaceOpen: surface } } : null });
   const pending: Array<ReturnType<typeof Promise.withResolvers<{ line: { events: string[] } }>>> = [];

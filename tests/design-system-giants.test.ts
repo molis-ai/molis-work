@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
 import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 
 // W5-10 R4a / BLIND-27: the component board lives in its own dev-only package (`tooling/design-board`), and the Soft
@@ -51,8 +50,4 @@ test("RAC-371 BLIND-27 the finish layer's rules are merged into craft-finish.ts 
     assert.equal(open, close, `${label} ends inside a rule`);
   }
   assert.match(whole, /CRAFT_BAR_STYLES \+ BAR_ZONE_STYLES \+ CRAFT_ASSISTANT_STYLES \+ CRAFT_PAGES_STYLES/, "the parts are not joined in cascade order");
-  const zones = CRAFT_FINISH_STYLES.indexOf(".nav-warn-dot{display:inline-block");
-  const bar = CRAFT_FINISH_STYLES.indexOf("Bottom bar: the Dock");
-  assert.ok(bar >= 0 && zones > bar && zones < CRAFT_FINISH_STYLES.indexOf("概况: the state"), "the bar zones are not between the bar and Assistant rules");
-  assert.ok(CRAFT_FINISH_STYLES.indexOf("Bottom bar: the Dock") < CRAFT_FINISH_STYLES.indexOf("Directory: rows on the desk"), "the sections changed order");
 });

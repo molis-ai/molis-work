@@ -1,4 +1,5 @@
-import { objectSchema as object, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { bindDirectoryListHandler, collectPagesSync, objectSchema as object, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CreatedIssue, Issue, IssueListResult, IssueStore } from "./store.js";
@@ -38,6 +39,7 @@ const suggestName = asCommand(action<IssueNaming>()("suggest_name", "重新整�
 
 export const issuesActions = {
   prepare, cancel, nameDraft, suggestName, subject,
+  directoryList: defineDirectoryListAction("issues.directory.list", ["issues:read"]),
   // Saves a page's draft as a new record named by the person on that page.
   capture: action<CreatedIssue>()("capture", "保存录入的问题", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssue, ["user"], { undo, result_subject: issueResult }),
   // Taking a new record back requires the one-time creation_token returned by issues.create / issues.capture and deletes only while unchanged (Decision 88 / Ruling 28 D1, C-08).
@@ -65,6 +67,10 @@ export function issueActionHandlers(store: IssueStore, model?: PluginModelClient
     bindActionHandler(issuesActions.capture, (input, caller) => captures.capture(input, caller)),
     bindActionHandler(issuesActions.discard, (input, caller) => store.discard(input, caller)),
     bindActionHandler(issuesActions.list, input => store.list(input)),
+    // Issues has no closed state. The owner's list contains every remaining issue.
+    bindDirectoryListHandler(issuesActions.directoryList, () => [{
+      rows: collectPagesSync(cursor => store.list({ cursor })).map(({ id, title }) => ({ id, title })),
+    }]),
     bindActionHandler(issuesActions.subject, (input, caller) => {
       const [issue] = store.list({ id: input.subject_id }).items;
       if (!issue) throw new ActionError("actions.subject_unavailable", "Issue subject not found", { text_key: "issues.error.issue-missing" });

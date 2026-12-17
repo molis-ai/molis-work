@@ -84,6 +84,23 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       true,
     );
 
+    // D-16: the host toast restores the actual prompt that was edited.
+    await go("/settings/prompts");
+    await page.click("[data-prompt-body] [data-prompt-edit]");
+    const key = await page.evaluate<string>("document.querySelector('.prompt-editor').closest('[data-key]').dataset.key");
+    const readPrompt = async () => (await home.web.get<{ prompt: { body: string } }>(
+      "/api/agent-definitions/prompt?key=" + encodeURIComponent(key),
+    )).prompt.body;
+    const original = await readPrompt();
+    await page.fill(".prompt-editor textarea", "Summarize this project in two sentences.");
+    await page.click(".prompt-editor-actions .mw-btn--primary");
+    const undo = ".mw-toast.is-visible [data-toast-action]";
+    await page.wait(`document.querySelector('${undo}')`);
+    assert.equal(await readPrompt(), "Summarize this project in two sentences.");
+    await page.click(undo);
+    await page.wait("document.querySelector('.mw-toast.is-visible')?.textContent === t.text('common.control.undo')");
+    assert.equal(await readPrompt(), original);
+
     await go("/settings/sync");
     await page.wait("document.querySelector('[data-sync-settings]') && performance.getEntriesByName(new URL('/assets/molis-work-settings-sync.js', location.href).href).length > 0");
     // Re-enter the same page with a controlled remote service. Leave the real loader, renderer,

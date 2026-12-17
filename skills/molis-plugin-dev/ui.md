@@ -10,9 +10,9 @@ Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `
 
 ## Optional directory
 
-Keep the main view usable with the directory closed. Use `renderSelectionBar` for batch actions and `renderDirectoryRow` for navigation where they fit. Layout modes are renderer options. A plugin can place its own controls where the task calls for them.
+Keep the main view usable with the directory closed. Use `renderSelectionBar` for batch actions and `renderDirectoryRow` for a list inside your own page where they fit. Layout modes are renderer options. A plugin can place its own controls where the task calls for them.
 
-Keep the `workbench` main surface. For a shortcut to a collection, add a surface targeting `workbench.directory` to the same UI contribution. Render a small projection of the same records. Use `host.mount?.surface` to bind each interactive surface within its own root. See the [mounting examples](../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory) for built-in and installed plugins.
+The workbench has one directory on its left. It lists only the plugins whose pages are in front and draws every plugin's rows the same way, so a plugin never renders it. Declare a read-only query with `defineDirectoryListAction` and answer it with `bindDirectoryListHandler`: sections of rows in your own order, each row with the object's ID and title. Mark a row `state: "waiting"` or `"running"` only when you know it. Use `opens: "collection"` for a row that opens a collection. Declare nothing when there is nothing useful to list. See the [example](../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory).
 
 For a collection, pass the main surface ID and `intent: "open"` to `host.openView`. To open an independent item owned by this plugin, call `host.openItem(host.pluginId, item.id, item.title)`. The plugin ID and the surface ID serve different purposes. Let the host choose the pane. The directory only provides navigation. An artifact can stay private. Publishing requires both the artifact type in `artifacts.produces` and a `push.kinds` entry. For JSON objects, [definePublishedKind](elements.md#example-a-note-with-an-editable-copy) supplies both declarations and the actions.
 

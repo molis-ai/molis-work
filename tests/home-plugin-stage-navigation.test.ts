@@ -64,7 +64,7 @@ const packageSurface = (html: string, pluginId: string) => stagesOf(html).find(s
 /** The switcher's entry a project page draws for a package (its button in the tile), or none. */
 const entryOf = (html: string, pluginId: string) => {
   const surface = packageSurface(html, pluginId);
-  return surface ? new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-work-surface-open="${escaped(surface)}"[^>]*>.*?</button>`, "s").exec(html)?.[0] : undefined;
+  return surface ? new RegExp(`<button [^>]*data-work-surface-open="${escaped(surface)}"[^>]*>.*?</button>`, "s").exec(html)?.[0] : undefined;
 };
 /** The switcher group its tile is in. */
 const groupOf = (html: string, pluginId: string) => new RegExp(`data-plugin-tile="${escaped(pluginId)}"(?: data-rail-group="([^"]+)")?`, "u").exec(html)?.[1];
@@ -106,11 +106,11 @@ test("RAC-2620 B2R-08 the switcher gives each package installed in the project i
   }
 });
 
-test("RAC-2621 a package that has only a stage view has no side tab; its entry opens its stage, which is a page of its own, and two packages open two stages", sandboxTimeout, async t => {
+test("RAC-2621 a package that has only a stage view has no side tool; its entry opens its stage, which is a page of its own, and two packages open two stages", sandboxTimeout, async t => {
   const h = await navHome(t);
   await h.install(PACKAGE_PLUGIN_ID, "book");
   await h.install(SECOND_PLUGIN_ID);
-  assert.ok(!(await h.page(h.projectPath)).text.includes(`data-side-tab="plugin:${PACKAGE_PLUGIN_ID}`), "no side tab");
+  assert.ok(!(await h.page(h.projectPath)).text.includes(`data-side-tool="plugin:${PACKAGE_PLUGIN_ID}`), "no side tool");
   // The framed page is the package's own page code, which the frame loads from the project's route at the hash it was installed with.
   const framed = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"));
   assert.equal(framed.status, 200);
@@ -162,7 +162,7 @@ test("RAC-2623 a package that did not come back stays on the tool bar, and its p
     assert.ok(!opened.text.includes('"mode":"code"'), "and is not the package's page");
     assert.deepEqual(stagesOf(project.text), [], "no stage is drawn for it in the project");
     assert.ok(directoryEntry(project.text, surface), "it is still in the switcher, under the surface it ran at");
-    assert.match(project.text, new RegExp(`<button [^>]*class="immersive-plugin-link[^"]*"[^>]*data-work-surface-open="${escaped(surface)}"`, "u"), "with its button");
+    assert.match(project.text, new RegExp(`<button [^>]*data-work-surface-open="${escaped(surface)}"`, "u"), "with its button");
     assert.ok(project.text.includes(reason), "the project's placeholder says why");
     // The placeholder marks it as not started, so the switcher and the Dock draw the amber point for it (07-1 S4b), as the Home's did.
     const at = `data-work-surface="${escaped(surface)}"`, mark = "data-project-plugin-unavailable";

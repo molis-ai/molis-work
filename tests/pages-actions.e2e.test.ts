@@ -1,3 +1,4 @@
+import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -206,7 +207,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
       if (Date.now() > deadline) assert.fail("the page created outside the directory never entered the search index");
       await new Promise(resolve => setTimeout(resolve, 200));
     }
-    await browser.click("[data-global-search-open]");
+    await browser.evaluate(openGlobalSearch);
     await waitFor("document.querySelector('[data-global-search-dialog]').open");
     await evaluate(`{ const input = document.querySelector('[data-global-search]'); input.value = ${JSON.stringify(waiting.title)};
       input.dispatchEvent(new Event('input', { bubbles: true })); }`);

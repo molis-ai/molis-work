@@ -29,7 +29,7 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   await stage.frameCommand("Input.insertText", { text });
   await stage.waitFor("document.querySelector('[data-lingguang-save-status]').dataset.mwState === 'saved'");
   await open("en");
-  await browser.click(`[data-side-tabs] [role=tab][data-side-tab="plugin:${id}/side"]`);
+  await browser.click(`[data-side-tool="plugin:${id}/side"]`);
   await side.waitFor("document.querySelector('[data-lingguang-id]')?.checkVisibility()");
   assert.equal(await side.evaluate(`document.querySelector('${create}').textContent.trim()`), pageText("en", "lingguang")("lingguang.action.capture"));
   await side.click("[data-lingguang-id]");

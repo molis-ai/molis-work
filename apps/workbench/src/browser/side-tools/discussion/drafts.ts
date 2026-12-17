@@ -1,21 +1,33 @@
 import { projectId, type DiscussionState } from "./model.js";
 
+type Draft = Pick<DiscussionState, "subjects"> & { text: string };
+
 export function createDrafts(state: DiscussionState) {
   const draftKey = (threadId = state.target.threadId) =>
     "molis.discussion.draft:" + (projectId() || "home") + ":" + (state.room?.id || "pending") + ":" + (threadId || "main");
-  const readDraft = (key = draftKey()) => {
+  const readDraft = (key = draftKey()): Draft => {
+    const empty: Draft = { text: "", subjects: [] };
     try {
-      return localStorage.getItem(key) || "";
+      const raw = localStorage.getItem(key);
+      if (!raw) return empty;
+      const value = JSON.parse(raw);
+      return typeof value?.text === "string" && Array.isArray(value.subjects) &&
+        value.subjects.every((s: Draft["subjects"][number]) =>
+          typeof s?.id === "string" && typeof s.kind === "string" && typeof s.label === "string")
+        ? value : empty;
     } catch {
-      return "";
+      return empty;
     }
   };
   const submissionKey = (key: string) => key + ":submission:" + state.member?.id;
-  const writeDraft = (text: string, key = draftKey()) => {
+  const writeDraft = (text: string, key = draftKey(), subjects?: Draft["subjects"]) => {
     try {
-      // Discarding or replacing an uncertain draft also drops its saved payload.
-      if (readDraft(key).trim() !== text.trim()) localStorage.removeItem(submissionKey(key));
-      if (text) localStorage.setItem(key, text);
+      const previous = readDraft(key);
+      // A late write from the bottom editor belongs to the topic it was bound to.
+      const attached = subjects ?? (key === draftKey() ? state.subjects : previous.subjects);
+      if (previous.text.trim() !== text.trim() || JSON.stringify(previous.subjects) !== JSON.stringify(attached))
+        localStorage.removeItem(submissionKey(key));
+      if (text || attached.length) localStorage.setItem(key, JSON.stringify({ text, subjects: attached }));
       else localStorage.removeItem(key);
       return true;
     } catch {
@@ -32,14 +44,14 @@ export function createDrafts(state: DiscussionState) {
   const draftAdapter = (threadId?: string) => {
     const key = draftKey(threadId);
     return {
-      read: async () => readDraft(key),
+      read: async () => readDraft(key).text,
       write: async (text: string) => {
         const kept = writeDraft(text, key);
         syncDockDraft(key, text, kept);
         if (!kept) throw Error(globalThis.t.text("workbench.discussion.request-failed"));
       },
       sent: async () => {
-        /* sendMessage clears only the acknowledged text. */
+        /* sendMessage clears only the acknowledged draft. */
       },
     };
   };
@@ -51,7 +63,14 @@ export function createDrafts(state: DiscussionState) {
       input.toggleAttribute("data-draft-kept", writeDraft(input.value, input.dataset.draftFor));
     }
   });
-  return { draftKey, submissionKey, readDraft, writeDraft, draftAdapter, syncDockDraft };
+  const saveSubjects = () => {
+    const key = draftKey();
+    const input = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+    const text = input?.dataset.draftFor === key ? input.value : readDraft(key).text;
+    const kept = writeDraft(text, key);
+    if (input?.dataset.draftFor === key) input.toggleAttribute("data-draft-kept", kept);
+  };
+  return { draftKey, submissionKey, readDraft, writeDraft, draftAdapter, syncDockDraft, saveSubjects };
 }
 
 export type Drafts = ReturnType<typeof createDrafts>;

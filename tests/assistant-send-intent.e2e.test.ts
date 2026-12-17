@@ -1,3 +1,4 @@
+import { selectMatter } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
@@ -639,19 +640,10 @@ test("MLN-16: a late receipt for the first send in item A preserves item B's foc
   await browser.navigate(() => browser.command("Page.navigate", {
     url: browser.origin + "/projects/" + browser.projectId + "/",
   }, browser.sessionId));
-  await browser.waitFor("document.querySelector('[data-top-corner-toggle]') && document.querySelector('[data-assistant-composer] .mw-composer__input')");
+  await browser.waitFor("document.querySelector('[data-bar-menu=projects]') && document.querySelector('[data-assistant-composer] .mw-composer__input')");
   const field = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
   const thread = "document.querySelector('[data-assistant-thread]')?.textContent";
-  const selectItem = async (id: string, name: string) => {
-    await browser.click("[data-top-corner-toggle]");
-    await browser.waitFor("document.querySelector('[data-mainline-search]')?.checkVisibility()");
-    await browser.evaluate(`(() => { const input = document.querySelector('[data-mainline-search]');
-      input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    const selector = '[data-ml-pick="' + id + '"]';
-    await browser.waitFor(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility()`);
-    await browser.click(selector);
-    await browser.waitFor(`document.querySelector('[data-work-item-pill]')?.textContent.includes(${JSON.stringify(name)})`);
-  };
+  const selectItem = (id: string, name: string) => selectMatter(browser, id, name);
   await selectItem(a, "事项 A");
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
   try {
@@ -723,7 +715,7 @@ test("PWA-130: viewing a background task's progress does not change where the co
     const rows = [...document.querySelectorAll('[data-assistant-side] [data-task-open]')].filter(row => row.dataset.taskOpen === ${JSON.stringify(taskRow.id)});
     const seen = rows.find(row => row.getClientRects().length), list = rows[0]?.closest('[data-work-list-rows]');
     if (seen) seen.click();
-    else if (list) document.querySelector('[data-work-counts] [data-work-list="' + list.dataset.workListRows + '"]')?.click();
+    else if (list) document.querySelector('[data-info-tab="' + list.dataset.workListRows + '"]')?.click();
     return false;
   })()`;
   await browser.waitFor(REACH, 20_000);

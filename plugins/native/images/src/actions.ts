@@ -1,8 +1,9 @@
 import { connectionInput, format, generateInput, id, text } from "./action-schema.js";
-import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineConnectorUsagesAction } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { IMAGE_JOB_FAILURES, IMAGES_PLUGIN_ID, type ImageConnection, type ImageJob } from "./contract.js";
@@ -48,6 +49,7 @@ export const imagesActions={
   saveCopy:saveCopyDef,
   backgroundTasks:imagesBackgroundTasks,
   searchEntries:imagesSearchActions.entries,
+  directoryList: defineDirectoryListAction("images.directory.list", ["images:read"]),
   subject:imagesSearchActions.subject,
   files:imagesSearchActions.files,
   fileContent:imagesSearchActions.fileContent,
@@ -100,6 +102,11 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
         ...(subject_kind ? { subject_kind } : {}),
       };
     }),
+    bindDirectoryListHandler(imagesActions.directoryList, caller => [{
+      rows: ports.service().listJobs(callerProject(caller)).map(job => ({
+        id: job.id, title: job.prompt, ...(job.status === "running" ? { state: job.status } : {}),
+      })),
+    }]),
     ...createImagesSearchHandlers(ports.service),
   ];
 }

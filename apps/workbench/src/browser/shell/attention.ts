@@ -61,8 +61,13 @@ export const mountAttention = (host: {
     return home ? address + (address.includes("?") ? "&" : "?") + "view=home" : address;
   };
   mountPersonalAccessCard();
-  const tab = document.querySelector<HTMLElement>('[data-side-tab="tasks"]');
-  const count = tab?.parentElement?.querySelector<HTMLElement>("[data-background-tasks-count]")!;
+  const tab = document.querySelector<HTMLElement>('[data-side-tool="tasks"]');
+  const count = document.createElement("b");
+  count.className = "mw-bar-tool__count";
+  count.dataset.backgroundTasksCount = "";
+  count.ariaHidden = "true";
+  count.hidden = true;
+  tab?.append(count);
   const list = document.querySelector<HTMLElement>("[data-background-tasks-list]");
   let background: { tasks: HomeBackgroundTaskRow[]; incomplete: boolean; updating?: boolean } = { tasks: [], incomplete: true },
     key = "",

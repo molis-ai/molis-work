@@ -121,10 +121,14 @@ function bridge(name: "messages" | "context", globals: Record<string, unknown>) 
 }
 
 test("S-30 a side command returns once to the requesting tool, never across copies or a move before the next paint", () => {
-  const entries = ["notes", "review"].map(sideTab => ({ dataset: { sideTab, sideContextOwner: "pages", sideContextSurface: "pages" } }));
+  const entries = ["notes", "review"].map(sideTool => ({
+    dataset: { sideTool, sideContextOwner: "pages", sideContextSurface: "pages" },
+    hidden: true,
+    toggleAttribute(name: string, value: boolean) { assert.equal(name, "hidden"); this.hidden = value; },
+  }));
   const replies: string[] = [];
   const tools = entries.map(({ dataset }) => ({ postMessage(data: { type: string }) {
-    if (data.type === "molis:side-context-result") replies.push(dataset.sideTab);
+    if (data.type === "molis:side-context-result") replies.push(dataset.sideTool);
   } }));
   const panel = { querySelector: (selector: string) => ({ contentWindow: tools[selector.includes('"notes"') ? 0 : 1] }) };
   const strip = { querySelectorAll: () => entries };
@@ -144,14 +148,14 @@ test("S-30 a side command returns once to the requesting tool, never across copi
     addEventListener(type: string, fn: typeof result) { if (type === "molis:side-context-result") result = fn; },
   };
   const install = vm.runInNewContext(browserExport("shell/side-panel-context", "bindSideContext"), {
-    document, location: { origin: ORIGIN }, CustomEvent, getComputedStyle: () => ({ visibility: "visible" }),
+    document, CSS: { escape: (key: string) => key }, location: { origin: ORIGIN }, CustomEvent, getComputedStyle: () => ({ visibility: "visible" }),
     requestAnimationFrame: (fn: () => void) => fn(), addEventListener(type: string, fn: typeof message) { if (type === "message") message = fn; },
   });
   const { pageMessages } = bridge("messages", {});
   const receive = pageMessages({ postMessage: (data: { message: Command["data"] }) => commands.push(data.message.command.request_id) },
     { visible: true, listen: (node: EventTarget, name: string, fn: EventListener) => node.addEventListener(name, fn) }, "pages", false, root);
   root.addEventListener("molis:side-context-result", event => result({ target: event.target, detail: (event as CustomEvent).detail }));
-  install({ panel, strip, current: () => "notes" });
+  install({ panel, tools: strip });
   const ask = (request_id: string, source: unknown = tools[0], origin = ORIGIN) => message({
     origin, source, data: { type: "molis:side-context-command", context_epoch: 1, command: { request_id } },
   });
@@ -549,7 +553,7 @@ test("S-30 W3-C2 a side tab's hold flashes the landing on the left only for an a
 
 // S-30 RAC-2801 / RAC-2802 (folded from tests/issue-global-navigation.e2e.test.ts):
 // Side-panel shortcut relay (`molis:side-key` Mod+K / Mod+F) runs the real shipped SIDE_PANEL_SCRIPT
-// and accepts only a connected, visible, non-inert, currently selected `#side-panel iframe[data-side-frame]` at this origin.
+// and accepts only a connected, visible, non-inert, unfolded `#side-panel iframe[data-side-frame]` at this origin.
 test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejects invisible, inactive, closed, or foreign senders", () => {
   const localeFile = new URL("../apps/workbench/resources/locales/zh.json", import.meta.url);
   const pack = parseLocalePack(readFileSync(localeFile, "utf8"), { file: localeFile.pathname, owner: WORKBENCH_TEXT_OWNER });
@@ -629,8 +633,11 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
       matches() { return false; },
       closest(sel) {
         for (let cur: MockEl | null = el; cur; cur = cur.parentElement) {
+          if (sel === "[data-side-block]" && "sideBlock" in cur.dataset) return cur;
+          if (sel === "[data-side-fold]" && "sideFold" in cur.dataset) return cur;
+          if (sel === "[inert]" && cur.inert) return cur;
           if (sel === "[data-side-body]" && "sideBody" in cur.dataset) return cur;
-          if (sel === "[hidden],[inert]" && (cur.hidden || cur.inert)) return cur;
+          if (sel === "[hidden]" && cur.hidden) return cur;
         }
         return null;
       },
@@ -638,32 +645,31 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
       querySelectorAll() { return []; },
       contains(node) { return node === el || el.children.some(c => c.contains(node)); },
       getBoundingClientRect() { return { left: 0, top: 0, right: 360, bottom: 800, width: 360, height: 800 }; },
-      checkVisibility() { return el.isConnected && !el.hidden && !el.inert && el.style.visibility !== "hidden" && !el.closest("[hidden],[inert]"); },
+      checkVisibility() { return el.isConnected && !el.hidden && el.style.visibility !== "hidden" && !el.closest("[hidden]") && !el.closest("[data-side-block]")?.hasAttribute("data-folded"); },
       hidePopover() {}, showPopover() {},
       ...overrides,
     };
     return el;
   };
 
-  const tab = makeEl({ dataset: { sideTab: `plugin:${builtinPluginUuid("issues")}/capture`, sidePlugin: `${builtinPluginUuid("issues")}/capture` } });
-  const tabItem = makeEl();
-  tabItem.append(tab);
-  const body = makeEl({ dataset: { sideBody: `plugin:${builtinPluginUuid("issues")}/capture` } });
+  const key = `plugin:${builtinPluginUuid("issues")}/capture`;
+  const tool = makeEl({ dataset: { sideTool: key, sidePlugin: key.slice(7) } });
+  const block = makeEl({ dataset: { sideBlock: key }, hidden: true });
+  const fold = makeEl({ dataset: { sideFold: "" } });
+  const body = makeEl({ dataset: { sideBody: key } });
+  block.append(fold, body);
   const issueFrame = makeEl({
     dataset: { sideFrame: "" },
     contentWindow: { name: "issue-capture-frame", postMessage() {} },
   });
   const foreignFrame = makeEl({ contentWindow: { name: "foreign-shortcut" } });
   body.append(issueFrame);
-  body.querySelector = sel => sel === "iframe" ? issueFrame : null;
-  const panel = makeEl({ id: "side-panel", children: [body] });
-  panel.querySelector = sel => sel === `[data-side-body="${body.dataset.sideBody}"]` ? body : sel === "[data-side-body]" ? body : null;
-  panel.querySelectorAll = sel => sel === "[data-side-body]" ? [body] : sel === "iframe[data-side-frame]" ? (issueFrame.isConnected ? [issueFrame] : []) : [];
-  const strip = makeEl({ children: [tab] });
-  strip.querySelector = sel => sel.includes("data-side-tab") ? tab : null;
-  strip.querySelectorAll = sel => sel.includes("data-side-tab") ? [tab] : [];
-  const stage = makeEl();
-  const workspace = makeEl();
+  block.querySelector = sel => sel === "[data-side-fold]" ? fold : sel === "iframe[data-side-frame]" ? issueFrame : null;
+  const panel = Object.assign(makeEl({ id: "side-panel" }), { firstElementChild: block });
+  panel.append(block);
+  panel.querySelectorAll = sel => sel === "[data-side-block]" ? [block] : [];
+  const tools = makeEl();
+  tools.querySelectorAll = sel => sel === "[data-side-tool]" ? [tool] : [];
   const docBody = makeEl();
   const windowListeners: Record<string, Array<(event: unknown) => void>> = {};
   const documentListeners: Record<string, Array<(event: unknown) => void>> = {};
@@ -682,7 +688,7 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
     },
     innerWidth: 1440, innerHeight: 900,
     location: { origin: ORIGIN, pathname: "/", search: "" },
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
     requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
     setTimeout: () => 0, clearTimeout() {},
   };
@@ -697,22 +703,19 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
     querySelector(sel: string) {
       if (sel === "[data-tab-workspace]") return null;
       if (sel === "[data-side-panel]") return panel;
-      if (sel === "[data-side-tabs]") return strip;
-      if (sel === "[data-plugin-stage],.arrival-stage") return stage;
-      if (sel === "[data-workspace]") return workspace;
-      if (sel.includes("data-side-tab")) return tab;
+      if (sel === "[data-side-tools]") return tools;
       return null;
     },
     querySelectorAll(sel: string) {
       if (sel === "#side-panel iframe[data-side-frame]") return issueFrame.isConnected ? [issueFrame] : [];
-      if (sel.includes("data-side-tab")) return [tab];
       return [];
     },
     addEventListener(type: string, fn: (event: unknown) => void) { (documentListeners[type] ||= []).push(fn); },
     dispatchEvent(event: { type: string }) { (documentListeners[event.type] ?? []).forEach(fn => fn(event)); return true; },
   };
   const ctx = vm.createContext({
-    ...top, window: top, document,
+    ...top, window: top, document, crypto,
+    ResizeObserver: class { observe() {} },
     navigator: { platform: "MacIntel", userAgentData: { platform: "macOS" } },
     localStorage: mockStorage, sessionStorage: mockStorage,
     MutationObserver: class { observe() {} disconnect() {} },
@@ -746,7 +749,7 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
   dispatchedKeys.length = 0;
 
   // Refusals: invalid chord, wrong origin, foreign iframe, page itself, hidden body, visibility:hidden frame,
-  // inert body, inactive side tab, closed panel, and disconnected frame.
+  // inert body, folded block, closed panel, and disconnected frame.
   sendMessage({ type: "molis:side-key", keys: "Mod+Shift+K" });
   sendMessage({ type: "molis:side-key", keys: "Mod+K" }, issueFrame.contentWindow, "https://wrong-origin.invalid");
   sendMessage({ type: "molis:side-key", keys: "Mod+K" }, foreignFrame.contentWindow, ORIGIN);
@@ -764,9 +767,12 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
   sendMessage({ type: "molis:side-key", keys: "Mod+K" });
   body.inert = false;
 
-  body.dataset.sideBody = "plugin:inactive/probe";
+  const toggleFold = () => panel.listeners.click!.forEach(fn => fn({ target: fold }));
+  toggleFold();
+  assert.equal(fold.getAttribute("aria-expanded"), "false");
   sendMessage({ type: "molis:side-key", keys: "Mod+K" });
-  body.dataset.sideBody = `plugin:${builtinPluginUuid("issues")}/capture`;
+  toggleFold();
+  assert.equal(fold.getAttribute("aria-expanded"), "true");
 
   closeSide();
   assert.equal(docBody.dataset.sideOpen, "false");

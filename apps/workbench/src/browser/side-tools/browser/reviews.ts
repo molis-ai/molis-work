@@ -64,9 +64,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
     watchReview();
   };
   const focusBrowserTab = () => {
-    const tab = document.querySelector<HTMLElement>("[data-side-tab=browser][aria-selected=true]");
-    const target = tab?.getClientRects().length ? tab : document.querySelector<HTMLElement>("[data-side-ear=browser]");
-    if (visible() && target?.getClientRects().length) target.focus({ preventScroll: true });
+    if (visible()) document.querySelector<HTMLElement>("[data-side-block=browser] [data-side-fold]")?.focus({ preventScroll: true });
   };
   const paintApprovalBusy = () => {
     const busy = reviewing && deciding.has(reviewing) ? "true" : null;
@@ -116,8 +114,8 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
       held || !row.decisions.approve.available
         ? ""
         : remember
-          ? browserButton("approve-site", globalThis.t.text("workbench.side-panel-browser.dont-ask-again-site"), "primary") +
-            browserButton("approve-once", globalThis.t.text("workbench.side-panel-browser.allow-once"), "secondary")
+          ? browserButton("approve-once", globalThis.t.text("workbench.side-panel-browser.allow-once"), "secondary") +
+            browserButton("approve-site", globalThis.t.text("workbench.side-panel-browser.dont-ask-again-site"), "primary")
           : browserButton("approve-once", globalThis.t.text("workbench.side-panel-browser.allow-once"), "primary");
     approval.innerHTML =
       '<h2 id="side-browser-approval-title" tabindex="-1">' +
@@ -131,13 +129,14 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
       details +
       "</dl></div>" +
       '<div class="side-browser-actions-row">' +
-      choices +
       (row.decisions.reject.available
         ? browserButton("reject", globalThis.t.text("workbench.side-panel-browser.dont-allow"), "ghost")
         : "") +
+      choices +
       "</div>";
     approval.dataset.site = site;
     approval.hidden = false;
+    if (!same) window.molisCraft?.ask(approval);
     paintApprovalBusy();
     const copy = approval.querySelector<HTMLElement>(".side-browser-approval-copy")!;
     copy.scrollTop = scroll;

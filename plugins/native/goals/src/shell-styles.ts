@@ -407,7 +407,6 @@ export const GOALS_BASE_STYLES = `
   body[data-desktop-shell="true"] .goal-now-body > div > strong { font-size: 15px; }
   body[data-desktop-shell="true"] .goal-focus-criteria { padding: 16px 0 24px; }
   .goal-navigator { min-width: 0; padding: 4px 0 16px; }
-  .tree-pane[data-navigator-view="graph"] .goal-list-view { display: none; }
   @container (max-width: 660px) {
     .goal-factor-nav, .goal-factor-panels { margin-left: 0; }
     .goal-factor-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -453,7 +452,6 @@ export const GOALS_BASE_STYLES = `
 `;
 
 export const GOALS_OVERLAY_STYLES = `
-  body.immersive-workbench .tree-pane .goal-list-view { display: block; }
   body.immersive-workbench .goal-tree { padding: 0; margin: 0; }
   body.immersive-workbench .goals-stage-root > .goal-frame-surface, body.immersive-workbench .immersive-plugin-stage > .goal-frame-surface { overflow: hidden; background: var(--canvas); padding: 0; }
   body.immersive-workbench .goals-stage-root > .goal-canvas-shell, body.immersive-workbench .immersive-plugin-stage > .goal-canvas-shell, body.immersive-workbench .tab-pane-body > .goal-canvas-shell { overflow: hidden; background: var(--canvas); }

@@ -380,16 +380,17 @@ test("91B-0a plugin frames, the workbench and the catalog each get one pair of d
     const targets = controls[1].split(/[(),\s]+/u);
     for (const tag of ["button", "a", "input", "select"]) assert.ok(targets.includes(tag), `${name} keeps ${tag} readable`);
     for (const [, , declarations] of rules) assert.doesNotMatch(declarations, /opacity|pointer-events/u, name);
-    assert.ok(!body.includes("[data-window-active="), name);
+    // Decision 63 ①: the workbench steps back when its window is not in front (91B-1); a plugin frame takes it as the resting-state feature.
+    assert.equal(body.includes("[data-window-active="), name === "workbench", name);
   }
   assert.ok(!RESTING_STATE_STYLES.includes("[data-dimmed]"));
 });
 
-test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <80 KB and free of .mw-catalog*", async () => {
+test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <82 KB and free of .mw-catalog*", async () => {
   const optIn = ["notices", "charts", "composition", "resting-state"] as const;
   assert.deepEqual(sanitizePluginFrameStyleFeatures([...optIn, "notices"]), [...optIn]);
 
-  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <80 KB minified when served.
+  // 1. Base plugin iframe CSS stays free of dev .mw-catalog* rules (as do PRIMITIVE_STYLES / PRIMITIVE_PLUGIN_STYLES) and <82 KB minified when served.
   const baseRaw = renderMolisWorkPluginBaseStylesheet();
   assert.doesNotMatch(baseRaw, /\.mw-catalog/u, "plugin-base must never ship dev .mw-catalog* CSS");
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog/u, "PRIMITIVE_STYLES must not ship dev .mw-catalog* CSS");
@@ -418,7 +419,8 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
     const servedBaseRes = await fetch(`${origin}/assets/molis-work-plugin-base.css`);
     assert.equal(servedBaseRes.status, 200);
     const servedBase = await servedBaseRes.text();
-    assert.ok(Buffer.byteLength(servedBase, "utf8") < 80_000, `served minified plugin-base must stay <80 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
+    // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB).
+    assert.ok(Buffer.byteLength(servedBase, "utf8") < 82_000, `served minified plugin-base must stay <82 KB (got ${Buffer.byteLength(servedBase, "utf8")} bytes)`);
     assert.doesNotMatch(servedBase, /\.mw-catalog/u, "served plugin-base has zero .mw-catalog* rules");
 
     // 2. Every new opt-in feature sheet is served at /assets/molis-work-plugins/feature-<name>.css with zero undefined CSS custom properties.

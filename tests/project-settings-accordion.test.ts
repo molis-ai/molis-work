@@ -95,8 +95,7 @@ test("workbench project gear links to the standalone settings path", () => {
       out_rules: [],
     },
   } as MolisWorkWebView);
-  assert.match(html, /class="navigator-project-settings" href="\/projects\/project-1\/settings"/);
-  assert.match(html, /data-directory-open="project-settings"/);
+  const entry = html.split("<a ").find(link => link.split(">")[0]!.includes('data-directory-open="project-settings"'));
+  assert.ok(entry?.split(">")[0]!.includes('href="/projects/project-1/settings"'), "the project menu opens settings at its root");
   assert.match(html, /data-work-surface="project-settings"/);
-  assert.doesNotMatch(html, /navigator-project-settings" href="[^"]*\/settings\/guidance/);
 });

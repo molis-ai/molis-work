@@ -20,10 +20,10 @@ export function frameDocumentMarkup(root: HTMLElement): string | null {
 
 /** Match the actual surface and producer already bound to this root in either representation of the same shell. */
 export function renderedFrameText(page: ParentNode, root: HTMLElement): string | null {
-  const selectors = root.dataset.pluginContribution ? "[data-plugin-contribution]" : "[data-work-surface], [data-directory-panel]";
+  const selectors = root.dataset.pluginContribution ? "[data-plugin-contribution]" : "[data-work-surface]";
   const keys = root.dataset.pluginContribution
     ? ["pluginOwner", "pluginContribution", "pluginSurface", "pluginSlot", "pluginProducer"] as const
-    : ["workSurface", "directoryPanel"] as const;
+    : ["workSurface"] as const;
   const matches = [...page.querySelectorAll<HTMLElement>(selectors)].filter(candidate =>
     !candidate.hasAttribute("data-pane-clone")
     && keys.every(key => candidate.dataset[key] === root.dataset[key]) && candidate.querySelector(":scope > script[data-plugin-document]"));
@@ -141,7 +141,7 @@ export function frameDocument(root: HTMLElement, pack: FramePack, challenge: str
   };
   const dataset = document.documentElement.dataset;
   const device = [["theme", dataset.theme], ["resolved-theme", dataset.resolvedTheme], ["density", dataset.density],
-    ["terminal-theme", dataset.terminalTheme], ["resolved-terminal-theme", dataset.resolvedTerminalTheme]];
+    ["terminal-theme", dataset.terminalTheme], ["resolved-terminal-theme", dataset.resolvedTerminalTheme], ["window-active", dataset.windowActive]];
   const snapshot = appearance?.snapshot;
   const appearanceAttrs = snapshot ? [["ui-skin", appearanceRef(snapshot.skin)], ["ui-font", appearanceRef(snapshot.font.scheme)],
     ["ui-mono", appearanceRef(snapshot.font.mono)]] : [];

@@ -42,6 +42,7 @@ import { handleMemoryHttp } from "./memory/memory-host.js";
 import { handleHomeDockJudgmentHttp } from "./home-dock-http.js";
 import { handleSearchHttp } from "./search-http.js";
 import { handleComposerSourcesHttp } from "./composer-sources-http.js";
+import { handleWorkbenchDirectoryHttp } from "./workbench-directory-http.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 import { handleDirectoryGrantHttp } from "./plugin-directory-http.js";
 import { handleKnowledgeHttp } from "./knowledge-http.js";
@@ -281,6 +282,10 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   // The unified input's `+` sources (S-composer-source-call): every plugin's `composer_source`, as the person, in this project.
   { id: "composer-sources", handle: ({ request, response, url, store, localHost, hostReference }) =>
     handleComposerSourcesHttp(request, response, url, (signal) => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS, { signal }),
+      runningPluginTextIn({ store, localHost, projectId: hostReference.project_id })) },
+  // The workbench directory: the rows of the plugins whose pages are in front, as the person (decision 104).
+  { id: "workbench-directory", handle: ({ request, response, url, store, localHost, hostReference }) =>
+    handleWorkbenchDirectoryHttp(request, response, url, signal => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS, { signal }),
       runningPluginTextIn({ store, localHost, projectId: hostReference.project_id })) },
   // Project knowledge's management page and side panel tab (specs/project-knowledge §8), as the person.
   { id: "knowledge", handle: ({ request, response, url, localHost, hostReference }) =>

@@ -9,54 +9,32 @@ interface Runtime {
 declare global {
   var molisWorkRereadSettings: ((node: HTMLElement) => Promise<void>) | undefined;
 }
-// The workbench around these settings names the projects: the corner's list, the project menu, the project home's title. After a
-// project is renamed, made or removed they are read from the page the server draws now and brought in line in place (no reload).
+// The workbench around these settings names the projects: the project circle's list and the project home's title. After a project is
+// renamed, made or removed they are read from the page the server draws now and brought in line in place (no reload).
 const followProjects = async () => {
-  if (
-    !document.querySelector<HTMLElement>("[data-top-corner]")! &&
-    !document.querySelector<HTMLElement>("[data-project-menu]")!
-  )
-    return;
-  const address = (document.body.dataset.routePrefix || "") + "/";
+  const list = document.querySelector<HTMLElement>("[data-project-panel] .project-panel-list");
+  if (!list) return;
   const next = new DOMParser().parseFromString(
-    await molisWorkRequest<string>(address, { as: "text", headers: { Accept: "text/html" } }),
+    await molisWorkRequest<string>((document.body.dataset.routePrefix || "") + "/", { as: "text", headers: { Accept: "text/html" } }),
     "text/html",
   );
-  const pair = (selector: string) => [document.querySelector(selector), next.querySelector(selector)];
-  const children = (selector: string) => {
-    const [mine, theirs] = pair(selector);
-    if (mine && theirs) mine.replaceChildren(...[...theirs.childNodes].map((node) => document.importNode(node, true)));
-  };
-  const words = (selector: string) => {
-    const [mine, theirs] = pair(selector);
-    if (mine && theirs && mine.textContent !== theirs.textContent) mine.textContent = theirs.textContent;
-  };
-  children("[data-top-corner] .top-corner-rows");
-  children("[data-project-menu] > summary");
-  children("[data-project-menu] nav");
-  words("[data-top-corner] .top-corner-project-name");
-  words('[data-work-surface="home"] h1');
-  const [home, theirHome] = pair('[data-work-surface="home"]');
-  if (home && theirHome) home.setAttribute("aria-label", theirHome.getAttribute("aria-label") || "");
-  // A project's pages on the corner's right: a group per project, its own rows (the current work items) kept.
-  const [right, theirRight] = pair("[data-top-corner] .top-corner-right");
-  if (right && theirRight) {
-    const groups = (root: Element) => [...root.querySelectorAll<HTMLElement>(":scope > [data-corner-pages]")];
-    const theirs = groups(theirRight),
-      ids = new Set(theirs.map((group) => group.dataset.cornerPages));
-    groups(right).forEach((group) => {
-      if (!ids.has(group.dataset.cornerPages)) group.remove();
-    });
-    for (const group of theirs) {
-      const mine = groups(right).find((node) => node.dataset.cornerPages === group.dataset.cornerPages);
-      if (!mine) {
-        right.append(document.importNode(group, true));
-        continue;
-      }
-      const head = mine.querySelector(".top-corner-head > strong"),
-        theirHead = group.querySelector(".top-corner-head > strong");
-      if (head && theirHead) head.textContent = theirHead.textContent;
+  const rows = next.querySelector("[data-project-panel] .project-panel-list");
+  if (rows) {
+    const fresh = document.importNode(rows, true);
+    // The current space's matters and what waits there are live: they move into the new rows as they are.
+    for (const live of ["[data-project-matters]", "[data-project-waiting]"]) {
+      const mine = list.querySelector(live);
+      if (mine) fresh.querySelector(live)?.replaceWith(mine);
     }
+    list.replaceChildren(...fresh.childNodes);
+  }
+  const home = document.querySelector('[data-work-surface="home"]'),
+    theirs = next.querySelector('[data-work-surface="home"]');
+  if (home && theirs) {
+    home.setAttribute("aria-label", theirs.getAttribute("aria-label") || "");
+    const title = home.querySelector("h1"),
+      now = theirs.querySelector("h1");
+    if (title && now && title.textContent !== now.textContent) title.textContent = now.textContent;
   }
   if (next.body.dataset.projectTitle !== undefined) document.body.dataset.projectTitle = next.body.dataset.projectTitle;
 };

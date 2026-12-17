@@ -61,6 +61,7 @@ export const FIRST_PAGE_STYLES = `
 .mw-first-page__column{grid-column:2;min-inline-size:0}
 .mw-first-page__margin{grid-column:4;min-inline-size:0;padding-block-start:76px;font-size:12px;line-height:1.5;color:var(--muted)}
 .mw-first-page__meta{display:flex;align-items:center;gap:4px;min-block-size:28px;font-size:12px;color:var(--muted)}
+.mw-first-page__meta>span:first-child{min-inline-size:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .mw-first-page__grow{flex:1}
 .mw-first-page__version{appearance:none;display:inline-flex;align-items:center;gap:4px;min-block-size:24px;margin-inline-end:4px;padding:0 6px 0 8px;border:0;border-radius:8px;background:var(--control-fill);color:var(--ink-soft);font:inherit;white-space:nowrap;cursor:pointer}
 .mw-first-page__version svg{inline-size:12px;block-size:12px}

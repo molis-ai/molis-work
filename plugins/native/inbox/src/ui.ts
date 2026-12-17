@@ -12,12 +12,12 @@ import type {
   UiRenderRequest,
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_COMPOSE_OPTION_ID, INBOX_VERIFY_OPTION_ID, defaultInboxNextOptionIds } from "./scene-options.js";
-import { buildInboxUiEntries, inboxOrigin, isActiveInboxStatus, type InboxUiEntry, type InboxUiFilter } from "./projection.js";
+import { buildInboxUiEntries, inboxEntryTitle, inboxOrigin, isActiveInboxStatus, type InboxUiEntry, type InboxUiFilter } from "./projection.js";
 import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID, INBOX_ORIGIN_SLOT, INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
 
 export const INBOX_UI_CONTRIBUTION_ID = "io.molis.work.native.inbox.ui.v1";
 
-export type InboxUiSurface = "directory" | "workbench";
+export type InboxUiSurface = "workbench";
 
 export interface InboxUiPrimitives {
   escape(value: unknown): string;
@@ -41,7 +41,6 @@ export const inboxUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "Inbox",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [{ slot_id: INBOX_ORIGIN_SLOT, accepts: [], accepts_forms: ["card"], max: 1 }],
@@ -52,8 +51,6 @@ export const inboxUiContribution: UiContribution<InboxUiModel | StagePageModel<I
   render(request: UiRenderRequest<InboxUiModel | StagePageModel<InboxStageData>>): string {
     const model = "entries" in request.model ? request.model : inboxStageModel(request.model);
     switch (request.surface as InboxUiSurface) {
-      case "directory":
-        return renderInboxDirectory(model);
       case "workbench":
         return renderInboxWorkbench(model);
       default:
@@ -76,22 +73,19 @@ export function inboxStageEntries(data: InboxStageData, routePrefix: string, tex
       const current = byEntry.get(entry.entry_key) ?? null;
       return { ...entry, next_judgment: current, suggested_behavior_ids: current?.outcome === "ok" ? current.suggested_behavior_ids : [] };
     }), entry => {
-      const subject = names.get(attentionEntryKey(entry)), available = subject?.title !== undefined && subject.title !== null;
-      if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") return { available, title: subject?.title || uiText.text("inbox.ui.original-feed-item-unavailable"),
+      const subject = names.get(attentionEntryKey(entry)), available = subject?.title != null;
+      const title = inboxEntryTitle(entry, subject?.title);
+      if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") return { available, title,
         source_label: subject?.source_label || "Feed", open: available ? { kind: "feed", item_id: entry.subject_id } : null };
-      if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault") return { available, title: available ? uiText.text("inbox.ui.source-source-needs-attention", { source: subject!.title! }) : uiText.text("inbox.ui.original-source-unavailable"),
+      if (entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "source_fault") return { available, title,
         source_label: subject?.source_label || uiText.text("inbox.ui.other-source"), open: available ? { kind: "source", source_id: entry.subject_id } : null };
       if (entry.owner_plugin_uuid !== GOALS_PLUGIN_ID || entry.subject_type !== "goal_decision") {
-        return { available, title: subject?.title || uiText.text("inbox.ui.original-object-unavailable"), source_label: subject?.source_label || "Molis Work",
+        return { available, title, source_label: subject?.source_label || "Molis Work",
           open: available && subject?.open ? { kind: "original", surface: subject.open.surface, id: subject.open.id } : null };
       }
-      return { available, title: subject?.title || uiText.text("inbox.ui.original-goal-unavailable"), source_label: "Molis Work",
+      return { available, title, source_label: "Molis Work",
         open: available ? { kind: "goal", href: `${routePrefix}/goals/${encodeURIComponent(entry.subject_id)}` } : null };
     }, text);
-}
-
-export function renderInboxDirectory(_model: InboxUiModel): string {
-  return "";
 }
 
 export function renderInboxWorkbench(model: InboxUiModel): string {

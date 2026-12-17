@@ -259,11 +259,9 @@ export function createReview(
         end:
           secondary("workbench.context-onboarding.adjust-sources", "restart") +
           primaryText(
-            page.busy
-              ? globalThis.t.text("workbench.context-onboarding.saving")
-              : picks
-                ? globalThis.t.text("workbench.context-onboarding.use-count-count", { count: picks })
-                : globalThis.t.text("workbench.context-onboarding.use-start"),
+            picks
+              ? globalThis.t.text("workbench.context-onboarding.use-count-count", { count: picks })
+              : globalThis.t.text("workbench.context-onboarding.use-start"),
             "adopt",
             { disabled: page.busy },
           ),

@@ -8,6 +8,7 @@ import type { UiClientMount, UiHelpDeclaration, UiPageData } from "@molis-ai/mol
 export interface FramePageSource {
   readonly request?: UiPageData["request"];
   readonly query?: boolean;
+  readonly assets?: Readonly<Record<string, string>>;
 }
 
 /**

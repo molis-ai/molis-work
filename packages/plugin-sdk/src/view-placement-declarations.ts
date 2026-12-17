@@ -149,6 +149,13 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
     if (view.slot !== "stage" && view.slot !== "navigator") problems.push(`视图 ${id} 的 stage_data 只用于打开舞台的视图（stage 或 navigator）`);
     if (!isRecord(stage) || !words(stage.action)) problems.push(`视图 ${id} 的 stage_data 必须写明 action`);
     else if (!readables.has(stage.action)) problems.push(`视图 ${id} 的 stage_data 指向 ${stage.action}，本 Manifest 没有这个只读、面向用户（audience user）的查询动作`);
+    if (isRecord(stage) && stage.frame_assets !== undefined) {
+      const names = [stage.input, stage.read_input].filter(Array.isArray).flat();
+      if (!isRecord(stage.frame_assets) || Object.entries(stage.frame_assets).some(([key, value]) =>
+        !names.includes(key) || typeof value !== "string" || value.length > 2000)) {
+        problems.push(`视图 ${view.view_id} 的 stage_data.frame_assets 必须是已声明的字符串查询参数`);
+      }
+    }
     if (isRecord(stage) && stage.context !== undefined && (!Array.isArray(stage.context) || !stage.context.length
       || stage.context.some(key => key !== "creatable_kinds" && key !== "artifacts") || new Set(stage.context).size !== stage.context.length)) {
       problems.push(`视图 ${id} 的 stage_data.context 只能选择 creatable_kinds 和 artifacts，各一次`);

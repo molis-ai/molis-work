@@ -1,7 +1,8 @@
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import type { UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
-import { readInputPageDocument, readOwnPageDocument } from "./view.js";
+import type { UiStageProjection, UiPageData, UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
+import { framePage } from "./document.js";
+import { readFrameData, validStageInput, readInputPageDocument, readOwnPageDocument } from "./view.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 export interface FrameAsset {
@@ -35,6 +36,18 @@ function project(html: string, source: HTMLElement): FrameAsset[] {
   });
 }
 
+function assetItem(item: Omit<UiSerializedFrameAsset, "sourceId">, source: HTMLElement): FrameAsset[] {
+  if (!item || !reference(item.reference) || item.reference.id !== item.id || typeof item.kind !== "string" || !FRAME_ASSET_KIND.test(item.kind)) return [];
+  const text = (value: unknown) => typeof value === "string" ? value : "";
+  const { reason, relation, next, status } = item.reading ?? {};
+  const readingSurface = text(item.readingSurface), readingObject = text(item.readingObject);
+  return [{ kind: item.kind, id: item.id, title: text(item.title), caption: text(item.caption), source,
+    reference: { kind: item.reference.kind, id: item.id },
+    readingSurface: WORK_SURFACE.test(readingSurface) ? readingSurface : "",
+    readingObject: FRAME_READING_ID.test(readingObject) ? readingObject : "",
+    reading: { reason: text(reason), relation: text(relation), next: text(next), status: text(status) } }];
+}
+
 /** A cold picker gets a temporary page for the exact rendered producer, independently of visibility or client mount. */
 async function* load(root: HTMLElement, signal?: AbortSignal): AsyncGenerator<FrameAsset> {
   if (!root.isConnected || !root.dataset.pluginProducer) throw new Error("View unavailable");
@@ -44,6 +57,26 @@ async function* load(root: HTMLElement, signal?: AbortSignal): AsyncGenerator<Fr
     mount: { contribution_id: root.dataset.pluginContribution, surface: root.dataset.pluginSurface, target_slot_id: root.dataset.pluginSlot },
   } });
   try {
+    const initial = framePage(root)?.assets;
+    if (initial) {
+      let input: UiPageData["request"] = initial;
+      const seen = new Set<string>();
+      do {
+        const page = await readFrameData(root, route, grant.page_id, undefined, { input, signal });
+        if (root.dataset.pluginProducer !== producer) throw new Error("View unavailable");
+        const assets = (page.data as UiStageProjection | undefined)?.frame_assets;
+        if (!assets) return;
+        for (const item of assets.items) yield* assetItem(item, root);
+        input = assets.next_input;
+        if (input !== undefined) {
+          if (!validStageInput(input)) throw new Error("View unavailable");
+          const key = JSON.stringify(Object.entries(input).sort());
+          if (seen.has(key)) throw new Error("View unavailable");
+          seen.add(key);
+        }
+      } while (input);
+      return;
+    }
     let html = await readOwnPageDocument(root, route, grant.page_id, undefined, signal);
     const inputOf = (name: string) => new DOMParser().parseFromString(html, "text/html").querySelector("[" + name + "]")?.getAttribute(name);
     let input = inputOf("data-frame-assets-input");
@@ -68,7 +101,7 @@ export const frameAssets = {
     const items = new Map<string, FrameAsset>();
     for (const root of document.querySelectorAll<HTMLElement>("[data-plugin-producer]:not([data-pane-clone])")) {
       const payload: unknown = JSON.parse(root.querySelector("script[data-plugin-document]")?.textContent ?? "null");
-      if (typeof payload !== "string" || !project(payload, root).length && !payload.includes("data-frame-assets-input")) continue;
+      if (!framePage(root)?.assets && (typeof payload !== "string" || !project(payload, root).length && !payload.includes("data-frame-assets-input"))) continue;
       try {
         const owned: FrameAsset[] = [];
         for await (const asset of load(root, signal)) owned.push(asset);
@@ -94,7 +127,8 @@ export const frameAssets = {
 
 /** Each visible producer has one short drag handle; it is neither a page credential nor write authority. */
 export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement) {
-  let handle = "", producer = "", payload = "";
+  const producer = root.dataset.pluginProducer;
+  let handle = "", payload = "";
   let rows = new Map<string, FrameAsset>();
   const controls = new Map<string, HTMLElement>();
   const clear = () => { sources.delete(handle); handle = ""; for (const node of controls.values()) node.remove(); controls.clear(); };
@@ -106,10 +140,12 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
   const renew = () => {
     if (handle && current()) return;
     clear();
-    producer = root.dataset.pluginProducer ?? ""; payload = documentPayload(); rows = new Map();
-    const html: unknown = payload ? JSON.parse(payload) : null;
-    if (visible() && producer && typeof html === "string") {
-      rows = new Map(project(html, root).map(asset => [key(asset.reference), asset]));
+    payload = documentPayload();
+    if (payload) {
+      const html: unknown = JSON.parse(payload);
+      rows = new Map(typeof html === "string" ? project(html, root).map(asset => [key(asset.reference), asset]) : []);
+    }
+    if (producer && current() && rows.size) {
       handle = crypto.randomUUID(); const active = handle;
       sources.set(active, { root, current: ref => handle === active && current() && rows.has(key(ref)) });
     }
@@ -119,7 +155,7 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
   scope.observe(new MutationObserver(renew), frame, { attributes: true, attributeFilter: ["hidden"] });
   scope.whenVisible(() => { renew(); return () => { clear(); publish(); }; });
   scope.own(clear);
-  return (message: Extract<FrameUp, { type: "frame-asset-layout" }>) => {
+  const layout = (message: Extract<FrameUp, { type: "frame-asset-layout" }>) => {
     // The first empty layout asks for the current handle after the child's listeners are ready.
     if (message.handle === "") { publish(); return; }
     if (message.handle !== handle || !current() || !Array.isArray(message.slots) || message.slots.length > rows.size) return;
@@ -149,6 +185,17 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
     }
     for (const [id, node] of controls) if (!kept.has(id)) { node.remove(); controls.delete(id); }
   };
+  return { layout, project(page: UiPageData) {
+    if (page.object || !framePage(root)?.assets) return page;
+    const assets = (page.data as UiStageProjection | undefined)?.frame_assets;
+    clear();
+    rows.clear();
+    if (Array.isArray(assets?.items)) {
+      for (const item of assets.items) for (const asset of assetItem(item, root)) rows.set(key(asset.reference), asset);
+    }
+    renew();
+    return page;
+  } };
 }
 
 /** A child proposes only small empty slots. The Host owns their references, labels and native dragstart. */

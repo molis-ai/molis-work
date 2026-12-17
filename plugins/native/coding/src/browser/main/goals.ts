@@ -2,7 +2,7 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { codingGoalVersionLabel } from "../../goal-versions.js";
-import { el, errorMessage } from "../dom.js";
+import { el, showFailure } from "../dom.js";
 import type { Page } from "./page.js";
 import { api, sessionPath, status } from "./request.js";
 import type { GoalChoice, GoalSummary } from "./shapes.js";
@@ -120,7 +120,7 @@ export async function openGoals(page: Page) {
     await loadGoals(page, ticket);
   } catch (error) {
     if (!lifetime.alive) return;
-    if (ticket === s.goalTicket) q("[data-coding-goal-error]").textContent = errorMessage(error);
+    if (ticket === s.goalTicket) showFailure(q("[data-coding-goal-error]"), error);
   }
 }
 

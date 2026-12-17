@@ -10,12 +10,10 @@ export function hideToast(page: WorkflowsPage) {
 }
 
 /** A line at the bottom of the page; with an action it waits longer, so the person can take it. */
-export function toast(page: WorkflowsPage, message: string, tone?: "error" | "", action?: ToastAction) {
+export function toast(page: WorkflowsPage, message: string, action?: ToastAction) {
   const { toastEl } = page;
   page.toastAct = action || null;
   toastEl.innerHTML = `<span>${esc(message)}</span>` + (action ? `<button type="button" class="mw-toast__action" data-wf-toast-action>${esc(action.label)}</button>` : "");
-  toastEl.dataset.tone = tone || "";
-  if (tone === "error") toastEl.dataset.mwState = "failed"; else { delete toastEl.dataset.mwState; delete toastEl.dataset.ringMounted; }
   toastEl.classList.toggle("has-action", Boolean(action));
   toastEl.hidden = false;
   void toastEl.offsetWidth;

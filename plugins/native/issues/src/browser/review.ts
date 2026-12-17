@@ -34,9 +34,9 @@ export function installReview(page: IssuesPage): void {
       if (isAbort(error) || !active()) return;
       await page.stopReview();
       const code = codeOf(error);
-      if (code === "issues.model_reply_invalid") page.flag(invalidNamingNote(error));
-      else if (stepOf(error) === "open_model_settings") page.flag(issueNote("issues.review.model-down", { models: true }));
-      else page.flag(t.text("issues.review.failed"));
+      if (code === "issues.model_reply_invalid") page.flag(invalidNamingNote(error), false, error);
+      else if (stepOf(error) === "open_model_settings") page.flag(issueNote("issues.review.model-down"), false, error);
+      else page.flag(t.text("issues.review.failed"), false, error);
       return;
     }
     if (!active()) return;

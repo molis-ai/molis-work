@@ -1,6 +1,6 @@
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingGoalVersionLabel } from "../../goal-versions.js";
-import { el, errorMessage } from "../dom.js";
+import { el, showFailure } from "../dom.js";
 import { draftKey } from "./helpers.js";
 import type { Page } from "./page.js";
 import { api, sessionPath } from "./request.js";
@@ -111,7 +111,7 @@ export async function openProgress(page: Page) {
     renderProgress(page);
   } catch (error) {
     if (!lifetime.alive) return;
-    if (s.progressView === view) q("[data-coding-progress-status]").textContent = errorMessage(error);
+    if (s.progressView === view) showFailure(q("[data-coding-progress-status]"), error);
   }
 }
 

@@ -1,7 +1,7 @@
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { noticeFields } from "../../model-data.js";
 import { listArg, format, renderCodingRoundMaterials, type MwCodingRoundMaterialItem, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "../dom.js";
+import { el } from "../dom.js";
 import { refreshState } from "./configuration.js";
 import { controls, openMaterials } from "./controls.js";
 import type { Page } from "./page.js";
@@ -107,7 +107,7 @@ function showMaterialRecovery(page: Page, id: string, failures: readonly FailedM
       controls(page);
       void page.refs.draft.flush().then(() => {
         page.refs.composer.focus();
-      }).catch(error => status(page, errorMessage(error), true));
+      }).catch(error => status(page, { error }));
     });
   }
   const alt = bar.querySelector<HTMLButtonElement>("[data-coding-replace-failed-materials]");
@@ -180,7 +180,7 @@ export async function continueRound(page: Page, runId: string | null, reask?: { 
     await refreshState(page);
     await readCurrent(page);
   } catch (error) {
-    if (s.current === id) status(page, errorMessage(error), true);
+    if (s.current === id) status(page, { error });
   } finally {
     s.sending = false;
     controls(page);
@@ -216,7 +216,7 @@ export async function recoverAndContinue(page: Page, runId: string) {
     if (!lifetime.alive || s.current !== id) return;
     recovered = true;
   } catch (error) {
-    if (lifetime.alive && s.current === id) status(page, errorMessage(error), true);
+    if (lifetime.alive && s.current === id) status(page, { error });
   } finally {
     s.sending = false;
     controls(page);

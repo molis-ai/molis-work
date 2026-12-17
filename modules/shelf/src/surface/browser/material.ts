@@ -1,4 +1,4 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { flushEdit } from "./edit.js";
 import { post, read } from "./request.js";
 import type { ShelfPage } from "./types.js";
@@ -13,6 +13,7 @@ export function installMaterial(page: ShelfPage): void {
   const { bench, lifetime } = page;
   const dialog = bench.querySelector<HTMLDialogElement>("[data-shelf-material-dialog]");
   const status = bench.querySelector<HTMLElement>("[data-shelf-material-status]");
+  const refresh = bench.querySelector<HTMLElement>("[data-shelf-material-refresh]");
   const save = bench.querySelector<HTMLButtonElement>("[data-shelf-material-save]");
   const body = bench.querySelector<HTMLElement>("[data-shelf-material-body]");
   const destination = bench.querySelector<HTMLElement>("[data-shelf-material-destination]");
@@ -24,6 +25,7 @@ export function installMaterial(page: ShelfPage): void {
     const id = page.selected.item_id;
     const ticket = ++page.materialTicket;
     page.materialPreview = null;
+    if (refresh) refresh.hidden = false;
     save.disabled = true;
     status.textContent = uiText.text("shelf.material.reading-the-full-text");
     body.textContent = "";
@@ -40,11 +42,14 @@ export function installMaterial(page: ShelfPage): void {
       status.textContent = uiText.text("shelf.material.review-the-text-before-saving");
       save.disabled = false;
     } catch (error) {
-      if (page.lifetime.alive && ticket === page.materialTicket) status.textContent = messageOf(error);
+      if (page.lifetime.alive && ticket === page.materialTicket && !isAbort(error)) {
+        if (refresh) refresh.hidden = stepOf(error) === "retry";
+        molisWorkRequest.show(status, error, uiText.text("shelf.material.could-not-read-the-material"), { retry: open });
+      }
     }
   };
   lifetime.listen(bench.querySelector("[data-shelf-project-material]"), "click", open);
-  lifetime.listen(bench.querySelector("[data-shelf-material-refresh]"), "click", open);
+  lifetime.listen(refresh, "click", open);
   lifetime.listen(bench.querySelector("[data-shelf-material-form]"), "submit", async (event) => {
     event.preventDefault();
     const current = page.materialPreview;
@@ -57,7 +62,7 @@ export function installMaterial(page: ShelfPage): void {
       if (ticket === page.materialTicket) status.textContent = uiText.text("shelf.material.saved-to-project-knowledge", { version: result.version });
     } catch (error) {
       if (!page.lifetime.alive || ticket !== page.materialTicket) return;
-      status.textContent = messageOf(error);
+      if (!isAbort(error)) molisWorkRequest.show(status, error, undefined, { retry_save: () => save.click() });
       save.disabled = false;
     }
   });

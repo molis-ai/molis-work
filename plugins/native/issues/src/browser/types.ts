@@ -32,6 +32,7 @@ export interface Pending {
   page: PageReport | null;
   state?: CaptureState;
   note?: IssueNote;
+  failure?: unknown;
   missingShots?: boolean;
   kind?: "failed" | "question";
   restored?: boolean;
@@ -122,10 +123,10 @@ export interface IssuesPage {
   api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
   read(id: string, signal?: AbortSignal): Promise<Issue>;
   run(work: () => Promise<unknown>): void;
-  toast(text: string, action?: string, then?: (() => Promise<void>) | null, failed?: boolean): void;
+  toast(text: string, action?: string, then?: (() => Promise<void>) | null): void;
   primary(key: string, yes?: boolean): void;
   confirm(title: string, text: string, label: string, run?: () => Promise<unknown>): Promise<boolean>;
-  flag(note?: IssueNote, missingShots?: boolean): void;
+  flag(note?: IssueNote, missingShots?: boolean, failure?: unknown): void;
   pick(type?: string): void;
   fit(area: HTMLElement): void;
   values(): EditorData;

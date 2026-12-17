@@ -8,7 +8,7 @@ import { refresh } from "./list.js";
 import { active, inFolder, readHistory, request, sayRefusal, showReviews } from "./page.js";
 import type { GitPage } from "./page.js";
 import { outcomeLabel } from "./results.js";
-import type { DecisionOutcome, ResultRow, OperationRecord, PrSupportAnswer, SummaryAnswer, Translate } from "./types.js";
+import type { ResultRow, OperationRecord, PrSupportAnswer, SummaryAnswer, Translate } from "./types.js";
 
 const uiText = globalThis.t;
 const say = globalThis.say;
@@ -209,7 +209,7 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     q("[data-git-scope]").textContent = "";
     diffNotice.textContent = uiText.text("git.op.review-note");
     await showReviews(page);
-    if (current()) await afterDecision(page, { workspaceId: page.workspace, state: "pending" });
+    if (current()) await afterDecision(page, page.workspace);
   } catch (error) {
     if (current()) { molisWorkRequest.show(scStatus, error, uiText.text("git.error.read-failed")); await loadSource(page); }
   }
@@ -222,9 +222,9 @@ export async function refreshPrepared(page: GitPage): Promise<void> {
 }
 
 /** A review of this workspace was decided: say how it ended and read the repository again. */
-export async function afterDecision(page: GitPage, outcome: DecisionOutcome): Promise<void> {
+export async function afterDecision(page: GitPage, workspaceId: string): Promise<void> {
   const { readText, diffNotice, result } = page;
-  if (page.busy || !page.lifetime.visible || !outcome.workspaceId || outcome.workspaceId !== page.workspace) return;
+  if (page.busy || !page.lifetime.visible || !workspaceId || workspaceId !== page.workspace) return;
   // A delayed decision can belong to an earlier index review. Read this operation's own result.
   if (page.lastPrepared) return refreshPrepared(page);
   if (result.getAttribute("aria-busy") === "true") return;

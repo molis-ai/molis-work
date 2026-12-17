@@ -13,7 +13,7 @@ import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { localizeWebErrorMessage, readWorkbenchText } from "./ui-error-words.js";
-import { callRowForPage } from "./web-call-diagnostics.js";
+import { callRowsForPage } from "./web-call-diagnostics.js";
 
 /** Collect locale readers for installed project packages so sandboxed/pinned actions render in the active language alongside built-ins. */
 export async function projectActionLocaleReaders(
@@ -81,7 +81,8 @@ export async function capabilitiesView(options: {
     };
   }
   if (section === "history") {
-    model.calls = host.callLog?.list(project ? project.project_id : null).map(callRowForPage) ?? [];
+    model.calls = callRowsForPage(host.callLog?.list(project ? project.project_id : null) ?? [],
+      { host, homeDirectory, projectReaders: await projectActionLocaleReaders(host, reference), locale: activeLocale() ?? currentLocale() });
     const caller = await callerFor();
     const client = reference ? host.actionClient(reference) : host.homeActionClient();
     model.history = (await client.invoke(caller, functionContextActions.history, {}) as { judgments: NonNullable<CapabilitiesView["history"]> }).judgments;

@@ -84,7 +84,7 @@ export function installComputerDesk(localHost: object, homeDirectory: string, pe
   const unregisterHolder = registerComputerHolder(localHost, () => desk.holding());
   // Screenshots in records hold screen content: cleared after the retention period, swept hourly.
   // A failed sweep is recorded and retried the next hour.
-  const stopSweep = periodic.every({ id: "computer.records", title: "清理过期的桌面截图", owner: "local-host", intervalMs: 60 * 60 * 1000, run: () => records.sweep() });
+  const stopSweep = periodic.every({ id: "computer.records", title: { key: "workbench.periodic-tasks.computer-records" }, owner: "local-host", intervalMs: 60 * 60 * 1000, run: () => records.sweep() });
   let closing: Promise<void> | undefined;
   const dispose = () => closing ??= (async () => { unregisterSurfaces(); unregisterHolder(); stopSweep(); desk.close(); await helper.close(); })()
     .catch(error => { closing = undefined; throw error; });

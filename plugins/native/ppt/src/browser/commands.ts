@@ -1,9 +1,6 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import * as record from "./record-commands.js";
 import * as slide from "./slide-commands.js";
 import type { Failure, PptPage } from "./types.js";
-
-const uiText = globalThis.t;
 
 type Run = (page: PptPage, found: HTMLElement, button: HTMLButtonElement) => void | Promise<void>;
 
@@ -53,7 +50,7 @@ async function onClick(page: PptPage, event: Event): Promise<void> {
     }
   } catch (error) {
     if ((error as Failure).code === "ppt.conflict") s.saveError = error;
-    page.showNote(messageOf(error) || uiText.text("ppt.error.request"), true);
+    page.showFailure(error);
   } finally {
     page.setBusy(false);
   }

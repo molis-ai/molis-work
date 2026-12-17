@@ -2,7 +2,7 @@ import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { CODING_SESSION_ASKS, CODING_SESSION_MARKS } from "../../session-marks.js";
 import { api } from "./request.js";
-import { el, errorMessage } from "../dom.js";
+import { el, showFailure } from "../dom.js";
 import { renderGoalFace } from "./goals.js";
 import type { Page } from "./page.js";
 import type { SessionRecord } from "./shapes.js";
@@ -241,22 +241,23 @@ export async function loadArchivedDirectory(page: Page, mode: "first" | "more" |
   if (mode !== "more") page.s.archivedDirectory = { rows: mode === "again" ? shown : [], next_cursor: null, loading: false };
   const state = page.s.archivedDirectory;
   if (!state || state.loading || mode === "more" && !state.next_cursor) return;
-  state.loading = true; directoryStatus(page, "");
+  state.loading = true; directoryStatus(page);
   try {
     const result = await api<ListPage<SessionRecord>>(page, "/sessions?archived=true&page_size=" + Math.max(ARCHIVED_PAGE, mode === "again" ? shown.length : 0)
       + (mode === "more" ? "&cursor=" + encodeURIComponent(state.next_cursor!) : ""));
     if (page.s.archivedDirectory !== state) return;
     state.rows = mode === "more" ? [...state.rows, ...result.items] : [...result.items]; state.next_cursor = result.next_cursor;
-  } catch (error) { directoryStatus(page, errorMessage(error)); throw error; }
+  } catch (error) { directoryStatus(page, error); throw error; }
   finally { state.loading = false; renderDirectory(page); }
 }
 
 /** Directory commands can fail while the conversation's own header is hidden. */
-export function directoryStatus(page: Page, message: string): void {
+export function directoryStatus(page: Page, error?: unknown): void {
   let notice = page.directory.querySelector<HTMLElement>("[data-coding-directory-status]");
   if (!notice) {
     notice = el("p", "", "coding-face-note"); notice.dataset.codingDirectoryStatus = ""; notice.setAttribute("role", "status");
     page.directory.querySelector("[data-coding-sessions]")?.after(notice);
   }
-  notice.textContent = message; notice.hidden = !message;
+  notice.hidden = !error;
+  if (error) showFailure(notice, error); else notice.textContent = "";
 }

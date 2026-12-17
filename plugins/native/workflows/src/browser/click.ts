@@ -1,7 +1,6 @@
 import { handLink } from "./chain.js";
 import { BRIEF_PRESET } from "../template-fields.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { targetOf, uid } from "./dom.js";
 import { cancelHand, resumeRun, refreshFlow, selectStep } from "./handoff.js";
 import { drawList, exampleStations } from "./list.js";
@@ -13,7 +12,6 @@ import { insertAt, moveTo, removeAt, retrySave } from "./save.js";
 import { showForm, startRun } from "./dialog.js";
 import { showLink } from "./link.js";
 import { openStep } from "./step.js";
-import { toast } from "./toast.js";
 import type { Chain, InstanceAnswer, SaveAnswer } from "./types.js";
 
 const uiText = globalThis.t;
@@ -57,7 +55,7 @@ export function wireClicks(page: WorkflowsPage) {
       if (act === "gap") { openGapPicker(page, Number(tgt.dataset.gap)); return; }
       if (act === "append") { insertAt(page, ui.workflow!.stations.length, tgt.dataset.wfPlugin!); return; }
       if (act === "add-step") {
-        if (!ui.workflow!.stations.length) { toast(page, uiText.text("workflows.step.start-with-picker"), "error"); return; }
+        if (!ui.workflow!.stations.length) { page.failure(undefined, uiText.text("workflows.step.start-with-picker")); return; }
         await openStep(page, null, () => view.querySelector("[data-wf-action=add-step]")); return;
       }
       if (act === "edit-step") { const index = Number(tgt.dataset.index); await openStep(page, index, () => view.querySelector(`[data-wf-chain] [data-wf-action=edit-step][data-index="${index}"]`)); return; }
@@ -104,6 +102,6 @@ export function wireClicks(page: WorkflowsPage) {
       if (act === "retry-action") { await resumeRun(page, Number(tgt.dataset.index), undefined, { retry: true }); return; }
       if (act === "retry-station") { await resumeRun(page, Number(tgt.dataset.index), undefined, { station: true }); return; }
       if (act === "handoff-cancel") { cancelHand(page); return; }
-    } catch (error) { toast(page, messageOf(error), "error"); }
+    } catch (error) { page.failure(error); }
   });
 }

@@ -46,7 +46,7 @@ export function startWebProjectSchedulers(options: {
   };
   const cancel = options.periodic.every({
     id: "projects.schedules",
-    title: "项目休眠巡检",
+    title: { key: "workbench.periodic-tasks.project-schedules" },
     owner: "local-host",
     intervalMs: ROUND_MS,
     run() {

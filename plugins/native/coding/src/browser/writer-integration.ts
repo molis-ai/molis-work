@@ -1,7 +1,7 @@
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { el, errorMessage } from "./dom.js";
+import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./types.js";
 import { hunks, take, type Side } from "./conflict-hunks.js";
 
@@ -247,7 +247,7 @@ async function refresh(state: Integration) {
     if (at === state.ticket) {
       state.view = null;
       state.selection.clear();
-      message.textContent = errorMessage(error);
+      showFailure(message, error);
     }
   } finally {
     state.reading = false;
@@ -277,7 +277,7 @@ async function prepare(state: Integration) {
     }
   } catch (error) {
     if (!lifetime.alive) return;
-    if (at === state.ticket) message.textContent = errorMessage(error);
+    if (at === state.ticket) showFailure(message, error);
   } finally {
     state.busy = false;
     update(state);

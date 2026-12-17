@@ -47,7 +47,7 @@ export { MemoryPluginEventsRepository, SqlitePluginEventsRepository, PLUGIN_EVEN
 export type { PluginEventsDatabase } from "./event-repository.js";
 export { PluginNotificationQueue, PLUGIN_NOTIFICATIONS_SCHEMA_SQL, pluginNotificationId } from "./notification-queue.js";
 export type { PluginNotificationRow, PluginNotificationsDatabase } from "./notification-queue.js";
-export { PLUGIN_ROUTE_PREFIX, PluginRouteRouter, pluginRouteMatcher } from "./routes.js";
+export { PLUGIN_ROUTE_PREFIX, PluginRouteRouter, pluginRouteMatcher, routeRefusal } from "./routes.js";
 export type { PluginRouteDispatchInput, PluginRouteMatch } from "./routes.js";
 export { createPluginInputsClient, createPluginOutputsClient, portArtifactId } from "./services.js";
 export type { PluginWiringServicesInput } from "./services.js";

@@ -374,7 +374,11 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
     for (const capability_id of capabilities) {
       const response = await f.request(prefix + "/api/host/plugin-page-actions", {method: "POST", headers, body: {reference: {capability_id}, input: {}}});
       assert.equal(response.status, 200, await response.clone().text());
-      const result = await response.json(); assert.equal(result.view.phase, "waiting"); assert.match(result.html, /data-phase="waiting"/);
+      // The pinned comparison stays structured for both callers. The Diff frame test exercises the waiting view.
+      const result = await response.json();
+      assert.equal(result.view.phase, "waiting");
+      assert.deepEqual(result.view.rows, []);
+      assert.equal(Object.hasOwn(result, "html"), false);
     }
     assert.equal((await f.request(prefix + "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", {headers})).status, 403);
     // SYS-15-U7 / C-10: each plugin runs in its own isolated frame without `embedded_plugins`;

@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "./dom.js";
-import type { Api, Lifetime, Translate } from "./types.js";
+import { el } from "./dom.js";
+import type { Api, Lifetime, PagePorts, Translate } from "./types.js";
 export interface InputValue { draft: string; question_drafts: Record<string, unknown> }
 interface InputBase extends InputValue { revision: number }
 interface InputState { base: InputBase | null; overwritten: InputBase | null; generation: number; inFlight: { value: InputValue } | null }
@@ -10,13 +10,13 @@ interface InputPorts {
  path: (id: string) => string; storageKey: (id: string) => string;
  localDraft: (id: string) => string | undefined; localQuestions: (id: string) => Record<string, unknown> | undefined;
  replace: (id: string, value: InputValue) => void; note: HTMLElement;
- status: (text: string, bad?: boolean) => void; translate: Translate; editing: (id: string) => boolean;
+ status: PagePorts["status"]; translate: Translate; editing: (id: string) => boolean;
 }
 export function codingInputs(ports: InputPorts) {
  const {lifetime,root,current,api,path,storageKey,localDraft,localQuestions,replace,note,status}=ports,states=new Map<string, InputState>();
  // A window keeps only words the service has not confirmed (browser/draft.ts): keeping none, its words are the confirmed ones.
  const local=(id: string)=>({draft:localDraft(id)??baseFor(id).base?.draft,question_drafts:localQuestions(id)});
- const readText=ports.translate,notify=(text: string,bad?: boolean)=>status(text,bad);
+ const readText=ports.translate;
  const copy=<T>(value: T): T=>structuredClone(value),shape=(value: Partial<InputValue>)=>JSON.stringify({draft:value.draft,question_drafts:value.question_drafts||{}});
  const saved=(value: InputSnapshot): InputBase=>({draft:value.draft||'',question_drafts:copy(value.question_drafts||{}),revision:value.input_revision});
  const valid=(value: unknown): value is InputBase=>!!value&&typeof value==="object"&&"revision" in value&&typeof value.revision==="number"&&"draft" in value&&"question_drafts" in value&&Number.isSafeInteger(value.revision)&&value.revision>=0&&typeof value.draft==='string'&&!!value.question_drafts&&typeof value.question_drafts==='object'&&!Array.isArray(value.question_drafts);
@@ -55,7 +55,6 @@ export function codingInputs(ports: InputPorts) {
    ack(id,result.input_revision,value);
    return result;
   }
-  catch(error){throw new Error(errorMessage(error),{cause:error});}
   finally{if(state.inFlight===pending)state.inFlight=null;}
  };
  const undo=async()=>{
@@ -66,9 +65,9 @@ export function codingInputs(ports: InputPorts) {
   baseFor(id).overwritten=null;
   replace(id,copy({draft:prev.draft,question_drafts:prev.question_drafts}));
   notice(id);
-  notify(uiText.text('coding.input.undone'));
+  status(uiText.text('coding.input.undone'));
  };
- lifetime.listen(root,'click',event=>{if(event.target instanceof Element&&event.target.closest('[data-coding-input-undo]'))void undo().catch(error=>{if(lifetime.alive)notify(errorMessage(error),true);});});
+ lifetime.listen(root,'click',event=>{if(event.target instanceof Element&&event.target.closest('[data-coding-input-undo]'))void undo().catch(error=>{if(lifetime.alive)status({error});});});
  return {
   write,notice,premise:(id: string)=>baseFor(id).generation,confirmed:(id: string)=>baseFor(id).base?.draft,
   observe(id: string,value: InputSnapshot){const incoming=saved(value);if(!valid(incoming))throw new Error(readText('coding.input.unreadable'));const state=baseFor(id),mine=local(id),base=state.base;

@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "./dom.js";
+import { el } from "./dom.js";
 import { hue, svg } from "./taskboard-format.js";
 import { rowTools } from "./taskboard-tools.js";
 import type { BoardRow, RowView, StateMark } from "./taskboard-types.js";
@@ -126,7 +126,7 @@ export function drawRow(view: RowView, row: BoardRow, depth: number, owner: stri
   if (row.hint) main.title = row.hint;
   if (row.label) main.append(el("span", row.label, "coding-board-key"));
   main.append(el("strong", row.title));
-  ports.lifetime.listen(main, "click", () => void ports.navigate(owner, row.target).catch(error => ports.status(errorMessage(error), true)));
+  ports.lifetime.listen(main, "click", () => void ports.navigate(owner, row.target).catch(error => ports.status({ error })));
   lead.append(main);
   if (row.points) {
     const badge = el("span", row.points.text, "coding-plan-points");

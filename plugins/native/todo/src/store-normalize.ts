@@ -7,6 +7,7 @@ import { todoErrors } from "./error.js";
 import { text } from "./store-support.js";
 import type { TodoAccess } from "./store-types.js";
 import type { TodoCreateInput, TodoFields, TodoLinkInput } from "./action-schema.js";
+import { showsText } from "./visible-text.js";
 
 export const EDITABLE: readonly TodoEditableField[] = ["title", "notes", "due_date", "due_time", "planned_date", "remind_at", "important", "waiting"];
 
@@ -16,7 +17,7 @@ export function normalizeFields(patch: TodoFields, current: TodoItem | null, acc
   const out: { -readonly [K in keyof NormalizedFields]: NormalizedFields[K] } = {};
   if (patch.title !== undefined) {
     const title = String(patch.title).trim();
-    if (!title) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
+    if (!showsText(title)) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
     out.title = title;
   }
   if (patch.notes !== undefined) {

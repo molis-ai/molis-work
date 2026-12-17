@@ -6,6 +6,7 @@ import { EDITABLE, normalizeFields, normalizeOpen, normalizeSources } from "./st
 import { text } from "./store-support.js";
 import { todoRequestKey, type TodoAccess, type TodoRead } from "./store-types.js";
 import type { TodoCreateInput, TodoFields, TodoLinkChange, TodoLinkInput } from "./action-schema.js";
+import { showsText } from "./visible-text.js";
 
 /** The single-todo writes: each is one change on one todo, recorded in its history. */
 export abstract class TodoStoreWrites extends TodoStoreBase {
@@ -45,7 +46,7 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
       updated_at: at,
       revision: 1,
     };
-    if (!item.title) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
+    if (!showsText(item.title)) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
     if (item.due_time && !item.due_date) throw todoErrors.invalid("A due time requires a due date", { key: "todo.error.due-date-required" });
     const changeId = crypto.randomUUID();
     this.transaction(() => {
@@ -144,7 +145,7 @@ export abstract class TodoStoreWrites extends TodoStoreBase {
     const notes = typeof patch.notes === "string" && stale ? mergeLines({ base: read.notes, mine: patch.notes, theirs: current.notes }) : null;
     const merged: TodoFields = { ...patch, ...(typeof patch.title === "string" ? { title: title.text } : {}), ...(notes ? { notes: notes.text } : {}) };
     let next: TodoItem = { ...current, ...normalizeFields(merged, current, access) };
-    if (!next.title) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
+    if (!showsText(next.title)) throw todoErrors.invalid("A to-do needs a title", { key: "todo.error.title-empty" });
     if (next.due_time && !next.due_date) throw todoErrors.invalid("A due time requires a due date", { key: "todo.error.due-date-required" });
     next = { ...next, other_title: title.other, notes_marks: liveMarks(next.notes, [...current.notes_marks, ...(notes?.marks ?? [])]) };
     const before: Record<string, unknown> = {}, after: Record<string, unknown> = {};

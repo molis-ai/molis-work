@@ -132,12 +132,12 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
     else if (target.kind === "task" || target.kind === "job") collapse(page);
     else if (target.kind === "none") collapse(page);
     return true;
-  } catch {
+  } catch (error) {
     if (signal?.aborted) return false;
     // A read that failed after a later one began says nothing of its own: the later read draws the page, or says it could not.
     if (turn !== page.refreshing) return superseded(page, preserveConfirmation);
-    if (preserveConfirmation) throw new Error(uiText.text("schedule.error.refresh"));
-    host.showToast(uiText.text("schedule.error.refresh"), true);
+    if (preserveConfirmation) throw error;
+    page.failure(error, uiText.text("schedule.error.refresh"), { retry: () => void refreshStage(page, openId, kind, false, false) });
     return false;
   }
 }

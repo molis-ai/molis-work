@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { TestContext } from "node:test";
 import vm from "node:vm";
-import { GIT_CLIENT_FACTORY_SCRIPT, gitManifest } from "@molis-ai/molis-work-plugin-git";
-import { chinesePagePacks, pageTextScriptForPacks } from "./page-text-packs.js";
+import { gitManifest } from "@molis-ai/molis-work-plugin-git";
+import { pageClientScript } from "./page-client-script.js";
+import { pageRequest } from "./page-request.js";
+import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./page-text-packs.js";
 
-// Run the shipped Git client against its real panel markup without starting a browser.
+// Run the shipped Git module in an empty frame and let it draw both panels.
 
 const VOID_TAGS = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
@@ -158,6 +160,12 @@ class MiniElement {
   get parentElement(): MiniElement | null { return this.parentNode && this.parentNode.tagName !== "#FRAGMENT" ? this.parentNode : null; }
   get children(): MiniElement[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
   get childElementCount(): number { return this.children.length; }
+  set innerHTML(html: string) { this.replaceChildren(...parseMiniHtml(html, this.onMutate)); }
+  // The SDK's content renderer walks the comparison's elements and attributes before displaying it.
+  get localName() { return this.tagName.toLowerCase(); }
+  readonly namespaceURI = "http://www.w3.org/1999/xhtml";
+  get attributes() { return Array.from(this.attrs, ([name, value]) => ({ name, value, namespaceURI: null })); }
+  removeAttributeNode(attribute: { name: string }) { this.removeAttribute(attribute.name); }
   get nextElementSibling(): MiniElement | null {
     const siblings = this.parentNode?.children ?? [];
     const index = siblings.indexOf(this);
@@ -309,10 +317,12 @@ export async function waitUntil(predicate: () => boolean, what: string) {
 }
 
 export function mountGitClientHarness(
-  t: TestContext, markup: string,
+  t: TestContext,
   reply: (path: string, method: string, body: Record<string, unknown> | undefined, query: URLSearchParams) => unknown | Promise<unknown>,
-  options: { holdNextShow?: () => boolean; onShowBlocked?: () => Promise<void> } = {},
+  options: { locale?: "zh" | "en" | "ja"; holdNextShow?: () => boolean; onShowBlocked?: () => Promise<void> } = {},
 ) {
+  const locale = options.locale ?? "zh";
+  const packs = ["workbench", "git"].map(owner => shippedPagePack(owner, locale));
   const observers = new Set<() => void>();
   let mutationQueued = false;
   const notifyMutated = () => {
@@ -324,8 +334,6 @@ export function mountGitClientHarness(
   const body = new MiniElement("body", notifyMutated);
   const root = new MiniElement("section", notifyMutated);
   root.setAttribute("data-work-surface", gitManifest.plugin_uuid);
-  root.setAttribute("data-companion", gitManifest.plugin_uuid);
-  root.append(...parseMiniHtml(markup, notifyMutated));
   body.append(root);
 
   const requests: string[] = [], aborted: string[] = [];
@@ -368,7 +376,7 @@ export function mountGitClientHarness(
   };
   t.after(() => { alive = false; setVisible(false); lifeController.abort(); });
 
-  const molisWorkRequest = async (url: string, init: { method?: string; body?: Record<string, unknown>; signal?: AbortSignal } = {}) => {
+  const route = async (url: string, init: { method?: string; body?: Record<string, unknown>; signal?: AbortSignal } = {}) => {
     const method = (init.method ?? "GET").toUpperCase();
     const parsed = new URL(url, "http://127.0.0.1");
     const key = `${method} ${parsed.pathname}`;
@@ -399,7 +407,7 @@ export function mountGitClientHarness(
   }
   const fakeDocument = {
     body,
-    documentElement: { lang: "zh" },
+    documentElement: { lang: locale },
     createElement: (tag: string) => {
       if (tag !== "template") return new MiniElement(tag, notifyMutated);
       const content = new MiniElement("#FRAGMENT");
@@ -410,7 +418,6 @@ export function mountGitClientHarness(
     querySelector: (sel: string) => body.querySelector(sel),
     querySelectorAll: (sel: string) => body.querySelectorAll(sel),
   };
-  Object.assign(root.querySelector("[data-git-diff]")!, { ownerDocument: fakeDocument });
 
   const sandbox: Record<string, unknown> = {
     document: fakeDocument,
@@ -418,8 +425,12 @@ export function mountGitClientHarness(
     HTMLElement: MiniElement,
     Element: MiniElement,
     MutationObserver: FakeMutationObserver,
-    // The shared failure view says the page's own fallback here; what it says for each code is the request client's own test.
-    molisWorkRequest: Object.assign(molisWorkRequest, { show: (node: MiniElement, _failure: unknown, fallback = "") => { node.textContent = fallback; } }),
+    molisWorkRequest: pageRequest({
+      origin: "http://127.0.0.1", token: () => "page", newKey: randomUUID, readText: pageTextForPacks(locale, packs),
+      fetch: async (url, init) => Response.json(await route(url, {
+        method: init.method, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined, signal: init.signal,
+      })),
+    }, fakeDocument.createElement),
     crypto: { randomUUID, subtle: globalThis.crypto.subtle },
     URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder,
     Uint8Array, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
@@ -428,8 +439,8 @@ export function mountGitClientHarness(
   sandbox.window = sandbox;
   sandbox.globalThis = sandbox;
   const ctx = vm.createContext(sandbox);
-  vm.runInContext(pageTextScriptForPacks("zh", chinesePagePacks("git")), ctx);
-  const factory = vm.runInContext(`(${GIT_CLIENT_FACTORY_SCRIPT})`, ctx) as (host: unknown) => unknown;
+  vm.runInContext(pageTextScriptForPacks(locale, packs), ctx);
+  const factory = vm.runInContext(pageClientScript("git"), ctx) as (host: unknown) => unknown;
 
   const host = {
     root,
@@ -437,7 +448,6 @@ export function mountGitClientHarness(
     route: (path: string) => path,
     pluginRoute: (path: string) => "/git" + path,
     headers: () => ({}),
-    openPlugin: () => {},
     mountPluginClient,
     onRefresh: (handler: () => unknown) => { refreshHandlers.add(handler); return () => refreshHandlers.delete(handler); },
     drafts: {
@@ -458,6 +468,7 @@ export function mountGitClientHarness(
     },
   };
   factory(host);
+  Object.assign(root.querySelector("[data-git-diff]")!, { ownerDocument: fakeDocument });
 
   const q = (selector: string) => {
     const found = root.querySelector(selector);

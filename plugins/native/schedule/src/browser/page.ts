@@ -1,3 +1,4 @@
+import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import type { OperationReview, ScheduleHost, Translate } from "./types.js";
 
@@ -7,6 +8,7 @@ const uiText = globalThis.t;
 export interface SchedulePage {
   readonly host: ScheduleHost;
   readonly readText: Translate;
+  readonly failure: ReturnType<typeof createFailureToast>;
   readonly workbench: HTMLElement;
   readonly list: HTMLElement;
   /** The new/edit form, in the detail pane where a task's detail goes. */
@@ -38,7 +40,7 @@ export function createPage(host: ScheduleHost): SchedulePage | null {
   const workbench = document.querySelector<HTMLElement>("[data-schedule-workbench]"), list = document.querySelector<HTMLElement>("[data-schedule-list]");
   if (!workbench || !list) return null;
   return {
-    host, readText: uiText.text, workbench, list,
+    host, readText: uiText.text, workbench, list, failure: createFailureToast(workbench, host.scope),
     pane: required(workbench, "[data-schedule-create-pane]"),
     form: required<HTMLFormElement>(workbench, "[data-schedule-create-form]"),
     errorEl: required(workbench, "[data-schedule-create-error]"),

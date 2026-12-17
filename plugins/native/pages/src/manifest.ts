@@ -26,6 +26,7 @@ export const pagesManifest: PluginManifest = {
   presentation: pagesPresentation,
   name: "Pages", name_text: { key: "pages.directory.name" },
   summary: "Write documents and export them to Markdown or PDF.", summary_text: { key: "pages.directory.summary" },
+  market: { category: "write" },
   // Offered to other Agents for business work; bodies in ./skills.ts.
   methods: pagesSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
   publisher: { publisher_id: "molis" },

@@ -411,7 +411,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.equal(await child.evaluate("document.querySelector('[data-field=text]').value"), "");
   const tab = `.tab-item[data-tab-kind=plugin][data-plugin=${JSON.stringify(surface)}]`;
   await b.waitFor(`document.querySelector(${JSON.stringify(tab)})?.querySelector('.tab-item-name')?.textContent === '读书摘记'`);
-  assert.equal(await b.evaluate(`document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent`), "待办");
+  assert.equal(await b.evaluate(`document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').textContent`), "待办");
   const address = await b.evaluate<string>("location.href");
   // The project home is composed when it is shown, so this window holds none of it; SCS-12 FSS-34 (surface-home-workbench) switches the shown home's owners' words.
   const selectLanguage = await chooseEnglishInSettings(t, b);
@@ -426,7 +426,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   await child.click("[data-record-id] [data-select]");
   await child.waitFor("document.querySelector('[data-detail-open] .detail-meta span')?.textContent === 'Visibility · Personal'");
   assert.equal(await child.evaluate("document.querySelector('[data-detail-open] h2').textContent"), "保存摘记");
-  assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2').nextElementSibling.textContent,
+  assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
   ["Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
   const deletionLabel = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify("/api/settings/projects/" + b.projectId + "/delete-scope")}, {control:true})
@@ -434,7 +434,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.ok((await deletionLabel()).includes("Reading notes"), "the project's deletion list uses the installed release's words");
   // ja: this package declares only zh and en, so it uses its default (zh) while the shell is in ja.
   await selectLanguage("ja");
-  await b.waitFor(`document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h2')?.textContent === 'ToDo'`, 25000);
+  await b.waitFor(`document.documentElement.lang === 'ja' && document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3')?.textContent === 'ToDo'`, 25000);
   assert.ok((await deletionLabel()).includes("读书摘记"), "the deletion list uses the same fallback as the plugin");
   await child.waitFor("document.querySelector('h1')?.textContent === '读书摘记' && !!document.querySelector('[data-record-id]')", 25000);
   assert.deepEqual(await child.evaluate("[document.querySelector('[type=submit]').textContent, document.querySelector('[data-record-id]').innerText.includes('保存摘记')]"), ["保存摘记", true]);

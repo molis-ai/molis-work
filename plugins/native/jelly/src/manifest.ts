@@ -10,6 +10,7 @@ import { JELLY_OVERVIEW } from "./overview.js";
 import { JELLY_DATABASE } from "./database.js";
 export const jellyManifest: PluginManifest = {
   summary: "Manage calendar events and tasks, weekly recurrences, categories and notes with or without a date.", summary_text: { key: "jelly.directory.summary" },
+  market: { category: "plan" },
   plugin_uuid: JELLY_PLUGIN_ID, name: "Jelly", name_text: { key: "jelly.directory.name" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

@@ -361,7 +361,13 @@ async function scheduledTasks(t: TestContext, count: number) {
   return { browser, child, plugin, projectId, actions, caller, time };
 }
 
-test("Schedule returns to the list when the plugin tab is clicked during a pending record jump", { timeout: 120_000 }, async t => {
+test("Schedule returns to the list when the plugin tab is clicked during a pending record jump", { timeout: 120_000 },
+  t => interruptJump(t, false));
+
+test("Schedule lets a key in the page cancel an unfinished quiet restore", { timeout: 120_000 },
+  t => interruptJump(t, true));
+
+async function interruptJump(t: TestContext, quiet: boolean) {
   const page = await scheduledTasks(t, 51); if (!page) return;
   const { browser, child, plugin, projectId, actions, caller } = page;
   const first = await actions.invoke(caller, scheduleActions.list, {});
@@ -376,15 +382,35 @@ test("Schedule returns to the list when the plugin tab is clicked during a pendi
   await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*${scheduleStage(projectId)}?*cursor=*`, requestStage: "Response" }] }, browser.sessionId);
   try {
     await browser.navigate(() => browser.command("Page.navigate", {
-      url: `${browser.origin}/projects/${projectId}/?openPlugin=${plugin}&openRecord=${target.task_id}`,
+      url: `${browser.origin}/projects/${projectId}/?openPlugin=${plugin}` + (quiet ? "" : `&openRecord=${target.task_id}`),
     }, browser.sessionId));
+    if (quiet) {
+      await browser.surfaceReady(plugin);
+      await child.waitFor("document.querySelector('[data-schedule-new]')?.checkVisibility()");
+      await browser.command("Page.bringToFront", {}, browser.sessionId);
+      await child.evaluate("document.querySelector('[data-schedule-new]').focus()", undefined, "person");
+      await child.waitFor("document.hasFocus() && document.activeElement.matches('[data-schedule-new]')");
+      assert.equal(await browser.evaluate(`!document.dispatchEvent(new CustomEvent("molis-work:open-record", {
+        cancelable: true, detail: { surface: "${plugin}", request: { id: "${target.task_id}", reason: "restore" },
+          reply: shown => { window.restoredTask = shown; } }
+      }))`), true);
+    }
     await child.waitFor("document.querySelector('[data-schedule-more]')?.disabled", 20_000);
     const requestId = await held.promise;
-    await child.evaluate(`document.addEventListener("molis-work:select-item", event => {
-      if (event.detail.intent === "reset") window.returnedToList = true;
-    }, true)`);
-    await browser.click(`[data-tab-kind="plugin"][data-plugin="${plugin}"] .tab-item-trigger`);
-    await child.waitFor("window.returnedToList");
+    if (quiet) {
+      await child.evaluate(`document.addEventListener("keydown", e => { if (e.isTrusted) window.pressed = e.key; }, { once: true })`);
+      for (const type of ["keyDown", "keyUp"]) {
+        await browser.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, browser.sessionId);
+      }
+      await child.waitFor("window.pressed === 'Tab'");
+      await browser.waitFor("window.restoredTask === false");
+    } else {
+      await child.evaluate(`document.addEventListener("molis-work:select-item", event => {
+        if (event.detail.intent === "reset") window.returnedToList = true;
+      }, true)`);
+      await browser.click(`[data-tab-kind="plugin"][data-plugin="${plugin}"] .tab-item-trigger`);
+      await child.waitFor("window.returnedToList");
+    }
     await browser.command("Fetch.continueRequest", { requestId }, browser.sessionId);
     await browser.surfaceReady(plugin);
     await child.waitFor(`document.querySelector('${detail}') && !document.querySelector('[data-schedule-more]')`);
@@ -394,7 +420,7 @@ test("Schedule returns to the list when the plugin tab is clicked during a pendi
     stop();
     await browser.command("Fetch.disable", {}, browser.sessionId);
   }
-});
+}
 
 test("129-2 Schedule follows the list cursor and refreshes the expanded list without losing the open task", { timeout: 120_000 }, async t => {
   const page = await scheduledTasks(t, 52); if (!page) return;

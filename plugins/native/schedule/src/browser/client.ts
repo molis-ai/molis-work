@@ -19,7 +19,14 @@ export function scheduleClient(host: ScheduleHost): void {
   const { list, workbench } = page;
   wireOperation(page);
   wireForm(page);
-  let pendingTask: { id: string; markRead: boolean } | undefined;
+  let pendingTask: { id: string; quiet: boolean; markRead: boolean } | undefined;
+  // The frame stops waiting for a quiet restore on user input. A late page may add rows but must not open one.
+  const interruptRestore = (event: Event) => {
+    if (event.isTrusted && pendingTask?.quiet) pendingTask = undefined;
+  };
+  for (const type of ["pointerdown", "keydown"]) {
+    document.addEventListener(type, interruptRestore, { capture: true, signal: page.scope.signal });
+  }
   const nextPage = wireMore(page, () => reveal());
   // Keep a notice received during editing. Closing the editor or completing the write releases it. A notice while the page is
   // hidden is held by the host until it shows again.
@@ -78,7 +85,8 @@ export function scheduleClient(host: ScheduleHost): void {
     if (itemId === null && detail?.intent === "reset") pendingTask = undefined;
     if (typeof itemId !== "string" || !itemId) return;
     event.preventDefault();
-    pendingTask = { id: itemId, markRead: detail?.quiet !== true && detail?.intent !== "restore" };
+    const quiet = detail?.quiet === true;
+    pendingTask = { id: itemId, quiet, markRead: !quiet && detail?.intent !== "restore" };
     reveal();
   });
   const pending = sessionStorage.getItem(OPEN_KEY);

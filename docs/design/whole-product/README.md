@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | 91-0c 列表、多选和 @ | 左边的目录、整页列表、分组、筛、键盘（上下走、回车开、X 勾上、Esc 回整页）。@ 一张表分两组：交给谁、带上什么。勾上几份后，动作收进输入框。目录由 91B-1 落地 | `dirc-off` `dirc` `dir` `list-full` `list-status` `list-fold` `list-todo` `pages` `mention` `tagged` `long` `slash` `many` |
 | 91-2T 任务板（用户 2026-12-15 定稿，[需求](../../../specs/conversation-execution-ui/spec.md#conversation-board-placement)） | 只讲办到哪了：一行一件，只有字和一列记号，办完的灰、在办的深、等你的一个橙点；没有总数、结果、下一步和按钮。办完的和没轮到的段各收成一行，只展开在办的。助理的板在对话旁边，Coding 的在右边那一列撑满；旁边放不下时，对话末尾留一句，点它看板。点一件，在这条对话自己的标签里看它的过程，左上角是路径；交给 Coding 的也先在这里看，再分屏打开；等你的去原来那张卡。进展只在板上说一遍，对话正文不再抄一份清单；框里的状态圆和事项清单也只算眼前这段对话 | `tb` `tb-live` `tb-talk` `tb-run` `tb-code` `tb-split` `tb-deep` `tb-coding` `tb-coding-open` `tb-you` `tb-long` `tb-long-deep` `tb-none` `tb-narrow` `tb-tab` `tb-bad` `tb-odd` `tb-off` `tb-err` |
-| 111-3a 空间、发布与引用（2026-12-17 按[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105) 重做，[做法](#space-publish)） | 个人空间排第一，第一次打开直接进去；一行随手记，后面选存到哪。发布和引用都在左边目录：个人空间看到想发的放进「待发布」，攒够了选一次项目、一起发；项目里的引用是目录里单独一组，正文只读，先看改了什么再换，想改就另存 | `me-first` `me` `switch` `jot` `pick-pub` `pick-far` `publish` `publish-many` `publish-part` `publish-lost` `uses` `withdraw` `ref` `ref-look` `ref-copy` `ref-gone` `ref-away` `ref-bad` `library` `disk` `disk-load`；骨架：`shell` `plug` `plug-open` `plug-find` `pack-add` `plus` `layout` `rail` `floats` `floats-fold` `side-files` `side-idea` `side-talk` `split` `stack` |
+| 111-3a 空间、发布与引用（2026-12-17 按[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105) 重做，[做法](#space-publish)） | 个人空间排第一，第一次打开直接进去；一行随手记，后面选存到哪。个人空间看到想发的点「＋」，输入框那一行就多出一个「待发布」圆圈，点开选一次项目、一起发；项目里的引用是目录里单独一组，正文只读，先看改了什么再换，想改就另存 | `me-first` `me` `switch` `jot` `pick-pub` `pick-far` `publish` `publish-many` `publish-part` `publish-lost` `uses` `withdraw` `ref` `ref-look` `ref-copy` `ref-gone` `ref-away` `ref-bad` `library` `disk` `disk-load`；骨架：`shell` `plug` `plug-open` `plug-find` `pack-add` `plus` `layout` `rail` `floats` `floats-fold` `side-files` `side-idea` `side-talk` `split` `stack` |
 | 114-2 创作台 | 一句话开始，最多问两句，三个样子挑一个；谁在搭哪块看得见，搭好的先能点；试用时要真做的事只列出来；验收分「行的、修过的、要你试的」 | `studio` `studio-ask` `studio-pick` `studio-make` `studio-qa` `studio-code` `studio-install` |
 | 115-1 Coding 日常 | 主路径四样：标准或 Goal、联网、旁问、分叉。任务板见 91-2T。重启后本地的自己核对，对外发没发出去要你定，定之前只看不写 | `coding` `goal` `recover` `net` `approve-out` `approve-box` `hooks` `browser` `browser-ai` `computer-ask` `computer` `fork` `btw` `outside` `handoff` |
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
@@ -61,19 +61,20 @@
 
 `b-publish.js` 里放进待发布、发布、换版、另存、撤回改的是同一份状态，在个人空间发出去，换到项目里就能看到。内容、时间和断线是模拟的，规则照已合入的 [111-1 引擎](../../../specs/unified-partition-plugins/publish-and-reference.md)。日文只有这一批的屏写全。
 
-**左边这一列有三面**（用户 2026-12-17 定，[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）
+**挑在哪，发在哪**（用户 2026-12-17 定，[决定 105](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）
 
-| 这一面 | 放什么 |
+| 在哪 | 做什么 |
 | --- | --- |
-| 目录 | 个人空间里，能发布的行指到就有「＋」，放进去留一个勾；眼前这一行一直有。最下面常驻一行「待发布」和份数 |
-| 待发布 | 上次没送完的、这次要发的、一起发给哪些项目、「发布」按钮。这一列稍宽一点，正文不动 |
-| 发过的 | 先选哪一份，再看每一版去了哪、谁在用；撤回在版本上 |
+| 左边目录、正文页头 | 只管挑。能发布的行指到就有「＋」，放进去留一个勾；眼前这一行一直有。目录收着时用页头的 |
+| 输入框那一行的圆圈 | 挑了东西才出现，带份数，排在最左，别的圆圈不动。全拿掉或发完就消失。手机上排在三个圆圈后面 |
+| 点圆圈弹出的窗口 | 这几份、一起发给哪些项目、「发布」按钮、每一件的结果，都在这里。正文和目录不动 |
+| 原件页头「在几个项目里」 | 点开看每一版去了哪、谁在用；撤回在版本上。个人空间首页「发布出去的」每一行也能点 |
 
-- **放进去的是原件。** 点发布时才固定版本，在那之前继续改都算数。没发的一直留着，换空间、关掉再开都在；发出去的移走；没送到的留在「上次没送完」，只补那一件、那一版。
+- **放进去的是原件。** 点发布时才固定版本，在那之前继续改都算数。没发的一直留着，换空间、关掉再开都在；窗口关了不影响。
 - **选一次项目，几份都发给它们。** 默认勾上的是每一份都在用的项目；自己取消过的，这次不再替人勾回来。
-- **目录收着时**，页头也能放，左上角的按钮上带份数。项目里有新版引用时，那里是一个蓝点。
-- **项目里的引用**是目录里单独一组「来自个人空间」，不管眼前开着哪个插件都在；没有引用就不出现这一组，没读到会说没读到。点开在正文区读，换版、看改动、另存都在那一页。
-- **右边那一列和右下角六格不变。** 发布和引用不再占那里。
+- **窗口关着也在发。** 圆圈转着；发完说一声。没送到的圆圈留着，数字换成黄色，点开只补那一件、那一版。断线时写「?」，先查再说。
+- **项目里的引用**是目录里单独一组「来自个人空间」，不管眼前开着哪个插件都在；没有引用就不出现这一组，没读到会说没读到。目录收着时，左上角的按钮用一个蓝点说有新版。点开在正文区读，换版、看改动、另存都在那一页。
+- **右边那一列和右下角六格不变。** 发布和引用不在那里。
 
 **和 12 月 14 日初版相比还改了什么**
 

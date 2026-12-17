@@ -126,7 +126,7 @@
 | 标签页与标签组 | 沿用既有对象身份、插件组、手动组、固定标签和当前项，统一激活、返回、关闭、撤销与恢复；一起优化信息层级和 UI |
 | 底栏与其他入口 | 打开或召回同一工作台中的内容，通过公共打开／激活操作定位标签；不在底栏、主区和右栏分别维护一份打开状态 |
 | 内容提供方 | 插件管理自己的内容、草稿、滚动位置、业务状态与公开能力；工作台只管位置、焦点和导航，移动或收起视图不改变业务对象和执行任务 |
-| [全局目录与发布引用](../product-experience-polish/spec.md#workbench-directory) | 由 `91B-1` 和 `111-3a` 接入。空间与事项沿用[工作台入口](../work-line/spec.md#workbench-entry-layout)。「布局」控制全工作台共用的目录，分屏不复制。目录在个人空间提供「待发布」，在项目列出引用（[决定 105](../post-anticorruption-roadmap/reference/decisions.md#decision-105)） |
+| [全局目录与发布引用](../product-experience-polish/spec.md#workbench-directory) | 由 `91B-1` 和 `111-3a` 接入。空间与事项沿用[工作台入口](../work-line/spec.md#workbench-entry-layout)。「布局」控制全工作台共用的目录，分屏不复制。个人空间在目录里挑、从「待发布」圆圈发出去，项目在目录里列出引用（[决定 105](../post-anticorruption-roadmap/reference/decisions.md#decision-105)） |
 
 具体要求：
 

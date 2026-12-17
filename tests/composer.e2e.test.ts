@@ -543,9 +543,23 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   await page.evaluate("globalThis.composerHandle.insert('！')");
   assert.notEqual((await state()).state, "failed", "inserting is an edit after a failed send");
   await page.wait(`localStorage.getItem(${JSON.stringify(draftKey)}) !== null`);
-  await page.evaluate(`document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { came: [], gone: [${JSON.stringify(mount.id)}], next: document, failed: false } }))`);
+  // Remove one owner while both boxes have edits waiting to be written. Destroy flushes those edits synchronously.
+  const otherKey = `mw.composer.draft:${encodeURIComponent(project.project_id)}:${encodeURIComponent(source.id)}:comment:c1`;
+  await page.evaluate(`(() => {
+    const root = document.body.appendChild(document.createElement("div"));
+    root.dataset.pluginOwner = ${JSON.stringify(source.id)};
+    globalThis.otherComposer = window.molisComposer(root, {
+      kind: "plain", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, entry: "comment", draft: { conversation: "c1" },
+      submit: async () => ({ state: "sent" }),
+    });
+    otherComposer.insert("另一份未发送的评论");
+    composerHandle.insert("刚刚输入");
+    document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { came: [], gone: [${JSON.stringify(mount.id)}], next: document, failed: false } }));
+  })()`);
   assert.equal(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null);
-  await page.evaluate("globalThis.composerHandle.destroy()");
+  await page.evaluate("globalThis.composerHandle.destroy(); globalThis.otherComposer.destroy()");
+  assert.equal(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null, "a pending edit must not restore a removed plugin's draft");
+  assert.equal(await page.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(otherKey)})).text`), "另一份未发送的评论");
   // UIC-10 §3.4: at start the Workbench sends its draft keys (never their text) once; those of a project no longer in the Home go,
   // a framed page's among them; this project's own stays.
   const deleted = `mw.composer.draft:p-deleted:${encodeURIComponent(mount.id)}:comment:c1`, framed = `molis-plugin-page:h:${mount.id}:p-deleted:${deleted}`;

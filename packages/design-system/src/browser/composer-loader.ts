@@ -131,6 +131,7 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
     if (edited !== undefined && field) state.selection = { text: edited, range: [field.selectionStart, field.selectionEnd, field.selectionDirection] };
     if (field) { field.value = ""; field.disabled = false; }
   };
+  memory.onRemoval(first.signal, destroy);
   pending.set(root, destroy);
   return {
     ready: prepare,

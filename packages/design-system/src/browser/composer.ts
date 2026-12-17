@@ -36,7 +36,7 @@ let count = 0;
 
 interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: ComposerSender }
 
-const mount: ComposerMount = (root, options, { state, edits }, composition) => {
+const mount: ComposerMount = (root, options, { state, edits, onRemoval }, composition) => {
   instances.get(root)?.();
   const life = new AbortController(), basics = composerBasics(options);
   if (!root.querySelector(".mw-composer")) root.innerHTML = renderComposer(firstScreen(basics, ""));
@@ -98,6 +98,7 @@ const mount: ComposerMount = (root, options, { state, edits }, composition) => {
     if (carried.length) { carried = []; options.onMaterials?.(); }
     if (instances.get(root) === release) instances.delete(root);
   }
+  onRemoval(life.signal, release);
   instances.set(root, release);
   c.paint(true);
 

@@ -1,6 +1,6 @@
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { ComposerDraftAdapter, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { composerDraft, composerDraftKey } from "../composer-rules.js";
+import { composerDraft, composerDraftKey, staleComposerDrafts } from "../composer-rules.js";
 import type { Composer, EditorSnapshot } from "./composer-state.js";
 
 function owner(root: HTMLElement, options: ComposerOptions) {
@@ -37,8 +37,9 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
     const text = pending; pending = undefined;
     return write(text);
   };
+  const discard = () => { clearTimeout(timer); pending = undefined; };
   return {
-    local, adapter, flush,
+    local, adapter, flush, discard,
     get edited() { return edited; },
     observe(signal: AbortSignal, update: (failed: boolean) => void) {
       status = update;
@@ -50,7 +51,7 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
       edited = true; pending = text; clearTimeout(timer);
       timer = window.setTimeout(flush, 500);
     },
-    clear(sent: boolean) { edited = true; clearTimeout(timer); pending = undefined; void write("", sent); },
+    clear(sent: boolean) { edited = true; discard(); void write("", sent); },
   };
 }
 
@@ -73,5 +74,23 @@ export function composerMemory(root: HTMLElement, options: ComposerOptions) {
     if (typeof key === "string") here.local.set(key, state);
     else if (key) here.owned.set(key, state);
   }
-  return { state, edits: composerEdits(root.ownerDocument, key, state) };
+  const { local } = here, document = root.ownerDocument;
+  const edits = composerEdits(document, key, state);
+  // The document sweep removes stored drafts. Retire their in-memory owners
+  // before teardown can flush a pending edit back into the removed installation.
+  function onRemoval(signal: AbortSignal, close: () => void) {
+    if (typeof key !== "string") return;
+    document.addEventListener("molis-work:plugins-changed", (event) => {
+      const project = document.body.dataset.projectId || "home";
+      for (const install of (event as CustomEvent<{ gone?: string[] }>).detail?.gone ?? []) {
+        const removed = staleComposerDrafts(local.keys(), { project, install });
+        for (const old of removed) {
+          local.get(old)!.submitted = undefined;
+          local.delete(old);
+        }
+        if (removed.includes(key)) { edits.discard(); close(); }
+      }
+    }, { capture: true, signal });
+  }
+  return { state, edits, onRemoval };
 }

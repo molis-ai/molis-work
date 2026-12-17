@@ -1,5 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "../dom.js";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { StatusMessage } from "../types.js";
+import { showFailure } from "../dom.js";
 import type { Page } from "./page.js";
 
 /** The answer of the Host to a refused request: the Host's `code`, the HTTP `status`, and what it said. */
@@ -30,8 +32,8 @@ export async function api<Answer = unknown>(page: Page, path: string, method: Ht
   } catch (error) {
     const refused = refusalOf(error);
     const said = method === "GET" && refused ? host.readRefusal?.(refused.status ?? 0, refused.code) : undefined;
-    if (said && refused) throw Object.assign(new Error(said), { code: refused.code, status: refused.status, body: refused.body });
-    throw error instanceof Error ? error : new Error(errorMessage(error));
+    if (said && refused) refused.message = said;
+    throw error;
   }
 }
 
@@ -41,10 +43,14 @@ export function sessionPath(id: string, run?: string): string {
 }
 
 /** Says something under the header; an error is marked as one. */
-export function status(page: Page, message: string, error = false): void {
+export function status(page: Page, message: StatusMessage, error = false): void {
   const { lifetime, q } = page;
   if (!lifetime.alive) return;
   const node = q("[data-coding-status]");
-  node.textContent = message;
-  node.dataset.error = String(error);
+  if (typeof message === "string") node.textContent = message;
+  else {
+    if (isAbort(message.error)) return;
+    showFailure(node, message.error, message.context, message.steps);
+  }
+  node.dataset.error = String(error || typeof message !== "string");
 }

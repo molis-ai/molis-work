@@ -278,18 +278,7 @@ function rail(state: JellyState): string {
 
 export function renderCalendar(state: JellyState, noteDays: ReadonlySet<string>): string {
   if (state.load === "failed")
-    return `<div class="jelly-center">${renderEmpty({
-      icon: "circle-alert",
-      title: tx("jelly.load.failed-title"),
-      body: state.error || tx("jelly.load.failed-text"),
-      action: renderButton({
-        variant: "secondary",
-        size: "md",
-        icon: "refresh",
-        label: tx("jelly.action.retry"),
-        attrs: { "data-jelly-act": "retry" },
-      }),
-    })}</div>`;
+    return `<div class="jelly-center"><div class="mw-empty mw-empty--error" role="alert"><span class="mw-empty__mark">${icon("circle-alert")}</span><strong>${uiText("jelly.load.failed-title")}</strong><p data-jelly-load-error></p></div></div>`;
   if (state.load === "loading" && !state.loaded)
     return `<p class="jelly-muted jelly-pad">${uiText("jelly.load.opening")}</p>`;
   const view = state.mode === "week" ? week(state) : state.mode === "list" ? list(state) : month(state, noteDays);
@@ -400,7 +389,7 @@ export function renderPanel(state: JellyState, draft: Draft): string {
       <div class="jelly-field"><span>${uiText("jelly.field.category")}</span><div class="jelly-chips">${chips}</div></div>
       <label class="jelly-field"><span>${uiText("jelly.field.notes")}</span><textarea class="mw-textarea" name="notes" rows="3" placeholder="${uiText("jelly.field.notes-placeholder")}">${esc(draft.notes)}</textarea></label>
       ${scope}
-      <p class="jelly-form-error" role="alert" ${draft.error ? "" : "hidden"}>${esc(draft.error)}</p>
+      <p class="jelly-form-error" role="alert" ${draft.error ? "" : "hidden"}></p>
     </form>
     <footer>${existing ? button("jelly.item.delete", { "data-jelly-act": "delete-item" }, { icon: "trash" }) : ""}${existing && draft.kind === "task" ? button(done ? "jelly.item.reopen" : "jelly.item.complete", { "data-jelly-act": "complete-item" }, { icon: "check" }) : ""}<span class="jelly-grow"></span>
       ${button("jelly.action.cancel", { "data-jelly-act": "close" }, { variant: "secondary" })}${renderButton({ variant: "primary", size: "md", label: tx("jelly.action.save"), loading: draft.busy, attrs: { "data-jelly-act": "save-item" } })}</footer>

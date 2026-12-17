@@ -1,5 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Failure, LingguangPage, Spark, SparkSummary } from "./types.js";
 
 const uiText = globalThis.t;
@@ -9,20 +9,22 @@ export function installLoad(page: LingguangPage): void {
   const { el, s, request, api } = page;
   // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
   page.listFailed = (error) => {
+    if (isAbort(error)) return;
     el.empty.hidden = true;
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");
-    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p><button class="mw-btn mw-btn--secondary" type="button"></button>';
-    const heading = box.querySelector("strong"), text = box.querySelector("p"), retry = box.querySelector("button");
-    if (!heading || !text || !retry) return;
-    heading.textContent = uiText.text("lingguang.list.failed-title");
-    text.textContent = messageOf(error) || uiText.text("lingguang.list.failed-hint");
-    retry.textContent = uiText.text("lingguang.list.retry");
-    retry.addEventListener("click", () => {
-      retry.disabled = true;
-      void page.loadList().then(() => box.remove(), (next: unknown) => { retry.disabled = false; text.textContent = messageOf(next) || uiText.text("lingguang.list.failed-hint"); });
-    });
+    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p>';
+    const hint = box.querySelector("p")!;
+    box.querySelector("strong")!.textContent = uiText.text("lingguang.list.failed-title");
+    const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("lingguang.list.failed-hint"), { retry });
+    const retry = () => {
+      if (!box.isConnected) return;
+      const button = hint.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
+      if (button) button.disabled = true;
+      void page.loadList().then(() => box.remove(), next => { if (box.isConnected && !isAbort(next)) show(next); });
+    };
+    show(error);
     el.rowsEl.replaceChildren(box);
   };
 

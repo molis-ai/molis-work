@@ -1,5 +1,6 @@
+import { showFailure } from "../dom.js";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, fileKindExtension, format, icon, renderAlert, renderBadge, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "../dom.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";
 
@@ -97,10 +98,17 @@ export async function confirmRules(page: Page, button: HTMLButtonElement): Promi
   } catch (error) {
     // The Host's refusal carries its status and is an error; a "no" in the Host's dialog carries none and is only a note. One line
     // either way: a second try replaces the first's, and focus stays on the button the person pressed.
-    const said = errorMessage(error), refused = typeof (error as { status?: unknown }).status === "number";
+    const refused = typeof (error as { status?: unknown } | null)?.status === "number";
     const body = page.q("[data-coding-rules-body]");
     body.querySelector("[data-coding-rules-said]")?.remove();
-    if (said) body.insertAdjacentHTML("beforeend", `<p class="coding-rules__${refused ? "error" : "note"}" role="${refused ? "alert" : "status"}" data-coding-rules-said>${escapeHtml(said)}</p>`);
+    if (!isAbort(error)) {
+      const line = document.createElement("p");
+      line.className = refused ? "coding-rules__error" : "coding-rules__note";
+      line.setAttribute("role", refused ? "alert" : "status");
+      line.dataset.codingRulesSaid = "";
+      showFailure(line, error);
+      body.append(line);
+    }
     button.disabled = false;
     button.focus({ preventScroll: true });
   }

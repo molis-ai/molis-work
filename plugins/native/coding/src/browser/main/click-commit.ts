@@ -1,6 +1,6 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { listArg, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundTask } from "../../rounds.js";
-import { errorMessage } from "../dom.js";
 import type { Page } from "./page.js";
 import { api, sessionPath, status } from "./request.js";
 import type { RunView } from "./shapes.js";
@@ -21,7 +21,7 @@ function ruleDraft(_page: Page, run: RunView): string {
   return [asked, "", ...points.map(point => "- " + point), "", uiText.text("coding.commit.files"), ...files.map(file => "- " + file)].join("\n").trim();
 }
 
-interface CommitDraft { draft: string; note: string; failed: boolean; truncated: boolean }
+interface CommitDraft { draft: string; note: string; error?: unknown; truncated: boolean }
 
 /** The model drafts from every recent round that changed files (a call that costs a little); the rule draft stays as the fallback. */
 async function modelDraft(page: Page, id: string, run: RunView, fallback: string): Promise<CommitDraft | null> {
@@ -30,10 +30,10 @@ async function modelDraft(page: Page, id: string, run: RunView, fallback: string
     const [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string?, string?];
     const result = await api<{ message: string; truncated: boolean; rounds: readonly number[]; usage?: { input: number; output: number } }>(page, sessionPath(id, run.ref.run_id) + "/commit-draft", "POST", { provider_id, model_id });
     const rounds = listArg(result.rounds.map(String)), tokens = result.usage ? format.number(result.usage.input + result.usage.output) : "";
-    return { draft: result.message, truncated: result.truncated, note: result.usage ? uiText.text("coding.commit.drafted-usage", { rounds, tokens }) : uiText.text("coding.commit.drafted", { rounds, tokens }), failed: false };
+    return { draft: result.message, truncated: result.truncated, note: result.usage ? uiText.text("coding.commit.drafted-usage", { rounds, tokens }) : uiText.text("coding.commit.drafted", { rounds, tokens }) };
   } catch (error) {
-    if (!lifetime.alive) return null;
-    return { draft: fallback, truncated: false, note: uiText.text("coding.commit.draft-failed", { reason: errorMessage(error) }), failed: true };
+    if (!lifetime.alive || isAbort(error)) return null;
+    return { draft: fallback, truncated: false, note: uiText.text("coding.commit.draft-failed"), error };
   }
 }
 
@@ -59,7 +59,7 @@ function commitHandoffTarget(page: Page, run: RunView): { workspace_id: string }
 
 /** Hands the drafted message to Git, which works on the project's directory: point it at the round's own directory first. */
 async function handToGit(page: Page, run: RunView, result: CommitDraft) {
-  const { draft, note, failed, truncated } = result;
+  const { draft, note, error: draftError, truncated } = result;
   const notice = (message: string) => truncated ? `${message} ${uiText.text("coding.timeline.truncated")}` : message;
   const { directory, s } = page;
   const ownWorkspace = commitHandoffTarget(page, run);
@@ -70,19 +70,17 @@ async function handToGit(page: Page, run: RunView, result: CommitDraft) {
     if (!page.lifetime.alive || s.current !== originalSession) return;
     await useProjectWorkspace(page, ownWorkspace.workspace_id);
     directory.querySelector<HTMLElement>("[data-coding-face=files]")?.click();
-    status(page, notice(outcome === "suggested" ? uiText.text("coding.commit.suggestion-saved") : note), failed || truncated);
+    const context = notice(outcome === "suggested" ? uiText.text("coding.commit.suggestion-saved") : note);
+    status(page, draftError ? { error: draftError, context } : context, truncated);
   } catch (error) {
     if (!page.lifetime.alive || s.current !== originalSession) return;
-    status(page, notice(uiText.text("coding.commit.handoff-failed", { reason: errorMessage(error) })), true);
-    const retry = document.createElement("button");
-    retry.type = "button"; retry.className = "mw-btn mw-btn--ghost mw-btn--sm"; retry.dataset.codingCommitRetry = "";
-    retry.textContent = uiText.text("common.control.retry");
-    page.lifetime.listen(retry, "click", () => {
-      if (s.current !== originalSession) return;
-      retry.disabled = true;
-      void handToGit(page, run, result);
-    });
-    page.q("[data-coding-status]").append(" ", retry);
+    status(page, { error, context: notice(uiText.text("coding.commit.handoff-failed")), steps: {
+      retry: () => {
+        if (s.current !== originalSession) return;
+        status(page, "");
+        void handToGit(page, run, result);
+      },
+    } });
   }
 }
 

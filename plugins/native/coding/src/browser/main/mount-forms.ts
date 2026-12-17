@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage, part } from "../dom.js";
+import { part, showFailure } from "../dom.js";
 import { renderArtifacts } from "./artifacts.js";
 import { rememberConfiguration, refreshState } from "./configuration.js";
 import { controls } from "./controls.js";
@@ -30,7 +30,7 @@ async function saveGoal(page: Page) {
     }
   } catch (error) {
     if (!lifetime.alive) return;
-    if (ticket === s.goalTicket) q("[data-coding-goal-error]").textContent = errorMessage(error);
+    if (ticket === s.goalTicket) showFailure(q("[data-coding-goal-error]"), error);
   } finally {
     s.goalSaving = false;
     if (ticket === s.goalTicket) button.disabled = false;
@@ -69,7 +69,7 @@ async function saveProgress(page: Page) {
     }
   } catch (error) {
     if (!lifetime.alive) return;
-    if (s.progressView === view) q("[data-coding-progress-status]").textContent = uiText.text("coding.progress.save-failed", { reason: errorMessage(error) });
+    if (s.progressView === view) showFailure(q("[data-coding-progress-status]"), error, uiText.text("coding.progress.save-failed"));
   } finally {
     s.progressSaving = false;
     if (s.progressView === view) renderProgress(page);
@@ -118,7 +118,7 @@ async function takeMaterials(page: Page, picked: KnowledgePicked) {
       else s.materialSelections.set(id, previous);
       if (s.current === id) controls(page);
     }
-    status(page, errorMessage(error), true);
+    status(page, { error });
   }
 }
 
@@ -139,7 +139,7 @@ async function saveMcp(page: Page, form: HTMLFormElement) {
     if (!lifetime.alive) return;
     s.mcpSelections.set(id, previous || []);
     s.mcpSourceSelections.set(id, previousSources || []);
-    q("[data-coding-mcp-error]").textContent = errorMessage(error);
+    showFailure(q("[data-coding-mcp-error]"), error);
   } finally {
     button.disabled = false;
   }
@@ -162,7 +162,7 @@ async function saveMethods(page: Page, form: HTMLFormElement) {
   } catch (error) {
     if (!lifetime.alive) return;
     s.methodSelections.set(id, previous || []);
-    q("[data-coding-method-error]").textContent = errorMessage(error);
+    showFailure(q("[data-coding-method-error]"), error);
   } finally {
     submit.disabled = false;
   }
@@ -212,7 +212,7 @@ async function saveWorkspace(page: Page, form: HTMLFormElement) {
         controls(page);
       }
     }
-    q("[data-coding-workspace-error]").textContent = errorMessage(error);
+    showFailure(q("[data-coding-workspace-error]"), error);
   } finally {
     submit.disabled = false;
   }

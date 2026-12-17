@@ -1,10 +1,10 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContribution, PluginManifest, PluginRouteBinding, PluginRouteRequest, PluginRouteResponse, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorResponse, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
+import { isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 
 import { currentPluginInvocation, endPluginRoute, pluginActivationOpen, runInPluginRoute, type PluginRouteCall } from "./action-scope.js";
 import type { PluginContributionSource } from "./lifecycle.js";
-import { streamsLines } from "./routes.js";
+import { codedRouteAnswer, refusalAnswer, streamsLines } from "./routes.js";
 
 /**
  * What each running activation offers, keyed by installation. A route an activation offers runs as a call of its own (BL-403,
@@ -48,7 +48,7 @@ interface Offer {
   withdraw(): void;
 }
 
-const stoppedAnswer = () => actionErrorResponse(new ActionError("actions.forbidden", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+const stoppedAnswer = () => refusalAnswer(new ActionError("actions.forbidden", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
 
 function offer(contribution: PluginContribution, manifest: PluginManifest, context: PluginStartContext | undefined): Offer {
   if (!contribution.routes?.length) return { contribution, withdraw: () => undefined };
@@ -84,6 +84,6 @@ function offer(contribution: PluginContribution, manifest: PluginManifest, conte
 }
 
 function codedAnswer(error: unknown): PluginRouteResponse {
-  if (isCodedFailure(error)) return actionErrorResponse(error);
+  if (isCodedFailure(error)) return codedRouteAnswer(error);
   throw error;
 }

@@ -2,7 +2,7 @@ import type { RefreshEvent, Page } from "@molis-ai/molis-work-contracts/platform
 import { DEFAULT_PAGE_SIZE } from "../pagination.js";
 import { pagePath, type DirectoryEntry } from "./directory.js";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstLine, textCell } from "./dom.js";
 import type { Ppt, PptPage } from "./types.js";
 
@@ -148,20 +148,22 @@ export function installList(page: PptPage): void {
 
   // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
   page.listFailed = (error) => {
+    if (isAbort(error)) return;
     el.empty.hidden = true;
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");
-    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p><button class="mw-btn mw-btn--secondary" type="button"></button>';
+    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p>';
     const hint = box.querySelector("p")!;
     box.querySelector("strong")!.textContent = uiText.text("ppt.list.failed-title");
-    hint.textContent = messageOf(error) || uiText.text("ppt.list.failed-hint");
-    const retry = box.querySelector("button")!;
-    retry.textContent = uiText.text("ppt.list.retry");
-    retry.addEventListener("click", () => {
-      retry.disabled = true;
-      void page.loadList().then(() => box.remove(), (next: unknown) => { retry.disabled = false; hint.textContent = messageOf(next) || uiText.text("ppt.list.failed-hint"); });
-    });
+    const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("ppt.list.failed-hint"), { retry });
+    const retry = () => {
+      if (!box.isConnected) return;
+      const button = hint.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
+      if (button) button.disabled = true;
+      void page.loadList().then(() => box.remove(), next => { if (box.isConnected && !isAbort(next)) show(next); });
+    };
+    show(error);
     el.rowsEl.replaceChildren(box);
   };
 }

@@ -1,4 +1,4 @@
-import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { clipLabel } from "../../clip-label.js";
 import { escText, escapeAttr } from "./dom.js";
 import { renderBar } from "./bar.js";
@@ -62,11 +62,11 @@ export function fillReading(page: ShelfPage): void {
       // Same text as the preview shown: re-rendering would only wipe a selection made meanwhile.
       const body = node.querySelector(".shelf-reading");
       if (node.isConnected && body && text !== item.preview_text) setContentHtml(body, reading.render(item, text));
-    }).catch((error: Error) => {
-      if (error.name === "AbortError" || !node.isConnected) return;
+    }).catch((error: unknown) => {
+      if (isAbort(error) || !node.isConnected) return;
       const line = document.createElement("p");
       line.className = "shelf-read-error";
-      line.textContent = error.message;
+      molisWorkRequest.show(line, error, uiText.text("shelf.preview.could-not-read-this-copy"), { retry: () => { line.remove(); fillReading(page); } });
       node.append(line);
     });
   }
@@ -94,12 +94,12 @@ function fillChildDoc(page: ShelfPage): void {
       setContentHtml(holder, reading.render(child || { name: relative }, text));
       doc.append(...holder.childNodes);
     })
-    .catch((error: Error) => {
-      if (error.name === "AbortError" || !doc.isConnected) return;
+    .catch((error: unknown) => {
+      if (isAbort(error) || !doc.isConnected) return;
       doc.querySelectorAll("p.muted").forEach((node) => node.remove());
       const line = document.createElement("p");
       line.className = "shelf-read-error";
-      line.textContent = error.message || fallback;
+      molisWorkRequest.show(line, error, fallback, { retry: () => { line.remove(); fillChildDoc(page); } });
       doc.append(line);
     });
 }

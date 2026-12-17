@@ -1,5 +1,5 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { usesBriefPreset } from "../template-fields.js";
 import type { WorkflowHandoff, WorkflowVerdict } from "../model.js";
 import { MOD, ico, kindName, when } from "./dom.js";
@@ -173,13 +173,27 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
       refreshFlow(page);
     }
   } catch (error) {
-    if (!current()) return;
-    toast(page, messageOf(error), "error");
-    if (!previewing) {
+    if (!current() || isAbort(error)) return;
+    const check = async () => {
       const draft = ui.handoff;
-      await openRun(page, run.instance_id, undefined, revision).catch(() => undefined);
-      if (current() && ui.instance?.status === "active" && ui.instance.current === index && !ui.instance.steps[index]?.pending) ui.handoff = draft;
-    }
+      await openRun(page, run.instance_id, undefined, revision);
+      if (current() && ui.instance?.status === "active" && ui.instance.current === index && !ui.instance.steps[index]?.pending && draft) {
+        ui.handoff = draft;
+        drawRun(page);
+      }
+    };
+    page.failure(error, uiText.text("workflows.error.request"), {
+      // The run moved on since (a check read it again): show it as it is now rather than hand it over a second time.
+      retry: manual ? undefined : () => {
+        if (!current() || ui.busy) return;
+        if (ui.instance?.updated_at === run.updated_at) void resumeRun(page, index, manual, options);
+        else void check().catch(page.failure);
+      },
+      check_result: () => {
+        if (current() && !ui.busy) void check().catch(page.failure);
+      },
+    });
+    if (!previewing) await check().catch(() => undefined);
   } finally {
     const ownedBusy = ui.busy === busy;
     if (ownedBusy) ui.busy = null;

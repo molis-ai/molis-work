@@ -41,7 +41,7 @@ test("Git's actions keep fixed ownership and reject impersonation", { timeout: 3
     assert.ok(!wrongOwner.available);
     const { reason: wrongOwnerReason, ...wrongOwnerRefusal } = wrongOwner;
     assert.ok(typeof wrongOwnerReason === "string" && wrongOwnerReason.length > 0);
-    assert.deepEqual(wrongOwnerRefusal, { available: false, code: "actions.owner_mismatch", text_key: "workbench.plugin-runtime.error.owner-only" });
+    assert.deepEqual(wrongOwnerRefusal, { available: false, code: "actions.owner_mismatch", text_key: "common.error.owner-only" });
   }
   await assert.rejects(client.invoke(foreign, gitActions.state, {}), { code: "actions.owner_mismatch" });
   assert.equal(reads, 0);

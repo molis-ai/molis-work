@@ -103,7 +103,8 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
     // 网页搜索 is one section of 服务连接.
     ...homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
   }),
-  diagnostics: ({ ctx: { localHost, url, composition } }) => ({ ...callDiagnosticsView(localHost.callLog, url), periodic_tasks: composition.periodicTasks.list() }),
+  diagnostics: ({ ctx: { localHost, url, composition, serverOptions: { homeDirectory } } }) => ({
+    ...callDiagnosticsView(localHost.callLog, url, { host: localHost, ...(homeDirectory ? { homeDirectory } : {}) }), periodic_tasks: composition.periodicTasks.list() }),
   models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => ({ model_settings: await composition.withCatalog({ homeDirectory }, catalog => {
     const connections = homeDirectory ? listConnectorConnectionViews(homeDirectory, "model-api") : [];
     const providers = catalog.models.list(), templates = modelTemplatePageData(url.searchParams);

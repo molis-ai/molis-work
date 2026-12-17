@@ -196,7 +196,7 @@ test("two views of one page never write over each other unseen: a change of a li
   assert.equal(sidebar.state, "ready"); assert.equal(tab.state, "ready");
 
   // Two forms on one key: the one that wrote first and writes again finds the other's words, and its mark comes off.
-  const reasons: string[] = [], first = noteForm(), second = noteForm();
+  const reasons: unknown[] = [], first = noteForm(), second = noteForm();
   const firstStore = new DraftStore(storage, { changed: (_, reason) => reasons.push(reason) });
   formDraft(firstStore, "note:r8", asForm(first));
   first.type(first.fields[1]!, "first view");
@@ -208,7 +208,7 @@ test("two views of one page never write over each other unseen: a change of a li
   first.type(first.fields[1]!, "first view, again");
   await settled();
   assert.equal(first.fields[1]!.kept, false, "a reload would lose these words, so the platform asks first");
-  assert.equal(reasons.at(-1), sdkText.text("common.form-draft.changed-elsewhere"));
+  assert.equal((reasons.at(-1) as Error).message, sdkText.text("common.form-draft.changed-elsewhere"));
   first.type(first.fields[1]!, "first view, typed on");
   await settled();
   assert.equal(JSON.parse(storage.saved.get("form-draft:note:r8")!).fields.body, "second view", "typing on does not write over the other view");
@@ -218,7 +218,7 @@ test("two views of one page never write over each other unseen: a change of a li
   await settled();
   assert.equal(JSON.parse(storage.saved.get("form-draft:note:r8")!).fields.body, "first view, typed on");
   assert.equal(first.fields[1]!.kept, true);
-  assert.equal(reasons.at(-1), "");
+  assert.equal(reasons.at(-1), undefined);
 });
 
 test("a change made again on another view's value stops after three tries in a row and counts as not saved", async (t) => {
@@ -273,10 +273,15 @@ test("DraftStore: two changes of one key at once each build on the one before, a
 
 test("DraftStore: a read that failed is tried again by retry and never counts as unsaved; a failed write keeps its value for retry", async (t) => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
-  const storage = drafts(), read = storage.read, store = new DraftStore(storage);
+  let reason: unknown;
+  const storage = drafts(), read = storage.read, store = new DraftStore(storage, { changed: (_, why) => { reason = why; } });
   storage.saved.set("k", JSON.stringify("kept"));
-  storage.read = async () => { throw new Error("Draft unreadable"); };
-  await assert.rejects(store.read("k"), /Draft unreadable/);
+  const refusal = Object.assign(new Error(sdkText.text("common.error.forbidden")), { callId: "draft-read-123", recovery: "retry" });
+  storage.read = async () => { throw refusal; };
+  await assert.rejects(store.read("k"), (error) => error === refusal);
+  assert.equal(reason, refusal);
+  assert.equal(reason.callId, "draft-read-123");
+  assert.equal(reason.recovery, "retry");
   assert.equal(store.state, "failed");
   assert.equal(store.unsaved, false, "a failed read loses nothing, so leaving is not held up");
   storage.read = read;
@@ -369,18 +374,21 @@ test("DraftStore: a store that never asked for a key takes it to hold nothing, s
 test("DraftStore: a write built on an earlier one that failed gives that failure's reason, not a change elsewhere", async (t) => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
   const storage = drafts(), swap = storage.compareAndSwap.bind(storage);
-  let reason = "", calls = 0;
+  let reason: unknown, calls = 0;
+  const refusal = Object.assign(new Error(sdkText.text("common.error.forbidden")), { callId: "draft-write-123", recovery: "retry_save" });
   storage.compareAndSwap = async (key, expected, value) => {
     calls += 1;
-    if (calls === 1) { await settled(); throw new Error("Draft too large"); }
+    if (calls === 1) { await settled(); throw refusal; }
     return swap(key, expected, value);
   };
   const store = new DraftStore(storage, { changed: (_state, why) => { reason = why; } });
   const first = store.write("k", "one"), second = store.write("k", "one two"), third = store.write("k", "one two three");
-  await assert.rejects(first, /Draft too large/);
-  await assert.rejects(second, /Draft too large/, "the key never changed elsewhere: the write it built on was not made");
-  await assert.rejects(third, /Draft too large/, "nor for a write built on that one");
-  assert.equal(reason, "Draft too large");
+  await assert.rejects(first, (error: unknown) => error === refusal);
+  await assert.rejects(second, (error: unknown) => error === refusal, "the key never changed elsewhere: the write it built on was not made");
+  await assert.rejects(third, (error: unknown) => error === refusal, "nor for a write built on that one");
+  assert.equal(reason, refusal);
+  assert.equal(reason.callId, "draft-write-123");
+  assert.equal(reason.recovery, "retry_save");
   assert.equal(storage.saved.has("k"), false);
   await store.write("k", "typed on");
   assert.equal(JSON.parse(storage.saved.get("k")!), "typed on", "the next keystroke builds on what the key holds, not on what was not made");

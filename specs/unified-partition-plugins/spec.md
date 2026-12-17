@@ -210,7 +210,7 @@
 
 ### 6.4 界面（先定样，按 `skills/molis-design-ui/SKILL.md`）
 
-[111-3a](../post-anticorruption-roadmap/reference/batches/111.md#batch-111-item-3a) 与 `91B-1` 按[工作台分工](../product-experience-polish/spec.md#workbench-directory)共用一套空间切换和侧栏。复用[工作台入口](../work-line/spec.md#workbench-entry-layout)，空间列表里个人空间置顶。左栏目录默认关闭。右栏在个人空间提供「发布」，在项目提供「引用」。浏览目录、切换正文或暂时收起右栏都不改本次发布的原件和目标。目录贡献不是发布的前置。
+[111-3a](../post-anticorruption-roadmap/reference/batches/111.md#batch-111-item-3a) 与 `91B-1` 按[工作台分工](../product-experience-polish/spec.md#workbench-directory)共用一套空间切换和侧栏。复用[工作台入口](../work-line/spec.md#workbench-entry-layout)，空间列表里个人空间置顶。左栏目录默认关闭。个人空间在目录里挑、从「待发布」圆圈发出去，项目在目录里列出引用（[决定 105](../post-anticorruption-roadmap/reference/decisions.md#decision-105)）。浏览目录、切换正文或暂时收起目录都不改本次发布的原件和目标。目录贡献不是发布的前置。
 
 按[发布与引用](publish-and-reference.md)先验项目读取、预览新版、确认换版和另存，再验个人发布、撤回与恢复。首次发布从空选择开始，取消的项目不自动勾回。目标缺插件须明确确认启用，移除插件仍提示数据保留。沿用插件市场按固定词表分组、原件与引用标注、按需加载和先定样后实现的要求。
 
@@ -371,7 +371,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | 9 调用次数 | 总览只读索引（开库次数常数）；推送一次 = 读源 1 次 + 读目标版本 1 次 + 写目标 1 次（含上游标记）+ 账本 1 次，需启用插件时另加启用与建库，附件按 SHA-256 只拷贝目标分区没有的；进入分区只开该分区的库；`call-budget` 加个人空间总览与推送两个场景 |
 | 10 数据与重启一致 | 开发前阶段（[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)）所有库固定 v1、无开发金样；通过干净新建 v1、离线快照恢复与正常重启测试证明个人空间与项目的数据、引用、设置一致 |
 | 11 成果与过程项 | 推送不是成果：推送的是活对象副本；定版仍进成果库；个人空间有自己的成果库 |
-| 12 页面、外壳与文字 | 切换器、插件市场分组、右栏发布与引用、换版、另存、撤回和标注按[工作台分工](../product-experience-polish/spec.md#workbench-directory)先定样；新文字归 placement、projects 与各插件；不拿译文做判断 |
+| 12 页面、外壳与文字 | 切换器、插件市场分组、发布与引用、换版、另存、撤回和标注按[工作台分工](../product-experience-polish/spec.md#workbench-directory)先定样；新文字归 placement、projects 与各插件；不拿译文做判断 |
 | 13 错误 | `push.*`、`partition.*` 用 `defineErrorCodes`，前缀登记 `tooling/gates/error-owners.json` |
 | 14 冲突面 | 在途与已排（终审校准）：先消费在途待合前置 PR——`#2239`（47 批创作台）、`#2258`（44 批共享样式/演示种子/连续性协议）、`#2253`（RO/RW 池）、`#2254`（静息读数过渡，将被 `108` 总览索引取代）、`#2255`（`discoverOne`）、`#2257`（Feed 精准唤醒）、`#2250`（记忆精确绑定）、`#2260`（M1-B3 同步回归）；`#2259` 的布局排期已由[体验规格 §2.3](../product-experience-polish/spec.md#workbench-directory)替代；`44B` 与本需求（`106`～`111`）按**决定 66** 排在 `91-2..4`、`91B`、`105`、`45`～`90`、`REL-4`、`SRV` 之前；第 `64-3` 跨项目个人视图并入 `108`；第 `57` 批后移至 `111` 之后；第 `48` 批新插件生成改走 UPP 形态；第 `63A` 批记忆按 `R15` 拆清本人级 vs 分区记忆；`SRV-2`/`SRV-5`/`SRV-6` 对齐本需求分区与推送口径 |
 | 15 全局最优 | 插件：一种写法，第三方同路；平台：两套宿主合一，放置与同步去掉 null 分支；助理：分区上下文明确，跨分区只读本人总览；各类平台能力：资料、成果库、搜索、同步、MCP 都按分区，推送复用放置的幂等与版本思路；后续开发：再加一个插件不用想「个人还是项目」。比较过：保持三种跑法只清标记（省事但双轨永存）；全部塞进分区主库（毁掉独立库插件的同步触发器与 authorizer，原文已否）。代价：插件迁移一次性工作量大（3 个 L、约 10 个 M），由片 4 分波次摊 |

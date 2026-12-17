@@ -78,6 +78,9 @@ export class AssistantContinuations {
     return view?.wait?.by === "app" ? undefined : view;
   }
   async state(work: StoredWork, fallback: AssistantWorkState, inspectActual = false): Promise<AssistantWorkState> {
+    // A Send's hold over a conversation that has never run a round (its first start failed, with no model set up, say) stays, so no
+    // wait goes on with older words (ASC-34), but there is no turn under it to show as paused or running: it reads as not started.
+    if (work.continuation_hold === "input" && work.executor.kind === "assistant" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
     if (work.continuation_hold && work.executor.kind === "assistant") return work.continuation_hold === "input" ? "paused" : work.continuation_hold;
     // A step held for the person's yes waits on them, whatever the session last said (PWA-156).
     if (work.step_gate && work.executor.kind === "assistant") return "waiting-review";

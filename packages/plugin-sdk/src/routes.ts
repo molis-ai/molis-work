@@ -58,7 +58,7 @@ export function bindOwnerPluginAction<Input, Output>(
   dependencies: readonly ActionReference[] = [],
 ): ActionHandlerBinding {
   const checkDependencies = (caller: ActionCallContext): ActionAvailability => {
-    if (!context.actor_id || caller.actor_id !== context.actor_id) return { available: false, code: "actions.owner_mismatch", reason: "Caller does not own the local data", text_key: "workbench.plugin-runtime.error.owner-only" };
+    if (!context.actor_id || caller.actor_id !== context.actor_id) return { available: false, code: "actions.owner_mismatch", reason: "Caller does not own the local data", text_key: "common.error.owner-only" };
     for (const dependency of dependencies) {
       const state = context.services?.actions?.availability(dependency);
       if (!state) return { available: false, code: "actions.dependency_unknown", reason: "Host dependency check is unavailable", text_key: "common.error.unavailable" };
@@ -76,7 +76,7 @@ export function bindOwnerPluginAction<Input, Output>(
       const reference = { capability_id: definition.capability_id, provider_id: context.provider_id };
       const candidate = await context.services.actions.discoverOne(reference);
       const current = candidate && candidate.provider.plugin_install_id === context.install_id ? candidate : undefined;
-      if (!current) throw new ActionError("actions.missing", "Action registration was removed before save", { text_key: "workbench.plugin-runtime.error.save-unavailable" });
+      if (!current) throw new ActionError("actions.missing", "Action registration was removed before save", { text_key: "common.error.save-unavailable" });
       await caller.validate_authority?.({ capability_id: definition.capability_id, provider_id: current.provider.provider_id });
       if (!current.availability.available) throw actionErrorFromAvailability(current.availability);
       await caller.beforeEffect();

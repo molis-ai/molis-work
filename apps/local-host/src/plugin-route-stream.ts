@@ -6,6 +6,7 @@ import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord } from "./ui-error-words.js";
 import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
+import { routeRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { markMutationResponseFailed } from "./web-http.js";
 
 /**
@@ -110,10 +111,18 @@ function errorLine(error: unknown): PluginRouteStreamLine {
   return formatStreamErrorLine(refusal.status, refusal.body);
 }
 
+/**
+ * The refusal a route's answer stands for when it is not the plugin's own words: the router's own, one the Host knows the owner of that the
+ * handler let through (`routeRefusal`), or a Host refusal a plugin's process handed back as it was given (`restoredPlatformRefusal`). It
+ * reads as its owner raised it; any other answer is the plugin's, read only in the words it may name.
+ */
+export function ownedRouteRefusal(result: PluginRouteResponse): unknown {
+  return routeRefusal(result) ?? restoredPlatformRefusal(result.body);
+}
+
 /** The same fields a JSON route's refusal carries, as one line. Its `call_id` is the Host's recorded number, never one the plugin's body names. */
-function refusalLine(result: Pick<PluginRouteResponse, "status" | "body">, reader?: PluginTextReader | null): PluginRouteStreamLine {
-  // A Host refusal the plugin handed back as it was given reads as the Host raised it, as on a JSON route.
-  const restored = restoredPlatformRefusal(result.body);
-  if (restored) return errorLine(restored);
+function refusalLine(result: PluginRouteResponse, reader?: PluginTextReader | null): PluginRouteStreamLine {
+  const owned = ownedRouteRefusal(result);
+  if (owned) return errorLine(owned);
   return formatStreamErrorLine(result.status, localizeWebErrorBody(result.status, result.body, undefined, reader));
 }

@@ -1,4 +1,4 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { labelOf, panelChordOf, panelLabel, PANEL_DEFAULTS, sameChord, samePanel } from "./keys.js";
 import { applyDeviceValues, deviceChange } from "../device-change.js";
@@ -12,11 +12,11 @@ const uiText = globalThis.t;
 export const invoke = (name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown> =>
   globalThis.molisShelfSettingsBridge?.invoke(name) ?? Promise.resolve(null);
 
-export function say(scope: ParentNode, selector: string, message: string): void {
+export function say(scope: ParentNode, selector: string, error?: unknown): void {
   const node = scope.querySelector<HTMLElement>(selector);
-  if (!node) return;
-  node.hidden = !message;
-  node.textContent = message;
+  if (!node || isAbort(error)) return;
+  node.hidden = error === undefined;
+  if (node.hidden) node.textContent = ""; else molisWorkRequest.show(node, error, uiText.text("shelf.settings.save-failed"));
 }
 
 /** Puts a hotkey row's button and reset back as the chord says. */
@@ -139,7 +139,7 @@ export async function save(page: SettingsPage, scope: ParentNode, patch: ShelfSe
       line.setAttribute("role", "alert");
       block.append(line);
     }
-    if (line) { line.textContent = messageOf(error) || uiText.text("shelf.settings.save-failed"); line.hidden = false; }
+    if (line && !isAbort(error)) { molisWorkRequest.show(line, error, uiText.text("shelf.settings.save-failed")); line.hidden = false; }
     throw error;
   }
 }

@@ -1,6 +1,6 @@
+import { showFailure } from "../dom.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { errorMessage } from "../dom.js";
 import { enrichCode } from "./code.js";
 import type { Page } from "./page.js";
 import { api, sessionPath } from "./request.js";
@@ -37,7 +37,7 @@ export async function loadReportOutput(page: Page, id: string, runId: string, ti
     if (!lifetime.alive) return;
     if (ticket === s.reportTicket && id === s.current) {
       message.hidden = false;
-      message.textContent = uiText.text("coding.report.output-failed", { reason: errorMessage(error) });
+      showFailure(message, error, uiText.text("coding.report.output-failed"));
       button.textContent = uiText.text("coding.report.output-retry");
       button.disabled = false;
     }
@@ -93,7 +93,7 @@ export async function showReport(page: Page, runId: string, save = false) {
   } catch (error) {
     if (!lifetime.alive) return;
     if (s.current === id && ticket === s.reportTicket) {
-      q("[data-coding-report-status]").textContent = errorMessage(error);
+      showFailure(q("[data-coding-report-status]"), error);
       q<HTMLButtonElement>("[data-coding-report-save]").disabled = !save;
     }
   } finally {

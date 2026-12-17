@@ -1,8 +1,8 @@
+import { showFailure } from "../dom.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { errorMessage } from "../dom.js";
 import type { HostInteraction } from "./host.js";
 import { questionAnswered } from "./answered.js";
 import type { Page } from "./page.js";
@@ -87,7 +87,7 @@ function refuse(asking: Asking, client: HostInteraction, error: unknown) {
     card.dataset.refused = "true";
     if (s.current === id) void readCurrent(page);
   }
-  note.textContent = errorMessage(error);
+  showFailure(note, error);
   const locked = closed || !answerable(card);
   lock(card, locked);
   if (locked && s.current === id && page.lifetime.visible && card.isConnected && (card.contains(at) || at === document.body)) toInput(page);
@@ -107,7 +107,7 @@ function bind(page: Page, card: QuestionCard, key: string, run: QuestionRun, que
       remember(asking);
       draft.later(() => {
         void draft.save(id, draft.local(id) || "").catch(error => {
-          note.textContent = uiText.text("coding.question.unsaved", { reason: errorMessage(error) });
+          showFailure(note, error, uiText.text("coding.question.unsaved"));
         });
       });
     },

@@ -28,7 +28,7 @@
     "shelf.clips.copied": "已复制",
     "shelf.clips.copy-downloaded-the-desktop-app": "浏览器已下载副本；桌面版可直接复制文件。",
     "shelf.clips.could-not-copy": "复制失败",
-    "shelf.clips.done-added-the-rest-could": "已加入 {done} 条，其余没加进去：{reason}",
+    "shelf.clips.done-added-the-rest-could": "已加入 {done} 条，其余没加进去。",
     "shelf.composer.action-added-to-the-bar": "动作已加入动作栏",
     "shelf.composer.cancel": "取消",
     "shelf.composer.choose-at-least-one-material": "请选择至少一种材料",

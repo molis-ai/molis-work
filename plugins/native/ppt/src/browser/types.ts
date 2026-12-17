@@ -103,6 +103,7 @@ export interface PptPage {
   readonly request: PptRequest;
   /** The deck routes under this plugin. */
   readonly api: string;
+  showFailure(error: unknown, fallback?: string): void;
   showNote(text: string, isError?: boolean): void;
   arrive<T extends HTMLElement | null | undefined>(node: T): T;
   /** Tells the placement bar what happened and where the result is. */

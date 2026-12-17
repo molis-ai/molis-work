@@ -1,3 +1,6 @@
+import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { ownedTextRef, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { DIFF_PLUGIN_ID, DIFF_TEXT_PREFIX } from "./identity.js";
 import {
   parseChangeSet,
   parseFileSnapshot,
@@ -13,7 +16,6 @@ import {
   type DiffPhase,
   type DiffSide,
   type DiffView as DiffViewOf,
-  type DiffViewText,
 } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 
 export type { DiffFileEntry, DiffMode, DiffPhase, DiffSide } from "@molis-ai/molis-work-plugin-sdk/diff-view";
@@ -37,7 +39,9 @@ export type DiffInputGroup = "snapshots" | "change-set" | "git-change-set";
  * first group on somebody's behalf, so "nothing selected" has to be
  * something this view can say.
  */
-export type DiffView = DiffViewOf<DiffInputGroup>;
+export type DiffView = DiffViewOf<DiffInputGroup> & {
+  readonly display?: { message?: OwnedTextRef; recovery?: OwnedTextRef; metadata?: readonly OwnedTextRef[] };
+};
 
 /** An input as the Host delivered it: the content plus where it came from. */
 export interface DiffInputSnapshot {
@@ -48,8 +52,7 @@ export interface DiffInputSnapshot {
 
 type DiffWord = readonly [original: string, key: string, args?: Record<string, string>];
 interface DiffWords { message?: DiffWord; recovery?: DiffWord; metadata?: readonly DiffWord[] }
-// The action still returns the exact comparison. Only the in-process drawing reads these words.
-const displayWords = new WeakMap<DiffView, DiffWords>();
+const owner = pluginTextOwner({ plugin_uuid: DIFF_PLUGIN_ID, ui: { locales: { text_prefix: DIFF_TEXT_PREFIX } } });
 const waiting = {
   none: ["先选一组对比内容：两个已固定的文件版本、Coding 准备的改动，或 Git 未提交改动", "diff.waiting.choose-input"],
   "git-change-set": ["在 Git 里选一处改动，这里就会显示", "diff.waiting.git-change-set"],
@@ -63,17 +66,16 @@ const recovery = {
   snapshots: ["回到文件阅读区，重新固定对比前和对比后", "diff.recovery.snapshots"],
 } satisfies Record<DiffInputGroup | "none", DiffWord>;
 
+/** The view keeps its original facts. The page can translate these references after a round trip through JSON. */
 function withDisplay(view: DiffView, words: DiffWords): DiffView {
-  displayWords.set(view, words);
-  return view;
-}
-
-export function diffDisplayView(view: DiffView, text: DiffViewText): DiffView {
-  const words = displayWords.get(view);
-  if (!words) return view;
-  const read = ([, key, args]: DiffWord) => text(key, args);
-  return { ...view, ...(words.message ? { message: read(words.message) } : {}),
-    ...(words.recovery ? { recovery: read(words.recovery) } : {}), ...(words.metadata ? { metadata_changes: words.metadata.map(read) } : {}) };
+  const ref = ([, key, values]: DiffWord) => ownedTextRef({ key, ...(values ? {
+    args: Object.entries(values).map(([name, text]) => ({ name, kind: "text" as const, text })),
+  } : {}) }, owner);
+  return { ...view, display: {
+    ...(words.message ? { message: ref(words.message) } : {}),
+    ...(words.recovery ? { recovery: ref(words.recovery) } : {}),
+    ...(words.metadata ? { metadata: words.metadata.map(ref) } : {}),
+  } };
 }
 
 export function waitingMessage(group: DiffInputGroup | null): string {

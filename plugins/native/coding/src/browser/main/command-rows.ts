@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "../dom.js";
+import { el, showFailure } from "../dom.js";
 import type { Page } from "./page.js";
 import { api, sessionPath } from "./request.js";
 import type { CommandReceipt, CommandRef, RunView } from "./shapes.js";
@@ -57,11 +57,7 @@ function commandRow(page: Page, region: HTMLElement, row: Row, key: string) {
       drawReceipt(page, body, receipt);
     } catch (error) {
       if (!lifetime.alive || id !== s.current || ticket !== s.generation) return;
-      body.textContent = errorMessage(error);
-      const retry = el("button", uiText.text("coding.common.reload"), "mw-btn");
-      retry.type = "button";
-      lifetime.listen(retry, "click", load);
-      body.append(retry);
+      showFailure(body, error, undefined, { retry: load });
     } finally {
       busy = false;
     }

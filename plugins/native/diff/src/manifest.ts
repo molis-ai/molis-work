@@ -9,8 +9,9 @@ import {
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { DIFF_ACTIONS } from "./actions.js";
 import { DIFF_UI_CONTRIBUTION_ID } from "./ui.js";
+import { DIFF_PLUGIN_ID, DIFF_TEXT_PREFIX } from "./identity.js";
 
-export const DIFF_PLUGIN_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
+export { DIFF_PLUGIN_ID };
 
 export const DIFF_BEFORE_INPUT_PORT = "before";
 export const DIFF_AFTER_INPUT_PORT = "after";
@@ -115,7 +116,7 @@ export const diffManifest: PluginManifest = {
     ],
   },
   routes: [{ route_id: "diff.state", method: "GET", path: "/state" }],
-  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "diff" },
+  ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: DIFF_TEXT_PREFIX },
     help: {
       default_topic: "page",
       topics: [{

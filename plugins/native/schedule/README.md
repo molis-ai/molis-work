@@ -62,7 +62,7 @@ node --import tsx --test tests/schedule-plugin.test.ts tests/schedule-conversati
 - 负责：对话式定时任务、安装级通用提醒和定时操作、单次执行状态、其他插件登记的闹钟列表、收据与暂停。
 - 不负责：Feed 与 Goal 事实、cron 表达式、闹钟主人的执行实现。
 - 公开入口：`@molis-ai/molis-work-plugin-schedule`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（动作声明、同步内容；页面客户端用它的类型认出 `molisWorkRequest`，并取 `messageOf`）。方向：本包通过合同使用 Runtime 服务，不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（动作声明、同步内容；页面客户端用它的类型认出 `molisWorkRequest`，通过共用失败视图显示诊断编号与恢复操作）。方向：本包通过合同使用 Runtime 服务，不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 失败都是 `ActionError`：码是 `schedule.<原因>`（`scheduleErrors`）；状态只由 kind 推出，本插件没有错误类和状态表。Scheduler 服务的 `schedulerErrors` 在本插件的动作边界（`scheduleFailure`）换成 `schedule.job_not_found` 或 `schedule.job_invalid`，不带着 Scheduler 的码出去；`actions.ts` 的 `bind`、`reminder-actions.ts`、`operation-actions.ts` 的五处包装各由 `tests/feed-inbox-schedule-error-model.test.ts` 用服务公开的错误声明和真实的 Scheduler 驱动，去掉任何一处都会失败。`runtime-installations.ts` 经公共安装目录检查提醒所属插件 UUID 当前是否运行；插件停用、卸载或不属于当前插件时拒绝（C-09），真实 Runtime 用例见 `tests/schedule-reminder-recovery.test.ts`。
   - 其他插件自有业务闹钟由 Scheduler 叫醒它们自己的能力；通用提醒由本插件拥有，使用 `reminders.add/cancel`。按决定 70（UUID 唯一身份、无版本号、同 UUID 卸载重装平滑续用），提醒与定时操作归属按 `plugin_id`（UUID）绑定，不再设 `schedule_jobs.authorization` 列、`needs_confirmation` 状态或 `installationGeneration` 重装作废；插件停用或卸载期间不执行（C-09），同 UUID 重新启用或重装后无缝继续运行。

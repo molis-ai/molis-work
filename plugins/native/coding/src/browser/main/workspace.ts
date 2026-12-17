@@ -1,5 +1,4 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "../dom.js";
 import { status } from "./request.js";
 import type { Page } from "./page.js";
 
@@ -48,7 +47,7 @@ export async function useProjectWorkspace(page: Page, id: string) {
     }
   } catch (error) {
     if (seq === sync.seq) sync.syncedId = undefined;
-    throw new Error(uiText.text("coding.workspace.switch-failed-why", { reason: errorMessage(error) }));
+    throw error;
   }
   lifetime.assertCurrent();
 }
@@ -80,8 +79,7 @@ export async function followWorkspace(page: Page) {
   } catch (error) {
     if (seq === sync.seq) sync.syncedId = undefined;
     if (!page.lifetime.alive || seq !== sync.seq || s.workspaceId !== targetId) return;
-    const detail = uiText.text("coding.workspace.switch-failed-why", { reason: errorMessage(error) });
-    status(page, uiText.text("coding.workspace.files-git-unchanged", { reason: detail }), true);
+    status(page, { error, context: uiText.text("coding.workspace.files-git-unchanged", { reason: uiText.text("coding.workspace.switch-failed-why") }) });
   }
 }
 

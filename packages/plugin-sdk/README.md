@@ -27,7 +27,7 @@
   - 公开动作通过 `context.services.actions.invoke` / `invokeQuery` 互相调用；同一已启用分区内常规读写默认放行（`scope_default`，无需再写 `capabilities.consumes` 二次白名单），高危副作用、跨分区或外部私密账号 Feed 读取（A2 `U-01`）由宿主 `UnifiedPermissionService` 强制检查。
   - 等待模型或外部网络返回的动作须声明 `scheduling: "concurrent"`，写盘前必须调用 `await context.beforeEffect()`（或 `bindOwnerPluginAction` 提供的 `beforeWrite()`）复查取消与撤权（`C-09`）。嵌套调用通过 `retainActionAuthority` 保留外层检查；长任务可配合 `createExecutionLifetime`。
   - HTTP 路由通过 `bindPluginActionRoute` 转发到动作目录，禁止缺动作服务时直调业务兜底。
-- **统一错误模型**：用 `defineErrorCodes("<owner>", { ... })` 声明 `<主人>.<原因>` 业务错误码并映射到标准 `kind`（`invalid | forbidden | not_found | conflict | too_large | rate_limited | cancelled | internal | upstream | unavailable | timeout`）；`actionErrorResponse` / `actionErrorBody` / `actionErrorFromResponse` 负责 HTTP 映射与还原，始终按形状读错误（不依赖 `instanceof`），不暴露内部堆栈或原始路径。
+- **统一错误模型**：用 `defineErrorCodes("<owner>", { ... }, recoveries?)` 声明 `<主人>.<原因>` 业务错误码并映射到标准 `kind`（`invalid | forbidden | not_found | conflict | too_large | rate_limited | cancelled | internal | upstream | unavailable | timeout`），第三个参数给码默认的下一步（`retry`、`retry_save`、`check_result`、`open_model_settings`、`reconnect`、`adjust_materials`）。抛错函数是 `(message, text, details?, recovery?)`，给人看的词条 `text`（`{ key, args }`）必填，`message` 只给开发者；参数用文字、数字或 `listArg` / `numberArg` / `dateArg`，由显示的出口按读者的语言排版。`actionErrorResponse` / `actionErrorBody` / `actionErrorFromResponse` 负责 HTTP 映射与还原，始终按形状读错误（不依赖 `instanceof`），不暴露内部堆栈或原始路径。详见[插件开发手册的错误一节](../../docs/platform/PLUGIN-DEVELOPMENT.md)。
 
 ## 动作与判断消费场景
 
@@ -78,7 +78,7 @@
 | --- | --- |
 | `.`（[src/index.ts](src/index.ts)） | `definePlugin`、`pollingSource`、`parsePluginManifest`、`manifestAdvisories`、`defineAction`、`bindActionHandler`、`defineErrorCodes`、`pageByKey`、`redactSecrets`、`SECRET_TOKEN_PATTERNS`、`canonicalJsonText`、`objectLink` 等 |
 | `/ui` | 纯字符串 HTML 部件（`icon`、`renderPluginStageShell`、`renderButton`、`renderAlert`、`renderComposer`、`renderPresentationForm` 等）与文字/外观工具（`t`、`say`、`format`、`parseLocalePack`、`resolveManifestText`），零 DOM / Node 依赖 |
-| `/browser` | 零 import 浏览器 DOM 工具（`placeFloating`、`followScroll`、`requiredQuery`、`pluginRequest`、`jsonComparisonText`） |
+| `/browser` | 零 import 浏览器 DOM 工具（`placeFloating`、`followScroll`、`requiredQuery`、`pluginRequest`、`jsonComparisonText`），以及读失败的 `stepOf`（失败点名的下一步）、`isAbort`、`createFailureToast`。页面的失败一律交给共用失败视图：行内用 `molisWorkRequest.show(el, error, fallback, steps)`，提示条用 `createFailureToast`；它们带诊断编号和失败点名的下一步，不要把失败读成文字（`error.message`）自己画 |
 | `/page-drafts` | `DraftStore`、`formDraft`、`saveOnDraftFlush`：绑定平台 `host.drafts` 与 `molis-work:draft-flush` 离开前保存流程（10 秒确认机制、仅保存文本草稿、不存密码/隐藏项） |
 | `/refresh` | `createRefreshHandlers`：桥接 `host.onRefresh` 与 `host.invalidate`（按视图可见性合并刷新，撤销/卸载自动中止 `AbortSignal`） |
 | `/open-record` | `createOpenRecordHandler`、`markRecordText`：响应外壳 `open-record` 导航并高亮搜索命中 |

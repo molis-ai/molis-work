@@ -78,7 +78,12 @@ test("a document published to a project opens there, gets a new version, is save
   assert.match(JSON.stringify(await at(a).invoke(pagesActions.get, { id: copy.object.id })), /第二版正文/u, "the copy is the project's own");
   assert.match(JSON.stringify(await personal.invoke(pagesActions.get, { id: document.id })), /第二版正文/u, "the original is as it was");
   const { targets } = await me.invoke(publishingActions.targets, { subject });
-  assert.deepEqual(targets.map(target => [target.state, target.settled]), [["withdrawn", true], ["published", true]]);
+  assert.deepEqual(targets.map(target => [target.state, target.settled, target.in_use]), [["withdrawn", true, true], ["published", true, false]]);
+  const look = await me.invoke(publishingActions.preview, { subjects: [subject] });
+  assert.ok(look.kinds.includes(PAGES_SUBJECT_KIND) && !look.kinds.includes("goal"), "what is on in the personal space can be published");
+  assert.deepEqual([look.items[0]!.newest?.version.asset_uuid, look.items[0]!.changed], [first.publication.version.asset_uuid, true]);
+  assert.deepEqual(look.projects.map(project => [project.title, project.turns_on]), [["Project A", []], ["Project B", [PAGES_PLUGIN_ID]]]);
+  assert.deepEqual((await me.invoke(publishingActions.published, {})).published.map(item => [item.subject, item.projects]), [[subject, [a.project_id]]]);
   await assert.rejects(publish(b.project_id), { code: "placement.publish_plugin_off" });
 });
 
@@ -92,6 +97,13 @@ test("deleting the original leaves what was published, and a project's AI reads 
   const assistant = at(a, { audience: "agent", principal: { kind: "assistant" } });
   assert.match((await assistant.invoke(publishingActions.open, here)).file.data, /第一版正文/u);
   await assert.rejects(assistant.invoke(publishingActions.open, there), { code: "placement.reference_missing" });
+  // Where the person's things went is the person's to see.
+  const subject = { kind: PAGES_SUBJECT_KIND, id: document.id }, client = at(a, { audience: "mcp", principal: { kind: "mcp_client", client_id: "c" } });
+  for (const other of [assistant, client]) {
+    await assert.rejects(other.invoke(publishingActions.preview, { subjects: [subject] }), { code: "actions.forbidden" });
+    await assert.rejects(other.invoke(publishingActions.published, {}), { code: "actions.forbidden" });
+    await assert.rejects(other.invoke(publishingActions.targets, { subject }), { code: "actions.forbidden" });
+  }
   await assert.rejects(assistant.invoke(publishingActions.publish, { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, to_partition_ids: [a.project_id] }), { code: "placement.publish_not_allowed" });
   await assert.rejects(publish(a.project_id), { code: "pages.not_found" }, "there is nothing left to fix a new version of");
 });

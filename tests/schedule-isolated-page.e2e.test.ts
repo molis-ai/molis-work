@@ -362,12 +362,16 @@ async function scheduledTasks(t: TestContext, count: number) {
 }
 
 test("Schedule returns to the list when the plugin tab is clicked during a pending record jump", { timeout: 120_000 },
-  t => interruptJump(t, false));
+  t => interruptJump(t, "reset"));
 
 test("Schedule lets a key in the page cancel an unfinished quiet restore", { timeout: 120_000 },
-  t => interruptJump(t, true));
+  t => interruptJump(t, "key"));
 
-async function interruptJump(t: TestContext, quiet: boolean) {
+test("Schedule retries a failed quiet page without opening the old task", { timeout: 120_000 },
+  t => interruptJump(t, "retry"));
+
+async function interruptJump(t: TestContext, action: "key" | "reset" | "retry") {
+  const quiet = action !== "reset";
   const page = await scheduledTasks(t, 51); if (!page) return;
   const { browser, child, plugin, projectId, actions, caller } = page;
   const first = await actions.invoke(caller, scheduleActions.list, {});
@@ -376,8 +380,11 @@ async function interruptJump(t: TestContext, quiet: boolean) {
   assert.ok(target);
   const detail = `[data-schedule-detail="${target.task_id}"]`;
   const held = Promise.withResolvers<string>();
+  let reads = 0;
   const stop = browser.on("Fetch.requestPaused", (event, session) => {
-    if (session === browser.sessionId) held.resolve(String(event.requestId));
+    if (session !== browser.sessionId) return;
+    if (++reads === 1) held.resolve(String(event.requestId));
+    else void browser.command("Fetch.continueRequest", { requestId: event.requestId }, session);
   });
   await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*${scheduleStage(projectId)}?*cursor=*`, requestStage: "Response" }] }, browser.sessionId);
   try {
@@ -397,7 +404,16 @@ async function interruptJump(t: TestContext, quiet: boolean) {
     }
     await child.waitFor("document.querySelector('[data-schedule-more]')?.disabled", 20_000);
     const requestId = await held.promise;
-    if (quiet) {
+    if (action === "retry") {
+      const body = { code: "actions.unavailable", error: "Busy", call_id: "schedule-restore", recovery: "retry" };
+      await browser.command("Fetch.fulfillRequest", {
+        requestId, responseCode: 503, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+        body: Buffer.from(JSON.stringify(body)).toString("base64"),
+      }, browser.sessionId);
+      await child.waitFor("document.querySelector('[data-failure-toast] [data-molis-call-id]')?.dataset.molisCallId === 'schedule-restore'");
+      await child.click("[data-failure-toast] [data-molis-failure-step=retry]");
+      await browser.waitFor("window.restoredTask === false");
+    } else if (action === "key") {
       await child.evaluate(`document.addEventListener("keydown", e => { if (e.isTrusted) window.pressed = e.key; }, { once: true })`);
       for (const type of ["keyDown", "keyUp"]) {
         await browser.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, browser.sessionId);
@@ -411,9 +427,10 @@ async function interruptJump(t: TestContext, quiet: boolean) {
       await browser.click(`[data-tab-kind="plugin"][data-plugin="${plugin}"] .tab-item-trigger`);
       await child.waitFor("window.returnedToList");
     }
-    await browser.command("Fetch.continueRequest", { requestId }, browser.sessionId);
+    if (action !== "retry") await browser.command("Fetch.continueRequest", { requestId }, browser.sessionId);
     await browser.surfaceReady(plugin);
     await child.waitFor(`document.querySelector('${detail}') && !document.querySelector('[data-schedule-more]')`);
+    assert.equal(reads, action === "retry" ? 2 : 1);
     assert.equal(await child.evaluate("document.querySelector('[data-schedule-detail]:not([hidden])') === null"), true);
     assert.equal(await child.evaluate("document.querySelector('[data-schedule-row][aria-selected=true]') === null"), true);
   } finally {

@@ -75,7 +75,8 @@ export function scheduleClient(host: ScheduleHost): void {
       select(page, id, "task", markRead);
       return;
     }
-    if (nextPage(reveal)) return;
+    // Pressing retry can itself cancel a quiet restore. The page is still wanted, just not the old selection.
+    if (nextPage(() => pendingTask ? reveal() : nextPage())) return;
     pendingTask = undefined;
     workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
   };

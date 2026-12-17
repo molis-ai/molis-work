@@ -80,6 +80,7 @@ export const CATALOG_DIRECTORY: Readonly<Record<string, Readonly<Record<string, 
   },
   motion: {
     "motion": "workbench.catalog-board.ds.motion-title",
+    "transfer": "workbench.catalog-board.tr.title",
     "reflow": "workbench.catalog-board.st.reflow-title",
     "field-wash": "workbench.catalog-keep-edits.field-arrival",
   },

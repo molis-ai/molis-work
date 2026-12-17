@@ -139,7 +139,7 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
         sent.lost = true;
         // Whether the words arrived is not known: the next step is checking, and sending them again goes under the same key.
         throw Object.assign(new Error(uiText.text(previouslyLost && !unsure(error) ? "coding.sent.unconfirmed-retry" : "coding.sent.unconfirmed")),
-          { recovery: "check_result" as const });
+          { recovery: "check_result" as const, callId: (error as { callId?: string } | null)?.callId });
       }
       release(sent);
       throw error;
@@ -174,7 +174,9 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
     },
     act(id, run) {
       const path = control(id), lost = (error: unknown): never => {
-        throw unsure(error) ? new Error(uiText.text("coding.sent.unconfirmed-again")) : error;
+        if (!unsure(error)) throw error;
+        const failure = error as { callId?: string; recovery?: string };
+        throw Object.assign(new Error(uiText.text("coding.sent.unconfirmed-again")), { callId: failure.callId, recovery: failure.recovery });
       };
       return {
         withdraw: inputId => api<{ withdrawn: { from: string } }>(path, "POST", { kind: "withdraw", run_id: run, input_id: inputId })

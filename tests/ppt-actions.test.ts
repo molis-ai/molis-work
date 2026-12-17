@@ -1042,7 +1042,8 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     calls.push({ method, url: pathname, body: init?.body });
     if (pathname.endsWith("/delete")) return { deleted: true };
     if (pathname.endsWith("/outline-ai")) {
-      throw Object.assign(new Error(pageText("zh", "ppt")("ppt.actions.invalid-outline")), { code: "ppt.invalid",
+      // As the action answers: the output limit's shared words before the format error's (`ppt/src/actions.ts`).
+      throw Object.assign(new Error(pageText("zh", "ppt")(truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline")), { code: "ppt.invalid",
         body: { details: { json_invalid: true, truncated, text: "PAID_RAW_OUTLINE_REPLY" } } });
     }
     if (pathname === `/ppt/${deckA.id}`) {
@@ -1115,7 +1116,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     await settle();
     assert.equal(outlineDialog.open, true);
     assert.equal(outlineTextarea.value, "生成一份季度复盘大纲");
-    const notice = pageText("zh", "ppt")(truncated ? "common.model.answer-truncated" : "ppt.actions.invalid-outline");
+    const notice = pageText("zh", "ppt")(truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline");
     assert.equal(outlineError.textContent, notice + "PAID_RAW_OUTLINE_REPLY");
     assert.equal(stored.slides.length, 2);
   }

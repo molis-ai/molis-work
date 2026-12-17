@@ -35,7 +35,6 @@ async function onClick(page: IssuesPage, event: Event) {
     page.toast(t.text("issues.editor.deleted"));
   }
   else if (is("more")) await page.loadMore();
-  else if (is("reload")) await page.refreshList(page.scope.signal);
   else if (is("toast-action") && state.toastRun) {
     const then = state.toastRun;
     el.toastBox.hidden = true;

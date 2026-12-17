@@ -1,5 +1,5 @@
 import type { FailureFacts } from "../timeline-words.js";
-import type { UiClientScope, UiClientTranslate } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientScope, UiClientTranslate, UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type Translate = UiClientTranslate;
 
@@ -25,6 +25,8 @@ export type Query = <Found extends Element = HTMLElement>(selector: string) => F
 /** One request to the Coding routes (the path is under the plugin's own route); a failure is an Error that may carry the Host's `code`. */
 export type Api = <Answer = unknown>(path: string, method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", body?: unknown, signal?: AbortSignal) => Promise<Answer>;
 
+export type StatusMessage = string | { error: unknown; context?: string; steps?: UiFailureSteps };
+
 /** What every piece of the Coding page gets from the page's client (src/browser/page.ts). */
 export interface PagePorts {
   readonly lifetime: Lifetime;
@@ -33,7 +35,7 @@ export interface PagePorts {
   readonly api: Api;
   /** The session on show. */
   readonly current: () => string;
-  readonly status: (text: string, isError?: boolean) => void;
+  readonly status: (text: StatusMessage, isError?: boolean) => void;
   /** Reads the session on show again. */
   readonly refresh: () => Promise<void>;
 }

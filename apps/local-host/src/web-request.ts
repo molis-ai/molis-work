@@ -24,7 +24,7 @@ import type { RuntimeIntegrationService } from "./installer/runtime-integration.
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions, ResolvedWebRequest } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
-import { redirectProjectShellEvents, sendLocalWebRefusal } from "./web-http.js";
+import { redirectProjectShellEvents, sendLocalWebNotFound, sendLocalWebRefusal } from "./web-http.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import fs from "node:fs";
@@ -111,6 +111,10 @@ export async function handleMolisWorkWebRequest(
     }
     if (resolved.kind === "project_not_found") {
       sendProjectNotFound(response, resolved.gone === true);
+      return;
+    }
+    if (resolved.kind === "page_not_found") {
+      sendLocalWebNotFound(request, response);
       return;
     }
     const scopedStream = url.pathname !== resolved.pathname && resolved.pathname === "/api/events";

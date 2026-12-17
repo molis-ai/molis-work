@@ -1,5 +1,4 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "../dom.js";
 import type { ClickRule } from "./click-types.js";
 import { controls } from "./controls.js";
 import type { Page } from "./page.js";
@@ -21,7 +20,7 @@ async function recover(page: Page, target: HTMLButtonElement) {
       await readCurrent(page);
     }
   } catch (error) {
-    if (s.current === id && s.generation === ticket) status(page, uiText.text("coding.recovery.end-failed", { reason: errorMessage(error) }), true);
+    if (s.current === id && s.generation === ticket) status(page, { error, context: uiText.text("coding.recovery.end-failed") });
   } finally {
     if (s.current === id && s.generation === ticket) {
       s.recoveryBusy = false;

@@ -4,7 +4,6 @@ import { sessionTitle } from "../session-title.js";
 import { mountCodingComposer } from "./composer-mount.js";
 import { showSavedHistory, type SavedHistory } from "../saved-history.js";
 import { SESSION_WINDOW } from "../../session-window-sizes.js";
-import { errorMessage } from "../dom.js";
 import { boardUpdate } from "./board.js";
 import { jsonComparisonText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { applyConfiguration, refreshState, retitle } from "./configuration.js";
@@ -182,8 +181,8 @@ function failRead(page: Page, id: string, error: unknown) {
   const refused = error as { name?: string; code?: string; status?: number };
   if (refused.name === "AbortError") return;
   if (refused.code === "coding.session_unknown" || refused.status === 403) root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
-  status(page, errorMessage(error), true);
-  taskboard.fail(id, errorMessage(error));
+  status(page, { error, steps: { retry: () => { if (page.s.current === id) void readCurrent(page); } } });
+  taskboard.fail(id, error);
 }
 
 /**

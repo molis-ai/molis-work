@@ -76,7 +76,6 @@
     "issues.list.more": "Load more",
     "issues.list.organizing": "Organizing…",
     "issues.list.read-failed": "Couldn’t load the list.",
-    "issues.list.retry": "Retry",
     "issues.list.screenshots": "Screenshot ×{count}",
     "issues.list.shot-count": {
       "plural_arg": "count",
@@ -86,7 +85,6 @@
       }
     },
     "issues.list.title": "My issues",
-    "issues.models-link": "Models",
     "issues.naming.incomplete-answer": "The model didn’t return a usable title and type. You can fill them in and save.",
     "issues.naming.reply": "Original model reply",
     "issues.naming.screenshots-unread": "Your current model doesn’t support images, so the screenshots weren’t sent. Add a text note, or enable image input in Settings › Models and save.",

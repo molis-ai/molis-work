@@ -28,7 +28,7 @@
     "shelf.clips.copied": "Copied",
     "shelf.clips.copy-downloaded-the-desktop-app": "Copy downloaded. The desktop app can copy files directly.",
     "shelf.clips.could-not-copy": "Could not copy",
-    "shelf.clips.done-added-the-rest-could": "{done} added, the rest could not be added: {reason}",
+    "shelf.clips.done-added-the-rest-could": "{done} added, the rest could not be added.",
     "shelf.composer.action-added-to-the-bar": "Action added to the bar",
     "shelf.composer.cancel": "Cancel",
     "shelf.composer.choose-at-least-one-material": "Choose at least one material type",

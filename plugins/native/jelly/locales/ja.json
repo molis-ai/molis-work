@@ -24,7 +24,6 @@
     "jelly.permission.artifact-write.reason": "選んだ内容を公開できる版として保存します",
     "jelly.action.cancel": "キャンセル",
     "jelly.action.close": "閉じる",
-    "jelly.action.retry": "もう一度",
     "jelly.action.save": "保存",
     "jelly.cap.calendar-list.description": "指定期間の単発予定と繰り返し予定の各回をページごとに表示します。最初のページにはすべてのカテゴリが含まれます",
     "jelly.cap.calendar-list.title": "カレンダーを読む",

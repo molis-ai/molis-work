@@ -265,7 +265,7 @@ test("RAC-2542: the real periodic registry calls onStop once per task, waits for
   const releases = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   const callbacks = releases.map(release => t.mock.fn(() => release.promise));
   t.after(() => { for (const release of releases) release.resolve(); return periodic.stop(); });
-  callbacks.forEach((onStop, index) => periodic.every({ id: `stop-${index}`, title: "Stop contract", owner: "test", intervalMs: 60_000, run: () => undefined, onStop }));
+  callbacks.forEach((onStop, index) => periodic.every({ id: `stop-${index}`, title: { key: "workbench.periodic-tasks.project-schedules" }, owner: "test", intervalMs: 60_000, run: () => undefined, onStop }));
   const stopping = periodic.stop();
   assert.equal(periodic.stop(), stopping, "concurrent stop calls share the same shutdown");
   let resolved = false;
@@ -273,13 +273,13 @@ test("RAC-2542: the real periodic registry calls onStop once per task, waits for
   await settle();
   assert.deepEqual(callbacks.map(callback => callback.mock.callCount()), [1, 1], "every task's onStop is called once");
   assert.equal(resolved, false, "stop waits for its callbacks");
-  assert.throws(() => periodic.every({ id: "after-stop", title: "Too late", owner: "test", intervalMs: 60_000, run: () => undefined }), /periodic tasks are stopped/);
+  assert.throws(() => periodic.every({ id: "after-stop", title: { key: "workbench.periodic-tasks.project-schedules" }, owner: "test", intervalMs: 60_000, run: () => undefined }), /periodic tasks are stopped/);
   releases[0]!.resolve(); await settle();
   assert.equal(resolved, false, "one unfinished callback still keeps stop pending");
   releases[1]!.resolve(); await observed;
   await periodic.stop();
   assert.deepEqual(callbacks.map(callback => callback.mock.callCount()), [1, 1], "later stop calls do not repeat onStop");
-  assert.throws(() => periodic.every({ id: "after-resolve", title: "Too late", owner: "test", intervalMs: 60_000, run: () => undefined }), /periodic tasks are stopped/);
+  assert.throws(() => periodic.every({ id: "after-resolve", title: { key: "workbench.periodic-tasks.project-schedules" }, owner: "test", intervalMs: 60_000, run: () => undefined }), /periodic tasks are stopped/);
   assert.deepEqual(periodic.list(), []);
 });
 

@@ -8,6 +8,7 @@ import { installPops } from "./detail-pops.js";
 import { arrive, fitArea, fromLocalInput, make, toLocalInput } from "./dom.js";
 import { undoOf } from "./page.js";
 import type { DetailPayload, ItemPayload, TodoPage } from "./types.js";
+import { showsText } from "../visible-text.js";
 
 const uiText = globalThis.t;
 
@@ -220,7 +221,7 @@ export function installDetail(page: TodoPage): void {
     if (state.saving) await state.saving;
     const target = state.selected;
     if (!target || !state.dirtyKeys.size) return;
-    if (state.dirtyKeys.has("title") && !title.value.trim()) {
+    if (state.dirtyKeys.has("title") && !showsText(title.value)) {
       // Said where it is: the title's own frame turns red and the reason sits under it; everything else typed stays.
       titleError(true);
       throw new Error(uiText.text("todo.error.title-empty"));

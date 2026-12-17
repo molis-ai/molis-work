@@ -1,6 +1,6 @@
 import { admitFiles, showAdmissionError } from "./admit.js";
 import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closest } from "./dom.js";
 import { copyShelfItem, joinClips, makeClipCurrent, shelveClipboard } from "./clips.js";
 import { hasFile, itemById, items } from "./model.js";
@@ -78,7 +78,7 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
     else if (what === "join" && shelfClip) await joinClips(page, page.clipSelection.has(id) && page.clipSelection.size > 1 ? [...page.clipSelection] : [id]);
     else if (what === "copy") await (shelfItem ? copyShelfItem(page, id) : makeClipCurrent(page, id, action));
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), messageOf(error));
+    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
   }
 }
 
@@ -135,7 +135,7 @@ async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void
   try {
     await makeClipCurrent(page, row.dataset.shelfClip, row.querySelector<HTMLElement>("[data-shelf-row-action=copy]")!);
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), messageOf(error));
+    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
   }
 }
 
@@ -155,7 +155,7 @@ function directoryDragStart(page: ShelfPage, event: Event): void {
   const native = page.host.nativeFiles?.drag(takeaway.map((item) => item.relative_path), takeaway.map((item) => item.item_id));
   if (native) {
     event.preventDefault();
-    native.catch((error) => { page.stickyHint = messageOf(error); renderBar(page, page.lastBarKind); });
+    native.catch((error) => { if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); });
     return;
   }
   drag.dataTransfer.setData("application/x-molis-shelf", id || "1");

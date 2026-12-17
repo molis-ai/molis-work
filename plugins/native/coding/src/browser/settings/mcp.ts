@@ -1,7 +1,7 @@
 import type { AgentMcpServerView as McpServer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { el } from "../dom.js";
-import { codingRequest, errorMessage, type Workspace } from "./page.js";
+import { el, showFailure } from "../dom.js";
+import { codingRequest, type Workspace } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -28,6 +28,12 @@ interface Mcp {
 
 const currentLocale = () => document.documentElement.lang || "";
 const isHidden = (state: Mcp) => document.hidden || Boolean(state.root.closest("[hidden]"));
+
+const unreadable = (state: Mcp, error: unknown) => {
+  showFailure(state.q("[data-mcp-status]"), error, uiText.text("coding.mcp-config.unreadable"), {
+    retry: () => void refresh(state).then(() => status(state, uiText.text("coding.mcp-config.read")), next => unreadable(state, next)),
+  });
+};
 
 const status = (state: Mcp, text: string) => {
   state.q("[data-mcp-status]").textContent = text;
@@ -163,10 +169,10 @@ async function control(state: Mcp, server: McpServer, action: Control) {
     state.host.invalidate?.();
     status(state, action === "connect" ? uiText.text("coding.mcp-config.connected") : action === "remove" ? uiText.text("coding.mcp-config.removed") : uiText.text("coding.mcp-config.confirmed"));
   } catch (error) {
-    status(state, errorMessage(error));
+    showFailure(state.q("[data-mcp-status]"), error);
   } finally {
     if (action !== "cancel") state.pending.delete(server.id);
-    await refresh(state).catch(error => status(state, errorMessage(error)));
+    await refresh(state).catch(error => showFailure(state.q("[data-mcp-status]"), error));
     render(state);
   }
 }
@@ -199,7 +205,7 @@ async function submit(state: Mcp, event: Event) {
     await refresh(state);
     status(state, uiText.text("coding.mcp-config.saved"));
   } catch (error) {
-    status(state, errorMessage(error));
+    showFailure(state.q("[data-mcp-status]"), error);
   } finally {
     button.disabled = false;
   }
@@ -235,14 +241,14 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
   q("[data-mcp-reset]").addEventListener("click", () => reset(state));
   const read = () => refresh(state)
     .then(() => status(state, uiText.text("coding.mcp-config.read")))
-    .catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) })));
-  host.onRefresh(async () => { await refresh(state).catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) }))); });
+    .catch(error => unreadable(state, error));
+  host.onRefresh(async () => { await refresh(state).catch(error => unreadable(state, error)); });
   const onVisibilityChanged = () => {
     if (!state.root.isConnected || host.scope.signal.aborted) {
       document.removeEventListener("visibilitychange", onVisibilityChanged);
       return;
     }
-    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) })));
+    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => unreadable(state, error));
   };
   document.addEventListener("visibilitychange", onVisibilityChanged);
   host.scope.own(() => document.removeEventListener("visibilitychange", onVisibilityChanged));

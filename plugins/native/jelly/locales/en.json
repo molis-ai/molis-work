@@ -24,7 +24,6 @@
     "jelly.permission.artifact-write.reason": "Save a fixed version of the selected content for publishing",
     "jelly.action.cancel": "Cancel",
     "jelly.action.close": "Close",
-    "jelly.action.retry": "Try again",
     "jelly.action.save": "Save",
     "jelly.cap.calendar-list.description": "Page through one-off events and recurring occurrences in a date range, with all categories on the first page",
     "jelly.cap.calendar-list.title": "Read the calendar",

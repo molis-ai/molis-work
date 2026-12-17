@@ -334,8 +334,8 @@ test("没有可比的内容时是共用的空态块：标记、说了什么、�
   assert.doesNotMatch(waiting + gone + mismatch, /diff-empty|diff-recovery/);
 });
 
-// VUX-33: the Diff plugin draws plain rows on the server — it has no colouring of its own and no client script, so it has no
-// per-line cap either. Colouring (and the 40,000-character rule, one long line plain while the rest are coloured a slice a frame)
+// VUX-33: the Diff page uses the SDK’s plain rows, without colouring or a
+// per-line cap. Colouring (and the 40,000-character rule, one long line plain while the rest are coloured a slice a frame)
 // is the Coding change reader's: it paints the rows this HTML gives it (`createCodingCodePaint().paintRows`, tests/code-diff-scale.e2e.test.ts).
 // What the plugin owes that painter is a whole line: one 120,000-character line in an otherwise normal diff comes out whole, once,
 // beside normal rows, with nothing cut and no notice, and it costs no more than the same text in normal lines.

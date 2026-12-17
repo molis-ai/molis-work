@@ -114,6 +114,7 @@ export function fillConfirm(page: ShelfPage): void {
   for (const key of ["read", "write", "network", "isolation"] as const) setText(bench, '[data-shelf-fact="' + key + '"]', fact[key]);
   setText(bench, "[data-shelf-actor]", actorLine(page, recipe));
   setText(bench, "[data-shelf-run]", isLocalRecipe(recipe) ? uiText.text("shelf.confirm.start-extraction") : uiText.text("shelf.confirm.start-processing"));
+  bench.querySelector("[data-shelf-back]")?.removeAttribute("hidden");
   setText(bench, "[data-shelf-back]", uiText.text("shelf.confirm.back"));
   paintChoices(page, recipe);
 }

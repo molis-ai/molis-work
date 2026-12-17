@@ -209,7 +209,7 @@ test("QEA-61 · a lost real Pages receipt preserves the edited handoff across re
   });
   const body = "本人已经修改并提交的唯一正文";
   await submit(b, body);
-  await b.frame.waitFor("document.querySelector('[data-wf-toast]')?.dataset.tone === 'error'");
+  await b.frame.waitFor("document.querySelector('[data-failure-toast].is-error [data-molis-call-id]')");
   const pending = b.current(0).steps[0]!.pending!;
   assert.equal(pending.output.body, body);
   assert.equal(b.pages.list().length, 1, "the original receive actually committed");

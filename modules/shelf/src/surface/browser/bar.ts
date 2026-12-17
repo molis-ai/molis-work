@@ -1,4 +1,5 @@
 import { icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { showFailure } from "./request.js";
 import { escText, escapeAttr } from "./dom.js";
 import { actIdFor, agentMissing, ai, actionOrder, batch, hasFile, hiddenActions, recipeFor, shortcutFor, stageBusy } from "./model.js";
 import { SHELF_GLYPH } from "../glyphs.js";
@@ -71,8 +72,8 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
   if (!hint) return;
   if (page.stickyHint) {
     hint.hidden = false;
-    hint.textContent = page.stickyHint;
-
+    if (typeof page.stickyHint === "string") hint.textContent = page.stickyHint;
+    else showFailure(hint, page.stickyHint.error);
     return;
   }
   hint.textContent = uiText.text("shelf.ui.configure-an-ai-model-in");

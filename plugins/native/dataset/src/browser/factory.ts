@@ -23,5 +23,5 @@ export default function mountDataset(host: DatasetHost): void {
   installCommands(page);
   installFileImport(page);
   installEvents(page);
-  void page.loadList().catch((error: unknown) => { page.showFailure(error); page.listFailed(error); });
+  void page.loadList().catch(page.listFailed);
 }

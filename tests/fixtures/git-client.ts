@@ -408,6 +408,7 @@ export function mountGitClientHarness(
   const fakeDocument = {
     body,
     documentElement: { lang: locale },
+    hasFocus: () => visible,
     createElement: (tag: string) => {
       if (tag !== "template") return new MiniElement(tag, notifyMutated);
       const content = new MiniElement("#FRAGMENT");

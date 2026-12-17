@@ -112,6 +112,7 @@ export function installEditor(page: DatasetPage): void {
     if (s.selected?.id !== record.id) { versionCount = 0; versionCursor = null; }
     const opening = el.workspace.hidden;
     el.bench.setAttribute("data-expanded", "true");
+    el.openError.hidden = true;
     el.workspace.hidden = false;
     if (opening) page.arrive(el.workspace);
     el.titleInput.value = record.title;

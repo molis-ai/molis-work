@@ -1,5 +1,4 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
 import { drawFlow } from "./flow.js";
 import { adoptList, adoptRuns, leaveUnreadable, readList, readRuns, remember } from "./nav.js";
@@ -7,8 +6,6 @@ import type { WorkflowsPage } from "./page.js";
 import { drawRun } from "./run.js";
 import { adoptFlow } from "./save.js";
 import type { FlowAnswer, RunAnswer } from "./types.js";
-
-const uiText = globalThis.t;
 
 /** What the notices since the last read asked for: everything, or only what concerns the named workflows (and their runs). */
 export interface RefreshWant { readonly signal: AbortSignal; readonly whole: boolean; readonly workflows: ReadonlySet<string> }
@@ -70,7 +67,7 @@ async function reread(page: WorkflowsPage, want: RefreshWant) {
   if (opened && ui.workflow === flow && flow) {
     if ("error" in opened) {
       const status = statusOf(opened.error);
-      if (status === 404 || status === 403) leaveUnreadable(page, flow.workflow_id, status === 403 ? messageOf(opened.error) : uiText.text("workflows.flow.gone"));
+      if (status === 404 || status === 403) leaveUnreadable(page, flow.workflow_id, opened.error);
       return;
     }
     const [answer, runs] = opened;

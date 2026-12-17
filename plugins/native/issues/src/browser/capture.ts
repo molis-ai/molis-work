@@ -1,4 +1,4 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, isAbort, statusOf, stepOf } from "./dom.js";
 import { invalidNamingNote, issueNote, type IssueNote } from "./note.js";
 import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
@@ -6,7 +6,6 @@ import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, 
 const t = globalThis.t;
 
 const UNSENT = "molis:issue-unsent";
-const NO_WORDS_OF_OURS = ["actions.execution_failed"];
 
 type Stored = Omit<Pending, "images"> & { shots?: number };
 
@@ -28,13 +27,13 @@ const stored = (): Stored[] => {
 // Why naming did not work, as the person reads it on the row; the words and pictures are kept either way. A refusal with
 // its own reason (a picture over the limit, too many unsaved captures, a model reply Issue cannot use) says it in its own
 // words. The editor also shows the model's whole reply when naming failed.
-const failureText = (error: unknown) => {
+const failureNote = (error: unknown) => {
   const code = codeOf(error);
   // The model settings are the fix the failure names (no model, a key or an account the provider refused).
-  if (stepOf(error) === "open_model_settings") return issueNote("issues.capture.model-down", { models: true });
+  if (stepOf(error) === "open_model_settings") return issueNote("issues.capture.model-down");
   if (code === "actions.timeout") return issueNote("issues.capture.timed-out");
   if (code === "issues.model_reply_invalid") return invalidNamingNote(error);
-  return code && !NO_WORDS_OF_OURS.includes(code) ? messageOf(error) : issueNote("issues.capture.failed");
+  return issueNote("issues.capture.failed");
 };
 
 /**
@@ -48,7 +47,11 @@ export function installCapture(page: IssuesPage): void {
   page.remember = () => remembered(() => {
     const others = stored().filter((entry) => !state.held.has(entry.id));
     state.held = new Set(state.pending.map((item) => item.id));
-    localStorage.setItem(UNSENT, JSON.stringify([...others, ...state.pending.map(({ images, state: _state, ...entry }) => ({ ...entry, shots: images.length }))]));
+    localStorage.setItem(UNSENT, JSON.stringify([...others, ...state.pending.map(({ images, state: _state, failure, ...entry }) => {
+      // Persist only the controls. The row’s own note supplies the words in the language at restore.
+      const failed = failure as UiRequestFailure | undefined;
+      return { ...entry, shots: images.length, failure: failed && { callId: failed.callId, recovery: failed.recovery } };
+    })]));
   });
   // The row is the one place to continue (more words, a failure): opening it shows the words and pictures as they were.
   const attention = (item: Pending, note: IssueNote, kind: "failed" | "question" = "failed") => {
@@ -101,6 +104,7 @@ export function installCapture(page: IssuesPage): void {
   const organize = async (item: Pending, prepared?: () => Promise<unknown>) => {
     item.state = "organizing";
     delete item.note;
+    delete item.failure;
     page.render();
     const live = () => scope.alive && item.state === "organizing" && state.pending.includes(item);
     try {
@@ -118,7 +122,8 @@ export function installCapture(page: IssuesPage): void {
         const already = await page.read(item.id).catch(() => null);
         if (already) { saved(item, already); return; }
       }
-      attention(item, failureText(error));
+      item.failure = error;
+      attention(item, failureNote(error));
     }
   };
   page.submit = async () => {
@@ -143,7 +148,11 @@ export function installCapture(page: IssuesPage): void {
       }
       return left;
     });
-    try { await organize(item, handedOver); } catch (error) { attention(item, failureText(error)); }
+    try { await organize(item, handedOver); } catch (error) {
+      if (isAbort(error)) return;
+      item.failure = error;
+      attention(item, failureNote(error));
+    }
   };
   const settled = async (item: Pending, created: CreatedIssue, original?: Pending) => {
     const { record, token } = splitToken(created);

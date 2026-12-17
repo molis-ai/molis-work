@@ -28,7 +28,7 @@
     "shelf.clips.copied": "コピーしました",
     "shelf.clips.copy-downloaded-the-desktop-app": "コピーをダウンロードしました。デスクトップ版ではファイルを直接コピーできます。",
     "shelf.clips.could-not-copy": "コピーできませんでした",
-    "shelf.clips.done-added-the-rest-could": "{done} 件を追加しました。残りは追加できませんでした：{reason}",
+    "shelf.clips.done-added-the-rest-could": "{done} 件を追加しました。残りは追加できませんでした。",
     "shelf.composer.action-added-to-the-bar": "アクションをバーに追加しました",
     "shelf.composer.cancel": "キャンセル",
     "shelf.composer.choose-at-least-one-material": "適用する資料タイプを 1 つ以上選んでください",

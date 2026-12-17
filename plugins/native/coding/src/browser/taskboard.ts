@@ -1,5 +1,5 @@
 import { renderEmpty, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage, el, part } from "./dom.js";
+import { el, part, showFailure } from "./dom.js";
 import { svg } from "./taskboard-format.js";
 import { drawOutlineRow } from "./taskboard-outline.js";
 import { drawRow } from "./taskboard-rows.js";
@@ -13,7 +13,7 @@ export interface Taskboard {
   loading(id: string): void;
   /** The read of the session on show. */
   update(id: string, value: BoardData): void;
-  fail(id: string, message: string): void;
+  fail(id: string, error: unknown): void;
   show(): void;
   hide(): void;
   showOutline(): void;
@@ -38,7 +38,7 @@ interface State {
   data: BoardData | null;
   key: string;
   outlineKey: string;
-  loadError: string;
+  loadError: unknown;
 }
 
 /** What changes the drawing: the graphs, the rounds' phases and executors, the attention items and what is folded. */
@@ -72,7 +72,8 @@ function drawOutline(state: State) {
     brief.hidden = true;
     if (expand) expand.disabled = true;
     state.outlineKey = "";
-    note.textContent = state.loadError || (state.owner && onShow() ? uiText.text("coding.board.reading") : uiText.text("coding.board.outline-empty"));
+    if (state.loadError) showFailure(note, state.loadError, uiText.text("coding.board.unreadable"));
+    else note.textContent = (state.owner && onShow() ? uiText.text("coding.board.reading") : uiText.text("coding.board.outline-empty"));
     return;
   }
   const next = fingerprint(state, data);
@@ -82,7 +83,8 @@ function drawOutline(state: State) {
   brief.textContent = line.text;
   brief.hidden = !line.text;
   if (expand) expand.disabled = false;
-  note.textContent = state.loadError || data.error || (groups.length ? uiText.text("coding.board.outline-note") : uiText.text("coding.board.empty"));
+  if (state.loadError) showFailure(note, state.loadError, uiText.text("coding.board.unreadable"));
+  else note.textContent = data.error || (groups.length ? uiText.text("coding.board.outline-note") : uiText.text("coding.board.empty"));
   rows.replaceChildren();
   state.outlineTargets.clear();
   for (const group of groups) {
@@ -127,7 +129,8 @@ function drawBoard(state: State) {
     state.list.replaceChildren();
     state.title.textContent = uiText.text("coding.face.taskboard");
     state.meta.textContent = "";
-    state.notice.textContent = state.loadError || (state.owner ? uiText.text("coding.board.reading") : uiText.text("coding.board.pick-session"));
+    if (state.loadError) showFailure(state.notice, state.loadError, uiText.text("coding.board.unreadable"));
+    else state.notice.textContent = (state.owner ? uiText.text("coding.board.reading") : uiText.text("coding.board.pick-session"));
     return;
   }
   if (board.dataset.editing === "true" || board.dataset.busy === "true") return;
@@ -140,7 +143,8 @@ function drawBoard(state: State) {
   state.title.textContent = uiText.text("coding.face.taskboard");
   state.meta.textContent = summary(state, data).text;
   const problem = state.loadError || data.error;
-  state.notice.textContent = problem || (groups.length ? uiText.text("coding.board.notice") : "");
+  if (state.loadError) showFailure(state.notice, state.loadError, uiText.text("coding.board.unreadable"));
+  else state.notice.textContent = data.error || (groups.length ? uiText.text("coding.board.notice") : "");
   // Nothing planned yet is the shared empty state (screen-polish §6.6), not a footnote under an empty table.
   state.list.replaceChildren(...(groups.length || problem ? groups.map(group => drawGroup(state, group)) : [emptyBoard()]));
   board.scrollTop = scroll;
@@ -184,13 +188,13 @@ export function taskboard(ports: TaskboardPorts): Taskboard {
   const view: RowView = { ports, words, board, list: part(board, "[data-coding-board-list]"), collapsed: new Set(), redraw: () => { state.key = ""; render(state); } };
   const state: State = {
     ports, view, outline, list: view.list, notice: part(board, "[data-coding-board-status]"), title: part(board, "[data-coding-board-title]"), meta: part(board, "[data-coding-board-meta]"),
-    outlineTargets: new Map(), owner: "", data: null, key: "", outlineKey: "", loadError: "",
+    outlineTargets: new Map(), owner: "", data: null, key: "", outlineKey: "", loadError: null,
     input: data => ({ data, translate: readText, words, ports }),
   };
   if (outline) {
     lifetime.listen(outline, "click", event => {
       const row = event.target instanceof Element ? event.target.closest<HTMLElement>(".coding-outline-row") : null, target = row?.dataset.boardKey ? state.outlineTargets.get(row.dataset.boardKey) : undefined;
-      if (target) void ports.navigate(state.owner, target).catch(error => status(errorMessage(error), true));
+      if (target) void ports.navigate(state.owner, target).catch(error => status({ error }));
     });
   }
   return {
@@ -198,7 +202,7 @@ export function taskboard(ports: TaskboardPorts): Taskboard {
       if (id !== state.owner) {
         state.owner = id;
         state.data = null;
-        state.loadError = "";
+        state.loadError = null;
         forget(state);
       }
       render(state);
@@ -208,12 +212,12 @@ export function taskboard(ports: TaskboardPorts): Taskboard {
       if (id !== state.owner) forget(state);
       state.owner = id;
       state.data = value;
-      state.loadError = "";
+      state.loadError = null;
       render(state);
     },
-    fail(id, message) {
+    fail(id, error) {
       if (id !== state.owner) return;
-      state.loadError = uiText.text("coding.board.unreadable", { reason: message });
+      state.loadError = error;
       state.key = "";
       state.outlineKey = "";
       render(state);

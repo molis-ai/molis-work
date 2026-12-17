@@ -55,7 +55,7 @@ export async function resolveWebRequest(
       return { kind: "catalog_index", projects, projectCount: catalog.listProjects().length };
     }
     const match = pathname.match(/^\/projects\/([^/]+)(\/.*)?$/);
-    if (!match) return { kind: "project_not_found" };
+    if (!match) return { kind: "page_not_found" };
 
     let projectId: string;
     try {

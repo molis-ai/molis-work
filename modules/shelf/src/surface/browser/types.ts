@@ -116,7 +116,7 @@ export interface ShelfPage {
   editTimer: number;
   arranging: boolean;
   lastBarKind: BarKind;
-  stickyHint: string;
+  stickyHint: string | { error: unknown };
   readonly zooms: Array<{ dispose(): void }>;
   materialPreview: MaterialPreview | null;
   materialTicket: number;

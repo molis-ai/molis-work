@@ -1,5 +1,6 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { detailOf, required, showMessage } from "./dom.js";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { codeOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { detailOf, required, showFailure, showMessage } from "./dom.js";
 import type { SchedulePage } from "./page.js";
 import { post } from "./request.js";
 import { refreshStage } from "./stage.js";
@@ -39,6 +40,7 @@ export function openOperation(page: SchedulePage, id: string, decision: string):
   if (page.operationBusy) return;
   readOperation(page, id, decision);
   showMessage(error(page), "");
+  required(page.operationForm, "[data-operation-review-refresh]").hidden = false;
   page.operationDialog.showModal();
 }
 
@@ -46,25 +48,37 @@ export function wireOperation(page: SchedulePage): void {
   const { operationDialog, operationForm } = page;
   operationForm.querySelectorAll("[data-schedule-operation-close]").forEach(button => button.addEventListener("click", () => { if (!page.operationBusy) operationDialog.close(); }));
   operationDialog.addEventListener("cancel", event => { if (page.operationBusy) event.preventDefault(); });
-  operationForm.querySelector("[data-operation-review-refresh]")?.addEventListener("click", async () => {
+  const refresh = required<HTMLButtonElement>(operationForm, "[data-operation-review-refresh]");
+  const reread = async () => {
     if (page.operationBusy || !page.operationReview) return;
     const { id, decision } = page.operationReview;
+    refresh.hidden = false;
     lock(page, true); showMessage(error(page), "");
     try { await refreshStage(page, "operation:" + id, "job", true); readOperation(page, id, decision); }
-    catch (failure) { showMessage(error(page), messageOf(failure)); }
-    finally { lock(page, false); }
-  });
+    catch (failure) {
+      showFailure(error(page), failure, uiText.text("schedule.error.refresh"), { retry: reread });
+      if (codeOf(failure) === UI_HOST_CLIENT_CODES.uncoded) error(page).prepend(uiText.text("schedule.error.refresh"), " ");
+      refresh.hidden = stepOf(failure) === "retry";
+    } finally { lock(page, false); }
+  };
+  refresh.addEventListener("click", reread);
   operationForm.addEventListener("submit", async event => {
     event.preventDefault();
     if (page.operationBusy || !page.operationReview?.input) return;
     const { id, input } = page.operationReview;
+    refresh.hidden = false;
     lock(page, true); showMessage(error(page), "");
     try {
       await post(page.host, "/operations/" + encodeURIComponent(id) + "/recover", input, uiText.text("schedule.error.restore-operation"));
       page.operationReview.input = null;
       await refreshStage(page, "operation:" + id, "job", true);
       operationDialog.close();
-    } catch (failure) { showMessage(error(page), messageOf(failure) || uiText.text("schedule.error.restore-operation")); }
+    } catch (failure) {
+      const written = !page.operationReview.input;
+      const fallback = written ? uiText.text("schedule.error.refresh") : uiText.text("schedule.error.restore-operation");
+      showFailure(error(page), failure, fallback, { check_result: reread, retry: written ? reread : undefined });
+      refresh.hidden = stepOf(failure) === "check_result" || (written && stepOf(failure) === "retry");
+    }
     finally { lock(page, false); }
   });
 }

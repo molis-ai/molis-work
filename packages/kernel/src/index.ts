@@ -10,4 +10,4 @@ export { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall, type Non
 export { registeredActionMetadata, registeredOneActionMetadata, sampleRetainedActionDirectory, sampleRetainedActionDirectoryAsync, type ActionSelection, type RegisteredActionMetadata, type RetainedActionDirectory } from "./action-metadata.js";
 export { assertActionInput, checkCatalogActionSchemas, compileActionSchema, freezeCatalogActions, precompileActionSchemas } from "./action-schema.js";
 export { newCallId, currentCallId, withCallId, withCallIdSync, onCallEnded, notifyCallEnded, markCallRecorded, recordedCallId, expectingRefusal, refusalExpected } from "./call-scope.js";
-export { bindCall, refuseCall, type CallContext, type CallDescription, type CallObservation, type CallObserved, type CallOutcome, type CallReports, type CallSettled } from "./action-settlement.js";
+export { bindCall, refuseCall, type CallContext, type CallDescription, type CallObservation, type CallObserved, type CallOutcome, type CallReports, type CallSettled, type CallWords } from "./action-settlement.js";

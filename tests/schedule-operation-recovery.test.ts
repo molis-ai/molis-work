@@ -93,18 +93,32 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   pluginInstallRecords(store.db).save({ ...original, state: 'disabled' });
   await child.click('[data-schedule-operation-form] [type=submit]');
   // The refusal names Schedule's own key, so the page shows Schedule's own words for it in the page's language.
-  const unavailable = JSON.parse(await readFile(join(import.meta.dirname, '../plugins/native/schedule/locales/zh.json'), 'utf8')).messages['schedule.error.plugin-install-first'];
+  const words = JSON.parse(await readFile(join(import.meta.dirname, '../plugins/native/schedule/locales/zh.json'), 'utf8')).messages;
+  const unavailable = words['schedule.error.plugin-install-first'];
   assert.equal(typeof unavailable, 'string');
-  await child.waitFor(`document.querySelector('[data-operation-review-error]').textContent === ${JSON.stringify(unavailable)}`);
+  await child.waitFor(`document.querySelector('[data-operation-review-error]').firstChild?.textContent.trim() === ${JSON.stringify(unavailable)}`);
   assert.equal(getScheduledOperation(scheduleDb, id)?.state, 'needs_review');
+  const refreshWords = words['schedule.error.refresh'];
   await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
     window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname ? Promise.resolve(new Response('unavailable', { status: 503 })) : original(url, options); }`);
   await child.click('[data-operation-review-refresh]');
-  await child.waitFor("document.querySelector('[data-operation-review-error]').textContent.includes('无法更新')");
+  await child.waitFor(`document.querySelector('[data-operation-review-error]').textContent.includes(${JSON.stringify(refreshWords)})`);
+  assert.equal(await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').open"), true);
+  await b.evaluate('window.restoreOperationFetch()');
+  await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
+    window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname
+      ? Promise.resolve(Response.json({ code: "actions.unavailable", error: ${JSON.stringify(refreshWords)}, message: "developer detail", call_id: "operation-read-42", recovery: "retry" }, { status: 503 }))
+      : original(url, options); }`);
+  await child.click('[data-operation-review-refresh]');
+  await child.waitFor("document.querySelector('[data-operation-review-error] [data-molis-call-id]')");
+  assert.equal(await child.evaluate("document.querySelector('[data-operation-review-error]').firstChild.textContent.trim()"), refreshWords);
+  assert.equal(await child.evaluate("document.querySelector('[data-operation-review-error] [data-molis-call-id]').dataset.molisCallId"), "operation-read-42");
+  assert.equal(await child.evaluate("document.querySelectorAll('[data-operation-review-error] [data-molis-failure-step=retry]').length"), 1);
+  assert.equal(await child.evaluate("document.querySelector('[data-operation-review-refresh]').hidden"), true);
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').open"), true);
   pluginInstallRecords(store.db).save(original);
   await b.evaluate('window.restoreOperationFetch()');
-  await child.click('[data-operation-review-refresh]');
+  await child.click('[data-operation-review-error] [data-molis-failure-step=retry]');
   await child.waitFor("!document.querySelector('[data-schedule-operation-form] [type=submit]').disabled && !document.querySelector('[data-operation-review-error]').textContent");
   const rect = await child.evaluate<{ left: number; right: number }>("(() => { const r = document.querySelector('[data-schedule-operation-dialog]').getBoundingClientRect(); return { left: r.left, right: r.right }; })()");
   assert.ok(rect.left >= 0 && rect.right <= 390, JSON.stringify(rect));

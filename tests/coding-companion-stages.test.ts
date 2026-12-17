@@ -91,11 +91,6 @@ function withContribution(state: State, change: (pluginId: string, real: unknown
 }
 
 const stageOf = (html: readonly string[], surface: string) => html.find(item => item.includes(`data-work-surface="${surface}"`)) ?? "";
-const stageDocumentOf = (stage: string): string => {
-  const match = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(stage);
-  return match ? JSON.parse(match[1]!) as string : stage;
-};
-
 test("RAC-433 C-10 Coding's stage draws only its own isolated page and never splices another plugin's HTML into its frame", async () => {
   await withProject(async (store, state) => {
     const { html, surfaces, unavailable } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [], model: model() });
@@ -112,26 +107,28 @@ test("RAC-433 C-10 Coding's stage draws only its own isolated page and never spl
   });
 });
 
-test("RAC-434 each companion's own stage keeps the markup the Coding client fills, built from stable keys of the plugin's own words", async () => {
+// The two 129-2 browser tests exercise the mounted controls, words, and companion hooks inside each real frame.
+test("RAC-434 Git and Diff each get an isolated, deferred browser module, including Diff without Git", async () => {
   await withProject(async (store, state) => {
+    const moduleOf = (html: readonly string[], name: string) => {
+      const surface = builtinPluginUuid(name), stage = stageOf(html, surface);
+      assert.ok(stage.includes('data-plugin-owner="' + surface + '"'));
+      assert.match(stage, /data-plugin-slot="workbench.main"/);
+      assert.match(stage, /data-deferred-surface hidden/);
+      assert.doesNotMatch(stage, /data-plugin-document|data-coding-companion|data-git-browser/);
+      const source = /<script type="application\/json" data-plugin-initial>([\s\S]*?)<\/script>/u.exec(stage);
+      assert.ok(source);
+      assert.equal(JSON.parse(source[1]!).module, true);
+      const client = /data-plugin-client="([^"]+)"/u.exec(stage);
+      assert.ok(client);
+      return client[1];
+    };
     const { html } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [], model: model() });
-    for (const [name, label] of Object.entries({ git: "查看工作区的改动", diff: "打开资料" })) {
-      const surface = builtinPluginUuid(name);
-      const stage = stageOf(html, surface);
-      assert.match(stage, /data-plugin-document/, `${name} renders inside an opaque plugin frame`);
-      const doc = stageDocumentOf(stage);
-      assert.match(doc, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${surface}"`), `${name} keeps its companion hooks`);
-      assert.match(stage, /hidden/, `${name} starts hidden until the client shows it`);
-      assert.ok(doc.includes(label), `${name} draws its own stage words: ${label}`);
-      assert.doesNotMatch(doc, new RegExp(`>${name}\\.stage\\.`));
-    }
-    const git = stageDocumentOf(stageOf(html, builtinPluginUuid("git")));
-    assert.match(git, /data-git-browser/); assert.match(git, /data-git-results/);
-    // A list companion reaches the files it compares through the platform's 资料, which every project page has, so the
-    // way is the same whichever plugins the project shows (Files, the plugin it used to name, retired in batch 06).
-    assert.match(stageDocumentOf(stageOf(html, builtinPluginUuid("diff"))), /data-companion-open="materials"/);
-    const without = renderProjectRuntimeStages(state, store, { shown: ["coding", "diff"].map(builtinPluginUuid), drawn: [], model: model(["coding", "diff"].map(builtinPluginUuid)) }).html;
-    assert.match(stageDocumentOf(stageOf(without, builtinPluginUuid("diff"))), /data-companion-open="materials"/);
+    const git = moduleOf(html, "git"), diff = moduleOf(html, "diff");
+    assert.notEqual(git, diff);
+    const shown = ["coding", "diff"].map(builtinPluginUuid);
+    const without = renderProjectRuntimeStages(state, store, { shown, drawn: [], model: model(shown) }).html;
+    assert.equal(moduleOf(without, "diff"), diff);
     assert.equal(stageOf(without, builtinPluginUuid("git")), "", "a plugin the project does not show draws no stage");
   });
 });

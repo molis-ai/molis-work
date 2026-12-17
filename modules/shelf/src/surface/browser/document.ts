@@ -1,7 +1,7 @@
 import { SHELF_PLUGIN_ID } from "../../contract.js";
 import { admitFiles } from "./admit.js";
 import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closest } from "./dom.js";
 import { copySelection, shelveClipboard } from "./clips.js";
 import { stopEdit } from "./edit.js";
@@ -46,7 +46,7 @@ async function pasteIntoShelf(page: ShelfPage, event: Event): Promise<void> {
     const admitted = await post<SnapshotAnswer>(page, "/items", { text }, "text");
     applySnapshot(page, admitted.snapshot, admitted.item?.item_id);
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), messageOf(error));
+    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
   }
 }
 
@@ -83,7 +83,7 @@ async function deleteSelection(page: ShelfPage): Promise<void> {
       applySnapshot(page, (await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/hide")).snapshot);
     }
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), messageOf(error));
+    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
   }
 }
 
@@ -102,7 +102,7 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
       await copySelection(page);
     } catch (error) {
       if (!page.lifetime.alive) return;
-      page.stickyHint = messageOf(error);
+      if (!isAbort(error)) page.stickyHint = { error };
       renderBar(page, page.lastBarKind);
     }
     return;
@@ -167,7 +167,7 @@ export function installPageEvents(page: ShelfPage): void {
       if (lifetime.alive) renderBar(page, page.lastBarKind);
     } catch (error) {
       if (!lifetime.alive) return;
-      page.stickyHint = messageOf(error);
+      if (!isAbort(error)) page.stickyHint = { error };
       renderBar(page, page.lastBarKind);
     }
   });
@@ -182,7 +182,7 @@ export function installPageEvents(page: ShelfPage): void {
       await load(page, (event as CustomEvent<{ item_ids?: string[] } | null>).detail?.item_ids?.at(-1));
     } catch (error) {
       if (!lifetime.alive) return;
-      page.stickyHint = messageOf(error);
+      if (!isAbort(error)) page.stickyHint = { error };
       renderBar(page, page.lastBarKind);
     }
   });

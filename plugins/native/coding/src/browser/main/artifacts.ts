@@ -1,5 +1,5 @@
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "../dom.js";
+import { el, showFailure } from "../dom.js";
 import type { Page } from "./page.js";
 import { api } from "./request.js";
 import type { ArtifactRow } from "./shapes.js";
@@ -57,6 +57,6 @@ export async function loadArtifacts(page: Page) {
     if (notice) notice.textContent = uiText.text("coding.artifacts.note");
   } catch (error) {
     if (!lifetime.alive) return;
-    if (ticket === s.artifactTicket && notice) notice.textContent = uiText.text("coding.artifacts.failed", { reason: errorMessage(error) });
+    if (ticket === s.artifactTicket && notice) showFailure(notice, error, uiText.text("coding.artifacts.failed"));
   }
 }

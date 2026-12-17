@@ -2,7 +2,6 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_SHORTCUT_KINDS } from "../../../contract.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { fresh } from "./bind-basic.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { invoke, refreshSettings, save, savePatch, say } from "./save.js";
 import type { SettingsPage } from "./types.js";
 import type { ShelfItemKind, ShelfShortcutAction } from "../../../contract.js";
@@ -27,7 +26,7 @@ export function bindShortcutForm(page: SettingsPage, scope: ParentNode, reload: 
       page.settings = await savePatch(page, scope, { shortcuts: next });
       await reload();
     } catch (error) {
-      say(scope, "[data-shelf-shortcut-error]", messageOf(error));
+      say(scope, "[data-shelf-shortcut-error]", error);
     }
   });
   form.querySelector("[data-shelf-shortcut-reset]")?.addEventListener("click", () => {
@@ -102,10 +101,10 @@ export function bindSample(page: SettingsPage, scope: ParentNode): void {
     sample.disabled = true;
     try {
       await molisWorkRequest(page.api + "/sample", { method: "POST", body: {} });
-      say(scope, "[data-shelf-shortcut-error]", "");
+      say(scope, "[data-shelf-shortcut-error]");
       sample.textContent = uiText.text("shelf.settings.sample-back");
     } catch (error) {
-      say(scope, "[data-shelf-shortcut-error]", messageOf(error));
+      say(scope, "[data-shelf-shortcut-error]", error);
     } finally {
       sample.disabled = false;
     }

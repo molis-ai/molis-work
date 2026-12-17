@@ -1,7 +1,8 @@
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepActorText } from "./step-actor.js";
-import { el, errorMessage } from "./dom.js";
+import { el, showFailure } from "./dom.js";
 import type { PlanEntry, SessionRead, StepNode, StepVerdict } from "./shapes.js";
 import type { PagePorts, ReceiptLinks } from "./types.js";
 
@@ -72,6 +73,7 @@ export function stepReports(ports: StepPorts): StepReports {
     const at = ticket, id = owner;
     busy = true;
     update();
+    reload.hidden = false;
     message.textContent = uiText.text("coding.step.reading");
     try {
       const value = await api<SessionRead>("/sessions/" + encodeURIComponent(id));
@@ -87,7 +89,11 @@ export function stepReports(ports: StepPorts): StepReports {
       message.textContent = run && isTerminalAgentPhase(run.phase) ? uiText.text("coding.step.run-ended") : uiText.text("coding.step.run-running");
     } catch (error) {
       if (!lifetime.alive) return;
-      if (at === ticket) { entry = null; node = null; verdict = null; message.textContent = errorMessage(error); }
+      if (at === ticket && !isAbort(error)) {
+        entry = null; node = null; verdict = null;
+        reload.hidden = stepOf(error) === "retry";
+        showFailure(message, error, undefined, { retry: read });
+      }
     } finally {
       if (at === ticket) { busy = false; update(); }
     }
@@ -106,11 +112,15 @@ export function stepReports(ports: StepPorts): StepReports {
       if (at !== ticket) return;
       try { sessionStorage.removeItem(key()); } catch { /* storage closed: nothing was kept */ }
       await read();
+      if (!entry || at !== ticket) return;
       if (id === current()) await refresh();
       if (at === ticket) message.textContent = action === "accepted" ? uiText.text("coding.step.saved-accepted") : uiText.text("coding.step.saved-rework");
     } catch (error) {
       if (!lifetime.alive) return;
-      if (at === ticket) message.textContent = errorMessage(error);
+      if (at === ticket && !isAbort(error)) {
+        reload.hidden = stepOf(error) === "check_result";
+        showFailure(message, error, undefined, { check_result: read, retry_save: () => void save(action) });
+      }
     } finally {
       if (at === ticket) { busy = false; update(); }
     }
@@ -123,7 +133,7 @@ export function stepReports(ports: StepPorts): StepReports {
       prepareRework(reason);
     } catch (error) {
       if (!lifetime.alive) return;
-      status(errorMessage(error), true);
+      status({ error });
     }
   };
   lifetime.listen(notes, "input", remember);

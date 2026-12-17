@@ -1,4 +1,3 @@
-import { errorMessage } from "./dom.js";
 import { sessionTitle } from "./session-title.js";
 import { commandPalette, type Command, type PaletteControl, type PalettePorts } from "./palette.js";
 import type { PagePorts } from "./types.js";
@@ -70,7 +69,7 @@ export function commandsClient(ports: CommandPorts): CommandsClient {
       await command.run();
     } catch (error) {
       if (!lifetime.alive) return;
-      ports.status(errorMessage(error), true);
+      ports.status({ error });
     }
   };
   const palette = commandPalette(ports, run);

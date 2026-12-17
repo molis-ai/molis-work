@@ -76,7 +76,6 @@
     "issues.list.more": "さらに読み込む",
     "issues.list.organizing": "整理中…",
     "issues.list.read-failed": "一覧を読み込めませんでした。",
-    "issues.list.retry": "再試行",
     "issues.list.screenshots": "スクリーンショット ×{count}",
     "issues.list.shot-count": {
       "plural_arg": "count",
@@ -85,7 +84,6 @@
       }
     },
     "issues.list.title": "自分の Issue",
-    "issues.models-link": "モデル設定",
     "issues.naming.incomplete-answer": "モデルから有効なタイトルと種類を得られませんでした。手動で入力して保存できます。",
     "issues.naming.reply": "モデルの回答原文",
     "issues.naming.screenshots-unread": "現在のモデルは画像入力に対応していないため、スクリーンショットは送信されませんでした。テキストで補足するか、「設定 › モデル」で画像入力を有効にして保存してください。",

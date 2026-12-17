@@ -1,6 +1,6 @@
 import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readSync } from "node:fs";
 import path from "node:path";
-import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome } from "@molis-ai/molis-work-kernel";
+import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome, type CallWords } from "@molis-ai/molis-work-kernel";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
@@ -17,6 +17,8 @@ export interface ActionCallRecord {
   provider_id: string;
   provider_title: string;
   title: string;
+  /** The keys `title` and `provider_title` were read from: a page shows the record in its reader's language (`localizeCallRecords`). */
+  words?: CallWords;
   actor_id: string;
   audience: string;
   project_id: string | null;
@@ -148,7 +150,7 @@ export class ActionCallLog {
     // A refusal that a page was looking for (an optional area its project does not have) is its answer, not something a person will look up.
     if (!operation || !outcome.ok && outcome.refused && refusalExpected(outcome.code)) return;
     const row: ActionCallRecord = { at: new Date().toISOString(), call_id: caller.call_id, operation, capability_id: action.capability_id, provider_id: action.provider_id ?? "",
-      provider_title: action.provider_title, title: action.title, actor_id: caller.actor_id, audience: caller.audience ?? "user", project_id: caller.project_id ?? null,
+      provider_title: action.provider_title, title: action.title, ...(action.words ? { words: action.words } : {}), actor_id: caller.actor_id, audience: caller.audience ?? "user", project_id: caller.project_id ?? null,
       ok: outcome.ok, ...(outcome.ok ? {} : { ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.refused ? { refused: true as const } : {}),
         ...(operation === "command" && !outcome.refused ? { message: reasonOf(outcome) } : {}) }),
       ...(caller.delegated_by ? { delegated_by: caller.delegated_by } : {}),

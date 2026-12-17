@@ -108,15 +108,17 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
 test("opening a block or the directory keeps the page in front as it is", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;
+  // Count the page's loads from before it opens: its first load can land after it shows, and only a second one is a reload.
+  await b.evaluate("window.pageLoads = 0; document.addEventListener('load', event => { if (event.target.matches?.('[data-tab-panes] iframe')) window.pageLoads++; }, true)");
   await b.plugin(PAGES);
-  await b.evaluate("document.querySelectorAll('[data-tab-panes] iframe').forEach(frame => { frame.addEventListener('load', () => { window.reloaded = true; }); })");
+  await b.waitFor("window.pageLoads === 1");
   const tool = await b.evaluate<string>("document.querySelector('[data-side-tool]:not([hidden])').dataset.sideTool");
   await b.click(`[data-side-tool="${tool}"]`);
   await b.click("[data-directory-toggle]");
   await b.click('[data-layout-open]');
   await b.click('[data-layout-split="right"]');
   await b.settle();
-  assert.equal(await b.evaluate("Boolean(window.reloaded)"), false);
+  assert.equal(await b.evaluate("window.pageLoads"), 1);
 });
 
 test("a split stands in the top strip: each pane's tabs over its own sheet, clear of the keys at both ends", sandboxTimeout, async t => {

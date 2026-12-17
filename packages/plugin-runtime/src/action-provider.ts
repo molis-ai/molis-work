@@ -21,7 +21,7 @@ const OWNER_MISMATCH: ActionAvailability = {
   available: false,
   code: "actions.owner_mismatch",
   reason: "Caller is not the owner of this plugin's local data",
-  text_key: "workbench.plugin-runtime.error.owner-only",
+  text_key: "common.error.owner-only",
 };
 
 /**

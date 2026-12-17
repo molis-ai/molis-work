@@ -9,7 +9,8 @@ import { withRecordedCallId } from "./call-id-response.js";
 import { hostLog } from "./host-log.js";
 import { hostErrors } from "./host-errors.js";
 import { localizeActionErrorResponse, localizeWebErrorBody, sanitizeGatewayErrorBody } from "./ui-error-words.js";
-import { activeLocale, resolveWebLocale } from "./web-locale.js";
+import { activeLocale, htmlLang, resolveWebLocale } from "./web-locale.js";
+import { escapeHtml, NO_FAVICON_LINK, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * A person's own navigation to a top-level page (address bar, link, refresh, history), as the browser reports it. A page's
@@ -122,6 +123,20 @@ export function decodeLocalWebPathPart(part: string): string {
   } catch {
     throw hostErrors.request_path_invalid("Invalid request path encoding", { key: "common.error.invalid" });
   }
+}
+
+/**
+ * An address the server has no page or API for. A browser opening it gets a page that says so and leads back to the projects; any other
+ * caller gets the same refusal as JSON.
+ */
+export function sendLocalWebNotFound(request: IncomingMessage, response: ServerResponse): void {
+  const refusal = new ActionError("actions.missing", "Page not found", { text_key: "workbench.project-navigation.page-not-found" });
+  if (request.method !== "GET" || !/\btext\/html\b/u.test(request.headers.accept ?? "")) return sendLocalWebRefusal(response, refusal);
+  const said = escapeHtml(localizeActionErrorResponse(refusal).body.error);
+  response.writeHead(404, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": LOCAL_PAGE_CSP });
+  response.end(`<!doctype html><html lang="${htmlLang()}"><head><meta charset="utf-8"><meta name="color-scheme" content="light dark">${NO_FAVICON_LINK}<title>${said}</title></head>`
+    + `<body style="margin:0;min-height:100vh;display:grid;place-content:center;gap:12px;text-align:center;font:15px/1.6 system-ui,sans-serif;color:CanvasText;background:Canvas">`
+    + `<p style="margin:0">${said}</p><p style="margin:0"><a href="/">${escapeHtml(uiText.text("workbench.plugin-store-unavailable.back-projects"))}</a></p></body></html>`);
 }
 
 /** Unexpected route failures are logged. Only structured responses carry the diagnostic call id. */

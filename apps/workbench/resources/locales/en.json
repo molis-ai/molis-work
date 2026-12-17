@@ -2537,10 +2537,28 @@
     "common.scene-mismatch.choice_subjects": "“{choice}” doesn’t apply to what this rule handles",
     "common.input-mismatch.required": "Please fill in “{field}”.",
     "common.input-mismatch.type": "“{field}” has the wrong kind of value.",
-    "common.input-mismatch.too_long": "“{field}” is too long. Keep it to {limit} characters or fewer.",
-    "common.input-mismatch.too_short": "“{field}” is too short. It needs at least {limit} characters.",
+    "common.input-mismatch.too_long": {
+      "plural_arg": "limit",
+      "forms": {
+        "one": "“{field}” is too long. Keep it to {limit} character or fewer.",
+        "other": "“{field}” is too long. Keep it to {limit} characters or fewer."
+      }
+    },
+    "common.input-mismatch.too_short": {
+      "plural_arg": "limit",
+      "forms": {
+        "one": "“{field}” is too short. It needs at least {limit} character.",
+        "other": "“{field}” is too short. It needs at least {limit} characters."
+      }
+    },
     "common.input-mismatch.too_many": "“{field}” has too many items. Keep it to {limit} or fewer.",
-    "common.input-mismatch.too_few": "“{field}” needs at least {limit} items.",
+    "common.input-mismatch.too_few": {
+      "plural_arg": "limit",
+      "forms": {
+        "one": "“{field}” needs at least {limit} item.",
+        "other": "“{field}” needs at least {limit} items."
+      }
+    },
     "common.input-mismatch.at_most": "“{field}” can be at most {limit}.",
     "common.input-mismatch.at_least": "“{field}” must be at least {limit}.",
     "common.input-mismatch.below": "“{field}” must be less than {limit}.",
@@ -7265,7 +7283,7 @@
     "workbench.plugin-runtime.error.output-changed": "The selected version has changed. Refresh and choose again.",
     "workbench.plugin-runtime.error.output-type": "This type of item can’t be used here. Choose a fixed version of the right type.",
     "workbench.plugin-runtime.error.own-version": "Choose an available fixed version from this plugin.",
-    "workbench.plugin-runtime.error.owner-only": "Only the owner can do this because it uses their personal data.",
+    "common.error.owner-only": "Only the owner can do this because it uses their personal data.",
     "workbench.plugin-runtime.error.permission-required": "This plugin doesn’t have the access it needs. Check its permissions in Settings.",
     "workbench.plugin-runtime.error.project-closed": "The project was closed, so the background task stopped.",
     "workbench.plugin-runtime.error.project-deleted": "The project was deleted, so the background task stopped.",
@@ -7288,7 +7306,7 @@
     "workbench.plugin-runtime.error.upgrade-permissions": "The new version drops some permissions you granted. Review its permissions before updating.",
     "workbench.plugin-runtime.error.version-missing": "This version is missing. Choose another version.",
     "workbench.plugin-runtime.error.version-unavailable": "This version is unavailable or archived. Choose another version.",
-    "workbench.plugin-runtime.error.save-unavailable": "The original save action is no longer available. Refresh to see what you can do now.",
+    "common.error.save-unavailable": "The original save action is no longer available. Refresh to see what you can do now.",
     "workbench.plugin-store-unavailable.back-projects": "Back to projects",
     "workbench.plugin-store-unavailable.home-plugin-store-unavailable": "Home plugin store unavailable",
     "workbench.plugin-store-unavailable.no-saved-project-plugins": "No saved project plugins",

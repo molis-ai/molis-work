@@ -19,16 +19,18 @@ export function publishContext(page: CogniaPage): void {
 
 /** Closes the reader and gives the list back its place; focus goes to the row the person came from. */
 export function fold(page: CogniaPage): void {
-  const id = page.cur?.id;
-  page.opened++;
+  page.opening?.abort();
+  if (!page.cur) return;
+  const { id } = page.cur;
   page.cur = null;
   publishContext(page);
   page.root.dataset.expanded = "false";
   q(page, "[data-cognia-workspace]").hidden = true;
   const directory = q(page, "[data-cognia=directory]");
   directory.scrollTop = page.listScroll;
-  if (page.listFocus?.isConnected && directory.contains(page.listFocus)) page.listFocus.focus();
-  else page.root.querySelector<HTMLElement>(`[data-cognia-id="${id}"]`)?.focus();
+  const target = page.listFocus?.isConnected && directory.contains(page.listFocus)
+    ? page.listFocus : directory.querySelector<HTMLElement>(`[data-cognia-id="${id}"]`);
+  (target ?? q(page, "[data-cognia-search]")).focus({ preventScroll: true });
 }
 
 const linkNote = (page: CogniaPage, link: Link): string =>
@@ -58,10 +60,32 @@ function readingHtml(page: CogniaPage, data: Detail): string {
 }
 
 /** Opens a material (one fixed version when `revision` is given). Only the one opened last takes the reader: an earlier one, or folding, answered late does not. */
-export async function openMaterial(page: CogniaPage, id: string, revision?: string | number, refresh?: AbortSignal): Promise<void> {
-  const ticket = ++page.opened;
-  const data = await page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + revision : ""), undefined, refresh);
-  if (ticket !== page.opened || refresh?.aborted || refresh && page.dialog.open) return;
+export async function openMaterial(page: CogniaPage, id: string, revision?: string | number,
+  { refresh, quiet }: { refresh?: AbortSignal; quiet?: boolean } = {}): Promise<void> {
+  page.opening?.abort();
+  const opening = new AbortController();
+  page.opening = opening;
+  const signal = AbortSignal.any([opening.signal, page.host.scope.signal, ...(refresh ? [refresh] : [])]);
+  // A quiet restore yields to interaction in this frame, even after its read has started.
+  const stop = (event: Event) => { if (event.isTrusted) opening.abort(); };
+  if (quiet) {
+    document.addEventListener("pointerdown", stop, true);
+    document.addEventListener("keydown", stop, true);
+  }
+  let data: Detail;
+  try {
+    data = await page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + revision : ""), undefined, signal);
+  } catch (error) {
+    if (signal.aborted || page.dialog.open) return;
+    throw error;
+  } finally {
+    if (page.opening === opening) page.opening = undefined;
+    if (quiet) {
+      document.removeEventListener("pointerdown", stop, true);
+      document.removeEventListener("keydown", stop, true);
+    }
+  }
+  if (signal.aborted || page.dialog.open) return;
   page.fixedRevision = revision;
   const material = data.material;
   page.cur = material;

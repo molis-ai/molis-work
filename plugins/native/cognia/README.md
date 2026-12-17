@@ -55,6 +55,7 @@ Acceptance uses the actual desktop and narrow-screen UI for preview, explicit co
 - 不变量：
   - 按分区运行（`src/registration.ts` 的 `registration` 工厂（`create`、`package_name`、`factory_export`），页面入口是同文件的 `workbench` 导出）：每个启用 Cognia 的分区一个实例、一个库，彼此不读。读经 Runtime 库端口，写经 `database.transaction(caller.beforeEffect, …)`。停止、撤权或取消后不能保存晚到草稿。
   - 页面用共同请求客户端调用分区下的 `/projects/<分区>/api/plugins/<plugin_uuid>/library`；仅导入预览显式声明 45,000,000 字节，容纳 32 MB 原始文件的 Base64 JSON。
+  - 工作台目录按资料编号打开阅读区，目标可以不在当前筛选结果或已加载的分页里。返回保留列表的筛选、勾选和进度，迟到的读取不能覆盖新选择。
   - 目录扫描返回后，建立预览前复查原调用授权、取消及执行资格；嵌套扫描/预览沿共享动作控制传递原调用身份。返回列表、移出当前材料或删除其来源时清空本页当前对象，固定历史引用仍由资料 owner 读取。
   - 不改原文件；删除源文件不删除已导入的材料，取消预览不添加材料。
   - 提交后的预览只留回执（重复提交返回它），不再留整批文件；删除资料会让采纳过它的草稿回到未采纳，可再次采纳；已固定版本仍按草稿显示来源引用（草稿记着它采纳过的资料）。
@@ -64,6 +65,7 @@ Acceptance uses the actual desktop and narrow-screen UI for preview, explicit co
   - Cognia 自己的拒绝用 `cogniaErrors` 声明，HTTP 状态由错误种类决定。给人看的话来自三语词典，英文诊断只供排查。模型服务返回的可用性原样传递。没有可用的文字模型时，平台的 `actions.model_required`（503）提供打开模型设置的入口。模型未给出可用结果时用 `cognia.model_invalid`（502）。目录扫描超过文件数上限时用 `cognia.too_large`（413），单个文件读不出来时记录跳过原因。
 - 运行前构建：`pnpm --filter @molis-ai/molis-work-plugin-cognia run build`；若改过源码或共享依赖，先在仓库根目录运行 `pnpm build`。
 - 改动后必跑：`node scripts/run-tests.mjs tests/cognia-actions.test.ts tests/cognia-store.test.ts tests/cognia-ai.test.ts tests/cognia-http.test.ts tests/cognia-prologue.test.ts tests/cognia-runtime.test.ts tests/cognia-workbench.test.ts tests/cognia-review.e2e.test.ts tests/plugin-client-bundles.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts`
+- 界面改动加跑：`node scripts/run-tests.mjs tests/cognia-directory-list.test.ts tests/cognia-directory-navigation.e2e.test.ts`
 - 授权等待及可见对象定向回归：`node scripts/run-tests.mjs tests/content-owner-regressions.test.ts`（owner 用例的授权是受控策略回调）。
 - 相关手册：[skills/molis-prologue-ai/SKILL.md](../../../skills/molis-prologue-ai/SKILL.md)、[specs/archive/cognia-plugin/spec.md](../../../specs/archive/cognia-plugin/spec.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 

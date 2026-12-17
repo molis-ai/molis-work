@@ -10,6 +10,7 @@ const uiText = globalThis.t;
 
 /** Opens the dialog on a step. `title` and `label` are keys; `html` is drawn by the caller. */
 export function show(page: CogniaPage, title: string, kind: Flow, html: string, label: string): void {
+  page.opening?.abort();
   if (!page.dialog.open) page.returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   page.flow = kind;
   page.content.innerHTML = html;

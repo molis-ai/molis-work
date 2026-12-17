@@ -1,3 +1,4 @@
+import { scheduleRows } from "./workbench.js";
 import { boundRescheduleTime, detailOf } from "./dom.js";
 import type { SchedulePage } from "./page.js";
 import type { RowKind } from "./types.js";
@@ -5,9 +6,8 @@ import { post } from "./request.js";
 
 const uiText = globalThis.t;
 
-const expand = (expanded: boolean) => {
-  const shell = document.querySelector<HTMLElement>("[data-schedule-stage-shell]"), workspace = document.querySelector<HTMLElement>("[data-schedule-stage-workspace]");
-  if (!shell) return;
+const expand = ({ workbench: shell }: SchedulePage, expanded: boolean) => {
+  const workspace = shell.querySelector<HTMLElement>("[data-schedule-stage-workspace]");
   shell.dataset.expanded = expanded ? "true" : "false";
   if (workspace) workspace.hidden = !expanded;
 };
@@ -35,7 +35,7 @@ function clearSelection(page: SchedulePage): void {
 /** Nothing is open: the list is shown without a selected row. */
 export function collapse(page: SchedulePage): void {
   publishContext(page, null);
-  expand(false);
+  expand(page, false);
   clearSelection(page);
 }
 
@@ -44,7 +44,7 @@ export function showForm(page: SchedulePage): void {
   publishContext(page, null);
   clearSelection(page);
   page.pane.hidden = false;
-  expand(true);
+  expand(page, true);
 }
 
 /** Puts the form away and shows what it replaced: the task it edited, or nothing. */
@@ -65,7 +65,7 @@ export function select(page: SchedulePage, id: string | null | undefined, kind: 
   const empty = workbench.querySelector<HTMLElement>("[data-schedule-detail-empty]");
   if (empty) empty.hidden = true;
   page.pane.hidden = true;
-  expand(true);
+  expand(page, true);
   publishContext(page, kind === "task" ? id : null);
   // Marking a task read is a courtesy: when it does not go through, nothing the person did is lost.
   if (kind === "task" && markRead) void post(host, "/tasks/" + encodeURIComponent(id) + "/open", {}, "").catch(() => undefined);
@@ -105,21 +105,19 @@ async function superseded(page: SchedulePage, preserveConfirmation: boolean): Pr
 async function drawStage(page: SchedulePage, turn: number, openId: string | undefined, kind: RowKind, preserveConfirmation: boolean, markRead: boolean, signal?: AbortSignal, defer?: () => boolean): Promise<boolean> {
   const { list, workbench, host } = page;
   try {
-    const scrollTop = list.scrollTop, template = document.createElement("template"), asked = openNow(page);
+    const scrollTop = list.scrollTop, asked = openNow(page);
     // Rows read with 「显示更多」 stay: the page is read again with as many rows as it shows.
     const shown = page.extended ? list.querySelectorAll("[data-schedule-row]").length : 0;
     const query = { ...shown ? { input: { page_size: String(shown) } } : {}, ...signal ? { signal } : {} };
-    const html = await host.view.readDocument(Object.keys(query).length ? query : undefined);
+    const answer = await host.view.readData(query);
     if (turn !== page.refreshing) return superseded(page, preserveConfirmation);
-    if (signal?.aborted || defer?.()) return false;
-    template.innerHTML = html.trim();
+    if (signal?.aborted || !page.scope.alive || defer?.()) return false;
+    const { list: nextList, workspace: nextWorkspace } = scheduleRows(answer, host.pluginId);
     const now = openNow(page), moved = now.kind !== asked.kind || now.id !== asked.id;
-    const nextList = template.content.querySelector("[data-schedule-list]"), nextWorkspace = template.content.querySelector("[data-schedule-stage-workspace]");
     const workspace = workbench.querySelector("[data-schedule-stage-workspace]");
-    if (!nextList || !nextWorkspace || !workspace) throw new Error(uiText.text("schedule.error.refresh"));
+    if (!workspace) throw new Error(uiText.text("schedule.error.refresh"));
 
     const chrome = list.querySelector(".plugin-stage-chrome");
-    nextList.querySelector(".plugin-stage-chrome")?.remove();
     const incoming = [...nextList.childNodes];
     list.replaceChildren(...(chrome ? [chrome, ...incoming] : incoming));
     const empty = workspace.querySelector("[data-schedule-detail-empty]");
@@ -133,7 +131,7 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
     else if (target.kind === "none") collapse(page);
     return true;
   } catch (error) {
-    if (signal?.aborted) return false;
+    if (signal?.aborted || !page.scope.alive) return false;
     // A read that failed after a later one began says nothing of its own: the later read draws the page, or says it could not.
     if (turn !== page.refreshing) return superseded(page, preserveConfirmation);
     if (preserveConfirmation) throw error;

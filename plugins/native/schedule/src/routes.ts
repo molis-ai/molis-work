@@ -10,7 +10,6 @@ export interface SchedulePluginRouteRequest {
 export interface SchedulePluginRouteResponse {
   readonly status: number;
   readonly body?: unknown;
-  readonly html?: string;
   readonly headers?: Readonly<Record<string, string>>;
 }
 

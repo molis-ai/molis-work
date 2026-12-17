@@ -98,15 +98,16 @@ test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the 
   assert.equal(typeof unavailable, 'string');
   await child.waitFor(`document.querySelector('[data-operation-review-error]').firstChild?.textContent.trim() === ${JSON.stringify(unavailable)}`);
   assert.equal(getScheduledOperation(scheduleDb, id)?.state, 'needs_review');
+  const stagePath = `/projects/${projectId}/api/stage/${builtinPluginUuid("schedule")}`;
   const refreshWords = words['schedule.error.refresh'];
   await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
-    window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname ? Promise.resolve(new Response('unavailable', { status: 503 })) : original(url, options); }`);
+    window.fetch = (url, options) => new URL(url, location.href).pathname === ${JSON.stringify(stagePath)} ? Promise.resolve(new Response('unavailable', { status: 503 })) : original(url, options); }`);
   await child.click('[data-operation-review-refresh]');
   await child.waitFor(`document.querySelector('[data-operation-review-error]').textContent.includes(${JSON.stringify(refreshWords)})`);
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').open"), true);
   await b.evaluate('window.restoreOperationFetch()');
   await b.evaluate(`{ const original = window.fetch; window.restoreOperationFetch = () => window.fetch = original;
-    window.fetch = (url, options) => new URL(url, location.href).pathname === location.pathname
+    window.fetch = (url, options) => new URL(url, location.href).pathname === ${JSON.stringify(stagePath)}
       ? Promise.resolve(Response.json({ code: "actions.unavailable", error: ${JSON.stringify(refreshWords)}, message: "developer detail", call_id: "operation-read-42", recovery: "retry" }, { status: 503 }))
       : original(url, options); }`);
   await child.click('[data-operation-review-refresh]');

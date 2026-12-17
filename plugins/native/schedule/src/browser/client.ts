@@ -10,8 +10,8 @@ import type { ScheduleHost } from "./types.js";
 const OPEN_KEY = "mw-schedule-open";
 
 /**
- * The Schedule page: create, edit, pause or delete a conversation task, and review an alarm another plugin registered. The page
- * is drawn by the server; this opens its rows and reads it again after a change.
+ * The Schedule page: create, edit, pause or delete a conversation task, and review an alarm another plugin registered. The frame
+ * opens the authorized first page and refreshes its rows after a change.
  */
 export function scheduleClient(host: ScheduleHost): void {
   const page = createPage(host);
@@ -19,7 +19,8 @@ export function scheduleClient(host: ScheduleHost): void {
   const { list, workbench } = page;
   wireOperation(page);
   wireForm(page);
-  wireMore(page);
+  const nextPage = wireMore(page);
+  let selection = 0;
   // Keep a notice received during editing. Closing the editor or completing the write releases it. A notice while the page is
   // hidden is held by the host until it shows again.
   let pendingRefresh: AbortSignal | undefined, observer: MutationObserver | undefined;
@@ -44,7 +45,7 @@ export function scheduleClient(host: ScheduleHost): void {
   };
   const retry = () => { void apply().catch(error => page.failure(error)); };
   const off = host.onRefresh?.(({ signal }) => { pendingRefresh = signal; return apply(); });
-  host.scope.signal.addEventListener("abort", () => { observer?.disconnect(); off?.(); }, { once: true });
+  page.scope.own(() => { observer?.disconnect(); off?.(); });
   list.addEventListener("click", event => {
     const target = event.target as Element;
     if (target.closest("[data-schedule-new]")) return;
@@ -53,16 +54,27 @@ export function scheduleClient(host: ScheduleHost): void {
     const kind = row.dataset.scheduleKind === "task" ? "task" : "job";
     select(page, kind === "task" ? row.dataset.scheduleTaskId : row.dataset.scheduleJobId, kind);
   });
-  workbench.addEventListener("click", event => void onWorkbenchClick(page, event));
-  // Another page opens one task by its id (a risk's review sends the person here): its detail opens; a task this
-  // page does not hold (deleted, or another project's) is told to the workbench, which neither names it nor carries it.
-  workbench.addEventListener("molis-work:select-item", event => {
+  workbench.addEventListener("click", event => {
+    selection++;
+    void onWorkbenchClick(page, event);
+  });
+  // The directory orders tasks by due time, the page by last change. Follow the page's own cursor
+  // until the task is found or the list ends. A later choice takes precedence over a slow response.
+  workbench.addEventListener("molis-work:select-item", async event => {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown; intent?: unknown } | undefined>).detail;
     const itemId = detail?.itemId;
     if (typeof itemId !== "string" || !itemId) return;
     event.preventDefault();
-    if (detailOf(workbench, itemId)) select(page, itemId, "task", detail?.quiet !== true && detail?.intent !== "restore");
-    else workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
+    const requested = ++selection;
+    while (!detailOf(workbench, itemId)) {
+      const button = list.querySelector<HTMLButtonElement>("[data-schedule-more]");
+      if (!button) {
+        workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
+        return;
+      }
+      if (!await nextPage(button) || requested !== selection || !page.scope.alive) return;
+    }
+    select(page, itemId, "task", detail?.quiet !== true && detail?.intent !== "restore");
   });
   const pending = sessionStorage.getItem(OPEN_KEY);
   if (pending) {

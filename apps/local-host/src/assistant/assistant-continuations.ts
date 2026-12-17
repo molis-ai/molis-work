@@ -78,6 +78,9 @@ export class AssistantContinuations {
     return view?.wait?.by === "app" ? undefined : view;
   }
   async state(work: StoredWork, fallback: AssistantWorkState, inspectActual = false): Promise<AssistantWorkState> {
+    // A Send's hold over a conversation that has never run a round (its first start failed, with no model set up, say) stays, so no
+    // wait goes on with older words (ASC-34), but there is no turn under it to show as paused or running: it reads as not started.
+    if (work.continuation_hold === "input" && work.executor.kind === "assistant" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
     if (work.continuation_hold && work.executor.kind === "assistant") return work.continuation_hold === "input" ? "paused" : work.continuation_hold;
     // A step held for the person's yes waits on them, whatever the session last said (PWA-156).
     if (work.step_gate && work.executor.kind === "assistant") return "waiting-review";
@@ -99,12 +102,11 @@ export class AssistantContinuations {
         if (current() && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === "input")
           this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: to }, false);
       };
-      // Taken: the round goes on. Not taken (the Send failed before a round took the words): a conversation none of whose words ever ran
-      // in a round (no session yet, or one whose first start failed, with no model set up, say) is as it was before, so it is not left
-      // looking paused, and so on the line (it keeps the words as its draft). One that has run keeps the pause: the person's newer words
-      // stand over whatever it was waiting on, so that wait does not go on with the older intent (ASC-34).
-      const ran = Boolean(updated.session_id) && this.ports.store.rounds(work.work_id, 1).length > 0;
-      return { work: updated, current, accept: () => settle(undefined), release: () => { if (!ran) settle(before); }, end };
+      // Taken: the round goes on. Not taken (the Send failed before a round took the words): a conversation with no session yet is as
+      // it was before, so one whose first words never ran is not left looking paused, and so on the line (it keeps the words as its
+      // draft). One with a session keeps the pause: the person's newer words stand over whatever it was waiting on, so that wait does
+      // not go on with the older intent (ASC-34).
+      return { work: updated, current, accept: () => settle(undefined), release: () => { if (!updated.session_id) settle(before); }, end };
     } catch (error) { end(); throw error; }
   }
   invalidateInput(id: string): void { this.inputs.delete(id); }

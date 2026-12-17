@@ -4826,6 +4826,7 @@
     "workbench.chooser-client.project-didn-t-answer-time-can-still-open": "The project didn’t answer in time. You can still open it directly.",
     "workbench.chooser-client.request-failed-try-again": "Request failed. Try again.",
     "workbench.chooser-client.yesterday": "Yesterday",
+    "workbench.chooser.page-not-found": "There is no page at that address, so you are back at your projects.",
     "workbench.chooser.ask-about-name-give-assistant-task": "Ask about “{name}”, or give the assistant a task…",
     "workbench.chooser.ask-assistant-do-something-personal-space": "Ask the assistant to do something in your personal space…",
     "workbench.chooser.bring-files-pages-chats-working-sort-them-into": "Bring in the files, pages or chats you are working on and sort them into a project, or start blank. Your personal space is always there.",

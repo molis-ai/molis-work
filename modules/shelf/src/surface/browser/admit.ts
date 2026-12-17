@@ -98,10 +98,10 @@ export async function admitFiles(page: ShelfPage, files: readonly Source[]): Pro
 export function showAdmissionError(page: ShelfPage, error: unknown): void {
   if (!page.lifetime.alive || isAbort(error)) return;
   expandShelfStage(page, true);
+  // The bar always says why (SYS-15); with nothing selected the preview shows it too, and only one of the two draws its controls.
   if (!page.selected) {
     showProblem(page, uiText.text("shelf.admit.could-not-add-material"), error);
-    return;
-  }
-  page.stickyHint = { error };
+    page.stickyHint = molisWorkRequest.text(error, uiText.text("shelf.admit.could-not-add-material"));
+  } else page.stickyHint = { error };
   renderBar(page, page.lastBarKind);
 }

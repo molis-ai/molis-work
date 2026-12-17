@@ -4562,6 +4562,7 @@
     "workbench.chooser-client.project-didn-t-answer-time-can-still-open": "このプロジェクトは時間内に応答しませんでしたが、そのまま開くことができます。",
     "workbench.chooser-client.request-failed-try-again": "リクエストに失敗しました。再度お試しください。",
     "workbench.chooser-client.yesterday": "昨日",
+    "workbench.chooser.page-not-found": "そのアドレスにはページがないため、プロジェクトに戻りました。",
     "workbench.chooser.ask-about-name-give-assistant-task": "「{name}」の進捗を尋ねる、またはアシスタントに作業を依頼…",
     "workbench.chooser.ask-assistant-do-something-personal-space": "個人スペースでアシスタントに作業を依頼…",
     "workbench.chooser.bring-files-pages-chats-working-sort-them-into": "作業中のファイル・ページ・チャットをまとめてプロジェクト化するか、白紙から始められます。個人スペースは随時利用可。",

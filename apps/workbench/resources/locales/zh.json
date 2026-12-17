@@ -4602,6 +4602,7 @@
     "workbench.chooser-client.project-didn-t-answer-time-can-still-open": "这个项目没有及时响应。仍然可以直接进入它。",
     "workbench.chooser-client.request-failed-try-again": "请求失败，请重试",
     "workbench.chooser-client.yesterday": "昨天",
+    "workbench.chooser.page-not-found": "那个地址没有页面，已回到项目。",
     "workbench.chooser.ask-about-name-give-assistant-task": "问问「{name}」的进展，或交给助理一项工作…",
     "workbench.chooser.ask-assistant-do-something-personal-space": "在个人空间里，让助理做点什么…",
     "workbench.chooser.bring-files-pages-chats-working-sort-them-into": "带入正在做的文件、网页或聊天记录，整理成项目；也可以空白开始。个人空间随时可用。",

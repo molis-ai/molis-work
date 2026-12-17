@@ -976,6 +976,8 @@
     "workbench.capability-library.system-memory--memory-erase.description": "把一条记忆里的一段内容（例如密码、密钥）彻底抹掉：这段换成 ••••，其余照旧另存为新的一条；原来那条连同历史版本、召回索引、使用记录、最近变动与由它而来的建议里的这段内容一起清除，不能撤回。passage 要和记忆正文里的写法一字不差。对话原文不归记忆管，不在此列。谁能抹由统一权限服务定：本人，以及本人开口要抹时的助理；只限本人自己空间里的记忆。",
     "workbench.capability-library.system-observation--observation-records-query.title": "查询工作记录",
     "workbench.capability-library.system-observation--observation-records-query.description": "按工作、对象、时间、版本或增量翻页位置查询工作记录，遵守用途开关与跨项目边界",
+    "workbench.capability-library.system-observation--observation-records-summarize.title": "汇总工作记录",
+    "workbench.capability-library.system-observation--observation-records-summarize.description": "按平台统一的规则统计工作记录：工具尝试、动作调用、模型请求与用量、业务方确认的交付。未知的用量单独列出，遵守用途开关与跨项目边界",
     "workbench.capability-library.system-observation--observation-evidence-get.title": "读取工作记录证据",
     "workbench.capability-library.system-observation--observation-evidence-get.description": "按记录编号读取证据快照或核对主人版本引用，遵守用途开关与跨项目边界",
     "workbench.capability-library.system-observation--observation-evidence-list.title": "批量读取工作记录证据",

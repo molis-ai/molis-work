@@ -42,7 +42,7 @@ export const OBSERVATION_BUSINESS_SERVICES: Readonly<Partial<Record<ObservationS
 /** What a summary may be split by. `day` follows `time_zone`; `record_set` is the caller's own sets of records. */
 export const OBSERVATION_SUMMARY_GROUPS = ["project", "day", "entry", "run", "role", "prompt", "provider", "action", "model", "skill", "record_set"] as const;
 export type ObservationSummaryGroupBy = (typeof OBSERVATION_SUMMARY_GROUPS)[number];
-/** At most this many groups come back, the largest first; `groups_omitted` says how many more there were. */
+/** At most this many groups come back, the largest (for days, the latest) first; `groups_omitted` says how many more there were. A caller's own sets all come back. */
 export const OBSERVATION_SUMMARY_MAX_GROUPS = 500;
 
 const { kinds: _kinds, after_seq: _afterSeq, limit: _limit, resolve_subjects: _resolve, ...SUMMARY_FILTERS } = OBSERVATION_QUERY_FIELDS;

@@ -976,6 +976,8 @@
     "workbench.capability-library.system-memory--memory-erase.description": "指定箇所を••••に置き換え、記憶の履歴からも消します。取り消せません。会話の原文は残ります。",
     "workbench.capability-library.system-observation--observation-records-query.title": "作業記録を検索",
     "workbench.capability-library.system-observation--observation-records-query.description": "用途設定とプロジェクトの権限に従い、作業、対象、時刻、版で記録を探します。",
+    "workbench.capability-library.system-observation--observation-records-summarize.title": "作業記録を集計",
+    "workbench.capability-library.system-observation--observation-records-summarize.description": "ツールの試行、操作、モデルへの要求、担当元が確認した成果を同じ規則で数えます。不明な使用量は別に示します。",
     "workbench.capability-library.system-observation--observation-evidence-get.title": "作業の証拠を確認",
     "workbench.capability-library.system-observation--observation-evidence-get.description": "記録のスナップショットを読むか、参照先の版を確認します。",
     "workbench.capability-library.system-observation--observation-evidence-list.title": "複数の証拠を一括確認",

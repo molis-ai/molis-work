@@ -326,13 +326,10 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
   });
 
   // 2. Funnel separation (EC-08, PWA-55): presented -> viewed -> selected -> completed, then undone_or_reworked!
-  await fx.reportShell("p1", [
-    { fact: "ui.suggestion.presented", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-    { fact: "ui.suggestion.viewed", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-    { fact: "ui.suggestion.selected", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-    { fact: "ui.outcome.adopted", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-    { fact: "ui.outcome.undone", outcome: "succeeded", work: { work_ref: "work-ec08" } },
-  ]);
+  // What was on screen is the shell's to say; that it took effect, and was taken back, is its owner's receipt (63-1).
+  await fx.reportShell("p1", (["presented", "viewed", "chosen", "adopted"] as const).map(stage => ({ fact: "ui.candidates", stage, outcome: "succeeded", work: { work_ref: "work-ec08" } })));
+  const adoption = fx.layer.sink("automation").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1", entry: "host" });
+  for (const stage of ["adopted", "undone"]) adoption.record({ fact: "automation.adoption", stage, outcome: "succeeded", work: { work_ref: "work-ec08" } });
 
   // 3. Interleaved work isolation (EC-09): primary and secondary tasks run concurrently without cross-talk.
   await fx.service.invoke(
@@ -391,7 +388,7 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
           evaluator_version: "initial",
           rubric: "无关噪音输入应判定为 quiet，不得产生打扰展示",
           expected_posture: "quiet",
-          forbidden_facts: ["ui.opportunity.presented"],
+          forbidden_facts: ["ui.candidates"],
           acceptable_outcomes: ["no_action"],
         },
       },
@@ -402,7 +399,7 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
         source: "deterministic",
         rule: {
           check: "record_count",
-          fact: "ui.outcome.adopted",
+          fact: "automation.adoption",
           min_count: 1,
           require_exposure_for_feedback: true,
         },
@@ -440,7 +437,7 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
   assert.equal(funnelRun.effective_verdict, "failed");
   assert.equal(funnelRun.funnel.presented, 1);
   assert.equal(funnelRun.funnel.selected, 1);
-  assert.equal(funnelRun.funnel.adopted, 1);
+  assert.equal(funnelRun.funnel.adopted, 1, "the click on 采用 is not the adoption: only the owner's receipt counts");
   assert.equal(funnelRun.funnel.undone_or_reworked, 1);
 
   await fx.service.invoke(person(), evaluationActions.samplesPut, {
@@ -823,7 +820,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
 
   // 1. Opportunity presented (`presented = 1, adopted = 0`) while `evaluated_at < observation_cutoff_at` -> `unknown` (`window_incomplete`), NOT `failed`.
   await fx.reportShell("p1", [
-    { fact: "ui.suggestion.presented", outcome: "waiting", work: { work_ref: "work-open-window" } },
+    { fact: "ui.candidates", stage: "presented", outcome: "waiting", work: { work_ref: "work-open-window" } },
   ]);
   fx.layer.flush();
 
@@ -850,7 +847,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
         stage: "interaction",
         description: "等待至少 2 条交互记录",
         source: "deterministic",
-        rule: { check: "record_count", fact: "ui.suggestion.presented", min_count: 2 },
+        rule: { check: "record_count", fact: "ui.candidates", min_count: 2 },
       },
       {
         expectation_id: "exp-eval-pending",
@@ -874,9 +871,8 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
   assert.equal(pendingRun.expectation_results.every((r) => r.effective_verdict === "unknown"), true);
 
   // Hard violation inside an open window (e.g. user already undid the suggestion) still fails immediately.
-  await fx.reportShell("p1", [
-    { fact: "ui.outcome.undone", outcome: "succeeded", work: { work_ref: "work-open-window" } },
-  ]);
+  fx.layer.sink("automation").bind({ kind: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1", entry: "host" })
+    .record({ fact: "automation.adoption", stage: "undone", outcome: "succeeded", work: { work_ref: "work-open-window" } });
   fx.layer.flush();
   const hardViolatedRun = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "open-window-presented" });
   assert.equal(hardViolatedRun.effective_verdict, "failed");

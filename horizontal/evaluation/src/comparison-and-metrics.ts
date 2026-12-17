@@ -9,8 +9,8 @@ import {
   type EvaluationUnknownReason,
   type EvaluationVerdict,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
-import type { ObservationOutcome, ObservationQueriedRecord } from "@molis-ai/molis-work-contracts/services/observation";
-import { collectFunnel, emptyFunnelSets, funnelCounts } from "./unknown-and-funnel.js";
+import type { ObservationOutcome, ObservationSummaryTotals } from "@molis-ai/molis-work-contracts/services/observation";
+import { funnelOf } from "./unknown-and-funnel.js";
 import type { StoredRunWithOutcomes } from "./store.js";
 
 function stageVerdictOf(run: EvaluationRunView, stage: EvaluationStage): EvaluationVerdict {
@@ -151,13 +151,13 @@ export function summarizeEvaluationMetrics(
   input: EvaluationMetricsSummarizeInput,
   stored: readonly StoredRunWithOutcomes[],
   selectedSampleCount: number,
-  evidence: ReadonlyMap<string, readonly ObservationQueriedRecord[]>,
+  /** What the platform counted over the records the runs cited: all of them together, and each run's own. */
+  evidence: { readonly totals: ObservationSummaryTotals; readonly byRun: ReadonlyMap<string, ObservationSummaryTotals> },
 ): EvaluationMetricsSummary {
   const verdictCounts: Record<EvaluationVerdict, number> = { passed: 0, failed: 0, unknown: 0 };
   const unknownReasonCounts: Partial<Record<EvaluationUnknownReason, number>> = {};
   const workOutcomeCounts: Partial<Record<ObservationOutcome, number>> = {};
   let excludedExecutionRuns = 0;
-  const stages = emptyFunnelSets();
   const unattributedInteractions = { presented: 0, viewed: 0, selected: 0, adopted: 0, modified_after_adoption: 0, undone_or_reworked: 0 };
   const interactions = Object.keys(unattributedInteractions) as (keyof typeof unattributedInteractions)[];
   for (const { view, outcomeCounts } of stored) {
@@ -171,20 +171,14 @@ export function summarizeEvaluationMetrics(
         workOutcomeCounts[key] = (workOutcomeCounts[key] ?? 0) + count;
       }
     }
-    const rows = evidence.get(view.run_id) ?? [];
-    const keys = collectFunnel(rows);
-    for (const stage of interactions) {
-      for (const key of keys[stage]) stages[stage].add(key);
-      unattributedInteractions[stage] += Math.max(0, view.funnel[stage] - keys[stage].size);
-    }
-    for (const key of keys.executed) stages.executed.add(key);
-    for (const key of keys.completed) stages.completed.add(key);
-    const completeBasis = rows.length === view.observed_conditions.record_count;
+    const found = evidence.byRun.get(view.run_id), counted = funnelOf(found?.work);
+    for (const stage of interactions) unattributedInteractions[stage] += Math.max(0, view.funnel[stage] - counted[stage]);
+    const completeBasis = (found?.records.rows ?? 0) === view.observed_conditions.record_count;
     if (!completeBasis && (view.funnel.execution_basis !== "owner_work" ||
-      keys.executed.size < view.funnel.executed || keys.completed.size < view.funnel.completed)) excludedExecutionRuns++;
+      counted.executed < view.funnel.executed || counted.completed < view.funnel.completed)) excludedExecutionRuns++;
   }
 
-  const totals = { ...funnelCounts(stages), excluded_execution_runs: excludedExecutionRuns, unattributed_interactions: unattributedInteractions };
+  const totals = { ...funnelOf(evidence.totals.work), excluded_execution_runs: excludedExecutionRuns, unattributed_interactions: unattributedInteractions };
   for (const stage of interactions) totals[stage] += unattributedInteractions[stage];
   const denominator = stored.length;
   const evaluableCount = verdictCounts.passed + verdictCounts.failed;

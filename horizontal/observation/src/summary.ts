@@ -249,8 +249,9 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
     const gaps = rowsAs<{ state: ObservationCoverageState; reason: string; count: number; stretches: number }>(db.prepare(`SELECT state, reason, SUM(count) AS count, COUNT(*) AS stretches FROM coverage_gaps
       ${where.length ? `WHERE ${where.join(" AND ")}` : ""} GROUP BY state, reason ORDER BY state, reason`)
       .all(...coverage.params, ...(filters.since === undefined ? [] : [filters.since]), ...(filters.until === undefined ? [] : [filters.until])));
+    const shown = input.group_by === "record_set" ? groups : groups.slice(0, OBSERVATION_SUMMARY_MAX_GROUPS);
     return {
-      totals: totals.totals(), groups: groups.slice(0, OBSERVATION_SUMMARY_MAX_GROUPS), groups_omitted: Math.max(0, groups.length - OBSERVATION_SUMMARY_MAX_GROUPS),
+      totals: totals.totals(), groups: shown, groups_omitted: groups.length - shown.length,
       gaps: gaps.map(gap => ({ ...gap })), recording: recordingStateOf(db, stored, projects),
     };
   });

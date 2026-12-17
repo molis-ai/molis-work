@@ -982,6 +982,8 @@
     "workbench.capability-library.system-memory--memory-erase.description": "Replace the exact passage with •••• in a new entry and erase it from memory history. This cannot be undone. Conversation text stays unchanged.",
     "workbench.capability-library.system-observation--observation-records-query.title": "Search work records",
     "workbench.capability-library.system-observation--observation-records-query.description": "Search permitted records by work, object, time or version.",
+    "workbench.capability-library.system-observation--observation-records-summarize.title": "Summarize work records",
+    "workbench.capability-library.system-observation--observation-records-summarize.description": "Count tool attempts, actions, model requests and confirmed deliveries by one set of rules. Unknown usage is listed separately.",
     "workbench.capability-library.system-observation--observation-evidence-get.title": "Read evidence",
     "workbench.capability-library.system-observation--observation-evidence-get.description": "Read a saved snapshot or verify a reference to the original version.",
     "workbench.capability-library.system-observation--observation-evidence-list.title": "Read evidence in a batch",

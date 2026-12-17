@@ -1,6 +1,6 @@
 {
   "revision": "f77188f3a308bf764ff5a512d788fd15fabfc620",
-  "generatedAt": "2026-12-17T22:14:03Z",
+  "generatedAt": "2026-12-17T22:21:39Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6653,16 +6653,18 @@
         "3375",
         "3365",
         "3372",
-        "3374"
+        "3374",
+        "3377"
       ],
       "openPrs": [
         "3365",
         "3372",
-        "3374"
+        "3374",
+        "3377"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2、#3372 codex/129-2-deliver-frame-modal-v2、#3374 codex/129-2-deliver-panel-life-v2。此前工作简报窄屏操作修复已验证。其余插件、设置页、弹层和旧宿主清理继续推进。",
+      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2、#3372 codex/129-2-deliver-frame-modal-v2、#3374 codex/129-2-deliver-panel-life-v2、#3377 codex/129-2-deliver-studio-entry。此前工作简报窄屏操作修复已验证。其余插件、设置页、弹层和旧宿主清理继续推进。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

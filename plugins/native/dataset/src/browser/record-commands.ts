@@ -32,9 +32,13 @@ export async function createTable(page: DatasetPage): Promise<void> {
   page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
 }
 
-export async function openTable(page: DatasetPage, id: string): Promise<void> {
+export async function openTable(page: DatasetPage, id: string, signal?: AbortSignal): Promise<void> {
+  const seq = page.s.editorSeq;
   await page.save();
-  const payload = await page.request<Reply>("GET", urlOf(page, id));
+  page.scope.assertCurrent(signal);
+  const payload = await page.request<Reply>("GET", urlOf(page, id), undefined, signal);
+  page.scope.assertCurrent(signal);
+  if (page.s.editorSeq !== seq) return;
   await page.fillEditor(payload.dataset);
 }
 

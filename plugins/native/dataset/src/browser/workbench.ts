@@ -19,6 +19,7 @@ export function mountDatasetWorkbench(root: HTMLElement): void {
         <button class="mw-btn mw-btn--primary" type="button" data-dataset-new>${icon("plus")}<span>${uiText("dataset.action.new")}</span></button>
       </div>
       <p class="dataset-placement-line" data-placement-target></p>
+      <p class="dataset-note" data-dataset-open-error role="alert" hidden></p>
       <div data-dataset-rows></div>
     </div>
     <div class="plugin-stage-workspace" data-dataset-stage-workspace hidden>

@@ -17,8 +17,7 @@ export interface ImportState {
 }
 
 /**
- * One Pages page: its host, the nodes the server drew and what it remembers between events. Every part of the client
- * (src/browser/*) takes this one object; nothing else holds page state.
+ * Each mounted workbench keeps its host, frame elements and state together across events.
  */
 export interface PagesPage {
   readonly host: PagesHost;
@@ -87,10 +86,9 @@ export interface PagesPage {
   readonly importing: ImportState;
 }
 
-/** The page for the workbench the server drew, or null when this view has none. */
-export function createPage(host: PagesHost, Editor: PagesEditorApi): PagesPage | null {
-  const bench = document.querySelector<HTMLElement>("[data-pages=workbench]");
-  if (!bench) return null;
+/** Bind the elements created by mountPagesWorkbench in this frame. */
+export function createPage(host: PagesHost, Editor: PagesEditorApi): PagesPage {
+  const { root: bench } = host;
   const el = <T extends HTMLElement = HTMLElement>(selector: string) => bench.querySelector<T>(selector);
   return {
     host, readText: uiText.text, api: pagesRequest(host), Editor, bench, el,

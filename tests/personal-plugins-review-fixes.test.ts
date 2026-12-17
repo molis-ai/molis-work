@@ -33,7 +33,6 @@ import { formManifest } from "@molis-ai/molis-work-plugin-form";
 import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/judgment-rules/client.js";
 import { lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import {
-  PAGES_CLIENT_FACTORY_SCRIPT,
   pagesActions,
   pagesManifest,
   PAGES_SUBJECT_KIND,
@@ -207,12 +206,7 @@ test("个人插件 Manifest 声明 storage:private，Pages 另有 artifact:write
 });
 
 test("客户端使用当前插件路径", () => {
-  // Since 06-2 the shared SDK request (`pluginRequest`) builds every plugin path through `host.pluginRoute`; Pages and Forms hand it theirs.
-  // The bundled page carries the shared request: it builds the path with `pluginRoute` and is handed "/pages" + tail.
-  const sharedRoute = /\?\w+\.route\(\w+\):\w+\.pluginRoute\(\w+\)/;
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  // 104-2: Pages hands it the write's own request id as the one-time key, so a retried save is the same save.
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+,/);
+  // pages-blank-documents drives the editor's actual write, including the plugin path and the key used on a second attempt.
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
   // The placement test drives RAC-132 through the actual module with distinct shell and plugin paths.
   assert.ok(formManifest.routes?.some(route => route.method === "GET" && route.path === "/forms"));

@@ -1,12 +1,13 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { sparkPublication } from "./publication.js";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createInput, id, listInput, sourceInput, sourceSchema, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
@@ -71,6 +72,7 @@ export const lingguangActions = {
   message: define<LingguangConversationState & { truncated?: true }>()("conversation.message", "继续灵光对话", "Use the configured text model to continue a conversation based on the selected sparks and previous messages. A failed or cancelled call leaves no partial turn.", "local_write",
     object({ id, body: { type: "string", minLength: 1, pattern: "\\S" } }), turn, [...read, ...write, "model:invoke"], { cost: "metered" }),
   searchEntries: lingguangSearchActions.entries,
+  directoryList: defineDirectoryListAction("lingguang.directory.list", read),
   subject: lingguangSearchActions.subject,
   /**
    * Where a spark lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a spark across
@@ -183,6 +185,9 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
         return reply.truncated ? { ...saved, truncated: true as const } : saved;
       });
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
+    bindDirectoryListHandler(lingguangActions.directoryList, () => ports.read(store => [{
+      rows: store.list().map(spark => ({ id: spark.id, title: spark.title || t.text("lingguang.untitled") })),
+    }])),
     ...createLingguangSearchHandlers(ports.read),
   ];
 }

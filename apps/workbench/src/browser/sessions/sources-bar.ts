@@ -1,14 +1,13 @@
 import { escapeHtml, icon, renderStatusMark } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EXTERNAL_SESSION_FILE_MAX_BYTES, type ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
-import { copyPlainText } from "./api.js";
 
 const uiText = globalThis.t;
 
 const STATE_TONES = {
-  complete: "done",
+  complete: "quiet",
   reading: "progress",
   needs_login: "attention",
-  version_unreadable: "attention",
+  version_unreadable: "blocked",
   failed: "blocked",
   unsupported: "quiet",
   not_allowed: "quiet",
@@ -74,41 +73,37 @@ function renderSourceRow(source: ExternalSessionSource): string {
 }
 
 export function renderSourcesSection(
-  container: HTMLElement,
+  container: HTMLDialogElement,
   sources: readonly ExternalSessionSource[],
-  expanded: boolean,
+  trigger: HTMLButtonElement,
 ): void {
   const active = sources.filter((item) => item.state !== "not_allowed" && item.state !== "unsupported");
-  if (active.length === 0) {
-    container.hidden = true;
-    container.innerHTML = "";
+  trigger.hidden = active.length === 0;
+  const list = container.querySelector<HTMLElement>("[data-sources-list]")!;
+  if (trigger.hidden) {
+    container.close();
+    list.replaceChildren();
     return;
   }
   const ready = active.filter((item) => item.state === "complete").length;
   const reading = active.filter((item) => item.state === "reading").length;
   const attention = active.filter((item) => item.state !== "complete" && item.state !== "reading").length;
-  const showOpen = expanded || reading > 0 || attention > 0;
   const summary = uiText.text("workbench.sessions.sources-summary", { ready, reading, attention });
-  container.hidden = false;
-  container.innerHTML = `<button class="sessions-sources-summary" type="button" data-sources-toggle aria-expanded="${String(showOpen)}"><span>${escapeHtml(summary)}</span>${icon(showOpen ? "chevron-up" : "chevron-down")}</button><div class="sessions-sources-list"${showOpen ? "" : " hidden"}>${active.map(renderSourceRow).join("")}</div>`;
+  trigger.title = summary;
+  list.innerHTML = `<p class="sessions-source-note">${escapeHtml(summary)}</p>${active.map(renderSourceRow).join("")}`;
 }
 
 export function bindSourcesEvents(
-  container: HTMLElement,
-  handlers: { onToggle: () => void; onRetry: (entryId: string) => void; onToast: (msg: string) => void },
+  container: HTMLDialogElement,
+  handlers: { onRetry: (entryId: string) => void },
 ): void {
   container.addEventListener("click", (event) => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
-    if (target.closest("[data-sources-toggle]")) {
-      handlers.onToggle();
-      return;
-    }
+    if (target.closest("[data-sources-close], [data-sessions-open-scope]")) container.close();
     const copyBtn = target.closest<HTMLElement>("[data-source-copy-cmd]");
     if (copyBtn?.dataset.sourceCopyCmd) {
-      void copyPlainText(copyBtn.dataset.sourceCopyCmd).then((ok) => {
-        if (ok) handlers.onToast(uiText.text("workbench.sessions.copied-command"));
-      });
+      void window.molisCopy!(copyBtn, copyBtn.dataset.sourceCopyCmd, { done: uiText.text("workbench.sessions.copied-command") });
       return;
     }
     const retryBtn = target.closest<HTMLElement>("[data-source-retry]");

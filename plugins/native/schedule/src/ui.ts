@@ -15,7 +15,7 @@ import { SCHEDULE_PLUGIN_ID } from "./plugin-id.js";
 
 export const SCHEDULE_UI_CONTRIBUTION_ID = "io.molis.work.native.schedule.ui.v1";
 
-export type ScheduleUiSurface = "directory" | "workbench";
+export type ScheduleUiSurface = "workbench";
 
 export interface ScheduleUiPrimitives {
   escape(value: unknown): string;
@@ -58,7 +58,6 @@ export const scheduleUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "Schedule",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
@@ -68,8 +67,6 @@ export const scheduleUiContribution: UiContribution<StagePageModel<ScheduleStage
   descriptor: scheduleUiDescriptor,
   render(request: UiRenderRequest<StagePageModel<ScheduleStageData>>): string {
     switch (request.surface as ScheduleUiSurface) {
-      case "directory":
-        return "";
       case "workbench":
         return renderScheduleWorkbench(scheduleUiModel(request.model));
       default:

@@ -1,3 +1,5 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
 import type {
   AttentionEntryRecord,
   AttentionReason,
@@ -57,6 +59,15 @@ export interface InboxUiEntry {
 
 export function isActiveInboxStatus(status: AttentionStatus): boolean {
   return status === "open" || status === "in_progress";
+}
+
+export function inboxEntryTitle(entry: Pick<AttentionEntryRecord, "owner_plugin_uuid" | "subject_type">, title: string | null | undefined): string {
+  if (entry.owner_plugin_uuid === FEED_PLUGIN_ID) {
+    if (entry.subject_type === "feed_item") return title || uiText.text("inbox.ui.original-feed-item-unavailable");
+    if (entry.subject_type === "source_fault") return title != null ? uiText.text("inbox.ui.source-source-needs-attention", { source: title }) : uiText.text("inbox.ui.original-source-unavailable");
+  }
+  if (entry.owner_plugin_uuid === GOALS_PLUGIN_ID && entry.subject_type === "goal_decision") return title || uiText.text("inbox.ui.original-goal-unavailable");
+  return title || uiText.text("inbox.ui.original-object-unavailable");
 }
 
 export function inboxReasonLabel(

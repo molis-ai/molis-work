@@ -44,10 +44,15 @@ const collapseClick: Handler = async (page, event) => {
     back.disabled = false;
     if (editor) editor.readOnly = false;
   }
+  const current = page.selected?.item_id ?? page.selClip?.clip_id;
+  const child = page.selectedChild?.relative;
   Object.assign(page, { composingAction: false, selected: null, selection: new Set(), selClip: null, clipSelection: new Set(), selectedChild: null, pending: null, compare: false, editing: false });
   expandShelfStage(page, false);
   paintLists(page);
   paintPreview(page);
+  const previous = [...page.directory.querySelectorAll<HTMLElement>("[role=option]")].find(row =>
+    (row.dataset.shelfItem ?? row.dataset.shelfClip) === current && row.dataset.shelfChild === child);
+  (previous ?? page.search)?.focus({ preventScroll: true });
   return true;
 };
 
@@ -104,6 +109,7 @@ const hiddenActionClick: Handler = async (page, event) => {
 };
 
 const pickClick: Handler = async (page, event) => {
+  if (closest(event, "[data-shelf=directory]")) return false;
   if (closest(event, "[data-shelf-pick]") || closest(event, "[data-shelf-act=pick]")) { page.fileInput?.click(); return true; }
   if (!closest(event, "[data-shelf-sample]")) return false;
   const payload = await post<SnapshotAnswer>(page, "/sample");

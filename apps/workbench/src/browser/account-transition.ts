@@ -65,7 +65,7 @@ export function accountTransition(options?: { scope?: string | null }): AccountT
     if (document.body.hasAttribute('data-account-entry')) return;
     if (purpose !== 'reload') for (const notice of document.querySelectorAll<HTMLElement>('[data-account-transition-notice]')) notice.hidden = false;
     owned(owners.takeRecords());
-    for (const node of document.body.children) if (node instanceof HTMLElement && !node.matches('.mw-account-popover, .mw-account-toast, [data-account-transition-notice]')) {
+    for (const node of document.body.children) if (node instanceof HTMLElement && !node.matches('.mw-account-popover, [data-account-transition-notice]')) {
       if (!inert.has(node)) { inert.set(node, node.inert); owners.observe(node, {attributeFilter: ['inert']}); } node.inert = true;
     }
     owners.takeRecords();

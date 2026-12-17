@@ -352,9 +352,14 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   const endpoint = prefix + "/api/host/surface-attention";
   const requests: Array<{ endpoint: string; mode: string; status: number }> = [];
   const inFlight = new Set<Promise<unknown>>();
+  let failPeek = true;
   const apiRead = <T>(body: Record<string, unknown>, _signal: AbortSignal): Promise<T> => {
     const offer = body.offer as { intent?: string } | undefined;
     const mode = offer?.intent ?? (body.click ? "peek" : "read");
+    if (mode === "peek" && failPeek) {
+      failPeek = false;
+      return Promise.reject(new Error("Network unavailable"));
+    }
     const task = (async () => {
       const response = await f.request(endpoint, { authorized: false, headers, method: "POST", body });
       requests.push({ endpoint, mode, status: response.status });
@@ -517,6 +522,12 @@ test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a 
   // 1. Initial load & open peek for samples[0], then close: dialog closes and both containers clear to 0 children.
   await view.update();
   await openPeekFor(samples[0]!.item.item_id);
+  assert.equal(dialogNode?.open, true, "a failed first read keeps the dialog open");
+  assert.ok(peekContentNode?.innerHTML.includes("暂时无法读取这条内容"));
+  assert.equal(peekOffersNode?.childElementCount, 0);
+  const retry = makeNode("button", doc);
+  retry.dataset.positionRetry = "";
+  await clickDialogButton(retry);
   assert.equal(dialogNode?.open, true, `dialog opened; reqs=${JSON.stringify(requests)}`);
   assert.match(peekContentNode?.innerHTML ?? "", new RegExp(samples[0]!.item.title, "u"));
   assert.ok((peekOffersNode?.childElementCount ?? 0) > 0, "peek renders offer controls");

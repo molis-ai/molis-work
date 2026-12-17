@@ -319,7 +319,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
   const canMoveToSide = (): boolean => {
     if (document.body?.hasAttribute("data-standalone-help")) return false;
     if (window.parent !== window && document.body?.dataset.sideHelpAvailable !== undefined) return document.body.dataset.sideHelpAvailable === "1";
-    return Boolean(document.querySelector('[data-side-tab="help"], [data-help-specimen-side]'));
+    return Boolean(document.querySelector('[data-side-tool="help"], [data-help-specimen-side]'));
   };
 
   const syncSideButtonPlacement = (card: HTMLDivElement): void => {
@@ -459,16 +459,21 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
     }
   };
 
+  /**
+   * First-visit tips take one place (decision 63 ③): of those not skipped, the highest priority shows, then the first on the page;
+   * the next one comes once it is skipped, so a page never greets the person with several at once.
+   */
   const syncTips = (): void => {
-    for (const tip of document.querySelectorAll<HTMLElement>("[data-mw-help-tip]")) {
-      const key = tip.getAttribute("data-mw-help-tip");
-      if (!key) continue;
+    const skipped = (key: string | null) => {
       try {
-        if (localStorage.getItem(TIP_PREFIX + key) === "1") tip.hidden = true;
+        return Boolean(key) && localStorage.getItem(TIP_PREFIX + key) === "1";
       } catch {
-        // Ignore restricted storage.
+        return false; // Restricted storage: nothing is remembered as skipped.
       }
-    }
+    };
+    const waiting = [...document.querySelectorAll<HTMLElement>("[data-mw-help-tip]")].filter((tip) => !skipped(tip.getAttribute("data-mw-help-tip")));
+    const first = waiting.sort((a, b) => Number(b.dataset.mwHelpTipPriority ?? 0) - Number(a.dataset.mwHelpTipPriority ?? 0))[0];
+    for (const tip of document.querySelectorAll<HTMLElement>("[data-mw-help-tip]")) tip.hidden = tip !== first;
   };
 
   const skipTip = (tip: HTMLElement, notify: boolean): void => {
@@ -481,6 +486,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
       }
     }
     tip.hidden = true;
+    syncTips();
     const trigger = document.querySelector<HTMLElement>("[data-mw-help-trigger]");
     if (notify) {
       trigger?.focus({ preventScroll: true });

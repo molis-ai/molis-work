@@ -100,6 +100,7 @@
     "git.draft.not-ready": "Wait for the saved edits to finish loading.",
     "git.draft.saving": "Saving edits…",
     "git.error.workspace-unreadable": "Couldn’t read the project folder",
+    "git.group.changes": "Changes",
     "git.group.conflicts": "Conflicts",
     "git.group.row-label": "{group}: {name}",
     "git.group.staged": "Staged",

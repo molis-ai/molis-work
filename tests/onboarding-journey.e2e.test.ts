@@ -164,12 +164,16 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
     document.querySelector('.welcome-options [data-ui-language=en]').getAttribute('aria-current'),
     document.querySelector('.welcome-options').getAttribute('aria-label')
   ]`), ["true", "Language"]);
-  // Repaint the same step through the real titlebar, including the return to the original theme.
-  const theme = await evaluate("document.documentElement.dataset.resolvedTheme");
-  await click("#cx-theme");
-  assert.notEqual(await evaluate("document.documentElement.dataset.resolvedTheme"), theme);
-  await click("#cx-theme");
-  assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), theme);
+  // The titlebar always shows one switch, including when following the system.
+  const theme = await evaluate<"light" | "dark">("document.documentElement.dataset.resolvedTheme");
+  const switchTheme = async (to: "light" | "dark") => {
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.arrival-theme button')].filter(b => b.getClientRects().length).map(b => b.dataset.themeOption)"), [to]);
+    await click(`.arrival-theme [data-theme-option=${to}]`);
+    assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), to);
+  };
+  await switchTheme(theme === "light" ? "dark" : "light");
+  assert.equal(await evaluate("molisWorkPreferences.theme() === document.documentElement.dataset.resolvedTheme && document.documentElement.dataset.resolvedTerminalTheme === molisWorkPreferences.theme()"), true);
+  await switchTheme(theme);
   assert.deepEqual(await evaluate(`[
     document.querySelector('.ob-greeting strong').matches(':lang(en)'),
     getComputedStyle(document.querySelector('.ob-greeting strong')).fontSize,
@@ -183,12 +187,19 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
     getComputedStyle(document.querySelector('.ob-greeting strong')).fontSize,
     document.querySelector('.ob-greeting strong').textContent
   ]`), ["true", true, "66px", "你好。"]);
+  // The first-paint values are still available if the page preferences haven't been installed.
+  await evaluate("window.savedPreferences = window.molisWorkPreferences; window.molisWorkPreferences = undefined");
   await click("[data-action=intro-next]");
   await waitFor("document.querySelector('.welcome')?.dataset.step === 'appearance'");
-  await click("[data-theme-option=dark]");
+  assert.deepEqual(await evaluate(`[
+    document.querySelector('.welcome-options [data-theme-option][aria-pressed=true]').dataset.themeOption,
+    document.querySelector('.welcome-options [data-density-option][aria-pressed=true]').dataset.densityOption
+  ]`), [theme, "standard"]);
+  await evaluate("window.molisWorkPreferences = window.savedPreferences; delete window.savedPreferences");
+  await click(".welcome-options [data-theme-option=dark]");
   assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), "dark", "a theme takes hold the moment it is chosen");
   await assertLayoutClean(evaluate, "appearance, dark");
-  await click("[data-theme-option=light]");
+  await click(".welcome-options [data-theme-option=light]");
   // The option just chosen has the focus, so Enter would choose it again; the button in the bar goes on.
   await click("[data-action=intro-next]");
   await waitFor(obView("sources"));
@@ -216,7 +227,7 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await setFiles("#cx-upload-directory", [folder]);
   await waitFor("document.querySelectorAll('.ob-right .mw-file-group .mw-file-row').length === 4");
   assert.match(await evaluate<string>("document.querySelector('.ob-right .ob-stage-head span').textContent"), /^4 份/);
-  assert.equal(await evaluate("document.querySelector('[data-open=folder] .ob-source__act.is-added').textContent"), "已添加 4");
+  assert.equal(await evaluate("document.querySelector('[data-open=folder] .ob-source__act.mw-badge').textContent"), "已添加 4");
   assert.equal(await evaluate("document.querySelector('.arrival-bar .mw-btn--secondary[data-action=blank]').textContent"), "跳过", "the step can still be skipped");
   await assertLayoutClean(evaluate, "sources, folder added");
   await click("[data-open=browser]");
@@ -295,7 +306,19 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await journey.command("Input.insertText", { text: LONG_NAME }, journey.sessionId);
   assert.equal(await evaluate("document.querySelector('.ob-project-name').textContent"), LONG_NAME, "the preview follows the name as it is typed");
   await assertLayoutClean(evaluate, "naming, long name");
-  await navigate(() => press("Enter"));
+  const create = "document.querySelector('[form=cx-blank-form]')";
+  const width = await evaluate(create + ".getBoundingClientRect().width");
+  await evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = (url, init) => String(url).endsWith('/adopt')
+      ? new Promise(resolve => { window.finishCreate = () => resolve(send(url, init)); })
+      : send(url, init);
+    ${create}.click();
+    if (!${create}.disabled || ${create}.querySelector('.mw-spinner')) throw Error("The click should lock silently");
+  })()`);
+  await waitFor(`window.finishCreate && ${create}.querySelector('.mw-spinner')`);
+  assert.equal(await evaluate(create + ".getBoundingClientRect().width"), width);
+  await navigate(() => evaluate("window.finishCreate()"));
   await waitFor("location.pathname.startsWith('/projects/')", 20_000);
   assert.match(await evaluate<string>("location.pathname"), /^\/projects\/[^/]+\/?$/);
   const created = await (await fetch(origin + "/api/settings/projects")).json() as { projects: Array<{ display_name: string }> };
@@ -329,7 +352,7 @@ test("ONB-INT-01 a large folder shows how far the count has come before the list
   assert.equal(progress.max, 3000);
   assert.match(progress.text, /已查看 \d+ \/ 3000 项 · 收录 \d+ 份/);
   await evaluate("const resume = window.__holdCount; window.__restoreTimeout(); resume();");
-  await waitFor("document.querySelector('[data-open=folder] .ob-source__act.is-added')?.textContent === '已添加 3000'", 20_000);
+  await waitFor("document.querySelector('[data-open=folder] .ob-source__act.mw-badge')?.textContent === '已添加 3000'", 20_000);
   assert.match(await evaluate<string>("document.querySelector('.ob-left').textContent"), /不限份数和大小/);
   assert.doesNotMatch(await evaluate<string>("document.querySelector('.ob-left').textContent"), /200 份|50 MB|20 MB/);
 });
@@ -546,15 +569,21 @@ test("the opening and the two questions lay out cleanly at every width, in light
       await waitFor(screen("opening"));
       await waitFor("document.querySelector('.opening')?.classList.contains('is-done')");
       await waitFor(`document.documentElement.dataset.resolvedTheme === ${JSON.stringify(scheme)}`);
-      const openingOpacity = await evaluate("getComputedStyle(document.querySelector('.opening-glow')).opacity");
-      assert.equal(openingOpacity, scheme === "dark" ? "0.5" : "1", where("opening opacity"));
+      const glow = await evaluate<string>("getComputedStyle(document.querySelector('.opening-glow')).backgroundImage");
+      const accent = await evaluate<string>(`(() => {
+        const swatch = document.createElement('span');
+        swatch.style.color = 'var(--accent-soft)';
+        document.body.append(swatch);
+        const color = getComputedStyle(swatch).color;
+        swatch.remove();
+        return color;
+      })()`);
+      assert.ok(glow.includes(accent), where("opening uses the active palette"));
       if (width === 1440 && scheme === "dark") await reviewShot(journey, "opening-1440-dark");
       await assertLayoutClean(evaluate, where("opening"));
       await press("Enter");
       await waitFor("document.querySelector('.welcome')?.dataset.step === 'language'");
-      const welcomeOpacity = await evaluate("getComputedStyle(document.querySelector('.welcome'), '::before').opacity");
-      assert.equal(welcomeOpacity, scheme === "dark" ? "0.5" : "1", where("welcome pseudo opacity"));
-      if ([1440, 1024, 390].includes(width)) t.diagnostic(JSON.stringify({ acceptance: "ONB-FIX-02", width, scheme, openingOpacity, welcomeOpacity }));
+      assert.equal(await evaluate("getComputedStyle(document.querySelector('.welcome'), '::before').backgroundImage"), glow, where("welcome uses the same palette"));
       if ([1440, 1024, 390].includes(width)) await reviewShot(journey, `welcome-${width}-${scheme}`);
       await assertLayoutClean(evaluate, where("language"));
       await press("Enter");

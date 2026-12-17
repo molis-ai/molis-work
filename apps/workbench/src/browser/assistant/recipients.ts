@@ -53,7 +53,8 @@ export function createRecipients({
   if (typeof sendTo.showPopover === "function") sendTo.popover = "manual";
   island.append(sendTo);
   const sendToOpen = () => sendTo.matches(":popover-open");
-  const sendToTag = () => compose.querySelector<HTMLElement>("[data-composer-receiver]");
+  // The tag that names the receiver; a new conversation has none, and 更多 holds the way in (composer.ts controlsNow).
+  const sendToTag = () => compose.querySelector<HTMLElement>("[data-composer-receiver]") ?? compose.querySelector<HTMLElement>("[data-composer-more]");
   const ago = (iso: string) => {
     const at = Date.parse(iso || ""), minutes = Math.round((at - Date.now()) / 60000);
     if (!Number.isFinite(at)) return "";
@@ -133,7 +134,7 @@ export function createRecipients({
   }
   function openSendTo() {
     if (sendToOpen()) { closeSendTo(true); return; }
-    const tag = sendToTag();
+    const tag = compose.querySelector<HTMLElement>("[data-composer-receiver], [data-composer-control=to]");
     if (!tag || typeof sendTo.showPopover !== "function") return;
     if (!paintSendTo()) return;
     // Rises from the tag: its left edge under the tag's, as wide as the mockup's 300px, inside the window's 16px gutter.

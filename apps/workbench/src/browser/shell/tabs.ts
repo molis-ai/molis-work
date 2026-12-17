@@ -13,6 +13,8 @@ export interface Tab {
   pinned?: boolean;
   groupId?: string;
   collapsed?: boolean;
+  /** A block of the right side folded to its name. */
+  folded?: true;
 }
 export interface Group {
   id: string;
@@ -28,7 +30,7 @@ export interface Pane {
   groups: Group[];
 }
 export interface SideState {
-  side: { id: string; tabs: Tab[]; activeTabId: string | null; open: boolean; ratio: number; closed: string[] };
+  side: { id: string; blocks: Tab[]; recent: string[]; open: boolean; width: number | null };
 }
 export interface LayoutNode extends SplitNode {
   id?: string;
@@ -49,7 +51,6 @@ export interface ClosedTab {
   tab?: Tab;
   tabs?: Array<{ tab: Tab; index: number }>;
   collapsed?: boolean;
-  active?: boolean;
 }
 export interface DragTab {
   node: HTMLElement;
@@ -70,13 +71,13 @@ export interface SideView {
   title: string;
   plugin?: string;
 }
-export interface SideOptions {
-  close?: boolean;
+/** `molis:side-open`: show a view beside the work (`plugin` with `view` names a plugin's), with what to show in it, or put it away. */
+export interface SideRequest {
   tab?: string | null;
   view?: string;
   target?: unknown;
-  focus?: boolean | "content";
-  restore?: boolean;
+  focus?: boolean;
+  close?: boolean;
 }
 export interface MenuEntry {
   key: string;
@@ -85,29 +86,27 @@ export interface MenuEntry {
   run(): void;
 }
 export interface SideOps {
-  SIDE_RATIO: number[];
-  sideActive(state: SideState): Tab | null;
-  syncSide(state: SideState, views: SideView[], only: string | null, keep: (tab: Tab) => boolean): void;
-  selectSide(state: SideState, id: string): void;
-  openSide(state: SideState, id: string, views?: SideView[]): void;
+  sideFront(state: SideState): Tab | null;
+  syncSide(state: SideState, views: SideView[], keep: (tab: Tab) => boolean): void;
+  openSide(state: SideState, key: string, views?: SideView[]): Tab | null;
+  touchSide(state: SideState, key: string): Tab | null;
+  foldSide(state: SideState, key: string, folded: boolean): Tab | null;
+  closeSide(state: SideState, id: string): ClosedTab | null;
+  reopenSide(state: SideState, record: ClosedTab): Tab | null;
   setSideOpen(state: SideState, open: boolean): void;
-  setSideRatio(state: SideState, ratio: number): void;
-  closeSideTab(state: SideState, id: string): ClosedTab | null;
-  reopenSideTab(state: SideState, record: ClosedTab): Tab | null;
+  setSideWidth(state: SideState, width: number | null): void;
 }
 export interface SideHost {
   ops: SideOps;
   getState(): SideState;
   save?(): void;
   remember?: (record: ClosedTab, reopen: () => boolean) => void;
-  undoChip?: (paneId: string) => HTMLElement | null;
-  menu?: (button: HTMLElement, entries: MenuEntry[]) => void;
   removed?(plugin: string): boolean;
   gone?(tab: Tab): boolean;
-  readText?: typeof globalThis.t.text;
+  /** Where the person is beside the column, for a record that says where it was written. */
+  place(): { url: string; title: string | null };
   showObject?: (body: HTMLElement, tab: Tab, shown: boolean) => void;
   disposeObject?: (node: HTMLElement) => void;
-  glyph?(plugin: string): string;
   toMain?: (id: string) => void;
   discussionObjects?: TabHost["discussionObjects"];
 }
@@ -138,11 +137,13 @@ export interface TabOps extends SideOps {
   movable(state: WorkspaceState, paneId: string, tabId?: string): Tab | null;
   moveToSide(state: WorkspaceState, paneId: string, tabId?: string): Tab | null;
   moveToMain(state: WorkspaceState, tabId: string): Tab | null;
-  soloSide(state: WorkspaceState): boolean;
-  toggleSolo(state: WorkspaceState, side?: boolean): void;
-  settleSolo(state: WorkspaceState, side?: boolean): void;
+  toggleSolo(state: WorkspaceState): void;
+  settleSolo(state: WorkspaceState): void;
   paneNumber(state: WorkspaceState, paneId: string): number;
   mergePanes(state: WorkspaceState): void;
+  splitBeside(state: WorkspaceState, edge: string): void;
+  splitDirection(state: WorkspaceState): string;
+  turnSplit(state: WorkspaceState): void;
   openPlugin(state: WorkspaceState, plugin: string): Tab;
   openItem(state: WorkspaceState, plugin: string, itemId: string, title?: string): Tab;
   openBeside(state: WorkspaceState, plugin: string, itemId?: string, title?: string): Tab;

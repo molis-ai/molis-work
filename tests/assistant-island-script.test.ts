@@ -88,16 +88,13 @@ test("the bar shares its height with sheets and removes it while hidden", () => 
   const measure = assistantModule("stage", { document: { body: { style: {
     setProperty: (name: string, value: string) => style.set(name, value), removeProperty: (name: string) => style.delete(name),
   } } }, getComputedStyle: () => ({ paddingTop: "2px" }) }).measureDock;
-  let hidden = false;
-  const bar = { offsetHeight: 94, toggleAttribute: (name: string, value: boolean) => { assert.equal(name, "data-dock-hidden"); hidden = value; }, getBoundingClientRect: () => ({ top: 12 }) };
+  const bar = { offsetHeight: 94, getBoundingClientRect: () => ({ top: 12 }) };
   const island = { style: { setProperty: noop }, getBoundingClientRect: () => ({ top: 17 }) };
   measure(bar, island);
   assert.equal(style.get("--dock-h"), "94px");
-  assert.equal(hidden, false);
   bar.offsetHeight = 0;
   measure(bar, island);
   assert.equal(style.has("--dock-h"), false);
-  assert.equal(hidden, true);
 });
 
 test("S-plugin-connection-card B1 only supported login addresses pass the shared check", () => {

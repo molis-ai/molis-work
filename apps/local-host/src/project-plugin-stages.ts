@@ -62,7 +62,7 @@ export function renderPartitionPluginStages(
   entries: readonly StageEntry[],
   options: { page_owner?: string; directory?: PluginDirectory; model(projectPluginId: string): unknown; views?: Readonly<Record<string, PreparedStageView | null>> },
 ) {
-  const html: string[] = [], overlays: string[] = [], panels: Record<string, string> = {};
+  const html: string[] = [], overlays: string[] = [];
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [], unavailable: UnavailablePluginStage[] = [];
   let page: RenderedStagePage | undefined;
   for (const entry of entries) {
@@ -74,14 +74,13 @@ export function renderPartitionPluginStages(
           title: options.directory?.find(item => item.plugin_id === entry.manifest.plugin_uuid)?.name, client: entry.workbench });
       if (result.page) page = result.page;
       if (result.html) html.push(result.html);
-      if (result.panels) panels[entry.manifest.plugin_uuid] = result.panels;
       if (result.overlays) overlays.push(result.overlays);
       surfaces.push(...result.surfaces);
     } catch (error) {
       hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_uuid });
     }
   }
-  return { html, panels, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
+  return { html, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
 }
 
 /**
@@ -93,7 +92,7 @@ export function renderPartitionPluginStages(
 export function renderProjectRuntimeStages(state: ProjectPluginState, store: LocalProjectDatabase,
   options: ProjectRuntimeStageOptions) {
   const runs = new Set(state.plugins ?? []), shown = new Set(options.shown);
-  const html: string[] = [], overlays: string[] = [], panels: Record<string, string> = {};
+  const html: string[] = [], overlays: string[] = [];
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
   let page: RenderedStagePage | undefined;
   const unavailable: UnavailablePluginStage[] = [];
@@ -111,12 +110,11 @@ export function renderProjectRuntimeStages(state: ProjectPluginState, store: Loc
     if ("html" in stage) {
       if (stage.page) page = stage.page;
       if (stage.html) html.push(stage.html);
-      if (stage.panels) panels[entry.manifest.plugin_uuid] = stage.panels;
       if (stage.overlays) overlays.push(stage.overlays);
       surfaces.push(...stage.surfaces);
     } else unavailable.push(stage);
   }
-  return { html, panels, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
+  return { html, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
 }
 
 function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, entry: StageEntry,
@@ -321,10 +319,8 @@ function preparedStageView(owner: RuntimeStageOwner, prefix = ""): PreparedStage
 
 /** Choose once, read once, and keep only request-local guarded view references for later synchronous rendering. */
 export async function readRuntimeStageData(state: ProjectPluginState, shown: readonly string[],
-  bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}, pageOwner?: RuntimeStageOwner,
-  renderPackageDirectory?: (owner: RuntimeStageOwner, surfaces: readonly string[], data: unknown) => string, prefix = "") {
+  bind: (action: ActionDefinition, owner: RuntimeStageOwner) => BoundActionClient, requests: Readonly<Record<string, Readonly<Record<string, string>>>> = {}, pageOwner?: RuntimeStageOwner, prefix = "") {
   const showing = new Set(shown), data: Record<string, unknown> = {}, views: Record<string, PreparedStageView | null> = {}, errors: Record<string, ActionError> = {};
-  const panels: Record<string, string> = {};
   const entries = shownStageEntries(state, showing);
   for (const entry of entries) {
     if (!stageContributionId(entry.manifest)) continue;
@@ -333,11 +329,8 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
     views[key] = null;
     // The Home renderer uses this presence mark for installed packages and opens their own authorized page.
     if (!owner) continue;
-    let directorySurfaces: string[];
-    try {
-      directorySurfaces = stageSurfaceDescriptors(owner.entry.manifest, owner.view)
-        .filter(surface => surface.target_slot_id === "workbench.directory").map(surface => surface.surface_id);
-    }
+    // A stage whose declared surfaces do not hold together is left out here, before anything of it is read.
+    try { stageSurfaceDescriptors(owner.entry.manifest, owner.view); }
     catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_uuid }); continue; }
     // A hidden stage needs no data. Open pages read from the pinned provider when their frame becomes visible.
     if (!owner.view.render && owner !== pageOwner) {
@@ -345,19 +338,13 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
       continue;
     }
     const packageDocument = owner.packaged && owner.view.render;
-    if (packageDocument && owner !== pageOwner && !(renderPackageDirectory && directorySurfaces.length)) continue;
+    if (packageDocument && owner !== pageOwner) continue;
     try {
       const result = await readRuntimeStageOwner(owner, bind, requests[entry.manifest.plugin_uuid] ?? {}, false, false);
       owner.assertCurrent();
       if (result === undefined && stageDataAction(owner.entry.manifest)) continue;
       if (result !== undefined && (!packageDocument || owner === pageOwner)) data[entry.manifest.plugin_uuid] = result;
-      if (packageDocument) {
-        if (renderPackageDirectory && directorySurfaces.length) {
-          try { panels[entry.manifest.plugin_uuid] = renderPackageDirectory(owner, directorySurfaces, result); }
-          catch (error) { hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_uuid }); }
-        }
-        continue;
-      }
+      if (packageDocument) continue;
       views[key] = preparedStageView(owner, prefix);
     } catch (error) {
       // A matched page or fragment answers its own read refusal. Other stages still only tolerate the expected absences.
@@ -365,7 +352,7 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
       errors[entry.manifest.plugin_uuid] = error;
     }
   }
-  return { data, views, errors, panels, entries };
+  return { data, views, errors, entries };
 }
 
 /** Rank the project home cards by the shell's rail (ui-host's one placement rule), with one directory entry per shell key. */

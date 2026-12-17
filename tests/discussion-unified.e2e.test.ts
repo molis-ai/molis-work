@@ -2,17 +2,25 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { randomUUID } from "node:crypto";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-async function discussion(t: TestContext) {
+async function discussion(t: TestContext, goal?: string) {
   const f = await serveHomeRuntime(t);
-  const { project_id } = await f.project("Discussion");
+  const { project_id } = await f.project("Discussion", goal ? [builtinPluginUuid("goals")] : []);
+  if (goal) {
+    const response = await f.request("/projects/" + project_id + "/api/plugins/" + builtinPluginUuid("goals") + "/goals", {
+      method: "POST", body: { title: goal, outcome: "Share the project goal", idempotency_key: randomUUID() },
+    });
+    assert.equal(response.status, 201);
+  }
   const browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
   assert.ok(browser);
   t.after(() => browser.close());
   const page = await browser.page();
   await page.command("Page.navigate", { url: f.origin + "/projects/" + project_id + "/" });
-  await page.wait("globalThis.molisWorkDiscussion && document.querySelector('[data-side-tab=discussion]')");
+  await page.wait("globalThis.molisWorkDiscussion && document.querySelector('[data-side-tool=discussion]')");
   await page.evaluate("molisWorkDiscussion.dockRight()");
   await page.wait("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
   await page.fill("[data-discussion-dock-name-form] input", "Lee");
@@ -325,6 +333,90 @@ test("An acknowledgement arriving after search navigation preserves history and 
   assert.ok(await page.evaluate("afterAckCursor"));
   assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "continued typing");
   assert.ok(await page.evaluate(`${stream}.querySelector('[data-message]').dataset.message === firstId && !document.querySelector('[data-discussion-latest]').hidden`));
+  // The topic search sits over the stream when the information pane is a drawer.
+  if (await page.evaluate("!!document.querySelector('[data-assistant-panel][data-layout=drawer][data-side=open]')")) {
+    await page.click("[data-assistant-side-toggle]");
+  }
   await page.click("[data-discussion-latest]");
   await page.wait(`${stream}.lastElementChild.textContent.includes('committed')`);
+});
+
+test("project discussion restores attached objects, then reads their cards from the sent message", { timeout: 150_000 }, async t => {
+  const title = "Spring field study";
+  const page = await discussion(t, title);
+  const add = async () => {
+    await page.click("[data-im-add-object]");
+    await page.fill("[data-discussion-object-query]", title);
+    await page.wait("document.querySelector('[data-im-object-choices] button')?.textContent.includes('Spring field study')", 20_000);
+    await page.click("[data-im-object-choices] button");
+    await page.wait("document.querySelector('[data-im-draft-objects] button svg')");
+  };
+  await add();
+  await page.click("[data-im-draft-objects] button");
+  assert.ok(await page.evaluate("document.querySelector('[data-im-draft-objects]').hidden"));
+  await add();
+  const reload = async () => {
+    await page.evaluate("window.beforeReload = true");
+    await page.command("Page.navigate", { url: await page.evaluate<string>("location.href") });
+    await page.wait("!window.beforeReload && globalThis.molisWorkDiscussion?.memberCount() === 1");
+    await page.evaluate("molisWorkDiscussion.dockRight()");
+    await connect(page);
+  };
+  await reload();
+  const draft = "document.querySelector('[data-im-draft-objects]')";
+  assert.ok(await page.evaluate(`${draft}.textContent.includes('Spring field study') && !${draft}.hidden`));
+  await page.fill(railInput, "Review the goal");
+  await page.evaluate(`(async () => {
+    const {thread} = await imRequest(roomPath + '/threads', {body:{client_id:crypto.randomUUID(),title:'Trip',body:'where to meet'}});
+    globalThis.trip = thread.id;
+    const previous = molisWorkDiscussion.draftAdapter();
+    await molisWorkDiscussion.openInBottom(trip);
+    await previous.write("Review the goal");
+  })()`);
+  assert.ok(await page.evaluate(`${draft}.hidden`), "objects stay with the original topic");
+  await page.evaluate("molisWorkDiscussion.openInBottom()");
+  await page.evaluate("molisWorkDiscussion.dockRight()");
+  await reload();
+  assert.equal(await page.evaluate("discussionDraft()"), "Review the goal");
+  assert.ok(await page.evaluate(`!${draft}.hidden`));
+  await page.evaluate(`(async () => {
+    const topic = molisWorkDiscussion.topics().find(t => t.title === "Trip");
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      const result = await imRequest(path, options);
+      return path === roomPath + "/read" && !options?.body ? { ...result, unread:{[topic.id]:true} } : result;
+    }, imRequest);
+    await molisWorkDiscussion.openInSide();
+  })()`);
+  await page.click("[data-discussion-dock-topics-toggle]");
+  assert.ok(await page.evaluate(`(() => {
+    const button = document.querySelector('[data-discussion-dock-topics] [data-unread]');
+    return button.textContent.includes("Trip") && getComputedStyle(button).fontWeight === "600" &&
+      button.querySelector(".mw-sr-only").textContent === t.text("common.presentation.state.unread");
+  })()`));
+  await page.click("[data-discussion-dock-topics] [data-unread]");
+  await page.wait("molisWorkDiscussion.activeTitle() === 'Trip' && molisWorkDiscussion.totalUnread() === 0");
+  assert.ok(await page.evaluate("!document.querySelector('[data-discussion-dock-topics] [data-unread]')"), "the read receipt clears the visible and spoken marker");
+  await page.evaluate("globalThis.molisWorkRequest = imRequest");
+  await page.click('[data-discussion-dock-topics] [data-discussion-topic="main"]');
+  await page.wait("!molisWorkDiscussion.target().threadId && !document.querySelector('[data-im-draft-objects]').hidden");
+  await page.click("[data-discussion-dock-topics-toggle]");
+  await page.click("[data-discussion-dock-send]");
+  const card = "document.querySelector('[data-discussion-dock-messages] [data-message] [data-im-object-part=message]')";
+  await page.wait(`${card}?.textContent.includes('Spring field study')`, 20_000);
+  assert.equal(await page.evaluate("discussionDraft()"), "");
+  assert.ok(await page.evaluate(`${draft}.hidden`));
+  await reload();
+  await page.wait(`${card}?.textContent.includes('Spring field study')`, 20_000);
+  assert.equal(await page.evaluate("readMessages().then(rows => rows.filter(text => text === 'Review the goal').length)"), 1);
+  assert.ok(await page.evaluate(`${draft}.hidden`));
+  for (const width of [320, 390, 480, 600]) {
+    const layout = await page.evaluate<number[]>(`(() => {
+      const dock = document.querySelector("[data-discussion-dock]");
+      dock.style.width = "${width}px";
+      const back = dock.querySelector("[data-discussion-return-bottom]");
+      return [dock, dock.querySelector("header"), dock.querySelector("[data-discussion-dock-messages]"), dock.querySelector("form[data-discussion-dock-form]")].map(n => n.scrollWidth - n.clientWidth)
+        .concat(back.getAttribute("aria-label") && back.querySelector("svg") && dock.querySelectorAll(".mw-btn--primary").length === 1 ? 0 : 100);
+    })()`);
+    assert.ok(layout.every(n => n <= 1), "dock " + width + "px " + layout);
+  }
 });

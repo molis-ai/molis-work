@@ -219,7 +219,7 @@ export const containerTabs = (current: string, openIds: readonly string[], goalT
 /** The asset a click or drag on a page row offers, when the row is one a frame can hold. */
 export const readAsset = (target: Element | null): FrameAsset | null => {
   if (!target) return null;
-  if (target.closest("[data-tree-toggle], [data-directory-back], [data-work-surface-open], [data-container-tabs], [data-frame-block]")) return null;
+  if (target.closest("[data-tree-toggle], [data-container-tabs], [data-frame-block]")) return null;
   const row = target.closest<HTMLElement>("[data-frame-asset]");
   if (!row) return null;
   const d = row.dataset;

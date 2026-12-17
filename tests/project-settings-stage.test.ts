@@ -151,8 +151,9 @@ test("workbench project gear opens a directory of categories and an exclusive se
       out_rules: [],
     },
   } as MolisWorkWebView);
-  assert.match(html, /class="navigator-project-settings" href="\/projects\/project-1\/settings"/);
-  assert.match(html, /data-directory-open="project-settings"/);
+  assert.ok(html.includes("data-project-home"), "the current project offers a way home");
+  const entry = html.split("<a ").find(link => link.split(">")[0]!.includes('data-directory-open="project-settings"'));
+  assert.ok(entry?.split(">")[0]!.includes('href="/projects/project-1/settings"'), "the project menu opens settings at its root");
   assert.match(html, /data-directory-panel="project-settings"/);
   assert.match(html, /data-work-surface="project-settings"/);
   assert.match(html, /data-work-surface="settings"/);
@@ -163,8 +164,6 @@ test("workbench project gear opens a directory of categories and an exclusive se
   const settingsDirectory = html.match(/data-directory-panel="settings"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? "";
   assert.match(projectDirectory, /mw-dir-row--compact/);
   assert.match(settingsDirectory, /mw-dir-row--compact/);
-  assert.match(projectDirectory, /mw-dir-row__icon/);
-  assert.match(settingsDirectory, /mw-dir-row__icon/);
   assert.doesNotMatch(projectDirectory, /data-project-rename/);
   assert.doesNotMatch(settingsDirectory, /data-theme-option/);
   assert.match(html, /data-work-surface="project-settings"[^>]*>[\s\S]*data-project-rename/);
@@ -186,8 +185,6 @@ test("settings documents use Codex title, card, and row rhythm instead of Linear
   assert.match(settings, /\.mw-setting-row \{ display: flex;[^}]*padding: 12px 0;/); // 10px → 12px on the spacing scale; the one row every page draws (POLISH-29)
   assert.match(settings, /:is\(\.guidance-settings-list, \.guidance-advanced-list\) \{[\s\S]*background: var\(--paper\);/);
   assert.doesNotMatch(settings, /color-mix\(in srgb, var\(--nav-bg\) 82%, var\(--paper\)\)/);
-  assert.match(workbench, /settings-directory-nav \.mw-dir-row \{[\s\S]*display: flex; justify-content: flex-start;/);
-  assert.match(workbench, /tree-pane \.mw-dir-row-wrap:has\(\.is-selected\)::before,[\s\S]*display: none;/);
   assert.doesNotMatch(workbench, /:is\(body\.project-preferences-page, \.settings-stage\) \{ --control-h: 28px; \}/);
   assert.match(workbench, /body\.immersive-workbench \{[\s\S]*--control-h: 28px;/);
   assert.match(workbench, /:is\(body\.project-preferences-page, \.settings-stage\), body\.settings-page \{ --control-h: 32px; \}/);

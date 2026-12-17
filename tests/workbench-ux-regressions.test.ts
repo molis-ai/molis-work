@@ -473,13 +473,13 @@ test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelec
 // 2. PLUGIN_MEMBERSHIP_FACTORY_SCRIPT: patchTiles reorders tiles and updates
 //    subgroup headings in place on live directory SSE updates
 // ---------------------------------------------------------------------------
-test("R3-2 plugin-membership patchTiles reorders existing tiles across zones and reconciles subgroup headings in place", async () => {
+test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in place", async () => {
   const makeTile = (id: string, zone: "core" | "tool", title: string, extraClass = "") => {
     const tile = new TestElement("div");
     tile.className = `plugin-rail-tile ${extraClass}`.trim();
     tile.dataset.pluginTile = id;
     const item = new TestElement("button");
-    item.className = "immersive-plugin-link plugin-rail-item";
+    item.className = "plugin-rail-item";
     item.setAttribute("data-rail-zone", zone);
     item.setAttribute("data-work-surface-open", id);
     const label = new TestElement("span");
@@ -495,25 +495,15 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones and
     body.dataset.projectPluginRevision = "rev-1";
     const container = new TestElement("div");
     container.className = "plugin-rail-items";
-    const home = new TestElement("button");
-    home.className = "immersive-plugin-link plugin-rail-item";
-    home.dataset.pluginId = "home";
-    const group = new TestElement("p");
-    group.className = "plugin-rail-group";
-    group.setAttribute("data-rail-zone", "tools");
-    group.textContent = "Core";
-    const toggle = new TestElement("button");
-    toggle.setAttribute("data-rail-tools-toggle", "");
-    container.append(home, group, ...nodes, toggle);
+    container.append(...nodes);
     body.append(container);
-    return { body, container, home, group, toggle };
+    return { body, container };
   };
 
   const tileA = makeTile("alpha", "core", "Alpha", "is-confirming");
   const tileB = makeTile("beta", "tool", "Beta");
-  const subMake = new TestElement("p"); subMake.className = "plugin-rail-subgroup"; subMake.textContent = "Make";
   const tileC = makeTile("gamma", "tool", "Gamma");
-  const live = makeRailDoc([tileA, subMake, tileB, tileC]);
+  const live = makeRailDoc([tileA, tileB, tileC]);
 
   let nextDoc = makeRailDoc([]);
   const readers = new Set<{ frame: (event: { kind: string; partition_id: string | null }) => void }>();
@@ -551,12 +541,10 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones and
   const sseFrame = [...readers][0]?.frame;
   assert.ok(sseFrame, "subscribed to shell SSE events");
 
-  // SSE directory update: gamma pinned before alpha, Make subgroup removed, More subgroup added for beta.
-  const subMore = new TestElement("p"); subMore.className = "plugin-rail-subgroup"; subMore.textContent = "More";
+  // SSE directory update: gamma pinned before alpha.
   nextDoc = makeRailDoc([
     makeTile("gamma", "core", "Gamma"),
     makeTile("alpha", "core", "Alpha"),
-    subMore,
     makeTile("beta", "tool", "Beta"),
   ]);
   sseFrame!({ kind: "directory", partition_id: "proj-1" });
@@ -564,17 +552,13 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones and
   await settle();
 
   const summary = live.container.children.map(node =>
-    node === live.home ? "HOME"
-      : node === live.group ? "GROUP"
-      : node === live.toggle ? "TOGGLE"
-      : node.classList.contains("plugin-rail-subgroup") ? `SUB:${node.textContent}`
-      : `TILE:${node.dataset.pluginTile}:${node.querySelector(".plugin-rail-item")?.getAttribute("data-rail-zone")}`,
+    `TILE:${node.dataset.pluginTile}:${node.querySelector(".plugin-rail-item")?.getAttribute("data-rail-zone")}`,
   );
-  assert.deepEqual(summary, ["HOME", "GROUP", "TILE:gamma:core", "TILE:alpha:core", "SUB:More", "TILE:beta:tool", "TOGGLE"]);
-  assert.equal(live.container.children[2], tileC, "reused existing gamma tile DOM node");
-  assert.equal(live.container.children[3], tileA, "reused existing alpha tile DOM node");
+  assert.deepEqual(summary, ["TILE:gamma:core", "TILE:alpha:core", "TILE:beta:tool"]);
+  assert.equal(live.container.children[0], tileC, "reused existing gamma tile DOM node");
+  assert.equal(live.container.children[1], tileA, "reused existing alpha tile DOM node");
   assert.equal(tileA.classList.contains("is-confirming"), true, "preserved client-owned OWN classes on live tile");
-  assert.equal(live.container.children[5], tileB, "reused existing beta tile DOM node");
+  assert.equal(live.container.children[2], tileB, "reused existing beta tile DOM node");
 
   // Second identical directory update must perform zero redundant insertBefore calls (preserves focus).
   live.container.resetInsertBeforeCalls();

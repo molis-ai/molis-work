@@ -31,7 +31,7 @@
   - 核实全部有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认分区主库 `molis-work.db` 无插件业务表残留。
   - 插件严禁直接 `import` 另一插件代码或跨库 SQL 查询他人的 `.db`；跨插件协同必须经 `services.actions.directory` 以 `ActionReference`（`{ capability_id }`）委托调用，并在可选兄弟插件未启用时优雅降级。
 - **插件页面的挂载和隔离**
-  - 分开查初始 HTML 由谁生成、插件客户端在哪里执行。客户端应按需在隔离的 `srcdoc` 中运行并共用轻量基础样式（`molis-work-plugin-base.css` 小于 80 KB）。对照 [129-2 的范围](../../../specs/post-anticorruption-roadmap/reference/batches/129.md#batch-129-item-2) 和受检版本的交付记录。尚未迁移的内置贡献由 Local Host 调用渲染函数生成 HTML，不能仅据此判隔离失效。已迁移入口退回旧路径或绕过隔离时按实际影响报告。
+  - 分开查初始 HTML 由谁生成、插件客户端在哪里执行。客户端应按需在隔离的 `srcdoc` 中运行并共用轻量基础样式（`molis-work-plugin-base.css` 小于 80 KB）。对照 [129-2 的范围](../../../specs/post-anticorruption-roadmap/reference/batches/129.md#batch-129-item-2) 与 [`delivery-status.json`](../../../specs/post-anticorruption-roadmap/reference/delivery-status.json) 中 `batch-129-item-2`（`129-2`）的当前清单区分已迁移与尚在推进的入口，已迁移入口退回旧路径或绕过隔离时按实际影响报告。
   - **对象、位置、实例各指什么？** 沿[对象移位与嵌入](../../../docs/system/CALL-CHAINS.md#对象移位与嵌入)追到宿主选定的根。移动同一标签保留编辑和位置键，双开与不同嵌入槽分别核对授权和实例，启动恢复不能覆盖新选择。插件需要区分位置时读 `host.placeKey`，按结构化目标打开对象。允许读取 `host.search` 的公开参数、按对象存业务数据。无需区分位置的页面可以不读位置键。
   - **隐藏后哪些工作还在运行？** 同源父文档逐层下发 `molis:frame-visible`，隔离框走端口。检查新增承载文档、复显重读与销毁清理，子页不能读外层 DOM 推断位置或可见性。隐藏期间保留挂载和草稿是允许的，持续测量或订阅累积要用[实测](06-ui-craft-and-gui-operations.md#静置与动态定位)判断。
   - **右栏只有一条声明与打开路径**：插件只经 `ui.views[slot="side"]` 声明；平台页签与插件页签共用工作台的一份描述、同一条排序与打开路径（`molis:side-open` → `state.side`）。新增右栏能力时追到这条路径，查有无第二份登记表、第二份右栏状态或按插件名与出身的分支。不该拦：平台自己的页面由宿主直接绘制、插件视图进隔离框，挂载方式不同属正常。
@@ -51,7 +51,7 @@
 4. **成果、文件处理器与导入导出（`S07`）**：核对 `113.1` 补齐的 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。
 5. **到期提醒与通用通知渠道（`S08`/`S09`）**：到期唤醒统一走 `services.due.register` / `PluginDefinition.onDue`（已退役旧 `services.scheduler.join` 与 `background.wakeups`；核查 `Schedule` 已收口为纯后台触发器，人用日历归 `Jelly`、待办归 `Todo`）；通知走 `notifications.channels` Opt-In 声明与「设置 › 通知」用户自主勾选。
 6. **设置、多标签/标题栏动作/自定义图标（`S10`/`S11`）**：核对 `settings_entries` / `slot: "settings"` / `person_settings`；核对 `accepts_objects` + `recordRow`（及 `record-gone` 404 回传）、`ui.views[].toolbar_actions` 标题栏动作，以及 `ui.icon` 包内 SVG 的 `C-05` 严格消毒。
-   - 核对[插件页面与可选目录](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)：关闭目录仍可独立走通主路径；复用 SDK 列表/多选组件须在 Manifest 声明 `style_features: ["list-stage"]`；内置与外装共用目录贡献接口，严禁按插件名分支或另建索引；目录不决定发布资格，涉及发布时核对成果类型、`push.kinds`、动作与权限。涉及待落地的目录/发布工作台演进（`91B-1` / `111-3a`）时，直接对照[体验规格](../../../specs/product-experience-polish/spec.md#workbench-directory)核对，不把规划项当现行回归。
+   - 核对[插件页面与可选目录](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)：关闭目录仍可独立走通主路径；复用 SDK 列表/多选组件须在 Manifest 声明 `style_features: ["list-stage"]`；目录由插件的只读动作（`defineDirectoryListAction`）给数据、工作台统一画，行编号须与 `host.openItem` / 搜索的 `open.id` 一致，`state` 只在主人真的知道时给；内置与外装同一接口，严禁按插件名分支、另建索引、轮询或往目录里画 HTML；目录不决定发布资格，涉及发布时核对成果类型、`push.kinds`、动作与权限。目录与右边多块已由 `91B-1` 落地，发布与引用待 `111-3a`，直接对照[体验规格](../../../specs/product-experience-polish/spec.md#workbench-directory)核对，不把规划项当现行回归。
 7. **精准失效刷新与实时回放（`S15`）**：逐条追踪 `/api/events` SSE 投递与断线重连回放——核查是否按接收端当前会话、账号、启用源与分区授权逐帧校验；某个挂起的 `subject` 读取器是否绝不阻塞其他插件安装；已删除条目在回放时是否干净退化为分区级全主题提示而不泄露已删 ID；撤权会话或宿主重启旧 UUID 是否只收到零正文的重置信号；未知刷新主题在作者校验期报精确诊断而不阻断合法主题运行。
 
 ## 4. 插件创作台（Plugin Studio）专项核查

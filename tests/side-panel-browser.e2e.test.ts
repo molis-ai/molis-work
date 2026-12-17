@@ -1,3 +1,4 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { observeSurface, performSurface, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
@@ -192,8 +193,8 @@ test("R5B-01/03: real page and browser process crashes retain their distinct rec
   })();` }, ui.sessionId);
   await ui.navigate(() => ui.command("Page.navigate", { url: `${ui.origin}/projects/${ui.projectId}/` }, ui.sessionId));
   await ui.waitFor("window.browserRecoverySocket?.readyState===1 && document.querySelector('[data-browser]')");
-  await ui.click('[data-side-tab="browser"]');
-  await ui.waitFor("document.querySelector('[data-side-tab=browser]').getAttribute('aria-selected')==='true'");
+  await pressSideTool(ui, `browser`);
+  await ui.waitFor("document.querySelector('[data-side-tool=browser]').getAttribute('aria-pressed')==='true'");
   const home = await mkdtemp(join(tmpdir(), "browser-recovery-owner-")), site = await serve();
   // The test machine's Chrome (CI runs it unsandboxed): on a runner that restricts user namespaces a sandboxed renderer told to
   // crash hangs instead of dying, so the page never reports the crash (diagnosed on ubuntu-latest, 2026-10-15).

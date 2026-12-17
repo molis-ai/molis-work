@@ -5,7 +5,7 @@ import type { GitBrowser, GitFactoryHost, GitHost } from "./types.js";
 const uiText = globalThis.t;
 
 /** The ports Git needs on its own isolated `srcdoc` page. */
-function ports(host: GitFactoryHost, openResult: () => void, closeResult: () => void, browser: () => GitBrowser | null): GitHost {
+function ports(host: GitFactoryHost, openResult: () => void, closeResult: () => void, browser: () => GitBrowser | null): Omit<GitHost, "root"> {
   return { ...host, ...gitRequests(host), openResult, closeResult,
     showReviews: (element, refs, sessionId, workspaceId, _query, control) => host.reviews.show(element, { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId },
       { signal: control.signal, onDecision: state => browser()?.afterDecision?.({ workspaceId, sessionId, state }) }) };

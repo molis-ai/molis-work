@@ -11,7 +11,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { contextDeclarationProblems } from "./context-declarations.js";
 import {
-  composerSourceDeclarationProblems, fileSourceDeclarationProblems, fragmentOfferDeclarationProblems, placementDeclarationProblems, placementRelationListProblems,
+  composerSourceDeclarationProblems, directoryListDeclarationProblems, fileSourceDeclarationProblems, fragmentOfferDeclarationProblems, placementDeclarationProblems, placementRelationListProblems,
   placementRelationProblems, searchSourceDeclarationProblems,
 } from "./source-declarations.js";
 import { workExecutorDeclarationProblems } from "./work-executor-declarations.js";
@@ -56,6 +56,7 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
     ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
+    ...directoryListDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...composerSourceDeclarationProblems(key, action, raw.operation, canonicalSchema),
     ...fragmentOfferDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...fileSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),

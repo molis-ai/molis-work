@@ -4,7 +4,7 @@ import { runBusy } from "./busy.js";
 import { createMainlineOrganizeDialog } from "./mainline-organize.js";
 import {
   renderMainlineSourceChips,
-  renderMainlineSwitcherBody,
+  mainlineSearchShown, renderMainlineSwitcherBody,
   renderMainlineSwitcherShell,
 } from "./mainline-switcher-render.js";
 import {
@@ -28,6 +28,8 @@ export interface MainlineSwitcherHost {
   route(path: string): string;
   showToast(message: string | unknown, isError?: boolean): void;
   openHome(): void;
+  /** The panels of the bottom bar's circles: the matters are in the 项目 one. */
+  readonly menus: import("./shell/bar-menus.js").BarMenus;
   openObject(subject: { kind: string; id: string }): Promise<boolean>;
 }
 
@@ -56,18 +58,14 @@ function writeStoredSet(key: string, values: ReadonlySet<string>): void {
 }
 
 export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
-  const slot = document.querySelector<HTMLElement>("[data-corner-mainline]");
-  const corner = document.querySelector<HTMLElement>("[data-top-corner]");
-  const toggle = corner?.querySelector<HTMLElement>("[data-top-corner-toggle]") ?? null;
-  const listEl = corner?.querySelector<HTMLElement>("[data-top-corner-list]") ?? null;
+  const slot = document.querySelector<HTMLElement>("[data-project-matters]"), panel = slot?.closest<HTMLElement>("[data-project-panel]") ?? null;
   const globals = globalThis as typeof globalThis & CraftGlobals;
   const request = globals.molisWorkRequest;
-  if (!slot || !corner || !toggle || !listEl || !request || !host.projectId) return null;
+  if (!slot || !panel || !request || !host.projectId) return null;
 
   const GROUPS_KEY = `molis.mainline.groups:${host.projectId}`;
   const VISITED_KEY = `molis.mainline.visited:${host.projectId}`;
-  const DISMISSED_KEY = `molis.mainline.example-dismissed:${host.projectId}`;
-  const settingsLink = slot.dataset.settingsHref || `/projects/${encodeURIComponent(host.projectId)}/settings`;
+
 
   let view: MainlineViewResponse = EMPTY_VIEW;
   let hydrated = false;
@@ -81,47 +79,20 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   let needsGroupDefaults = true;
   try { needsGroupDefaults = localStorage.getItem(GROUPS_KEY) === null; } catch { /* use defaults */ }
   const visited = readStoredSet(VISITED_KEY);
-  let exampleDismissed = (() => { try { return localStorage.getItem(DISMISSED_KEY) === "1"; } catch { return false; } })();
 
   const api = <T = unknown>(path: string, body: Record<string, unknown> = {}): Promise<T> =>
     request<T>(host.route(path), { method: "POST", body });
 
-  const closeCorner = () => {
-    if (listEl.hidden) return;
-    listEl.hidden = true;
-    corner.closest("[data-dock]")?.removeAttribute("data-corner-open");
-    toggle.setAttribute("aria-expanded", "false");
-  };
+  const close = () => host.menus.close();
 
-  const openCorner = () => {
-    if (listEl.hidden) toggle.click();
-  };
-
-  const paintCornerTrigger = (current: MainlineViewResponse) => {
-    const id = current.mainline.current;
-    const nameEl = toggle.querySelector<HTMLElement>(".top-corner-page-name");
-    const ringEl = toggle.querySelector<HTMLElement>("[data-top-corner-ring]");
+  /** The current matter is what the 项目 circle stands for while one is chosen: its name is the circle's. */
+  const paintCircle = (current: MainlineViewResponse) => {
+    const circle = document.querySelector<HTMLElement>('[data-bar-menu="projects"]'), id = current.mainline.current;
+    if (!circle) return;
     const item = id ? current.mainline.items.find((entry) => entry.item_id === id) : undefined;
-    const res = id ? current.resolved[id] : undefined;
-    const label = id ? itemDisplayTitle(res, item?.name) : uiText.text("workbench.settings-navigation.project-home");
-    if (nameEl && nameEl.textContent !== label) nameEl.textContent = label;
-    toggle.toggleAttribute("data-has-work-item", Boolean(id));
-    if (ringEl) {
-      ringEl.hidden = !id;
-      if (id) {
-        const waiting = current.counts.items[id]?.waiting ?? 0;
-        const dot = ringEl.querySelector<HTMLElement>(".top-corner-item-dot");
-        if (dot) {
-          dot.dataset.waiting = String(waiting > 0);
-          dot.dataset.state = res?.state ?? "ok";
-        }
-      }
-    }
-    const projectEl = toggle.querySelector<HTMLElement>(".top-corner-project-name");
-    const projectName = projectEl?.textContent?.trim() ?? "";
-    const tip = toggle.getAttribute("title")?.trim() ?? "";
-    const full = projectName ? `${projectName} › ${label}${tip ? ` · ${tip}` : ""}` : label;
-    toggle.setAttribute("aria-label", full);
+    const name = [document.body.dataset.projectTitle, id ? itemDisplayTitle(current.resolved[id], item?.name) : ""].filter(Boolean).join(" › ");
+    circle.title = circle.ariaLabel = name || uiText.text("workbench.bar.project");
+    circle.toggleAttribute("data-matter", Boolean(id));
   };
 
   const announce = (current: MainlineViewResponse, previousId: string | null, firstEntry: boolean) => {
@@ -147,19 +118,13 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     query,
     collapsedGroups,
     completedExpanded,
-    exampleDismissed,
     selectedKind,
-    settingsHref: settingsLink,
   });
 
   const syncHomeCurrent = () => {
-    const homeBtn = slot.querySelector<HTMLElement>("[data-corner-home]");
-    if (!homeBtn) return;
-    if (view.mainline.current === null && document.body.dataset.desktopSurface === "home") {
-      homeBtn.setAttribute("aria-current", "page");
-    } else {
-      homeBtn.removeAttribute("aria-current");
-    }
+    const home = panel.querySelector<HTMLElement>("[data-project-home]");
+    if (view.mainline.current === null) home?.setAttribute("aria-current", "true");
+    else home?.removeAttribute("aria-current");
   };
 
   const mountShell = () => {
@@ -171,7 +136,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     const nextCreate = slot.querySelector<HTMLInputElement>("[data-mainline-create-input]");
     if (nextCreate && createVal) nextCreate.value = createVal;
     syncHomeCurrent();
-    paintCornerTrigger(view);
+    paintCircle(view);
   };
 
   const paint = () => {
@@ -183,6 +148,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     }
     syncHomeCurrent();
     const state = renderState();
+    slot.querySelector<HTMLElement>("[data-ml-search]")!.hidden = !mainlineSearchShown(state);
     const nextBody = renderMainlineSwitcherBody(state);
     if (nextBody !== lastBodyHtml) {
       lastBodyHtml = nextBody;
@@ -194,7 +160,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       chipsEl.innerHTML = nextChips;
       chipsEl.hidden = !nextChips;
     }
-    paintCornerTrigger(view);
+    paintCircle(view);
   };
 
   let readGeneration = 0;
@@ -228,7 +194,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (switchToken !== switchGeneration) return;
     const prev = view.mainline.current;
     if (prev === itemId) {
-      closeCorner();
+      close();
       if (itemId === null) host.openHome();
       return;
     }
@@ -250,7 +216,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       const applyVisual = () => {
         if (switchToken !== switchGeneration) return;
         paint();
-        closeCorner();
+        close();
         if (itemId === null && openHomeOnNull) host.openHome();
       };
       if (originEl && craft?.carry) {
@@ -304,10 +270,8 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const handleClick = (event: MouseEvent) => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target || !view) return;
-    if (target.closest("[data-ml-pick-home]")) {
-      // Stop bubble to top-corner.ts [data-corner-home] so host.open('home') never runs while currentWorkItemId is still set (would corrupt by-item PFG-22 layout).
-      event.stopPropagation();
-      void switchTo(null, target.closest("[data-ml-pick-home]"), true);
+    if (target.closest("[data-project-home]")) {
+      void switchTo(null, target.closest("[data-project-home]"), true);
       return;
     }
     const pick = target.closest<HTMLElement>("[data-ml-pick]");
@@ -330,24 +294,6 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       paint();
       return;
     }
-    if (target.closest("[data-ml-focus-create]")) {
-      slot.querySelector<HTMLInputElement>("[data-mainline-create-input]")?.focus();
-      return;
-    }
-    if (target.closest("[data-ml-example-dismiss]")) {
-      exampleDismissed = true;
-      try { localStorage.setItem(DISMISSED_KEY, "1"); } catch { /* ignore */ }
-      paint();
-      return;
-    }
-    if (target.closest("[data-ml-example-create]")) {
-      const name = uiText.text("workbench.mainline.example-name");
-      void runMutation("/api/mainline/items/create", { name }, (fresh) => {
-        const created = fresh.mainline.items.at(-1);
-        if (created) void switchTo(created.item_id);
-      });
-      return;
-    }
     const kindChip = target.closest<HTMLElement>("[data-ml-create-kind]");
     if (kindChip?.dataset.mlCreateKind) {
       selectedKind = selectedKind === kindChip.dataset.mlCreateKind ? "" : kindChip.dataset.mlCreateKind;
@@ -356,7 +302,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       return;
     }
     if (target.closest("[data-mainline-organize-open]")) {
-      closeCorner();
+      close();
       void organize.open();
       return;
     }
@@ -398,7 +344,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     }
   };
 
-  slot.addEventListener("click", handleClick);
+  panel.addEventListener("click", handleClick);
   slot.addEventListener("input", (event) => {
     const input = (event.target as Element)?.closest<HTMLInputElement>("[data-mainline-search]");
     if (!input) return;
@@ -440,18 +386,16 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     }).catch((error) => host.showToast(error, true));
   });
 
-  new MutationObserver(() => {
-    if (!listEl.hidden) void refresh(false);
-  }).observe(listEl, { attributes: true, attributeFilter: ["hidden"] });
+  host.menus.on("projects", { opened: () => void refresh(false) });
 
   document.addEventListener("molis-work:work-item-switch", (event) => {
     const detail = (event as CustomEvent<{ item_id?: string | null; open_switcher?: boolean; previous?: boolean; open_organize?: boolean }>).detail ?? {};
     if (detail.open_switcher) {
-      openCorner();
+      setTimeout(() => host.menus.open("projects"));
       return;
     }
     if (detail.open_organize) {
-      closeCorner();
+      close();
       void organize.open();
       return;
     }

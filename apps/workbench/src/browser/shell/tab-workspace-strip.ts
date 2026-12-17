@@ -31,9 +31,7 @@ export function createStrip(
   >,
 ) {
   const paneMarkup = () =>
-    '<nav class="tab-strip" data-tab-strip></nav><div class="tab-pane-body" data-tab-pane-body></div><button type="button" class="tab-pane-close" data-tab-pane-close aria-label="' +
-    globalThis.t.text("workbench.tab-workspace-strip.close-pane") +
-    '"><svg aria-hidden="true"><use href="#icon-x"></use></svg></button><div class="tab-drop-edges" data-tab-edges><button type="button" data-tab-edge="left" aria-label="' +
+    '<nav class="tab-strip" data-tab-strip></nav><div class="tab-pane-body" data-tab-pane-body></div><div class="tab-drop-edges" data-tab-edges><button type="button" data-tab-edge="left" aria-label="' +
     globalThis.t.text("workbench.tab-workspace-strip.split-left") +
     '"></button><button type="button" data-tab-edge="right" aria-label="' +
     globalThis.t.text("workbench.tab-workspace-strip.split-right") +
@@ -172,11 +170,10 @@ export function createStrip(
       Number.parseFloat(cs.borderRightWidth);
     return Math.min(TAB_SHARE_MAX, Math.ceil(chrome + inner));
   };
-  const shareTabStrip = (scroll: HTMLElement, settled = false) => {
+  const shareTabStrip = (scroll: HTMLElement) => {
     if (!scroll) return;
     const strip = scroll.parentElement;
     if (!strip || strip.clientWidth < 1) return;
-    const prevStripWidth = strip.clientWidth;
     // Scroll padding aligns a clipped active tab; it is not reserved content
     // for the next layout. Reusing it can alternate between sharing and hug.
     const scrollPad = scroll.querySelector<HTMLElement>("[data-tab-scroll-pad]");
@@ -185,7 +182,7 @@ export function createStrip(
     const flexTabs = [...scroll.querySelectorAll<HTMLElement>('.tab-item:not([data-pinned]):not([data-tab-kind="plugin"])')].filter(
       (tab) => !tab.closest<HTMLElement>('.tab-group[data-collapsed="true"], .is-tab-drag-source'),
     );
-    const slot = scroll.querySelector<HTMLElement>("[data-tab-reorder-slot]:not([data-tab-slot-leaving], .is-group)");
+    const slot = scroll.querySelector<HTMLElement>("[data-tab-reorder-slot]:not(.is-group)");
     const flexNodes = slot ? flexTabs.concat(slot) : flexTabs;
     const clearShare = () => {
       scroll.style.removeProperty("--tab-share-width");
@@ -197,7 +194,7 @@ export function createStrip(
     const scrollBox = getComputedStyle(scroll);
     let reserved = Number.parseFloat(scrollBox.paddingLeft) + Number.parseFloat(scrollBox.paddingRight) || 0;
     // A closing slot and the dragged tab's old place are on their way to nothing; they take no room.
-    const gone = (el: Element) => el.hasAttribute?.("data-tab-slot-leaving") || el.classList?.contains("is-tab-drag-source");
+    const gone = (el: Element) => el.classList?.contains("is-tab-drag-source");
     // Nor does a tab or a group that is not drawn (a narrow window draws only the current tab).
     const drawn = (el: HTMLElement) => !el.matches(".tab-group,.tab-item") || el.getClientRects().length > 0;
     const scrollKids = [...scroll.children].filter((child) => !gone(child) && drawn(child as HTMLElement));
@@ -212,7 +209,7 @@ export function createStrip(
         const pages = child.querySelector<HTMLElement>(".tab-group-pages") || child;
         const kids = [...pages.children].filter(
           (el) =>
-            (el.classList.contains("tab-item") || el.classList.contains("tab-group-sep") || el.hasAttribute("data-tab-reorder-slot")) &&
+            (el.classList.contains("tab-item") || el.hasAttribute("data-tab-reorder-slot")) &&
             !gone(el) &&
             el.getClientRects().length,
         );
@@ -227,7 +224,7 @@ export function createStrip(
       }
       reserved += child.getBoundingClientRect().width;
     }
-    // 全部标签 takes room only while the tabs, at their narrowest, still do not fit (a phone always shows it, by CSS).
+    // 全部标签 takes room only while the tabs, at their narrowest, still do not fit; a phone, with one tab in front, shows it once there is any.
     const all = strip.querySelector<HTMLElement>(":scope > [data-tab-all]");
     const phone = window.matchMedia("(max-width: 760px)").matches;
     const min = tabShareMin(window.matchMedia("(max-width: 760px), (pointer: coarse)").matches),
@@ -235,7 +232,6 @@ export function createStrip(
     const stripStyle = getComputedStyle(strip);
     const innerWidth =
       strip.clientWidth - (Number.parseFloat(stripStyle.paddingLeft) || 0) - (Number.parseFloat(stripStyle.paddingRight) || 0);
-    let chrome = 0;
     const allot = () => {
       let siblingChrome = 0;
       const stripKids = [...strip.children].filter((child) => child === scroll || child.getClientRects().length);
@@ -250,39 +246,17 @@ export function createStrip(
         siblingChrome +=
           child.getBoundingClientRect().width + (Number.parseFloat(box.marginLeft) || 0) + (Number.parseFloat(box.marginRight) || 0);
       }
-      chrome = siblingChrome + gapOf(strip) * Math.max(0, stripKids.length - 1);
       return tabScrollAllotment(innerWidth, siblingChrome, gapOf(strip), stripKids.length);
     };
     // On a phone the titlebar's row scrolls when it cannot hold it all (workbench-navigation.ts); its edges fade like other scrollers.
     if (strip.hasAttribute("data-titlebar-tabs")) strip.toggleAttribute("data-overflow-fade", phone);
-    if (all) all.hidden = !phone;
+    if (all) all.hidden = !phone || !strip.querySelector("[data-tab-id]");
     let allotted = allot();
     const floor = hugs.reduce((sum, hug) => sum + Math.min(hug, min), 0);
     if (all && !phone && scrollKids.some((el) => el.matches(".tab-group,.tab-item")) && reserved + floor > allotted + 0.5) {
       all.hidden = false;
       allotted = allot();
     }
-    // The titlebar's strip is as wide as its tabs want (＋ follows them). Its box takes that from here, not from its content, so
-    // sharing the widths below cannot move the box it was measured in. Measured after the all-tabs button settles, using exact non-scroll chrome
-    // so a cover chip arriving in a narrow strip gets its full width on the first pass.
-    let hugChanged = false;
-    if (strip.hasAttribute("data-titlebar-tabs")) {
-      const lacking = [...strip.querySelectorAll<HTMLElement>(":scope > .tab-view-chip > span")].reduce(
-        (sum, name) => sum + Math.max(0, name.scrollWidth - name.clientWidth),
-        0,
-      );
-      const around = reserved + chrome + (strip.clientWidth - innerWidth) + 1 + lacking;
-      const sizes: Record<string, number> = { "--tabs-hug": hugs.reduce((sum, hug) => sum + hug, 0), "--tabs-floor": floor };
-      for (const name in sizes) {
-        const value = Math.ceil(around + sizes[name]) + "px";
-        if (strip.style.getPropertyValue(name) !== value) {
-          strip.style.setProperty(name, value);
-          hugChanged = true;
-        }
-      }
-    }
-    // Expanding --tabs-hug (e.g. phone cover → desktop) widens the strip synchronously; re-measure allotted before writing scroll.style.width.
-    if (hugChanged && !settled && strip.clientWidth !== prevStripWidth) return shareTabStrip(scroll, true);
     const share = tabShareWidth(allotted - reserved, hugs, min);
     if (share == null) {
       if (!(scroll.style.getPropertyValue("--tab-share-width") || scroll.style.width)) return;
@@ -348,6 +322,9 @@ export function createStrip(
     scrollArea.className = "tab-scroll";
     scrollArea.dataset.tabScroll = scrollArea.dataset.overflowFade = "";
     fragment.append(scrollArea);
+    // The project's home is the first tab of the first pane, there for good: it has no × and does not move (decision 101). Another
+    // pane shows it while that is all it holds.
+    if (workspace.ops.paneNumber(workspace.state, pane.id) === 1 || !pane.tabs.length) scrollArea.append(homeTab(pane));
     for (let index = 0; index < pane.tabs.length; ) {
       const tab = pane.tabs[index];
       if (tab.pinned) {
@@ -462,22 +439,6 @@ export function createStrip(
     );
     all.hidden = true;
     fragment.append(all);
-    // A pane of its own with nothing in it says how to fill it; the titlebar's strip over the project home says nothing.
-    if (!pane.tabs.length && !strip.hasAttribute("data-titlebar-tabs")) {
-      const empty = document.createElement("p");
-      empty.className = "tab-pane-empty-hint";
-      empty.textContent = globalThis.t.text("workbench.tab-workspace-strip.switch-plugin-below-drag-tab-here");
-      scrollArea.append(empty);
-    }
-    if (strip.hasAttribute("data-titlebar-tabs")) {
-      const spacer = document.createElement("div");
-      spacer.className = "tab-strip-spacer";
-      spacer.setAttribute("aria-hidden", "true");
-      if (document.documentElement.dataset.nativeDesktop === "true") {
-        spacer.dataset.tauriDragRegion = "";
-      }
-      fragment.append(spacer);
-    }
     const add = document.createElement("button");
     add.type = "button";
     add.className = "tab-add-button";
@@ -488,8 +449,17 @@ export function createStrip(
     add.setAttribute("aria-expanded", "false");
     add.innerHTML = '<svg aria-hidden="true"><use href="#icon-plus"></use></svg>';
     fragment.append(add);
-    // The current tab is the ear on its sheet, and the sheet's styles read this one mark (styles/top-strip.ts). Under a cover the
-    // cover's own tab is the current piece of the top strip, so no tab there is an ear.
+    if (strip.hasAttribute("data-titlebar-tabs")) {
+      const spacer = document.createElement("div");
+      spacer.className = "tab-strip-spacer";
+      spacer.setAttribute("aria-hidden", "true");
+      if (document.documentElement.dataset.nativeDesktop === "true") {
+        spacer.dataset.tauriDragRegion = "";
+      }
+      fragment.append(spacer);
+    }
+    // The current tab is the raised one; the sheet's styles read this one mark (styles/workbench-frame.ts). Under a cover the
+    // cover's own tab is the current piece of the top strip, so no tab there is raised.
     if (!(workspace.state.exclusive && strip.hasAttribute("data-titlebar-tabs")))
       fragment.querySelectorAll<HTMLElement>(".tab-item.is-active").forEach((tab) => {
         tab.dataset.ear = "";
@@ -515,6 +485,21 @@ export function createStrip(
         scrollTabIntoStrip(strip.querySelector<HTMLElement>("[data-tab-id][aria-current]")!);
       });
   };
+  const homeTab = (pane: Pane) => {
+    const tab = document.createElement("div"),
+      on = !workspace.state.exclusive && workspace.ops.shownPlugin(pane) === "home";
+    tab.className = "tab-item tab-home";
+    tab.dataset.tabHome = pane.id;
+    if (on) {
+      tab.classList.add("is-active");
+      tab.setAttribute("aria-current", "page");
+    }
+    const name = workspace.ops.pluginTitle("home")!;
+    tab.innerHTML = '<button class="tab-item-trigger" type="button" role="tab" aria-selected="' + String(on) + '"><svg class="tab-item-icon" aria-hidden="true"><use href="#icon-home"></use></svg><span class="tab-item-name"></span></button>';
+    tab.querySelector<HTMLElement>(".tab-item-name")!.textContent = tab.title = name;
+    tab.querySelector<HTMLElement>(".tab-item-trigger")!.tabIndex = on ? 0 : -1;
+    return tab;
+  };
   const activate = (paneId: string, tabId?: string) => {
     if (tabId) workspace.ops.activate(workspace.state, paneId, tabId);
     else {
@@ -538,11 +523,6 @@ export function createStrip(
             node!.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane !== workspace.state.focusedPaneId),
       ),
     );
-    document
-      .querySelectorAll<HTMLElement>("[data-side-tabs], [data-side-ear]")
-      .forEach((node) => node.toggleAttribute("data-unfocused", workspace.column !== "side"));
-    // 项目主页's glyph is its tab (the ear), so the Dock carries the main column's mark as the strip beside it does.
-    document.querySelector<HTMLElement>("[data-dock-pins]")?.toggleAttribute("data-unfocused", workspace.column === "side");
   };
   const focusActiveTab = () => {
     const selected = (
@@ -552,24 +532,25 @@ export function createStrip(
     )?.querySelector<HTMLElement>('.tab-item-trigger[aria-selected="true"]');
     if (selected) {
       selected.focus({ preventScroll: true });
-      scrollTabIntoStrip(selected.closest<HTMLElement>("[data-tab-id]")!);
+      scrollTabIntoStrip(selected.closest<HTMLElement>(".tab-item")!);
       return;
     }
-    // Scheme C has no Home tab in the strip: closing the last tab or a cover over Home returns focus to the first place.
-    document.querySelector<HTMLElement>("[data-top-corner-toggle]")?.focus({ preventScroll: true });
+  };
+  const openHome = (paneId: string) => {
+    workspace.state.focusedPaneId = paneId;
+    workspace.host.openEntry?.("home");
   };
   const handleStripKey = (paneId: string, event: KeyboardEvent) => {
-    if (!paneId || (event.target as HTMLElement).closest<HTMLElement>("[data-tab-close], [data-tab-group-toggle], [data-tab-pane-close]"))
-      return;
-    const tab = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-id]");
+    if (!paneId || (event.target as HTMLElement).closest<HTMLElement>("[data-tab-close], [data-tab-group-toggle]")) return;
+    const tab = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-id], [data-tab-home]");
     if (!tab) return;
     const strip = tab.closest<HTMLElement>(".tab-strip")!;
-    const tabs = [...strip.querySelectorAll<HTMLElement>("[data-tab-id]")].filter((node) => node.getClientRects().length);
+    const tabs = [...strip.querySelectorAll<HTMLElement>("[data-tab-id], [data-tab-home]")].filter((node) => node.getClientRects().length);
     const index = tabs.indexOf(tab);
     let target = null;
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       event.preventDefault();
-      workspace.menus.openTabMenu(paneId, tab, tab.dataset.tabId);
+      if (tab.dataset.tabId) workspace.menus.openTabMenu(paneId, tab, tab.dataset.tabId);
       return;
     }
     if (event.key === "ArrowRight") target = tabs[(index + 1) % tabs.length];
@@ -579,11 +560,13 @@ export function createStrip(
     if (event.key === "Enter" || event.key === " ") target = tab;
     if (event.key === "Delete") {
       event.preventDefault();
+      if (!tab.dataset.tabId) return;
       workspace.places.closeTabBack(paneId, tab.dataset.tabId);
       focusActiveTab();
     } else if (target) {
       event.preventDefault();
-      activate(paneId, target.dataset.tabId);
+      if (target.dataset.tabId) activate(paneId, target.dataset.tabId);
+      else openHome(paneId);
       focusActiveTab();
     }
   };
@@ -624,6 +607,10 @@ export function createStrip(
       focusActiveTab();
       return true;
     }
+    if ((event.target as HTMLElement).closest<HTMLElement>("[data-tab-home]")) {
+      openHome(paneId);
+      return true;
+    }
     const toggle = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-group-toggle]");
     if (toggle) {
       const strip = toggle.closest<HTMLElement>(".tab-strip");
@@ -651,7 +638,7 @@ export function createStrip(
       }
       workspace.state.focusedPaneId = paneId;
       const railButton = document.querySelector<HTMLElement>(
-        '[data-dock] [data-work-surface-open="' + CSS.escape(pluginTab.dataset.plugin!) + '"]',
+        '[data-plugin-strip] [data-work-surface-open="' + CSS.escape(pluginTab.dataset.plugin!) + '"]',
       );
       if (railButton && workspace.ops.shownPlugin(pane) !== pluginTab.dataset.plugin)
         workspace.host.openEntry?.(pluginTab.dataset.plugin!, railButton);

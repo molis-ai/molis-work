@@ -16,112 +16,22 @@ import { TASK_FLOAT_STYLES } from "./task-float.js";
  * and properties named here. Written without spaces after `:` and `;`, since the host only strips comments and indentation.
  */
 const W = "body.immersive-workbench";
-/** The workbench shell and the component board's real-bar specimen, as the design system's own rules name it. */
-const SHELL = "html :is(body.immersive-workbench,.mw-catalog-bar-stage)";
 const HOVER = "var(--dur-hover) var(--ease-quint)";
 const MOVE = "var(--dur-move) var(--ease-quint)";
 const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PRESSABLE = ".work-event";
 const BUTTON_GROUNDS = ":is(.work-reply-placed,.work-reply-waiting,.work-reply-actions,.work-task-row,.work-task-facts,.work-card-actions)";
-const ANIMATED = ":is(.work-event[data-fresh],.work-task-panel,.work-reply-placed,.work-reply-waiting[data-waiting=\"open\"],.work-count[data-arrived],.work-expand>svg)";
-/** Four class weights beat craft-finish-bar's resting composer rules in half the bytes of repeating SHELL. */
-const REST_COMPOSER = ".work-line-slot.work-line-slot.work-line-slot.work-line-slot .assistant-composer";
+const ANIMATED = ":is(.work-event[data-fresh],.work-task-panel,.work-reply-placed,.work-reply-waiting[data-waiting=\"open\"],.work-expand>svg)";
 
 const SHEET = `
-/* The shell's foot (WLN-16 as specs/work-line §16 rewrote it): the account bar, the input and the card stack; the way to every
-   plugin and the projects are in the top strip (styles/top-strip.ts). */
-${SHELL} .workbench-bar[data-work-bar]{display:block}
-/* The foot (specs/screen-polish §4「底栏第十三版」第 5 条, POLISH-73): the account bar, the input and the card stack, each 74px
-   high with a 20px radius, 12px apart and 12px under the sheet; the input keeps the window's centre at a width set by the
-   window's tier (UIV-19), whatever stands beside it. Only an input written past its rows grows, upwards; the other two stay. */
-${SHELL}:is(body,.mw-catalog-bar-stage){--dock-min:98px;--foot-input:640px}
-@media (max-width:1279px){${SHELL}:is(body,.mw-catalog-bar-stage){--foot-input:480px}}
-.work-line{min-width:0}
-.work-line-row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) min(var(--foot-input),100%) minmax(0,1fr);grid-template-rows:var(--foot-rest,auto);align-items:end;column-gap:12px;min-width:0;min-height:98px;padding:12px 0;box-sizing:border-box}
-.work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0;anchor-scope:--work-text}
-/* The input at rest is two rows filling its 74px block (13th version): the words across the top, wrapping before the three
-   counts in its top right; ＋, who it goes to, the scene controls, the microphone and send below. Writing grows it upwards in the
-   composer's own rows. The doubled class outranks the bar's one-row rest (craft-finish-bar.ts) without touching it. */
-${SHELL} .work-line-slot{--bar-row:74px;--bar-gap:0px}
-/* Outrank craft-finish-bar's <=560px and craft-finish-pages's <=600px :has(> .mw-composer[data-rest]) padding-block rules (0,6,2): .work-line-row owns the 12px vertical padding. */
-${SHELL} .work-line-slot.work-line-slot.work-line-slot>.bar-center>.assistant-composer{padding-block:0}
-${SHELL} .work-line-slot .mw-composer__box{border-radius:20px}
-${REST_COMPOSER}{
-  &>.mw-composer[data-rest]{
-    &>.mw-composer__box{grid-template-columns:auto var(--bar-receiver-track,auto) minmax(0,1fr) auto auto;grid-template-rows:auto auto;align-content:space-between;box-sizing:border-box;min-height:74px;padding:0 4px 4px}
-    & .mw-composer__text{grid-area:1/1/2/-1;padding:6px var(--counts-room,176px) 0 8px}
-    & .mw-compose__anchor{grid-area:2/1}
-    & .mw-composer__to{grid-area:2/2}
-    & :is(.mw-composer__more,.mw-composer__controls){grid-area:2/4}
-    & .mw-composer__end{grid-area:2/5}
-  }
-}
-@supports (anchor-name:--x){
-  ${REST_COMPOSER}{
-    &>.mw-composer[data-rest]{
-      & .mw-composer__to{anchor-name:--assistant-receiver}
-      &~.assistant-attention{position:absolute;position-anchor:--assistant-receiver;top:anchor(center);right:auto;left:calc(anchor(right) + 6px);translate:0 -50%}
-    }
-    &:has(>.mw-composer[data-rest]~.assistant-attention:not([hidden])){display:block}
-    &:has(>.mw-composer[data-rest]~.assistant-attention:not([hidden]))>.mw-composer[data-rest]>.mw-composer__box{grid-template-columns:auto minmax(44px,max-content) minmax(72px,1fr) auto auto}
-  }
-}
-/* The words stop before the counts; anchoring the counts to the text row keeps notices and files uncovered. */
-${SHELL} .work-line-slot .mw-composer__text{padding-inline-end:var(--counts-room,176px)}
-@supports (anchor-name:--x){${SHELL} .work-line-slot .mw-composer__text{anchor-name:--work-text}}
-/* The account bar: who you are (sync is a dot on the avatar), then 通知, 插件 and 设置 as round keys; no ink-blue solid here. */
-.bar-account{grid-column:1;grid-row:1;justify-self:end;display:flex;align-items:center;gap:8px;width:100%;max-width:400px;height:74px;min-width:0;box-sizing:border-box;padding:0 14px 0 10px;border-radius:var(--r-composer);background:var(--popover);box-shadow:var(--lift-1)}
-.bar-account-me{flex:1 1 auto;display:flex;align-items:center;gap:11px;min-width:0;height:54px;padding:0 12px 0 6px;border:0;border-radius:14px;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer;transition:background-color ${HOVER}}
-.bar-account-me:hover,.bar-account-me[aria-expanded="true"]{background:color-mix(in srgb,var(--ink) 6%,transparent)}
-.bar-account-avatar{position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--surface-soft);color:var(--ink-soft)}
-.bar-account-avatar>svg{width:18px;height:18px}
-.bar-account-sync{position:absolute;right:0;bottom:0;width:10px;height:10px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 2px var(--popover)}
-.bar-account-sync:is([hidden],[data-sync-phase="idle"]){display:none}
-.bar-account-sync[data-sync-phase="complete"]{background:var(--green)}
-.bar-account-sync:is([data-sync-phase="syncing"],[data-sync-phase="pending"],[data-sync-phase="waiting"]){background:var(--accent)}
-.bar-account-sync:is([data-sync-phase="conflict"],[data-sync-phase="failed"]){background:var(--red)}
-.bar-account-copy{display:flex;flex-direction:column;gap:1px;min-width:0}
-.bar-account-copy>strong{${ELLIPSIS};font-size:13px;font-weight:600;line-height:19px}
-.bar-account-copy>small{${ELLIPSIS};color:var(--muted);font-size:11px;line-height:16px}
-.bar-account-key{position:relative;flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:var(--surface-soft);color:var(--ink-soft);text-decoration:none;cursor:pointer;transition:background-color ${HOVER},color ${HOVER}}
-.bar-account-key:hover,.bar-account-key[aria-current]{background:color-mix(in srgb,var(--ink) 12%,transparent);color:var(--ink)}
-.bar-account-key>svg{width:17px;height:17px}
-.bar-account-key>b{position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--amber);color:var(--paper);font-size:11px;line-height:16px;text-align:center}
-.bar-account-key>b[hidden]{display:none}
-:is(.bar-account-me,.bar-account-key,.work-count,.work-expand,.work-stack-more,.work-stack-open):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
-/* 办完, 在办, 接下来 inside the input's top right while the dialog is closed (POLISH-67, POLISH-74), then a hairline and the key that
-   opens the conversation. While it is open the three are the information column's tabs and only the key stays (POLISH-16). */
-/* The row is drawn 24px high (§4「底栏第十三版」第 3 条) but its keys are the bar's 28px floor on a fine pointer (DESIGN.md, the desktop
-   chrome's exception) and 44px for a finger, so the row stands 6px from the top and centres on the same line. */
-.work-counts{position:absolute;z-index:3;top:calc(var(--counts-top,0px) + 6px);right:10px;display:inline-flex;align-items:center;gap:2px;height:28px}
-.work-counts>[data-work-line-checking]{height:100%}
-@supports (anchor-name:--x){.work-counts{position-anchor:--work-text;top:calc(anchor(top,0px) + 6px)}}
-.work-count{display:inline-flex;align-items:center;gap:3px;height:28px;padding:0 6px;border:0;border-radius:8px;background:none;color:var(--ink-soft);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color ${HOVER},color ${HOVER}}
-.work-count>svg{flex:none;width:14px;height:14px}
-.work-count[data-zero]{color:var(--faint)}
-.work-count:hover,.work-count[aria-expanded="true"]{background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink)}
-.work-count[hidden]{display:none}
-.work-your-turn{color:var(--amber)}
-.work-count[data-arrived]{animation:craft-done ${MOVE}}
-.work-expand{position:relative;flex:none;display:inline-grid;place-items:center;width:28px;height:28px;margin-left:7px;padding:0;border:0;border-radius:8px;background:none;color:var(--ink-soft);cursor:pointer;transition:background-color ${HOVER},color ${HOVER}}
-.work-expand::before{content:"";position:absolute;left:-4px;top:8px;bottom:8px;width:1px;background:var(--line-strong)}
-.work-expand>svg{width:14px;height:14px;transition:rotate ${MOVE}}
-.work-expand:hover{background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink)}
-.work-expand[aria-expanded="true"]>svg{rotate:180deg}
-/* A reply came while the conversation was closed: a dot; amber when the Assistant waits for the person's confirmation (POLISH-65). */
-.work-expand-dot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--popover)}
-
+/* Where the input, the circles and the tools stand is the frame's (workbench-frame.ts); the input itself is the design system's
+   capsule (capsule-composer.ts). A reply that came while the conversation was closed is a dot on its key; amber when the
+   Assistant waits for the person's confirmation (POLISH-65). */
+:is(.work-expand, .work-stack-more, .work-stack-open):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
+.work-expand-dot{position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--paper)}
 .work-expand-dot[hidden]{display:none}
-@media (min-width:541px){.work-line[data-dialog-open] .work-count[data-work-list]{display:none}}
-/* The right column: the card stack; the information column stands right above it and as wide (§4「底栏第十三版」第 4 条). */
-.work-side{grid-column:3;grid-row:1;justify-self:start;position:relative;width:100%;max-width:400px;min-width:0}
-.work-stack{position:relative;isolation:isolate;height:74px;min-width:0}
-.work-stack-empty{display:flex;align-items:center;gap:8px;height:100%;margin:0;padding:0 16px;box-sizing:border-box;color:var(--muted);font-size:12px}
-.work-stack-empty>svg{flex:none;width:14px;height:14px;color:var(--green)}
-.work-stack-card{position:relative;display:flex;flex-direction:column;justify-content:center;gap:5px;height:100%;padding:0 12px 0 14px;box-sizing:border-box;border-radius:var(--r-composer);background:var(--popover);box-shadow:var(--lift-2);cursor:pointer;transition:box-shadow ${HOVER},background-color ${HOVER}}
-.work-stack-card:hover{box-shadow:var(--lift-3)}
-.work-stack-card[data-behind]::before,.work-stack-card[data-behind="2"]::after{content:"";position:absolute;z-index:-1;top:-5px;left:14px;right:14px;height:12px;border-radius:12px 12px 0 0;background:color-mix(in srgb,var(--popover) 74%,var(--desk));box-shadow:var(--lift-1)}
-.work-stack-card[data-behind="2"]::after{top:-9px;left:28px;right:28px;z-index:-2;background:color-mix(in srgb,var(--popover) 46%,var(--desk))}
+.work-stack-card{display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px 10px 12px;border-radius:12px;cursor:pointer}
+.work-stack-card:hover{background:var(--nav-hover)}
 .work-stack-head,.work-stack-body{display:flex;align-items:center;gap:6px;min-width:0}
 .work-stack-head>strong{flex:1 1 auto;min-width:0;${ELLIPSIS};color:var(--ink);font-size:13px;font-weight:600}
 .work-stack-more{flex:none;display:inline-flex;align-items:center;gap:1px;padding:0 5px;border:0;border-radius:6px;background:none;color:var(--amber);font:inherit;font-size:12px;white-space:nowrap;transition:background-color ${HOVER}}
@@ -129,7 +39,8 @@ button.work-stack-more{cursor:pointer}
 button.work-stack-more:hover{background:var(--amber-soft)}
 .work-stack-more>svg,.work-stack-open>svg{width:12px;height:12px}
 .work-stack-dot{flex:none;width:8px;height:8px;margin:0 5px;border-radius:50%;background:var(--amber)}
-.work-stack-ask{flex:1 1 auto;min-width:0;margin:0;${ELLIPSIS};color:var(--ink-soft);font-size:12px}
+.work-stack-body{flex-wrap:wrap}
+.work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-width:0;margin:0;color:var(--ink);font-size:13px;line-height:1.6}
 .work-stack-body>.mw-btn{flex:none}
 .work-stack-open{flex:none;display:inline-flex;align-items:center;gap:1px;padding:0 2px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:color ${HOVER}}
 .work-stack-card:hover .work-stack-open,.work-stack-open:hover{color:var(--accent)}
@@ -173,58 +84,10 @@ button.work-stack-more:hover{background:var(--amber-soft)}
 .work-lists-empty{margin:0;padding:14px 8px;color:var(--muted);font-size:13px}
 .work-lists-earlier{width:100%;height:30px;margin-top:2px;padding:0 8px;border:0;border-radius:9px;background:none;color:var(--accent);font:inherit;font-size:13px;text-align:start;cursor:pointer}
 .work-lists-earlier:hover{background:var(--control-fill,var(--surface-soft))}
-/* Where the conversation stands against the foot (POLISH-16, POLISH-72; 960 and wider): the conversation column sits on the
-   input, exactly as wide, their edges one; the information column begins at its right edge and ends at the card stack's, its
-   cards on the stack's left edge, its foot 12px above the stack. Two sheets that read as one: the column's is a shade back. */
-@media (min-width:960px){
-  ${SHELL} .work-line-slot .assistant-panel{left:0;right:calc(-12px - var(--info-w,400px));bottom:calc(100% - 1px);overflow:visible;border-radius:0;background:none;box-shadow:none}
-  ${SHELL} .work-line-slot .assistant-body{grid-template-columns:minmax(0,1fr) calc(12px + var(--info-w,400px))}
-  ${SHELL} .work-line-slot .assistant-main{z-index:1;overflow:hidden;border-radius:18px 0 0 0;background:var(--popover);box-shadow:0 0 0 1px var(--line),var(--lift-3)}
-  ${SHELL} .work-line-slot .assistant-side{margin-bottom:12px;border-radius:0 18px 18px 0;box-shadow:0 0 0 1px var(--line),var(--lift-3)}
-}
-/* The input's top joins the conversation above it; what goes with the next message and the next steps stand in the conversation's foot, over the input. */
-@media (min-width:541px){${SHELL} .work-line-slot .assistant-main{padding-bottom:calc(var(--next-row,0px) + var(--context-row,0px))}}
-@media (min-width:541px){${SHELL} .work-line[data-dialog-open] .work-line-slot .mw-composer__box{border-top-left-radius:0;border-top-right-radius:0}}
-/* 541–959: the input alone, centred; the stack is 该你 N inside it and its card opens above it; the account is the strip's avatar. */
-@media (max-width:959px){
-  .work-line-row{grid-template-columns:minmax(0,1fr)}
-  .work-line-slot{grid-column:1;justify-self:center;width:min(100%,640px)}
-  .bar-account{display:none}
-  .work-side{position:absolute;z-index:40;grid-column:auto;right:max(0px,calc((100% - 640px)/2));bottom:calc(100% - 4px);width:min(400px,100%);display:none}
-  .work-line[data-stack-open] .work-side{display:block}
-  .work-your-turn:not([hidden]){display:inline-flex}
-}
-@media (min-width:960px){.work-your-turn{display:none}}
-/* 541–959: the conversation keeps the input's width and the information column is 232px inside it, at its right. */
-@media (min-width:541px) and (max-width:959px){
-  ${SHELL} .work-line-slot .assistant-panel{position:absolute;left:0;right:0;bottom:calc(100% - 1px);width:auto;height:auto;border-radius:16px 16px 0 0;box-shadow:0 0 0 1px var(--line),var(--lift-3)}
-  ${SHELL} .work-line-slot .assistant-body{grid-template-columns:minmax(0,1fr) 232px}
-  ${SHELL} .work-line-slot .assistant-side{padding:8px}
-}
-/* 540 and under: the conversation fills the work, from under the strip to the input. */
-@media (max-width:540px){
-  ${SHELL} .work-line-slot .assistant-panel{position:fixed;top:calc(var(--desktop-titlebar-height,0px) + var(--tab-strip-h,0px) + 8px);left:8px;right:8px;bottom:calc(var(--dock-h) + var(--line-rise,0px) + 6px + var(--next-row,0px) + var(--context-row,0px));width:auto;height:auto;min-height:0;max-height:none}
-}
 @media (max-width:760px),(pointer:coarse){
-  :is(.work-count,.work-stack-more,.work-stack-open,button.work-place-n){min-height:44px;min-width:44px;justify-content:center}
-  .work-stack,.work-stack-card{height:auto;min-height:74px}
-  .work-stack-card{padding:6px 12px 6px 14px}
-  .work-counts{top:calc(var(--counts-top,0px) + 4px);height:44px}
-  @supports (anchor-name:--x){.work-counts{top:calc(anchor(top,0px) + 4px)}}
-  .work-expand{width:44px;height:44px}
-  .work-expand::before{top:12px;bottom:12px}
-  .bar-account-key{width:44px;height:44px}
+  :is(.work-stack-more, .work-stack-open, button.work-place-n){min-height:44px;min-width:44px;justify-content:center}
   .work-list .work-event,.work-lists-earlier,.work-task-row-main,.work-task-row-key{min-height:44px}
 }
-/* 540px and under the three keys and the expand key, 44px each, take most of the input's width: they stand in a row of their own
-   above the words, which keep the input's whole width (a 320px window left the words 32px beside them). */
-@media (max-width:540px){
-  ${SHELL} .work-line-slot .mw-composer__text,${REST_COMPOSER}>.mw-composer[data-rest] .mw-composer__text{padding:48px 8px 0}
-  .work-counts{left:calc(var(--counts-left,0px) + 10px);justify-content:flex-end;pointer-events:none}
-  .work-counts>*{pointer-events:auto}
-  .work-counts>[data-work-line-checking]{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}
-}
-${SHELL} [data-line-yield]{margin-bottom:var(--line-rise,0px)}
 ${PRESSABLE}{position:relative;flex:none;display:inline-flex;align-items:center;font:inherit;white-space:nowrap;cursor:pointer;transition:background-color ${HOVER},box-shadow ${HOVER},border-color ${HOVER}}
 ${PRESSABLE}:hover{background:var(--surface-soft)}
 :is(.work-event,.work-task-row-main):focus-visible{outline:var(--focus-stroke);outline-offset:2px}

@@ -1,4 +1,4 @@
-import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, defineDirectoryListAction } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_VCS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { ActionAudience, ActionDefinition, ActionSchema, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -66,7 +66,7 @@ const read = ["artifact:read", "storage:private"], write = [...read, "artifact:w
  * `vcs:run`, since the read runs git (or gh) through the platform: a caller holds that itself and never runs a program on Git's holding
  * (总规范 §5.9 统筹口径二十四; 统筹 12-05 security review). The platform refuses a git run in an action that does not name it.
  */
-const readingRepository = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action,
+const readingRepository = <Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> => ({ ...definition, action: { ...definition.action, owner_only: true,
   permissions: [...new Set([...definition.action.permissions, "workspace:read", PLUGIN_VCS_PERMISSION])] } });
 const listItem = object({ kind: { enum: ["staged", "changes", "conflicts"] }, path, orig_path: path, label: text, code: text }, ["kind", "path", "label", "code"]);
 const view = object({ phase: { enum: ["waiting", "loading", "ready", "not-a-repository", "unavailable", "error"] }, head: text, upstream: nullable(object({ name: text, ahead: integer, behind: integer })),
@@ -96,6 +96,7 @@ type ResultRow = { result: GitReviewedResult; saved: GitSaved | null; unavailabl
 export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean }
 const pluginOnly: ActionAudience[] = ["plugin"];
 const gitActionDefinitions = {
+  directoryList: readingRepository(defineDirectoryListAction("git.directory.list", read)),
   // Version 2: the view gives the upstream as fields (name, ahead, behind) instead of one sentence (user 2026-10-23 ⑧).
   state: readingRepository(define<Page<GitListItem> & { workspace: Workspace; view: GitStateView; selected: GitSelected | null }>()("git.state", "读取 Git 状态", "Read repository status and the pinned diff selection. Use the default working folder if the named project folder is missing or no longer linked. Leave the index and worktree untouched.", "query", read, stateInput, object({ workspace, view, selected: nullable(selected), items: { type: "array", items: listItem }, next_cursor: nullable(text) }))),
   selectDiff: readingRepository(define<{ result: WorkspaceGitResult; selected?: GitSelected }>()("git.select-diff", "固定 Git 差异", "Save and select a fixed copy of the specified index or worktree diff without changing the repository.", "operation", write, selectDiffInput, { oneOf: [object({ result: diffResult, selected }), object({ result: failureResult })] })),

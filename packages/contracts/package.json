@@ -406,6 +406,10 @@
       "types": "./dist/platform/composer.d.ts",
       "import": "./dist/platform/composer.js"
     },
+    "./platform/workbench-directory": {
+      "types": "./dist/platform/workbench-directory.d.ts",
+      "import": "./dist/platform/workbench-directory.js"
+    },
     "./platform/presentation": {
       "types": "./dist/platform/presentation.d.ts",
       "import": "./dist/platform/presentation.js"

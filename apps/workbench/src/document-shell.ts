@@ -4,7 +4,6 @@ import { WORKBENCH_LANGUAGES } from "./platform-languages.js";
 import type { UiSlotDescriptor, WorkbenchDocumentRenderRequest } from '@molis-ai/molis-work-contracts/platform/ui';
 
 export const WORKBENCH_UI_SLOTS = {
-  directory: { slot_id: 'workbench.directory', accepts: ['declarative-html'] },
   main: { slot_id: 'workbench.main', accepts: ['declarative-html'] },
   overlay: { slot_id: 'workbench.overlay', accepts: ['declarative-html'] },
   settings: { slot_id: 'workbench.settings', accepts: ['declarative-html'] },

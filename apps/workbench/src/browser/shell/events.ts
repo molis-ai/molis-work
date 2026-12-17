@@ -7,7 +7,6 @@ export function bindEvents(
     | "treeResizer"
     | "workspace"
     | "documents"
-    | "projectMenus"
     | "desktopWorkSurfaces"
     | "navigation"
     | "desktopDirectoryPanels"
@@ -93,10 +92,6 @@ export function bindEvents(
   document.addEventListener("click", async (event) => {
     const target = (event.target as HTMLElement)?.nodeType === 1 ? event.target : null;
     if (!target) return;
-    const activeProjectMenu = (target as HTMLElement).closest<HTMLDetailsElement>("[data-project-menu]");
-    page.projectMenus.forEach((menu) => {
-      if (menu.open && menu !== activeProjectMenu) menu.open = false;
-    });
     const surfaceLink = (target as HTMLElement).closest<HTMLElement>("[data-work-surface-link]");
     if (surfaceLink) {
       page.documents.saveUiState();
@@ -119,25 +114,17 @@ export function bindEvents(
     if (directoryOpen && page.desktopDirectoryPanels.length) {
       if (directoryOpen.tagName === "A" && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1)) return;
       event.preventDefault();
-      // Settings opened from the bar show their sections on a phone, as a plugin with a list does when switched to.
-      if (directoryOpen.closest<HTMLElement>("[data-dock]") && matchMedia("(max-width: 760px)").matches) page.editing.setMobileView("tree");
       const nextDirectory = directoryOpen.dataset.directoryOpen || "root";
       page.navigation.setDesktopDirectory(nextDirectory, true, true, directoryOpen);
       if (nextDirectory === "settings" || nextDirectory === "project-settings") page.tabWorkspace?.setExclusive(nextDirectory);
-      if (directoryOpen.closest<HTMLElement>(".immersive-titlebar")) page.immersiveNavigation?.showDirectory();
+      // Settings already stand in the margin when there is room. Otherwise open their list over the page.
+      if (page.workspace.dataset.directory === "closed" && directoryOpen.closest("[data-bar-panel], .mw-account-popover"))
+        page.immersiveNavigation?.showDirectory();
       return;
     }
     if ((target as HTMLElement).closest<HTMLElement>("[data-directory-back]") && page.desktopDirectoryPanels.length) {
       page.navigation.setDesktopDirectory("root");
       if (!page.navigation.openWorkbenchSurface("home")) page.navigation.setDesktopWorkSurface("home");
-      return;
-    }
-    if ((target as HTMLElement).closest<HTMLElement>("[data-directory-toggle]")) {
-      if (page.immersiveNavigation) {
-        page.immersiveNavigation.hideDirectory();
-        return;
-      }
-      page.documents.setDirectoryCollapsed(!page.workspace.classList.contains("is-directory-collapsed"));
       return;
     }
     const sectionLink = (target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');

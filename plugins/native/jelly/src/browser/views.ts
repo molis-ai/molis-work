@@ -10,7 +10,8 @@ import {
   renderSwitch,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
-import { renderMarkdown, noteName } from "./markdown.js";
+import { renderMarkdown } from "./markdown.js";
+import { noteName } from "../note-name.js";
 import {
   clockLabel,
   dateLabel,

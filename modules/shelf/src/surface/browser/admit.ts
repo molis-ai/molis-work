@@ -3,9 +3,9 @@ import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bufferToBase64 } from "./dom.js";
 import { expandShelfStage } from "./preview.js";
 import { showProblem } from "./panes.js";
-import { BatchFailure, post } from "./request.js";
+import { post } from "./request.js";
 import { applySnapshot } from "./snapshot.js";
-import type { Item, ShelfPage, SnapshotAnswer } from "./types.js";
+import type { ShelfPage, SnapshotAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -34,48 +34,65 @@ async function walkEntry(entry: FileSystemEntry, prefix: string, into: Found[]):
   for (const child of await readEntries((entry as FileSystemDirectoryEntry).createReader())) await walkEntry(child, prefix + entry.name + "/", into);
 }
 
-export async function admitFolderEntry(page: ShelfPage, entry: FileSystemDirectoryEntry): Promise<Item | null> {
+async function admitFolder(page: ShelfPage, entry: FileSystemDirectoryEntry): Promise<SnapshotAnswer> {
   const found: Found[] = [];
   for (const child of await readEntries(entry.createReader())) await walkEntry(child, "", found);
-  if (!found.length) return null;
+  if (!found.length) throw new Error(uiText.text("shelf.admit.empty-folder"));
   if (found.reduce((total, file) => total + file.file.size, 0) > FOLDER_LIMIT) throw new Error(uiText.text("shelf.admit.this-folder-is-over-32"));
   const entries = [];
   for (const file of found) entries.push({ relative: file.relative, bytes_base64: bufferToBase64(new Uint8Array(await file.file.arrayBuffer())), mime: file.file.type || "" });
-  const payload = await post<SnapshotAnswer>(page, "/folders", { name: entry.name, entries });
-  applySnapshot(page, payload.snapshot, payload.item?.item_id);
-  return payload.item ?? null;
+  return post(page, "/folders", { name: entry.name, entries });
 }
 
-/** Every file is tried; a partial add says how many went in, which did not and why, and carries the others for one retry button. */
-export async function admitFiles(page: ShelfPage, files: readonly File[]): Promise<void> {
-  let lastId = "";
-  let added = 0;
-  const refused: { file: File; error: unknown }[] = [];
-  try {
-    for (const file of files) {
+type Source = File | FileSystemEntry;
+
+async function admit(page: ShelfPage, source: Source): Promise<SnapshotAnswer> {
+  if ("isDirectory" in source && source.isDirectory) return admitFolder(page, source as FileSystemDirectoryEntry);
+  const file = source instanceof File ? source : await fileOf(source as FileSystemFileEntry);
+  return post(page, "/items", { filename: file.name, mime: file.type, bytes_base64: bufferToBase64(new Uint8Array(await file.arrayBuffer())) });
+}
+
+/** One line per drop target. Successful files take their place in the list. Only a failed line keeps its original file for retry. */
+export async function admitFiles(page: ShelfPage, files: readonly Source[]): Promise<void> {
+  const container = page.bench.querySelector<HTMLElement>("[data-shelf-admissions]")!;
+  const single = files.length === 1;
+  const tasks = files.map(source => {
+    const row = document.createElement("div");
+    const name = document.createElement("span");
+    name.textContent = source.name;
+    name.translate = false;
+    const status = document.createElement("span");
+    row.append(name, status);
+    container.append(row);
+    async function run() {
+      status.className = "mw-loading";
+      status.textContent = uiText.text("shelf.panes.reading-this-file");
       try {
-        const payload = await post<SnapshotAnswer>(page, "/items", { filename: file.name, mime: file.type, bytes_base64: bufferToBase64(new Uint8Array(await file.arrayBuffer())) });
-        lastId = payload.item?.item_id || lastId;
-        page.snapshot = payload.snapshot;
-        added += 1;
+        const payload = await admit(page, source);
+        if (!page.lifetime.alive) return;
+        row.remove();
+        applySnapshot(page, payload.snapshot, single ? payload.item?.item_id : undefined);
       } catch (error) {
-        if (!page.lifetime.alive || isAbort(error)) throw error;
-        refused.push({ file, error });
+        if (!page.lifetime.alive) return;
+        if (isAbort(error)) { row.remove(); return; }
+        status.className = "shelf-read-error";
+        molisWorkRequest.show(status, error, uiText.text("shelf.admit.could-not-add-material"), { retry: run });
+        // A failed line always keeps its file for another try; the view already offers it when the failure's own step is a retry.
+        if (stepOf(error) === "retry") return;
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "mw-btn mw-btn--ghost mw-btn--sm";
+        retry.textContent = uiText.text("common.control.retry");
+        retry.onclick = run;
+        status.append(" ", retry);
       }
     }
-  } finally {
-    if (lastId) applySnapshot(page, page.snapshot, lastId);
+    return run;
+  });
+  for (const run of tasks) {
+    if (!page.lifetime.alive) return;
+    await run();
   }
-  if (!refused.length) return;
-  const retry = (files: File[]) => {
-    page.stickyHint = "";
-    renderBar(page, page.lastBarKind);
-    void admitFiles(page, files).catch(error => showAdmissionError(page, error));
-  };
-  const remaining = refused.filter(entry => !stepOf(entry.error)).map(entry => entry.file);
-  throw new BatchFailure(added, refused.map(({ file, error }) => ({
-    name: file.name, error, retry: () => retry([file]),
-  })), files.length > 1 && remaining.length ? () => retry(remaining) : undefined);
 }
 
 export function showAdmissionError(page: ShelfPage, error: unknown): void {

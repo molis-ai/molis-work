@@ -10,7 +10,7 @@ import type { Sessions } from "./sessions.js";
 import { stageFiles } from "./stage.js";
 import type { Choices, Page, Progress, Selection } from "./state.js";
 import type { Handoff } from "./take.js";
-import { names, type Journey, type Render } from "./types.js";
+import type { Journey, Render } from "./types.js";
 import type { UploadStore } from "./upload-store.js";
 
 interface JourneyHost {
@@ -183,14 +183,11 @@ export function createJourney(host: JourneyHost) {
       selection.journey!.auto_start = false;
       await refreshGrants();
       for (const s of picked()) {
-        progress.preparing = names[s.kind];
-        render();
         if (directory(s) && native) {
           if (grants[s.kind]?.state !== "ready") await authorize(s.kind);
           if (ready(s) && !s.metadata?.cancelled) await metadata(s);
         }
       }
-      progress.preparing = "";
       selection.journey!.previewed = true;
       page.reviewFiles = missingUpload();
       await save();
@@ -204,7 +201,6 @@ export function createJourney(host: JourneyHost) {
       )
         await connect(true);
     } finally {
-      progress.preparing = "";
       page.busy = wasBusy;
       render();
     }

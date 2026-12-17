@@ -3,7 +3,7 @@ import { imApi, projectId, type DiscussionState } from "./model.js";
 import type { Drafts } from "./drafts.js";
 import type { DiscussionView } from "./view.js";
 
-export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: DiscussionView, clearSubmissions: () => void) {
+export function createRoom(state: DiscussionState, { draftKey, readDraft }: Drafts, view: DiscussionView, clearSubmissions: () => void) {
   const { setError, paintAll, emitState } = view;
   let events: { close(): void } | null = null,
     eventsRoomId = "";
@@ -46,7 +46,11 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
         message_id: last.id,
       });
       if (draftKey() !== key || lastRead.get(key) !== last.id) return;
-      if (readState?.unread) state.unread = readState.unread;
+      if (readState?.unread) {
+        const wasUnread = state.unread[state.target.threadId];
+        state.unread = readState.unread;
+        if (wasUnread) view.paintTopics();
+      }
       emitState();
     } catch {
       if (lastRead.get(key) === last.id) lastRead.delete(key);
@@ -94,7 +98,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
       state.before = missing ? null : before;
       state.messages = (missing ? initial : page).messages;
       state.error = missing ? globalThis.t.text("workbench.discussion.message-unavailable") : "";
-      state.retryRefresh = false;
+      state.retryRefresh = null;
       if (readState?.unread) state.unread = readState.unread;
       state.sourceMessage = threadState?.context?.at(-1) || null;
       paintAll();
@@ -128,7 +132,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
     try {
       await refreshRoom();
     } catch (error) {
-      setError({ cause: error });
+      setError({ cause: error }, retryRead);
       paintAll();
     } finally {
       refreshInFlight = false;
@@ -208,7 +212,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
       state.quote = null;
       state.subjects = [];
       state.error = "";
-      state.retryRefresh = false;
+      state.retryRefresh = null;
       clearSubmissions();
       for (const input of document.querySelectorAll<HTMLInputElement>("[data-discussion-search], [data-discussion-dock-search]")) {
         input.value = "";
@@ -229,6 +233,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
           const opened = await imApi<{ room: ImRoom | null }>("/projects/" + encodeURIComponent(pid) + "/room", {});
           state.room = opened?.room || null;
           if (state.room) {
+            state.subjects = readDraft().subjects;
             await refreshRoom();
             subscribe();
           } else paintAll();
@@ -237,7 +242,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
         }
         return Boolean(state.room);
       } catch (error) {
-        setError({ cause: error });
+        setError({ cause: error }, retryRead);
         paintAll();
         return false;
       } finally {
@@ -245,6 +250,12 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
       }
     })();
     return state.booting;
+  };
+
+  // Retry the read in the current room. When connect failed there is no room to read yet.
+  const retryRead = async () => {
+    if (!state.room) await ensureReady();
+    else await runCoalescedRefresh();
   };
 
   const selectTarget = async (threadId: string, messageId = "") => {
@@ -258,6 +269,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
     for (const stream of document.querySelectorAll<HTMLElement>("[data-discussion-messages], [data-discussion-dock-messages]"))
       stream.dataset.follow = "following";
     if (changed) {
+      state.subjects = readDraft().subjects;
       state.quote = null;
       state.messages = [];
       state.sourceMessage = null;
@@ -269,7 +281,7 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
       if (ready) await refreshMessages();
       else paintAll();
     } catch (error) {
-      setError({ cause: error });
+      setError({ cause: error }, retryRead);
       paintAll();
     }
   };
@@ -280,11 +292,11 @@ export function createRoom(state: DiscussionState, { draftKey }: Drafts, view: D
     const loading = refreshMessages();
     const request = state.seq;
     void loading.catch(() => {
-      if (key === draftKey() && request === state.seq) setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), true);
+      if (key === draftKey() && request === state.seq) setError(globalThis.t.text("workbench.discussion.sent-refresh-failed"), reloadAfterSend);
     });
   };
 
-  return { roomPath, refreshRoom, refreshMessages, selectTarget, ensureReady, closeEvents, reloadAfterSend };
+  return { roomPath, refreshRoom, retryRead, refreshMessages, selectTarget, ensureReady, closeEvents, reloadAfterSend };
 }
 
 export type Room = ReturnType<typeof createRoom>;

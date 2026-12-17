@@ -8,9 +8,6 @@ import { drawAssistantReply } from "./assistant/assistant-view-html.js";
 import { questionErrors } from "./agent-question-card.js";
 import { readText, currentLocale, htmlLang, isWebLocale, runWithLocale, runWithRegisteredText, type WebLocale } from "./web-locale.js";
 
-/** Which sheet the navigation frame is asked for: the project page's (the default), the arrival page's, or the work line's specimens. */
-const catalogSheet = (value: string | null) => value === "arrival" || value === "work-line" ? value : "workbench";
-
 type Board = typeof import("@molis-ai/molis-work-app-workbench/board") & Pick<typeof import("@molis-ai/molis-work-design-board"), "isCatalogChapterId">;
 let board: Promise<Board | null> | undefined;
 
@@ -57,8 +54,8 @@ export async function handleComponentBoardHttp(request: IncomingMessage, respons
       id => builtinIntegrationDeclarations().connectionService(id)?.markUri))
     : url.pathname === "/__ui/catalog/bar"
       ? () => inLocale(resolved, () => parts.renderMolisWorkBarSpecimen(currentAppearance, resolved))
-      : url.pathname === "/__ui/catalog/navigation"
-        ? () => inLocale(resolved, () => parts.renderMolisWorkNavigationSpecimen(t, htmlLang(), catalogSheet(url.searchParams.get("sheet")), currentAppearance))
+      : url.pathname === "/__ui/catalog/work-line"
+        ? () => inLocale(resolved, () => parts.renderMolisWorkLineSpecimen(htmlLang(), currentAppearance))
         : url.pathname === "/__ui/catalog/conditions"
           ? () => {
               const options = parts.parseConditionFrame(url.searchParams);

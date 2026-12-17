@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
+import type { UiDevicePreferences } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentSteerMode, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { MwComposerAiLabels, MwComposerLabels } from "./ui/composer.js";
 import type { PluginIconName } from "./ui/icon-names.js";
@@ -408,6 +409,11 @@ export interface MolisCraft {
 }
 
 declare global {
+  var molisWorkPreferences: {
+    theme(): UiDevicePreferences["theme"];
+    density(): UiDevicePreferences["density"];
+    sync(): void;
+  } | undefined;
   interface Window {
     /** Shared Soft Workbench motion moments (`celebrate`, `land`, `turn`, `ask`, `carry`); presentation only. */
     molisCraft?: MolisCraft;

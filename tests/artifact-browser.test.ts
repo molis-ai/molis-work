@@ -131,10 +131,10 @@ test("Artifact HTTP links exact versions, exports opaque records and preserves e
   assert.ok(directory.includes(`href="${exactPath(first.version_uuid)}"`));
   assert.ok(directory.includes(`href="${exactPath(second.version_uuid)}"`));
   assert.match(directory, /data-artifact-type-fold="io.example.report"/);
-  assert.match(directory, /<strong>report<\/strong>/);
+  assert.match(directory, /<strong>其他成果<\/strong>/);
   assert.match(directory, /mw-stage-entry directory-list-row/);
   assert.match(directory, /artifact-version-list/);
-  assert.match(directory, /mw-collection-mark is-ready/);
+  assert.doesNotMatch(directory, />可用<|data-mw-state="ready"/);
   assert.match(directory, /<strong>Original report<\/strong>/);
   assert.match(directory, /<strong>Later report<\/strong>/);
   const detail = await surface(exactPath(first.version_uuid));
@@ -231,7 +231,9 @@ test("Artifact empty, unavailable, archived and embedded views reflect Module st
   assert.match(unavailable, /<h1 translate="no">Original report<\/h1>/);
   assert.doesNotMatch(unavailable, /&lt;\/pre&gt;&lt;script&gt;attack|<script>attack\(\)<\/script>/);
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, ...reference, actor_id: "report-owner" });
-  assert.match(await (await surface("/artifacts")).text(), /已归档/);
+  const archived = await (await surface("/artifacts")).text();
+  assert.match(archived, /data-dimmed[^>]*>[\s\S]*?已归档/);
+  assert.doesNotMatch(archived, /mw-status--attention/);
   assert.equal(query.getArtifactVersion(DEMO_PROJECT_ID, reference)?.lifecycle_state, "archived");
 });
 
@@ -337,8 +339,8 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   const page = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
   // Deliverables are the card under 「完成要求」; inputs, fixed here, are listed with the Goal's other inputs (五.1, one entry).
   assert.match(page, /<h3>交付物<\/h3>/);
-  assert.match(page, /v2 · 交付物</);
-  assert.doesNotMatch(page, /v1 · 输入</);
+  assert.match(page, /第 2 版 · 交付物</);
+  assert.doesNotMatch(page, /第 1 版 · 输入</);
   assert.ok(page.includes(`data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(first.version_uuid)}"`), "the fixed input opens its version");
   assert.match(page, /<strong>Original report<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 1 版<\/span>/);
   assert.ok(page.includes(`href="${exactPath(second.version_uuid)}"`));
@@ -368,14 +370,14 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   ledger.commands.remove(access, "input", "Owner removed the input association");
   const removed = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
   assert.doesNotMatch(removed, /data-placement-input-fixed|Source disconnected/);
-  assert.match(removed, /v2 · 交付物</);
+  assert.match(removed, /第 2 版 · 交付物</);
   const unknown = await get("/goals/missing");
   assert.equal(unknown.status, 404);
   assert.doesNotMatch(await unknown.text(), /artifact-embed|report/);
 });
 
 
-test("Artifact type folds use the names their owners declare, and an undeclared type its last segment", async t => {
+test("Artifact type folds use declared names and keep undeclared type IDs out of headings", async t => {
   // specs/artifact-positioning A4: no table of type names in the 成果库; Feed declares 「捕获的消息」 for its captures.
   const { store, library, surface } = await fixture(t);
   library.artifacts.commands.registerVersion(registration({
@@ -394,7 +396,7 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
     })).artifact;
   } finally { releaseFeed(); }
   const html = await (await surface("/artifacts")).text();
-  assert.match(html, /<strong>delivery<\/strong>/);
+  assert.match(html, /<strong>其他成果<\/strong>/);
   assert.match(html, /<strong>捕获的消息<\/strong>/);
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.goal\.delivery<\/strong>/);
   assert.doesNotMatch(html, /<strong>io\.molis\.work\.feed\.capture<\/strong>/);
@@ -408,9 +410,9 @@ test("Artifact type folds use the names their owners declare, and an undeclared 
   } finally { releaseFeedForged(); }
   const other = await (await surface(exactPath(forged.version_uuid))).text();
   assert.doesNotMatch(other, /捕获的消息/u, "a same-named producer from another binding cannot lend its type label");
-  assert.match(other, /<dd>capture · io\.molis\.work\.feed\.capture · Schema 1<\/dd>/u);
+  assert.match(other, /<dd>其他成果<\/dd>/u);
   const original = await (await surface(exactPath(capture.version_uuid))).text();
-  assert.match(original, /<dd>捕获的消息 · io\.molis\.work\.feed\.capture · Schema 1<\/dd>/u);
+  assert.match(original, /<dd>捕获的消息<\/dd>/u);
 });
 
 test("FSS-35 FSS-38 the Artifact version list uses the active producer release of this project", async t => {

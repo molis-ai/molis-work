@@ -25,9 +25,9 @@ export const failureSnapshot = (error: unknown): Snapshot | undefined => {
 
 export const failureCode = (error: unknown): string => (error as UiRequestFailure | null)?.code ?? "";
 
-/** Each rejected file has its own call and recovery. A clip batch stops at its first failure. */
+/** A clip batch stops at its first failure: how many went in, and that failure with its own call and recovery. */
 export class BatchFailure {
-  constructor(readonly done: number, readonly items: readonly { name?: string; error: unknown; retry?: () => void }[], readonly retryRemaining?: () => void) {}
+  constructor(readonly done: number, readonly error: unknown) {}
 }
 
 export function showFailure(target: HTMLElement, failure: unknown) {
@@ -37,22 +37,8 @@ export function showFailure(target: HTMLElement, failure: unknown) {
     molisWorkRequest.show(target, failure, fallback);
     return;
   }
-  const { items, done, retryRemaining } = failure;
-  target.textContent = items[0]?.name === undefined ? uiText.text("shelf.clips.done-added-the-rest-could", { done })
-    : uiText.text("shelf.admit.done-added-count-could-not", { done, count: items.length });
-  for (const { name, error, retry } of items) {
-    const line = document.createElement("span");
-    molisWorkRequest.show(line, error, fallback, { retry });
-    if (name) line.prepend(name, " ");
-    target.append(document.createElement("br"), line);
-  }
-  if (retryRemaining) {
-    const retry = document.createElement("button");
-    retry.className = "mw-btn mw-btn--link mw-btn--sm";
-    retry.type = "button";
-    retry.dataset.shelfRetryAdmit = "";
-    retry.textContent = uiText.text("shelf.bar.try-the-ones-not-added");
-    retry.addEventListener("click", retryRemaining, { once: true });
-    target.append(" ", retry);
-  }
+  target.textContent = uiText.text("shelf.clips.done-added-the-rest-could", { done: failure.done });
+  const line = document.createElement("span");
+  molisWorkRequest.show(line, failure.error, fallback);
+  target.append(document.createElement("br"), line);
 }

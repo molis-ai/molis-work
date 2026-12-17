@@ -76,7 +76,7 @@ async function openCoding(t: TestContext, ask: object) {
   const barFill = (selector: string, value: string) => b.evaluate(setValue(selector, value));
   await command("Emulation.setDeviceMetricsOverride", { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await b.navigate(() => command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, sessionId));
-  await b.click('.navigator-project-settings');
+  await b.click('[data-project-panel] [data-directory-open=project-settings]');
   await b.waitFor("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
   await b.click('[data-directory-panel=project-settings] [data-settings-section=workspaces]');
   await b.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");

@@ -76,6 +76,7 @@
     "git.draft.not-ready": "请等待已保存的编辑读取完成。",
     "git.draft.saving": "正在保存编辑…",
     "git.error.workspace-unreadable": "暂时读不到这个项目目录",
+    "git.group.changes": "改动",
     "git.group.conflicts": "冲突",
     "git.group.row-label": "{group}：{name}",
     "git.group.staged": "已暂存",

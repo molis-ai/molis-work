@@ -1,5 +1,4 @@
 import { serveShellEvents } from "./attention-http.js";
-import { renderPackageDirectoryPanels } from "./web-project-pages.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { actionPermission } from "./permission-host.js";
@@ -268,9 +267,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     const plugins = await ensureProjectPlugins(pluginPorts, projectOpen ? "open" : "refresh");
     const stagePlugins = scope === "page" ? shown.filter(id => id === pageMatch?.plugin_id) : shown;
     const prepared = await readRuntimeStageData(plugins, stagePlugins,
-      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner,
-      scope === "shell" ? (captured, surfaces, data) => renderPackageDirectoryPanels(captured, surfaces,
-        composition.workbenchRenderer.declaredStageModel(captured.entry.manifest.plugin_uuid, view), data) : undefined, view.route_prefix);
+      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner, view.route_prefix);
     const pinned_plugins = serverOptions.homeDirectory
       ? readNavigationPins(serverOptions.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, serverOptions.homeDirectory)))
       : undefined;
@@ -280,7 +277,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     if (scope === "page") return setStageErrors(view, prepared.errors);
     const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner, directory: view.plugin_directory,
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
-    return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_panels: { ...partitionStages.panels, ...prepared.panels }, plugin_overlays: partitionStages.overlays,
+    return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_overlays: partitionStages.overlays,
       plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);
   };
 }

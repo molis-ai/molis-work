@@ -39,9 +39,10 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
       return root;
     },
   });
+  let asks = 0;
   let reads = 0, hold: Promise<void> | undefined;
   runInNewContext(SIDE_BROWSER_SCRIPT, {
-    document, window: {}, location: {}, CustomEvent, setTimeout, clearTimeout,
+    document, window: { molisCraft: { ask(node: unknown) { assert.equal(node, approval); asks++; } } }, location: {}, CustomEvent, setTimeout, clearTimeout,
     WebSocket: EventTarget, ResizeObserver: class { observe() {} },
     t: { text: (key: string) => key }, say: { text: () => "Unavailable" },
     async molisWorkRequest(path: string) {
@@ -53,12 +54,13 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
     },
   });
   const shown = (open: boolean) => document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: "browser", open } }));
-  const choices = () => ["approve-once", "approve-site", "reject"].filter(name => approval.innerHTML.includes(`data-browser-action="${name}"`));
+  const choices = () => [...approval.innerHTML.matchAll(/data-browser-action="([^"]+)"/g)].map(match => match[1]);
   const advance = async () => { t.mock.timers.tick(10_000); await setImmediate(); };
   shown(true);
   document.dispatchEvent(new Event("molis-work:attention"));
   await setImmediate();
-  assert.deepEqual(choices(), ["approve-once", "approve-site", "reject"]);
+  assert.deepEqual(choices(), ["reject", "approve-once", "approve-site"]);
+  assert.equal(asks, 1);
   shown(false);
   await advance();
   assert.equal(reads, 1, "a closed panel does no background checks");
@@ -74,6 +76,7 @@ test("BL-360: a visible browser review loses its choices even when the waiter go
   slow.resolve();
   await setImmediate();
   assert.equal(document.activeElement, reject);
+  assert.equal(asks, 1, "polling the same request does not call for attention again");
   live = false;
   await advance();
   assert.deepEqual(choices(), []);

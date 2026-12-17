@@ -53,7 +53,7 @@ export async function openCoding(t: TestContext, before = "", prepareHome?: (hom
   await writeFile(join(workspace, "note.txt"), "release notes go in CHANGELOG.md\n");
   await command("Emulation.setDeviceMetricsOverride", { width: 1360, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
-  await browser.click(".navigator-project-settings");
+  await browser.click("[data-project-panel] [data-directory-open=project-settings]");
   await browser.waitFor("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
   await browser.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await browser.waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");

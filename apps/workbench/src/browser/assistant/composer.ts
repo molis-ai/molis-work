@@ -130,6 +130,8 @@ export function createComposer({
     // An event's tab in front: the words are about that event (WLN-03); the cross goes back to now.
     const about = heading.eventOf();
     if (about && !work?.reply_target) return { open, icon: "sparkles" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
+    // A new work of the Assistant's, on a page that takes no words of its own, is what the input is for: it needs no name.
+    if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return null;
     if (!work) return { open, icon: "sparkles" as const, label: place + (targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? choices.executorOffer(targeting.nextExec)!.title : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")),
     };
     const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
@@ -146,7 +148,9 @@ export function createComposer({
      turn waits on its question is the receipt chip above the input (ai-input-receipts §4.1), not a control here. */
   const controlsNow = () => {
     if (display.discussionMode) return [];
-    const work = getWork(), list: ComposerControl[] = [];
+    const work = getWork(), list: ComposerControl[] = [], nobody = Boolean(session.project) && !receiverNow();
+    // A new conversation names nobody in the input, so who it goes to is chosen here: the same 「发给」 the tag opens, Characters among them.
+    if (nobody) list.push({ kind: "button", id: "to", label: readText("workbench.assistant-composer.send-to") + " " + readText("workbench.common.assistant"), run: openSendTo });
     // With the side pane shown, its summary (「谁来做」「方式」, the Character) is where these are chosen, as before K3: one place for
     // each choice, so the composer does not repeat them (implementation-plan §3.2's 「更多」 is the narrow composer's fold, not this).
     if (island.hasAttribute("data-side-shown")) return list;
@@ -158,7 +162,7 @@ export function createComposer({
     if (offer && offer.modes.length && (work || !materials.executorSession(targeting.nextExec))) list.push({ kind: "select", id: "mode", label: readText(work ? "workbench.assistant-dock.mode-next-turn" : "workbench.assistant-island.mode-first-turn"),
       options: choices.modeRows(offer).map((mode) => ({ value: mode.id, label: mode.label })), value: work?.executor.kind === "plugin" ? work.executor.mode || offer.default_mode : targeting.nextMode || offer.default_mode,
       change: (value) => void choices.applyMode(value) });
-    if (choices.allowsCharacter()) list.push({ kind: "button", id: "character", label: choices.roleButtonLabel(),
+    if (!nobody && choices.allowsCharacter()) list.push({ kind: "button", id: "character", label: choices.roleButtonLabel(),
       title: readText("workbench.assistant-dock.which-character-carries"), run: choices.openRolePicker });
     return list;
   };
@@ -237,7 +241,7 @@ export function createComposer({
       setTimeout(syncComposer, 0);
     }
   };
-  const shown = () => JSON.stringify([display.discussionMode, display.discussionThreadId, receiverNow().label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
+  const shown = () => JSON.stringify([display.discussionMode, display.discussionThreadId, receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
   const assistantInputName = () => attr(input, "aria-label", words.input);
   let refreshComposerWords = assistantInputName;
   // A framed composer can remount in the same object tab. Keep the tab identity only for restoring its editor.
@@ -361,7 +365,7 @@ export function createComposer({
   }, true);
   // What opens from the island besides the composer's own menus, and the button focus returns to.
   type Popover = [HTMLElement | null, (open: boolean) => void, ...(HTMLElement | null)[]];
-  const popovers = (): Popover[] => [[workNav, setWorks, worksToggle], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger || notifications.noticeBtn, notifications.noticeBtn, notifications.barNotices]];
+  const popovers = (): Popover[] => [[workNav, setWorks, worksToggle], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger, notifications.you]];
   document.addEventListener("pointerdown", (event) => {
     const t = event.target as Node;
     if (!island.isConnected || t?.nodeType !== 1) return;
@@ -369,7 +373,7 @@ export function createComposer({
   });
   document.addEventListener("keydown", (event) => {
     if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || (event.target as Element)?.closest?.("dialog[data-position-dialog][open], .mw-presentation__more[open]")) return;
-    const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : materials.visible(notifications.noticeBtn) ? notifications.noticeBtn : input)?.focus(), true);
+    const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
     const [worksOpen, notices] = popovers();
     if (put(worksOpen)) return;
     if (island.contains(event.target as Node) && panel && !panel.hidden && !layout.spacious() && display.drawerOpen) { stop(); display.drawerOpen = false; layout.paintLayout(); sideToggle?.focus(); return; }

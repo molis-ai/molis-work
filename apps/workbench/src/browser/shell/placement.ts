@@ -124,19 +124,6 @@ export const createPlacement = (host: PlacementHost) => {
       surface.dataset.workSurfaceLabel = homeLabel;
       surface.setAttribute("aria-label", readText("workbench.placement.personal-space") + " · " + homeLabel);
     });
-    let previousHomeLabel = "";
-    document.querySelectorAll<HTMLElement>('[data-plugin-id="home"]').forEach((link) => {
-      if (link.getAttribute("aria-label")) link.setAttribute("aria-label", homeLabel);
-      if (link.getAttribute("title")) link.setAttribute("title", homeLabel);
-      // The label span is the link's own direct span (immersive-shell marks it up as icon + span + hint); its text is the
-      // value shown now, read before it is replaced, so nothing compares against a translation.
-      const labelSpan = link.querySelector<HTMLElement>(":scope > span");
-      if (labelSpan) {
-        previousHomeLabel = labelSpan.textContent.trim();
-        labelSpan.textContent = homeLabel;
-      }
-    });
-    if (previousHomeLabel) document.title = document.title.replace(previousHomeLabel, homeLabel);
   }
 
   /* ---- Opening an object wherever it lives ---- */

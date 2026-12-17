@@ -39,6 +39,7 @@ export function createHostSessions(
     sessionsActions.searchEntries as ActionDefinition<unknown, unknown>,
     sessionsActions.subject as ActionDefinition<unknown, unknown>,
     sessionsActions.connectorUsages as ActionDefinition<unknown, unknown>,
+    sessionsActions.directory as ActionDefinition<unknown, unknown>,
   ];
 
   const handlers: ActionHandlerBinding[] = [
@@ -55,6 +56,7 @@ export function createHostSessions(
     bindActionHandler(sessionsActions.searchEntries, (input, caller) => service.searchEntries(input, caller)),
     bindActionHandler(sessionsActions.subject, (input, caller) => service.subjectRead(input, caller)),
     bindActionHandler(sessionsActions.connectorUsages, (input, caller) => service.connectorUsages(input, caller)),
+    bindActionHandler(sessionsActions.directory, (input, caller) => service.directory(input, caller)),
   ];
 
   let closed = false;

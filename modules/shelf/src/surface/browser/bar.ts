@@ -1,38 +1,39 @@
+import { icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { showFailure } from "./request.js";
 import { escText, escapeAttr } from "./dom.js";
 import { actIdFor, agentMissing, ai, actionOrder, batch, hasFile, hiddenActions, recipeFor, shortcutFor, stageBusy } from "./model.js";
-import { opSvg } from "./rows.js";
+import { SHELF_GLYPH } from "../glyphs.js";
 import type { BarKind, Item, Recipe, ShelfPage, Shortcut } from "./types.js";
 
 const uiText = globalThis.t;
 
-const RECIPE_ICON: Record<string, string> = { extract: "file", summarize: "rows", extract_structure: "code", translate: "globe", redact: "shield", to_markdown: "note", combine: "impact" };
+const RECIPE_ICON: Record<string, PluginIconName> = { extract: "file", summarize: "rows", extract_structure: "code", translate: "globe", redact: "shield", to_markdown: "note", combine: "impact" };
 
-const defaultIcon = (id: string): string => id === "use" || id === "join" ? "download" : id === "pick" ? "plus" : "list";
+const defaultIcon = (id: string): PluginIconName => id === "use" || id === "join" ? "download" : id === "pick" ? "plus" : "list";
 const defaultTone = (id: string): string => id === "extract" ? "clay" : id === "use" || id === "join" ? "ochre" : "slate";
 
-export const recipeSvg = (id: string, tone?: string): string =>
-  '<svg class="tone-' + (tone || defaultTone(id)) + '" aria-hidden="true"><use href="#icon-' + (RECIPE_ICON[id] || defaultIcon(id)) + '"></use></svg>';
+const recipeSvg = (id: string, tone?: string): string =>
+  icon(RECIPE_ICON[id] || defaultIcon(id), "tone-" + (tone || defaultTone(id)));
 
 export function actButton(label: string, id: string, enabled: boolean, title?: string, tone?: string, userLabel = false): string {
   const words = escText(label);
-  return '<span class="shelf-act" role="button" tabindex="' + (enabled ? "0" : "-1") + '" data-shelf-act="' + escapeAttr(id) + '"'
-    + (enabled ? "" : ' aria-disabled="true"') + (title ? ' title="' + escapeAttr(title) + '"' : "") + ">" + recipeSvg(id, tone)
-    + (userLabel ? '<span translate="no">' + words + '</span>' : words) + "</span>";
+  return '<button type="button" class="shelf-act" data-shelf-act="' + escapeAttr(id) + '"'
+    + (enabled ? "" : ' disabled aria-disabled="true"') + (title ? ' title="' + escapeAttr(title) + '"' : "") + ">" + recipeSvg(id, tone)
+    + (userLabel ? '<span translate="no">' + words + '</span>' : words) + "</button>";
 }
 
 function actChip(page: ShelfPage, id: string, label: string, enabled: boolean, title: string, tone: string, slot: string, userLabel: boolean): string {
   const key = slot || id;
   const hide = page.arranging
-    ? '<span class="shelf-act-hide" role="button" tabindex="0" data-shelf-hide-act="' + escapeAttr(key) + '" title="' + escapeAttr(uiText.text("shelf.bar.remove-from-bar")) + '">' + opSvg("hide") + "</span>"
+    ? '<button type="button" class="shelf-act-hide" data-shelf-hide-act="' + escapeAttr(key) + '" title="' + escapeAttr(uiText.text("shelf.bar.remove-from-bar")) + '">' + SHELF_GLYPH.hide + "</button>"
     : "";
   const grip = page.arranging ? '<span class="shelf-act-grip" aria-hidden="true"></span>' : "";
   return '<span class="shelf-act-wrap" data-shelf-act-slot="' + escapeAttr(key) + '"' + (page.arranging ? ' draggable="true"' : "") + ">" + grip + actButton(label, id, enabled, title, tone, userLabel) + hide + "</span>";
 }
 
 function moreButton(page: ShelfPage): string {
-  return '<span class="shelf-more"><span class="shelf-act" role="button" tabindex="0" data-shelf-more title="' + escapeAttr(uiText.text("shelf.bar.manage-actions")) + '" aria-haspopup="menu">···</span><div class="shelf-more-menu" data-shelf-more-menu hidden><span class="shelf-more-item" role="menuitem" tabindex="0" data-shelf-arrange>'
-    + escText(page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions")) + '</span><span class="shelf-more-item" role="menuitem" tabindex="0" data-shelf-new-action>' + escText(uiText.text("shelf.bar.new-action")) + "</span></div></span>";
+  return '<span class="shelf-more"><button type="button" class="shelf-act" data-shelf-more title="' + escapeAttr(uiText.text("shelf.bar.manage-actions")) + '" aria-haspopup="menu">' + SHELF_GLYPH.more + '</button><div class="shelf-more-menu" data-shelf-more-menu hidden><button type="button" class="shelf-more-item" role="menuitem" data-shelf-arrange>'
+    + escText(page.arranging ? uiText.text("shelf.bar.done-arranging") : uiText.text("shelf.bar.arrange-actions")) + '</button><button type="button" class="shelf-more-item" role="menuitem" data-shelf-new-action>' + escText(uiText.text("shelf.bar.new-action")) + "</button></div></span>";
 }
 
 /** The words under a recipe or shortcut chip: why it is greyed out, or what it does. */
@@ -58,7 +59,7 @@ function actionChip(page: ShelfPage, slot: string, picked: Item[], hidden: Set<s
   if (!spec || !(picked.length > 0 && picked.every((item) => (spec.accepts as readonly string[]).includes(item.kind)))) return "";
   const enough = picked.length >= spec.minimum;
   if (hidden.has(slot)) {
-    return page.arranging ? '<span class="shelf-act" role="button" tabindex="0" data-shelf-restore-act="' + escapeAttr(slot) + '">' + recipeSvg(spec.id, spec.tone) + escText(uiText.text("shelf.bar.add-back-to-bar")) + "</span>" : "";
+    return page.arranging ? '<button type="button" class="shelf-act" data-shelf-restore-act="' + escapeAttr(slot) + '">' + recipeSvg(spec.id, spec.tone) + escText(uiText.text("shelf.bar.add-back-to-bar")) + "</button>" : "";
   }
   const imageOnly = recipe?.recipe === "extract_text" && picked.some((item) => item.kind === "image");
   const needsVision = imageOnly && page.snapshot.image_text === false;

@@ -149,10 +149,14 @@ export function workRecordsFactory(host: { readonly route: (path: string) => str
     closeMinute();
     send(true);
   });
-  /** One interaction (a list shown, what was chosen from it, finding it): its stages share one reference. */
-  const interaction = (list: string) => {
-    const work = { work_ref: "ui:" + list + ":" + crypto.randomUUID() };
+  /**
+   * One interaction (a list shown, what was chosen from it, finding it): its stages share one reference. `ref` carries an interaction
+   * on to the page that finishes it (a search hit opened in another space), whose stages then join the same one.
+   */
+  const interaction = (list: string, ref?: string) => {
+    const work = { work_ref: ref && ref.startsWith("ui:" + list + ":") ? ref : "ui:" + list + ":" + crypto.randomUUID() };
     return {
+      ref: work.work_ref,
       presented: (items: readonly RecordedSubject[], detail: Readonly<Record<string, string | number | boolean>> = {}) =>
         record({ fact: "ui.candidates", stage: "presented", work, subjects: items, detail: { list, count: items.length, ...detail } }),
       chosen: (item: RecordedSubject, index: number) =>

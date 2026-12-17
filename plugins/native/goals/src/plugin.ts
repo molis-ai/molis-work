@@ -16,7 +16,6 @@ import { confirmedGoalDeliverables } from "./deliverable-actions.js";
 import { readMolisWorkSnapshot } from "./snapshot-query.js";
 import { goalsRoutes } from "./http/index.js";
 import { GOALS_CATCH_UP_JOB, goalsManifest } from "./manifest.js";
-import { goalsTreeUiContribution } from "./tree-ui.js";
 import { goalsStageUiContribution } from "./page/workbench-stage.js";
 import { GoalsModule, GoalInputBindings } from "./module/index.js";
 import { requestHash } from "./module/command-support.js";
@@ -255,7 +254,7 @@ export function createGoalsPlugin(): PluginDefinition {
         });
       },
     });
-    return { views: [goalsTreeUiContribution, goalsStageUiContribution],
+    return { views: [goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
       actions: [...running, ...publication, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
         { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, batchReader),

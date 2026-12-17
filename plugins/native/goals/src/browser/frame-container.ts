@@ -15,7 +15,6 @@ export interface FrameContainerHost {
   readonly visibleGoals: () => readonly (GoalListItem & { readonly display_status?: string; readonly goal: { readonly outcome?: string } })[];
   readonly getSurface: () => string;
   readonly setWorkSurface: (surface: string) => void;
-  readonly setDirectory: (directory: string, persist?: boolean, focus?: boolean) => void;
   readonly setWorkspaceMode: SetWorkspaceMode;
   readonly setMobileView: (view: string) => void;
   readonly applySelection: (goalId: string) => void;
@@ -55,7 +54,7 @@ const noop = { releaseFrame: () => {}, isFrameTabActive: () => false, isKanbanTa
 
 /** The canvas, the board and the Goal frames. */
 export function frameContainerClient(host: FrameContainerHost) {
-  const { showToast, visibleGoals, getSurface, setWorkSurface, setDirectory, setWorkspaceMode, setMobileView, applySelection, locateGraphNode, getProjectId, route } = host;
+  const { showToast, visibleGoals, getSurface, setWorkSurface, setWorkspaceMode, setMobileView, applySelection, locateGraphNode, getProjectId, route } = host;
   const tabsEl = document.querySelector<HTMLElement>(".immersive-titlebar [data-container-tabs]") || document.querySelector<HTMLElement>("[data-container-tabs]");
   const surfaceEl = document.querySelector<HTMLElement>("[data-goal-frame-surface]");
   const canvasEl = document.querySelector<HTMLElement>("[data-frame-canvas]");
@@ -297,7 +296,6 @@ export function frameContainerClient(host: FrameContainerHost) {
     lastBoard = CANVAS_TAB;
     curTab = CANVAS_TAB;
     host.activateGoalsMother?.();
-    setDirectory(GOALS_PLUGIN_ID, true, false);
     setWorkSurface("goals");
     setWorkspaceMode("graph");
     applySelection(goalId);

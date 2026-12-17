@@ -8,7 +8,7 @@ import type { Item, ShelfPage } from "./types.js";
 const uiText = globalThis.t;
 
 export const welcome = (_page: ShelfPage): string => {
-  return '<div class="shelf-welcome"><h2>' + uiText.text("shelf.panes.put-materials-in-take-results") + "</h2><p>" + uiText.text("shelf.panes.set-it-down-first-then") + '</p><div class="shelf-cta"><span class="shelf-primary" role="button" tabindex="0" data-shelf-sample>' + uiText.text("shelf.panes.try-the-sample-pdf") + '</span><span class="shelf-paper" role="button" tabindex="0" data-shelf-pick>' + uiText.text("shelf.panes.choose-my-file") + "</span></div></div>";
+  return '<div class="shelf-welcome"><h2>' + uiText.text("shelf.panes.put-materials-in-take-results") + "</h2><p>" + uiText.text("shelf.panes.set-it-down-first-then") + '</p><div class="shelf-cta"><button type="button" class="shelf-primary" data-shelf-sample>' + uiText.text("shelf.panes.try-the-sample-pdf") + '</button><button type="button" class="shelf-paper" data-shelf-pick>' + uiText.text("shelf.panes.choose-my-file") + "</button></div></div>";
 };
 
 export const idle = (_page: ShelfPage): string =>
@@ -28,7 +28,7 @@ export const showProblem = (page: ShelfPage, title: string, error: unknown): voi
 
 function failedPane(_page: ShelfPage, item: Item): string {
   const back = (item.source_item_ids || []).length
-    ? '<div class="shelf-cta"><span class="shelf-primary" role="button" tabindex="0" data-shelf-retry>' + escText(uiText.text("shelf.panes.back-to-materials-then-retry")) + "</span></div>"
+    ? '<div class="shelf-cta"><button type="button" class="shelf-primary" data-shelf-retry>' + escText(uiText.text("shelf.panes.back-to-materials-then-retry")) + "</button></div>"
     : "";
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker tone-clay">' + escText(uiText.text("shelf.panes.this-action-did-not-finish")) + '</p><h1 class="shelf-title">' + escText(item.name) + "</h1><p>"
     + escText(item.failure_reason || uiText.text("shelf.panes.the-job-failed")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-materials-are-still-on")) + "</p>" + back + "</div>";
@@ -40,7 +40,7 @@ function folderPane(page: ShelfPage, item: Item): string {
   if (child) {
     const url = childUrl(page, item.item_id, child.relative);
     const kicker = '<p class="shelf-kicker">' + escText(item.name + " / " + child.relative) + "</p>";
-    if (child.kind === "image") return '<div class="shelf-preview-inner">' + kicker + '<img class="shelf-image" alt="" data-shelf-media="' + url + '"></div>';
+    if (child.kind === "image") return '<div class="shelf-preview-inner">' + kicker + '<img alt="' + escapeAttr(child.name) + '" data-shelf-media="' + url + '"></div>';
     if (child.kind === "pdf") return '<div class="shelf-preview-inner">' + kicker + '<iframe class="shelf-pdf-frame" title="' + escapeAttr(child.name) + '" data-shelf-media="' + url + '"></iframe></div>';
     return '<div class="shelf-preview-inner shelf-doc" data-shelf-child-doc="' + escapeAttr(child.relative) + '">' + kicker + '<h1 class="shelf-title">' + escText(child.name) + '</h1><p class="muted">' + escText(uiText.text("shelf.panes.reading-this-file")) + "</p></div>";
   }
@@ -59,7 +59,7 @@ export function previewPane(page: ShelfPage, item: Item | null | undefined, kick
     const text = item.preview_text ? '<div class="shelf-doc" style="margin-top:24px"><p class="muted">' + escText(item.preview_text) + "</p></div>" : "";
     return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><iframe class="shelf-pdf-frame" title="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></iframe>' + text + "</div>";
   }
-  if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img class="shelf-image" alt="" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
+  if (item.kind === "image") return '<div class="shelf-preview-inner"><p class="shelf-kicker">' + escText(label) + '</p><img alt="' + escapeAttr(item.name) + '" data-shelf-media="' + fileUrl(page, item.item_id) + '"></div>';
   const text = page.textCache.get(item.item_id) ?? item.preview_text ?? "";
   const coverage = item.material_coverage?.length ? '<p class="settings-hint" data-shelf-coverage>' + uiText("shelf.panes.material-coverage", { items: listArg(item.material_coverage) }) + "</p>" : "";
   return '<div class="shelf-preview-inner shelf-doc" data-shelf-read="' + escapeAttr(item.item_id) + '"><p class="shelf-kicker">' + escText(label) + "</p>" + coverage + '<div class="shelf-reading">' + contentHtml(page.reading.render(item, text)) + "</div></div>";

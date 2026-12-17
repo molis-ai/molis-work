@@ -25,6 +25,9 @@ import {
   type ObservationQueriedRecord,
   type ObservationQueryInput,
   type ObservationQueryOutput,
+  type ObservationSummary,
+  type ObservationSummaryInput,
+  type ObservationSummaryTotals,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { isActionCommandRecord } from "./unknown-and-funnel.js";
 
@@ -75,23 +78,34 @@ export async function queryAllObservationRecords(
 }
 
 /**
- * Read identities from the records an attempt actually cited. The caller's current observation scope and evaluation-use
- * grant apply on every page, including to a replay. A sample can be removed and registered again under the same ID and
- * version, so its current pins, and the accumulated sample hold, cannot supply missing members of a historical attempt.
+ * Count exactly the records one run read, within the sample's own scope (`observation.records.summarize`). No records is no call: there is
+ * nothing to count.
  */
-export async function readRunFunnelEvidence(client: ActionClient, caller: ActionCallContext, runs: readonly EvaluationRunView[]) {
-  const members = new Map(runs.map(run => [run.run_id, new Set(run.replay?.replay_record_ids
-    ?? run.expectation_results.flatMap(expectation => expectation.evidence_refs.map(ref => ref.record_id)))]));
-  const ids = [...new Set([...members.values()].flatMap(batch => [...batch]))];
-  const found = new Map<string, ObservationQueriedRecord>();
-  for (let offset = 0; offset < ids.length; offset += 500) {
-    const batch = ids.slice(offset, offset + 500);
-    const page = await client.invoke(caller, obsRef(observationActions.recordsQuery), {
-      record_ids: batch, limit: batch.length, use: "evaluation", all_projects: true, include_simulated: true,
-    } satisfies ObservationQueryInput) as ObservationQueryOutput;
-    for (const row of page.records) found.set(row.record_id, row);
-  }
-  return new Map([...members].map(([id, ids]) => [id, [...ids].flatMap(key => found.get(key) ?? [])]));
+export async function summarizeRunRecords(client: ActionClient, nestedCaller: ActionCallContext, sample: Pick<EvaluationSampleView, "project_id" | "query" | "window">,
+  records: readonly ObservationQueriedRecord[]): Promise<ObservationSummaryTotals | undefined> {
+  if (!records.length) return undefined;
+  const { project_id, all_projects } = effectiveQueryForSample(sample);
+  const summary = await client.invoke(nestedCaller, obsRef(observationActions.recordsSummarize), {
+    record_ids: records.map(record => record.record_id), use: "evaluation", include_simulated: true,
+    ...(project_id === undefined ? {} : { project_id }), ...(all_projects === undefined ? {} : { all_projects }),
+  } satisfies ObservationSummaryInput) as ObservationSummary;
+  return summary.totals;
+}
+
+/**
+ * Count the records several attempts actually cited: each attempt as a group, and all of them together with nothing counted twice. The caller's
+ * current observation scope and evaluation-use grant apply, including to a replay. A sample can be removed and registered again under the same ID
+ * and version, so its current pins, and the accumulated sample hold, cannot supply missing members of a historical attempt.
+ */
+export async function summarizeRunEvidence(client: ActionClient, caller: ActionCallContext, runs: readonly EvaluationRunView[]):
+  Promise<{ readonly totals?: ObservationSummaryTotals; readonly byRun: ReadonlyMap<string, ObservationSummaryTotals> }> {
+  if (!runs.length) return { byRun: new Map() };
+  const record_sets = runs.map(run => ({ id: run.run_id, record_ids: [...new Set(run.replay?.replay_record_ids
+    ?? run.expectation_results.flatMap(expectation => expectation.evidence_refs.map(ref => ref.record_id)))] }));
+  const summary = await client.invoke(caller, obsRef(observationActions.recordsSummarize), {
+    group_by: "record_set", record_sets, use: "evaluation", all_projects: true, include_simulated: true,
+  } satisfies ObservationSummaryInput) as ObservationSummary;
+  return { totals: summary.totals, byRun: new Map(summary.groups.map(group => [group.key, group])) };
 }
 
 export async function fetchObservationEvidenceMap(

@@ -828,7 +828,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   ...Object.fromEntries(["steer-applied", "steer-read", "steer-withdrawn"].map(type => [type, () => false])),
 };
 
-const POST_TERMINAL_EVENTS: ReadonlySet<string> = new Set(["run-recovered", "usage", "usage-recorded", "compaction-usage-recorded", "memory-context"]);
+/** What may still arrive of a round that has ended: its late accounting, and its recovery. */
+export const POST_TERMINAL_EVENTS: ReadonlySet<string> = new Set(["run-recovered", "usage", "usage-recorded", "compaction-usage-recorded", "memory-context"]);
 
 /**
  * Apply one event of a round to its view: the stream itself, then its supplements' receipts, which the runtime projects

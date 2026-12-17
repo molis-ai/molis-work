@@ -3,6 +3,7 @@ import { pluginStudioAgentPort, registerPluginStudioAgent } from "./plugin-studi
 import { pluginStudioSandboxFor } from "./plugin-studio-sandbox.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { prologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
+import { withToolAttempt } from "@molis-ai/molis-work-service-observation";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { composeAgentHost, workspaceRefFor, type AgentHostComposition, type AgentHostCompositionOptions } from "./agent-host-composition.js";
 import { QUESTION_CARD_TYPES, hostReferenceKinds } from "./agent-question-surfaces.js";
@@ -75,6 +76,8 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         observeRun: ({ owner, call_id }) => localHost.observation?.sink("agent").bind({ kind: "background", entry: "agent", actor_id: owner.actor_id,
           project_id: owner.project_id,
           install_id: owner.install_id, ...(call_id ? { call_id } : {}) }),
+        // What a round's tool attempt calls is recorded under that attempt (63-1).
+        toolAttempt: withToolAttempt,
         storageOwner,
         // The question types every surface that shows a run's questions can draw (specs/ai-interaction-experience D8).
         questionTypes: QUESTION_CARD_TYPES,

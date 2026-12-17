@@ -1,14 +1,17 @@
 import type { ActionCallContext, ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
+import { ACTION_ERROR_KIND_NAMES } from "../platform/action-errors.js";
 import type { CallPrincipal } from "../platform/permissions.js";
 import { observationHoldActions } from "./observation-holds.js";
+import { observationSummaryAction } from "./observation-summary.js";
 import {
-  OBSERVATION_ENTRIES, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES,
+  OBSERVATION_ENTRIES, OBSERVATION_OUTCOMES, OBSERVATION_QUERY_FIELDS, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES, OBSERVATION_USES,
   observationNullableToken as nullableToken, observationToken as token, observationVersion,
 } from "./observation-types.js";
 
-export { OBSERVATION_ENTRIES, OBSERVATION_LIMITS, OBSERVATION_OUTCOMES, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES } from "./observation-types.js";
+export { OBSERVATION_ENTRIES, OBSERVATION_LIMITS, OBSERVATION_OUTCOMES, OBSERVATION_RECORD_KINDS, OBSERVATION_SOURCE_CLASSES, OBSERVATION_USES } from "./observation-types.js";
+export * from "./observation-summary.js";
 export type {
   ObservationHoldListInput,
   ObservationHoldListOutput,
@@ -112,6 +115,24 @@ export interface ObservationConditions extends ObservationConditionsInput { read
 /** Small values of one kind of fact: codes, durations, counts, positions. Never a body: that is evidence. */
 export type ObservationDetail = Readonly<Record<string, string | number | boolean>>;
 
+/**
+ * The `detail` keys the observation layer writes itself, from the tool attempt the work is running in (63-1). `tool_call_id` with the record's
+ * `run_id` names the attempt; `parent_run_id` names the attempt's round where the record has a run of its own (a model call an action made).
+ * What a plugin or the shell says under these names is dropped, so a link is always the Host's word. Absent: not linked, never guessed.
+ */
+export const OBSERVATION_LINK_KEYS = ["tool_call_id", "parent_run_id"] as const;
+
+/**
+ * What sort of failure a failed record is (`detail.failure_class`), worked out from a structured code and never from a message (S-18 keeps the
+ * message out). The same sorts as an action error's; `outcome_unknown`: it was sent, and whether it took effect is not known; `unclassified`:
+ * its owner's code is on record and the platform has no sort for it.
+ */
+export const OBSERVATION_FAILURE_CLASSES = [...ACTION_ERROR_KIND_NAMES, "outcome_unknown", "unclassified"] as const;
+export type ObservationFailureClass = (typeof OBSERVATION_FAILURE_CLASSES)[number];
+
+/** Another owner's delivery: a plugin by its `plugin_uuid`, a platform service by its name, and the `work_ref` that owner uses. */
+export interface ObservationDeliveryRef { readonly owner: string; readonly work_ref: string }
+
 /** One fact as a writer gives it. Who, where, when it arrived and which operation it belongs to are taken from the trusted context. */
 export interface ObservationFactInput {
   readonly fact: string;
@@ -120,8 +141,11 @@ export interface ObservationFactInput {
   readonly occurred_at?: string;
   readonly subjects?: readonly ObservationSubject[];
   readonly source_class?: ObservationOwnerSourceClass;
-  /** A run or a piece of work the writer knows this belongs to; absent means not linked, never guessed. */
-  readonly work?: { readonly run_id?: string; readonly work_ref?: string };
+  /**
+   * A run or a piece of work the writer knows this belongs to; absent means not linked, never guessed. `confirmed_by`: the writer only passed
+   * this work on, and that owner's own receipt is what proves it was delivered, so this record is a reference and not a second delivery.
+   */
+  readonly work?: { readonly run_id?: string; readonly work_ref?: string; readonly confirmed_by?: ObservationDeliveryRef };
   readonly conditions?: ObservationConditionsInput;
   readonly detail?: ObservationDetail;
   readonly evidence?: readonly ObservationEvidenceInput[];
@@ -135,6 +159,7 @@ export interface ObservationWork {
   readonly runtime_session_id?: string;
   readonly run_id?: string;
   readonly work_ref?: string;
+  readonly confirmed_by?: ObservationDeliveryRef;
 }
 
 /** One stored record. Batch 29's read actions return this shape. */
@@ -202,7 +227,7 @@ const FACT_SCHEMA = objectSchema({
   occurred_at: { type: "string", format: "date-time" },
   subjects: { type: "array", items: objectSchema({ kind: token, id: token, version }, ["kind", "id"]) },
   source_class: { enum: OBSERVATION_OWNER_SOURCE_CLASSES },
-  work: objectSchema({ run_id: token, work_ref: token }, []),
+  work: objectSchema({ run_id: token, work_ref: token, confirmed_by: objectSchema({ owner: token, work_ref: token }) }, []),
   conditions: objectSchema({
     plugin: objectSchema({ id: token }),
     prompts: { type: "array", items: objectSchema({ key: token, version }) },
@@ -229,8 +254,6 @@ export type ObservationRecordKind = (typeof OBSERVATION_RECORD_KINDS)[number];
 export const OBSERVATION_SPACE_KINDS = ["user", "ai", "content", "flow", "present", "files"] as const;
 export type ObservationSpaceKind = (typeof OBSERVATION_SPACE_KINDS)[number];
 
-/** Where the records may be used (design §6, OCL-11). `lookback` is always on for the person; `upload` is not offered in this version. */
-export const OBSERVATION_USES = ["lookback", "assistant", "evaluation", "export", "upload"] as const;
 export type ObservationUse = (typeof OBSERVATION_USES)[number];
 export interface ObservationUses {
   readonly lookback: true;
@@ -298,6 +321,8 @@ export interface ObservationQueryInput {
   readonly invocation_id?: string;
   readonly runtime_session_id?: string;
   readonly run_id?: string;
+  /** With `run_id`: what one tool attempt of that round did, the attempt's own record and the actions it called. */
+  readonly tool_call_id?: string;
   readonly subject?: { readonly kind: string; readonly id?: string; readonly version?: string | number };
   readonly fact?: string;
   readonly owner_kind?: ObservationOwner["kind"];
@@ -713,5 +738,6 @@ export const observationActions = {
         cleaned_at: { type: "string" },
       }) },
   } as ActionDefinition<ObservationCleanupScopeInput, ObservationCleanupResult>,
+  recordsSummarize: observationSummaryAction,
   ...observationHoldActions,
 };

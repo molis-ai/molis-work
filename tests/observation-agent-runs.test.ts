@@ -103,7 +103,8 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.deepEqual(started.conditions.skills, [{ id: `${plugin}/release-notes` }]);
   // OCL-06: the bodies in force when the round started, not their names alone.
   assert.equal(text("prompt:reader.base", find("agent.instructions")), "Read carefully; answer in one line.");
-  assert.equal(text("body", find("agent.skill")), "Group the notes by area.");
+  const effective = records.find(record => record.fact === "agent.skill" && record.stage === "effective")!;
+  assert.equal(text("body", effective), "Group the notes by area.");
   assert.deepEqual(find("agent.skill").subjects[1], { kind: "skill", id: `${plugin}/release-notes` });
   assert.equal(text("material:m1", find("agent.materials")), "v2: faster sync; fixed login", "the text the model could read, as it was");
   assert.deepEqual(find("agent.materials").subjects[1], { kind: "artifact", id: "e560a65c-956d-4321-b7e7-3b31fb123a47" });
@@ -119,7 +120,12 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.equal(requests[0]!.detail.bytes, Buffer.byteLength(received[0]!));
   assert.ok(!sent.includes("test-only"), "the credential is not in the request body");
   assert.equal(requests[0]!.detail.model_call_id, usage.detail.model_call_id, "the request and its usage are the same model call");
-  assert.deepEqual({ ...usage.detail, model_call_id: undefined }, { input_tokens: 20, output_tokens: 2, model_call_id: undefined });
+  const { input_tokens, output_tokens, cache_read_tokens, cache_read_tokens_source, attempt, attempt_kind, prompt_includes_cache } = usage.detail;
+  assert.deepEqual([input_tokens, output_tokens, cache_read_tokens, cache_read_tokens_source], [20, 2, undefined, "unknown"], "what the provider left out is unknown, not zero");
+  assert.deepEqual([attempt, attempt_kind, prompt_includes_cache, usage.conditions.model], [1, "first", true, { provider: "openai-compatible", model_id: "scripted" }]);
+  // 63-1: how long the request took is on the request's own record.
+  assert.equal(requests[0]!.detail.http_status, 200);
+  assert.ok(Number(requests[0]!.detail.duration_ms) >= 0 && typeof requests[0]!.detail.prompt_prefix_hash === "string", JSON.stringify(requests[0]!.detail));
 });
 
 test("OCL-15: a recorder that fails never stops or changes the round it records, and a round with no recorder runs as before", async t => {

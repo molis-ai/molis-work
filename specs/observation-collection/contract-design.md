@@ -36,7 +36,7 @@
 | **`subjects`** | `{ kind, id, version? }[]`，见[现行上报合同](../../packages/contracts/src/services/observation.ts) | [工作台搜索](../../docs/horizontal/observation.md#integration)目前只列前 16 个对象，这是该入口的限制。读取时核对对象及版本 |
 | **`occurred_at`** | 真实发生时间；缺省为收到时间；晚于收到时间按收到时间记并标 `clock_adjusted` | 写入方 |
 | `received_at` | 收到时间 | 采集层 |
-| `work` | `call_id`（同一次操作共用）、`invocation_id`（每次动作调用一个）、`parent_invocation_id`（发起这次调用的那次）、`runtime_session_id`；**`run_id`、`work_ref`** 由写入方给，不知道就不填，记录即「未关联」 | 前四项来自调用上下文与 kernel 的调用范围 |
+| `work` | `call_id`（同一次操作共用）、`invocation_id`（每次动作调用一个）、`parent_invocation_id`（发起这次调用的那次）、`runtime_session_id`；**`run_id`、`work_ref`** 由写入方给，不知道就不填，记录即「未关联」 | 前四项来自调用上下文与 kernel 的调用范围。63-1 起，AI 工具尝试期间产生的记录由采集层自动带上该轮 `run_id` 与 `detail.tool_call_id`；自己另有运行的记 `detail.parent_run_id`。`confirmed_by` 说明交付由别人确认，存成 `detail.confirmed_by_owner`／`confirmed_by_work_ref` |
 | **`stage`**、**`outcome`** | 阶段；结果九种：`succeeded`、`failed`、`refused`、`cancelled`、`waiting`、`no_action`、`no_response`、`taken_over`、`unknown` | 写入方 |
 | `source_class` | §5 的八类 | §5 |
 | **`conditions`** | 插件、提示词、Skill、模型的版本引用；`platform_version` 采集层盖 | 写入方给引用 |
@@ -235,6 +235,7 @@
 | 动作 | 方向与效果 | 受众 | 输入要点 | 输出要点 |
 | --- | --- | --- | --- | --- |
 | `observation.records.query@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`work_ref?`、`call_id?`、`invocation_id?`、`runtime_session_id?`、`run_id?`、`subject?`、`fact?`、`owner_kind?`、`owner_id?`、`entry?`、`actor_id?`、`outcomes?`、`source_classes?`、`include_simulated?`、`kinds?`、`since?`、`until?`、`platform_version?`、`after_seq?`、`limit?`、`resolve_subjects?` | `records`（含 `kind`、`late`、`subject_status?`）、`next_seq`、`has_more`、`recording`（含 `state`、`paused_at?`、`complete_since`） |
+| `observation.records.summarize`（63-1） | `query` / `read` | `user,agent,workflow,plugin,mcp` | 同 `records.query` 的筛选条件，另有 `tool_call_id?`、`group_by?`、`time_zone?`、`record_sets?` | `totals`、`groups`（工具尝试、动作、模型请求、Skill 阶段、业务成果）、`gaps`、`recording`。规则见[统一汇总](../../docs/horizontal/observation.md#summarize)；默认不含模拟来源 |
 | `observation.evidence.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_id`、`role?`、`use?` | `record_id`、`items`（每项 `status: "available" \| "owner_ref" \| "missing"`，快照解封后给 `text`、`media_type`、`bytes`、`redacted`；主人引用给 `owner_resolvable`；缺失给七种 `reason` 之一） |
 | `observation.evidence.list@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `record_ids`（1～100 条）、`role?`、`use?` | `records`（按请求顺序、去重，每项同 `evidence.get` 的输出；每条记录照 `evidence.get` 核对用途、项目与模拟来源，任一条被拒整次拒绝，见 [#2934](https://github.com/molis-ai/molis-work/pull/2934)） |
 | `observation.coverage.get@1` | `query` / `read` | `user,agent,workflow,plugin,mcp` | `use?`、`project_id?`、`all_projects?`、`scope_filter?`、`platform_version?`、`since?`、`until?` | `recording`、`entries`（合并 `OBSERVATION_COVERAGE_PLAN` 与库内 `coverage`）、`gaps`、`versions`、`activity_summary`（区分「无活动」与「缺数据」） |

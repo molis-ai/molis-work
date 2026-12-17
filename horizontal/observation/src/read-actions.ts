@@ -1,18 +1,15 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   type ObservationCoverageEntryView,
   type ObservationCoverageGapView,
   type ObservationCoverageGetInput,
   type ObservationCoverageGetOutput,
-  type ObservationEntry,
   type ObservationEvidence,
   type ObservationEvidenceGetInput,
   type ObservationEvidenceGetOutput,
   type ObservationEvidenceItemView,
   type ObservationEvidenceListInput,
   type ObservationEvidenceListOutput,
-  type ObservationOutcome,
   type ObservationQueriedRecord,
   type ObservationQueryInput,
   type ObservationQueryOutput,
@@ -36,84 +33,12 @@ import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "./coverage-pl
 import { observationErrors } from "./errors.js";
 import { snapshotText } from "./evidence.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
-import { parseQueryTimestamp, rowsAs, type CoverageGapRow, type CoverageRow } from "./queries.js";
+import { parseQueryTimestamp, recordOf, rowsAs, type CoverageGapRow, type CoverageRow, type RecordRowRead } from "./queries.js";
 import type { ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
 
-const SIMULATED_SOURCE_CLASSES = ["demo", "replay", "trial", "system_check"] as const;
+export const SIMULATED_SOURCE_CLASSES = ["demo", "replay", "trial", "system_check"] as const;
 const LATE_ARRIVAL_LAG_MS = 5_000;
-
-interface StoredRecordRow {
-  readonly seq: number;
-  readonly record_id: string;
-  readonly owner_kind: "plugin" | "service" | "shell";
-  readonly owner_id: string | null;
-  readonly fact: string;
-  readonly provider_id: string | null;
-  readonly stage: string | null;
-  readonly outcome: ObservationOutcome;
-  readonly actor_id: string;
-  readonly principal_kind: CallPrincipal["kind"] | null;
-  readonly audience: string;
-  readonly delegated_by: string | null;
-  readonly entry: ObservationEntry;
-  readonly project_id: string | null;
-  readonly install_id: string | null;
-  readonly occurred_at: string;
-  readonly received_at: string;
-  readonly clock_adjusted: number;
-  readonly call_id: string | null;
-  readonly invocation_id: string | null;
-  readonly parent_invocation_id: string | null;
-  readonly runtime_session_id: string | null;
-  readonly run_id: string | null;
-  readonly work_ref: string | null;
-  readonly source_class: ObservationSourceClass;
-  readonly subjects: string;
-  readonly conditions: string;
-  readonly detail: string;
-  readonly evidence: string;
-  readonly coalesced_count: number | null;
-  readonly coalesced_last_at: string | null;
-}
-
-const optional = <K extends string, V>(key: K, value: V | null): { [P in K]?: V } => (value === null ? {} : { [key]: value }) as { [P in K]?: V };
-
-function toObservationRecord(row: StoredRecordRow): ObservationRecord {
-  return {
-    record_id: row.record_id,
-    owner: row.owner_kind === "shell" ? { kind: "shell" } : { kind: row.owner_kind, id: row.owner_id! } as ObservationRecord["owner"],
-    fact: row.fact,
-    ...optional("stage", row.stage),
-    outcome: row.outcome,
-    actor: {
-      actor_id: row.actor_id,
-      principal_kind: row.principal_kind,
-      audience: row.audience,
-      ...optional("delegated_by", row.delegated_by),
-    },
-    entry: row.entry,
-    project_id: row.project_id,
-    ...optional("install_id", row.install_id),
-    subjects: JSON.parse(row.subjects) as readonly ObservationSubject[],
-    occurred_at: row.occurred_at,
-    received_at: row.received_at,
-    ...(row.clock_adjusted ? { clock_adjusted: true as const } : {}),
-    work: {
-      call_id: row.call_id,
-      ...optional("invocation_id", row.invocation_id),
-      ...optional("parent_invocation_id", row.parent_invocation_id),
-      ...optional("runtime_session_id", row.runtime_session_id),
-      ...optional("run_id", row.run_id),
-      ...optional("work_ref", row.work_ref),
-    },
-    source_class: row.source_class,
-    conditions: JSON.parse(row.conditions),
-    detail: JSON.parse(row.detail),
-    evidence: JSON.parse(row.evidence),
-    ...(row.coalesced_count ? { coalesced: { count: row.coalesced_count, last_at: row.coalesced_last_at! } } : {}),
-  };
-}
 
 export interface ReadActionDeps {
   readonly env: ObservationEnvironment;
@@ -146,19 +71,15 @@ function subjectResolver(deps: ReadActionDeps, caller: ActionCallContext) {
   };
 }
 
-export async function handleRecordsQuery(
-  deps: ReadActionDeps,
-  caller: ActionCallContext,
-  input: ObservationQueryInput,
-): Promise<ObservationQueryOutput> {
-  // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
-  const { stored, effectiveUse } = deps.writer.withDatabaseForAction(db => {
-    const stored = readStoredSettings(db);
-    return { stored, effectiveUse: authorizeObservationUse(caller, input.use, stored) };
-  });
-  const scope = await authorizeObservationScope(deps.env, caller, input);
-  const projFilter = recordsProjectFilter(scope);
+/** A `WHERE` of the records one read may see: the caller's authorized projects first, then every filter the input gives. */
+export interface RecordFilters { readonly where: string[]; readonly params: (string | number)[]; readonly since?: string; readonly until?: string }
 
+/**
+ * The filters `records.query` and `records.summarize` share, so a count and the rows behind it are the same records. `simulated`: whether
+ * trials, replays, demonstrations and self-checks are in when the input names no source class.
+ */
+export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects">,
+  projFilter: ReturnType<typeof recordsProjectFilter>, simulated: boolean): RecordFilters {
   const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
   const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
   if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
@@ -178,6 +99,10 @@ export async function handleRecordsQuery(
     const val = input[key];
     if (val !== undefined) { baseWhere.push(`${key} = ?`); baseParams.push(val); }
   }
+  if (input.tool_call_id !== undefined) {
+    baseWhere.push("json_extract(detail, '$.tool_call_id') = ?");
+    baseParams.push(input.tool_call_id);
+  }
   if (input.outcomes && input.outcomes.length > 0) {
     baseWhere.push(`outcome IN (${input.outcomes.map(() => "?").join(", ")})`);
     baseParams.push(...input.outcomes);
@@ -185,7 +110,7 @@ export async function handleRecordsQuery(
   if (input.source_classes && input.source_classes.length > 0) {
     baseWhere.push(`source_class IN (${input.source_classes.map(() => "?").join(", ")})`);
     baseParams.push(...input.source_classes);
-  } else if (input.include_simulated === false || (input.include_simulated !== true && effectiveUse !== "lookback")) {
+  } else if (!simulated) {
     baseWhere.push(`source_class NOT IN (${SIMULATED_SOURCE_CLASSES.map(() => "?").join(", ")})`);
     baseParams.push(...SIMULATED_SOURCE_CLASSES);
   }
@@ -213,6 +138,23 @@ export async function handleRecordsQuery(
     baseWhere.push(`EXISTS (SELECT 1 FROM json_each(records.subjects) AS s WHERE ${subConds.join(" AND ")})`);
     baseParams.push(...subParams);
   }
+  return { where: baseWhere, params: baseParams, ...(sinceIso === undefined ? {} : { since: sinceIso }), ...(untilIso === undefined ? {} : { until: untilIso }) };
+}
+
+export async function handleRecordsQuery(
+  deps: ReadActionDeps,
+  caller: ActionCallContext,
+  input: ObservationQueryInput,
+): Promise<ObservationQueryOutput> {
+  // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
+  const { stored, effectiveUse } = deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    return { stored, effectiveUse: authorizeObservationUse(caller, input.use, stored) };
+  });
+  const scope = await authorizeObservationScope(deps.env, caller, input);
+  const projFilter = recordsProjectFilter(scope);
+
+  const { where: baseWhere, params: baseParams } = recordFilters(input, projFilter, input.include_simulated === true || (input.include_simulated === undefined && effectiveUse === "lookback"));
 
   const limit = Math.max(input.limit ?? 100, 1);
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;
@@ -227,19 +169,19 @@ export async function handleRecordsQuery(
         .get(input.after_seq, ...projFilter.params) as { latest: string | null } | undefined)?.latest ?? null;
     }
 
-    const collected: Array<{ row: StoredRecordRow; base: ObservationRecord; kind: ObservationQueriedRecord["kind"]; late: boolean }> = [];
+    const collected: Array<{ row: RecordRowRead; base: ObservationRecord; kind: ObservationQueriedRecord["kind"]; late: boolean }> = [];
     if (!emptyKinds) {
       let cursor = input.after_seq ?? 0;
       const batchSize = kindFilter ? Math.max(limit * 2, 200) : limit + 1;
       while (collected.length <= limit) {
         const stepWhere = ["seq > ?", ...baseWhere];
-        const rows = rowsAs<StoredRecordRow>(
+        const rows = rowsAs<RecordRowRead>(
           db.prepare(`SELECT * FROM records WHERE ${stepWhere.join(" AND ")} ORDER BY seq LIMIT ?`).all(cursor, ...baseParams, batchSize),
         );
         if (rows.length === 0) break;
         for (const row of rows) {
           cursor = row.seq;
-          const base = toObservationRecord(row);
+          const base = recordOf(row);
           const operation = typeof base.detail.operation === "string" ? base.detail.operation : undefined;
           const kind = classifyRecordKind({
             owner_kind: row.owner_kind,

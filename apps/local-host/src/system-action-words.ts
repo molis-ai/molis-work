@@ -288,6 +288,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-observation--observation-preferences-read.description" } },
   "system.observation/observation.records.query": { title: { key: "workbench.capability-library.system-observation--observation-records-query.title" },
     description: { key: "workbench.capability-library.system-observation--observation-records-query.description" } },
+  "system.observation/observation.records.summarize": { title: { key: "workbench.capability-library.system-observation--observation-records-summarize.title" },
+    description: { key: "workbench.capability-library.system-observation--observation-records-summarize.description" } },
   "system.overview/overview.read": { title: { key: "workbench.capability-library.system-overview--overview-read.title" },
     description: { key: "workbench.capability-library.system-overview--overview-read.description" } },
   "system.placement/placement.attach.targets": { title: { key: "workbench.capability-library.system-placement--placement-attach-targets.title" },

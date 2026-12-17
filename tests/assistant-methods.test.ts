@@ -6,6 +6,8 @@ import { testProjectReference } from "./fixtures/test-home.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
+import { readRecords } from "@molis-ai/molis-work-service-observation";
+import { observed } from "./fixtures/observation-block.js";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -239,6 +241,16 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
     await setState("manual");
     assert.equal((await readBody([])).reason, "not_named", "a manual Skill nobody named is not readable");
     assert.equal((await readBody([offer.ref])).ok, true, "the person's named list makes it readable");
+    // 63-1: how far the Skill got is on record as the catalog decided it, stage by stage, with the body left to the read's own record.
+    await budgeted.invoke({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }, { view: "model" });
+    const layer = h.host.observation!.layer;
+    layer.flush();
+    const id = `${CONTENT_PLUGIN_ID}/${offer.ref.skill_id}`;
+    const stages = observed(layer, db => readRecords(db, { fact: "agent.skill" }))!.value.filter(record => record.subjects.some(subject => subject.kind === "skill" && subject.id === id));
+    assert.deepEqual(stages.map(record => [record.stage, record.outcome]), [["selected", "succeeded"], ["effective", "succeeded"], ["selected", "succeeded"], ["rejected_over_limit", "refused"],
+      ["selected", "succeeded"], ["rejected_over_limit", "refused"], ["selected", "succeeded"], ["effective", "succeeded"], ["offered", "succeeded"]], "the refused manual read is no stage: it was never on offer");
+    assert.ok(!JSON.stringify(stages).includes("references/template.md"));
+    assert.ok(stages.every(record => record.work.call_id), "each joins the round by its operation number");
   } finally { await h.close(); }
 });
 

@@ -15,7 +15,7 @@ All model calls and Agent turns flow through Local Host → `horizontal/agent-ho
 | Model choice, credentials, identity, authority, call records | Local Host |
 | Inference, Agent runs, role freezing, review queues, budgets, MCP, task board | `horizontal/agent-host` |
 
-When changing execution or feedback, [reuse platform work records](../../docs/horizontal/observation.md#integration). The Host records inference usage and the Agent adapter records run events. Keep the actual prompt, Skill and material evidence tied to the run when available. A tool attempt, a committed business change and a later correction answer different questions. Use the owner's receipt for the change. Leave attribution unknown when concurrent attempts cannot be distinguished. Keep trials and replays out of real outcomes.
+When changing execution or feedback, [reuse platform work records](../../docs/horizontal/observation.md#integration). The Host records inference usage and the Agent adapter records run events. Keep the actual prompt, Skill and material evidence tied to the run when available. A tool attempt, a committed business change and a later correction answer different questions. Use the owner's receipt for the change. Leave attribution unknown when concurrent attempts cannot be distinguished. Bind every tool runner through `bindRoundTools`, which names the attempt for the actions it calls. A runtime event kind the table `RUN_EVENT_RECORDING` does not list fails the build: decide there whether it is recorded. Keep trials and replays out of real outcomes.
 
 ## Context over Control & Prompt Hygiene
 

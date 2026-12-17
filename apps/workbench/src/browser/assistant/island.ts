@@ -290,7 +290,7 @@ export function createAssistant(host: Host) {
     render: (...args) => renderer.render(...args), session, WORK_KIND, reload,
   });
   const renderer = createRender({
-    handoff: createHandoff(api, readText, side, panel, switchTo, showError),
+    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError),
     panel, host, island, pathPanel,
     surroundings: { paint: work => materials.surroundings.paint(work) },
     sideContext: { paint: () => materials.sideContext.paint() }, results,

@@ -467,8 +467,18 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   /* What a message carried: chips with their kind; an object opens where it lives. */
   ${ASSIST} .assistant-side[data-handoff] > :not(.assistant-handoff) { display: none; }
   ${ASSIST} .assistant-handoff-end { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
-  ${ASSIST} :is(.assistant-handoff, .assistant-handoff-carried) { width: 100%; min-width: 0; padding: 14px; border-radius: 12px; background: var(--wash); font-size: 13px; color: var(--ink); line-height: 1.55; }
-  ${ASSIST} .assistant-side > .assistant-handoff { overflow-y: auto; overscroll-behavior: contain; background: transparent; }
+  ${ASSIST} :is(.assistant-handoff, .assistant-handoff-carried, .assistant-handoff-checks) { width: 100%; min-width: 0; padding: 14px; border-radius: 12px; background: var(--wash); font-size: 13px; color: var(--ink); line-height: 1.55; }
+  ${ASSIST} .assistant-side > .assistant-handoff { display: flex; flex-direction: column; min-height: 0; gap: 8px; padding: 4px; background: transparent; }
+  ${ASSIST} .assistant-side .assistant-handoff-choices { overflow-y: auto; overscroll-behavior: contain; }
+  ${ASSIST} .assistant-side .assistant-handoff-fixed { margin-block: 8px; padding-bottom: 8px; }
+  ${ASSIST} .assistant-side .assistant-handoff-rows { margin: 0; }
+  ${ASSIST} .assistant-handoff-checks[data-pending] { background: color-mix(in srgb, var(--tone-attention) 10%, var(--paper)); }
+  ${ASSIST} .assistant-handoff-note { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  ${ASSIST} .assistant-handoff-operation { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; margin-top: 10px; }
+  ${ASSIST} .assistant-handoff-operation small { grid-column: 1 / -1; }
+  ${ASSIST} .assistant-handoff-operation small:empty { display: none; }
+  ${ASSIST} .assistant-handoff-result { font-size: 12px; color: var(--muted); }
+  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-handoff-operation button { min-height: 44px; }
   ${ASSIST} .assistant-handoff-fixed { display: grid; gap: 6px; margin: 12px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
   ${ASSIST} .assistant-handoff-rows { margin: 12px 0; }
   ${ASSIST} .assistant-handoff-rows label { display: flex; align-items: baseline; gap: 8px; min-height: 36px; padding-block: 6px; cursor: pointer; }

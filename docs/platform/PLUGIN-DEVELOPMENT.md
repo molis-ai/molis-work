@@ -417,6 +417,8 @@ The person’s project page can collect a full `source_context` from each visibl
 
 列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
 
+从首页打开记录时，工作台核对当前安装和对象读取器返回的 `open.surface`。默认主区会收到 `molis-work:select-item` 的 `detail.itemId`，记录标题用作标签名。指向同一贡献声明的其他主区时，目标框从 `detail.view` 取得记录 ID。页面就绪后再聚焦对应记录。
+
 一个入口需要多个主区时，列出 `stage_surfaces` 中的表面名。通过 `host.openView({ surface, id })` 打开指定主区，它在自己的框里显示并取得焦点；左侧目录仍按插件列出条目（见[工作台目录](#workbench-directory)）。预览随标签关闭而释放，重新打开时从当前安装的声明创建新框。
 
 用 `stage_data.frame_assets` 声明素材列表的首次查询参数（无参数时写 `{}`，参数名必须在 `input` 或 `read_input` 中）。声明后，其他页面可以在来源页未打开时选择它提供的素材。读操作按 `UiStageProjection` 返回 `frame_assets.items` 与可选的下一页输入 `next_input`。每次使用都向原安装重新读取，来源标识由工作台签发。连接选择器只接受本页最近一次读取中 `connection_slots` 提供的 `slot_id` 与 `record_key` 组合。

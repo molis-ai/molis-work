@@ -1,7 +1,7 @@
 import type { Pane, Tab } from "./tabs.js";
 import type { Workspace } from "./tab-workspace.js";
 
-type Selection = { surface?: string; id?: string; itemId?: string; panel?: string; intent?: "open" | "select" | "restore"; file?: unknown };
+type Selection = { surface?: string; id?: string; panel?: string; intent?: "open" | "select" | "restore"; file?: unknown };
 interface HomeDestination {
   kind: string;
   section?: string;
@@ -143,7 +143,6 @@ export function createOpenings(
     workspace.lastSelection.set(surface, { paneTab, itemId, view, at: now });
     surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel } }));
   };
-  let openingPluginIntent: string | null = null;
   const applyPluginDefault = (plugin: string, targetSurface?: HTMLElement, intent = "restore") => {
     if (!plugin) return;
     workspace.shellCollapse.add(plugin);
@@ -306,12 +305,7 @@ export function createOpenings(
     workspace.column = "main";
     workspace.ops.openPlugin(workspace.state, plugin);
     const pane = workspace.ops.focused(workspace.state);
-    openingPluginIntent = plugin;
-    try {
-      workspace.panes.apply();
-    } finally {
-      openingPluginIntent = null;
-    }
+    workspace.panes.apply(pane);
     workspace.panes.persist();
     workspace.host.prepareSurface?.(paneSurface(pane, plugin) as HTMLElement, "open");
     if (typeof view === "string") selectPluginView(pane, plugin, { id: view, panel, intent: "open", ...(file ? { file } : {}) });
@@ -401,16 +395,23 @@ export function createOpenings(
     if (current()) root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, quiet } }));
   };
   // `opened.from`: the plugin whose own frame asked (plugin-frame/parent), never read from the page's own words.
-  const openItem = (plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string } | string) => {
+  const openItem = (plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string; focus?: boolean } | string) => {
     const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
-    if (workspace.openInSide(plugin, itemId, title) || workspace.openItemInSide(plugin, itemId, title, from) || recall(plugin, itemId))
+    if (workspace.openInSide(plugin, itemId, title) || workspace.openItemInSide(plugin, itemId, title, from)) return;
+    const focus = typeof opened === "object" && opened?.focus;
+    if (recall(plugin, itemId)) {
+      // An explicit opening selects the existing record in its own frame, also while that frame is mounting.
+      const root = focus && recordRoot();
+      if (root && root.dataset.workSurface === plugin) selectItem(root, itemId, view, "open");
       return;
+    }
     workspace.column = "main";
     const tab = workspace.ops.openItem(workspace.state, plugin, itemId, titleForItem(plugin, itemId, title));
     if (view !== undefined) workspace.ops.writeView(workspace.state, workspace.ops.focused(workspace.state).id, view, tab.id);
-    const current = paneSurface(workspace.ops.focused(workspace.state), plugin);
+    const pane = workspace.ops.focused(workspace.state);
+    const current = paneSurface(pane, plugin);
     if (current) delete (current as HTMLElement).dataset.paneKey;
-    workspace.panes.apply();
+    workspace.panes.apply(focus ? pane : undefined);
     workspace.panes.persist();
     workspace.host.prepareSurface?.(paneSurface(workspace.ops.focused(workspace.state), plugin) as HTMLElement, "open");
     workspace.setMobileView("document");
@@ -529,6 +530,11 @@ export function createOpenings(
     );
     return true;
   };
+  const selectSideView = (tab: Tab, selection: Selection) => {
+    if (!projectOwnSurface(null, tab.plugin, selection, { id: tab.id, kind: tab.item ? "item" : "plugin", itemId: tab.item })) return false;
+    writeSideView(tab, selection.id);
+    return true;
+  };
   const selectPluginView = (pane: Pane, plugin: string, selection: Selection) => {
     const tab =
       pane.tabs.find((tab) => tab.id === pane.activeTabId) || pane.tabs.find((tab) => tab.kind === "plugin" && tab.plugin === plugin);
@@ -540,62 +546,12 @@ export function createOpenings(
     } else if (!workspace.panes.writeView(pane.id, selection.id!, tab.id)) return false;
     return projectOwnSurface(pane, plugin, selection, tab);
   };
-  // An installed package's stage mounts its own opaque frame from its page source only once it is opened. The homepage's reply is bound to that
-  // exact page (the installation it names), and a panel or record reaches the frame through the stage, as the carrier page gives it, once mounted.
-  const signedHomeWaits = new WeakMap<HTMLElement, () => void>();
-  const signedHomeStage = (mount: HTMLElement | null | undefined, owner: string, href: string) =>
-    mount?.dataset.installedPlugin === owner &&
-    mount.dataset.pluginPageSource &&
-    new URL(href, location.origin).origin === location.origin &&
-    new URL(mount.dataset.pluginPageSource, location.origin).href === href
-      ? mount
-      : null;
-  const signedHomeSelection = (stage: HTMLElement, href: string, selection: Selection) => {
-    signedHomeWaits.get(stage)?.();
-    const detail =
-      typeof selection.panel === "string"
-        ? { panel: selection.panel }
-        : typeof selection.itemId === "string"
-          ? { itemId: selection.itemId }
-          : null;
-    if (!detail) return;
-    const current = () =>
-      stage.isConnected &&
-      !stage.closest<HTMLElement>("[hidden]") &&
-      !!stage.dataset.pluginPageSource &&
-      new URL(stage.dataset.pluginPageSource, location.origin).href === href;
-    // What opens takes the focus there. A frame mounted earlier is not focused by its mount, and focus reaches its isolated document
-    // asynchronously, so the panel is asked for a frame after the focus moved; otherwise its dialog opens without holding the focus.
-    const send = () => {
-      if (!current()) return;
-      [...stage.querySelectorAll<HTMLIFrameElement>("iframe[data-plugin-frame]")]
-        .find((frame) => frame.dataset.pluginFrame === stage.dataset.workSurface)
-        ?.focus({ preventScroll: true });
-      requestAnimationFrame(() => {
-        if (current()) stage.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { ...detail, intent: "open" } }));
-      });
-    };
-    if (stage.dataset.uiClientState === "ready") {
-      send();
-      return;
-    }
-    const watch = new MutationObserver(() => {
-      const mounted = stage.dataset.uiClientState;
-      if (mounted === "ready") {
-        stop();
-        send();
-      } else if (mounted === "failed" || !stage.isConnected) stop();
-    });
-    const stop = () => {
-      watch.disconnect();
-      if (signedHomeWaits.get(stage) === stop) signedHomeWaits.delete(stage);
-    };
-    signedHomeWaits.set(stage, stop);
-    watch.observe(stage, { attributes: true, attributeFilter: ["data-ui-client-state"] });
-  };
-  const selectSignedHomeTarget = (pane: Pane, plugin: string, owner: string, href: string, selection: Selection) => {
-    const stage = signedHomeStage(paneSurface(pane, plugin) as HTMLElement, owner, href);
-    if (stage) signedHomeSelection(stage, href, selection);
+  // An installed page path binds the homepage reply to the same release as the shell's mount.
+  const signedHomeStage = (mount: HTMLElement, owner: string, path: string) => {
+    const source = mount.dataset.pluginPageSource;
+    if (mount.dataset.installedPlugin !== owner || !source) return null;
+    const url = new URL(path, location.origin);
+    return url.origin === location.origin && new URL(source, location.origin).href === url.href ? mount : null;
   };
   // The mounted main page of the exact release the homepage's reply names, or nothing.
   const nativeHomeMount = (mount: HTMLElement, result: HomeDestination) => {
@@ -663,32 +619,26 @@ export function createOpenings(
       selection = result.selection;
     if (!mount || workspace.removedPlugin(plugin)) return false;
     workspace.state.focusedPaneId = pane.id;
-    if (result.frame_path) {
-      if (typeof result.frame_path !== "string") return false;
-      const url = new URL(result.frame_path, location.origin);
-      if (!signedHomeStage(mount, result.owner_plugin_id, url.href)) return false;
-      openPlugin(plugin);
-      if (selection.panel || result.item_id)
-        selectSignedHomeTarget(
-          workspace.ops.focused(workspace.state),
-          plugin,
-          result.owner_plugin_id,
-          url.href,
-          selection.panel ? { panel: selection.panel } : { itemId: result.item_id },
-        );
-      return true;
-    }
-    const mounted = nativeHomeMount(mount, result);
+    const mounted = result.frame_path === undefined
+      ? nativeHomeMount(mount, result)
+      : typeof result.frame_path === "string" && signedHomeStage(mount, result.owner_plugin_id, result.frame_path);
     if (!mounted) return false;
-    const subview = selection.surface !== mounted.dataset.pluginSurface;
+    // The workbench surface is the stage itself. Only additional main surfaces need a same-contribution preview.
+    const subview = selection.surface !== "workbench";
     if (subview && !ownMain(mounted, selection.surface)) return false;
     if (result.item_id && !subview) {
-      openItem(plugin, result.item_id, result.title);
+      openItem(plugin, result.item_id, result.title, undefined, { focus: true });
       return true;
     }
     openPlugin(plugin);
     if (!selection.panel && !subview) return true;
-    return selectPluginView(workspace.ops.focused(workspace.state), plugin, { ...selection, ...(subview ? { id: result.item_id } : {}) });
+    const target = subview ? { ...selection, id: result.item_id }
+      : { id: selection.id, panel: selection.panel, intent: selection.intent };
+    if (workspace.column === "side") {
+      const tab = workspace.ops.sideFront(workspace.state);
+      return tab?.kind === "pane" && tab.plugin === plugin && !tab.item && selectSideView(tab, target);
+    }
+    return selectPluginView(workspace.ops.focused(workspace.state), plugin, target);
   };
   const homeNavigationFrom = (source: HTMLElement) => {
     const pane = workspace.panes.paneById(source.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane!)!;
@@ -724,10 +674,7 @@ export function createOpenings(
         openPlugin(plugin, selection.id, selection.panel);
         return true;
       }
-      if (!projectOwnSurface(null, plugin, selection, { id: tab!.id, kind: tab!.item ? "item" : "plugin", itemId: tab!.item }))
-        return false;
-      writeSideView(tab!, selection.id);
-      return true;
+      return selectSideView(tab!, selection);
     }
     const pane =
       workspace.panes.paneById(origin.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane!) || workspace.ops.focused(workspace.state);
@@ -747,9 +694,6 @@ export function createOpenings(
     selectItem,
     findTopLevelSurface,
     directoryOf,
-    get openingPluginIntent() {
-      return openingPluginIntent;
-    },
     applyPluginDefault,
     reopenRecord,
     forgetRecord,

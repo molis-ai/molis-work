@@ -1,0 +1,136 @@
+name: Roadmap PR check
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, reopened, synchronize, ready_for_review, converted_to_draft, closed]
+
+permissions: {}
+
+concurrency:
+  group: roadmap-pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Gate A + Gate B on open pull requests targeting main. Runs fast pure-Python checks
+  # on every PR, and full panorama build + review-fingerprint diff when roadmap files change.
+  # Completion also triggers `Roadmap panorama` via `workflow_run` so the live board
+  # refreshes from trusted `main` without needing `pull_request_target`.
+  pr-check:
+    if: github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Default pull_request ref is the synthetic merge commit; depth 2 includes HEAD^1 (base) locally.
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Detect roadmap changes and prepare base tree
+        id: changes
+        run: |
+          base_ref="HEAD^1"
+          changed=$(git diff --name-only "$base_ref" HEAD)
+          echo "base_sha=$(git rev-parse "$base_ref")" >> "$GITHUB_OUTPUT"
+          if printf '%s\n' "$changed" | grep -qE '^(specs/post-anticorruption-roadmap/|tooling/roadmap-panorama/|\.github/workflows/roadmap-(board-sync|pr-check)\.yml$)'; then
+            echo "roadmap=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "roadmap=false" >> "$GITHUB_OUTPUT"
+          fi
+          if printf '%s\n' "$changed" | grep -qx 'specs/post-anticorruption-roadmap/reference/delivery-status.json'; then
+            echo "status_file=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "status_file=false" >> "$GITHUB_OUTPUT"
+          fi
+          git show "$base_ref:specs/post-anticorruption-roadmap/reference/delivery-status.json" > "$RUNNER_TEMP/base-status.json"
+      - uses: actions/setup-node@v6
+        if: steps.changes.outputs.roadmap == 'true'
+        with:
+          node-version: 24.15.0
+      - name: Fetch PR evidence for gate checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROADMAP_CHANGED: ${{ steps.changes.outputs.roadmap }}
+          STATUS_FILE_CHANGED: ${{ steps.changes.outputs.status_file }}
+        run: |
+          python3 -IB tooling/roadmap-panorama/fetch_prs.py \
+            --merged-receipts "$RUNNER_TEMP/merged-receipts.jsonl"
+          if [ "$ROADMAP_CHANGED" = "true" ] || [ "$STATUS_FILE_CHANGED" = "true" ]; then
+            python3 -IB tooling/roadmap-panorama/fetch_prs.py \
+              --open "$RUNNER_TEMP/open-prs.jsonl" \
+              --merged-numbers "$RUNNER_TEMP/merged-prs.jsonl"
+          fi
+      - name: Gate A - validate PR delivery receipt and status table edits
+        run: |
+          head_sha=$(git rev-parse HEAD)
+          python3 -IB tooling/roadmap-panorama/build_data.py \
+            tooling/roadmap-panorama \
+            specs/post-anticorruption-roadmap/reference \
+            "$RUNNER_TEMP/head-data.json" \
+            "$head_sha"
+          python3 -IB - <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+
+          event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text(encoding='utf-8'))
+          pr = event['pull_request']
+          tmp = Path(os.environ['RUNNER_TEMP'])
+          body_file = tmp / 'pr-body.txt'
+          body_file.write_text(pr.get('body') or '', encoding='utf-8')
+
+          cmd = [
+              sys.executable, '-IB', 'tooling/roadmap-panorama/pr_gate.py', 'check-pr',
+              '--roadmap', 'specs/post-anticorruption-roadmap',
+              '--data', str(tmp / 'head-data.json'),
+              '--pr-number', str(pr['number']),
+              '--pr-title', pr.get('title') or '',
+              '--pr-branch', (pr.get('head') or {}).get('ref') or '',
+              '--pr-body-file', str(body_file),
+              '--pr-draft', 'true' if pr.get('draft') else 'false',
+              '--merged-receipts', str(tmp / 'merged-receipts.jsonl'),
+              '--base-status-file', str(tmp / 'base-status.json'),
+          ]
+          merged_file = tmp / 'merged-prs.jsonl'
+          if merged_file.exists():
+              cmd.extend(['--merged-prs', str(merged_file)])
+          sys.exit(subprocess.call(cmd))
+          PY
+      - name: Gate B and panorama self-tests (when roadmap files changed)
+        if: steps.changes.outputs.roadmap == 'true'
+        env:
+          BASE_SHA: ${{ steps.changes.outputs.base_sha }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/base-tree"
+          git archive "$BASE_SHA" -- tooling/roadmap-panorama specs/post-anticorruption-roadmap | tar -x -C "$RUNNER_TEMP/base-tree"
+          python3 -IB "$RUNNER_TEMP/base-tree/tooling/roadmap-panorama/build_data.py" \
+            "$RUNNER_TEMP/base-tree/tooling/roadmap-panorama" \
+            "$RUNNER_TEMP/base-tree/specs/post-anticorruption-roadmap/reference" \
+            "$RUNNER_TEMP/base-data.json" \
+            "$BASE_SHA"
+          python3 -IB tooling/roadmap-panorama/pr_gate.py check-reviews \
+            --base-data "$RUNNER_TEMP/base-data.json" \
+            --head-data "$RUNNER_TEMP/head-data.json"
+          sh tooling/roadmap-panorama/render.sh \
+            "$RUNNER_TEMP/open-prs.jsonl" \
+            "$RUNNER_TEMP/site" \
+            "$RUNNER_TEMP/merged-prs.jsonl" \
+            "$RUNNER_TEMP/merged-receipts.jsonl"
+          python3 -B -m unittest discover -s tooling/roadmap-panorama -p 'test_*.py'
+          PANORAMA_HTML="$RUNNER_TEMP/site/index.html" \
+          PANORAMA_STATUS_JSON="$RUNNER_TEMP/site/status.json" \
+          node --test tooling/roadmap-panorama/status.test.cjs
+
+  # Lightweight signal so `Roadmap panorama` refreshes via `workflow_run` when an unmerged PR
+  # is closed (dropping its open claim) or a merged PR body is edited (post-merge receipt fix).
+  # Merged PR close events skip both jobs because `push` to `main` already triggers a refresh.
+  pr-refresh-signal:
+    if: >-
+      (github.event.action == 'closed' && !github.event.pull_request.merged) ||
+      (github.event.action == 'edited' && github.event.pull_request.merged)
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Signal trusted panorama refresh
+        run: echo "Signaling Roadmap panorama refresh via workflow_run."

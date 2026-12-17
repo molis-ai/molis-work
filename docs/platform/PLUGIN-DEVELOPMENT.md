@@ -176,6 +176,14 @@ host.openItem(host.pluginId, article.id, article.title)
 
 安装单、连接卡、已声明的插件位和评审槽继续使用[宿主控件](UI-PLATFORM.md#原处卡片与定位)。插件只需预留位置。
 
+### 输入框里的分组选择
+
+页面通过 `@molis-ai/molis-work-plugin-sdk/page-globals` 的 `ComposerOptions.mentionChoices(query, signal)` 增加一组或多组 `@` 选项。空查询也会调用，异步加载要响应取消。返回 `Promise<readonly ComposerChoiceMention[]>`，每行提供 `title`、`hint`、`group`、`icon` 和 `pick()`，可用 `disabled: true` 禁止选择。选中可用项时调用 `pick()`，不会把选项名称写进正文。需要插入文字时用已有的 `mentions`。
+
+`chip()` 返回 `ComposerChip` 或 `null`。可用 `kind: "folder"` 显示文件夹，`name` 为名称，`source` 为范围，`remove.label` 和 `remove.run()` 负责移除。省略 `kind` 沿用命令样式，也可以显式指定 `"command"`。设计系统的 `renderComposerFolderChip(name, scope, removeLabel)` 只渲染这个标记。
+
+选择和标记只管理本页交互，不能授予目录权限。工作台的助理仅接受本人发送或回答时选定的 `workspace_id`。插件页不能替本人选择、回答目录问题或调用 `works.handoff`。见 [Agent 轮次的目录与交接](PROLOGUE-AI.md#one-round-folders)。
+
 ## 成果类型声明
 
 写进成果库的类型要在 Manifest 的 `artifacts.produces` 声明，并满足下面几条（成果库只收人要留存、引用的固定版本，见 [Artifacts 模块](../modules/artifacts.md)）。规则在 `packages/plugin-sdk/src/artifact-declarations.ts`，由 `parsePluginManifest` 在解析时检查，所以 `definePlugin`、命令行 `pack` 与 `create`、Runtime 的安装与内容替换、本地开发加载走的是同一份；不满足时一次报出全部问题（`plugin.declaration_invalid`，Runtime 安装包成 `plugin.manifest_invalid`）。
@@ -302,7 +310,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 - `file_handlers`：Opt-In 声明本插件可处理的文件扩展名/类型，由工作台文件拖放与导入入口统一发现并分发（不按插件名硬编码）。
 - `ui.icon` 可指向包内 SVG。插件图标和服务标识共用 [C-05 清洗规则](../system/SECURITY-INVARIANTS.md#c-05插件包内-svg-图标与服务标识)。颜色直接写在属性上，样式表和 `style` 属性会被移除。支持线性和径向渐变，`fill`、`stroke` 可写 `url(#id)`，渐变可用 `href="#id"` 继承同一文件中的渐变。
 - `toolbar_actions`：Opt-In 声明挂到顶栏的插件快捷动作入口，由工作台按声明动态呈现；其余多插件聚合场景由现有动作角色、`services.due`、`ui.views` 与 `settings_entries` 承担。
-- `market.category`（8 类）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）供市场分类与依赖联动使用。
+- `market.category`（8 类，不写时市场列在「其他」）、`dependencies`（`enable_with` 随启用、`optional`、给人看的 `reason`）供市场分类与依赖联动使用。
 - 在个人空间固定一版供项目引用时，JSON 对象可以使用 [SDK 笔记示例](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy)。官方、创作台和外装插件都用 Manifest 的 `plugin_uuid` 标识主人。`definePublishedKind` 一次给出动作、`artifacts.produces` 和 `push.kinds` 中对应的声明。只把可带走的字段写进快照，凭据、投票等绑定留在本地。
 - 已有成果动作或二进制内容按[发布声明](../../specs/unified-partition-plugins/spec.md#push-declaration)填写。每个 `kind` 只列一次，固定、预览、另存分别引用本插件的 `pin_action`、`preview_action`、`continue_action`。固定动作的 `subject_kinds` 必须包含该类型。写动作声明 `scheduling: "concurrent"`，提交前调用 `caller.beforeEffect`。同一另存请求重放返回已有对象，并保留后续编辑。
 - JSON 的 `local_refs` 按 `path` 声明局部字段。`on_push: "strip"` 去掉字段，`on_push: "remap"` 把 `{ kind, id }` 数组换为血缘编号。打开时只显示同时发布到该项目的关联，未发布或已撤回的位置为 `null`。原编号的对应关系留在主人库中。
@@ -409,7 +417,11 @@ The person’s project page can collect a full `source_context` from each visibl
 
 列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
 
+从首页打开记录时，工作台核对当前安装和对象读取器返回的 `open.surface`。默认主区会收到 `molis-work:select-item` 的 `detail.itemId`，记录标题用作标签名。指向同一贡献声明的其他主区时，目标框从 `detail.view` 取得记录 ID。页面就绪后再聚焦对应记录。
+
 一个入口需要多个主区时，列出 `stage_surfaces` 中的表面名。通过 `host.openView({ surface, id })` 打开指定主区，它在自己的框里显示并取得焦点；左侧目录仍按插件列出条目（见[工作台目录](#workbench-directory)）。预览随标签关闭而释放，重新打开时从当前安装的声明创建新框。
+
+用 `stage_data.frame_assets` 声明素材列表的首次查询参数（无参数时写 `{}`，参数名必须在 `input` 或 `read_input` 中）。声明后，其他页面可以在来源页未打开时选择它提供的素材。读操作按 `UiStageProjection` 返回 `frame_assets.items` 与可选的下一页输入 `next_input`。每次使用都向原安装重新读取，来源标识由工作台签发。连接选择器只接受本页最近一次读取中 `connection_slots` 提供的 `slot_id` 与 `record_key` 组合。
 
 用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 
@@ -482,12 +494,12 @@ export function requireNote<T>(note: T | null): T {
 这个错误的码是 `notes.not_found`，类别是 `not_found`，经过 SDK 的 HTTP 映射得到 404。公共词条的编号是 `common.error.not-found`。类别和词条的拼写可以不同，按[公共词条表](../../packages/contracts/src/platform/actions.ts)写完整编号，禁止用类别拼接。
 
 - **归属。** 码用小写的 `<主人>.<原因>`，前缀用自己的包名，内置插件目录名中的连字符换成下划线。可以在主人后加一段分组，如 `goals.event.version_conflict`。声明时校验前缀、原因和类别。`actions.*` 归平台，先查 [ACTION_ERROR_KINDS](../../packages/contracts/src/platform/action-errors.ts)，只能使用已有平台码。如需抛出平台错误，用 `new ActionError("actions.missing", "Action was not found", { text_key: "common.error.not-found" })`。
-- **抛出。** `defineErrorCodes` 返回的抛错函数是 `(message, text, details?)`：第一个参数是英文诊断说明，第二个是给人看的 `{ key, args }`，第三个 `details` 只放允许交给调用方的业务数据。没有专门的话就写该类别的公共句（如 `common.error.not-found`）。使用 SDK 返回的 `ActionError`，部分宿主入口靠它识别带码失败。自建错误子类可能丢掉具体原因。
+- **抛出。** `defineErrorCodes` 返回的抛错函数是 `(message, text, details?, recovery?)`：第一个参数是英文诊断说明，第二个是给人看的 `{ key, args }`，第三个 `details` 只放允许交给调用方的业务数据，第四个 `recovery` 只在同一个码下某一种原因要换下一步时才写（见下文「词条」）。没有专门的话就写该类别的公共句（如 `common.error.not-found`）。使用 SDK 返回的 `ActionError`，部分宿主入口靠它识别带码失败。自建错误子类可能丢掉具体原因。
 - **下一步。** 一个码的含义本身就意味着人接下来能做什么时，在声明时写上：`defineErrorCodes("notes", { save_failed: "internal" }, { save_failed: "retry_save" })`。可选的步骤是 `retry`（重做是安全的，什么都还没做）、`retry_save`（回答还在，只重新保存）、`check_result`（不知道做没做成，先核对）、`open_model_settings`、`reconnect`、`adjust_materials`。平台码自带它们的步骤：结果未知是 `check_result`，缺连接是 `reconnect`，没有可用的文字模型用 `actions.model_required` 加公共句 `common.error.model-required`，它会让页面给出「打开模型设置」。页面只显示错误点名的步骤，不从文字猜。
-- **传递。** 转交已有错误时保留原错误。重新用译文构造错误会丢失词条、参数和原始归属。宿主交给插件的拒绝（平台服务的报错、宿主替插件调模型的失败）原样抛出，或用 `actionErrorResponse` 原样从路由答出，仍按宿主的话显示；改过字段或重新构造的就只算插件自己的。插件自己点名平台词条（`workbench.*`、不在共享拒绝句里的 `common.*`），到达宿主时就换成同类的公共句。把 `kind` 到 HTTP 状态的转换留给 [SDK](../../packages/plugin-sdk/src/errors.ts)，插件和路由不另写映射表。
+- **传递。** 转交已有错误时保留原错误。重新用译文构造错误会丢失词条、参数和原始归属。宿主交给插件的拒绝（平台服务的报错、宿主替插件调模型的失败）原样抛出，或用 `actionErrorResponse` 原样从路由答出，仍按宿主的话显示；改过字段或重新构造的就只算插件自己的。插件自己点名平台词条（`workbench.*`、不在共享拒绝句里的 `common.*`），到达宿主时就换成同类的公共句。插件自己的失败（含路由直接答出的错误体）只说它点名的自己的话、共享拒绝句或同类公共句。即使它带着平台码（如 `account.login_required`、`actions.plugin_disabled`）或模型原因，宿主也不替它说登录过期、插件已停用、模型密钥无效这类平台的话，也不补「打开模型设置」等平台步骤。要让人看到这些，原样传回宿主交给你的拒绝：抛出、用 `actionErrorResponse` 答出、经 `bindPluginActionRoute` 答出都可以；或者用自己的词条和 `recovery`。把 `kind` 到 HTTP 状态的转换留给 [SDK](../../packages/plugin-sdk/src/errors.ts)，插件和路由不另写映射表。
 - **没有 kind 的错误**：带我们格式的码（`<主人>.<原因>`）但没人给 kind，按调用者的错误处理，400；没有码、码不是我们的格式（例如系统错误码 `ENOENT`），或根本不是 Error，按内部失败处理，500，响应体的码是 `actions.execution_failed`。调用者写错了才会遇到的情形要先给它一个自己的码（kind `invalid`），别靠 500。动作的可用性对象（`{ available: false, code, reason, kind? }`）也可由主人给 kind；内核的动作与 typed 派发、SDK 的 owner 绑定在抛 `ActionError` 时保留它。Pages、PPT、Dataset、Form 的「当前环境不能发出成果」带 `conflict`，回答 409，原稿保留。没有 kind 的对象仍按主人码的默认 invalid（400）或平台表（例如 `actions.connection_required` 503）处理。
-- **响应体。** SDK 的 `ActionErrorBody` 保留 `error`、`code` 和可用的 `details`、`text_key`、`text_args`、`recovery`。可查到诊断记录时，宿主可以附上 `call_id`。**按 kind 答的入口**：宿主自身的 JSON 入口（如 `knowledge-http.ts`）通过 `dispatchNativePluginJsonHttp` 分发，默认按错误 kind 映射状态码；SDK 的 `bindPluginActionRoute`，Runtime 插件的路由用它兑现动作：动作抛出的错误按它自己的 kind 答，没有我们的码的错误答 500 `actions.execution_failed`，路由自己的请求映射函数拒绝了请求答 400 `actions.input_invalid`（带着映射函数的那句话）；不经它、自己写 `handle` 的路由，处理器抛出的带码错误由 Plugin Runtime 的路由派发按 kind 答（BL-404，不用自己写 catch），没有码的交给 Host 答通用句子，不带原消息；还有 Plugin Runtime 路由器自己的拒绝，用的是动作层已有的码和句子：没有路由要的权限 403 `actions.forbidden`，本项目没有启用该插件 403 `actions.plugin_disabled`（页面外层对「这个项目没有启用这个插件」答的也是它），插件未运行 503 `actions.plugin_unavailable`，声明了路由却没有处理器 500 `actions.execution_failed`。Host 自己的几个入口同样按 kind 答（成果入口还在这一个地方把消息翻成当前语言，`/api/project-references/`，设置页的项目插件开关），Host 对 Host、Origin、控制令牌检查的拒绝统一是 `host.request_refused`（403，不说哪一项没过）；读不出请求体也是同样的错误：`actions.input_invalid`（400）、`actions.input_too_large`（413）。
-- **词条。** 选择自己 `ui.locales.text_prefix` 下的词条，或合同中 `pluginMayNameTextKey` 接受的共享拒绝句，如每类错误的公共句、场景不匹配和输入不合合同的提示。参数是数据：文字、数字，或 SDK 的 `listArg(items)`、`numberArg`、`dateArg`，由显示的出口按读者的语言排版，抛错处不先排版（抛错的进程可能没有语言上下文，也不知道谁来读）。同一个码下原因不止一种、某一种需要别的下一步时，抛错处可以传第四个参数 `recovery`。声明语言中的参数名必须一致，删除最后一处引用时同时删除各语言的词条。
+- **响应体。** SDK 的 `ActionErrorBody` 保留 `error`、`code` 和可用的 `details`、`text_key`、`text_args`、`recovery`。可查到诊断记录时，宿主可以附上 `call_id`。**按 kind 答的入口**：宿主自身的 JSON 入口（如 `knowledge-http.ts`）通过 `dispatchNativePluginJsonHttp` 分发，默认按错误 kind 映射状态码；SDK 的 `bindPluginActionRoute`，Runtime 插件的路由用它兑现动作：动作抛出的错误按它自己的 kind 答，没有我们的码的错误答 500 `actions.execution_failed`，路由自己的请求映射函数拒绝了请求答 400 `actions.input_invalid`，配公共句 `common.error.invalid`，不带映射函数的原话（映射函数抛的是带码错误时，按它自己的码答）；不经它、自己写 `handle` 的路由，处理器抛出的带码错误由 Plugin Runtime 的路由派发按 kind 答（BL-404，不用自己写 catch），没有码的交给 Host 答通用句子，不带原消息；还有 Plugin Runtime 路由器自己的拒绝，用的是动作层已有的码和句子：没有路由要的权限 403 `actions.forbidden`，本项目没有启用该插件 403 `actions.plugin_disabled`（页面外层对「这个项目没有启用这个插件」答的也是它），插件未运行 503 `actions.plugin_unavailable`，声明了路由却没有处理器 500 `actions.execution_failed`。Host 自己的几个入口同样按 kind 答（成果入口还在这一个地方把消息翻成当前语言，`/api/project-references/`，设置页的项目插件开关），Host 对 Host、Origin、控制令牌检查的拒绝统一是 `host.request_refused`（403，不说哪一项没过）；读不出请求体也是同样的错误：`actions.input_invalid`（400）、`actions.input_too_large`（413）。
+- **词条。** 选择自己 `ui.locales.text_prefix` 下的词条，或合同中 `pluginMayNameTextKey` 接受的共享拒绝句，如每类错误的公共句、场景不匹配和输入不合合同的提示。参数是数据：文字、数字，或 SDK 的 `listArg(items)`、`numberArg(value, style?)`、`dateArg(at, style, options?)`（第二个参数选日期的写法，如 `"date"`、`"datetime"`、`"relative"`；第三个可选参数给时区），由显示的出口按读者的语言排版，抛错处不先排版（抛错的进程可能没有语言上下文，也不知道谁来读）。同一个码下原因不止一种、某一种需要别的下一步时，抛错处可以传第四个参数 `recovery`。声明语言中的参数名必须一致，删除最后一处引用时同时删除各语言的词条。
 - **显示。** 宿主按实际调用的插件身份取词，不信错误体自报的归属。对人和 MCP 客户端，优先显示获准的词条，缺失时按错误码找公共句，再用通用句。排错用错误码与可查的诊断编号，不把原始异常、内部路径、密钥或用户原文写进诊断。说明（message）只给开发者看，任何出口都不显示它，也不按语言猜测替换。每个抛错处都要带词条（类型上必填：抛错函数的第二个参数、`ActionError` 的 `text_key`），见[代码质量规范第 9 节](../system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)。
 - **调用方。** 按结构化的 `code` 和业务事实决定下一步。跨包时按字段读取，避免依赖同一份类定义。需要还原 HTTP 错误时用 `actionErrorFromResponse(status, body)`。读失败不能当作对象缺失，写入丢了回执要[先核对结果](UI-PLATFORM.md#浏览器请求)。用[动作错误测试](../../tests/action-error-model.test.ts)核对错误码、状态和词条归属，再换语言验证页面与 MCP 的实际显示。
 
@@ -711,12 +723,12 @@ Manifest 顶层不写 `kind`。提供代码入口的插件用代码包，声明�
 
 ### 在同一插件中提供服务、来源和动作
 
-`connection_services` 声明插件带来哪些服务，平台据此在「设置 › 服务连接」展示登录方式。
+`connection_services` 声明插件带来哪些服务，平台据此在「设置 › 外部连接」展示登录方式。
 `connections.slots` 声明插件需要哪个服务的账号，具体账号由本人选择。只需要已有服务的账号时，槽里引用它的 `service_id`，不要再登记同名服务。插件自带服务又通过槽使用它时，两处都要写。登记服务本身不授予账号访问权。
 
 来源和网页搜索也可以在 `integrations` 里引用其他插件登记的服务。请求地址和凭据规则取自 Home 的服务登记，读取方法由使用方声明。每个服务只能登记一个网页搜索实现。更换搜索插件后，本人要重新选择默认搜索来源。文档导入仍需在本插件里声明服务和支持的连接方式。
 
-Home 保存服务声明、各语言文案和登记插件。停用插件或关闭分区不影响其他使用方。卸载会取消进行中的授权，已有账号、凭据和服务保留到最后一个账号断开。期间原插件可重新接手，其他插件不能登记同名服务。本人为每个使用方分别选账号，Agent 沿用已有授权。服务的请求来源、账号来源、租户、凭据形式、刷新方式、OAuth 或 MCP 地址变更时，已有账号暂停使用。本人在「设置 › 服务连接」核对原值和新值并确认后即可继续使用。缺少确认记录的账号也在这里确认，无需重新登录。
+Home 保存服务声明、各语言文案和登记插件。停用插件或关闭分区不影响其他使用方。卸载会取消进行中的授权，已有账号、凭据和服务保留到最后一个账号断开。期间原插件可重新接手，其他插件不能登记同名服务。本人为每个使用方分别选账号，Agent 沿用已有授权。服务的请求来源、账号来源、租户、凭据形式、刷新方式、OAuth 或 MCP 地址变更时，已有账号暂停使用。本人在「设置 › 外部连接」核对原值和新值并确认后即可继续使用。缺少确认记录的账号也在这里确认，无需重新登录。
 
 以[本地样例](../../examples/plugin-sample/)为例。在 `connection_services` 声明服务及其认证方式，在 `integrations` 写 `{ integration_id: "sample-results", kind: "source", service_id: "sample-notes" }`。前一个 ID 用来找实现，后一个 ID 指向服务。把查询写进同一份 Manifest 的 `actions`，把处理器和来源放进同一次启动的返回值。
 
@@ -1042,7 +1054,7 @@ Projects 的同步生命周期只在可信 Host 预留许可 `authorizeLifecycle
 "connections": { "slots": [{ "slot_id": "github", "service_id": "github", "reason": "读取本人的 GitHub 通知" }] }
 ```
 
-`service_id` 对应 Home 已登记的服务。每个服务 ID 只由一个插件登记，多个插件可以在槽里引用同一个 ID。服务包括 GitHub、Gmail、Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com、Cloudflare，以及按租户分地址的 Salesforce、Jira、Confluence——绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不走槽请求。没有权限的槽、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「服务连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
+`service_id` 对应 Home 已登记的服务。每个服务 ID 只由一个插件登记，多个插件可以在槽里引用同一个 ID。服务包括 GitHub、Gmail、Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com、Cloudflare，以及按租户分地址的 Salesforce、Jira、Confluence——绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不走槽请求。没有权限的槽、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「外部连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
 
 一条记录一个账号（例如每个订阅来源各用一个账号）时，槽写 `"binding": "per_record"`：人在某个项目里为插件的一条记录选账号（`connectors.plugin_slot.record.bind`，只对 `user`，项目取调用上下文），插件发请求时写 `record_key`（至多 128 个字符，不含 `/`、`:` 和控制字符），只在本项目的调用里有效；`describe(slot_id, record_key)` 读有没有绑、账号显示名和状态，看不到是哪条连接；插件删记录时用 `release(slot_id, record_key)` 解除，之后这条记录的请求不带凭据。插件不能绑账号。不写 `binding` 就是按安装（`installation`）：一个安装一个账号，各项目共用。绑了 OAuth 账号的请求得到 401 时，宿主刷新一次令牌、把同一个请求重发一次；第二次还是 401 就原样交回，插件看到的只有 `status`，看不到令牌。
 

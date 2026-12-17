@@ -18,7 +18,7 @@
     "form.ai.binding-changed": "模型或连接已更换，题目未保存，你的回答还在。若要重新调用模型，请再次点击「AI 生成题目」，可能会产生费用。",
     "form.ai.cannot-draw": "这里画不出补充问题，请把要求写得更具体后重试",
     "form.ai.draft": "AI 生成题目",
-    "form.ai.no-model": "还没有可用的文字模型，到「设置 › 模型」或「设置 › 服务连接」检查一下就可以继续。",
+    "form.ai.no-model": "还没有可用的文字模型，到「设置 › 模型」或「设置 › 外部连接」检查一下就可以继续。",
     "form.ai.open-settings": "打开模型设置",
     "form.ai.prompt-label": "题目或给 AI 的说明",
     "form.ai.prompt-placeholder": "例如：你最常用的工具是什么",

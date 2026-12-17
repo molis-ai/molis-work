@@ -20,9 +20,9 @@
 
 ## 发布
 
-路线书、生成器或本工作流的改动合入 main 后，GitHub Actions 读取同一提交的批次与依赖，取得开放 PR，生成并测试 HTML，更新 gh-pages 上的 index.html，再请求并核对 Pages 构建。开放 PR 证据另按小时刷新。需要重试时，在 [Roadmap panorama](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-board-sync.yml) 的 main 分支选择 Run workflow。生成失败会保留上次成功发布的页面。
+任意提交合入 main（`push`），或指向 main 的 PR 发生开关、转 Ready、编辑回执等事件并完成 [Roadmap PR check](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-pr-check.yml)（经 `workflow_run` 通知，无需放宽公开仓 `pull_request_target` 限制）时，GitHub Actions 均从受信任的 main 分支读取最新路线书，拉取开放 PR 与切分点（`receipt-cutoff.json`）后的已合 PR 回执，生成并测试 `index.html` 与 `status.json`，有实质变化时更新 `gh-pages` 并请求 Pages 构建。每小时定时刷新留作兜底。需要重试时，在 [Roadmap panorama](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-board-sync.yml) 的 main 分支选择 Run workflow。生成失败会保留上次成功发布的页面。
 
-交付结果只在[交付状态表](../../specs/post-anticorruption-roadmap/reference/delivery-status.json)登记一次。生成器用 GitHub 核实各行的 PR 已合入 main，并根据开放 PR 标识在途工作。交付顺序、依赖图和轨道表直接显示同一项的进度、开工条件与 PR。批次卡汇总已合入数量。未登记的开放 PR 在对应项提醒，表中声称合入但未经 GitHub 核实的显示“待核实”。批次正文不作进度输入。[历史认领板](https://github.com/molis-ai/molis-work/issues/1743)已关闭。
+历史基线与手工状态（`暂停`、`无需处理`）保留在[交付状态表](../../specs/post-anticorruption-roadmap/reference/delivery-status.json)；日常交付 PR 不再手改该文件，改为在 PR 正文末尾填写 `<!-- delivery ... -->` 结构化回执，由 PR 门禁（`pr_gate.py`）校验、合入 main 后自动结算，合后纠偏直接 `gh pr edit` 即可。本地实时查询请运行 `pnpm roadmap:status [交付号]`（或读 `gh-pages` 的 `status.json`）。批次正文不作进度输入。[历史认领板](https://github.com/molis-ai/molis-work/issues/1743)已关闭。
 
 批次文件与逐项表中的明确前置随源码更新。展开交付项可查看外部前置已经具备的部分、还要等的条件和对应证据。[外部前置逐项核对](../../specs/post-anticorruption-roadmap/reference/external-prerequisites.md) · [依赖读取与复核](./DEPENDENCIES.md)
 
@@ -32,11 +32,11 @@
 
 ```sh
 out=$(mktemp -d)
-gh api --paginate 'repos/molis-ai/molis-work/pulls?state=open&base=main&per_page=100' \
-  --jq '.[] | {number,title,branch:.head.ref,login:.user.login,isDraft:.draft}' > "$out/open-prs.jsonl"
-gh api --paginate 'repos/molis-ai/molis-work/pulls?state=closed&base=main&per_page=100' \
-  --jq '.[] | select(.merged_at) | {number}' > "$out/merged-prs.jsonl"
-sh tooling/roadmap-panorama/render.sh "$out/open-prs.jsonl" "$out/site" "$out/merged-prs.jsonl"
+python3 -IB tooling/roadmap-panorama/fetch_prs.py \
+  --open "$out/open-prs.jsonl" \
+  --merged-numbers "$out/merged-prs.jsonl" \
+  --merged-receipts "$out/merged-receipts.jsonl"
+sh tooling/roadmap-panorama/render.sh "$out/open-prs.jsonl" "$out/site" "$out/merged-prs.jsonl" "$out/merged-receipts.jsonl"
 python3 -B -m unittest discover -s tooling/roadmap-panorama -p 'test_*.py'
-PANORAMA_HTML="$out/site/index.html" node --test tooling/roadmap-panorama/status.test.cjs
+PANORAMA_HTML="$out/site/index.html" PANORAMA_STATUS_JSON="$out/site/status.json" node --test tooling/roadmap-panorama/status.test.cjs
 ```

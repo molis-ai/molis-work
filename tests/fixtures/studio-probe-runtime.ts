@@ -13,7 +13,7 @@ export function studioProbeRuntime(home: string) {
   const capabilities = Object.fromEntries(Object.keys(emptyCapabilityMatrix()).map(key => [key, "supported"]));
   const host = new AgentHost({ prompts: homePrompts(home), permissions: testPermissionService() });
   host.register({
-    descriptor: { runtime_id: "prologue", display_name: "probe", provider_version: "1.0.0", capabilities, supports_workspace_none: true, supports_workspace_business: true, supports_action_tools: true },
+    descriptor: { runtime_id: "prologue", display_name: "probe", provider_version: "1.0.0", capabilities, supports_action_tools: true },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     async createSession(input: Record<string, unknown>) { sessions.push(input); return { session_id: `session-${sessions.length}`, runtime_id: "prologue" }; },
     async readSession(session: { session_id: string }) {

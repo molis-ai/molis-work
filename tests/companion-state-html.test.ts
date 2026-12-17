@@ -15,11 +15,11 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
+import { shownDiff } from "./diff-browser.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
-// specs/archive/repository-anti-corruption/privileges.md PG-062 (C7, the plugin half): Diff draws its own `/state` answer for a
-// page, in the page's language, with their own words; the Host no longer decorates their route results.
+// PG-062. Diff owns its words and its comparison. The page receives data and renders it in its own browser.
 
 const SOURCE = "ed2c566f-e8cf-4967-ab3d-74c8b30ce39b", ACTOR = "tester", HAN = /[一-鿿]/;
 const type = { artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1 };
@@ -84,53 +84,61 @@ async function withPlatform(run: (project: Platform) => Promise<void>) {
 
 const diffState = { ...diffActions.state, provider_id: DIFF_PLUGIN_ID };
 
-test("PG062-01, PG062-02: a page's diff.state carries the plugin's own markup, in the page's language", async () => {
+test("PG062-01, PG062-02: Diff sends data and its browser shows the comparison in the page language", async () => {
   await withPlatform(async project => {
-    // Nothing bound yet: it answers with its own empty block.
+    // With no binding, the browser renders an empty comparison from the waiting state.
     for (const locale of ["zh", "en"] as const) {
-      const diff = await project.invoke<{ view: DiffView; html: string }>(diffState, { locale });
+      const diff = await project.invoke<{ view: DiffView }>(diffState, { locale });
+      assert.deepEqual(Object.keys(diff), ["view"]);
+      const html = await shownDiff(locale, diff.view);
       assert.equal(diff.view.message, "先在侧栏「资料」阅读器里分别固定「对比前」和「对比后」，这里就会显示两者的差异");
       const message = locale === "en" ? "Pin a “Before” and “After” version in the Materials reader first to view their differences here" : diff.view.message;
-      assert.equal(diff.html, renderDiff({ labels: DIFF_LABELS, view: { ...diff.view, message }, primitives: diffPrimitives(locale) }));
-      assert.match(diff.html, /#icon-git-compare/);
+      assert.equal(html, renderDiff({ labels: DIFF_LABELS, view: { ...diff.view, message }, primitives: diffPrimitives(locale) }));
+      assert.match(html, /#icon-git-compare/);
     }
     project.pinBefore("original <b>\n"); project.publish("changed <b>\n");
     for (const locale of ["zh", "en"] as const) {
-      const diff = await project.invoke<{ view: DiffView; html: string }>(diffState, { locale });
+      const diff = await project.invoke<{ view: DiffView }>(diffState, { locale });
+      assert.deepEqual(Object.keys(diff), ["view"]);
+      const html = await shownDiff(locale, diff.view);
       assert.equal(diff.view.phase, "ready");
-      assert.equal(diff.html, renderDiff({ labels: DIFF_LABELS, view: diff.view, primitives: diffPrimitives(locale) }), `diff.state draws the same comparison the Host drew (${locale})`);
-      assert.match(diff.html, /original &lt;b&gt;/); assert.doesNotMatch(diff.html, /original <b>/, "a line's text is escaped");
-      if (locale === "en") assert.doesNotMatch(diff.html.replace(/<[^>]*>/g, ""), HAN, "the English page gets English words");
+      assert.equal(html, renderDiff({ labels: DIFF_LABELS, view: diff.view, primitives: diffPrimitives(locale) }), `diff.state keeps the comparison and escapes each line (${locale})`);
+      assert.match(html, /original &lt;b&gt;/); assert.doesNotMatch(html, /original <b>/, "a line's text is escaped");
+      if (locale === "en") assert.doesNotMatch(html.replace(/<[^>]*>/g, ""), HAN, "the English page gets English words");
     }
-    // Coding's and Git's pages read it through their consumer declarations, so the call reaches them as a plugin's (#1018):
-    // the same markup in the page's language, where the Host used to draw it.
-    for (const definition of [diffState]) for (const locale of ["zh", "en"] as const) {
-      const page = await project.invoke<{ html: string }>(definition, { locale });
-      const consumed = await project.invoke<{ html: string }>(definition, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, locale });
-      assert.equal(consumed.html, page.html, `${definition.capability_id} draws the same markup for a consuming plugin's page (${locale})`);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const page = await project.invoke<{ view: DiffView }>(diffState, { locale });
+      const consumed = await project.invoke<{ view: DiffView }>(diffState, { audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, locale });
+      assert.deepEqual(consumed, page, "the consuming plugin receives the same comparison without markup");
     }
 
     project.publish("changed <b>\n", "another-workspace");
-    const chinese = await project.invoke<{ view: DiffView; html: string }>(diffState, { locale: "zh" });
-    const english = await project.invoke<{ view: DiffView; html: string }>(diffState, { locale: "en" });
-    assert.deepEqual(english.view, chinese.view, "the localized HTML does not change the comparison result");
+    const chinese = await project.invoke<{ view: DiffView }>(diffState, { locale: "zh" });
+    const english = await project.invoke<{ view: DiffView }>(diffState, { locale: "en" });
+    assert.deepEqual(english.view, chinese.view, "the language of the requesting page does not change the comparison result");
     assert.deepEqual([english.view.mismatch, english.view.rows, english.view.before?.workspace_id, english.view.after?.workspace_id,
       english.view.message, english.view.recovery], [true, [], "ws", "another-workspace", "这两个文件版本来自不同的项目文件夹，无法直接对比", "回到文件阅读区，重新固定对比前和对比后"]);
-    assert.match(chinese.html, /这两个文件版本来自不同的项目文件夹，不能直接对比<\/strong><p>回到文件阅读区，重新固定对比前和对比后/);
-    assert.match(english.html, /These two file versions come from different project folders and can’t be compared<\/strong><p>Go back to the file reader and pin a before and an after again/);
+    assert.match(await shownDiff("zh", chinese.view), /这两个文件版本来自不同的项目文件夹，不能直接对比<\/strong><p>回到文件阅读区，重新固定对比前和对比后/);
+    assert.match(await shownDiff("en", english.view), /These two file versions come from different project folders and can’t be compared<\/strong><p>Go back to the file reader and pin a before and an after again/);
   });
 });
 
-test("PG062-03: a model, a workflow or an MCP client reads the view alone, and its output declares the optional markup (V-16)", async () => {
+test("PG062-03: a model, a workflow or an MCP client reads the view alone, and its output declares only structured data (V-16)", async () => {
   for (const definition of [diffActions.state]) {
     const schema = definition.action.output_schema as { properties: Record<string, unknown>; required: readonly string[] };
-    assert.deepEqual(schema.properties.html, { type: "string" }); assert.deepEqual(schema.required, ["view"]);
+    assert.deepEqual(Object.keys(schema.properties), ["view"]); assert.deepEqual(schema.required, ["view"]);
   }
   await withPlatform(async project => {
-    project.pinBefore("a\n"); project.publish("b\n");
-    for (const audience of ["agent", "workflow", "mcp"] as const) for (const definition of [diffState]) {
-      const result = await project.invoke<Record<string, unknown>>(definition, { audience, locale: "en" });
-      assert.deepEqual(Object.keys(result), ["view"], `${definition.capability_id} for ${audience} carries no page markup`);
+    for (const phase of ["waiting", "ready"] as const) {
+      if (phase === "ready") { project.pinBefore("a\n"); project.publish("b\n"); }
+      const { view } = await project.invoke<{ view: DiffView }>(diffState, { locale: "en" });
+      const { display, ...facts } = view;
+      assert.equal(facts.phase, phase);
+      if (phase === "waiting") assert.ok(display?.message);
+      for (const audience of ["agent", "workflow", "mcp"] as const) {
+        const result = await project.invoke<{ view: DiffView }>(diffState, { audience, locale: "en" });
+        assert.deepEqual(result, { view: facts }, `${diffState.capability_id} for ${audience} preserves only the facts`);
+      }
     }
   });
 });

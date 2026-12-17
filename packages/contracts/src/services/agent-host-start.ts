@@ -16,7 +16,7 @@ import type { SkillSelection } from "./agent-definitions.js";
 import type { AgentActionOffer } from "./agent-host-offers.js";
 import type { AgentRecalledMemory } from "./agent-host-memory.js";
 import type { AgentSessionRef } from "./agent-host-runtime.js";
-import type { AgentDelegationSubject, AgentDelegationTargetOwner, AgentExactDelegationScope } from "./agent-delegations.js";
+import type { AgentDelegationSubject, AgentDelegationTargetOwner } from "./agent-delegations.js";
 
 /** Host-owned, in-memory: authority checks, and the call number the Host gave the round (never from a Plugin payload). */
 export interface AgentStartExecution extends ActionCallOrigin {
@@ -27,7 +27,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   beforeDispatch?(): void | (() => void) | Promise<void | (() => void)>;
   /** Release Host-only selected material controls at rejection or actual Run termination. */
   disposeDispatch?(): void;
-  /** Bind the real business child before its first Run freezes tools; re-resolve on an explicit continuation. */
+  /** Bind a gateway round's real child before its first Run freezes tools; re-resolve on an explicit continuation. */
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
@@ -58,16 +58,17 @@ export interface AgentStartExecution extends ActionCallOrigin {
 
 /** An authorized directory. The Host resolves and verifies it; the Plugin never passes a raw path. */
 export interface AgentWorkingDirectory {
+  /** Only a read root, even for a role that can operate on business data. */
+  read_only?: true;
   canonical_path: string;
   realpath_verified: boolean;
 }
 
-/** Absent means required, the default mode: the request names its directory. No process cwd fallback is permitted. */
-export type AgentWorkspace =
-  | { workspace?: "required"; directory: AgentWorkingDirectory }
-  | { workspace: "none"; directory?: never }
-  /** Business work: no directory; the Host gives it unified actions (by effect) and root-free tools only. */
-  | { workspace: "business"; directory?: never };
+/**
+ * The folder a round works in, when it is given one: authorized by the Host when the round starts and frozen with it. A round without
+ * one has no folder at all (no process cwd fallback); the same session may be given a folder in a later round.
+ */
+export interface AgentWorkspace { directory?: AgentWorkingDirectory }
 
 /** A material read out of one fixed version names it by the version's UUID (batch 111). */
 type AgentMaterialSource =
@@ -215,7 +216,7 @@ export interface AgentMcpToolRef {
   /** The tool's shape as chosen: execution refuses it once the service offers another shape, and the person chooses again. */
   version: string;
   server_label?: string;
-  /** Pins the endpoint, credentials and launch configuration, independently of tool schema. */
+  /** Pins the endpoint and launch configuration independently of credential freshness and tool schema. */
   configuration_version: number;
 }
 
@@ -394,12 +395,8 @@ export interface AgentSessionOwner {
   actor_id: string;
 }
 
-/** What a plugin asks a session to be created with (`agent.session.create`). */
-export type AgentCreateSessionInput = { title: string } & (
-  | { workspace?: "required"; directory: AgentWorkingDirectory; role_id?: string }
-  | { workspace: "none"; directory?: never; role_id: string }
-  | { workspace: "business"; directory?: never; role_id: string }
-);
+/** What a plugin asks a session to be created with (`agent.session.create`). Where its rounds work is each round's own choice. */
+export interface AgentCreateSessionInput { title: string; role_id?: string }
 
 /** The Host's request to a runtime: the plugin's input and who it is for, from the call. Host and adapters only. */
 export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner;
@@ -425,7 +422,7 @@ export interface AgentSubagentWorkspace {
 }
 
 /**
- * Sub-tasks a business round hands to separate works of the same person and scope (the Host's delegation, where the
+ * Sub-tasks a round hands to separate works of the same person and scope (the Host's delegation, where the
  * runtime has no sub-agents of its own). Each delegated work is a real work with its own session: its changes still
  * wait for the person's confirmation, and it cannot delegate further.
  */
@@ -547,8 +544,9 @@ export interface AgentActionReviewControl {
 /** The Host's original installed provider and actual target owners, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {
   resolveDelegation?(): Promise<{
-    /** An MCP action gets its exact tool and connection identity from the original protocol owner. */
-    readonly mcp_scope?: Omit<Extract<AgentExactDelegationScope, { kind: "mcp-exact" }>, "input_json">;
+    /** Direct MCP resolves a tool for UPS, never an action scope for the work. */
+    readonly mcp_tool: import("./agent-host-ports.js").AgentMcpToolFacts & { confirmationRequired(): boolean };
+  } | {
     confirmationRequired(): boolean;
     assertProviderCurrent(): void;
     readonly target_owners: Readonly<Record<string, { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void }>>;
@@ -592,7 +590,7 @@ export interface AgentActionClient {
   /**
    * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
    * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its
-   * later calls. Absent, or never called because the window is not known: the round reads no Skill of its own choice. A business
+   * later calls. Absent, or never called because the window is not known: the round reads no Skill of its own choice. A gateway
    * subagent's client keeps it; the child is budgeted from the window of the model it runs on when it is bound.
    */
   budgetSkills?(autoChars: number): void;
@@ -604,13 +602,17 @@ export interface AgentFrozenRole {
   result_schema?: AgentRoleDeclaration["result_schema"];
   /** Trusted Host composition only: the memories this run is given (from the platform memory's recall for its consumer). */
   memory?: AgentRecalledMemory;
-  workspace?: "required" | "none" | "business";
   /** Trusted Host composition only. `operate` lets the gateway request changes; reads are always allowed. */
   action_gateway?: { client: AgentActionClient; operate: boolean; report?: AgentRoundReport };
   /** Trusted Host composition only. Never serialized into run history. */
   actions?: { tools: ActionView[]; client: AgentActionClient };
   character_skill_ids?: string[];
   subagent_workspaces?: AgentSubagentWorkspace[];
+  /**
+   * Trusted Host composition only: the round may use the project's side panel (specs/archive/side-panel), under the person's switches;
+   * a round that may not operate only looks. Never from a plugin's start.
+   */
+  side_panel?: true;
   /** Trusted Host composition only: where the round works, frozen into its record (`directories`). */
   directories?: RunDirectories;
   subagents?: AgentFrozenSubagentRole[];
@@ -650,9 +652,9 @@ interface AgentStartInputFields extends MaterialNotices {
   continued_from?: import("./agent-host-runtime.js").AgentRunRef;
   action_tools?: ExactActionReference[];
   /**
-   * Business roles only: instead of one tool per action, the Host's gateway — find the actions in scope, run a read,
-   * or request a change (held for review). The directory is read at every call, so installing, upgrading or switching
-   * off an action takes effect at once. Exclusive with `action_tools`.
+   * Instead of one tool per action, the Host's gateway — find the actions in scope, run a read, or request a change (held for review,
+   * and only for a role that may operate). The action directory is read at every call, so installing, upgrading or switching off an
+   * action takes effect at once. Exclusive with `action_tools`.
    */
   action_gateway?: boolean;
   /** Explicit subset of the selected Character's imported Skills. Empty uses rules only. */
@@ -668,11 +670,6 @@ interface AgentStartInputFields extends MaterialNotices {
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;
-  /**
-   * `false`: this round gets no side panel browser even where its project has one (specs/archive/side-panel) — e.g. a delegated
-   * work running beside its parent. Absent: a business round in a project with a browser may use it.
-   */
-  browser?: false;
   /**
    * How earlier rounds of the session reach this one. Absent or `session` carries every earlier round verbatim, tool
    * output included. `digest` starts without that raw history: the task itself carries the caller's digest of earlier

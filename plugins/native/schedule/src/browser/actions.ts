@@ -1,4 +1,4 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { showActionStatus } from "./dom.js";
 import { openEdit } from "./form.js";
 import { openOperation } from "./operation.js";
@@ -16,7 +16,7 @@ async function change(page: SchedulePage, button: HTMLButtonElement, fallback: s
     await write();
     await then();
   } catch (error) {
-    showActionStatus(button, messageOf(error) || fallback);
+    showActionStatus(button, fallback, error, { check_result: () => void then().catch(page.failure) });
     button.disabled = false;
   } finally {
     page.changing = Math.max(0, page.changing - 1);
@@ -25,12 +25,14 @@ async function change(page: SchedulePage, button: HTMLButtonElement, fallback: s
 
 /** A refresh button on a detail that keeps its review (the reminder's or the operation's): a failure is said under its buttons. */
 async function refreshDetail(page: SchedulePage, button: HTMLButtonElement, id: string): Promise<void> {
+  button.hidden = false;
   button.disabled = true;
   page.changing += 1;
   try {
     await refreshStage(page, id, "job", true);
   } catch (error) {
-    showActionStatus(button, messageOf(error));
+    button.hidden = stepOf(error) === "retry";
+    showActionStatus(button, uiText.text("schedule.error.refresh"), error, { retry: () => void refreshDetail(page, button, id) });
   } finally {
     page.changing = Math.max(0, page.changing - 1);
     button.disabled = false;

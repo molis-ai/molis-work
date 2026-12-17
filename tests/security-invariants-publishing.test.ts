@@ -53,6 +53,8 @@ function rig(t: TestContext) {
     read: (partition, work) => work(library(partition)),
     spaceId: () => "space-1",
     scope: async partition => ({ client, caller: caller(HUMAN, partition) }),
+    kinds: () => ["page"],
+    projects: async () => [SPACE_A, SPACE_B].map(project_id => ({ project_id, title: project_id })),
     publisher: kind => (kind === "page" ? { plugin_uuid: OWNER, preview_action: "pages.preview", continue_action: "pages.continue", compare_action: null } : null),
     version: (_partition, owner, id) => {
       const version = state.versions.find(item => item.id === id);
@@ -69,7 +71,7 @@ function rig(t: TestContext) {
     capability: capability.assetRead(id), assetPartition: PERSONAL, effect: "read" }).verdict === "allow";
   const publish = (to: string[], who = caller(), more = {}) => service.publish(who, { subject: DOCUMENT, to_partition_ids: to, ...more });
   const pushSwitch = (partition: string, enabled: boolean) => permissions.patchToggle(caller(), { scope: { kind: "partition", partitionId: PERSONAL }, subjectKey: "assistant", capability: capability.spacePush(partition), enabled });
-  return { service, permissions, state, libraries, reads, publish, pushSwitch };
+  return { service, ports, permissions, state, libraries, reads, publish, pushSwitch };
 }
 
 test("S-publishing PUB-01 a project reads exactly the version published to it, and publishing again adds nothing", async t => {
@@ -132,6 +134,69 @@ test("S-publishing PUB-04 a withdrawal takes the read back at once and nothing g
   const fresh = await publish([SPACE_A]);
   assert.equal(fresh.publication.version.asset_uuid, uuid(2), "the same text published again is a new version");
   assert.ok(reads(SPACE_A, uuid(2)) && !reads(SPACE_A, uuid(1)));
+});
+
+test("S-publishing PUB-09 a version withdrawn while it is being read, or before the project heard of it, is not handed over or switched to", async t => {
+  const { service, ports, publish, state, libraries } = rig(t);
+  const id = (await publish([SPACE_A])).targets[0]!.reference_id!;
+  state.text = "two";
+  await publish([SPACE_A]);
+  const started = Promise.withResolvers<void>(), bytes = Promise.withResolvers<Uint8Array>();
+  const reading = new PublishingService({ ...ports, content: async () => { started.resolve(); return bytes.promise; } }).open(caller(HUMAN, SPACE_A), SPACE_A, id, uuid(2));
+  await started.promise;
+  // Only the personal space knows yet: the project's own record still offers both versions.
+  publishingTargets(libraries.get(PERSONAL)!).withdraw(uuid(2), new Date().toISOString());
+  bytes.resolve(new TextEncoder().encode("two"));
+  await assert.rejects(reading, { code: "placement.reference_unreadable" });
+  assert.throws(() => service.choose(SPACE_A, id, uuid(2)), { code: "placement.reference_unreadable" });
+  assert.equal(service.reference(SPACE_A, id).reference.version.asset_uuid, uuid(1), "it stays on the version it had");
+});
+
+test("S-publishing PUB-10 the person finishes exactly the version that was cut short, and nobody else does", async t => {
+  const { service, reads, publish, state } = rig(t);
+  state.fail = SPACE_A;
+  await publish([SPACE_A, SPACE_B]);
+  state.fail = undefined;
+  state.text = "edited since";
+  for (const who of [ASSISTANT, { kind: "plugin", plugin_uuid: OWNER } as CallPrincipal]) await assert.rejects(service.resume(caller(who), uuid(1)), REFUSED);
+  assert.deepEqual([service.list()[0]!.unfinished, service.list()[0]!.projects], [true, [SPACE_B]], "where it did not arrive is not said to have it");
+  state.archived.add(SPACE_A);
+  assert.deepEqual((await service.resume(caller(), uuid(1))).map(target => target.error_code), ["placement.publish_target_archived", null], "a recycled project is left alone");
+  assert.equal(service.references(SPACE_A).length, 0);
+  state.archived.clear();
+  assert.deepEqual((await service.resume(caller(), uuid(1))).map(target => [target.partition_id, target.error_code]), [[SPACE_A, null], [SPACE_B, null]]);
+  assert.ok(reads(SPACE_A, uuid(1)));
+  assert.deepEqual([state.versions.length, service.list()[0]!.unfinished], [1, false], "the later edit was not fixed or sent");
+  await service.withdraw(caller(), uuid(1));
+  await assert.rejects(service.resume(caller(), uuid(1)), { code: "placement.publish_withdrawn" });
+  await assert.rejects(service.resume(caller(), uuid(9)), { code: "placement.reference_missing" });
+});
+
+test("S-publishing PUB-11 looking before publishing fixes nothing, turns nothing on and says what each project has", async t => {
+  const { service, ports, publish, state, libraries } = rig(t);
+  const fresh = await service.preview([DOCUMENT]);
+  assert.deepEqual([fresh.kinds, fresh.items], [["page"], [{ subject: DOCUMENT, newest: null, newest_in: [], changed: null }]]);
+  await publish([SPACE_A]);
+  state.text = "two";
+  await publish([SPACE_B]);
+  state.off.add(SPACE_B);
+  const before = state.versions.length, { items: [item], projects } = await service.preview([DOCUMENT]);
+  assert.deepEqual([item!.newest?.version.asset_uuid, item!.newest_in], [uuid(2), [SPACE_B]]);
+  assert.deepEqual(projects.map(project => [project.project_id, project.turns_on, project.references![0]?.version.asset_uuid]), [[SPACE_A, [], uuid(1)], [SPACE_B, [OWNER], uuid(2)]]);
+  assert.ok(state.versions.length === before && state.off.has(SPACE_B));
+  await assert.rejects(service.preview([{ kind: "unknown", id: "x" }]), { code: "placement.publish_not_supported" });
+  // A project whose library cannot be read, or an owner that cannot compare, says nothing for itself and holds up nothing else.
+  const partly = new PublishingService({ ...ports, publisher: kind => ({ ...ports.publisher(kind)!, compare_action: "pages.compare" }),
+    read: (partition, work) => { if (partition === SPACE_B) throw new Error("damaged"); return ports.read(partition, work); },
+    scope: async partition => ({ caller: caller(HUMAN, partition), client: { invoke: async () => { throw new Error("cannot compare"); },
+      discover: async () => [{ capability_id: "pages.compare", provider: { provider_id: OWNER, plugin_id: OWNER }, availability: { available: true } }] } as unknown as ActionClient }) });
+  const seen = await partly.preview([DOCUMENT]);
+  assert.deepEqual([seen.items[0]!.changed, seen.projects.map(project => project.references?.length ?? null)], [null, [1, null]]);
+  assert.deepEqual((await partly.targets(DOCUMENT)).targets.map(target => target.in_use), [null, true]);
+  // Which project uses which version; one that is not on this device says nothing.
+  libraries.delete(SPACE_B);
+  assert.deepEqual((await service.targets(DOCUMENT)).targets.map(target => [target.partition_id, target.in_use]), [[SPACE_B, null], [SPACE_A, true]]);
+  assert.deepEqual(service.list().map(({ subject, projects, unfinished }) => [subject, projects.toSorted(), unfinished]), [[DOCUMENT, [SPACE_A], false]]);
 });
 
 test("S-publishing PUB-05 a reference that came with a project gives no read, whatever it names", async t => {

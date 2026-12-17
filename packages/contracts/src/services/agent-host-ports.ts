@@ -43,6 +43,8 @@ export interface AgentMcpServerInput {
 
 export interface AgentMcpServerView {
   id: string; version: number; label: string; enabled: boolean;
+  /** Opaque target and source, independent of token freshness and display settings. */
+  connection_identity: string;
   transport: "stdio" | "http"; timeout_ms: number;
   directory?: AgentWorkingDirectory; executable?: string; argv?: string[];
   /** The address as entered by the person, with surrounding whitespace trimmed. */
@@ -69,29 +71,58 @@ export interface AgentMcpLibrary {
   control(owner: AgentSkillOwner, id: string, action: "connect" | "refresh" | "disconnect" | "cancel" | "remove", options?: AgentMcpOperationControl & { expected_version?: number }): Promise<void>;
   validateSources(owner: AgentSkillOwner, selected: readonly AgentMcpSourceRef[]): Promise<AgentMcpSourceRef[]>;
   /** A credential refresh during validation carries the caller's original lifetime in `options`. */
-  validate(owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[], options?: AgentMcpOperationControl): Promise<AgentMcpToolRef[]>;
+  validate(owner: AgentSkillOwner, selected: readonly AgentMcpToolRef[], options?: AgentMcpOperationControl): Promise<AgentValidatedMcpTool[]>;
   /** Connected tools with the input shape the server declared, for the shared action directory. */
   tools?(owner: AgentSkillOwner): Promise<AgentMcpToolDescriptor[]>;
   /** Whether this exact tool version is callable right now (connected, same configuration and shape). Synchronous. */
   live?(ref: AgentMcpToolRef): boolean;
   /** One call outside an Agent run. Recheck Host authority after asynchronous preparation and at the runtime's dispatch gate. */
   call?(owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>, options?: AgentMcpOperationControl & {
+    /** When called via the directory the live dispatch must still match its registration. */
+    trusted_read?: boolean;
+    connection_identity?: string;
     /** Host observation only, after preparation and the business dispatch guard; never grants authority. */
     onBusinessDispatch?(): void;
     onBusinessResult?(outcome: "succeeded" | "failed" | "unknown"): void;
   }): Promise<AgentMcpCallResult>;
 }
 
-export interface AgentMcpToolDescriptor extends Required<Pick<AgentMcpToolRef, "server" | "tool" | "version" | "configuration_version" | "server_label">> {
+/** MCP ToolAnnotations. These are server claims only, never grants or replay instructions. */
+export interface McpToolAnnotations {
+  readonly readOnlyHint?: boolean;
+  readonly destructiveHint?: boolean;
+  readonly idempotentHint?: boolean;
+  readonly openWorldHint?: boolean;
+}
+
+/** D-22. Only an uncontradicted, explicitly trusted read can leave the write path. */
+export function mcpToolEffect(hints: McpToolAnnotations | undefined, trusted: boolean) {
+  if (trusted && hints?.readOnlyHint === true && hints.destructiveHint !== true && hints.openWorldHint !== true) return "read";
+  if (hints?.destructiveHint !== false) return "destructive";
+  return hints.openWorldHint === false ? "local_write" : "external_send";
+}
+
+export interface AgentValidatedMcpTool extends AgentMcpToolRef {
+  /** Derived from live UPS and server facts, never accepted from the selection. */
+  readonly trusted_read: boolean;
+  readonly connection_identity: string;
+}
+
+export interface AgentMcpToolDescriptor extends AgentValidatedMcpTool {
+  server_label: string;
   description: string;
   input_schema: Record<string, unknown>;
-  /** Upstream MCP ToolAnnotations passed through verbatim when declared by the server (#47). */
-  annotations?: {
-    readonly readOnlyHint?: boolean;
-    readonly destructiveHint?: boolean;
-    readonly idempotentHint?: boolean;
-    readonly openWorldHint?: boolean;
-  };
+  annotations?: McpToolAnnotations;
+}
+
+/** Host facts pinned to the original tool proposal, independent of the text shown on a review card. */
+export interface AgentMcpToolFacts {
+  readonly server: string;
+  readonly tool: string;
+  readonly connection_identity: string;
+  readonly input_schema: Record<string, unknown>;
+  readonly annotations?: McpToolAnnotations;
+  readonly scope: import("../platform/permissions.js").PermissionScope;
 }
 
 /** What the external tool returned; untrusted data, never instructions. */

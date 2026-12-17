@@ -1,5 +1,5 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import { installPreview } from "./preview.js";
 import type { IssueImage, IssuesPage } from "./types.js";
@@ -60,12 +60,11 @@ export function installImages(page: IssuesPage): void {
   // (too many, too large) says why in its own words; only a draft that cannot be read or kept is a fault.
   page.pictures = async (change) => {
     try {
-      let entry;
-      try { entry = await page.drafts.read<IssueImage[]>(DRAFT_KEY); } catch { throw new Error(t.text("issues.shots.draft-unsaved")); }
+      let entry = await page.drafts.read<IssueImage[]>(DRAFT_KEY);
       if (change) entry = await page.drafts.update<IssueImage[]>(DRAFT_KEY, (items) => change(items ?? []), { undoOnFailure: true });
       state.images = entry.value ?? [];
       if (!change) return;
-      try { await entry.saved; } catch { throw new Error(t.text("issues.shots.draft-unsaved")); } finally { state.images = entry.value ?? []; }
+      try { await entry.saved; } finally { state.images = entry.value ?? []; }
     } finally { if (scope.alive) page.paint(); }
   };
   page.shots = (items, editable) => items.map((image, index) => '<figure><button type="button" data-preview><img src="' + esc(image.data_url) + '" alt="' + esc(image.name) + '"></button>'
@@ -74,6 +73,12 @@ export function installImages(page: IssuesPage): void {
     const box = required<HTMLElement>(form, "[data-issue-tip]");
     box.textContent = text;
     box.classList.toggle("is-error", error);
+  };
+  const failed = (form: HTMLFormElement, error: unknown) => {
+    if (!scope.alive || isAbort(error)) return;
+    const box = required<HTMLElement>(form, "[data-issue-tip]");
+    box.classList.add("is-error");
+    molisWorkRequest.show(box, error, t.text("issues.shots.draft-unsaved"));
   };
   const counted = (form: HTMLFormElement, items: IssueImage[]) => tip(form, items.length ? t.text("issues.shots.counted", { count: items.length }) : "");
   page.paint = () => {
@@ -106,7 +111,7 @@ export function installImages(page: IssuesPage): void {
       };
       if (into) state.edits = combine(state.edits); else await page.pictures(combine);
       page.paint();
-    } catch (error) { if (scope.alive) tip(form, messageOf(error), true); }
+    } catch (error) { failed(form, error); }
     finally { state.importing--; page.ready(); }
   };
   const files = $<HTMLInputElement>("files");
@@ -146,7 +151,7 @@ export function installImages(page: IssuesPage): void {
   // The composer's words and pictures come back together; sending waits for both (`state.restoring`). The words come back with an
   // input event, which fits the box and readies the button; a draft that cannot be read leaves the composer as it is.
   restored = Promise.all([
-    page.pictures().catch((error: unknown) => { if (scope.alive) tip(composer, messageOf(error), true); }),
+    page.pictures().catch((error: unknown) => { failed(composer, error); }),
     page.composerDraft.restore(),
   ]).then(() => {}).finally(() => { state.restoring = false; page.ready(); });
   installPreview(page);

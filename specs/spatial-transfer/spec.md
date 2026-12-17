@@ -64,7 +64,7 @@
 | :---: | --- | --- | --- | --- | --- |
 | **T-10** | 对象**转换 / 送去另一插件**（「转成…」「放到…」） | 源对象卡片 / 放置栏 | 目标插件可见分屏 → 顶栏对应页签 → 顶栏 `＋` | 平台自动 | `molis:placement-convert` / `molis:context-intake` |
 | **T-11** | 对象**挂接关系**（「挂到…」某对象或文档光标处） | 源对象卡片 / 选区 | 目标对象可见分屏精确落点（`surface-landing`）→ 目标页签 | 平台自动 | `molis:placement-convert` (`attach_kind`) / `surface-landing` |
-| **T-12** | 对象**移动 / 复制 / 跨分区发布与引用**（个人空间 ↔ 项目） | 移动、复制取源对象或放置栏。发布取[个人空间右栏](../product-experience-polish/spec.md#workbench-directory)的确认区 | 跨空间成功时落到[工作台空间切换入口](../work-line/spec.md#workbench-entry-layout)（对齐[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)发布 + 引用） | 平台自动 | `molis:placement-request` / `S13` `push` |
+| **T-12** | 对象**移动 / 复制 / 跨分区发布与引用**（个人空间 ↔ 项目） | 移动、复制取源对象或放置栏。发布取[个人空间的「待发布」圆圈](../product-experience-polish/spec.md#workbench-directory)的确认区 | 跨空间成功时落到[工作台空间切换入口](../work-line/spec.md#workbench-entry-layout)（对齐[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)发布 + 引用） | 平台自动 | `molis:placement-request` / `S13` `push` |
 | **T-13** | 工作对象**「存为成果」**固定入成果库 | 当前工作对象卡片 / 顶部动作条 | 成果库可见页签 / 右侧「项目资料」→ 顶栏 `＋` | 平台自动 | `S07` `artifacts.produces.pin` |
 | **T-14** | 成果库某版本**绑定给下游插件输入口**或**基于成果新建** | 成果卡片 | 目标下游插件可见分屏 → 目标页签 → 顶栏 `＋` | 平台自动 | `artifacts.plugin_inputs.bind` / `intake` |
 | **T-15** | 拖放文本 / 链接 / 文件 / 卡片到插件或快捷捕获入口 | 释放位置缩略卡 | 目标插件捕获区 / 顶栏对应页签 | 归属 [`119-4`](../post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-4)（决定 84 R-10，`128-2` 不提前挂桩） | `S05` `capture.drop_targets` |

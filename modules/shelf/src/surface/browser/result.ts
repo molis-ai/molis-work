@@ -1,5 +1,5 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { flushEdit } from "./edit.js";
 import { post, read } from "./request.js";
 import { applySnapshot } from "./snapshot.js";
@@ -19,13 +19,16 @@ export function installResult(page: ShelfPage): void {
   const select = q<HTMLSelectElement>("[data-shelf-result-choice]");
   const body = q("[data-shelf-result-body]");
   const status = q("[data-shelf-result-status]");
+  const refresh = q("[data-shelf-result-refresh]");
   const receive = q<HTMLButtonElement>("[data-shelf-result-receive]");
   if (!dialog || !openButton || !select || !body || !status || !receive) return;
   openButton.hidden = !page.projectPrefix;
   let ticket = 0;
   let choices: ProjectResult[] = [];
   let current: ResultText | null = null;
-  const failed = (token: number, error: unknown) => { if (lifetime.alive && token === ticket) status.textContent = messageOf(error); };
+  const failed = (token: number, error: unknown, retry: () => void) => {
+    if (lifetime.alive && token === ticket && !isAbort(error)) molisWorkRequest.show(status, error, uiText.text("shelf.result.could-not-read-result"), { retry });
+  };
   const preview = async () => {
     const candidate = choices[Number(select.value)];
     const token = ++ticket;
@@ -41,12 +44,13 @@ export function installResult(page: ShelfPage): void {
       body.textContent = value.text;
       receive.disabled = false;
       status.textContent = uiText.text("shelf.result.receive-a-personal-shelf-copy");
-    } catch (error) { failed(token, error); }
+    } catch (error) { failed(token, error, preview); }
   };
   const loadChoices = async () => {
     const token = ++ticket;
     current = null;
     receive.disabled = true;
+    if (refresh) refresh.hidden = false;
     select.disabled = true;
     body.textContent = "";
     status.textContent = uiText.text("shelf.result.reading-project-results");
@@ -63,11 +67,14 @@ export function installResult(page: ShelfPage): void {
       }));
       select.disabled = !choices.length;
       await preview();
-    } catch (error) { failed(token, error); }
+    } catch (error) {
+      if (refresh && token === ticket && stepOf(error) === "retry") refresh.hidden = true;
+      failed(token, error, loadChoices);
+    }
   };
   lifetime.listen(openButton, "click", () => { dialog.showModal(); void loadChoices(); });
   lifetime.listen(q("[data-shelf-result-close]"), "click", () => dialog.close());
-  lifetime.listen(q("[data-shelf-result-refresh]"), "click", () => { void loadChoices(); });
+  lifetime.listen(refresh, "click", () => { void loadChoices(); });
   lifetime.listen(dialog, "close", () => { ticket++; current = null; });
   lifetime.listen(select, "change", () => { void preview(); });
   lifetime.listen(q("[data-shelf-result-form]"), "submit", async (event) => {
@@ -83,7 +90,7 @@ export function installResult(page: ShelfPage): void {
       if (active) dialog.close();
       applySnapshot(page, result.snapshot, active ? result.item?.item_id : undefined);
     } catch (error) {
-      if (lifetime.alive && token === ticket) { status.textContent = messageOf(error); receive.disabled = false; }
+      if (lifetime.alive && token === ticket) { if (!isAbort(error)) molisWorkRequest.show(status, error); receive.disabled = false; }
     }
   });
 }

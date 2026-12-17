@@ -32,7 +32,7 @@ function fixture() {
         ...(input.action_tools === undefined ? {} : { action_tools: structuredClone(input.action_tools) }),
         ...(role.character ? { character: structuredClone(role.character) } : {}), ...(role.character_skill_ids === undefined ? {} : {character_skill_ids: [...role.character_skill_ids]}), prompts: role.prompts.map((p: typeof role.prompts[number]) => ({ prompt_id: p.prompt_id, hash: p.hash, layer: promptLayerOf(p) })),
         host_tools: widen ? ["read-file", "run-command"] : [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null,
-        ...(input.workspace === "none" ? { workspace: "none" as const } : { directory: input.directory }) } };
+        directory: input.directory } };
     }, async control() { cancelled++; },
   } as unknown as AgentRuntimeAdapter);
   return { host, authority, request, character, captured, cancelled: () => cancelled, widen: () => { widen = true; }, previous: (character: AgentFrozenCharacter) => { previous = character; } };
@@ -40,7 +40,7 @@ function fixture() {
 
 test("Host freezes the authoritative Character instructions separately from declared prompts, narrows tools and ignores the supplied role body", async () => {
   const f = fixture();
-  f.request.role = { role_id: "forged", execution: "workspace-write", prompts: [resolvedPrompt("forged", "forged")], host_tools: ["run-command"] };
+  f.request.role = { role_id: "forged", execution: "operate", prompts: [resolvedPrompt("forged", "forged")], host_tools: ["run-command"] };
   const result = await f.host.start("probe", f.request, f.authority);
   const role = f.captured[0]!.role!;
   assert.deepEqual(role.prompts.map(p => p.body), ["base", "reader", "project"]);

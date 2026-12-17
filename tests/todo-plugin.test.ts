@@ -234,6 +234,14 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
   assert.equal(current.status, 200, "a write lands on the todo as it is now");
   const invalid = await call("personal", "POST", "/items", { title: "" });
   assert.equal(invalid.status, 400);
+  // 104-2: a title of only zero-width and format marks shows nothing, so it is no title either, when written and when changed.
+  for (const title of ["\u200b", " \u200b\u2060\ufeff "]) {
+    const blank = await call("personal", "POST", "/items", { title });
+    assert.equal(blank.status, 400, JSON.stringify(title));
+    assert.equal((blank.body as { text_key?: string }).text_key, "todo.error.title-empty");
+    assert.equal((await call("personal", "POST", `/items/${mine.item.id}`, { title })).status, 400, JSON.stringify(title));
+  }
+  assert.equal((await call("personal", "POST", "/items", { title: "\u200b周报" })).status, 200, "a title that shows something is kept as typed");
   const gone = await call("personal", "POST", `/items/${mine.item.id}/delete`, {});
   assert.equal(gone.status, 200, JSON.stringify(gone.body));
 });
@@ -246,7 +254,7 @@ test("待办整理师 and both organizing methods are registered with the Host w
   registerPluginAgentDefinitions(testPluginPlatformHome(home, () => undefined), createTodoPlugin(), "todo-install");
   const todo = homeAgentDefinitions(home).registrations().filter(entry => entry.owner_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(todo.length, 1);
-  assert.deepEqual(todo[0]!.roles!.map(role => [role.name, role.workspace, role.execution]), [["待办整理师", "business", "operate"]]);
+  assert.deepEqual(todo[0]!.roles!.map(role => [role.name, role.execution]), [["待办整理师", "operate"]]);
   assert.deepEqual(todo[0]!.prompts!.map(prompt => prompt.prompt_id).sort(), ["todo-organizer", "todo.dates.read", "todo.organize.basic", "todo.organize.organizer"]);
   // “整理待办” is offered to other Agents (the Assistant, 待办整理师 as a Character) with business tools only (Decision 70: versionless Skills).
   assert.deepEqual(todo[0]!.methods!.map(method => [method.skill_id, method.tools]), [

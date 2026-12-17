@@ -21,11 +21,11 @@ import { presentToolReview, reviewField, reviewText, type ToolReviewField } from
 import type { AgentActionClient, AgentActionOffer, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { actionClientFailure, modelActionFailure, runActionTool, toolFeedback, unavailableAction, UnknownSkillHandle, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
-import { accountPostQuery, actionDescription, actionReads, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
+import { accountPostQuery, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
-/** SDK children get ordinary capabilities under their own execution, never Work/delegation/memory closures. */
-export function businessChildTools(parentNames: readonly string[], execution: string): string[] {
+/** A child of a gateway round gets the ordinary capability tools under its own execution, never Work/delegation/memory closures. */
+export function childGatewayTools(parentNames: readonly string[], execution: string): string[] {
   const allowed: readonly string[] = execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read];
   const tools = parentNames.filter(name => allowed.includes(name));
   if (tools.includes(GATEWAY_TOOLS.read)) tools.push(ROUND_TEXT_READER);
@@ -75,6 +75,7 @@ const memoryToolOffered = (name: string, memory: AgentActionClient["memory"]): b
     && (name !== MEMORY_TOOLS.erase || !!memory.erase) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
 /** Whether a round of this gateway may call the tool: each is offered only where the caller gave what it calls into. */
 const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !== GATEWAY_TOOLS.suggest || gateway.client.offer) && (name !== GATEWAY_TOOLS.direct || (gateway.operate && gateway.client.direct))
+  && (name !== GATEWAY_TOOLS.change || gateway.operate)
   && (!(Object.values(DELEGATION_TOOLS) as string[]).includes(name) || gateway.client.delegate) && (name !== DELIVERY_TOOLS.report || gateway.client.deliver) && memoryToolOffered(name, gateway.client.memory));
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
@@ -151,11 +152,6 @@ function memoryExecutors(reader: string, given: AgentActionClient["memory"], gua
   };
 }
 
-type Identity = Pick<CapabilityArgs, "capability_id" | "provider_id">;
-/** One exact identity as the round saw it offered: capability and provider together. */
-const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id]);
-const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
-
 function capabilityDirectory(items: readonly ActionView[], total: number, next_cursor: string | null, gateway: Gateway, feedback: GatewayFeedback) {
   const capabilities: ReturnType<typeof describe>[] = [];
   const candidates = new Map<string, {
@@ -231,14 +227,14 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
  * or removed on purpose: no stand-in. One it never saw is a wrong identity: a provider or version that offers nothing
  * under that name is said as such, with where the capability is offered.
  */
-function notOffered(feedback: GatewayFeedback, views: readonly ActionView[], args: Identity, offered: ReadonlySet<string>): ActionError {
+function notOffered(feedback: GatewayFeedback, views: readonly ActionView[], args: ExactActionReference, offered: ReadonlySet<string>): ActionError {
   const removed = offered.has(identityKey(args));
   return toolFeedback(new ActionError(removed ? "actions.unavailable" : "actions.missing", notOfferedReason(feedback, views, args, offered),
     { text_key: removed ? "common.error.unavailable" : "common.error.not-found" }));
 }
 
 /** The words of `notOffered`: taken away (`actions.unavailable`) or a wrong identity (`actions.missing`), with what the round may do. */
-function notOfferedReason(feedback: GatewayFeedback, views: readonly ActionView[], args: Identity, offered: ReadonlySet<string>): string {
+function notOfferedReason(feedback: GatewayFeedback, views: readonly ActionView[], args: ExactActionReference, offered: ReadonlySet<string>): string {
   const agents = views.filter(row => row.capability_id === args.capability_id && row.action.audiences.includes("agent"));
   const seen = offered.has(identityKey(args));
   if (seen) return feedback("removed");
@@ -446,12 +442,12 @@ export function changeTool(timeoutMs: number) {
     description: GATEWAY_GUIDES[name].description.body } };
 }
 
-function gatewayToolDefinitions(timeoutMs: number) {
-  // No tool here is declared idempotent: the runtime replays an idempotent call with the same arguments for the rest of the run,
-  // and what a capability, the catalog or the memories answer can change between two calls in one run.
+function gatewayToolDefinitions(timeoutMs: number, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"]) {
+  // Even concurrent reads need fresh answers. Declaring them idempotent would replay an earlier result for the same arguments.
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
-    registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, effectKind, timeoutMs },
+    registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, effectKind, timeoutMs,
+      ...(name === GATEWAY_TOOLS.read ? { concurrentRead } : {}) },
   });
   return [
     tool(GATEWAY_TOOLS.find,
@@ -595,7 +591,7 @@ export function prologueActionGateway(
       return JSON.stringify({ result: JSON.parse(output), note: feedback("undo") });
     }),
   };
-  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs)];
+  const tools: RoundTool[] = [...gatewayToolDefinitions(timeoutMs, declared.concurrentRead)];
   const report = gateway.report;
   if (report) {
     const { input_schema, execution } = report.view.action;
@@ -607,10 +603,10 @@ export function prologueActionGateway(
     executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
       JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))) ?? "null");
   }
-  // Dynamic tools belong to this session. Its read and change gateway tools still enforce their own role restrictions.
-  const all = tools.map(one => one.registration.name);
-  const names = all.filter(name => toolOffered(name, gateway));
-  const roundTools: readonly RoundTool[] = tools;
+  // Dynamic tools belong to this session and every bound one reaches the model, so only the offered ones are bound.
+  // Each executor still enforces its own role restrictions.
+  const roundTools: readonly RoundTool[] = tools.filter(one => toolOffered(one.registration.name, gateway));
+  const names = roundTools.map(one => one.registration.name);
   return { tools: roundTools, executors, names, known, offered, effects: declared.effects, declare: declared.note, parameterBranches: declared.parameterBranches };
 }
 
@@ -787,8 +783,8 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     return refusal(gone.code, gone.message);
   }
   known?.add(view.capability_id); offered?.add(offeredKey(view));
-  if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   gateway.declare?.(view);
+  if (!view.availability.available) { report?.("unavailable"); return refusal(view.availability.code, `${actionReasonForModel(view.provider, view.availability)}. ${feedback("unavailable")}`); }
   const reads = actionReads(view);
   if (isGatewayChange(toolName) && reads && !(toolName === GATEWAY_TOOLS.change && review && accountPostQuery(view))) return refusal("actions.gateway_mismatch", feedback("readRequired"));
   if (toolName === GATEWAY_TOOLS.direct && !mayRunDirect(view, gateway.client.direct?.(view))) return refusal("actions.gateway_mismatch", feedback("directDenied"));

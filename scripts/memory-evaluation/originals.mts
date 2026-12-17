@@ -56,7 +56,7 @@ export async function evaluationOriginals(home: string, ownerFor: () => MemorySo
           ...(scene === "coding" ? { plugin_id: EVALUATION_CODING } : {}), current_scene: scene, source_use: "learning", purpose: "management" };
         const memory = await memoryService.forRun(caller, { query: text }, { skip: true });
         if (!memory) throw new Error("Source setup did not receive its trusted Run memory restrictions");
-        const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Evaluation source" });
+        const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Evaluation source" });
         let workId: string | undefined;
         if (scene === "assistant") {
           const work = store.create({ actor_id: owner.actor_id, title: "Evaluation source", scope: owner.project_id,
@@ -64,9 +64,9 @@ export async function evaluationOriginals(home: string, ownerFor: () => MemorySo
           store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id }); workId = work.work_id;
         }
         const input_id = randomUUID(), occurred_at = now();
-        const handle = await adapter.start({ ...owner, session, workspace: "none", task: text, role_id: "reader",
+        const handle = await adapter.start({ ...owner, session, task: text, role_id: "reader",
           original_input: { input_id, text, occurred_at, written_by: "person" },
-          role: { role_id: "reader", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory } });
+          role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [], memory } });
         const deadline = performance.now() + 10_000;
         let completed: Awaited<ReturnType<AgentRuntimeAdapter["read"]>> | undefined;
         for (;;) {

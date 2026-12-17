@@ -1,10 +1,14 @@
 import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS } from "../gateway-prompts.js";
 import type { RoundParameterBranches } from "./prologue-action-tools.js";
-import { actionSchemaForModel, isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionSchemaForModel, isIrreversible, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]>;
+
+/** One exact identity as the round saw it offered: capability and provider together. */
+export const identityKey = (args: ExactActionReference) => JSON.stringify([args.provider_id, args.capability_id]);
+export const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /** This tool has exactly one target, fixed by the plugin that started the read-only round. */
 export const ROUND_REPORT_TOOL = "report-round";
@@ -118,11 +122,10 @@ export function declaredCapabilities(gateway: Gateway) {
   };
   /** Found by find-capabilities and usable now (one that cannot run has no schema to call it with). */
   const note = (view: ActionView): void => {
-    if (!view.availability.available) return;
-    const key = JSON.stringify([view.capability_id, view.provider.provider_id]);
+    const key = offeredKey(view);
     // A capability found or attempted again is current context; it must not stay evicted by an older lookup.
     found.delete(key);
-    found.set(key, { view, direct: mayRunDirect(view, gateway.client.direct?.(view)) });
+    if (view.availability.available) found.set(key, { view, direct: mayRunDirect(view, gateway.client.direct?.(view)) });
     while (found.size > KEPT) found.delete(found.keys().next().value!);
     answer = undefined;
   };
@@ -131,5 +134,11 @@ export function declaredCapabilities(gateway: Gateway) {
     const list = answer.get(tool as Tool);
     return list?.length ? { input: list } : undefined;
   };
-  return { note, parameterBranches, effects };
+  // Scheduling precedes validation. Unknown or evicted targets wait their turn. Dispatch still rechecks the live action.
+  const concurrentRead = ({ provider_id, capability_id }: Readonly<Record<string, unknown>>): boolean => {
+    if (typeof provider_id !== "string" || typeof capability_id !== "string") return false;
+    const view = found.get(identityKey({ provider_id, capability_id }))?.view;
+    return view !== undefined && actionReads(view) && view.action.scheduling === "concurrent";
+  };
+  return { note, parameterBranches, effects, concurrentRead };
 }

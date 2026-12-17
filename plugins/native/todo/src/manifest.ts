@@ -21,6 +21,7 @@ export const todoManifest: PluginManifest = {
   name: "待办",
   name_text: { key: "todo.directory.name" },
   summary: "Track to-dos, dates, reminders and who the person is waiting on. Organize source materials into a draft for review.", summary_text: { key: "todo.directory.summary" },
+  market: { category: "plan" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

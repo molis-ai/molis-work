@@ -168,19 +168,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
       inputJson = canonicalJsonText(choice.input);
       if (!inputJson || !isDeepStrictEqual(JSON.parse(inputJson), choice.input)) return { candidate, ...refusal("unverified-parameters") };
       if (redactSecrets(inputJson) !== inputJson) return { candidate, ...refusal("sensitive-parameters") };
-      try {
-        const mcp = await host.connectorMcp?.holdTool(view);
-        if (mcp) {
-          const original = host.prepareActionReview({ ...context, permissions: view.action.permissions }, view, choice.input, project);
-          const policy = store.policies.hold(work.actor_id, actionKey(choice.action), true);
-          checks.add(() => {
-            original.assertCurrent(); mcp.assertCurrent(); policy();
-            if (store.disabledActions(work.actor_id).has(actionKey(choice.action)) || store.confirmAlways(work.actor_id).has(actionKey(choice.action)))
-              throw assistantErrors.action_revoked("Action disabled or confirmation required", { key: "workbench.assistant.error.action-restricted" });
-          });
-          return { candidate, binding: { scope: { ...mcp.scope, input_json: inputJson } } };
-        }
-      } catch { return { candidate, ...refusal("connection-unverified") }; }
+      if (view.provider.kind === "mcp" || host.connectorMcp?.hasTool(view)) return { candidate, ...refusal("confirmation-required") };
     }
     const provider = owners.installation(view.provider);
     if (!provider) return { candidate, ...refusal("provider-unverified") };
@@ -224,7 +212,7 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
     scopes.push(row.binding.scope);
     const { scope, operations } = row.binding;
     return { ...row.candidate, state: "ready", ...(operations ? { operations } : {}),
-      ...(scope.kind === "action-exact" || scope.kind === "mcp-exact" ? { exact_parameters: scope.input_json } : {}) };
+      ...(scope.kind === "action-exact" ? { exact_parameters: scope.input_json } : {}) };
   });
   assertCurrent();
   // Hash the same owner declarations, original object names and parameter data for both audiences.

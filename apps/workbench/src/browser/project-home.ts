@@ -628,6 +628,11 @@ export function mountHome(host: HomeHost) {
         peek.querySelector<HTMLElement>("[data-home-close]")?.focus();
         if (result.row.read.state === "ok") offers.refresh();
       } else if (result.kind === "stage" || result.kind === "settings" || result.kind === "work_event") {
+        // Closing the modal restores its opener. Do that before focusing a record in another pane.
+        if (peek.open) {
+          peekOpener = null;
+          closePeek();
+        }
         if (!navigate(result)) { caption("workbench.home.navigation-failed", "refresh"); return; }
         if (key === "open-result") receipt = null;
       } else if (result.kind === "enabled") {

@@ -576,7 +576,7 @@ test("saved history refuses a foreign Runtime before selecting its session stora
   try {
     const manifest = manifestFor({ id: PRODUCER });
     manifest.permissions.push({ permission: "storage:private", reason: "Read owned history" });
-    const agent = { roles: [{ role_id: "reader", name: "Reader", workspace: "none" as const, prompts: ["reader"] }] };
+    const agent = { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"] }] };
     await rig.supervisor.start([{ definition: definitionFor(rig, { ...manifest, agent, prompts: declarationsOf([agentPrompt("reader", "Read.")]) }) }]);
     const history = rig.services[PRODUCER]?.savedHistory;
     assert.ok(history);

@@ -1,4 +1,6 @@
 import { transformSync } from "esbuild";
+import { runInNewContext } from "node:vm";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 // Consolidated parameterized client-bundle contract test for all 16 native plugin/module browser bundles
 // (replaces 16 duplicate `tests/*-client-bundle.test.ts` files with a single shared `scanTree` pass; Batch 113.1 P2-14).
 // Spec IDs preserved: RAC-138..147, RAC-150..159, RAC-162..169, RAC-543..548, RAC-916-L4, RAC-1320, PCL-09, F-plugins-rest-w2-10, SLIM-15.
@@ -13,15 +15,13 @@ import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
-import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
-import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { PAGES_TEMPLATES } from "@molis-ai/molis-work-plugin-pages";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
 import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
-import { assertPageWords, pagePack, pageText, promptPlaceKeys, withPageText } from "./fixtures/page-text.js";
+import { assertPageWords, pagePack, pageText, pageTextScript, promptPlaceKeys, withPageText } from "./fixtures/page-text.js";
 
 const ROOT_ESBUILD = (JSON.parse(readFileSync("package.json", "utf8")) as { devDependencies: Record<string, string> }).devDependencies.esbuild;
 assert.ok(ROOT_ESBUILD, "the root package.json declares esbuild");
@@ -79,11 +79,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-169",
     owner: "diff",
     dir: "plugins/native/diff",
-    script: DIFF_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/diff/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-companion-refresh"],
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
-    buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle.*--outfile=dist\/diff-client\.js/,
+    buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle.*--outfile=dist\/client\.mjs/,
   },
   {
     id: "RAC-154 RAC-155",
@@ -100,8 +101,8 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-167 RAC-168",
     owner: "git",
     dir: "plugins/native/git",
-    script: GIT_CLIENT_FACTORY_SCRIPT,
-    scriptHeader: /^\(host, git\) => \{/u,
+    script: readFileSync("plugins/native/git/dist/client.mjs", "utf8"),
+    module: true,
     // SLIM-15 exercises marker widths in the shipped editor in git-edit-staging-reviews.e2e.test.ts.
     marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "data-git-conflict-picks"],
     forbiddenBundle: /molis-commit-draft:|git\.outcome\.succeeded.*"zh"|"en":/u,
@@ -143,8 +144,9 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/jelly",
     script: readFileSync("plugins/native/jelly/dist/client.mjs", "utf8"),
     module: true,
-    marks: ["data-assistant-context", "molis-work:select-item", "molis-work:item-unreadable", "jelly.note.saved"],
-    forbiddenBundle: /molisWorkControlHeaders|life\.fetch|molisWorkRequest|\/api\/plugins\//u,
+    marks: ["data-assistant-context", "molis-work:select-item", "molis-work:item-unreadable", "jelly.note.saved", "molisWorkRequest.show(", "molisWorkRequest.toast("],
+    // Jelly still sends every request through invokeAction. Only rendering a failure can use the page request global.
+    forbiddenBundle: /molisWorkControlHeaders|life\.fetch|molisWorkRequest(?!\.(?:show|toast)\()|\/api\/plugins\//u,
   },
   {
     id: "RAC-146 RAC-147",
@@ -367,9 +369,8 @@ test("RAC-144 Cognia English parity and retired source-word dictionary", () => {
 });
 
 test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bundle contracts", () => {
-  // Git rootless mount returns null
-  const gitFactory = new Function(`return ${GIT_CLIENT_FACTORY_SCRIPT}`)() as (host: unknown, git?: unknown) => unknown;
-  assert.equal(gitFactory({ root: { querySelector: () => null }, translate: (key: string) => key, route: (p: string) => p, pluginRoute: (p: string) => p, reviews: { show: async () => {} } }), null);
+  const mountGit = runInNewContext(pageClientScript("git"), { HTMLElement: class {} });
+  assert.equal(mountGit({ root: null }), null);
   // Goals has no legacy pageClient
   assert.equal("pageClient" in goalsWorkbench, false);
   // Shelf recipes, hotkeys, settings bridge, and no @xterm deps
@@ -412,68 +413,58 @@ test("F-plugins-rest-w2-10: Diff client resets stale change_index to 0 when a ne
   let singleFile = false;
   let deliver!: (event: RefreshEvent) => void | Promise<void>;
   let late: Promise<void> | undefined;
-  const savedGlobals = {
-    HTMLElement: globalThis.HTMLElement,
-    document: globalThis.document,
-    t: (globalThis as Record<string, unknown>).t,
-    molisWorkRequest: (globalThis as Record<string, unknown>).molisWorkRequest,
-  };
-  Object.assign(globalThis, {
-    HTMLElement: StubElement,
-    document: { createTextNode: (v: string) => v },
-    t: { text: (key: string) => key },
-    molisWorkRequest: Object.assign(async (url: string) => {
-      requested.push(url);
-      if (late) { await late; return { html: "<div>stale</div>" }; }
-      if (singleFile && url.endsWith("change_index=1")) {
-        return { view: { phase: "unavailable", group: "change-set", files: [{ path: "only.ts" }] }, html: "<div>unavailable</div>" };
-      }
-      return {
-        view: { phase: "ready", group: "change-set", files: singleFile ? [{ path: "only.ts" }] : [{ path: "a.ts" }, { path: "b.ts" }] },
-        html: singleFile ? "<div>only.ts diff</div>" : `<div>${url}</div>`,
-      };
-    }, { show() {} }),
-  });
-  try {
-    const factory = new Function(`return ${DIFF_CLIENT_FACTORY_SCRIPT}`)() as (host: unknown) => unknown;
-    factory({
-      root,
-      onRefresh: (handler: typeof deliver) => { deliver = handler; return () => {}; },
-      pluginRoute: (path: string) => path,
-      mountPluginClient: () => ({
-        alive: true, visible: true,
-        listen: (target: unknown, name: string, cb: (event: unknown) => void) => { if (target === root) listeners.set(name, cb); },
-        whenVisible: (start: (signal: AbortSignal) => void) => { start(new AbortController().signal); return () => {}; },
-        own() {},
-        assertCurrent(signal?: AbortSignal) { signal?.throwIfAborted(); },
-      }),
-    });
-    await new Promise(resolve => setImmediate(resolve));
-    const fileBtn = new StubElement('[data-action="code.show-file"]');
-    fileBtn.dataset.changeIndex = "1";
-    listeners.get("click")?.({ target: fileBtn });
-    await new Promise(resolve => setImmediate(resolve));
-    singleFile = true;
-    listeners.get("click")?.({ target: reload });
-    await new Promise(resolve => setImmediate(resolve));
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(requested, ["/state?change_index=0", "/state?change_index=1", "/state?change_index=1", "/state?change_index=0"]);
-    assert.equal(body.innerHTML, "<div>only.ts diff</div>");
-    const signal = new AbortController().signal;
-    await deliver({ trigger: "invalidated", target: { topics: ["view:comparison"] }, signal });
-    assert.equal(requested.at(-1), "/state?change_index=0");
-    const held = Promise.withResolvers<void>(), revoked = new AbortController();
-    late = held.promise;
-    const pending = deliver({ trigger: "invalidated", signal: revoked.signal });
-    revoked.abort(); held.resolve(); await pending;
-    assert.equal(body.innerHTML, "<div>only.ts diff</div>", "a late comparison cannot repaint after revocation");
-    late = undefined;
-    await deliver({ trigger: "manual", signal });
-    assert.equal(reload.disabled, false);
-  } finally {
-    for (const [key, value] of Object.entries(savedGlobals)) {
-      if (value === undefined) Reflect.deleteProperty(globalThis, key);
-      else Object.assign(globalThis, { [key]: value });
+  const request = async (url: string) => {
+    requested.push(url);
+    if (late) {
+      await late;
+      return { view: { phase: "ready", group: "change-set", files: [], rows: [], message: "stale" } };
     }
-  }
+    const unavailable = singleFile && url.endsWith("change_index=1");
+    const files = (singleFile ? ["only.ts"] : ["a.ts", "b.ts"]).map(path => ({ path, kind: "modified", added_lines: 1, removed_lines: 0 }));
+    return { view: {
+      phase: unavailable ? "unavailable" : "ready", group: "change-set", files,
+      message: unavailable ? "unavailable" : "", mode: "unified",
+      rows: unavailable ? [] : [{ kind: "insert", after_number: 1, text: singleFile ? "only.ts diff" : url }],
+    } };
+  };
+  const factory = runInNewContext(pageTextScript("zh", "diff") + "\n" + pageClientScript("diff"), {
+    AbortSignal, HTMLElement: StubElement,
+    document: { documentElement: { lang: "zh" }, createTextNode: (v: string) => v },
+    molisWorkRequest: Object.assign(request, { show(_node: unknown, error: unknown) { throw error; } }),
+  });
+  factory({
+    root,
+    onRefresh: (handler: typeof deliver) => { deliver = handler; return () => {}; },
+    pluginRoute: (path: string) => path,
+    mountPluginClient: () => ({
+      alive: true, visible: true,
+      listen: (target: unknown, name: string, cb: (event: unknown) => void) => { if (target === root) listeners.set(name, cb); },
+      whenVisible: (start: (signal: AbortSignal) => void) => { start(new AbortController().signal); return () => {}; },
+      own() {},
+      assertCurrent(signal?: AbortSignal) { signal?.throwIfAborted(); },
+    }),
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const fileBtn = new StubElement('[data-action="code.show-file"]');
+  fileBtn.dataset.changeIndex = "1";
+  listeners.get("click")?.({ target: fileBtn });
+  await new Promise(resolve => setImmediate(resolve));
+  singleFile = true;
+  listeners.get("click")?.({ target: reload });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(requested, ["/state?change_index=0", "/state?change_index=1", "/state?change_index=1", "/state?change_index=0"]);
+  assert.ok(body.innerHTML.includes("only.ts diff"));
+  const current = body.innerHTML;
+  const signal = new AbortController().signal;
+  await deliver({ trigger: "invalidated", target: { topics: ["view:comparison"] }, signal });
+  assert.equal(requested.at(-1), "/state?change_index=0");
+  const held = Promise.withResolvers<void>(), revoked = new AbortController();
+  late = held.promise;
+  const pending = deliver({ trigger: "invalidated", signal: revoked.signal });
+  revoked.abort(); held.resolve(); await pending;
+  assert.equal(body.innerHTML, current, "a late comparison cannot repaint after revocation");
+  late = undefined;
+  await deliver({ trigger: "manual", signal });
+  assert.equal(reload.disabled, false);
 });

@@ -42,7 +42,7 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
   const uses: string[] = [];
   const host = new AgentHost({ prompts: { ...declaredPrompts, recordUse: use => uses.push(use.key) }, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Owner checks" }); sessionId = session.session_id;
+  const session = await adapter.createSession({ ...owner, title: "Owner checks" }); sessionId = session.session_id;
   const start = async () => {
     const run = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "等本会话的请求", session_title: "Owner checks" },
       { manifest: codingAgentManifest, prompts: [...codingPrompts], authorizedDirectories: [root] });

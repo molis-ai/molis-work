@@ -34,7 +34,7 @@ import { projectSurfaceHome } from "./surface-home-http.js";
 import { projectSurfaceContext, projectSurfacePosition, projectSurfaceSearch } from "./surface-project-read.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { precompileActionSchemas, refuseCall, type ActionSelection, type CallReports } from "@molis-ai/molis-work-kernel";
-import { createConnectorMcpDirectory, type ConnectorMcpDirectory } from "./connectors/outbound-mcp.js";
+import { createConnectorMcpDirectory, type ConnectorMcpDirectory, type ProjectMcpManagementPort } from "./connectors/outbound-mcp.js";
 import { projectPluginMembershipActionProvider, openProjectWorkspaceProvider, type ProjectCatalogOwner } from "./project-workspace-actions.js";
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { artifactActionProvider } from "./artifact-actions.js";
@@ -234,6 +234,17 @@ export class MolisWorkLocalHost {
   private personalPlanningHome?: string;
   /** Tools of remote MCP connections in 服务连接, as Home actions; absent without a Home. */
   readonly connectorMcp?: ConnectorMcpDirectory;
+  readonly projectMcp: ProjectMcpManagementPort = {
+    library: async () => this.agents?.service.mcpLibrary(),
+    refresh: async owner => {
+      if (!this.agents) throw new Error("Project MCP runtime is not configured");
+      await this.agents.service.refreshExternalMcp(owner);
+    },
+  };
+
+  async holdMcpTool(view: import("@molis-ai/molis-work-contracts/platform/actions").ActionView) {
+    return view.provider.kind === "mcp" ? this.agents?.service.holdExternalMcpTool(view) : this.connectorMcp?.holdTool(view);
+  }
   private catalogRunner?: LocalWebCatalogRunner;
   /** Calls under way through any runner `configurePersonalPlanning` handed out; the Home is released only after they end. */
   private readonly catalogCalls = catalogCallGate();
@@ -407,7 +418,7 @@ export class MolisWorkLocalHost {
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,
         permissions: async () => (await readyAgentHost(this.plugins))?.workDelegations("prologue") })] : []),
       stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) } : undefined),
-      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), ...(evaluationEnabled(options) ? [evaluationForHome(options.homeDirectory, callerClient).provider()] : []), pluginStudioActionProvider(options.homeDirectory, () => ownerFilesRoot(options.homeDirectory!, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(this), sandbox: () => pluginStudioSandboxFor(options.homeDirectory!) }), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory), options.homeDirectory), pluginInstallProviderFor(options.homeDirectory, this.plugins, options.completeText, options.systemSkillsDirectory, this.permissions!.service), withConnectorsKitReport(connectorAccountActionProvider(options.homeDirectory, (...args) => this.connectorMcp!.remember(...args), { library: async () => this.agents?.service.mcpLibrary(), refresh: async owner => { if (!this.agents) throw new Error("Project MCP runtime is not configured"); await this.agents.service.refreshExternalMcp(owner); } }, caller => this.inspectActions(caller, this.host.projects().find(project => project.project_id === caller.project_id)), caller => caller.project_id ? this.actionClient(this.host.projects().find(project => project.project_id === caller.project_id)!) : this.homeActionClient(), { manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, this.shelf, reference => this.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)), (projectId == null ? undefined : this.host.projects().find(project => project.project_id === projectId) ?? null)), projectNames: async () => new Map(this.catalogRunner ? await this.catalogRunner({ homeDirectory: options.homeDirectory }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const)) : []) }, this.permissions?.service), options.homeDirectory, this.plugins)] : []),
+      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), ...(evaluationEnabled(options) ? [evaluationForHome(options.homeDirectory, callerClient).provider()] : []), pluginStudioActionProvider(options.homeDirectory, () => ownerFilesRoot(options.homeDirectory!, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(this), sandbox: () => pluginStudioSandboxFor(options.homeDirectory!) }), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory), options.homeDirectory), pluginInstallProviderFor(options.homeDirectory, this.plugins, options.completeText, options.systemSkillsDirectory, this.permissions!.service), withConnectorsKitReport(connectorAccountActionProvider(options.homeDirectory, (...args) => this.connectorMcp!.remember(...args), this.projectMcp, caller => this.inspectActions(caller, this.host.projects().find(project => project.project_id === caller.project_id)), caller => caller.project_id ? this.actionClient(this.host.projects().find(project => project.project_id === caller.project_id)!) : this.homeActionClient(), { manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, this.shelf, reference => this.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)), (projectId == null ? undefined : this.host.projects().find(project => project.project_id === projectId) ?? null)), projectNames: async () => new Map(this.catalogRunner ? await this.catalogRunner({ homeDirectory: options.homeDirectory }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const)) : []) }, this.permissions?.service), options.homeDirectory, this.plugins)] : []),
     ];
     if (home) platform.push(hostBlueprints(home, this, () => this.catalogRunner, callerClient,
       async () => (await readyAgentHost(this.plugins))?.descriptors() ?? []));
@@ -662,6 +673,38 @@ export class MolisWorkLocalHost {
       closing?.throwIfAborted();
       if (catalog && catalog.access.read(project) !== created) throw new ActionError("actions.conflict", "Project changed during permission review", { text_key: "workbench.project.error.permissions-changed" });
     };
+  }
+
+  /** The person can see their folder names. Only the selected project's live, UPS-readable roots are usable. */
+  assistantFolders(projectId: string, selected?: string) {
+    const catalog = this.webCatalog;
+    if (!catalog) throw new ActionError("actions.forbidden", "Project catalog unavailable", { text_key: "common.error.forbidden" });
+    return catalog.access.read(current => {
+      assertPassiveProjectAvailable(catalog.home, projectId);
+      const { directories: folders, revision } = current.projectDirectories(projectId);
+      const base = folders.find(folder => folder.default);
+      const available = folders.filter(folder => !selected || folder.workspace_id === selected).map(folder => {
+        const allowed = folder.state === "ok" && folder.realpath_verified && this.checkWorkspacePath({
+          projectId, workspaceId: folder.workspace_id, folders, resourcePath: folder.canonical_path,
+          caller: { project_id: projectId, principal: { kind: "assistant" } },
+        })?.verdict === "allow";
+        return { workspace_id: folder.workspace_id, name: folder.display_name, access: allowed ? folder.access : null,
+          ...(selected && allowed && base ? { canonical_path: folder.canonical_path, directories: {
+            revision, default: { workspace_id: base.workspace_id, canonical_path: base.canonical_path },
+            folders: folders.map(({ workspace_id, canonical_path, access }) => ({ workspace_id, canonical_path, access })),
+            instructions_trusted: false, review_each_change: true as const,
+          } } : {}) };
+      });
+      if (!selected) {
+        const known = new Set(available.map(row => row.workspace_id));
+        for (const folder of current.listWorkspaceMemberships()) {
+          if (known.has(folder.workspace_id) || folder.default) continue;
+          known.add(folder.workspace_id);
+          available.push({ workspace_id: folder.workspace_id, name: folder.workspace_name, access: null });
+        }
+      }
+      return available;
+    });
   }
 
   /** One read-write folder of the project as the catalog has it now (undefined when it is not one, or is read-only), for holding a command's folder. */

@@ -156,9 +156,14 @@ test("C-05 C-10 HOME-CUT2: declarative home custom web block runs in strict hash
   await page.viewport(1280, 900);
   await Promise.all([browser.event("Page.loadEventFired"), page.command("Page.navigate", { url: origin + "/" })]);
   await page.evaluate(`window.__mountProbe(${JSON.stringify(built.html)}, ${JSON.stringify(challenge)})`);
-  await page.wait("Boolean(window.__probeReport)", { timeoutMs: 15_000 });
+  // The report and ResizeObserver's natural height arrive independently.
+  const height = "parseInt(document.querySelector('iframe')?.style.height || '0', 10)";
+  await page.wait(`Boolean(window.__probeReport) && ${height} >= 5200`, {
+    timeoutMs: 15_000,
+    describe: `JSON.stringify({ reported: Boolean(window.__probeReport), height: ${height} })`,
+  });
   const report = await page.evaluate<Record<string, unknown>>("window.__probeReport");
-  const frameHeight = await page.evaluate<number>("parseInt(document.querySelector('iframe')?.style.height || '0', 10)");
+  const frameHeight = await page.evaluate<number>(height);
 
   assert.equal(report.origin, "null", "C-10: srcdoc sandbox runs on opaque origin");
   assert.equal(report.parentDocumentBlocked, true, "C-10: cannot touch parent document");

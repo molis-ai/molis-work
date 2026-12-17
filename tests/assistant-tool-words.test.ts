@@ -10,8 +10,8 @@ import { roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
-// A tool added to business rounds (the side panel's browser was the last) must not reach the panel under its own name.
-test("every tool a business round can be given reads in the person's words in the panel, or is left out", () => {
+// The panel translates a tool name or leaves it out.
+test("every tool a round with actions can be given reads in the person's words in the panel, or is left out", () => {
   const process = assistantModule("process", { t: { text: (key: string) => key } }).createProcess({});
   for (const name of GUARDED_TOOL_NAMES) {
     const [shown] = presentActivity([{ call_id: "c", name, target: "", state: "completed", summary: "", at: null }], undefined);
@@ -446,7 +446,6 @@ test("BL-batch27-audit-followups 3b: mirrorPending failure hides effectRef.id an
   } as never;
   const store = new PrologueRunStore(runtime, () => new Date("2026-12-13T01:02:03.000Z"), approvals, { async record() {} } as never);
   const session = {
-    workspace: "business" as const,
     title: "Mirror failure test",
     runs: [],
     owner: { actor_id: "person", project_id: "proj-1", plugin_id: "plug-1", install_id: "inst-1" },

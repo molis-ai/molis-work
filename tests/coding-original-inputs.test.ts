@@ -546,7 +546,7 @@ test("a plugin start DTO cannot claim person without the protected Host authorit
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installation", actor_id: "person" };
-    const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Original authority" });
+    const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, title: "Original authority" });
     const original = { input_id: randomUUID(), text: "原话", written_by: "person" as const, occurred_at: new Date().toISOString() };
     const request = { ...owner, session, directory, role_id: "discuss", task: "原话及宿主补充", original_input: original };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };

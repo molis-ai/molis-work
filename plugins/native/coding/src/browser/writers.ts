@@ -1,5 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "./dom.js";
+import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
 /** One worktree the Host made, which a parallel-writers round may split work across, as `GET /workspaces/<id>/writers` lists it. */
@@ -139,7 +139,7 @@ function directoryRow(state: Dialog, directory: WriterDirectory) {
       await state.ports.reviews(state.ports.q("[data-coding-writer-directory-reviews]"), state.parent);
       state.message.textContent = uiText.text("coding.worktrees.review-removal");
       await refresh(state);
-    } catch (error) { if (lifetime.alive) state.message.textContent = errorMessage(error); }
+    } catch (error) { if (lifetime.alive) showFailure(state.message, error); }
     finally { state.busy = false; remove.disabled = false; }
   });
   row.append(remove);
@@ -164,7 +164,7 @@ function directoryRow(state: Dialog, directory: WriterDirectory) {
       state.dialog.close();
     } catch (error) {
       if (!lifetime.alive) return;
-      state.message.textContent = errorMessage(error);
+      showFailure(state.message, error);
     } finally {
       state.busy = false;
       use.disabled = false;
@@ -218,7 +218,7 @@ async function refresh(state: Dialog) {
 
   } catch (error) {
     if (!lifetime.alive) return;
-    if (at === state.ticket && dialog.open) message.textContent = errorMessage(error);
+    if (at === state.ticket && dialog.open) showFailure(message, error);
   } finally {
     state.reading = false;
   }
@@ -268,7 +268,7 @@ async function saveSplit(state: Dialog, save: HTMLButtonElement) {
     message.textContent = uiText.text("coding.writers.saved");
   } catch (error) {
     if (!ports.lifetime.alive) return;
-    message.textContent = errorMessage(error);
+    showFailure(message, error);
   } finally {
     state.busy = false;
     save.disabled = false;
@@ -292,7 +292,7 @@ async function createDirectory(state: Dialog, create: HTMLButtonElement) {
     }
   } catch (error) {
     if (!state.ports.lifetime.alive) return;
-    if (at === state.ticket) state.message.textContent = errorMessage(error);
+    if (at === state.ticket) showFailure(state.message, error);
   } finally {
     state.busy = false;
     create.disabled = false;

@@ -55,5 +55,5 @@ export function clearResultSelection(page: GitPage): void {
   page.result.setAttribute("aria-busy", "false");
   page.result.hidden = true;
   page.result.classList.remove("is-arriving");
-  if (wasOpen) page.host.closeResult();
+  if (wasOpen) page.host.root.dataset.companionDetail = "false";
 }

@@ -650,6 +650,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const composerSourcePicker = pageComposerSourcePicker(port, scope, frame, pack, grant.page_id, route, visible, interactionGate.consume);
   const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
   const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
+  const assets = pageFrameAssets(port, scope, root, frame);
   const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
   const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
   const tasks = taskMessages(root, frame, host, pack, scope, port,
@@ -701,7 +702,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       void projectReview(message);
       return;
     }
-    if (message.type === "frame-asset-layout") { assetLayout(message); return; }
+    if (message.type === "frame-asset-layout") { assets.layout(message); return; }
     if (message.type === "connection-slot-cancel") { connectionSlot.cancel(message.id); return; }
     if (message.type === "connection-slot") { void connectionSlot(message); return; }
     if (message.type === "automation-suggestions") {
@@ -885,7 +886,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "read-document") {
       if (!Number.isSafeInteger(message.id) || message.id <= 0 || documentReads.has(message.id)) return;
       const controller = new AbortController(); documentReads.set(message.id, controller);
-      void readPageDocument(port, message.id, root, route, grant.page_id, scope, message.object, controller.signal, message.input)
+      void readPageDocument(port, message.id, root, route, grant.page_id, scope, assets.project, message.object, controller.signal, message.input)
         .finally(() => { if (documentReads.get(message.id) === controller) documentReads.delete(message.id); });
       return;
     }
@@ -987,7 +988,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
   bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content), channel.port2, async () => ({
-    initial: content?.query ? await readFrameData(root, route, grant.page_id, businessScope, { input: content.request }) : undefined,
+    initial: content?.query ? assets.project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : undefined,
     ...(staticFrame ? { static: true } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
@@ -1007,7 +1008,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   frame.style.opacity = "0";
   frame.hidden = Boolean(root.dataset.previewTab);
   root.append(frame);
-  const assetLayout = pageFrameAssets(port, scope, root, frame);
   await ready; return { frame, scope, pageId: grant.page_id, taskInput(input) { if (scope.alive && task) port.postMessage({ type: "task-input", input: { ...input } }); } };
   } catch (error) {
     if (error === reload) {

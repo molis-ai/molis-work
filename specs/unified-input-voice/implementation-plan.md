@@ -193,7 +193,7 @@ type ComposerMaterial =
 ```
 
 - **`mw-compose__*` 不是 `mw-composer__*`**：`mw-compose__anchor`（＋ 与 ▾ 的挂点）和 `mw-compose__menu`（菜单本体）属于组件板现成的 compose 模式，是借来摆在外壳里的，不是 `mw-composer` 的子元素，类名只差一个字母，拼的时候别写成 `mw-composer__anchor`／`mw-composer__menu`。
-- **状态只用一个属性** `.mw-composer[data-state]`：`sending`（发送键转圈、不可点）、`running`（出现停止与送达分体按钮）、`failed`（框描边换成红色调）、`unknown`（待确认，发送键不可点；与 3.2 `ComposerOutcome.state` 及现有 `[data-state="unknown"]` 同一个词，#1850 D 轨合审第 1 条）、`disabled`（框底换 `--wash`，写字区 `disabled`）；聚焦只靠 `:focus-within`，不设属性。状态行里的文字与动作由挂载页给，组件只摆位置。
+- **状态只用一个属性** `.mw-composer[data-state]`：`sending`（发送键转圈、不可点）、`running`（出现停止；没写字时停止占发送键的位置、输入框保持一行，写了字才出现送达分体按钮——用户 2026-12-17 定：回复开始和结束时输入框不变高，进行中由页面自己的状态圈和对话说）、`failed`（框描边换成红色调）、`unknown`（待确认，发送键不可点；与 3.2 `ComposerOutcome.state` 及现有 `[data-state="unknown"]` 同一个词，#1850 D 轨合审第 1 条）、`disabled`（框底换 `--wash`，写字区 `disabled`）；聚焦只靠 `:focus-within`，不设属性。状态行里的文字与动作由挂载页给，组件只摆位置。
 - **写字区**沿用 `textarea[data-fit]`（`FIELD_FIT_STYLES`）：两行起，到 240px 或窗口 40% 后框内滚动；`.mw-composer__input` 只改最小高度为两行、去边框。手机宽度与粗指针下字号 16px，底行按钮 44px。
 - **框里的菜单**往上开（`.mw-composer .mw-compose__menu` 贴底行上方，入场用现有的 `craft-rise-from-bar`）；▾ 打开时保持按下色，由页面样式表里 primary 的一条 `.mw-btn--primary:is(:active, [aria-expanded="true"])` 给，组件板不另抄一份。
 - **菜单说明行**：`renderMenuItem({ description, id? })` 输出 `button.mw-menu__item.mw-menu__item--described > [data-slot=menu-item-label] > span#<id>-label + small.mw-menu__desc#<id>-desc`；按钮的可读名只取名称（`aria-labelledby="<id>-label"`），说明挂 `aria-describedby="<id>-desc"`，读屏先读名称再读后果，不连成一句。`id` 由调用方给，K2 的客户端写 `<组件 id>-delivery-<mode>`；不给时按名称与说明算出稳定的 id，同一页把同一项画两遍时调用方必须给。不可选的项照旧 `disabled`，原因写在说明行里（说明行保持 `--muted`，不随禁用变淡）。

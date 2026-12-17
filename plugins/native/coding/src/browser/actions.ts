@@ -1,6 +1,6 @@
+import { showFailure } from "./dom.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiPageInteraction } from "@molis-ai/molis-work-contracts/platform/ui";
-import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
 /** An action a round is offered, named by reference only: the Host rechecks authority and Character scope before dispatch. */
@@ -97,7 +97,7 @@ export function actionsClient(ports: ActionPorts) {
     }
     catch (failure) {
       if (request === ticket && current() === id)
-        error.textContent = uiText.text('coding.actions.read-failed', { reason: errorMessage(failure) });
+        showFailure(error, failure, uiText.text('coding.actions.read-failed'));
     }
   };
   q('[data-coding-actions-close]').onclick = close;
@@ -129,7 +129,7 @@ export function actionsClient(ports: ActionPorts) {
         else selections.set(id, previous);
         if (current() === id) controls();
       }
-      error.textContent = uiText.text('coding.choice.save-failed', { reason: errorMessage(failure) });
+      showFailure(error, failure, uiText.text('coding.choice.save-failed'), { retry_save: () => submit.click() });
     }
     finally {
       busy = false;
@@ -191,7 +191,7 @@ function cardRenderer(ports: ActionPorts) {
             const note = make('p');
             note.setAttribute('role', 'alert');
             note.dataset.codingCardError = '';
-            note.textContent = errorMessage(error);
+            showFailure(note, error);
             held.append(note);
             buttons(true);
           }

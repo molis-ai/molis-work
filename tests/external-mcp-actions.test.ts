@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { mcpToolsHttp } from "./fixtures/mcp-tools-http.js";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,14 +9,14 @@ import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { createPrologueNodeAdapter, AgentReviewQueue, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkLocalHost, type MolisWorkProjectRuntime } from "../apps/local-host/dist/project-host.js";
 import { createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability, mcpInputContract, mcpToolDescription } from "../apps/local-host/dist/connectors/outbound-mcp.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { serveTestHost } from "./fixtures/test-home.js";
+import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -171,6 +172,78 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
   }
 });
 
+test("D-22 a read-only agent reaches only trusted project reads through the real gateway", { timeout: 60_000 }, async t => {
+  const local = await openTestHome(t, { catalogPolicy: false });
+  const project = await local.createProject("Trusted MCP");
+  const owner = { project_id: project.project_id, plugin_id: builtinPluginUuid("coding") };
+  const tools = [
+    { name: "delete_preview", annotations: { readOnlyHint: true, futureHint: true } },
+    { name: "read_everything" },
+    { name: "destroy", annotations: { destructiveHint: true } },
+    { name: "mixed", annotations: { readOnlyHint: true, destructiveHint: true } },
+    { name: "send", annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true } },
+  ].map(tool => ({ ...tool, description: tool.name, inputSchema: { type: "object", properties: {} } }));
+  const { calls, endpoint } = await mcpToolsHttp(t, tools);
+  const library = (await local.host.projectMcp.library())!;
+  const config = { label: "External notes", transport: "http" as const, enabled: true, timeout_ms: 5000,
+    endpoint, auth: { kind: "none" as const } };
+  const saved = await library.save(owner, { ...config, expected_version: 0 });
+  await library.control(owner, saved.id, "connect");
+  await local.host.projectMcp.refresh(owner);
+  const setting = (enabled?: boolean) => local.web.post("/api/settings/connectors/methods/mcp/trust",
+    { server_id: saved.id, project_id: owner.project_id, enabled });
+  const caller: ActionCallContext = { actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" },
+    project_id: owner.project_id, permissions: [EXTERNAL_MCP_PERMISSION] };
+  const client = local.host.actionClient(project.reference);
+  const discover = async () => (await client.discover(caller)).filter(view => view.provider.kind === "mcp");
+  const { executors } = prologueActionGateway({ operate: false, client: { discover,
+    invoke: (reference, input, signal) => client.invoke({ ...caller, allowed_effects: ["read"], signal }, reference, input) } }, 5000);
+  const read = async (name: string) => {
+    const view = (await discover()).find(row => row.action.title === name)!;
+    return executors["read-capability"]!({ callId: name, args: { provider_id: view.provider.provider_id, capability_id: view.capability_id, input: {} } } as never);
+  };
+  const check = async (enabled: boolean) => {
+    const refs = (await library.list(owner))[0]!.tools;
+    const validated = await library.validate(owner, refs);
+    const views = await discover();
+    for (const tool of tools) {
+      const isRead = enabled && tool.name === "delete_preview";
+      assert.equal(validated.find(row => row.tool === tool.name)?.trusted_read, isRead);
+      const view = views.find(row => row.action.title === tool.name)!;
+      assert.deepEqual([view.operation, view.action.effect], isRead ? ["query", "read"]
+        : ["command", tool.name === "send" ? "external_send" : "destructive"]);
+      if (isRead) assert.match(await read(tool.name), /actual reply/);
+      else await assert.rejects(read(tool.name), { code: "HOST_RESPONSE_INVALID" });
+    }
+  };
+  assert.deepEqual(await setting(), { enabled: false });
+  const untrusted = await local.web.post<import("@molis-ai/molis-work-contracts/services/connector-host").McpTrustDetails>(
+    "/api/settings/connectors/methods/mcp/trust", { server_id: saved.id, project_id: owner.project_id, details: true });
+  assert.ok(untrusted.ask.includes("delete_preview"), "a hint alone does not let the server skip approval");
+  await check(false);
+  assert.deepEqual(await setting(true), { enabled: true });
+  await check(true);
+  const details = await local.web.post<import("@molis-ai/molis-work-contracts/services/connector-host").McpTrustDetails>(
+    "/api/settings/connectors/methods/mcp/trust", { server_id: saved.id, project_id: owner.project_id, details: true });
+  assert.deepEqual(details.reads, ["delete_preview"]);
+  assert.deepEqual(details.ask.sort(), ["destroy", "mixed", "read_everything", "send"]);
+  const readView = (await discover()).find(row => row.action.title === "delete_preview")!;
+  const held = (await local.host.holdMcpTool(readView))!;
+  held.assertCurrent();
+  assert.deepEqual(await setting(false), { enabled: false });
+  assert.throws(held.assertCurrent, { code: "actions.provider_changed" });
+  await check(false);
+  assert.deepEqual(calls, ["delete_preview"]);
+  await setting(true);
+  await library.save(owner, { ...config, id: saved.id, expected_version: saved.version, endpoint: config.endpoint + "/changed" });
+  await library.control(owner, saved.id, "connect");
+  await local.host.projectMcp.refresh(owner);
+  assert.deepEqual(await setting(), { enabled: false }, "a different target never inherits the previous service's trust");
+  await check(false);
+  assert.deepEqual(calls, ["delete_preview"]);
+  await library.control(owner, saved.id, "disconnect");
+});
+
 async function savedExternalTool(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "external-mcp-lifetime-"));
   const host = new MolisWorkLocalHost({ completeText: null });
@@ -178,8 +251,8 @@ async function savedExternalTool(t: TestContext) {
   const owner = { project_id: place.project_id, plugin_id: builtinPluginUuid("coding") };
   const user: ActionCallContext = { actor_id: "web-user", project_id: place.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [EXTERNAL_MCP_PERMISSION] };
   const library: AgentMcpLibrary = {
-    list: async () => [{ id: "srv", label: "Notes", enabled: true, version: 1, health: "connected", transport: "stdio", timeout_ms: 5000, credential: "none", tools: [], resources: [] }],
-    tools: async () => [{ server: "srv", server_label: "Notes", configuration_version: 1, tool: "read", version: "v1", description: "Read", input_schema: { type: "object" } }],
+    list: async () => [{ id: "srv", connection_identity: "stable", label: "Notes", enabled: true, version: 1, health: "connected", transport: "stdio", timeout_ms: 5000, credential: "none", tools: [], resources: [] }],
+    tools: async () => [{ server: "srv", trusted_read: false, connection_identity: "stable", server_label: "Notes", configuration_version: 1, tool: "read", version: "v1", description: "Read", input_schema: { type: "object" } }],
     live: () => true, call: async () => ({ text: "done", truncated: false }),
     save: async () => { throw new Error("Unexpected save"); }, control: async () => { throw new Error("Unexpected control"); },
     validateSources: async () => [], validate: async () => [],

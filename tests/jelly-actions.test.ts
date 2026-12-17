@@ -2,6 +2,7 @@ import { publishingActions } from "@molis-ai/molis-work-contracts/services/place
 import { publishingProject } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fakeFailureView } from "./fixtures/page-request.js";
 import vm from "node:vm";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -741,8 +742,10 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
     querySelector: () => null,
     querySelectorAll: () => [],
   };
+  const failures = fakeFailureView();
   const root = {
     dataset: {} as Record<string, string>,
+    append() {},
     attributes: new Map<string, string>(),
     querySelector: (selector: string) => selector === "[data-jelly-page]" ? view : null,
     getAttribute(name: string) { return this.attributes.get(name) ?? null; },
@@ -781,7 +784,8 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   }
   class FakeTextarea extends FakeElement {}
   const ctx = vm.createContext({
-    document: { documentElement: { lang: "en" }, activeElement: null },
+    document: { documentElement: { lang: "en" }, activeElement: null, createElement: failures.element },
+    molisWorkRequest: failures.view,
     window: new EventTarget(),
     HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
     CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,

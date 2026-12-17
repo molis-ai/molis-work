@@ -48,9 +48,10 @@ export const AGENT_DEFINITIONS_HOME_TABLES: HomeTables = {
 const ASSISTANT_TABLES_SCHEMA = `
 CREATE TABLE IF NOT EXISTS assistant_works (
   work_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, revision INTEGER NOT NULL, updated_at TEXT NOT NULL,
-  archived INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL
+  archived INTEGER NOT NULL DEFAULT 0, predecessor_id TEXT, body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS assistant_works_by_actor ON assistant_works(actor_id, archived, updated_at);
+CREATE UNIQUE INDEX IF NOT EXISTS assistant_works_by_predecessor ON assistant_works(actor_id, predecessor_id) WHERE predecessor_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS assistant_rounds (
   work_id TEXT NOT NULL, run_id TEXT NOT NULL, position INTEGER NOT NULL, body TEXT NOT NULL,
   PRIMARY KEY(work_id, run_id)

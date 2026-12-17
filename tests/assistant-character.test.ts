@@ -358,3 +358,21 @@ test("a Character that keeps the tools to hand work out but leaves out one a del
     assert.doesNotMatch(JSON.stringify(f.requests.at(-1)?.system ?? ""), /可分派的固定子角色/, "no child role is listed");
   } finally { await f.close(); }
 });
+
+test("handoff retains the chosen Character and its tool restrictions on the successor's first run", { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  try {
+    f.tools(["ask-user"]);
+    const { work } = await f.service.send({ text: "Check this", request_id: "editor-handoff", character: editorRef }, { project_ref: f.project });
+    await until(async () => (await f.service.read(work.work_id)).work.state === "completed");
+    const project = f.project.project_id;
+    const { revision } = await f.service.handoff.preview(work.work_id, project);
+    const next = await f.service.handoff.start(work.work_id, project, { revision, omit: [] }, { beforeEffect() {}, assertCurrent() {} });
+    assert.deepEqual((await f.service.read(next.work_id)).work.character, editorChoice);
+    await f.service.send({ work_id: next.work_id, request_id: "editor-next", text: "Continue" }, { project_ref: f.project });
+    const done = await until(async () => { const view = await f.service.read(next.work_id); return view.work.state === "completed" ? view : undefined; });
+    assert.deepEqual(done.rounds[0]?.character, editorChoice);
+    assert.ok(!f.requests.at(-1).tools.some((tool: { name: string }) => tool.name === "dispatch-subagent"));
+    assert.ok(f.requests.at(-1).tools.some((tool: { name: string }) => tool.name === "ask-user"));
+  } finally { await f.close(); }
+});

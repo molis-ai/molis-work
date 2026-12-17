@@ -18,8 +18,7 @@ const statusParams = (tool: string) => ({ tool, input: { job: "j-1" }, status: {
 test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round was not given, an unknown checker or a path outside", { timeout: 60_000 }, async t => {
   let roundTurn = 0;
   const f = await externalChecks(t, (_turn, _messages, tools) => {
-    // The builder has tools in every turn. A tool-free compaction request has its own reply.
-    if (!tools.length) return { text: JSON.stringify({ selections: [] }) };
+    assert.ok(tools.length, "the builder has tools in every turn");
     const waitFor = (title: string) => {
       const name = toolTitled(tools, title);
       assert.ok(tools.some(tool => tool.name === name), `${title} is offered`);
@@ -33,7 +32,7 @@ test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round
       waitFor("Judge job"),
       { text: "没有可以等的。" },
       openStep("again"),
-      boardWait("molis.action-query", statusParams("molis-action-not-in-this-round")),
+      boardWait("molis.action-query", statusParams("act__not_in_this_round__000000000000")),
     ][roundTurn++] ?? { text: "没有可以等的。" };
   });
   const completedActivity = async (ref: AgentRunRef) => {

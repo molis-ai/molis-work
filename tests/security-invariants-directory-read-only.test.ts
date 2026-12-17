@@ -176,7 +176,7 @@ async function openAgentHost(t: TestContext) {
   const runtime: AgentRuntimeAdapter = {
     descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "session.create": "supported", "run.start": "supported" } },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
-    async createSession(input) { sessions.push(input.directory); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
+    async createSession(input) { sessions.push((input as Record<string, unknown>).directory); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
     async readSession(session) { return { session, owner: owner!, title: "Fixture", runs: [], latest_run: null }; },
     async start(request) { starts.push(structuredClone(request)); throw new Error("the fixture records the round and runs nothing"); },
     read: unused, control: unused, readCommandOutput: unused, observe() { throw new Error("Not used by this fixture"); },
@@ -190,17 +190,16 @@ async function openAgentHost(t: TestContext) {
   return { ...f, actions: plugin.actions("project"), sessions, starts, at, installId: context.install_id };
 }
 
-test("S-directory-read-only SSC-15 an Agent session does not open in a folder that is read-only: the Runtime is not asked", { timeout: 60_000 }, async t => {
+test("S-directory-read-only SSC-15 an Agent session takes no folder: one named at creation never reaches the Runtime", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  await assert.rejects(h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在只读目录里", directory: h.at(h.input) }]), READ_ONLY);
-  assert.deepEqual(h.sessions, [], "no session was opened");
-  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
-  assert.deepEqual(h.sessions, [h.at(h.output)]);
+  // Where a round works is accepted only when the round starts (next test); a session has no folder to get around that check with.
+  for (const folder of [h.input, h.output]) await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "带目录", directory: h.at(folder) } as never]);
+  assert.deepEqual(h.sessions, [undefined, undefined], "the Runtime opened each session without any folder");
 });
 
 test("S-directory-read-only SSC-15 an Agent round does not run in a folder that is read-only; one in a read-write folder freezes where it works", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
+  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里" }]);
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.input) }]), READ_ONLY);
   assert.deepEqual([...h.starts], [], "the Runtime was not asked");
   // The same start in a read-write folder reaches the Runtime, with the folders it was read under frozen into the round (says where, not whether).
@@ -218,7 +217,7 @@ test("S-directory-read-only SSC-15 CODING-WORKTREE-01 CODING-WORKTREE-03 an Agen
   const worktrees = testWorktreePort(h.output.canonical_path, { install_key: h.installId }), made = await worktrees.create(writerId("worktree-use"));
   t.after(() => worktrees.vcs.close());
   const tree = { canonical_path: made.directory, realpath_verified: true as const };
-  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
+  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里" }]);
   // The round runs in the worktree: the Runtime is given it, and the round's record says it ran there, by the worktree's id.
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: tree }]), /runs nothing/u);
   assert.deepEqual(h.starts.map(request => [request.directory?.canonical_path, request.role?.directories?.execution]),

@@ -77,14 +77,14 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const memory = await bound.write({ scope: "user", owner: caller.actor_id, text: written, origin: "test", operation_id: "boundary-seed",
     meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
   const owner = { project_id: "test", plugin_id: caller.plugin_id, install_id: "test", actor_id: caller.actor_id };
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Memory boundary" });
-  const role = { role_id: "reader", workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [],
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Memory boundary" });
+  const role = { role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [],
     memory: { pinned: [{ scope: "user" as const, owner: caller.actor_id, memory_id: memory.memory_id, version: memory.version }],
       consumer: "agent", current_scene: "coding", scopes: [{ scope: "user" as const, owner: caller.actor_id }],
       facts: { plugins: [caller.plugin_id] }, task: false, skip: false, budget_tokens: 800, budget_chars: 3000,
       // Memory V0 freezes the person's class switches into every Run; none are set here.
       class_restrictions: { policy_version: 1 as const, taxonomy_version: 1 as const, personal: [], project: [] } } };
-  const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Where do release notes go?", role });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Where do release notes go?", role });
   let view: AgentRunView;
   for (const until = Date.now() + 20_000;; await new Promise(resolve => setTimeout(resolve, 10))) {
     view = await adapter.read(handle.ref);
@@ -122,7 +122,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const handleEmptyResident = await adapter.start({
     ...owner,
     session,
-    workspace: "none",
     role_id: "reader",
     task: "Check release notes without task or resident recall",
     role: {
@@ -154,7 +153,6 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const handleTaskOnly = await adapter.start({
     ...owner,
     session,
-    workspace: "none",
     role_id: "reader",
     task: "Check release notes convention",
     role: {
@@ -181,7 +179,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
   const recipe = await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, plugin_id: owner.plugin_id,
     consumer: "agent", current_scene: "coding" }, { query, scopes: ["personal"] });
   assert.ok(recipe);
-  const next = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader",
+  const next = await adapter.start({ ...owner, session, role_id: "reader",
     task: "Continue the draft", role: { ...role, memory: recipe } });
   const terminal = await new Promise<AgentRunView>(resolve => {
     adapter!.observe(next.ref, run => { if (["completed", "failed", "cancelled", "stopped"].includes(run.phase)) resolve(run); });

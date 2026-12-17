@@ -9,6 +9,7 @@ import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
 import { shippedParts } from "./plugin-registry.js";
 import { activeLocale, currentLocale } from "./web-locale.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
+import type { ActionCallRecord } from "./action-call-log.js";
 
 export type ActionLocaleReaders = Pick<ReadonlyMap<string, PluginTextReader | null>, "get"> & {
   readonly scenes?: readonly PluginManifest[];
@@ -154,4 +155,17 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     if (intakeVerb !== undefined || attachVerb !== undefined) verbs.set(view, { ...(intakeVerb === undefined ? {} : { intake: intakeVerb }), ...(attachVerb === undefined ? {} : { attach: attachVerb }) });
   }
   return { titles, descriptions, providers, verbs, fragments };
+}
+
+/**
+ * Call records as a person reads them: each action's and provider's title in the reader's language, from the keys the record kept
+ * (`ActionCallRecord.words`), read the way the capability library reads the live action. A record with no words keeps the title it was given.
+ */
+export function localizeCallRecords<R extends ActionCallRecord>(rows: readonly R[], options: Parameters<typeof resolveActionLibraryWords>[1] = {}): R[] {
+  const views = rows.map(row => ({ capability_id: row.capability_id,
+    provider: { provider_id: row.provider_id, title: row.provider_title, ...row.words?.provider },
+    action: { title: row.title, description: "", ...(row.words?.title_text ? { title_text: row.words.title_text } : {}) } }) as Omit<ActionView, "availability">);
+  const words = resolveActionLibraryWords(views, options);
+  return rows.map((row, index) => row.words
+    ? { ...row, title: words.titles.get(views[index]!) ?? row.title, provider_title: words.providers.get(views[index]!) ?? row.provider_title } : row);
 }

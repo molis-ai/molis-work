@@ -15,8 +15,9 @@ const refusedBy = new WeakMap<object, object>();
 const fromPluginCode = new WeakSet<object>();
 
 /**
- * A failure that arrived from a plugin's own code in another process (the extension host rebuilds it here), before any door saw it. It
- * never becomes the platform's: the Host does not vouch for it, and only a door, or a shared key, gives it words.
+ * A failure of a plugin's own code: one that arrived from its process (the extension host rebuilds it there), or one that passed its
+ * refusal door in either process. It never becomes the platform's: the Host does not vouch for it, and it reads only in its owner's words,
+ * a shared refusal word or its kind's sentence, never a sentence or next step only the platform may give (a model, sync or code sentence).
  */
 export function pluginRaised<E extends object>(error: E): E {
   fromPluginCode.add(error);
@@ -27,10 +28,7 @@ export function isPluginRaised(failure: unknown): boolean {
   return !!failure && typeof failure === "object" && fromPluginCode.has(failure);
 }
 
-/**
- * The activation whose action refused, recorded here even when its key is absent or stripped. Only the Host's own
- * unkeyed refusals may still use their message during the transition to dictionary words.
- */
+/** The activation whose action refused, whose dictionary reads its key: recorded even when its key is absent or stripped. */
 export function refusingActivation(failure: unknown): object | undefined {
   return failure && typeof failure === "object" ? refusedBy.get(failure) : undefined;
 }
@@ -40,6 +38,7 @@ export function refusalFromAvailability(state: Extract<ActionAvailability, { ava
   const error = actionErrorFromAvailability(state);
   const activation = refusedBy.get(state);
   if (activation) refusedBy.set(error, activation);
+  if (fromPluginCode.has(state)) fromPluginCode.add(error);
   return error;
 }
 
@@ -50,6 +49,14 @@ export function refusalFromAvailability(state: Extract<ActionAvailability, { ava
 export function platformRefusal<E extends object>(error: E): E {
   vouched.add(error);
   return error;
+}
+
+/**
+ * Whether a failure is one the Host knows the owner of: its own (`platformRefusal`), or an owner's refusal a door already attributed.
+ * A plugin that lets it through unchanged passes it on as it was raised, never as its own.
+ */
+export function isOwnedRefusal(failure: unknown): boolean {
+  return !!failure && typeof failure === "object" && (vouched.has(failure) || refusedBy.has(failure));
 }
 
 /**
@@ -71,9 +78,10 @@ export function platformClient<T extends object>(client: T): T {
 /** `activation` is the running instance whose actions pass this door. */
 export function pluginRefusalDoor(textPrefix: string, activation: object): PluginRefusalDoor {
   const mayName = (key: unknown): boolean => typeof key !== "string" || pluginMayNameTextKey(key, textPrefix);
+  // Whatever passes is the plugin's own (`pluginRaised`), a shared key included: in this process as in the extension host's.
   const attribute = <T extends object>(failure: T, key?: unknown): T => {
     if (typeof key !== "string" || !isSharedRefusalTextKey(key)) refusedBy.set(failure, activation);
-    return failure;
+    return pluginRaised(failure);
   };
   const error = (thrown: unknown): unknown => {
     // The platform's own refusal, or one another owner's door already attributed, keeps its owner and its words.

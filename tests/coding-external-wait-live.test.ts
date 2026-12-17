@@ -34,7 +34,7 @@ async function firstRound(t: TestContext, f: Eval, task: string, extra: object =
   // What the Host refused (a wait on an action it may not use), apart from parameters the SDK sent back to be fixed.
   const refused = (last.match(/molis-external-check-register\\" blocked/g) ?? []).length, invalid = (last.match(/WAIT_CHECKER_UNKNOWN|WAIT_CONDITION_INVALID/g) ?? []).length;
   // Polling is the same look again (the same tool on the same input); a first look around is not.
-  const seen = uses.filter(use => ["read", "read-file", "list", "search"].includes(use.name) || use.name.startsWith("molis-action-")).map(use => JSON.stringify([use.name, use.input]));
+  const seen = uses.filter(use => ["read", "read-file", "list", "search"].includes(use.name) || use.name.startsWith("act__")).map(use => JSON.stringify([use.name, use.input]));
   const looks = seen.length, repeated = seen.length - new Set(seen).size;
   const wait = await f.wait();
   const summary = { tools: uses.map(use => use.name), waits: tried.map(use => use.input), refused, invalid, looks, repeated, commands: f.reviewed.filter(row => row.kind === "command").map(row => row.what), wait: wait && { state: wait.state, conditions: wait.conditions.map(condition => ({ kind: condition.kind, ref: condition.ref, label: condition.label })) }, usage: { ...f.usage } };

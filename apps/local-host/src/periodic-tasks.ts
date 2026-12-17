@@ -1,12 +1,15 @@
 import type { WebPeriodicTask as PeriodicTaskView } from "@molis-ai/molis-work-app-workbench";
 import { savedRefusal } from "./saved-refusal.js";
-import { resolveActionErrorText, readErrorWord } from "./ui-error-words.js";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { resolveActionErrorText, readErrorWord, readWorkbenchRef } from "./ui-error-words.js";
+import { workbenchPlatformText } from "./ui-text-provider.js";
 
 type RunState = Pick<PeriodicTaskView, "runs" | "running" | "last_finished_at"> & { failure: ReturnType<typeof savedRefusal> | null };
 
 export interface PeriodicTask {
   readonly id: string;
-  readonly title: string;
+  /** What it does, as a key of the workbench's words: the diagnostics page reads it in its reader's language (decision 97). */
+  readonly title: Extract<TextRef, { readonly key: string }>;
   readonly owner: string;
   readonly intervalMs: number;
   /** Runs one cycle; `signal` aborts when this task is removed or `PeriodicTasks.stop()` begins (`C-09`). */
@@ -72,7 +75,7 @@ export function createPeriodicTasks(): PeriodicTasks {
     },
     wake: () => { for (const id of tasks.keys()) tick(id); },
     list: () => [...tasks.values()].map(({ task, view: { failure, ...run } }) => ({
-      id: task.id, title: task.title, owner: task.owner, interval_ms: task.intervalMs, ...run,
+      id: task.id, title: readWorkbenchRef({ owner: workbenchPlatformText.owner, ...task.title }), owner: task.owner, interval_ms: task.intervalMs, ...run,
       last_error: failure ? resolveActionErrorText(failure) ?? readErrorWord("common.error.internal") : null,
     })),
     stop() {

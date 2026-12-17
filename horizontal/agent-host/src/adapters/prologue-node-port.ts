@@ -1,3 +1,4 @@
+import { acknowledgeWrites, checkHandoffWrite, handoffWrites, readHandoffWrite } from "./prologue-handoff.js";
 import type { SavedRefusal } from "./prologue-refusals.js";
 import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
@@ -12,7 +13,7 @@ import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
-import { bindBusinessSubagent } from "./prologue-business-child.js";
+import { bindChildGateway } from "./prologue-child-setup.js";
 import { rolePromptReader } from "./prologue-role-materials.js";
 import { childPromptDelivery, childRoleRestorer, childTail } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
@@ -27,7 +28,7 @@ import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import { isTerminalEventType, DEFAULT_CONTEXT_WINDOW_TOKENS, createRuntime, type ConditionCheckers, type ExactRef, type MemoryPolicyConfig, type ModelRequestObserved, type QueuedTask, type QueueWorkResult, type Runtime, type SessionOpeningReader, type SubagentHandle } from "@prologue/sdk";
 import type { TrackTextRun } from "./prologue-inference.js";
-import { type AgentReviewReceipt, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentReviewReceipt, type AgentRunRef, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { HOST_GOVERNED_TOOLS } from "./prologue-action-gateway.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
@@ -275,12 +276,17 @@ export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state
 
 /** Sessions: created with their Host index, restored with their runs, read for their status only. */
 function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
-  const open = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
+  const open = async (ref: AgentSessionRef) => {
     if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Execution session belongs to another runtime", { key: "common.error.invalid" });
     const index = await deps.index.read(ref.session_id);
     const session = index && await deps.runtime.sessions.open(index.ref);
     if (!index?.owner || !session || !["active", "archived"].includes(session.state)) throw agentErrors.session_unknown("Execution session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
     return { index, session };
+  };
+  const carried = async (ref: AgentSessionRef, owner: SessionIndex["owner"]) => {
+    const { index } = await open(ref);
+    if (!sameSessionOwner(index.owner, owner)) throw agentErrors.history_scope("Handoff belongs to another owner", { key: "common.error.forbidden" });
+    return index.handoff_effects ?? [];
   };
   const read: NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]>["read"] = async ref => {
     const { index, session } = await open(ref);
@@ -297,6 +303,35 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   };
   return {
     lifecycle: {
+      async handoffWrites(ref) {
+        const { index } = await open(ref);
+        return handoffWrites(deps.runtime, index.ref.id, index.handoff_effects ?? []);
+      },
+      async readHandoffWrites(ref, owner) {
+        const ids = await carried(ref, owner);
+        return Promise.all(ids.map(id => readHandoffWrite(deps.runtime, id)));
+      },
+      async checkHandoffWrite(ref, owner, id) {
+        if (!(await carried(ref, owner)).includes(id)) throw agentErrors.history_scope("Write outside this handoff", { key: "common.error.forbidden" });
+        return checkHandoffWrite(deps.runtime, id);
+      },
+      async handoff(ref, key, title, writes) {
+        const { index, session } = await open(ref);
+        // An archived source can only replay. The SDK verifies the key and returns the original list, including settled writes.
+        const { sessionSuccessor: next, checkFirst } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key,
+          boards: [], ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) }) })
+          .catch(error => {
+            if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT")
+              throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.conflict" });
+            throw error;
+          });
+        const saved = await deps.index.read(next.id);
+        if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
+        const ids = checkFirst.map(item => item.effect.id);
+        if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [], handoff_effects: ids });
+        deps.state.sessions.set(next.id, next);
+        return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id, checkFirst: ids };
+      },
       async readOwner(ref) {
         if (ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id)
           throw agentErrors.session_unknown("Original session reference belongs to another runtime", { key: "common.error.invalid" });
@@ -341,7 +376,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     },
     create: (input, execution) => deps.effects.start(execution, async () => {
       const session = await deps.runtime.sessions.create();
-      try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title, workspace: input.workspace ?? "required",
+      try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title,
         owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [] }); }
       catch (error) {
         try {
@@ -508,7 +543,7 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   if (renew && (!directory || actorId !== parent.owner.actor_id)) throw agentErrors.directory_unauthorized("Caller cannot renew the subtask directory grant", { key: "workbench.prologue.error.folder-renewal" });
   const directoryProof = renew ? await holdRenewalDirectory(deps, parent.owner.project_id, directory!, child.workspace?.id) : undefined;
   if (directory && !directoryProof) await assertContinuationDirectory(deps, parent.owner, directory);
-  const writes = role.execution === "workspace-write" || role.execution === "text-edit";
+  const writes = role.execution === "operate" || role.execution === "text-edit";
   const canWrite = child.envelope?.sandbox === "workspace-write" || child.envelope?.sandbox === "danger-full-access";
   const renewed = renew ? await renewContinuationDirectory(deps, directory!, writes && canWrite ? "workspace-write" : "read-only") : undefined;
   return { childIndex, baseFrozen, directory, directoryProof, rootRef: renewed?.ref ?? currentRoot?.ref, renewedRoot: renewed ? { previous: child.root!, current: renewed.ref } : undefined };
@@ -571,9 +606,10 @@ async function continueSubagentAttempt(
   deps.effects.assertCurrent();
   execution?.assertSubagent?.(role);
   const { childIndex, baseFrozen, directory, directoryProof, rootRef, renewedRoot } = await prepareContinuationWorkspace(deps, input, parentIndex, parentAttempt, role);
-  const business = parentAttempt.frozen.workspace === "business";
+  // A child of a round that worked through the gateway continues through a gateway of its own.
+  const gatewayParent = parentAttempt.frozen.action_gateway === true;
   const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
-  if (child.character) await restoreRole(child.character, role, child, business, delivery);
+  if (child.character) await restoreRole(child.character, role, child, gatewayParent, delivery);
   const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
   prepareToolClauses(child.tools ?? [], dispatch?.select);
   const labels = new Map<string, ActionLabels>();
@@ -586,10 +622,10 @@ async function continueSubagentAttempt(
   const { assertCurrent, control, bound } = authority;
   const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent,
     parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets, dispatch?.deferInstructions(delivery.originals.keys()), dispatch?.select) : undefined;
-  if (business) {
-    if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("Business subtask continuation lacks action authority", { key: "common.error.invalid" });
+  if (gatewayParent) {
+    if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("Subtask continuation lacks gateway authority", { key: "common.error.invalid" });
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    const effects = await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
+    const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     labels.set(child.session.id, effects);
     const stopGuard = state.stopGuards.get(child.session.id);
@@ -707,7 +743,7 @@ async function continueSubagentAttempt(
       (attempt.subagent_retry_tasks ??= {})[newRunId] = opening;
       if (opening.kind === "continue") (attempt.subagent_person_continuations ??= []).push(newRunId);
     });
-    if (childIndex && baseFrozen && (rootRef || baseFrozen.workspace === "business")) {
+    if (childIndex && baseFrozen && (rootRef || baseFrozen.action_gateway)) {
       await deps.index.update(child.session.id, saved => {
         saved.attempts.push({ started_at: new Date().toISOString(), task: opening.text, task_spans: opening.task_spans, run_id: newRunId, ...(rootRef ? { root_ref: rootRef } : {}), frozen: structuredClone(baseFrozen) });
       });
@@ -726,7 +762,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
   const restoreRole = childRoleRestorer(deps.runtime, deps.options.budgets);
   const port = createPrologueSubagents(deps.runtime, async run => {
       const index = await deps.index.read(run.session_id), attempts = index?.attempts.filter(attempt => attempt.run_id === run.run_id) ?? [], attempt = attempts[0];
-      if (!attempt || !attempt.frozen.directory && attempt.frozen.workspace !== "business") throw agentErrors.directory_unauthorized("Parent lacks workspace and business scope", { key: "common.error.invalid" });
+      if (!attempt || !attempt.frozen.directory && !attempt.frozen.action_gateway) throw agentErrors.directory_unauthorized("Parent lacks a directory or action gateway", { key: "common.error.invalid" });
       return {
         child_openings: attempts.length === 1 && !attempt.refused ? attempt.child_openings : undefined,
         path: attempt.frozen.directory?.canonical_path ?? null,
@@ -904,8 +940,6 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),
     recovery: deps.recovery.port,
     ...(deps.options.reviewQueue ? { subagents: nodeSubagentsPort(deps) } : {}),
-    workspaceNone: true,
-    workspaceBusiness: true,
     inlineMethods: true,
     compaction: true,
     ...(deps.checkpoints ? { checkpoints: deps.checkpoints } : {}),

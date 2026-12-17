@@ -1,10 +1,16 @@
 import type { DispatchProof, DispatchReceipt, Effect, ExactRef, Runtime } from "@prologue/sdk";
 import type { NodeHost, RoundState } from "./prologue-node-kit.js";
-import { MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
 import { isGatewayChange } from "./prologue-action-gateway.js";
 
 type ReviewEffect = { effect: Effect | undefined; dispatch: DispatchReceipt | { state: "unknown" }; inspectionFailure?: unknown };
 const committingReceipts = new WeakMap<Runtime, Map<string, Promise<ReviewEffect>>>();
+
+/** Readers share the late-receipt fence without inspecting the dispatch or starting a reconciliation. */
+export async function readReviewEffect(runtime: Runtime, ref: ExactRef<"effect">) {
+  const committing = committingReceipts.get(runtime)?.get(ref.id);
+  return committing ? (await committing).effect : runtime.effects.get(ref);
+}
 
 /** Reconcile only the original SDK dispatch evidence; never infer execution from business data or replay it. */
 export async function inspectReviewEffect(runtime: Runtime, ref: ExactRef<"effect">): Promise<ReviewEffect> {
@@ -38,7 +44,7 @@ export function actionDispatchReceipts(host: NodeHost, state: Pick<RoundState, "
     const permit = await host.openDispatch(input);
     const origin = effect?.proposal.origin, subject = effect?.proposal.subject;
     if (runtime && effect?.state === "dispatching" && origin?.session && origin.toolCall && subject?.what === "tool"
-      && (isGatewayChange(subject.name) || subject.name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) && `${runtime.identity.app.appId}~${effect.proposal.inputFingerprint}` === permit.fingerprint) {
+      && (isGatewayChange(subject.name) || subject.name.startsWith(ACTION_TOOL_PREFIX)) && `${runtime.identity.app.appId}~${effect.proposal.inputFingerprint}` === permit.fingerprint) {
       state.actionReviews.get(origin.session)?.bindReceipt(effect, async outcome => {
         if (closed) return false;
         const unresolved = runtime.effects.get(effect.ref);

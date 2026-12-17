@@ -1,6 +1,6 @@
 /**
  * The workbench's one input (decisions 101 and 104; docs/design/whole-product): the platform's composer drawn as one capsule.
- * While the words fit one line (`data-rest`, kept by browser/composer-view.ts) it is one row — the state circle's place, who it
+ * While the words fit one line (`data-rest`, kept by browser/composer-view.ts; a turn running with nothing written too, stop in send's place) it is one row — the state circle's place, who it
  * goes to when that is not plainly the Assistant, the words, what to bring, send; past one line the words take the rows above
  * and the rest stays where it was, so nothing under the hand moves. The parts are the composer's own elements; the foot lets
  * its two groups into the box's columns.
@@ -19,7 +19,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   :is(${DOCK}, .work-line-slot) { --capsule-pad: 9px; --capsule-h: 38px; }
   ${DOCK} { --capsule-state: 0px; --capsule-key: 0px; position: relative; min-width: 0; border-radius: 22px; background: var(--paper); box-shadow: var(--lift-2); transition: box-shadow var(--dur-hover) var(--ease-quint); }
   ${DOCK}:has(> .assistant-composer > .mw-composer[data-rest]):not(:has(> ${ROWS}:not([hidden]))) { border-radius: calc(var(--capsule-h) / 2 + var(--capsule-pad)); }
-  ${DOCK}:has(> .assistant-composer .mw-composer__box:focus-within) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), var(--lift-2); }
+  ${DOCK}:has(> .assistant-composer .mw-composer__box:focus-within) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
   ${DOCK}:has(> .assistant-composer .mw-composer__box[data-dropping]) { box-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
   ${DOCK}:has(> .assistant-composer > .mw-composer[data-state="failed"]) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--red) 55%, transparent), var(--lift-2); }
   /* What the next Send carries, and the next steps: rows over the words that give way as soon as there is none. */

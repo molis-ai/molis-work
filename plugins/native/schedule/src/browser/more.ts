@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { detailOf } from "./dom.js";
 import type { SchedulePage } from "./page.js";
 
@@ -43,7 +42,9 @@ async function showMore(page: SchedulePage, button: HTMLButtonElement): Promise<
   } catch (error) {
     if (host.scope.signal.aborted) return;
     button.disabled = false;
-    host.showToast(messageOf(error) || uiText.text("schedule.error.refresh"), true);
+    page.failure(error, uiText.text("schedule.error.refresh"), { retry: () => {
+      if (turn === page.refreshing && button.isConnected && !button.disabled) void showMore(page, button);
+    } });
   } finally {
     page.changing = Math.max(0, page.changing - 1);
     list.removeAttribute("aria-busy");

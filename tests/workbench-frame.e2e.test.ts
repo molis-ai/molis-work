@@ -81,6 +81,11 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   await b.plugin(PAGES);
   const tools = await b.evaluate<string[]>("[...document.querySelectorAll('[data-side-tool]:not([hidden])')].map(node => node.dataset.sideTool)");
   assert.ok(tools.length >= 4, tools.join());
+  // Which named motions the page plays, from here and after the reload below. A driven browser keeps pages still
+  // (craft-finish.ts); this one moves, as a person's does.
+  const record = "Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }); window.motions = []; const play = Element.prototype.animate; Element.prototype.animate = function (frames, options) { if (options && options.id) window.motions.push(options.id); return play.call(this, frames, options); };";
+  await b.command("Page.addScriptToEvaluateOnNewDocument", { source: record }, b.sessionId);
+  await b.evaluate(record + " document.documentElement.removeAttribute('data-craft-still');");
   const open4 = tools.slice(0, 4), state = () => b.evaluate<{ key: string; folded: boolean; top: number; bottom: number }[]>("[...document.querySelectorAll('[data-side-block]:not([hidden])')].map(node => { const r = node.getBoundingClientRect(); return { key: node.dataset.sideBlock, folded: node.hasAttribute('data-folded'), top: r.top, bottom: r.bottom }; })");
   for (const tool of open4) await b.click(`[data-side-tool="${tool}"]`);
   await b.settle();
@@ -92,6 +97,7 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
     if (at) assert.ok(block.top >= blocks[at - 1]!.bottom, `${block.key} stands under the one before`);
   }
   assert.ok((await b.box("[data-tab-pane-body]")).right < (await b.box("[data-side-panel]")).left, "the work gave way");
+  assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "the sheet glided aside once, as the column came");
 
   // A name opens its block again and the next oldest folds in its place.
   await b.click(`[data-side-block="${open4[0]}"] [data-side-fold]`);
@@ -101,9 +107,12 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   // Everything comes back as it was after a reload; the tool puts its own block away and the last one takes the column with it.
   await b.reloadPage();
   await b.waitFor("document.querySelectorAll('[data-side-block]:not([hidden])').length === 4");
+  await b.settle();
+  assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way')"), [], "the column restored with the page stands in its place");
   for (const tool of open4) await b.click(`[data-side-tool="${tool}"]`);
   await b.waitFor("document.querySelector('[data-side-panel]').hidden");
   assert.equal(await b.evaluate("document.body.dataset.sideOpen"), "false");
+  assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "and glides back as the last block goes");
 });
 
 test("opening a block or the directory keeps the page in front as it is", sandboxTimeout, async t => {
@@ -120,6 +129,29 @@ test("opening a block or the directory keeps the page in front as it is", sandbo
   await b.click('[data-layout-split="right"]');
   await b.settle();
   assert.equal(await b.evaluate("window.pageLoads"), 1);
+});
+
+test("writing in a page, the frame recedes until the focus leaves the page", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  await b.row("Entry guide");
+  const frame = "[data-tab-panes] [data-work-surface]:not([hidden]) iframe";
+  await b.waitFor(`document.querySelector(${JSON.stringify(frame)})?.getClientRects().length > 0 && document.title.startsWith('Entry guide')`);
+  await b.settle();
+  // Into the document's text, and a few words.
+  const page = await b.box(frame);
+  for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, x: page.left + page.width / 2, y: page.top + page.height * .6, button: "left", clickCount: 1 }, b.sessionId);
+  await b.waitFor(`document.activeElement === document.querySelector(${JSON.stringify(frame)})`);
+  await b.command("Input.insertText", { text: "One more line. " }, b.sessionId);
+  await b.waitFor("document.body.hasAttribute('data-writing')", 10_000);
+  await b.settle();
+  assert.equal(await b.evaluate("getComputedStyle(document.querySelector('.workbench-bar .mw-bar-circles')).opacity"), "0.4");
+  assert.equal(await b.evaluate("getComputedStyle(document.querySelector('[data-assistant-composer]')).opacity"), "1", "the input stays as it is");
+  // The focus going to the input ends it.
+  await b.evaluate("document.querySelector('[data-assistant-composer] textarea').focus()");
+  await b.waitFor("!document.body.hasAttribute('data-writing')");
 });
 
 test("a split stands in the top strip: each pane's tabs over its own sheet, clear of the keys at both ends", sandboxTimeout, async t => {

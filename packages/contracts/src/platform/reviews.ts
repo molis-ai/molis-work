@@ -60,7 +60,7 @@ export interface ReviewDelegationReference {
 
 /** Host-produced facts. A page, model or plugin cannot select a source by submitting this shape. */
 export type ReviewDecisionSource =
-  | { readonly kind: "person"; readonly actor_id: string }
+  | { readonly kind: "person"; readonly actor_id: string; readonly handoff?: true }
   | { readonly kind: "delegation"; readonly delegation: ReviewDelegationReference }
   | { readonly kind: "ai"; readonly delegation: ReviewDelegationReference;
       readonly assessment: { readonly id: string; readonly version: string; readonly provider_id: string; readonly model_id: string };

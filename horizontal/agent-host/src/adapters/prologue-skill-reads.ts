@@ -3,15 +3,16 @@ import type { AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
-import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { agentActionToolName } from "./prologue-action-tools.js";
 
 const reads = [skillCatalogActions.readBodies, skillCatalogActions.readResource].map(({ capability_id }) => ({
-  capability_id, suffix: agentActionToolName({ capability_id, provider_id: SKILLS_PROVIDER_ID }, "").slice(MOLIS_ACTION_TOOL_PREFIX.length),
+  capability_id, tool: agentActionToolName({ capability_id, provider_id: SKILLS_PROVIDER_ID }),
 }));
 
 /** Only these registered calls can record reads. Other capabilities can return arbitrary look-alike JSON. */
 export function skillReadCapability(name: string, input: Record<string, unknown> | undefined): string | undefined {
-  if (name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) return reads.find(read => name.endsWith(read.suffix))?.capability_id;
+  const byTool = reads.find(read => read.tool === name);
+  if (byTool) return byTool.capability_id;
   if (name === GATEWAY_TOOLS.read && input?.provider_id === SKILLS_PROVIDER_ID) return reads.find(read => read.capability_id === input.capability_id)?.capability_id;
   return undefined;
 }

@@ -32,6 +32,7 @@ export interface AssistantSubtaskReview {
   version: string;
   decision: "approve" | "reject";
   note?: string;
+  remember?: "permanent";
 }
 
 /** A decision on one SDK child's original review; no Session-wide approval. */

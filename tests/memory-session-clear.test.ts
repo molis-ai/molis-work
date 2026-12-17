@@ -12,7 +12,7 @@ const person = (operation_id: string): MemoryCaller => ({ actor_id: LOCAL_PERSON
   current_scene: "common", purpose: "management", operation_id });
 async function binding(f: Awaited<ReturnType<typeof memoryServiceHome>>, id = "business-a"): Promise<MemoryCaller> {
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: id });
+    install_id: "coding", role_id: "coding", title: id });
   return { ...person(id), session_id: session.session_id, current_scene: "coding", memory_session: {
     session, current_scene: "coding", target: { kind: "coding", id, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } };
 }

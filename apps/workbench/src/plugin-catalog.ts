@@ -1,6 +1,6 @@
 import type { ProjectPluginId } from "@molis-ai/molis-work-contracts/modules/projects";
 import { directoryRegistry as registryFor, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView, type UiPlacedView } from "@molis-ai/molis-work-ui-host";
-import { browserSiteDeclarations, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { browserSiteDeclarations, type PluginManifest, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiViewGroup, UiViewRail } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { BUILTIN_PLUGIN_CATALOG } from "./builtin-plugins.js";
@@ -19,6 +19,8 @@ export interface PluginMarketCard {
   readonly glyph: string;
   readonly icon_svg_data_uri?: string;
   readonly copy: string;
+  /** The market group its Manifest names; absent when it names none. */
+  readonly category?: PluginMarketCategory;
   /** Websites the Plugin says it uses in the side panel browser (its `surface:browser` declaration), shown before adding. */
   readonly sites: readonly string[];
 }
@@ -46,7 +48,7 @@ function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefi
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.manifest.plugin_uuid === projectPluginId);
 }
 
-function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "browser_sites">): PluginDirectory {
+function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "market" | "uses" | "ui" | "browser_sites">): PluginDirectory {
   return BUILTIN_PLUGIN_CATALOG.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, ...words(entry.manifest) }));
 }
 
@@ -250,6 +252,7 @@ export function pluginMarketCards(directory: PluginDirectory = builtinPluginDire
       glyph: nav.icon ?? listed.ui.icon ?? "package",
       ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
       copy: listed.summary,
+      ...(listed.market ? { category: listed.market.category } : {}),
       sites: declaredSitesFor(listed, builtinManifest),
     }];
   });

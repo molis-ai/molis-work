@@ -38,6 +38,7 @@ export interface PermissionHost {
 /** A stored row as the evaluation needs it. */
 export interface GrantView {
   readonly grantId: string;
+  readonly mcpIdentity?: string;
   readonly origin: "action_as_grant" | "explicit_grant";
 }
 
@@ -287,7 +288,12 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   if (own.deny || held.deny) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
   const homeClientExplicit = request.subject.kind === "mcp_client" && request.scope.kind === "home" && !request.caller.project_id && Boolean(own.allow && !own.deny);
-  if (!host.enabled(request.subject, request.scope, capability) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) {
+  // A connector grant lives in Home. Its calling plugin must still be enabled in the project that started the round.
+  const enabledScope = scopeKey === HOME_SCOPE_KEY && capability.startsWith("mcp-tool:") && request.caller.project_id
+    && request.subject.kind === "plugin" && request.caller.principal.kind === "plugin"
+    && request.caller.principal.plugin_uuid === request.subject.pluginUuid
+    ? { kind: "partition", partitionId: request.caller.project_id } as const : request.scope;
+  if (!host.enabled(request.subject, enabledScope, capability) && !clientTurnedOn(request, subjectKey, grants) && !homeClientExplicit) {
     return personalClientAsk(request, subjectKey, grants) ?? deny("C-09", "disabled");
   }
   // Required plugin permissions are a precondition of any action grant (Decision 87 A2 / U-01). A service switch can withdraw a
@@ -307,6 +313,11 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:"), predecessorRead = capability.startsWith("plugin:read-predecessor:"),
     delegationGrant = capability.startsWith("delegation:"), pluginConsent = capability.startsWith("plugin:consent:"),
     pluginDir = capability.startsWith("plugin:dir:"), operateComputer = capability === capabilities.operateComputer;
+  // D-22. Even the person reading settings cannot turn a hint on by reading it.
+  if (capability === capabilities.mcpTrustAnnotations) {
+    return request.subject.kind === "mcp" && own.allow?.mcpIdentity && own.allow.mcpIdentity === request.mcpIdentity
+      ? allowed(own.allow) : deny("explicit_deny", "permission_required");
+  }
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
   // the Host's protected entry signs into the call (`user_action`).
   if (person && !localAccess && !predecessorRead && !delegationGrant && !pluginConsent && !pluginDir && !operateComputer && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };

@@ -42,11 +42,11 @@ async function originalWork(memory: MemoryService, adapter: Awaited<ReturnType<t
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
   let work = existing ?? store.create({ actor_id: owner.actor_id, title, scope: owner.project_id, origin: null, project_ref: { project_id: owner.project_id, storage_key: "memory:a" } });
   const session = work.session_id ? (await adapter.readSession({ session_id: work.session_id, runtime_id: adapter.descriptor.runtime_id })).session
-    : await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title });
+    : await adapter.createSession({ ...owner, role_id: "assistant", title });
   work = store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
   const original_input = { input_id: crypto.randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
-  const run = await adapter.start({ ...owner, session, workspace: "none", task: text, role_id: "assistant", original_input,
-    role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+  const run = await adapter.start({ ...owner, session, task: text, role_id: "assistant", original_input,
+    role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
       memory: (await memory.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });
   await until(async () => (await adapter.read(run.ref)).phase === "completed", "accepted canonical original");
   store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: original_input.occurred_at });

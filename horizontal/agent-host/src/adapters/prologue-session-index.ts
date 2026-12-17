@@ -12,7 +12,7 @@ import { agentErrors } from "../errors.js";
 export const SESSION_INDEX_SCHEMA = 1;
 
 /**
- * Each session's Host record beside the SDK's ledger: who owns it, its workspace mode, and the frozen intent of every
+ * Each session's Host record beside the SDK's ledger: who owns it and the frozen intent of every
  * start (with display times). App provenance is encrypted in the existing Host store; model events and conversation stay
  * solely in Prologue's session ledger.
  */
@@ -37,13 +37,14 @@ export interface ChildAttemptOpening {
 export interface SessionIndex {
   schema: typeof SESSION_INDEX_SCHEMA;
   /** Rooted child sessions may omit this; their frozen intent carries the authorized directory. */
-  workspace?: "required" | "none" | "business";
   parent_run?: AgentRunRef;
   ref: ExactRef<"session">;
   title: string;
   owner: PrologueRestoredSession["owner"];
+  /** Exact effect identities from this successor's SDK receipt, including any inherited from earlier sessions. */
+  handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
-  attempts: Array<PrologueStartInput["provenance"] & { action_tool_scope?: string; refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
+  attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
     plan_revision?: number; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
@@ -132,10 +133,9 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
         || ![value.owner?.project_id, value.owner?.plugin_id, value.owner?.install_id].every(v => typeof v === "string" && v.length > 0)) {
         throw new Error("Corrupt session ownership index");
       }
-      if (value.workspace !== undefined && value.workspace !== "required" && value.workspace !== "none" && value.workspace !== "business"
-        || value.attempts.some(attempt => (attempt.frozen.workspace ?? "required") !== (value.workspace ?? "required")
-          || (value.workspace === "none" || value.workspace === "business") && (attempt.root_ref !== undefined || attempt.frozen.directory !== undefined))) {
-        throw new Error("Inconsistent workspace mode in session index");
+      // A root the runtime authorized is one the Host froze: a round recorded with a root but no frozen folder cannot be trusted.
+      if (value.attempts.some(attempt => attempt.root_ref !== undefined && attempt.frozen.directory === undefined)) {
+        throw new Error("Session index contains a root without a frozen directory");
       }
       if (value.attempts.some(attempt => attempt.timing !== undefined && !validRunTiming(attempt.timing))) {
         throw new Error("Invalid session display timestamps");

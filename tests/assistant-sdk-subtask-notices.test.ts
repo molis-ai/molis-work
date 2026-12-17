@@ -24,7 +24,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "25cd9575-4b72-42d2-ad83-fa8a18034e1b", appVersion: "1.0.0" }, storageRoot: join(directory, "sdk"),
     reviewQueue: queue, modelConfiguration: async () => null, resolveCredential: () => { throw new Error("notice cannot invoke a model"); } });
   t.after(() => adapter.close()); host.register(adapter);
-  const session = await adapter.createSession({ ...owner, title: "Original parent", workspace: "business", role_id: "assistant" });
+  const session = await adapter.createSession({ ...owner, title: "Original parent", role_id: "assistant" });
   const parent = store.create({ actor_id: "web-user", title: "Original parent", scope: "p", origin: null,
     project_ref: { project_id: "p", storage_key: "memory:p" } });
   store.update("web-user", parent.work_id, null, { session_id: session.session_id });

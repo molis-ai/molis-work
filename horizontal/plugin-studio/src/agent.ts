@@ -44,7 +44,7 @@ export const PLUGIN_STUDIO_PROMPTS: readonly PromptDefinition[] = [
 const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-file"];
 
 /**
- * The builder writes in the draft's folder (`workspace-write`) using the same file tools and Host permission checks as Coding.
+ * The builder writes in the draft's folder (`operate`) using the same file tools and Host permission checks as Coding.
  * Its checks run through the Studio's own actions in the isolated sandbox. The role has no shell access.
  * It may hand a review to a read-only member; members are Characters the person picks (`characters`), so a later Studio team adds
  * members without a new kind of role.
@@ -52,7 +52,7 @@ const FILE_TOOLS = ["ask-user", "read-file", "list", "search", "write", "edit-fi
 export const PLUGIN_STUDIO_AGENT: AgentManifest = {
   compaction: { prompt_id: "plugin-studio-compaction", above_tokens: 48_000, window_ratio: 0.75 },
   roles: [{
-    role_id: PLUGIN_STUDIO_ROLE_ID, name: "插件创作助理", workspace: "required", execution: "workspace-write",
+    role_id: PLUGIN_STUDIO_ROLE_ID, name: "插件创作助理", execution: "operate",
     prompts: [PLUGIN_STUDIO_STANDARDS_PROMPT_ID, PLUGIN_STUDIO_ROLE_ID],
     host_tools: [...FILE_TOOLS, "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent"],
   }],

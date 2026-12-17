@@ -9,6 +9,18 @@ export type { ConnectorUsage, ConnectorUsagesInput, ConnectorUsagesSwitchInput, 
 
 /** The provider id the Host registers the person's own connection actions under: one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const CONNECTOR_PROVIDER_ID = "system.connectors";
+/** The Host registers each Home MCP connection as its own provider so reviews resolve the original connection. */
+export const CONNECTOR_MCP_PROVIDER_PREFIX = CONNECTOR_PROVIDER_ID + "#mcp:";
+
+/** Person-only view of one MCP connection. Tool names come from the published catalog, never from a grant id. */
+export interface McpTrustDetails {
+  enabled: boolean;
+  identity: string;
+  reads: string[];
+  /** Grants for the current tool and obsolete required shapes are independently revocable. */
+  remembered: { tool: string; grants: string[]; expired?: true }[];
+  ask: string[];
+}
 
 export interface SourceMaterial {
   readonly text: string;

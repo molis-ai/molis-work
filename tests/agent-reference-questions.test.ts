@@ -97,7 +97,7 @@ type Body = { tools?: Tool[]; messages?: unknown; system?: unknown };
 const enumOf = (body: Body | undefined) => body?.tools?.find(tool => tool.name === "ask-user")?.input_schema.properties.questions.items.properties.refKinds?.items?.enum;
 const external = (kind: string, title: string, plugin_id = "36c0caec-8f06-4e7a-b6a8-e3842d06334e"): ReferenceKindCandidate => ({ plugin_id, installation: plugin_id, kind, title });
 const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-const helper = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+const helper = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 
 async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | undefined, reply: (body: Body, index: number) => Response, count = 1) {
   const home = await mkdtemp(join(tmpdir(), "agent-reference-kinds-"));
@@ -116,8 +116,8 @@ async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | und
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const handles = [];
   for (let n = 0; n < count; n++) {
-    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: `Round ${n}` });
-    const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role: helper, task: "把复盘挂到笔记下" });
+    const session = await adapter.createSession({ ...owner, role_id: "helper", title: `Round ${n}` });
+    const handle = await adapter.start({ ...owner, session, role_id: "helper", role: helper, task: "把复盘挂到笔记下" });
     for (const deadline = Date.now() + 20_000; bodies.length <= n;) { assert.ok(Date.now() < deadline, "the model was not called"); await new Promise(resolve => setTimeout(resolve, 10)); }
     handles.push(handle);
   }
@@ -185,7 +185,7 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
   t.after(() => adapter.close());
   const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const coding = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...coding, directory, title: "Parent" });
+  const session = await adapter.createSession({ ...coding, title: "Parent" });
   const handle = await host.start("prologue", { ...coding, session, directory, role_id: "coordinator", task: "Delegate one question." },
     { manifest, prompts: codingPrompts, authorizedDirectories: [root] });
   const decided = new Set<string>();

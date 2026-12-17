@@ -1,6 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "../dom.js";
 import { shut, unread } from "./composer-state.js";
 import type { Page } from "./page.js";
 import { status } from "./request.js";
@@ -17,7 +16,7 @@ export async function openMaterials(page: Page) {
   try {
     await draft.flush();
   } catch (error) {
-    if (lifetime.alive) status(page, errorMessage(error), true);
+    if (lifetime.alive) status(page, { error });
     return;
   }
   if (s.current !== id || ticket !== s.materialTicket) return;

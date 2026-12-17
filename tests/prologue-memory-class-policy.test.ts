@@ -53,11 +53,11 @@ async function fixture(t: { after(fn: () => Promise<void>): void }) {
   const entry = await backend.withCaller(person).write({ scope: "project", owner: caller.project_id, text: "Release checklist: FROZEN_CONVENTION", origin: "person", operation_id: "seed",
     meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, classification: { scenes: ["coding"], lifecycle: "long-term" } } });
   const owner = { project_id: caller.project_id, plugin_id: caller.plugin_id, install_id: "coding", actor_id: caller.actor_id };
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Frozen policy" });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Frozen policy" });
   const recipe = async () => { const memory = await service.forRun(caller, { query: "Release checklist" }); assert.ok(memory); return memory; };
   const run = async (memory: AgentRecalledMemory, beforeDispatch?: () => void | Promise<void>) => {
-    const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist", history: "digest",
-      role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory } }, { beforeDispatch });
+    const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist", history: "digest",
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory } }, { beforeDispatch });
     return finish(handle);
   };
   const finish = async (handle: AgentRunHandle) => {

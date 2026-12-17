@@ -90,10 +90,6 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["reviewEnding -> .startRun"],
     reason: "62-4A 退役前的 Prologue 收尾核对底层适配器，执行经 AgentHost 登记解析的收尾核对提示词",
   },
-  "horizontal/agent-host/src/adapters/prologue-compaction.ts": {
-    sites: ["createPrologueCompactor -> .startRun"],
-    reason: "Prologue 上下文整理底层适配器，执行经 AgentHost 登记解析的整理提示词",
-  },
   "horizontal/agent-host/src/adapters/prologue-inference.ts": {
     sites: ["createPrologueInference -> .startAgentRun", "createPrologueInference -> .startRun"],
     reason: "Prologue 单次推理底层协议适配器，执行 Host 已解析的请求",

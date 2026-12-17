@@ -1,8 +1,6 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { showLink } from "./link.js";
 import { onModelReady, showFlow } from "./nav.js";
 import type { WorkflowsPage } from "./page.js";
-import { toast } from "./toast.js";
 import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
@@ -14,7 +12,7 @@ export function goForModel(page: WorkflowsPage): void {
   const flow = page.ui.workflow, index = page.ui.openLink;
   if (!flow) return;
   const carry = { object: { kind: "workflow", id: flow.workflow_id }, ...(index === null ? {} : { step: "link:" + index }) };
-  page.host.returns.go({ kind: "model" }, carry).then(outcome => back(page, outcome), (error: unknown) => toast(page, messageOf(error), "error"));
+  page.host.returns.go({ kind: "model" }, carry).then(outcome => back(page, outcome), (error: unknown) => page.failure(error));
 }
 
 /** A trip this page opened that ended after the page was rebuilt (a reload, the tab reopened): its link opens again. */
@@ -22,7 +20,7 @@ export async function cameBack(page: WorkflowsPage): Promise<void> {
   try {
     const outcome = await page.host.returns.arrived();
     if (outcome) await back(page, outcome);
-  } catch (error) { toast(page, messageOf(error), "error"); }
+  } catch (error) { page.failure(error); }
 }
 
 async function back(page: WorkflowsPage, outcome: UiReturnOutcome): Promise<void> {

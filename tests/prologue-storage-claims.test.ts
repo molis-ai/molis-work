@@ -36,7 +36,7 @@ test("a write left open by a crashed owner does not lock a session's index after
   const role = { role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [] };
   let adapter = await make();
   try {
-    const session = await adapter.createSession({ title: "Claims", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
+    const session = await adapter.createSession({ title: "Claims", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" });
     await adapter.close();
     // What a kill inside the index commit leaves: another process opens a write on the index row and dies before COMMIT.
     const killed = `const { DatabaseSync } = require("node:sqlite"); const db = new DatabaseSync(process.argv[1]); db.exec("BEGIN IMMEDIATE");

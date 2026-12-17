@@ -129,7 +129,7 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
       if (definition.capability_id === projectDirectoryActions.get.capability_id) return folders([output, notes]) as Output;
       if (definition.capability_id === agent.availableRoles.capability_id) return ["reader", "writers"].map(role_id => ({ role_id, available: true })) as Output;
       if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
-      if (definition.capability_id === agent.createSession.capability_id) { sessions.push(structuredClone(((args as unknown[])[1] as { directory: unknown }).directory)); return { runtime_id: "prologue", session_id: "sdk" } as Output; }
+      if (definition.capability_id === agent.createSession.capability_id) { sessions.push(structuredClone((args as unknown[])[1])); return { runtime_id: "prologue", session_id: "sdk" } as Output; }
       if (definition.capability_id === agent.startRun.capability_id) {
         const started = structuredClone((args as unknown[])[1]) as AgentStartRequest, ref = { session_id: "sdk", run_id: `run-${starts.length + 1}` };
         starts.push(started);
@@ -203,6 +203,6 @@ test("CODING-WORKTREE-01..05 CODING-WORKTREE-07 CODING-WORKTREE-08 a session poi
     assert.equal((await integration(tree.worktree_id)).status, 200);
     assert.deepEqual(integrations.at(-1), [gitActions.integrationRead.capability_id, { session_id: "sdk", run_id: "run-2" }]);
     // CODING-WORKTREE-04: a read-only folder stays read-only; the Host refuses the round there (tests/security-invariants-directory-read-only.test.ts).
-    assert.deepEqual(sessions, [{ canonical_path: output.canonical_path, realpath_verified: true }]);
+    assert.deepEqual(sessions, [{ title: "独立工作树" }]);
   } finally { await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID); }
 });

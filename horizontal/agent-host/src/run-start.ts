@@ -1,8 +1,8 @@
 import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assertChildRoleTools, childRoleToolsFit } from "./child-role-tools.js";
-import { isAgentTool } from "./tool-catalog.js";
+import { assertChildRoleTools, childRoleToolsFit, type ChildParent } from "./child-role-tools.js";
+import { agentTool, isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -14,7 +14,7 @@ import type {
   AgentRoleDeclaration,
   AgentRoleExecution,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentActionClient,
   AgentActionOffer,
@@ -25,7 +25,6 @@ import type {
   AgentRunHandle,
   AgentRuntimeAdapter,
   AgentRoundSkill,
-  AgentRuntimeCapability,
   AgentSessionRef,
   AgentSessionView,
   AgentSkillOwner,
@@ -44,14 +43,10 @@ import type { AgentStartAuthority } from "./index.js";
 
 type FrozenRole = NonNullable<AgentStartRequest["role"]>;
 
-/** Capabilities a role needs before it may run. Omitted execution means read-only. */
-export const EXECUTION_CAPABILITIES: Readonly<Record<AgentRoleExecution, AgentRuntimeCapability[]>> = {
-  "read-only": [],
-  "text-edit": ["text-edit"],
-  "workspace-write": ["text-edit", "command"],
-  // Business commands are unified actions under the effect policy, not files or shell commands.
-  operate: [],
-};
+/** The Runtime capabilities a set of tools needs that this Runtime does not have; an empty list means it can carry them. */
+export function missingRuntimeCapabilities(adapter: AgentRuntimeAdapter, tools: readonly string[]): string[] {
+  return runtimeCapabilitiesFor(tools).filter(capability => adapter.descriptor.capabilities[capability] === "unsupported");
+}
 
 /** The round's prompts once the Host resolved them: each body is the one in force. */
 export interface PromptAuthority extends Pick<AgentStartAuthority, "manifest" | "project_prompts" | "reply_language"> {
@@ -133,6 +128,15 @@ export function assertKnownRoleTools(role: AgentRoleDeclaration, manifest: Agent
   }
   const unknown = [role, ...children].flatMap(item => item.host_tools ?? []).find(tool => !isAgentTool(tool));
   if (unknown !== undefined) throw agentErrors.role_tool_unknown(`Role ${role.role_id} declares unknown tool ${unknown}`, { key: "common.error.invalid" });
+  // A role that only edits text runs no command: a command tool there would reach the person's review under a role that promised none.
+  if (roleExecution(role) === "text-edit" && runtimeCapabilitiesFor(role.host_tools ?? []).includes("command")) {
+    throw agentErrors.role_execution_exceeded(`Text-edit role ${role.role_id} cannot declare command tools`, { key: "common.error.invalid" });
+  }
+}
+
+/** Whether a role has a tool that works in a folder, so a round of it may be given one. */
+export function roleWorksInFolder(role: Pick<AgentRoleDeclaration, "host_tools">): boolean {
+  return Boolean(role.host_tools?.some(worksInFolder));
 }
 
 /** Omitting `execution` means read-only. Callers must not reimplement this default. */
@@ -140,25 +144,9 @@ export function roleExecution(role: AgentRoleDeclaration): AgentRoleExecution {
   return role.execution ?? "read-only";
 }
 
-export function assertInferenceRole(role: AgentRoleDeclaration, manifest: AgentManifest): void {
-  if (role.workspace !== "none" || roleExecution(role) !== "read-only" || role.host_tools?.length
-    || role.subagent_workspaces || manifest.subagents?.parent_role_ids.includes(role.role_id)) {
-    throw agentErrors.role_execution_exceeded("Inference role must be read-only without workspace or tools", { key: "common.error.invalid" });
-  }
-}
-
-/** A business role: root-free tools, with dispatch only for explicitly declared child roles. */
-export function assertBusinessRole(role: AgentRoleDeclaration, manifest: AgentManifest): void {
-  const tools: readonly string[] = [...BUSINESS_HOST_TOOLS, ...(manifest.subagents?.parent_role_ids.includes(role.role_id) ? BUSINESS_SUBAGENT_HOST_TOOLS : [])];
-  if (role.workspace !== "business" || !["read-only", "operate"].includes(roleExecution(role))
-    || role.host_tools?.some(tool => !tools.includes(tool)) || role.subagent_workspaces) {
-    throw agentErrors.role_execution_exceeded("Invalid business role declaration", { key: "common.error.invalid" });
-  }
-}
-
 /** Suggesting offers the person one of the round's own actions as a button: only a role that may change things may do it. */
 export function assertMaySuggest(hostTools: readonly string[], execution: string | undefined): void {
-  if (hostTools.includes(SUGGEST_HOST_TOOL) && execution !== "workspace-write" && execution !== "operate") {
+  if (hostTools.includes(SUGGEST_HOST_TOOL) && execution !== "operate") {
     throw agentErrors.role_execution_exceeded("Read-only execution cannot suggest actions", { key: "workbench.agent-host.error.suggest-read-only" });
   }
 }
@@ -219,12 +207,16 @@ export function placeOf(directory: AgentWorkingDirectory | undefined, authority:
 /** Where the round works, frozen into its record from the folders the Host read for it; none for a round without a directory. */
 export function runDirectoriesOf(authority: AgentStartAuthority, place: RunDirectories["execution"] | undefined): RunDirectories | undefined {
   const folders = authority.directories;
-  return place && folders ? { directories_revision: folders.revision, default: folders.default.workspace_id,
+  return place && folders ? { ...(folders.review_each_change ? { review_each_change: true as const } : {}), directories_revision: folders.revision, default: folders.default.workspace_id,
     read_write: folders.folders.filter(item => item.access === "read_write").map(item => item.workspace_id),
     read: folders.folders.filter(item => item.access === "read").map(item => item.workspace_id), execution: place } : undefined;
 }
 
-/** The role is declared, the runtime carries what it needs, and the request's workspace is the one the role declares. */
+/**
+ * The role is declared and the Runtime carries what its tools need. A folder is the round's own choice: a round may be given one
+ * (authorized now, `placeOf`) when its role has a tool that works in one, and none otherwise — the same session can start without a
+ * folder and be given one in a later round.
+ */
 export function checkStartRole(adapter: AgentRuntimeAdapter, runtimeId: string, request: AgentStartRequest, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[] = []) {
   const role = authority.manifest.roles.find((item) => item.role_id === request.role_id);
   if (!role) {
@@ -232,38 +224,27 @@ export function checkStartRole(adapter: AgentRuntimeAdapter, runtimeId: string, 
   }
   assertKnownRoleTools(role, authority.manifest);
   const execution = roleExecution(role);
-  const missing = EXECUTION_CAPABILITIES[execution]
-    .filter((capability) => adapter.descriptor.capabilities[capability] === "unsupported");
+  const missing = missingRuntimeCapabilities(adapter, role.host_tools ?? []);
   if (missing.length > 0) {
     throw agentErrors.capability_unavailable(`Runtime ${runtimeId} lacks ${missing.join(", ")} for role ${role.role_id}`, { key: "workbench.agent-host.error.role-unsupported" });
   }
-  const workspace = role.workspace ?? "required";
-  if (workspace !== (request.workspace ?? "required")) throw agentErrors.directory_unauthorized("Workspace mode differs from the role declaration", { key: "common.error.invalid" });
-  if (request.workspace === "none") {
-    assertInferenceRole(role, authority.manifest);
-    if (!adapter.descriptor.supports_workspace_none) throw agentErrors.capability_unavailable("Runtime does not support workspace-free inference", { key: "common.error.invalid" });
-    if (request.directory !== undefined || request.action_tools?.length || request.mcp_tools?.length || request.mcp_sources?.length
-      || request.subagent_workspaces?.length || request.execution_plan || request.skills?.length) {
-      throw agentErrors.role_execution_exceeded("Workspace-free inference cannot use directories, tools, methods or subtasks", { key: "common.error.invalid" });
-    }
-  } else if (request.workspace === "business") {
-    assertBusinessRole(role, authority.manifest);
-    if (!adapter.descriptor.supports_workspace_business) throw agentErrors.capability_unavailable("Runtime does not support business execution", { key: "common.error.invalid" });
-    if (request.directory !== undefined || request.mcp_tools?.length || request.mcp_sources?.length
-      || request.subagent_workspaces?.length || request.execution_plan) {
-      throw agentErrors.role_execution_exceeded("Business execution cannot use directories, MCP, subtask directories or a plan", { key: "common.error.invalid" });
-    }
-  } else return { role, execution, workspace, place: placeOf(request.directory, authority, worktrees) };
-  return { role, execution, workspace, place: undefined };
+  if (request.directory === undefined) return { role, execution, place: undefined };
+  if (!roleWorksInFolder(role)) throw agentErrors.role_execution_exceeded(`Role ${role.role_id} does not work in a folder`, { key: "workbench.agent-host.error.role-no-folder" });
+  if (request.directory.read_only && request.directory.realpath_verified && authority.readFolder?.canonical_path === request.directory.canonical_path) {
+    // The runtime enforces the directory's read-only posture on edits. A read root never admits a command role.
+    if (role.host_tools?.some(tool => worksInFolder(tool) && agentTool(tool)?.needs === "command"))
+      throw directoryReadOnly(authority.readFolder.workspace_id);
+    return { role, execution, place: { kind: "folder" as const, workspace_id: authority.readFolder.workspace_id } };
+  }
+  return { role, execution, place: placeOf(request.directory, authority, worktrees) };
 }
 
-/** The round is for the session it names, on this runtime, and the session is the requester's with the role's workspace. */
-export function checkStartSession(session: AgentSessionView, request: AgentStartRequest, runtimeId: string, workspace: string): void {
+/** The round is for the session it names, on this runtime, and the session is the requester's. */
+export function checkStartSession(session: AgentSessionView, request: AgentStartRequest, runtimeId: string): void {
   if (request.session.runtime_id !== runtimeId || session.session.runtime_id !== runtimeId || session.session.session_id !== request.session.session_id
     || session.owner.project_id !== request.project_id || session.owner.plugin_id !== request.plugin_id || session.owner.install_id !== request.install_id
-    || session.owner.actor_id !== request.actor_id
-    || (session.workspace ?? "required") !== workspace) {
-    throw agentErrors.session_unknown("Run owner or workspace mode differs from the session", { key: "common.error.invalid" });
+    || session.owner.actor_id !== request.actor_id) {
+    throw agentErrors.session_unknown("Run owner differs from the session", { key: "common.error.invalid" });
   }
 }
 
@@ -379,22 +360,24 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
         key: availability.text_key ?? "workbench.agent-host.error.action-unavailable", args: availability.text_args,
       });
     }
-    if (execution !== "workspace-write" && execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("Execution mode allows only queries", { key: "workbench.agent-host.error.query-only" });
+    if (execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("Execution mode allows only queries", { key: "workbench.agent-host.error.query-only" });
     tools.push(structuredClone(view));
   }
   return { tools, client };
 }
 
-/** The gateway replaces per-action tools for business roles and read-only project roles (D-23): the directory is read at each call, never frozen here. */
-export async function frozenGateway(source: ActionSource, workspace: string): Promise<FrozenRole["action_gateway"]> {
-  if (workspace !== "business" && source.execution !== "read-only") throw agentErrors.capability_unavailable("Action gateway requires a business or read-only role", { key: "common.error.invalid" });
+/**
+ * The capability gateway, the round's other way to the actions in scope (D-23): found, read and changed at each call, never frozen here,
+ * so installing, upgrading or switching an action off takes effect at once. Any role may use it; only one that may operate requests changes.
+ */
+export async function frozenGateway(source: ActionSource): Promise<FrozenRole["action_gateway"]> {
   const { validateCharacter } = source;
   assertActionsSupported(source);
   const granted = await grantedActions(source);
-  if (granted.bindRoundReport && (source.execution !== "read-only" || workspace === "none")) {
-    throw agentErrors.role_execution_exceeded("Report action requires a read-only role with tools", { key: "common.error.invalid" });
+  if (granted.bindRoundReport && source.execution !== "read-only") {
+    throw agentErrors.role_execution_exceeded("Report action requires a read-only role", { key: "common.error.invalid" });
   }
-  return { operate: workspace === "business" && source.execution === "operate",
+  return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),
     ...(granted.offer ? { offer: (offer: AgentActionOffer) => { validateCharacter?.(); return granted.offer!(offer); } } : {}),
@@ -406,15 +389,19 @@ export async function frozenGateway(source: ActionSource, workspace: string): Pr
   } };
 }
 
-/** The MCP tools and resource sources the round picked, validated by the caller's own library; tools only for a role that may act. */
+/** The MCP tools and resource sources the round picked, validated by the caller's own library; a role that cannot act may use only trusted reads. */
 export async function frozenMcp(request: AgentStartRequest, execution: AgentRoleExecution, character: AgentFrozenCharacter | undefined,
   hostTools: readonly string[], mcpLibrary: () => { library: AgentMcpLibrary; owner: AgentSkillOwner }) {
   let mcp = request.mcp_tools ?? [];
   if (!Array.isArray(mcp) || mcp.length > 100 || new Set(mcp.map(ref => JSON.stringify([ref.server, ref.tool]))).size !== mcp.length) throw agentErrors.capability_unavailable("Duplicate MCP tools or too many selected", { key: "workbench.agent-host.error.tools-selection", args: { limit: 100 } });
   if (mcp.length) {
-    if (execution !== "workspace-write") throw agentErrors.role_execution_exceeded("MCP tools require workspace-write execution", { key: "workbench.agent-host.error.tools-mode" });
     const { library, owner } = mcpLibrary();
-    mcp = await library.validate(owner, mcp);
+    const validated = await library.validate(owner, mcp);
+    // A role that may not change anything is given only the tools the person trusts to read (D-22);     // dispatch, so turning the trust off stops it there. Every call is still authorized when it runs.
+    if (execution !== "operate" && validated.some(tool => !tool.trusted_read)) {
+      throw agentErrors.role_execution_exceeded("Execution mode permits only trusted read-only MCP tools", { key: "workbench.agent-host.error.tools-mode" });
+    }
+    mcp = validated.map(({ server, tool, version, configuration_version, server_label }) => ({ server, tool, version, configuration_version, ...(server_label === undefined ? {} : { server_label }) }));
   }
   let sources = request.mcp_sources ?? [];
   if (!Array.isArray(sources) || sources.length > 100 || new Set(sources.map(ref=>ref.server)).size !== sources.length) throw agentErrors.capability_unavailable("Duplicate MCP sources or too many selected", { key: "workbench.agent-host.error.sources-selection", args: { limit: 100 } });
@@ -460,6 +447,8 @@ function childWorkspacesOf(adapter: AgentRuntimeAdapter, role: AgentRoleDeclarat
   }
   if (execution !== "read-only" || !manifest.subagents?.parent_role_ids.includes(role.role_id)) throw agentErrors.role_execution_exceeded("Isolated directories require a declared read-only coordinator", { key: "common.error.invalid" });
   if (!adapter.subagents?.workspaces || !request.subagent_workspaces?.length) throw agentErrors.capability_unavailable("Each writing subtask needs an authorized directory", { key: "workbench.agent-host.error.subtask-folder-required" });
+  // Children's own folders are worktrees of the round's main folder, kept apart from it: a round without one hands none out.
+  if (!request.directory) throw agentErrors.directory_unauthorized("Isolated subtask directories require a main directory", { key: "workbench.agent-host.error.folder-required" });
   const ids = new Set<string>(), paths = new Set<string>();
   return request.subagent_workspaces.map(grant => {
     const path = grant.directory?.canonical_path;
@@ -486,13 +475,13 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
     subagents = declared.flatMap(child => {
       const tools = child.host_tools ?? [];
       const childExecution = child.execution ?? "read-only";
-      const business = role.workspace === "business", ownWorkspace = Boolean(childWorkspaces);
+      const ownFolder = Boolean(childWorkspaces), folder = request.directory !== undefined;
+      const parent = (held: readonly string[]): ChildParent => ({ tools: held, execution, folder });
       // A Character only narrows what its round may do: a child that needs a tool the Character left out is not handed out this
       // round, and the round still runs. A child the role's own declaration cannot hold is the Plugin's mistake, and refused.
-      if (!childRoleToolsFit(childExecution, tools, ownWorkspace, hostTools, business) && childRoleToolsFit(childExecution, tools, ownWorkspace, role.host_tools ?? [], business)) return [];
-      assertChildRoleTools(childExecution, tools, ownWorkspace, hostTools, business);
-      if (role.workspace === "business" && execution === "read-only" && childExecution !== "read-only") throw agentErrors.role_execution_exceeded("Read-only parent cannot dispatch a child that performs actions", { key: "common.error.invalid" });
-      if (EXECUTION_CAPABILITIES[childExecution].some(capability => adapter.descriptor.capabilities[capability] === "unsupported")) throw agentErrors.capability_unavailable("Runtime cannot run the declared child role", { key: "common.error.invalid" });
+      if (!childRoleToolsFit(childExecution, tools, ownFolder, parent(hostTools)) && childRoleToolsFit(childExecution, tools, ownFolder, parent(role.host_tools ?? []))) return [];
+      assertChildRoleTools(childExecution, tools, ownFolder, parent(hostTools));
+      if (missingRuntimeCapabilities(adapter, tools).length) throw agentErrors.capability_unavailable("Runtime cannot run the declared child role", { key: "common.error.invalid" });
       const prompt = authority.prompts?.find(prompt => prompt.prompt_id === child.role_id);
       if (!prompt) throw agentErrors.role_not_declared("Child role prompt is missing", { key: "common.error.invalid" });
       return [{ role_id: child.role_id, name: child.name, execution: childExecution, host_tools: [...tools],
@@ -500,8 +489,8 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
     });
     if (!declared.length) throw agentErrors.role_not_declared("No child role available for dispatch", { key: "common.error.invalid" });
     // Every child left out by the Character: this round hands nothing out, so it holds no tool to hand work out with.
-    if (!subagents.length) return { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !(BUSINESS_SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) };
-  } else if (hostTools.some(tool => (BUSINESS_SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("Subtask tools require a declared child role", { key: "common.error.invalid" });
+    if (!subagents.length) return { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !(SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) };
+  } else if (hostTools.some(tool => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("Subtask tools require a declared child role", { key: "common.error.invalid" });
   return { subagents, childWorkspaces, hostTools: [...hostTools] };
 }
 
@@ -511,7 +500,6 @@ export interface StartFrozen {
   role: AgentRoleDeclaration;
   execution: AgentRoleExecution;
   memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null;
-  workspace: string;
   actionRefs: readonly ExactActionReference[];
   gateway: unknown;
   character: AgentFrozenCharacter | undefined;
@@ -552,10 +540,9 @@ function compactionMatches(
  * wider authority.
  */
 export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boolean {
-  const { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
-  return (handle.frozen.workspace ?? "required") !== workspace
-    || JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
-    || workspace === "none" && handle.frozen.host_tools.length !== 0
+  const { request, role, execution, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
+  return JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
+    || hostTools.length === 0 && handle.frozen.host_tools.length !== 0
     || JSON.stringify(handle.frozen.action_tools ?? []) !== JSON.stringify(actionRefs)
     || Boolean(handle.frozen.action_gateway) !== Boolean(gateway)
     || JSON.stringify(handle.frozen.character) !== JSON.stringify(character)

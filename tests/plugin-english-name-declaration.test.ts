@@ -118,7 +118,7 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
       const key = id === "artifacts" ? id : id === "plugin-builder" ? BUILDER_PLUGIN_ID : builtinPluginUuid(id);
       assert.equal(titles[key], name);
       assert.match(id === "plugin-builder" ? extend : rail, new RegExp(`<span(?: [^>]*)?>${name}</span>`, "u"), id);
-      if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h2>${name}</h2>`), id);
+      if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h3>${name}</h3>`), id);
     }
     assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, locale === "en"
       ? "Write down what needs doing, what’s for today, and who you’re waiting on." : "记下要做的事，分清今天、在等谁。");

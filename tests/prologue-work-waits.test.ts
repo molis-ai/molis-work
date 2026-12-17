@@ -44,8 +44,8 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   t.after(async () => { for (const go of held) go(); await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-  const session = await adapter.createSession({ ...owner, directory, title: "Work" });
-  const newPart = (title: string) => adapter.createSession({ ...owner, directory, title });
+  const session = await adapter.createSession({ ...owner, title: "Work" });
+  const newPart = (title: string) => adapter.createSession({ ...owner, title });
   const part = await newPart("Part");
   const works = adapter.collaboration!.boards!;
   const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });

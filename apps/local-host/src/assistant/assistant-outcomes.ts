@@ -4,9 +4,9 @@ import { assistantWords, savedFailure } from "./assistant-saved-text.js";
 import { isDeepStrictEqual } from "node:util";
 import { type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { recordAssistantResultCard } from "./assistant-result-card.js";
-import { type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -26,7 +26,27 @@ import type { AssistantStepGate } from "./assistant-step-gate.js";
 import { isAccountQuestionId } from "../agent-definitions/skill-connector-categories.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
-export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow">; stepGate?: Pick<AssistantStepGate, "answer"> };
+// An SDK run's roots are frozen. Never interrupt a new question, a review, or a person's stop to attach a folder.
+async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRunRef, pending: string, signal: AbortSignal) {
+  let stop: (() => void) | undefined;
+  let off: (() => void) | undefined;
+  try {
+    return await new Promise<boolean>((resolve, reject) => {
+      const check = (view: AgentRunView) => {
+        if (isTerminalOrReconcilingAgentPhase(view.phase)) resolve(view.phase === "completed");
+        if (view.phase === "paused" || view.phase === "awaiting-review" ||
+          view.phase === "awaiting-input" && view.awaiting_input.some(q => q.pending_id !== pending)) resolve(false);
+      };
+      stop = () => resolve(false);
+      if (signal.aborted) return stop();
+      signal.addEventListener("abort", stop, { once: true });
+      off = adapter.observe(ref, check);
+      void adapter.read(ref).then(check, reject);
+    });
+  } finally { off?.(); if (stop) signal.removeEventListener("abort", stop); }
+}
+
+export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow">; stepGate?: Pick<AssistantStepGate, "answer"> };
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
 }
@@ -39,7 +59,7 @@ export interface AssistantAnswerExecution {
 export class AssistantOutcomes {
   constructor(private readonly store: Pick<AssistantStore, "addCard" | "get" | "permissionTransitions" | "raiseNotice" | "relations" | "rounds" | "saveUndo" | "rememberObjectTitle" | "undos">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly titles: Map<string, CapabilityTitles>, private readonly link: AssistantOutcomesLinks) {}
 
-  async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string;
+  async answer(workId: string, input: { run_id: string; pending_id: string; pending_revision?: number; text?: string; workspace_id?: string;
     answers?: ReadonlyArray<import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionAnswer> }, caller: AssistantCaller | AssistantRoundControl = {}, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
     if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("Answer must be text", { key: "common.error.invalid" });
     const work = this.store.get(this.actorId, workId);
@@ -60,6 +80,9 @@ export class AssistantOutcomes {
       requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
     };
     const beforeEffect = async () => { await caller.beforeStart?.(); await execution?.beforeEffect(); assertCurrent(); };
+    if (input.workspace_id !== undefined && (work.executor.kind !== "assistant" || work.delegated_by || work.reply_target || execution
+      || input.text !== undefined || input.answers || !("holdFolder" in caller) || !caller.holdFolder || caller.project_ref.project_id !== workPartition(work)))
+      throw assistantErrors.scope("Choose a folder on this project's question", { key: "common.error.forbidden" });
     if (work.executor.kind === "plugin") {
       const executor = await this.link.executorOf(work, undefined, { control: { beforeEffect, assert_authority_current: assertCurrent } });
       const run = work.executor.session_id ? (await executor.read(work.executor.session_id, 6)).runs.find(item => item.ref.run_id === input.run_id) : undefined;
@@ -79,6 +102,14 @@ export class AssistantOutcomes {
     const question = run.awaiting_input.find(item => item.pending_id === input.pending_id);
     // A late answer to a question that is already closed or replaced starts nothing; one parked at a restart ends its round.
     if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
+    const requested = folderQuestion(question.questions);
+    const folder = input.workspace_id === undefined ? undefined : (() => {
+      if (!requested || !question.answerable || !("holdFolder" in caller) || !caller.holdFolder)
+        throw assistantErrors.scope("Only a folder question can accept a folder", { key: "common.error.forbidden" });
+      if (input.pending_revision !== question.pending_revision) throw assistantErrors.stale("This folder question changed", { key: "workbench.assistant.error.question-changed" });
+      return caller.holdFolder(workPartition(work), input.workspace_id);
+    })();
+    const answers = folder && requested ? [{ question: requested.index, value: folder.folder.name }] : input.answers;
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
       if (!("allowConnectionChoice" in caller) || !caller.allowConnectionChoice || caller.project_ref.project_id !== workPartition(work))
@@ -90,12 +121,44 @@ export class AssistantOutcomes {
       commitChoice = await this.ports.prepareConnectionAnswer(work, question.questions, input.answers);
     }
     await beforeEffect(); execution?.handed();
+    folder?.assertCurrent();
     const sendAnswer = () => adapter.control(run.ref, { kind: "answer", pending_id: input.pending_id,
       ...(input.pending_revision !== undefined ? { pending_revision: input.pending_revision } : question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}),
-      ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
+      ...(input.text !== undefined ? { text: input.text } : {}), ...(answers ? { answers } : {}) });
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
     execution?.accepted();
+    if (folder) {
+      // The SDK has accepted the answer. The follow-up belongs to the work, independent of this HTTP request.
+      const { signal } = this.link;
+      const continueWithFolder = async () => {
+        const held = this.store.permissionTransitions.holdWorkInput(workId);
+        try {
+          const guard = () => {
+            signal.throwIfAborted(); held.assertCurrent(); assertLifetime?.(); original.assertCurrent(); folder.assertCurrent();
+          };
+          let resume_answer;
+          if (question.parked) {
+            const session = await adapter.readSession(sessionRef(work));
+            const queued = queuedAnswerFor(session.queued_inputs, run.ref.run_id, question.pending_id);
+            if (!queued) return false;
+            resume_answer = { run_id: run.ref.run_id, pending_id: question.pending_id, queued_input_id: queued.input_id };
+          } else if (!await finishedFolderQuestion(adapter, run.ref, question.pending_id, signal)) return false;
+          guard();
+          const current = this.store.get(this.actorId, workId);
+          await this.link.dispatch(current, "", [], null, undefined, "host", undefined, undefined, guard, {
+            byHost: true, folder, folderAnswerRun: run.ref.run_id, event: { source: resume_answer ? "parked-answer" : "folder-answer" },
+            resume_answer, reply_locale: caller.reply_locale,
+          });
+          return true;
+        } finally { held.release(); }
+      };
+      void continueWithFolder().catch(() => false).then(used => {
+        if (!used && !signal.aborted) this.store.raiseNotice(this.actorId, { kind: "result", work_id: workId, work_title: work.title,
+          text: assistantWords("workbench.assistant-notice.folder-unused", { name: folder.folder.name }) }, `${run.ref.run_id}:folder:${question.pending_id}`);
+      });
+      return this.link.read(workId);
+    }
     if (execution || !question.parked) return this.link.read(workId);
     // The answer is already durable. A competing Send can take it before either the automatic start or its one retry.
     const runId = run.ref.run_id, pendingId = question.pending_id;
@@ -116,12 +179,12 @@ export class AssistantOutcomes {
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
-  async decide(workId: string, input: ReviewDecision, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: "permanent" }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     if (subtaskRun && work.step_gate?.id === input.review_id && work.step_gate.run_id !== subtaskRun.run_id) throw assistantErrors.stale("Step confirmation has a different run", { key: "common.error.conflict" });
     await boundary?.beforeEffect?.();
     // 「接着做下一步？」 is the Host's own confirmation (PWA-156), answered here the same as through the task's row.
-    if (work.step_gate?.id === input.review_id && await this.link.stepGate?.answer(workId, input.review_id, input.version, input.decision, assertSubtaskCurrent)) return this.link.read(workId);
+    if (!input.remember && work.step_gate?.id === input.review_id && await this.link.stepGate?.answer(workId, input.review_id, input.version, input.decision, assertSubtaskCurrent)) return this.link.read(workId);
     const host = await this.ports.host();
     const review = host.reviews.get(String(input.review_id));
     // A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from.
@@ -130,7 +193,9 @@ export class AssistantOutcomes {
     if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
       || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
-    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId, ...(input.note ? { note: String(input.note) } : {}) }, {
+    if (input.remember && (!review.remember_tool || work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
+      ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
       assertCurrent: request => {
         const current = this.store.get(this.actorId, workId);

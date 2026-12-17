@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentReviewRequest, ReviewDecisionRecord, ReviewReference } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_REVIEW_KINDS, type AgentReviewRequest, type ReviewDecisionRecord, type ReviewReference } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
 
 export interface ReviewDecisionControl {
@@ -73,7 +73,7 @@ function presentation(value: unknown, record: ReviewDecisionRecord): value is Ag
     && date(value.requested_at)
     && object(value.document) && value.document.kind === value.kind
     // A plugin's declared operation is drawn as one of the two platform shapes, whatever kind it declared (batch 109-2).
-    && ["text-edit", "command", "tool-operation", "mcp", "rewind", "file-changes", "operation"].includes(String(value.kind))
+    && (AGENT_REVIEW_KINDS as readonly string[]).includes(String(value.kind))
     && (value.run === null ? object(value.operation) && text(value.operation.operation_id)
       : object(value.run) && text(value.run.session_id) && text(value.run.run_id));
 }

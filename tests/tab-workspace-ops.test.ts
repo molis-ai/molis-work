@@ -963,6 +963,22 @@ test("MLN-05 / PFG-22 system tabs (lightweight work-item First Page) round-trip 
   assert.equal(isCurrentTabWorkspace(badPlugin), false);
 });
 
+test("a plugin left in the background after closing its record can split beside home", () => {
+  const ops = grouped(), state = ops.create();
+  const first = ops.focused(state);
+  const doc = ops.openItem(state, PAGES_PLUGIN_ID, "guide", "Guide");
+  ops.closeTab(state, first.id, doc.id);
+  ops.openPlugin(state, "home");
+  const tab = first.tabs[0]!;
+  ops.splitBeside(state, "right");
+  assert.equal(state.panes.length, 2);
+  assert.equal(ops.shownPlugin(state.panes[0]!), "home");
+  assert.deepEqual(first.tabs, []);
+  const second = ops.focused(state);
+  assert.equal(ops.shownPlugin(second), PAGES_PLUGIN_ID);
+  assert.deepEqual(second.tabs.map(item => item.id), [tab.id]);
+});
+
 test("splitting from the strip puts the other thing open here beside what shows, and home when there is nothing else", () => {
   const state = ops.create();
   ops.openItem(state, PAGES_PLUGIN_ID, "guide", "Guide");

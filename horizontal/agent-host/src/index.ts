@@ -52,13 +52,13 @@ import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef 
 import { AgentReviewQueue } from "./reviews.js";
 import { freezeExecutionPlan, STEP_TOOLS } from "./execution-plan.js";
 import {
-  assertBusinessRole, assertInferenceRole, assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, EXECUTION_CAPABILITIES,
-  frozenActions, frozenGateway, frozenMcp, frozenSidePrompts, frozenSubagents, placeOf, roleExecution, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
+  assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
+  frozenActions, frozenGateway, frozenMcp, frozenSidePrompts, frozenSubagents, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
   type AgentHostWorktree,
 } from "./run-start.js";
 
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority, type DecisionOwner } from "./reviews.js";
-export { commandPermission, folderWritePermission, surfacePermission, type CommandFacts, type ReviewPermission } from "./review-permissions.js";
+export { mcpToolTarget, commandPermission, folderWritePermission, surfacePermission, type CommandFacts, type ReviewPermission } from "./review-permissions.js";
 export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
 export { isValidStoryPoints } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
@@ -80,7 +80,7 @@ export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PR
 export { attachedImages } from "./run-images.js";
 export { presentToolReview, reviewField, reviewPresentation, reviewText, type ReviewWord, type ReviewWords } from "./review-presentation.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
-export type { AgentHostWorktree } from "./run-start.js";
+export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { emptyCapabilityMatrix } from "./capabilities.js";
 import { WORK_POLICIES } from "./work-policies.js";
 export { WORK_POLICIES };
@@ -168,21 +168,11 @@ export type {
   PrologueStartInput,
 } from "./adapters/prologue.js";
 
-function assertSessionCreation(adapter: AgentRuntimeAdapter, input: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCreateSessionRequest, authority: AgentStartAuthority,
-  worktrees: readonly AgentHostWorktree[]): void {
-  if (input.workspace === "none") {
-    const role = authority.manifest.roles.find(row => row.role_id === input.role_id);
-    if (!role) throw agentErrors.role_not_declared("Workspace-free session requires a declared inference role", { key: "common.error.invalid" });
-    assertInferenceRole(role, authority.manifest);
-    if (!adapter.descriptor.supports_workspace_none) throw agentErrors.capability_unavailable("Runtime does not support workspace-free inference", { key: "common.error.invalid" });
-    if (input.directory !== undefined || !input.actor_id?.trim()) throw agentErrors.directory_unauthorized("Workspace-free session requires an owner and no directory", { key: "common.error.invalid" });
-  } else if (input.workspace === "business") {
-    const role = authority.manifest.roles.find(row => row.role_id === input.role_id);
-    if (!role) throw agentErrors.role_not_declared("Business session requires a declared business role", { key: "common.error.invalid" });
-    assertBusinessRole(role, authority.manifest);
-    if (!adapter.descriptor.supports_workspace_business) throw agentErrors.capability_unavailable("Runtime does not support business execution", { key: "common.error.invalid" });
-    if (input.directory !== undefined || !input.actor_id?.trim()) throw agentErrors.directory_unauthorized("Business session requires an owner and no directory", { key: "common.error.invalid" });
-  } else placeOf(input.directory, authority, worktrees);
+/** A session names the role its rounds run as when it names one at all: that role must be the plugin's own. Where it works is each round's. */
+function assertSessionCreation(input: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCreateSessionRequest, authority: AgentStartAuthority): void {
+  // A session is where the caller's declared roles run: a caller that declares none has nothing to run in one.
+  if (!authority.manifest.roles.length) throw agentErrors.role_not_declared("Plugin declares no agent roles", { key: "common.error.invalid" });
+  if (input.role_id !== undefined && !authority.manifest.roles.some(row => row.role_id === input.role_id)) throw agentErrors.role_not_declared(`Plugin did not declare role ${input.role_id}`, { key: "common.error.invalid" });
 }
 
 function sessionDelegation(owner: AgentSessionOwner, session: AgentSessionRef, role: string, generation: string): NonNullable<AgentStartAuthority["delegation"]> {
@@ -192,7 +182,13 @@ function sessionDelegation(owner: AgentSessionOwner, session: AgentSessionRef, r
 }
 
 export interface AgentStartAuthority {
-  /** A declared business child whose tools and reviews also govern this owner's own roleless subtasks. */
+  /**
+   * In-process Host callers only: the round may use the project's side panel (browser, desktop), under the person's own switches for it.
+   * A plugin's start (`agent.run.start`, `services.agents.run`) can never ask for it: who may drive the person's screen is not yet a grant
+   * a plugin can hold.
+   */
+  sidePanel?: true;
+  /** A declared child whose tools and reviews also govern this owner's own roleless subtasks. */
   rolelessSubagent?: string;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
@@ -245,6 +241,8 @@ export interface AgentStartAuthority {
    * read-write folders (batch 113 D-10, SSC-15). A folder the person set read-only is never among them; the Host's worktrees are read by `worktrees`.
    */
   authorizedDirectories: readonly string[];
+  /** A single Host-checked read root for this start only. Never counts as an execution or stdio directory. */
+  readFolder?: { canonical_path: string; workspace_id: string };
   /** The project's folders as the Host read them for this call: what a round freezes as `RunDirectories`, and which folders are read-only. */
   directories?: {
     revision: string;
@@ -256,12 +254,14 @@ export interface AgentStartAuthority {
      * the folders). Only the Host gives it, like `reply_language`: no start request carries it (S-project-instructions-trust).
      */
     instructions_trusted: boolean;
+    /** Even a writable directory needs the person's decision on each proposed change. */
+    review_each_change?: true;
   };
   /** The Host's own worktrees of the default directory, verified now: the only other places a round (a writing child among them) may work in. */
   worktrees?(): Promise<readonly AgentHostWorktree[]>;
   /**
    * Makes a read-write folder on disk if it is a default location not made yet (specs/shared-sources-and-surfaces §3 「碰磁盘的调用方」).
-   * Called once a session, a round or a stdio MCP server is to start in it, after its directory was checked; listing or reading makes
+   * Called once a round or a stdio MCP server is to start in it, after its directory was checked; listing or reading makes
    * nothing. Absent, the folder is taken to be there.
    */
   prepareFolder?(canonicalPath: string): Promise<void>;
@@ -418,32 +418,21 @@ export class AgentHost implements AgentHostApi {
         ({ role_id, available: false as const, code, reason, text_key, ...(text_args ? { text_args } : {}) });
       try {
         assertKnownRoleTools(role, manifest);
-        if (role.workspace === "none") {
-          assertInferenceRole(role, manifest);
-          if (!adapter.descriptor.supports_workspace_none) return unavailable("Runtime does not support workspace-free inference");
-        }
-        if (role.workspace === "business") {
-          assertBusinessRole(role, manifest);
-          if (!adapter.descriptor.supports_workspace_business) return unavailable("Runtime does not support business execution");
-        }
       } catch (error) {
         if (error instanceof ActionError) return unavailable(error.message, error.code, error.text_key, error.text_args);
         return unavailable("Role validation failed");
       }
       if (role.subagent_workspaces && (!adapter.subagents?.workspaces || !manifest.subagents?.parent_role_ids.includes(role_id))
         || manifest.subagents?.parent_role_ids.includes(role_id) && capabilities.subagents === "unsupported") return unavailable("Runtime does not support this collaboration mode");
-      const missing = EXECUTION_CAPABILITIES[roleExecution(role)].filter(capability => capabilities[capability] === "unsupported");
+      const missing = missingRuntimeCapabilities(adapter, role.host_tools ?? []);
       return missing.length === 0 ? { role_id, available: true as const } : unavailable(`Runtime ${runtimeId} lacks ${missing.join(", ")}`);
     });
   }
 
   async createSession(runtimeId: string, input: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCreateSessionRequest, authority: AgentStartAuthority) {
     const adapter = this.adapter(runtimeId);
-    const worktrees = input.workspace === "none" || input.workspace === "business" ? [] : await worktreesFor(authority, input.directory);
-    assertSessionCreation(adapter, input, authority, worktrees);
+    assertSessionCreation(input, authority);
     await authority.beforeStart?.();
-    // Every check passed: a default location not made yet is made now, before the Runtime is asked to open a session in it.
-    if (input.directory && authority.authorizedDirectories.includes(input.directory.canonical_path)) await authority.prepareFolder?.(input.directory.canonical_path);
     requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
     return adapter.createSession(input, { beforeStart: authority.beforeStart, assertBeforeStart: authority.assertBeforeStart });
   }
@@ -500,11 +489,11 @@ export class AgentHost implements AgentHostApi {
       prompts: declared.map(prompt => resolvePart(prompt)) };
     const adapter = this.adapter(runtimeId);
     if (authority.delegation && !this.workDelegations(runtimeId)) throw agentErrors.capability_unavailable("Runtime has no work delegation service", { key: "common.error.invalid" });
-    const worktrees = request.workspace === "none" || request.workspace === "business" ? [] : await worktreesFor(authority, request.directory, request.subagent_workspaces?.length);
-    const { role, execution, workspace, place } = checkStartRole(adapter, runtimeId, request, authority, worktrees);
+    const worktrees = request.directory === undefined && !request.subagent_workspaces?.length ? [] : await worktreesFor(authority, request.directory, request.subagent_workspaces?.length);
+    const { role, execution, place } = checkStartRole(adapter, runtimeId, request, authority, worktrees);
     const session = await adapter.readSession(request.session);
-    checkStartSession(session, request, runtimeId, workspace);
-    const delegation = authority.delegation ?? (workspace === "required" && authority.sessionInstallation && this.workDelegations(runtimeId)
+    checkStartSession(session, request, runtimeId);
+    const delegation = authority.delegation ?? (authority.sessionInstallation && this.workDelegations(runtimeId)
       ? sessionDelegation(session.owner, session.session, role.role_id, authority.sessionInstallation.generation) : undefined);
     const { character, hostTools: characterTools } = selectStartCharacter(role, request, authority);
     const { validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
@@ -516,8 +505,8 @@ export class AgentHost implements AgentHostApi {
 
     // Freeze the role here, from the Plugin's own declarations, so the adapter
     // receives exactly what it is allowed to run instead of resolving it itself.
-    // The round's Skills, in one catalog read (§3.4); who reads them is the round's consumer, set by its role's workspace (§2.3).
-    const skillConsumer = workspace === "required" ? authority.skillCatalog?.workspaceConsumer ?? "agent" : "agent";
+    // The round's Skills, in one catalog read (§3.4); who reads them is the round's consumer, the starting plugin's scene (§2.3).
+    const skillConsumer = authority.skillCatalog?.consumer ?? "agent";
     const resolvedSkills = await freezeRoundSkills({ selected: request.skills ?? [], manifest: authority.manifest, own: authority.skills ?? [],
       source: authority.skill_source, catalog: authority.skillCatalog, consumer: skillConsumer, hostTools: characterTools,
       unsupported: adapter.descriptor.capabilities.skills === "unsupported" });
@@ -557,12 +546,12 @@ export class AgentHost implements AgentHostApi {
       round: randomUUID(), ...(request.auto_skills === false ? { auto: false as const } : {}) };
     const source = { adapter, runtimeId, authority, session: session.session, validateCharacter, execution, skillRound, memory };
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
-    const gateway = request.action_gateway ? await frozenGateway(source, workspace) : undefined;
+    const gateway = request.action_gateway ? await frozenGateway(source) : undefined;
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
     const { compaction, endingReview } = frozenSidePrompts(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
     const self = subagents?.find(child => child.role_id === authority.rolelessSubagent);
-    if (self && workspace === "business") self.allow_roleless = true;
+    if (self) self.allow_roleless = true;
     const directories = runDirectoriesOf(authority, place);
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw agentErrors.capability_unavailable("Imported skill selection requires a character with imported skills", { key: "workbench.agent-host.error.import-required" });
@@ -615,7 +604,6 @@ export class AgentHost implements AgentHostApi {
       mcp_tools: mcp,
       mcp_sources: sources,
       role: {
-        ...(workspace === "none" ? { workspace: "none" as const } : workspace === "business" ? { workspace: "business" as const } : {}),
         role_id: role.role_id,
         ...(hostTools.includes(SUBMIT_RESULT_TOOL) && role.result_schema ? { result_schema: structuredClone(role.result_schema) } : {}),
         execution,
@@ -630,6 +618,7 @@ export class AgentHost implements AgentHostApi {
           && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
+        ...(authority.sidePanel ? { side_panel: true as const } : {}),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,
@@ -644,11 +633,11 @@ export class AgentHost implements AgentHostApi {
         for (const item of resolvedTextMaterials) if (!item.read_by_range) dispatch.selectMaterial(item.material_id);
       },
     }), assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
-      ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
+      ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });
-    if (widensFrozen(handle, { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {
+    if (widensFrozen(handle, { request, role, execution, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {
       await adapter.control(handle.ref, { kind: "cancel" });
       throw agentErrors.role_execution_exceeded("Runtime widened the frozen role, run cancelled", { key: "common.error.invalid" });
     }

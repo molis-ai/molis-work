@@ -105,7 +105,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     if (!index) return undefined;
     const session = await runtime.sessions.open(index.ref);
     if (!session) throw agentErrors.session_unknown("Cannot reopen the original SDK session", { key: "workbench.prologue.error.session-missing" });
-    if (index.workspace !== "none" && index.workspace !== "business") await deps.checkpoints?.restore(id);
+    if (index.attempts.some(attempt => attempt.root_ref !== undefined)) await deps.checkpoints?.restore(id);
     const terminal = await session.terminalRuns();
     const open = await runtime.listOpenWork();
     const uncertainRuns = new Set(runtime.effects.openEffects().filter(effect => effect.proposal.origin?.session === id)
@@ -133,7 +133,6 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
         ...(attempt.stop_reason ? { stop_reason: attempt.stop_reason } : {}),
         ...(attempt.stop_category ? { stop_category: attempt.stop_category } : {}),
         ...(attempt.timing ? { timing: attempt.timing } : {}),
-        ...(attempt.action_tool_scope ? { action_tool_scope: attempt.action_tool_scope } : {}),
         ...(attempt.skill_read_pages ? { skill_read_pages: attempt.skill_read_pages } : {}),
         ...(attempt.desktop_target ? { desktop_target: attempt.desktop_target } : {}),
         ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}),
@@ -144,7 +143,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
           .map(event => projectPeerNotice(runtime, session.ref, event)) });
     }
     deps.state.sessions.set(id, index.ref);
-    return { title: index.title, owner: index.owner, workspace: index.workspace ?? "required", runs,
+    return { title: index.title, owner: index.owner, runs,
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join("；") } } : {}) };
   };

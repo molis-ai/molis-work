@@ -812,6 +812,10 @@ const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   "common.error.model-required",
   // A plugin route asked for another project than the plugin's own (the SDK's `projectRouteFields`).
   "common.error.project-mismatch",
+  // An action over the local owner's own data, called by anyone else (`owner_only`, the SDK's `bindOwnerPluginAction`), and such an
+  // action whose registration was gone by the time it saved: both said by the plugin's own code as by the Runtime.
+  "common.error.owner-only",
+  "common.error.save-unavailable",
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 

@@ -24,6 +24,7 @@ export const scheduleManifest: PluginManifest = {
   plugin_uuid: SCHEDULE_PLUGIN_ID,
   name: "Schedule", name_text: { key: "schedule.directory.name" },
   summary: "Schedule one-time or daily conversation tasks, reminders and plugin operations.", summary_text: { key: "schedule.directory.summary" },
+  market: { category: "automate" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

@@ -109,7 +109,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   // The child's worktree is Git's, in its derived directory beside the output, not a folder of the project (plan A).
   const tree=await gitWorktree(composition,reads,f.workspaceId),childRoot=tree.canonical_path;
   const adapter=composition.agentHost.adapter("prologue"),owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID},directory={canonical_path:root,realpath_verified:true};
-  const session=await adapter.createSession({...owner,directory,title:"integration"});
+  const session=await adapter.createSession({...owner,title:"integration"});
   const handle=await composition.agentHost.start("prologue",{...owner,session,directory,role_id:"writers",task:"delegate once",subagent_workspaces:[{worktree_id:"child",directory:{canonical_path:childRoot,realpath_verified:true}}]}, {manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],worktrees:async()=>[{worktree_id:"child",canonical_path:childRoot}]});
   const source={session_id:session.session_id,run_id:handle.ref.run_id,subagent_id:"unknown"};
   await assert.rejects(reads.invoke(gitActions.integrationRead,source),{code:"git.writer.unsettled"});
@@ -127,7 +127,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
   const files=view.files.map(f=>({path:[...f.path],revision:f.revision!}));
   // W5-01-CODING-46: whose session this is decides who may integrate it, by plugin and installation together, never by a plugin's name.
   const asked=composition.agentHost.reviews.list(f.projectId).length,refuse=refusal("git.writer.session_foreign","git.error.writer.foreign-installation");
-  const foreign=await adapter.createSession({...owner,install_id:"another-installation-of-coding",directory,title:"owned by another installation"});
+  const foreign=await adapter.createSession({...owner,install_id:"another-installation-of-coding",title:"owned by another installation"});
   await assert.rejects(reads.invoke(gitActions.integrationRead,{...source,session_id:foreign.session_id}),refuse);
   await assert.rejects(reads.invoke(gitActions.integrationPrepare,{...source,session_id:foreign.session_id,files,operation_id:randomUUID()}),refuse);
   await plugins.start(REVIEWER,reader,[READ,VCS]);
@@ -206,7 +206,7 @@ test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran 
   const adapter=composition.agentHost.adapter("prologue"),owner={project_id:f.projectId,plugin_id:CODING,install_id,actor_id:LOCAL_PERSON_ACTOR_ID};
   const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root],worktrees:async()=>[{worktree_id:made.worktree_id,canonical_path:treeRoot}],
    directories:{revision:"directories-1",default:output,folders:[{...output,access:"read_write" as const}],instructions_trusted:false}};
-  const session=await adapter.createSession({...owner,directory:{canonical_path:root,realpath_verified:true},title:"worktree"});
+  const session=await adapter.createSession({...owner,title:"worktree"});
   // CODING-WORKTREE-05: the round runs in the worktree and writes there; the folder itself is untouched.
   const inTree=await composition.agentHost.start("prologue",{...owner,session,directory:{canonical_path:treeRoot,realpath_verified:true},role_id:"writer",task:"WRITE_NOTE in note.txt"},authority);
   await settleRound(composition,f.projectId,inTree.ref);

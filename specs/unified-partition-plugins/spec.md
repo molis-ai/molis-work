@@ -96,7 +96,7 @@
 | --- | --- | --- | --- |
 | X1 | `personal` 存在 `<Home>/personal-space/` | 已经是 `catalog.db` 里的一行普通项目，库在 `<Home>/projects/personal/molis-work.db`，按需懒建（`personal-project-provisioner.ts:13-31`、`modules/projects/src/project-paths.ts:19`）；输出 `<Home>/outputs/personal/` 已是现状 | 按原文搬到 `<Home>/personal-space/`，全仓只经一个 `partitionRoot(id)` 解析，不散写分支；`home-stores.ts` 同步登记（否则备份、卸载清理、恢复会漏，`tests/personal-plugins-review-fixes.test.ts:107` 断言了清单）。**U1** 已选迁移分区根 |
 | X2 | 个人空间不进 `listProjects()` | 今天 `listProjects()` 返回它，约 18 处调用方，有的过滤、有的不过滤（切换器 `web-routing.ts:55-56` 不过滤；`onboarding.ts:132-133` 用项目数判断首次运行，个人空间一建就让首次运行判断失效——这是现存缺陷） | 拆成两个函数：`listProjects()` 只给用户项目列表；`listPartitions()`（个人空间 + 项目）给平台遍历（同步、观测、搜索、调度、MCP、外部会话、备份、恢复、升级、卸载清理）。复查实数：`listProjects()` 54 处（38 个文件），另有 `host.projects()` 44 处，以及直接列 `projects/` 目录的 `artifact-row-storage-policy.ts:25-27`、`plugin-holders.ts:96`、`local-uninstall.ts:23`、`installer/uninstall.ts:82-90`；逐处归类（9.2 表），并加门禁：平台循环不得直接列目录或只用 `listProjects()` |
-| X3 | 「个人插件」是要废除的分类 | 界面文案「个人 · 所有项目共用」指的是 **Home 层**，不是个人空间分区（`zh.json` 的 `tab-workspace-menus.personal-every-project`） | 文案与分组一起删；切换器按功能分组（见 6.4，先定样） |
+| X3 | 「个人插件」是要废除的分类 | 界面文案「个人 · 所有项目共用」指的是 **Home 层**，不是个人空间分区（`zh.json` 的 `tab-workspace-menus.personal-every-project`） | 文案与分组一起删；市场按功能分组，切换器平铺（见 UPP-04） |
 | X4 | 包装一次 | 包文件已经只存一份（`<Home>/plugin-packages/`，`sandbox-package-store.ts`）；按范围分开的是**安装记录与运行实例**（Home 库一套、每个项目库一套） | 安装记录统一归 Home 软件层一张表，分区只存启用关系（第 4 节） |
 
 另有一处与刚定的决定冲突：原文写 Alchemist「仅摘除目录 `personal: true` 特例，不提前重做构建期接线」，而[平民化 D2](../plugin-specials-demotion/spec.md) 已定「现在删 Alchemist 宿主接线与入口，数据原地保留」。由 **U10** 定。
@@ -210,7 +210,7 @@
 
 ### 6.4 界面（先定样，按 `skills/molis-design-ui/SKILL.md`）
 
-[111-3a](../post-anticorruption-roadmap/reference/batches/111.md#batch-111-item-3a) 与 `91B-1` 按[工作台分工](../product-experience-polish/spec.md#workbench-directory)共用一套空间切换和侧栏。复用[工作台入口](../work-line/spec.md#workbench-entry-layout)，空间列表里个人空间置顶。左栏目录默认关闭。右栏在个人空间提供「发布」，在项目提供「引用」。浏览目录、切换正文或暂时收起右栏都不改本次发布的原件和目标。目录贡献不是发布的前置。
+[111-3a](../post-anticorruption-roadmap/reference/batches/111.md#batch-111-item-3a) 与 `91B-1` 按[工作台分工](../product-experience-polish/spec.md#workbench-directory)共用一套空间切换和侧栏。复用[工作台入口](../work-line/spec.md#workbench-entry-layout)，空间列表里个人空间置顶。左栏目录默认关闭。个人空间在目录里挑、从「待发布」圆圈发出去，项目在目录里列出引用（[决定 105](../post-anticorruption-roadmap/reference/decisions.md#decision-105)）。浏览目录、切换正文或暂时收起目录都不改本次发布的原件和目标。目录贡献不是发布的前置。
 
 按[发布与引用](publish-and-reference.md)先验项目读取、预览新版、确认换版和另存，再验个人发布、撤回与恢复。首次发布从空选择开始，取消的项目不自动勾回。目标缺插件须明确确认启用，移除插件仍提示数据保留。沿用插件市场按固定词表分组、原件与引用标注、按需加载和先定样后实现的要求。
 
@@ -371,7 +371,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | 9 调用次数 | 总览只读索引（开库次数常数）；推送一次 = 读源 1 次 + 读目标版本 1 次 + 写目标 1 次（含上游标记）+ 账本 1 次，需启用插件时另加启用与建库，附件按 SHA-256 只拷贝目标分区没有的；进入分区只开该分区的库；`call-budget` 加个人空间总览与推送两个场景 |
 | 10 数据与重启一致 | 开发前阶段（[决定 69](../post-anticorruption-roadmap/reference/decisions.md#decision-69)）所有库固定 v1、无开发金样；通过干净新建 v1、离线快照恢复与正常重启测试证明个人空间与项目的数据、引用、设置一致 |
 | 11 成果与过程项 | 推送不是成果：推送的是活对象副本；定版仍进成果库；个人空间有自己的成果库 |
-| 12 页面、外壳与文字 | 切换器、插件市场分组、右栏发布与引用、换版、另存、撤回和标注按[工作台分工](../product-experience-polish/spec.md#workbench-directory)先定样；新文字归 placement、projects 与各插件；不拿译文做判断 |
+| 12 页面、外壳与文字 | 切换器、插件市场分组、发布与引用、换版、另存、撤回和标注按[工作台分工](../product-experience-polish/spec.md#workbench-directory)先定样；新文字归 placement、projects 与各插件；不拿译文做判断 |
 | 13 错误 | `push.*`、`partition.*` 用 `defineErrorCodes`，前缀登记 `tooling/gates/error-owners.json` |
 | 14 冲突面 | 在途与已排（终审校准）：先消费在途待合前置 PR——`#2239`（47 批创作台）、`#2258`（44 批共享样式/演示种子/连续性协议）、`#2253`（RO/RW 池）、`#2254`（静息读数过渡，将被 `108` 总览索引取代）、`#2255`（`discoverOne`）、`#2257`（Feed 精准唤醒）、`#2250`（记忆精确绑定）、`#2260`（M1-B3 同步回归）；`#2259` 的布局排期已由[体验规格 §2.3](../product-experience-polish/spec.md#workbench-directory)替代；`44B` 与本需求（`106`～`111`）按**决定 66** 排在 `91-2..4`、`91B`、`105`、`45`～`90`、`REL-4`、`SRV` 之前；第 `64-3` 跨项目个人视图并入 `108`；第 `57` 批后移至 `111` 之后；第 `48` 批新插件生成改走 UPP 形态；第 `63A` 批记忆按 `R15` 拆清本人级 vs 分区记忆；`SRV-2`/`SRV-5`/`SRV-6` 对齐本需求分区与推送口径 |
 | 15 全局最优 | 插件：一种写法，第三方同路；平台：两套宿主合一，放置与同步去掉 null 分支；助理：分区上下文明确，跨分区只读本人总览；各类平台能力：资料、成果库、搜索、同步、MCP 都按分区，推送复用放置的幂等与版本思路；后续开发：再加一个插件不用想「个人还是项目」。比较过：保持三种跑法只清标记（省事但双轨永存）；全部塞进分区主库（毁掉独立库插件的同步触发器与 authorizer，原文已否）。代价：插件迁移一次性工作量大（3 个 L、约 10 个 M），由片 4 分波次摊 |
@@ -430,7 +430,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | UPP-01 | 空 Home 首次启动落在个人空间；再次打开保留[各分区自己的首页选择](#home-pages-owner)，删项目不会清除个人首页或复用旧批准；切换器顶部固定「个人空间」，其下项目与新建；`listProjects()` 不含个人空间，`listPartitions()` 含 |
 | UPP-02 | 用 `personal` 建项目、导入、同步接收、整项目复制、共享、改名、回收、删除均被拒（`S-personal-partition-reserved`） |
 | UPP-03 | 全部 **20 个平等内置插件**（Goals、Coding、Git、Diff、Feed、Inbox、Risk、Schedule、Work Brief、Workflows、Pages、PPT、Form、Dataset、灵光、Todo、Jelly、Cognia、Images、Issues；`text-stats` 已于 `#2243` 删除，创作台 `#2239` 归平台，Shelf `44B` 归纯平台 `modules/shelf`，旧 Alchemist `44B` 彻底删除）都能在个人空间与任一项目里添加、移除；移除后数据保留，重新添加恢复；没有「隐藏」 |
-| UPP-04 | 插件市场与切换器没有「个人 · 所有项目共用」，按类别分组 |
+| UPP-04 | 插件市场与切换器没有「个人 · 所有项目共用」。市场按类别分组；切换器平铺在用的，能直接搜（[整体设计](../../docs/design/whole-product/README.md)已定稿的工作台骨架） |
 | UPP-05 | 插件业务代码里没有 `WHERE project_id = ?`（门禁量；平台模块自己的表——如 `modules/shelf`——不在此列） |
 | UPP-06 | 分区 A 的插件实例读不到 B 的库与文件；按[总览权限](#overview-readers)验证本人、部分授权的个人助理、项目 Agent、MCP、工作流及插件，覆盖撤权时的缓存和在途读取 |
 | UPP-07 | 个人空间总览在 20 个项目、其中 19 个休眠时，不启动任何休眠项目的监督器与沙箱进程；开库次数与项目数无关 |

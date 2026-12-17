@@ -1,7 +1,7 @@
 import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { AgentRoundSkill, AgentRunRef, AgentRunView, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationDetail, ObservationEvidenceInput, ObservationSubject, ObservationFactInput, ObservationOutcome, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
-import { MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { actionToolRefs } from "./prologue-action-tools.js";
 import type { ModelRequestObserved } from "@prologue/sdk";
 import type { PrologueModelConfiguration } from "./prologue-ports.js";
 import type { PrologueEvent } from "./prologue-stream.js";
@@ -61,6 +61,7 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
   const put = (input: ObservationFactInput) => { try { recorder.record(input); } catch { /* counted by nobody: the round goes on unrecorded */ } };
   const record = (fact: string, outcome: ObservationOutcome, more: Omit<ObservationFactInput, "fact" | "outcome" | "work" | "subjects"> = {}) => put({ fact, outcome, work, subjects, ...more });
   const tools = new Map<string, { name: string; input?: Record<string, unknown> }>();
+  const actionTools = actionToolRefs(frozen.action_tools ?? []);
   let reply = "", reasoning = "";
   /** The model in force for the next usage: the round's own until a switch says otherwise. */
   let usageModel = conditions.model;
@@ -101,16 +102,17 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
         ...(e.source ? { detail: { source: String(e.source) } } : {}) }); return;
       case "tool-call": { flushReply(); const call = e.call as { id: string; name: string; input?: Record<string, unknown> }; tools.set(call.id, call); return; }
       case "tool-result": {
-        const call = tools.get(String(e.callId)), name = String(e.name), action = name.startsWith(MOLIS_ACTION_TOOL_PREFIX);
+        // An action tool is recorded by the provider and capability the Host bound to its name, so concurrent and repeated calls of
+        // same-named capabilities stay apart (63-1 joins them to the action exit); its input and result are kept there, not here.
+        const call = tools.get(String(e.callId)), name = String(e.name), action = actionTools.get(name);
         tools.delete(String(e.callId));
-        record("agent.tool", e.outcome === "failed" ? "failed" : "succeeded", { stage: name, detail: { tool_call_id: String(e.callId), ...(e.errorCode ? { code: String(e.errorCode) } : {}) },
+        record("agent.tool", e.outcome === "failed" ? "failed" : "succeeded", { stage: name, detail: { tool_call_id: String(e.callId), ...(e.errorCode ? { code: String(e.errorCode) } : {}),
+          ...(action ? { provider_id: action.provider_id, capability_id: action.capability_id } : {}) },
           evidence: action ? [kept("input"), kept("result")] : [text("input", JSON.stringify(call?.input ?? {}), "application/json"), text("result", String(e.text ?? ""))] });
         return;
       }
       case "usage-recorded": case "compaction-usage-recorded": flushReply();
-        // The round's model follows a switch; the compactor is frozen to the model the round started with (prologue-run.ts / prologue-compaction.ts).
-        const usageConditions = { model: event.type === "usage-recorded" ? usageModel : conditions.model };
-        record("agent.usage", "succeeded", { stage: event.type === "usage-recorded" ? "model" : "compaction", conditions: usageConditions,
+        record("agent.usage", "succeeded", { stage: event.type === "usage-recorded" ? "model" : "compaction", conditions: { model: usageModel },
           detail: { ...usageDetail(e.receipt as PrologueUsageReceipt), ...(event.type === "usage-recorded" && e.callId ? { model_call_id: String(e.callId) } : {}) } }); return;
       case "compacted": record("agent.compaction", "succeeded", { detail: e.replaced === undefined ? {} : { replaced: Number(e.replaced) } }); return;
       case "compaction-failed": record("agent.compaction", "failed", { detail: e.why ? { why: String(e.why) } : {} }); return;

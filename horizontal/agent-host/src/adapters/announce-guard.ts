@@ -51,10 +51,10 @@ export const BUTTON_CLAIM_HELD =
  * answered with “[suggest-action] … capability_id: pages.create …” blocks, so the person saw markup and no card.
  * Used as a structured write-claim signal for `reviewEnding` (`D-61` / `D18`), never a standalone regex deny.
  */
-// Every tool a business round can be given, from the same constants that register them: a new tool is covered by itself.
-// The runtime's tools are the business, sub-task and plan-step ones of the tool catalog and the interface tools; a file or
+// Every tool a round acting through actions can be given, from the same constants that register them: a new tool is covered by itself.
+// The runtime's tools are the conversation, sub-task and plan-step ones of the tool catalog and the interface tools; a file or
 // command tool's short name (list, read, write) is an ordinary word and is not guarded.
-const GUARDED_ORIGINS: ReadonlySet<string> = new Set(["business", "subagent", "plan-step"]);
+const GUARDED_ORIGINS: ReadonlySet<string> = new Set(["conversation", "subagent", "plan-step"]);
 export const GUARDED_TOOL_NAMES: readonly string[] = [...Object.values(GATEWAY_TOOLS), ...Object.values(DELEGATION_TOOLS), ...Object.values(DELIVERY_TOOLS), ...Object.values(MEMORY_TOOLS),
   ...AGENT_TOOLS.filter(entry => GUARDED_ORIGINS.has(entry.origin)).map(entry => entry.runtime_name ?? entry.name), ...SURFACE_TOOLS];
 const TOOL_NAMES = GUARDED_TOOL_NAMES.join("|");
@@ -176,17 +176,17 @@ export function actedThisRound(facts: RoundFacts, options: { readonly except?: R
  * Only a structured signal triggers ending review:
  * 1. A suggestion-only tool (`suggest-action` / `suggest-memory`) returned with no actual write;
  * 2. A write/memory/capability/MCP tool call in this round failed or ended with unknown outcome;
- * 3. A business reply wrote a literal structured tool-call block (`[tool]` / `<tool>` / `capability_id:` / `provider_id:`) as text.
+ * 3. A reply of a round acting through actions wrote a literal structured tool-call block (`[tool]` / `<tool>` / `capability_id:` / `provider_id:`) as text.
  */
 export function hasStructuredWriteClaimSignal(
   facts: RoundFacts,
   text: string,
-  options: { readonly suggestionsOnly: boolean; readonly business: boolean },
+  options: { readonly suggestionsOnly: boolean; readonly actions: boolean },
 ): boolean {
   if (options.suggestionsOnly) return true;
   if (facts.calls.some(call => (call.ended === "failed" || call.ended === "unknown")
     && (WRITE_CLAIM_TOOLS.has(call.tool) || call.tool.startsWith("mcp:")))) return true;
-  if (options.business && writesToolCallAsText(text)) return true;
+  if (options.actions && writesToolCallAsText(text)) return true;
   return false;
 }
 

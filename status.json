@@ -1,6 +1,6 @@
 {
   "revision": "79e7ff4b6f67834fda280625a954b8d05d5103e7",
-  "generatedAt": "2026-12-17T17:32:40Z",
+  "generatedAt": "2026-12-17T17:36:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10254,6 +10254,10 @@
     {
       "number": 3362,
       "title": "fix(plugin-frame): 首页打开记录时，等框拿到焦点再把选择交给页面"
+    },
+    {
+      "number": 3364,
+      "title": "fix(local-host,cli,plugin-runtime): harden error channel, refusal vouching, CLI sanitization, and Host dead-code cleanup"
     }
   ]
 }

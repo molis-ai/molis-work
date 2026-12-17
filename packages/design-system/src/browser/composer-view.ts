@@ -86,7 +86,7 @@ function oneLine({ shell, field }: Composer) {
  */
 function atRest(c: Composer) {
   const state = shownState(c);
-  return c.delivery === "next-boundary" && oneLine(c) && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value) && !status(c);
+  return c.delivery === "next-boundary" && oneLine(c) && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value.trim()) && !status(c);
 }
 
 const SETTLE = "mw-composer-settle";

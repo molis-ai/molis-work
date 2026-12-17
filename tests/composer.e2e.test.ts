@@ -301,6 +301,7 @@ test("a turn running keeps the input on its one row: stop stands in send's place
   await c.page.evaluate(`(() => {
     const root = document.getElementById("composer-probe"); globalThis.composerHandle.destroy(); root.replaceChildren();
     globalThis.composerHandle = window.molisComposer(root, { kind: "ai", labels: ${JSON.stringify(COMPOSER_AI_LABELS)}, entry: "running-row", draft: { conversation: "running-row" },
+      delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: true }, "after-run": { available: true } }),
       stop: async () => {}, submit: async () => ({ state: "sent" }) });
   })()`);
   await c.ready("#composer-probe");
@@ -326,6 +327,22 @@ test("a turn running keeps the input on its one row: stop stands in send's place
   await c.page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
   await c.page.wait("document.querySelector('#composer-probe .mw-composer').hasAttribute('data-rest')");
   assert.equal((await look()).height, idle.height);
+  // A way chosen for the next words stays in sight with nothing written: the split button says it.
+  await c.type("补一句");
+  await c.page.click("#composer-probe [data-compose-menu-toggle]");
+  await c.page.click("#composer-probe [data-composer-delivery=after-run]");
+  await c.page.click("#composer-probe .mw-composer__input");
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: process.platform === "darwin" ? 4 : 2, commands: ["selectAll"] });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA" });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await c.page.wait("!document.querySelector('#composer-probe .mw-composer__input').value");
+  assert.deepEqual(await c.page.evaluate("[...document.querySelectorAll('#composer-probe [data-composer-send]')].map(send => send.textContent.trim())"), [COMPOSER_AI_LABELS.modes["after-run"].name]);
+  // Back to the ordinary way: stop alone in send's place again, on the one row.
+  await c.page.click("#composer-probe [data-compose-menu-toggle]");
+  await c.page.click("#composer-probe [data-composer-delivery=next-boundary]");
+  await c.page.wait("document.querySelector('#composer-probe .mw-composer').hasAttribute('data-rest')");
+  assert.deepEqual(await look(), { rest: true, state: "running", height: idle.height, status: false, stop: true, send: false, end: idle.end });
   await c.page.evaluate("globalThis.composerHandle.setRunning(false)");
   await c.page.wait("!document.querySelector('#composer-probe .mw-composer').dataset.state");
   assert.deepEqual(await look(), idle);

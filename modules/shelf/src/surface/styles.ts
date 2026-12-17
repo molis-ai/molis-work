@@ -580,7 +580,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-side-op--add { width: auto; padding: 0 10px 0 8px; grid-auto-flow: column; column-gap: 6px; }
   [data-shelf] .shelf-side-op--add b { font-weight: 500; font-size: 12px; white-space: nowrap; }
   /* Too narrow for both words: the search keeps its hint, and adding keeps its plus with the name on hover and for screen readers. */
-  @container shelf (max-width: 319px) {
+  @container shelf (width < 320px) {
     [data-shelf] .shelf-side-op--add { width: 30px; padding: 0; }
     [data-shelf] .shelf-side-op--add b { display: none; }
   }

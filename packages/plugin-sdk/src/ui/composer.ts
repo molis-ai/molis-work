@@ -231,13 +231,14 @@ function endGroup(options: MwComposerOptions, state: ShellState | undefined): st
   const pause = running && options.pause ? renderButton({ label: options.pause.label, variant: "ghost", size: "sm", disabled: options.pause.busy === true,
     attrs: { title: options.pause.title, "data-composer-pause": "" } }) : "";
   const stop = running ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
-  const empty = !options.text?.trim();
-  return `<div class="mw-composer__end">${mic}${pause}${stop}${running && empty ? "" : sendControl(options, state, empty)}</div>`;
+  const empty = !options.text?.trim(), chosen = options.kind === "ai" && options.delivery && options.delivery !== "next-boundary";
+  // A delivery chosen for the next words stays in sight, as the split button that says it.
+  return `<div class="mw-composer__end">${mic}${pause}${stop}${running && empty && !chosen ? "" : sendControl(options, state, empty)}</div>`;
 }
 
 /**
  * The composer's first screen: the text, the status and the bottom bar (＋, who it goes to — AI only —, the scene controls, send). `data-rest` marks it at rest
- * (nothing written, no status, no state): on a phone or in a short window the page sheet lays it out as one row (＋, who it goes
+ * (nothing written, no status, no state but a turn running with the ordinary delivery): on a phone or in a short window the page sheet lays it out as one row (＋, who it goes
  * to, the input, send) until something is written, attached or said; the client keeps the mark as that changes.
  */
 export function renderComposer(options: MwComposerOptions): string {
@@ -246,6 +247,6 @@ export function renderComposer(options: MwComposerOptions): string {
   const status = options.disabled ? { caption: options.disabled.caption, text: options.disabled.reason } : options.status;
   const textarea = `<textarea class="mw-composer__input" data-fit rows="1" aria-label="${escapeHtml(options.labels.input)}"${
     options.placeholder ? ` placeholder="${escapeHtml(options.placeholder)}"` : ""}${disabled ? " disabled" : ""}>${escapeHtml(options.text ?? "")}</textarea>`;
-  const rest = !options.text && !status && !state;
+  const rest = !options.text?.trim() && !status && (!state || state === "running" && !(options.kind === "ai" && options.delivery && options.delivery !== "next-boundary"));
   return `<div class="mw-composer" data-slot="composer"${state ? ` data-state="${state}"` : ""}${rest ? " data-rest" : ""}${renderAttrs(options.attrs)}><div class="mw-composer__box"><div class="mw-composer__text">${textarea}</div>${statusRow(status, state)}<div class="mw-composer__foot">${startGroup(options, disabled)}${endGroup(options, state)}</div></div></div>`;
 }

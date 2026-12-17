@@ -2562,6 +2562,7 @@
     "workbench.assistant-notice.followup-missed": "“{label}” missed its scheduled time at {at}. Molis Work was not running and did not start it later.",
     "workbench.assistant-notice.task-report-done": "Background task “{title}” is done ({from})",
     "workbench.assistant-notice.task-report-failed": "Background task “{title}” was not done ({from})",
+    "workbench.assistant-notice.folder-unused": "Your answer was received. The folder “{name}” wasn’t used. Select it again if needed.",
     "workbench.assistant-notice.handoff-blocked": "All delegated tasks for “{title}” reported back, but the work could not resume:",
     "workbench.assistant-notice.held": "Held by your rule: {reason}",
     "workbench.assistant-notice.held-count": {

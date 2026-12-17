@@ -27,7 +27,8 @@ import { isAccountQuestionId } from "../agent-definitions/skill-connector-catego
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 // An SDK run's roots are frozen. Never interrupt a new question, a review, or a person's stop to attach a folder.
-async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRunRef, pending: string) {
+async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRunRef, pending: string, signal: AbortSignal) {
+  let stop: (() => void) | undefined;
   let off: (() => void) | undefined;
   try {
     return await new Promise<boolean>((resolve, reject) => {
@@ -36,13 +37,16 @@ async function finishedFolderQuestion(adapter: AgentRuntimeAdapter, ref: AgentRu
         if (view.phase === "paused" || view.phase === "awaiting-review" ||
           view.phase === "awaiting-input" && view.awaiting_input.some(q => q.pending_id !== pending)) resolve(false);
       };
+      stop = () => resolve(false);
+      if (signal.aborted) return stop();
+      signal.addEventListener("abort", stop, { once: true });
       off = adapter.observe(ref, check);
       void adapter.read(ref).then(check, reject);
     });
-  } finally { off?.(); }
+  } finally { off?.(); if (stop) signal.removeEventListener("abort", stop); }
 }
 
-export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow">; stepGate?: Pick<AssistantStepGate, "answer"> };
+export type AssistantOutcomesLinks = Pick<AssistantDispatch, "executorOf" | "dispatch"> & Pick<AssistantWorkReads, "latestRun"> & { signal: AbortSignal; read(workId: string): Promise<AssistantWorkView>; jobs: Pick<AssistantJobs, "follow">; stepGate?: Pick<AssistantStepGate, "answer"> };
 export interface AssistantAnswerExecution {
   beforeEffect(): Promise<void>; assertCurrent(): void; handed(): void; accepted(): void;
 }
@@ -124,13 +128,35 @@ export class AssistantOutcomes {
     if (commitChoice && adapter.withEffect) await adapter.withEffect({ beforeEffect, assert_current: () => { assertCurrent(); commitChoice!(); } }, sendAnswer);
     else await inAssistantWorkEffect(adapter, { beforeEffect, assertCurrent }, sendAnswer);
     execution?.accepted();
-    if (folder && !question.parked) {
-      if (await finishedFolderQuestion(adapter, run.ref, question.pending_id)) {
-        assertCurrent();
-        await this.link.dispatch(work, "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, {
-          byHost: true, folder, folderAnswerRun: run.ref.run_id, event: { source: "folder-answer" }, reply_locale: caller.reply_locale,
-        });
-      }
+    if (folder) {
+      // The SDK has accepted the answer. The follow-up belongs to the work, independent of this HTTP request.
+      const { signal } = this.link;
+      const continueWithFolder = async () => {
+        const held = this.store.permissionTransitions.holdWorkInput(workId);
+        try {
+          const guard = () => {
+            signal.throwIfAborted(); held.assertCurrent(); assertLifetime?.(); original.assertCurrent(); folder.assertCurrent();
+          };
+          let resume_answer;
+          if (question.parked) {
+            const session = await adapter.readSession(sessionRef(work));
+            const queued = queuedAnswerFor(session.queued_inputs, run.ref.run_id, question.pending_id);
+            if (!queued) return false;
+            resume_answer = { run_id: run.ref.run_id, pending_id: question.pending_id, queued_input_id: queued.input_id };
+          } else if (!await finishedFolderQuestion(adapter, run.ref, question.pending_id, signal)) return false;
+          guard();
+          const current = this.store.get(this.actorId, workId);
+          await this.link.dispatch(current, "", [], null, undefined, "host", undefined, undefined, guard, {
+            byHost: true, folder, folderAnswerRun: run.ref.run_id, event: { source: resume_answer ? "parked-answer" : "folder-answer" },
+            resume_answer, reply_locale: caller.reply_locale,
+          });
+          return true;
+        } finally { held.release(); }
+      };
+      void continueWithFolder().catch(() => false).then(used => {
+        if (!used && !signal.aborted) this.store.raiseNotice(this.actorId, { kind: "result", work_id: workId, work_title: work.title,
+          text: assistantWords("workbench.assistant-notice.folder-unused", { name: folder.folder.name }) }, `${run.ref.run_id}:folder:${question.pending_id}`);
+      });
       return this.link.read(workId);
     }
     if (execution || !question.parked) return this.link.read(workId);
@@ -145,7 +171,7 @@ export class AssistantOutcomes {
       if (!queued || session.latest_run?.ref.run_id !== runId || (receipt && receipt !== queued.input_id)) return;
       receipt = queued.input_id;
       await this.link.dispatch(work, "", [], null, undefined, "host", undefined, beforeEffect, assertCurrent, {
-        byHost: true, folder, event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
+        byHost: true, event: { source: "parked-answer" }, resume_answer: { run_id: runId, pending_id: pendingId, queued_input_id: receipt },
         ...(caller.reply_locale ? { reply_locale: caller.reply_locale } : {}),
       });
     }, async () => adapter.recovery?.inspect(sessionRef(work)));

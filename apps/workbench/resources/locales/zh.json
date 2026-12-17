@@ -2474,6 +2474,7 @@
     "workbench.assistant-notice.followup-missed": "错过了「{label}」（原定 {at}）：当时 Molis Work 没有在运行，没有补做",
     "workbench.assistant-notice.task-report-done": "后台任务「{title}」办完了（{from}）",
     "workbench.assistant-notice.task-report-failed": "后台任务「{title}」没有办成（{from}）",
+    "workbench.assistant-notice.folder-unused": "回答已送达。这次没有用到「{name}」，需要时请重新选择。",
     "workbench.assistant-notice.handoff-blocked": "「{title}」的子任务都已交回，但没有自动接着做：",
     "workbench.assistant-notice.held": "按你的规则暂不提醒：{reason}",
     "workbench.assistant-notice.held-count": "按你的规则暂缓 {count} 条",

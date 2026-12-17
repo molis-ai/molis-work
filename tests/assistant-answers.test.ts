@@ -500,7 +500,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   }
 });
 
-async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response>) {
+async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response | Promise<Response>>) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-folder-")));
   const root = join(home, "Venue");
   await mkdir(root);
@@ -525,7 +525,7 @@ async function assistantJourney(t: import("node:test").TestContext, script: Arra
     return view.work.state === "completed" ? view : undefined;
   }, "completion");
   t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
-  return { service, root, project, requests, completed };
+  return { service, store, queue, adapter, root, project, requests, completed };
 }
 
 test("a person brings a project folder by Send or by answering ask-user, for that round alone", { timeout: 60_000 }, async t => {
@@ -562,10 +562,42 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   const answer = { run_id: round.run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision };
   await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "unlinked" }, caller), { code: "assistant.scope" });
   await service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller);
-  const result = await completed(ask.work.work_id);
+  const result = await until(async () => {
+    const view = await service.read(ask.work.work_id);
+    return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined;
+  }, "folder continuation");
   assert.equal(result.rounds.at(-1)?.folder?.name, "Venue");
   assert.ok(JSON.stringify(requests[6].messages).includes("available-seat-83"));
   await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
+});
+
+test("a folder answer returns before completion and another question leaves the folder unused", { timeout: 30_000 }, async t => {
+  const gate = Promise.withResolvers<Response>();
+  t.after(() => gate.resolve(reply()));
+  const { service, store, root, project, requests } = await assistantJourney(t, [
+    () => reply({ name: "ask-user", input: { why: "Check seats", questions: [
+      { id: "project-folder", type: "text", required: false, prompt: "Which folder?" }] } }),
+    () => gate.promise,
+  ]);
+  const caller = { project_ref: project, holdFolder: (partition: string, id: string) => holdRoundFolder(() => [
+    { workspace_id: "venue", name: "Venue", access: "read_write", canonical_path: root }], partition, id) };
+  const { work } = await service.send({ text: "Check seats", request_id: "seat-count" }, caller);
+  const id = work.work_id;
+  const waiting = await until(async () => (await service.read(id)).rounds[0]?.awaiting_input[0]);
+  const accepted = await service.outcomes.answer(id, { run_id: store.rounds(id)[0]!.run_id,
+    pending_id: waiting.pending_id, pending_revision: waiting.pending_revision, workspace_id: "venue" }, caller);
+  assert.equal(accepted.rounds.length, 1);
+  await until(() => requests[1]);
+  const sent = await service.send({ work_id: id, text: "Keep the time", request_id: "keep-time" }, caller);
+  assert.equal(sent.run_id, accepted.rounds[0]!.run_id);
+  gate.resolve(reply({ name: "ask-user", input: { why: "Which day?" } }));
+  await until(() => store.openNotices("web-user").find(item => "key" in item.text && item.text.key === "workbench.assistant-notice.folder-unused"), "folder notice");
+  const view = await service.read(id);
+  assert.equal(view.work.state, "waiting-input");
+  assert.equal(view.rounds.length, 1);
+  assert.notEqual(view.rounds[0]?.awaiting_input[0]?.pending_id, waiting.pending_id);
+  assert.equal(requests.length, 2);
+  await service.control(id, { kind: "stop" });
 });
 
 test("the SDK successor starts with just the selected facts, and replay opens that same conversation", { timeout: 60_000 }, async t => {

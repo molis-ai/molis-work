@@ -2454,6 +2454,7 @@
     "workbench.assistant-notice.followup-missed": "「{label}」（予定{at}）を実行できませんでした。当時未起動のため自動補完されませんでした。",
     "workbench.assistant-notice.task-report-done": "バックグラウンドタスク「{title}」が完了しました（{from}）",
     "workbench.assistant-notice.task-report-failed": "バックグラウンドタスク「{title}」は完了しませんでした（{from}）",
+    "workbench.assistant-notice.folder-unused": "回答を受け取りました。今回は「{name}」を使いませんでした。必要なときにもう一度選んでください。",
     "workbench.assistant-notice.handoff-blocked": "「{title}」のサブタスクはすべて報告を終えましたが、自動で再開できませんでした：",
     "workbench.assistant-notice.held": "ルールにより通知を保留中：{reason}",
     "workbench.assistant-notice.held-count": "ルールにより{count}件の通知を保留中",

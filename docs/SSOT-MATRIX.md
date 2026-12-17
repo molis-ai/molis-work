@@ -36,7 +36,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 业务事实 Module（当前包与尚未建包的未来 owner 见 §5；插件自有的库见 §7） | [`docs/modules/`](modules/README.md) |
 | `horizontal/` 下的横向运行服务与平台产品服务，当前包见 §6 | [`docs/horizontal/`](horizontal/README.md)（Memory、Placement、Appearance 的包边界见各自 README） |
 | Plugin、存储、交换、UI 等平台机制 | [`docs/platform/`](platform/README.md) |
-| Molis Work 自己联网去哪里（出站网络逐类登记：主机、触发、发出去什么、限制） | [`docs/platform/NETWORK.md`](platform/NETWORK.md)（[English](platform/NETWORK.en.md)）；设置页「服务连接」链到它；到 AnySearch 的出站只有 `apps/local-host/src/anysearch-transport.ts` 一条 |
+| Molis Work 自己联网去哪里（出站网络逐类登记：主机、触发、发出去什么、限制） | [`docs/platform/NETWORK.md`](platform/NETWORK.md)（[English](platform/NETWORK.en.md)）；设置页「外部连接」链到它；到 AnySearch 的出站只有 `apps/local-host/src/anysearch-transport.ts` 一条 |
 | 新插件先写什么、怎么接到产品 | [`skills/molis-plugin-dev/SKILL.md`](../skills/molis-plugin-dev/SKILL.md)（Host/CLI/接入分文件）；命令与录取四问仍是 [`docs/platform/PLUGIN-DEVELOPMENT.md`](platform/PLUGIN-DEVELOPMENT.md) |
 | 平台公开状态与家族 | [contracts 的公开词表](../packages/contracts/src/platform/state-vocabulary.ts)；状态环家族来自 contracts 的 UI 合同（[`ui-state-rings.ts`](../packages/contracts/src/platform/ui-state-rings.ts)） |
 | 插件状态机声明、转换及流水账 | 声明归插件 Manifest，转换和数据归对象主人，SDK 提供共用检查；安装登记投影与只读查询（`system.state-machines`）的主人是 Plugin Runtime，从内置定义和已存发行物现读、不建表；插件生命周期这台平台状态机也归它 |

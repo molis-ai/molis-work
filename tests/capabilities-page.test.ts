@@ -111,7 +111,7 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const projectHistory = await read(`/settings/history?project=${project.project_id}`);
     assert.match(projectHistory, /selected-record/);
     assert.doesNotMatch(projectHistory, /global-record|other-record/);
-    assert.match(await read("/settings/connections"), /<h1 id="settings-title">服务连接<\/h1>/);
+    assert.match(await read("/settings/connections"), /<h1 id="settings-title">外部连接<\/h1>/);
     const connectionsPage = await read(`/settings/connections?project=${project.project_id}`);
     assert.match(connectionsPage, /data-connector-detail="model-api"[\s\S]*data-functions-settings/);
     assert.match(connectionsPage, /<h3 id="capabilities-settings-title">/);

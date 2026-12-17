@@ -719,12 +719,12 @@ Manifest 顶层不写 `kind`。提供代码入口的插件用代码包，声明�
 
 ### 在同一插件中提供服务、来源和动作
 
-`connection_services` 声明插件带来哪些服务，平台据此在「设置 › 服务连接」展示登录方式。
+`connection_services` 声明插件带来哪些服务，平台据此在「设置 › 外部连接」展示登录方式。
 `connections.slots` 声明插件需要哪个服务的账号，具体账号由本人选择。只需要已有服务的账号时，槽里引用它的 `service_id`，不要再登记同名服务。插件自带服务又通过槽使用它时，两处都要写。登记服务本身不授予账号访问权。
 
 来源和网页搜索也可以在 `integrations` 里引用其他插件登记的服务。请求地址和凭据规则取自 Home 的服务登记，读取方法由使用方声明。每个服务只能登记一个网页搜索实现。更换搜索插件后，本人要重新选择默认搜索来源。文档导入仍需在本插件里声明服务和支持的连接方式。
 
-Home 保存服务声明、各语言文案和登记插件。停用插件或关闭分区不影响其他使用方。卸载会取消进行中的授权，已有账号、凭据和服务保留到最后一个账号断开。期间原插件可重新接手，其他插件不能登记同名服务。本人为每个使用方分别选账号，Agent 沿用已有授权。服务的请求来源、账号来源、租户、凭据形式、刷新方式、OAuth 或 MCP 地址变更时，已有账号暂停使用。本人在「设置 › 服务连接」核对原值和新值并确认后即可继续使用。缺少确认记录的账号也在这里确认，无需重新登录。
+Home 保存服务声明、各语言文案和登记插件。停用插件或关闭分区不影响其他使用方。卸载会取消进行中的授权，已有账号、凭据和服务保留到最后一个账号断开。期间原插件可重新接手，其他插件不能登记同名服务。本人为每个使用方分别选账号，Agent 沿用已有授权。服务的请求来源、账号来源、租户、凭据形式、刷新方式、OAuth 或 MCP 地址变更时，已有账号暂停使用。本人在「设置 › 外部连接」核对原值和新值并确认后即可继续使用。缺少确认记录的账号也在这里确认，无需重新登录。
 
 以[本地样例](../../examples/plugin-sample/)为例。在 `connection_services` 声明服务及其认证方式，在 `integrations` 写 `{ integration_id: "sample-results", kind: "source", service_id: "sample-notes" }`。前一个 ID 用来找实现，后一个 ID 指向服务。把查询写进同一份 Manifest 的 `actions`，把处理器和来源放进同一次启动的返回值。
 
@@ -1050,7 +1050,7 @@ Projects 的同步生命周期只在可信 Host 预留许可 `authorizeLifecycle
 "connections": { "slots": [{ "slot_id": "github", "service_id": "github", "reason": "读取本人的 GitHub 通知" }] }
 ```
 
-`service_id` 对应 Home 已登记的服务。每个服务 ID 只由一个插件登记，多个插件可以在槽里引用同一个 ID。服务包括 GitHub、Gmail、Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com、Cloudflare，以及按租户分地址的 Salesforce、Jira、Confluence——绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不走槽请求。没有权限的槽、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「服务连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
+`service_id` 对应 Home 已登记的服务。每个服务 ID 只由一个插件登记，多个插件可以在槽里引用同一个 ID。服务包括 GitHub、Gmail、Google Calendar、Microsoft Graph 系、Notion、Slack、Discord、GitLab、Figma、Linear、ClickUp、monday.com、Cloudflare，以及按租户分地址的 Salesforce、Jira、Confluence——绑定后用 `describe(slot_id)` 读 `origin`；先用应用凭据换令牌的飞书、Lark、企业微信不走槽请求。没有权限的槽、多写的字段、重复的槽，解析 Manifest 时就拒（`plugin.declaration_invalid`）。槽绑哪个账号由人选（`connectors.plugin_slot.bind`，只对 `user` 开放，只认这里装着的、Manifest 里声明了这个按安装绑定的槽与服务；人在「外部连接 › 插件用的账号」里选）；没绑时请求照发，不带凭据。
 
 一条记录一个账号（例如每个订阅来源各用一个账号）时，槽写 `"binding": "per_record"`：人在某个项目里为插件的一条记录选账号（`connectors.plugin_slot.record.bind`，只对 `user`，项目取调用上下文），插件发请求时写 `record_key`（至多 128 个字符，不含 `/`、`:` 和控制字符），只在本项目的调用里有效；`describe(slot_id, record_key)` 读有没有绑、账号显示名和状态，看不到是哪条连接；插件删记录时用 `release(slot_id, record_key)` 解除，之后这条记录的请求不带凭据。插件不能绑账号。不写 `binding` 就是按安装（`installation`）：一个安装一个账号，各项目共用。绑了 OAuth 账号的请求得到 401 时，宿主刷新一次令牌、把同一个请求重发一次；第二次还是 401 就原样交回，插件看到的只有 `status`，看不到令牌。
 

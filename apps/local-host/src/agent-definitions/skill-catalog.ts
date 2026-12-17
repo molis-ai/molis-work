@@ -11,6 +11,7 @@ import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/pla
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { SKILL_EXCERPT_CHARS, SKILL_SETTINGS_LOCKED_REASONS, skillErrors, type SkillAuthoredFields, type SkillAuthoredSource, type SkillAvailability, type SkillBodyReadAnswer, type SkillBodyReadResult,
   type SkillCatalogEntry, type SkillCatalogListRequest, type SkillReadRefusal, type SkillResourceContent, type SkillSceneChoice, type SkillSettingsSetRequest } from "@molis-ai/molis-work-contracts/services/skills";
+import type { ObservationSkillStage } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AgentDefinitions } from "./agent-definitions.js";
 import { skillUseKey, USES_KEPT, type SkillSetting } from "./skill-settings.js";
 import { skillSettingReceipt } from "./skill-setting-receipt.js";
@@ -44,6 +45,11 @@ export interface SkillCatalogPorts {
   withSkills<Result>(caller: ActionCallContext, use: (skills: readonly CatalogSkill[], scenes?: ReadonlyMap<string, ActiveSkillScene>) => Result,
     view?: "display"): Promise<Result>;
   resource(skill: CatalogSkill, path: string): Uint8Array;
+  /**
+   * How far each Skill got in a round, as the round's work records keep it (63-1): what its model could pick from, what it picked, what was cut
+   * for length and what it was given. Told here because the catalog decides it; the body stays the read's own record. Never throws.
+   */
+  recordStage?(caller: ActionCallContext, stage: ObservationSkillStage, refs: readonly SkillSelection[]): void;
   /** The person's view adds each own Skill's source (`SkillWorkshop.decorate`). */
   decorate?(caller: ActionCallContext, skills: readonly CatalogSkill[], entries: SkillCatalogEntry[]): SkillCatalogEntry[];
 }
@@ -160,6 +166,11 @@ export class SkillCatalog {
     return undefined;
   }
 
+  /** Only a running round's reads are stages of that round; what it was frozen with at its start is recorded by the round itself. */
+  private stage(caller: ActionCallContext, stage: ObservationSkillStage, refs: readonly SkillSelection[]): void {
+    if (caller.skill_round?.round && refs.length) this.ports.recordStage?.(caller, stage, refs);
+  }
+
   /** A round's own choice goes through `pick`; a read the person named, or one that is no round's, is not counted. */
   private roundPick(skill: CatalogSkill, ref: SkillSelection, caller: ActionCallContext, body: string): SkillReadRefusal | undefined {
     const round = caller.skill_round;
@@ -194,6 +205,7 @@ export class SkillCatalog {
       })
       .filter(row => row.assembled || ((caller.audience === "user" || row.state !== "off") && (!input.states || input.states.includes(row.state))));
     const listed = this.ports.decorate ? this.ports.decorate(caller, skills, rows) : rows;
+    this.stage(caller, "offered", listed.map(row => row.ref));
     return catalogView(caller) ? { skills: listed, scenes: skillSceneChoicesOf(scenes) } : { skills: listed };
   }
 
@@ -244,7 +256,11 @@ export class SkillCatalog {
           ...(data!.connections.length ? { connections: data!.connections } : {}) };
       });
       this.holdRead(caller, selected);
-      const cut = results.filter(result => !result.ok && result.reason === "over_limit").length;
+      // Chosen is what the AI asked for and may use; of those, the bodies it was given are in effect and the rest did not fit.
+      const over = results.filter(result => !result.ok && result.reason === "over_limit").map(result => result.ref), cut = over.length;
+      this.stage(caller, "selected", [...selected.map(skill => skill.ref), ...over]);
+      this.stage(caller, "effective", selected.map(skill => skill.ref));
+      this.stage(caller, "rejected_over_limit", over);
       return cut ? { results, cut } : { results };
     });
   }

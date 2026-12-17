@@ -135,6 +135,9 @@ export type {
 export { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { PromptCall, PromptClass, PromptDeclaration, PromptPlaceArg, PromptPlaceText, PromptReplyLanguage } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 export type { ArtifactReference, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
+/** Spatial transfer: the places a transfer goes to and what a framed page may say its source looks like (`window.molisCraft.transfer`). */
+export { UI_TRANSFER_ANCHOR_KINDS, UI_TRANSFER_LAYOUTS, UI_TRANSFER_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+export type { UiTransferAnchor, UiTransferAnchorKind, UiTransferBox, UiTransferLayout, UiTransferLook, UiTransferPoint, UiTransferPull, UiTransferSend, UiTransferTone, UiTransferVisualSnapshot, UiPageTransfer } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 export type { OpenRecordRequest, ToolbarActionEvent, UiIconDeclaration, UiViewToolbarActionDeclaration, UiPluginClientHost, UiClientScope, UiClientTranslate, UiRequest, UiPageContribution, UiContribution, UiContributionDeclaration, UiContributionDescriptor, UiRenderRequest, UiPageActions, UiStageContext, UiStageProjection, UiFrameReading, UiStageArtifact, UiStageArtifactContext, UiPageData, UiPageQuery, UiPageView, UiPageWorkspaces, UiPageReviewQuery, UiPageReviewOutcome, UiPageReviews, UiPageDrafts, UiPageDialogs, UiPageMessage, UiPageMessages, UiPageFiles, UiTerminalCommand, UiTerminalEvent, UiTerminalView, UiTerminalMountOptions, UiPageTerminal, UiConnectionNeedTarget, UiConnectionNeedOutcome, UiReturnNeed, UiReturnCarry, UiReturnOutcome, UiPageReturns } from "@molis-ai/molis-work-contracts/platform/ui";
 
 import type {

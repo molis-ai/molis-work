@@ -19,16 +19,18 @@ export function publishContext(page: CogniaPage): void {
 
 /** Closes the reader and gives the list back its place; focus goes to the row the person came from. */
 export function fold(page: CogniaPage): void {
-  const id = page.cur?.id;
-  page.opened++;
+  page.opening?.abort();
+  if (!page.cur) return;
+  const { id } = page.cur;
   page.cur = null;
   publishContext(page);
   page.root.dataset.expanded = "false";
   q(page, "[data-cognia-workspace]").hidden = true;
   const directory = q(page, "[data-cognia=directory]");
   directory.scrollTop = page.listScroll;
-  if (page.listFocus?.isConnected && directory.contains(page.listFocus)) page.listFocus.focus();
-  else page.root.querySelector<HTMLElement>(`[data-cognia-id="${id}"]`)?.focus();
+  const target = page.listFocus?.isConnected && directory.contains(page.listFocus)
+    ? page.listFocus : directory.querySelector<HTMLElement>(`[data-cognia-id="${id}"]`);
+  (target ?? q(page, "[data-cognia-search]")).focus({ preventScroll: true });
 }
 
 const linkNote = (page: CogniaPage, link: Link): string =>
@@ -57,11 +59,46 @@ function readingHtml(page: CogniaPage, data: Detail): string {
     + `<section class="cognia-relations"><h3>${tx(page, "cognia.reading.outgoing")}</h3>${outgoingLinks(page, data.outgoing) || none}<h3>${tx(page, "cognia.reading.backlinks")}</h3>${incoming || none}</section>`;
 }
 
+export function readMaterial(page: CogniaPage, id: string, revision?: string | number, signal?: AbortSignal): Promise<Detail> {
+  return page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + revision : ""), undefined, signal);
+}
+
 /** Opens a material (one fixed version when `revision` is given). Only the one opened last takes the reader: an earlier one, or folding, answered late does not. */
-export async function openMaterial(page: CogniaPage, id: string, revision?: string | number, refresh?: AbortSignal): Promise<void> {
-  const ticket = ++page.opened;
-  const data = await page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + revision : ""), undefined, refresh);
-  if (ticket !== page.opened || refresh?.aborted || refresh && page.dialog.open) return;
+export async function openMaterial(page: CogniaPage, id: string, revision?: string | number,
+  { refresh, quiet, listReady }: { refresh?: AbortSignal; quiet?: boolean; listReady?: Promise<void> } = {}): Promise<void> {
+  page.opening?.abort();
+  const opening = new AbortController();
+  page.opening = opening;
+  const signal = AbortSignal.any([opening.signal, page.host.scope.signal, ...(refresh ? [refresh] : [])]);
+  // A quiet restore yields to interaction in this frame, even after its read has started.
+  const stop = (event: Event) => { if (event.isTrusted) opening.abort(); };
+  if (quiet) {
+    document.addEventListener("pointerdown", stop, true);
+    document.addEventListener("keydown", stop, true);
+  }
+  let data: Detail;
+  try {
+    // Claim the reader before waiting for the post-save list. Back or a newer choice cancels this opening.
+    if (listReady) {
+      await listReady;
+      if (signal.aborted) return;
+    }
+    data = await readMaterial(page, id, revision, signal);
+  } catch (error) {
+    if (signal.aborted || page.dialog.open) return;
+    throw error;
+  } finally {
+    if (page.opening === opening) page.opening = undefined;
+    if (quiet) {
+      document.removeEventListener("pointerdown", stop, true);
+      document.removeEventListener("keydown", stop, true);
+    }
+  }
+  if (signal.aborted || page.dialog.open) return;
+  showMaterial(page, data, revision, !!refresh);
+}
+
+export function showMaterial(page: CogniaPage, data: Detail, revision?: string | number, refresh = false): void {
   page.fixedRevision = revision;
   const material = data.material;
   page.cur = material;
@@ -75,7 +112,7 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   q(page, "[data-cognia-workspace]").hidden = false;
   const heading = q(page, "[data-cognia-heading]");
   heading.textContent = material.title;
-  q<HTMLAnchorElement>(page, "[data-cognia-download]").href = libraryUrl(page.host, `/materials/${encodeURIComponent(id)}/download?revision=${material.revision}`);
+  q<HTMLAnchorElement>(page, "[data-cognia-download]").href = libraryUrl(page.host, `/materials/${encodeURIComponent(material.id)}/download?revision=${material.revision}`);
   q(page, '[data-cognia-action="edit-material"]').hidden = !!revision || !canEditMaterial(material);
   q(page, '[data-cognia-action="delete-material"]').hidden = !!revision;
   const reading = q(page, "[data-cognia-reading]");
@@ -83,5 +120,5 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   if (refresh) return;
   reading.scrollTop = 0;
   heading.setAttribute("tabindex", "-1");
-  heading.focus();
+  if (document.hasFocus()) heading.focus();
 }

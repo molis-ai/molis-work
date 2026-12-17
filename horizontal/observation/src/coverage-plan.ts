@@ -14,8 +14,9 @@ export interface CoveragePlanEntry {
  * What this version connects (contract-design §8, OCL-08): batch 29's coverage page shows it next to what the register measured, and a test
  * checks it against the Host's real wiring. A kind of fact not here is not recorded by this build.
  */
-/** A round's own events, recorded by agent-host from the runtime's stream (`prologue-run-observation.ts`). */
-const AGENT_FACTS = ["run", "instructions", "skill", "materials", "prompt", "reply", "tool", "compaction", "memory", "guard", "waiting", "retry", "model", "changes", "subagent"];
+/** A round's own events, recorded by agent-host from the runtime's stream (`prologue-run-observation.ts`); which of the runtime's events these come from, and why the rest are not kept, is `RUN_EVENT_RECORDING`. */
+const AGENT_FACTS = ["run", "instructions", "skill", "materials", "prompt", "reply", "tool", "compaction", "memory", "guard", "waiting", "retry", "model", "changes", "subagent",
+  "steer", "repair", "effect", "objective", "control"];
 /** The scheduled-clock `ObservationEntry` channel (shared across scheduler and gateway action rows). */
 const SCHEDULE_ENTRY: ObservationEntry = "schedule";
 

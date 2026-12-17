@@ -122,6 +122,7 @@ export { createPrologueNodeAdapter } from "./adapters/prologue-node.js";
 export { actionCancelledBeforeDispatch } from "./adapters/prologue-action-reviews.js";
 export { createCommandDispatchGuard } from "./adapters/prologue-dispatch.js";
 export { observeRun, type RoundObserver, type RunObservationStart } from "./adapters/prologue-run-observation.js";
+export { RUN_EVENT_RECORDING, runtimeFailureClass, usageFactDetail, type RecordedRunEvent } from "./adapters/prologue-event-recording.js";
 export { createPrologueSurfaces, surfaceRules } from "./adapters/prologue-surfaces.js";
 export { createCollaborationHost, createContinuationStarts } from "./adapters/prologue-collaboration.js";
 export { deliverDesktopAct } from "./adapters/desktop-act-delivery.js";

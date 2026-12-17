@@ -22,6 +22,20 @@ export const PLACEMENT_SLOT_STYLES = `
     @container stage-about (max-width: 420px) { > :is(.placement-bar-access, .placement-bar-links) { display: none; } }
   }
   .placement-bar-saved { gap: 4px; }
+  .placement-mark {
+    display: inline-flex; flex: none; align-items: center; gap: 5px; height: 26px; margin-inline-start: 4px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--ink-soft); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap; cursor: pointer;
+    svg { width: 13px; height: 13px; }
+    &:hover { background: var(--nav-hover); color: var(--ink); }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: -1px; }
+    &[aria-pressed="true"] { color: var(--accent); }
+    /* Where a header is short of room the glyph stays; its name is still read out. */
+    &:not(.placement-related-row > *) {
+      @media (max-width: 760px) { order: -1; padding: 0 9px; > span { display: none; } }
+      @container stage-about (max-width: 420px) { > span { display: none; } }
+    }
+  }
+  /* On a phone the place's name gives way before what can be done with the object does. */
+  @media (max-width: 760px) { [data-placement-slot]:has(> .placement-mark) { min-width: 36px; } [data-placement-slot]:has(> [data-placement-part="sent"]) { min-width: 72px; } }
   /* A long name ellipsizes; the tooltip shows it whole. */
   .placement-target {
     align-items: baseline; gap: 4px; white-space: nowrap;
@@ -86,6 +100,7 @@ export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}${PLACEMENT_LINKED_STYL
   .placement-related-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 6px; border-top: 1px solid var(--line); }
   .placement-related-row strong { font-weight: 500; overflow-wrap: anywhere; ${CLAMP} }
   .placement-related-row small { color: var(--muted); overflow-wrap: anywhere; ${CLAMP} }
+  .home-published__name { min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 5px; background: none; color: var(--ink); font: inherit; font-weight: 500; text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; &:hover { text-decoration: underline; text-underline-offset: 3px; } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; } }
   .placement-related-row.is-gone strong { color: var(--muted); }
   .placement-related-row .mw-status { white-space: nowrap; }
   .placement-related-actions { display: inline-flex; align-items: center; gap: 4px; }

@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import test, { type TestContext } from "node:test";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
@@ -86,4 +87,17 @@ for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as 
   const calls = observed(observation, db => readRecords(db, { fact: "action.call", project_id }))!.value
     .filter(record => record.subjects.some(subject => subject.kind === "action" && subject.id === pagesActions.generate.capability_id));
   assert.equal(calls.length, 1, "one business operation");
+
+  // 63-1: the platform's one summary says the same three requests, each under the model it went to, and never the last one's name for all.
+  const { totals, groups } = await bindActionClient(env.host.actionClient(reference), () => caller).invoke(observationActions.recordsSummarize, { project_id, group_by: "model" });
+  assert.deepEqual([totals.model.requests, totals.model.kinds, totals.model.outcomes, totals.model.model_unknown],
+    [3, { first: 1, retry: 1, fallback: 1, unknown: 0 }, { failed: 2, succeeded: 1 }, 0]);
+  const by = new Map(groups.map(group => [group.key.slice(group.key.lastIndexOf("/") + 1), group.model]));
+  assert.deepEqual([by.get("a-model")!.requests, by.get("b-model")!.requests, by.size], [2, 1, 2]);
+  assert.deepEqual([by.get("a-model")!.tokens.output, by.get("b-model")!.tokens.output],
+    [{ known: 0, reported: 0, estimated: 0, unknown: 2 }, { known: 3, reported: 1, estimated: 0, unknown: 0 }], "what a refused request used is unknown, not zero and not B's");
+  assert.equal(by.get("a-model")!.tokens.input.estimated, 2, "an estimate is counted apart from what a provider reported");
+  assert.deepEqual(by.get("b-model")!.tokens.prompt, { known: backupFormat === "anthropic-messages" ? 40 : 7, reported: 1, estimated: 0, unknown: 0 },
+    "the whole prompt, whether the provider counts its cache inside the input or beside it");
+  assert.equal(totals.actions.commands_succeeded >= 1, true);
 });

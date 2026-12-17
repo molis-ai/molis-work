@@ -20,7 +20,7 @@ import { createPackageProject, openTestHome, testProjectReference } from "./fixt
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 
 async function fixture(t: test.TestContext) {
-  const { home, host, createProject } = await openTestHome(t);
+  const { home, host, origin, controlToken, createProject } = await openTestHome(t);
   const a = (await createProject("Project A", [PAGES_PLUGIN_ID])).reference, b = (await createProject("Project B", [GOALS_PLUGIN_ID])).reference;
   const space = await host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home }, async catalog => {
     const personal = await catalog.ensurePersonalSpace();
@@ -39,7 +39,7 @@ async function fixture(t: test.TestContext) {
     const { document: current } = await personal.invoke(pagesActions.get, { id: document.id });
     await personal.invoke(pagesActions.update, { id: document.id, body: body(text), read_version: current.version });
   };
-  return { home, host, a, b, at, me, personal, subject, publish, edit, document };
+  return { home, host, origin, controlToken, a, b, at, me, personal, personalRef, subject, publish, edit, document };
 }
 
 test("a document published to a project opens there, gets a new version, is saved as a copy and is withdrawn", async t => {
@@ -71,6 +71,8 @@ test("a document published to a project opens there, gets a new version, is save
   const copy = await me.invoke(publishingActions.saveCopy, { ...here, request_id }), again = await me.invoke(publishingActions.saveCopy, { ...here, request_id });
   assert.equal(again.object.id, copy.object.id, "the same request makes one copy");
   assert.equal(copy.object.project_id, a.project_id);
+  const about = await at(a).invoke(placementActions.describe, { object: copy.object });
+  assert.deepEqual(about.associations.map(link => [link.type, link.label, link.target.kind === "object" && link.target.object.id]), [["copied_from", "另存自个人空间的「方案」", here.reference_id]]);
 
   assert.deepEqual(await me.invoke(publishingActions.withdraw, { version_uuid: second.publication.version.asset_uuid }), { withdrawn: [a.project_id], unfinished: [] });
   await assert.rejects(me.invoke(publishingActions.open, here), { code: "placement.publish_withdrawn" });
@@ -85,6 +87,28 @@ test("a document published to a project opens there, gets a new version, is save
   assert.deepEqual(look.projects.map(project => [project.title, project.turns_on]), [["Project A", []], ["Project B", [PAGES_PLUGIN_ID]]]);
   assert.deepEqual((await me.invoke(publishingActions.published, {})).published.map(item => [item.subject, item.projects]), [[subject, [a.project_id]]]);
   await assert.rejects(publish(b.project_id), { code: "placement.publish_plugin_off" });
+});
+
+test("the workbench asks through its own routes, as the person, with each action's own input", async t => {
+  const { origin, controlToken, a, personalRef, subject, publish } = await fixture(t);
+  const ask = (project: string, path: string, body: unknown = {}, method = "POST") => fetch(`${origin}/projects/${project}/api/publishing/${path}`, {
+    method, headers: { "content-type": "application/json", origin, "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID() }, ...(method === "POST" ? { body: JSON.stringify(body) } : {}) });
+  const said = async <T>(project: string, path: string, body?: unknown) => { const reply = await ask(project, path, body); assert.equal(reply.status, 200, `${path} ${await reply.clone().text()}`); return await reply.json() as T; };
+  const { publication, targets: [sent] } = await publish(a.project_id), version_uuid = publication.version.asset_uuid, mine = personalRef.project_id, here = { project_id: a.project_id, reference_id: sent!.reference_id! };
+  assert.equal((await said<{ projects: unknown[] }>(mine, "preview", { subjects: [subject] })).projects.length, 2);
+  assert.equal((await said<{ published: unknown[] }>(mine, "published")).published.length, 1);
+  assert.equal((await said<{ targets: unknown[] }>(mine, "targets", { subject })).targets.length, 1);
+  assert.equal((await said<{ targets: unknown[] }>(mine, "publish", { subject, to_partition_ids: [a.project_id] })).targets.length, 1);
+  assert.equal((await said<{ targets: unknown[] }>(mine, "resume", { version_uuid })).targets.length, 1);
+  assert.equal((await said<{ references: unknown[] }>(a.project_id, "references", { project_id: a.project_id })).references.length, 1);
+  assert.equal((await said<{ versions: unknown[] }>(a.project_id, "reference", here)).versions.length, 1);
+  assert.match((await said<{ file: { data: string } }>(a.project_id, "open", here)).file.data, /第一版正文/u);
+  assert.ok((await said<{ reference: unknown }>(a.project_id, "choose", { ...here, version_uuid })).reference);
+  assert.ok((await said<{ open: unknown }>(a.project_id, "save-copy", { ...here, request_id: randomUUID() })).open);
+  assert.deepEqual((await said<{ withdrawn: string[] }>(mine, "withdraw", { version_uuid })).withdrawn, [a.project_id]);
+  assert.equal((await ask(mine, "preview", {}, "GET")).status, 405);
+  assert.equal((await ask(mine, "preview", { subjects: "x" })).status, 400);
+  assert.equal((await ask(mine, "unknown")).status, 404);
 });
 
 test("deleting the original leaves what was published, and a project's AI reads only what is its own", async t => {

@@ -2,6 +2,7 @@
 import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { UiDevicePreferences } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiTransferLook, UiTransferPoint, UiTransferTone, UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { AgentSteerMode, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { MwComposerAiLabels, MwComposerLabels } from "./ui/composer.js";
 import type { PluginIconName } from "./ui/icon-names.js";
@@ -410,6 +411,27 @@ export interface MolisCraft {
   turn(node: Element | null, back?: boolean): void;
   ask(node: Element | null): void;
   carry<T = unknown>(from: Element | null, change: () => T): T | void;
+  /**
+   * Something went from one place to another in this document: `from` (the element, or what it looks like and where) lifts,
+   * arcs into a small token and `to` catches it. `from: null` only marks `to` (work done out of sight). Presentation only; with
+   * reduced motion the place simply is as it is.
+   */
+  transfer(from: Element | MolisCraftTransferBox | null, to: Element | null, options?: MolisCraftTransferOptions): void;
+}
+
+/** A transfer's source that is not an element of this document (the shell draws a framed page's), in this viewport. */
+export type MolisCraftTransferBox = Omit<UiTransferVisualSnapshot<CanvasImageSource>, "thumbnail"> & { readonly thumbnail?: CanvasImageSource };
+
+export interface MolisCraftTransferOptions {
+  /** What the source looks like, where the element does not say it (or in place of an element). */
+  readonly snapshot?: UiTransferLook;
+  /** Where the source was pressed: a wide row gathers around it. */
+  readonly point?: UiTransferPoint;
+  /** How many went together; the flight carries `+N` for the others. */
+  readonly count?: number;
+  /** Transfers with the same key within 250 ms fly as one; by default, the same source element to the same place. */
+  readonly coalesceKey?: string;
+  readonly tone?: UiTransferTone;
 }
 
 declare global {
@@ -419,7 +441,7 @@ declare global {
     sync(): void;
   } | undefined;
   interface Window {
-    /** Shared Soft Workbench motion moments (`celebrate`, `land`, `turn`, `ask`, `carry`); presentation only. */
+    /** Shared Soft Workbench motion moments (`celebrate`, `land`, `turn`, `ask`, `carry`, `transfer`); presentation only. */
     molisCraft?: MolisCraft;
     /** `window.molisComposer(root, options)`: the unified input in `root`; mounting the same root again lets the last one go first. */
     molisComposer?: (root: HTMLElement, options: ComposerOptions) => ComposerHandle;

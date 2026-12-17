@@ -62,7 +62,10 @@ test("motion uses four durations and two curves", () => {
 // here. The browser probe (board-appearance) measures what is on the page; this reads every rule, shown or not, so a hidden menu,
 // a moment that has to be triggered (a bump, a celebration) and a plugin frame's sheet are held to the same list.
 const SPRUNG_SMALL = [/ svg$/, />svg$/, /\.mw-check$/, /\.mw-radio$/, /\.mw-radio:checked::after$/, /\.mw-switch__track::after$/, /\.mw-choice__check$/,
-  /\.mw-ix-option__check$/, /\.mw-alert__mark$/, /\.assistant-head \.dock-window-action$/, /:is\(\.goal-canvas-tools, ?\.goal-frame-tools\) button$/];
+  /\.mw-ix-option__check$/, /\.mw-alert__mark$/, /\.assistant-head \.dock-window-action$/, /:is\(\.goal-canvas-tools, ?\.goal-frame-tools\) button$/,
+  // A spatial transfer's place catching it (128-1): craft-finish's catchAt puts the attribute only on a place no larger than 32px
+  // or on the glyph of a control a little larger, never on anything bigger (tests/spatial-transfer-board.e2e.test.ts).
+  /^\[data-craft-catch\]$/];
 test("POLISH-35 the spring curve is only on the named small parts", () => {
   let seen = 0;
   for (const [name, css] of [...sheets(), ["plugin-base", renderMolisWorkPluginBaseStylesheet()] as const]) {

@@ -59,6 +59,9 @@ export interface PrologueModelConfiguration {
   vision?: boolean;
 }
 
+/** Runs a tool attempt inside the Host's record of it; it adds nothing to what the attempt does, waits for or returns. */
+export type RunToolAttempt = <T>(attempt: { readonly run_id: string; readonly tool_call_id: string }, run: () => Promise<T>) => Promise<T>;
+
 export interface PrologueAdapterPorts {
   /** The current model configuration, or null when the user has not set one. */
   modelConfiguration(selection?: AgentStartRequest["model_selection"]): Promise<PrologueModelConfiguration | null>;
@@ -71,6 +74,11 @@ export interface PrologueAdapterPorts {
    * (observation-collection contract-design §4). Absent, or undefined for a round: that round is not recorded.
    */
   observeRun?(start: { owner: AgentSessionOwner; call_id?: string }): ObservationRecorder | undefined;
+  /**
+   * Run one tool attempt so that the actions it calls, and what their owners report meanwhile, are recorded under it (63-1). The run and the
+   * call number are the runtime's own stamp on the call, never an argument. Absent: the attempt runs the same and its actions are not joined.
+   */
+  toolAttempt?: RunToolAttempt;
 }
 
 export interface PrologueRunPort {

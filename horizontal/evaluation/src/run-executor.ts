@@ -27,12 +27,12 @@ import {
   readObservationCoverage,
   readRetryReceipts,
   readSampleHold,
+  summarizeRunRecords,
 } from "./observation-bridge.js";
 import { executeIsolatedReplay, type EvaluationReplayScenario } from "./replay.js";
 import { evaluateExpectation } from "./rules.js";
 import {
-  collectFunnel,
-  funnelCounts,
+  funnelOf,
   countWorkOutcomes,
   deriveRunCoverageUnknowns,
   extractObservedConditions,
@@ -161,7 +161,7 @@ export async function executeSampleEvaluationRun(ctx: RunExecutionContext): Prom
       }
     }
   }
-  const funnel = funnelCounts(collectFunnel(records));
+  const funnel = funnelOf((await summarizeRunRecords(client, readNested, sample, records))?.work);
   if (records.length && !funnel.completed) {
     limitations.push("本次未读到业务主人确认完成的工作。完成数只计有据可查的交付。");
   }

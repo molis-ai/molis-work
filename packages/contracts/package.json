@@ -214,6 +214,10 @@
       "types": "./dist/platform/ui.d.ts",
       "import": "./dist/platform/ui.js"
     },
+    "./platform/ui-transfer": {
+      "types": "./dist/platform/ui-transfer.d.ts",
+      "import": "./dist/platform/ui-transfer.js"
+    },
     "./services/agent-host": {
       "types": "./dist/services/agent-host.d.ts",
       "import": "./dist/services/agent-host.js"

@@ -57,7 +57,7 @@ test("CBC-01 CBC-02 the board is an overview and a page a chapter: a chapter's p
     assert.ok(overview.includes(`data-catalog-card="${chapter}"`), `the overview has a card for ${chapter}`);
   }
   const motion = withPageText("zh", [], () => renderPrimitiveCatalog({ page: "motion" }));
-  assert.deepEqual(sections(motion), ["motion", "reflow", "field-wash"], "the motion chapter's page");
+  assert.deepEqual(sections(motion), ["motion", "transfer", "reflow", "field-wash"], "the motion chapter's page");
   assert.match(motion, /data-catalog-group="motion"[^>]*aria-current="page"/u, "the index marks the chapter in view");
   const named = withPageText("zh", [], () => renderPrimitiveCatalog({ section: "dimmed-rows" }));
   assert.ok(sections(named).includes("dimmed-rows") && sections(named).includes("rows") && !sections(named).includes("motion"), "a section opens the page of the chapter it is in");
@@ -154,7 +154,7 @@ test("UXUP-01 the principles name the three questions; UXUP-02 each colour has o
 
 test("UXUP-03 one change, one motion: turn, ask and carry are written once, on the shared clocks, and stand still under reduced motion", () => {
   const grammar = sectionOf("motion");
-  for (const name of ["craft-rise", "craft-fade-in", "molisCraft.carry", "molisCraft.turn", "molisCraft.land", "molisCraft.ask", "molisCraft.celebrate", "craft-drop"]) {
+  for (const name of ["craft-rise", "craft-fade-in", "molisCraft.carry", "molisCraft.transfer", "molisCraft.turn", "molisCraft.land", "molisCraft.ask", "molisCraft.celebrate", "craft-drop"]) {
     assert.ok(grammar.includes(`<code>${name}</code>`), `${name} is in the grammar table`);
   }
   for (const hook of ["data-lang-carry", 'data-lang-demo="forward"', 'data-lang-demo="back"', 'data-lang-demo="ask"']) assert.ok(grammar.includes(hook), hook);
@@ -171,7 +171,7 @@ test("UXUP-03 one change, one motion: turn, ask and carry are written once, on t
   for (const name of ["craft-turn", "craft-ask"]) assert.equal(styles.split(`@keyframes ${name} {`).length - 1, 1, `${name} is written once`);
 
   const script = source("packages/design-system/src/browser/craft-finish.ts");
-  assert.match(script, /const craft: MolisCraft = \{ celebrate, land, turn, ask, carry \};\s*window\.molisCraft = Object\.freeze\(craft\);/u);
+  assert.match(script, /const craft: MolisCraft = \{ celebrate, land, turn, ask, carry, transfer \};\s*window\.molisCraft = Object\.freeze\(craft\);/u);
   for (const body of [/const turn = \(node: Element \| null, back\?: boolean\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u, /const ask = \(node: Element \| null\) => \{\s*if \(!node \|\| reduced\(\)\) return;/u]) assert.match(script, body);
   assert.match(script, /if \(!\(from instanceof HTMLElement\) \|\| reduced\(\) \|\| typeof document\.startViewTransition !== "function"\) return change\(\);/u,
     "without view transitions, or with reduced motion, the change simply happens");

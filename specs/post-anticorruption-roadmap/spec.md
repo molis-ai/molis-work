@@ -209,9 +209,10 @@
 |  | [交给 SDK 窗口二的缺口清单](reference/batches/61.md#batch-61-item-3) |
 | [62](reference/batches/62.md) | [`62-0` · Prologue 窗口 B 剩余能力补齐（含 Goal 原语）与 SDK 增量换包（PR 1，等 `91-2` 并经用户确认提交）](reference/batches/62.md#batch-62-item-0) |
 |  | [`62-1A` · 四策略与 Agent 底座核心接线（PR 2：静态工具面 `act__`、对接 `105-1` 并行波、持久压缩检查点／Clean Handoff、Clean v1 合并双 MCP 流水线）](reference/batches/62.md#batch-62-item-1) |
-|  | [`62-2/3` · 项目模型限制与出站外网边界 + 智能组合统一候选目录（独立小 PR，与 `62-4A`/`62-4B-1` 并行；对齐决定 70：`BL-128` 仅留构建期警告）](reference/batches/62.md#batch-62-item-2) |
-|  | [`62-4A` · Goal × TaskBoard 通用底座、3+1 插话、共享 `/plan→cells`、即时反馈、中性 `step_pause_mode`、Opt-In 对话板/清理接入、唯一共享 `/` `prompt-commands` 与退役 `ending-review`（`agent-host` 单主人顺序小 PR，紧接 `62-1A`、先于 `62-4B-1`，与 `62-2/3` 并行；[决定 76](reference/decisions.md#decision-76)、[决定 78](reference/decisions.md#decision-78)、[决定 86](reference/decisions.md#decision-86)）](reference/batches/62.md#batch-62-item-4a) |
-|  | [`62-4B` · 中性 Agent 会话底座、结构化 `AgentReviewRow`（供 `121-2` 消费）、`agent-host` 二级结构化函数口（同服 `judgment-rules` 与默认模型划选 Context Bus）、类型化 `reason_code` 与单点 `project-guidance` 注入（按[决定 86](reference/decisions.md#decision-86)拆为 `62-4B-1` 运行期功能小 PR［紧接 `62-4A`、与 `62-2/3` 并行］→ `62-4B-2` Mode C 安静结构重构［排 `62-4B-1` 与 `63-1` 后、阶段 4 `local-host` 泳道前］；[决定 78](reference/decisions.md#decision-78)）](reference/batches/62.md#batch-62-item-4b) |
+|  | [`62-3` · 智能组合统一候选目录（独立小 PR，与 `62-4A`/`62-4B-1` 并行）](reference/batches/62.md#batch-62-item-2) |
+|  | [`62-2` · 项目模型限制、出站外网边界与局域网服务放行](reference/batches/62.md#batch-62-item-2a) （**→ [`SRV-9`](reference/batches/srv-9.md#srv-9-item-1)**，[决定 106](reference/decisions.md#decision-106)） |
+|  | [`62-4A` · Goal × TaskBoard 通用底座、3+1 插话、共享 `/plan→cells`、即时反馈、中性 `step_pause_mode`、Opt-In 对话板/清理接入、唯一共享 `/` `prompt-commands` 与退役 `ending-review`（`agent-host` 单主人顺序小 PR，紧接 `62-1A`、先于 `62-4B-1`，与 `62-3` 并行；[决定 76](reference/decisions.md#decision-76)、[决定 78](reference/decisions.md#decision-78)、[决定 86](reference/decisions.md#decision-86)）](reference/batches/62.md#batch-62-item-4a) |
+|  | [`62-4B` · 中性 Agent 会话底座、结构化 `AgentReviewRow`（供 `121-2` 消费）、`agent-host` 二级结构化函数口（同服 `judgment-rules` 与默认模型划选 Context Bus）、类型化 `reason_code` 与单点 `project-guidance` 注入（按[决定 86](reference/decisions.md#decision-86)拆为 `62-4B-1` 运行期功能小 PR［紧接 `62-4A`、与 `62-3` 并行］→ `62-4B-2` Mode C 安静结构重构［排 `62-4B-1` 与 `63-1` 后、阶段 4 `local-host` 泳道前］；[决定 78](reference/decisions.md#decision-78)）](reference/batches/62.md#batch-62-item-4b) |
 |  | [`62-1B` · 服务矩阵缺口收口（Feed 默认搜索、操作卡三语字段等）与核心服务真实闭环验收](reference/batches/62.md#batch-62-item-3) （**→ [`124-2`](reference/batches/124.md#batch-124-item-2)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
 | [63](reference/batches/63.md) | [`63-1` · 运行事件、工具与业务结果归因、统一 SQL 聚合，复用已合入的证据批读，前置见交付行](reference/batches/63.md#batch-63-item-1) |
 |  | [`63-2a` · 评测引擎、校准裁判、实验账本与跨批样本库 → `63-2b` ·「设置 › 评测」按需加载后台](reference/batches/63.md#batch-63-item-2) |
@@ -220,7 +221,7 @@
 |  | [`63A-2` · Dreaming 空闲整理（严守人工优先与分区隔离）、按需查会话原话与 Zone 1 静态常驻层（PR 3，三组对照入评测后台，`MEM-64～75`）](reference/batches/63a.md#batch-63a-item-2) （**→ [`116-4`](reference/batches/116.md#batch-116-item-4)**，[决定 73](reference/decisions.md#decision-73)） |
 | [64](reference/batches/64.md) | [`64-4/5` · 五套初始主动场景 Skill 与访谈初始化底座（按主人拆 4 PR，PR 1 先行，等 `111`／`52`／`63A-2`）](reference/batches/64.md#batch-64-item-4) （**→ [`117-5`](reference/batches/117.md#batch-117-item-5)、[`117-6`](reference/batches/117.md#batch-117-item-6)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`64-1/6/7` · 主动发现／周期报告、防抖预算门控材料触发／历史回查与安静准备（PR 2，建议不弹窗、采纳按轻重分级；按决定 76 删观察试用）](reference/batches/64.md#batch-64-item-1) （**→ [`117-7`](reference/batches/117.md#batch-117-item-7)、[`120-4`](reference/batches/120.md#batch-120-item-4)、[`117-8`](reference/batches/117.md#batch-117-item-8)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
-|  | [`64-2` · 智能组合第三片：跨插件／MCP／Skill 动态拼操作面与纯文本形态（PR 3，等 `62-2/3`）](reference/batches/64.md#batch-64-item-2) （**→ [`121-3`](reference/batches/121.md#batch-121-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
+|  | [`64-2` · 智能组合第三片：跨插件／MCP／Skill 动态拼操作面与纯文本形态（PR 3，等 `62-3`）](reference/batches/64.md#batch-64-item-2) （**→ [`121-3`](reference/batches/121.md#batch-121-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 |  | [`64-3` · 主线建议与消费 `108` `overview_projection` 的跨项目个人主线视图（PR 4，零休眠唤醒）](reference/batches/64.md#batch-64-item-3) （**→ [`122-3`](reference/batches/122.md#batch-122-item-3)**，[决定 73](reference/decisions.md#decision-73)） |
 | [65](reference/batches/65.md) | [`65-0` · Prologue 窗口 C 双平台 OS 真沙箱、兼容 fake-IP 本地出站域控代理、窗口 C 通用化与 SDK 换包（PR 1，经用户确认提交；已退役 `113-7` 落地的 `C3`）](reference/batches/65.md#batch-65-item-0) |
 |  | [`65-1/2` · 公共搜索联网开关、真沙箱命令规则与隔离依赖下载（按决定 76 删除 AI 低风险代批）](reference/batches/65.md#batch-65-item-1) （**→ [`115-2`](reference/batches/115.md#batch-115-item-2)**，[决定 73](reference/decisions.md#decision-73)、[决定 76](reference/decisions.md#decision-76)） |
@@ -477,6 +478,7 @@
 | [SRV-8](reference/batches/srv-8.md) | [`SRV-8-A` · `arm64` 自动更新、后台秒级库级副本彩排与不打断运行中 AI 任务的延后重启／回退（本批现留 `SRV-8-B` ∥ `SRV-8-C` 2 个独立并行 PR）](reference/batches/srv-8.md#srv-8-item-1) （**→ [`REL-4-D`](reference/batches/rel-4.md#rel-4-item-4)**，[决定 82](reference/decisions.md#decision-82)） |
 |  | [`SRV-8-B` · 本机端到端加密增量定时在线热备（对齐决定 70 `D-57` SQLite 热备不停写）与非空先拍快照恢复（PR 2：含记忆遗忘墓碑，排除密钥／路径／索引与大日志库）](reference/batches/srv-8.md#srv-8-item-2) |
 |  | [`SRV-8-C` · 默认关闭、开启前透明预览脱敏样例的可选崩溃上报（PR 3：复用 `REL-3-A` 的脱敏摘要）](reference/batches/srv-8.md#srv-8-item-3) |
+| [SRV-9](reference/batches/srv-9.md) | [`SRV-9-1` · 项目模型限制、出站外网边界、局域网服务放行与模型设置两项（原 `62-2`，不需要服务端，`REL-5` 后独立开工）](reference/batches/srv-9.md#srv-9-item-1) |
 
 <a id="release-batch"></a>
 

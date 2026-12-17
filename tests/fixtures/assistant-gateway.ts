@@ -28,11 +28,13 @@ export const count: ActionDefinition = { capability_id: "fixture.notes.count", o
   title: "Count notes", description: "How many notes there are", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
   permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
-export async function assistantGateway(t: TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true; observeRun?: Parameters<typeof createPrologueNodeAdapter>[0]["observeRun"] } = {}) {
+export async function assistantGateway(t: TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true; observeRun?: Parameters<typeof createPrologueNodeAdapter>[0]["observeRun"];
+  /** The Host's collection exit and its scope of one tool attempt, as `system-agent-service.ts` wires them. */
+  toolAttempt?: Parameters<typeof createPrologueNodeAdapter>[0]["toolAttempt"]; actionObserved?: ConstructorParameters<typeof LocalHost>[0]["actionObserved"] } = {}) {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-"));
   const notes = new DatabaseSync(":memory:");
   notes.exec("CREATE TABLE notes (body TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL, audit TEXT)");
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, ...(options.actionObserved ? { actionObserved: options.actionObserved } : {}) }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const seen: unknown[] = [];
   /** The call number each action handler was given, in the order the tools ran. */
@@ -57,7 +59,7 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
   const open = async () => {
     const queue = new AgentReviewQueue({ permissions }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
     const adapter = await createPrologueNodeAdapter({
-      observeRun: options.observeRun,
+      observeRun: options.observeRun, toolAttempt: options.toolAttempt,
       ...(options.eagerToolSchemas ? { budgets: { ...DEFAULT_ASSISTANT_BUDGETS, eagerToolSchemas: options.eagerToolSchemas } } : {}),
       permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
       modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: options.chatCompletions ? "openai-compatible" : "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),

@@ -5,6 +5,8 @@ import type { QueuedInput, Runtime } from "@prologue/sdk";
 import type { AgentRecoveryReport, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentQueuedInput } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { PrologueRestoredSession, PrologueRuntimePort } from "./prologue.js";
+import type { PrologueAdapterPorts } from "./prologue-ports.js";
+import { recordRecoveredRun } from "./prologue-run-observation.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import type { RoundState } from "./prologue-node-kit.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
@@ -19,6 +21,8 @@ interface RecoveryDeps {
   readonly index: SessionIndexStore;
   readonly state: Pick<RoundState, "sessions">;
   readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
+  /** The work records of the session's rounds (`PrologueAdapterPorts.observeRun`). */
+  readonly observeRun?: PrologueAdapterPorts["observeRun"];
 }
 
 type OpenWork = Awaited<ReturnType<Runtime["listOpenWork"]>>;
@@ -158,7 +162,12 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       if (!index?.attempts.some(attempt => attempt.run_id === runId) && !child) throw agentErrors.run_unknown("Run does not belong to this session", { key: "common.error.invalid" });
       const before = await inspect(session.session_id);
       if (before.blockers.length || before.runs.some(run => run.run_id === runId && !run.can_close)) throw agentErrors.session_busy("Cannot close an interrupted run with unresolved effects", { key: "workbench.prologue.error.unverified" });
-      await runtime.sessions.recoverRun(child ? child.session : index!.ref, { kind: "run", id: runId, revision: 1 }, expectedVersion);
+      const owned = child ? child.session : index!.ref;
+      await runtime.sessions.recoverRun(owned, { kind: "run", id: runId, revision: 1 }, expectedVersion);
+      try {
+        const recorder = index && deps.observeRun?.({ owner: index.owner }), closed = recorder && await runtime.sessions.open(owned);
+        if (recorder && closed) recordRecoveredRun(recorder, { run_id: runId, session_id: owned.id }, await readSdkRunEvents(closed, runId));
+      } catch { /* The round is closed; only its record of that is missing, and its earlier records show no end. */ }
       return inspect(session.session_id);
     },
   };

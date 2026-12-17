@@ -85,7 +85,7 @@ try {
 }
 ```
 
-Use the installation's action client directly. Keep business writes and errors outside the reporting block. A failed attempt stays a failure. A later undo refers to the original delivery. Do not send a completion after cancellation or retry a business write when reporting fails. Keep draft text and credentials out of reports. Use `detail` for small codes or counts and `evidence` for an authorized version reference, snapshot input or missing reason.
+Use the installation's action client directly. Keep business writes and errors outside the reporting block. A failed attempt stays a failure. A later undo refers to the original delivery. Do not send a completion after cancellation or retry a business write when reporting fails. When your plugin only hands the work to another owner, set `work.confirmed_by: { owner, work_ref }` to that owner's delivery, so the two are not counted as two deliveries. The Host links a report made during an AI tool attempt to that attempt by itself; a `tool_call_id` or `parent_run_id` you put in `detail` is dropped. Keep draft text and credentials out of reports. Use `detail` for small codes or counts and `evidence` for an authorized version reference, snapshot input or missing reason.
 
 When checking a new fact, use an isolated Home and a permitted reader. Compare `observation.records.query` with the saved revision. Check `observation.coverage.get` for gaps. For a retry, look for separate attempts and one effective delivery. A declaration or an accepted report alone cannot prove this. See the [platform guide](../../docs/horizontal/observation.md#integration) for shared capture and counting rules.
 

@@ -48,7 +48,7 @@ function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefi
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.manifest.plugin_uuid === projectPluginId);
 }
 
-function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "market" | "uses" | "ui" | "browser_sites">): PluginDirectory {
+function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "market" | "publishes" | "uses" | "ui" | "browser_sites">): PluginDirectory {
   return BUILTIN_PLUGIN_CATALOG.map(entry => ({ plugin_id: entry.manifest.plugin_uuid, ...words(entry.manifest) }));
 }
 

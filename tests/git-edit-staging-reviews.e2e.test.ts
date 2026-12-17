@@ -112,6 +112,17 @@ test("129-2 Git opens the directory's selected change and keeps the pinned diff 
   await frame.waitFor("document.querySelector('[data-git-diff]').textContent.includes('changed later') && !document.querySelector('[data-git-index-action]').hidden");
   assert.equal(await frame.evaluate("document.hasFocus() && document.activeElement.matches('[data-git-close]')"), true);
   assert.deepEqual(reads, ["/state", "/diff", "/diff"]);
+
+  // Select from the directory again after interacting inside the frame.
+  await frame.click("[data-git-close]");
+  await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]')");
+  await showDirectory();
+  await browser.waitFor(`${directory} === 'over'`);
+  await browser.click(row);
+  await browser.waitFor(`${directory} === 'closed'`);
+  await frame.waitFor("document.querySelector('[data-git-results]').checkVisibility() && document.querySelector('[data-git-diff]').textContent.includes('changed later') && !document.querySelector('[data-git-index-action]').hidden");
+  assert.equal(await browser.evaluate("document.activeElement.matches('[data-directory-toggle]')"), true);
+  assert.deepEqual(reads, ["/state", "/diff", "/diff", "/diff"]);
 });
 
 for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the later file's diff and action when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{

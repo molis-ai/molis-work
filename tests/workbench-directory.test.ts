@@ -34,7 +34,8 @@ test("the workbench asks only the plugins in front, draws folders as sections an
   const { folder } = await post<{ folder: { id: string } }>(`/api/plugins/${pages}/pages/folders`, { title: "Venue" });
   await make("Gate", folder.id);
   const read = (plugins: string[], limit?: number) => post<{ groups: unknown[] }>("/api/directory/list", { plugins, ...(limit ? { limit } : {}) });
-  const { groups } = await read([pages, diff]) as { groups: Array<{ plugin: string; sections: Array<{ title?: string; rows: Array<{ title: string }> }>; more: number }> };
+  const { groups } = await read([pages, diff]) as { groups: Array<{ plugin: string; sections: Array<{ title?: string; rows: Array<{ title: string; kind?: string }> }>; more: number }> };
+  assert.equal(groups[0]!.sections[0]!.rows[0]!.kind, "pages_document", "a row names what it is, for what the platform does with an object");
   assert.deepEqual(groups.map(group => [group.plugin, group.more, group.sections.map(section => [section.title, section.rows.map(row => row.title)])]),
     [[pages, 0, [[undefined, ["Loose"]], ["Venue", ["Gate"]]]]]);
   assert.equal(((await read([pages], 1)).groups[0] as { more: number }).more, 1);

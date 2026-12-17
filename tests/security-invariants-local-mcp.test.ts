@@ -160,10 +160,11 @@ test("S-mcp-session-pool uninstalling a plugin ends the MCP sessions of its own 
     await g.pidOf(at(a.project_id, { principal: { kind: "plugin", plugin_uuid: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" } })),
     await g.pidOf(at(a.project_id, { delegated_by: "5d1c2f8e-7a43-4b6e-9c0d-2e8f1a3b4c5d" }))];
   assert.equal(new Set([...closing, ...staying]).size, 9, "each plugin, each relay and the person have a session of their own in each project");
-  const held = g.call(own(a.project_id), "hold");
+  // The handler is attached when the call starts: the call may settle before the uninstall's own work returns.
+  const held = assert.rejects(g.call(own(a.project_id), "hold"), sentThenClosed("actions.plugin_unavailable"));
   await waitFor(() => g.sent().includes("hold"));
   await b.uninstall(relayedBy);
-  await assert.rejects(held, sentThenClosed("actions.plugin_unavailable"));
+  await held;
   await g.ended(closing);
   assert.equal(g.running(staying), true, "the person's sessions and another plugin's, with what they started, keep running");
   assert.equal(await g.pidOf(at(a.project_id)), staying[0]);
@@ -197,10 +198,11 @@ test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject 
   await revoked(partition(a), "assistant", "dir:read:notes");
   await revoked({ kind: "home" }, `plugin:${pluginUuid}`, "network:example.com");
   assert.equal(g.running([personA, personB, clientA, clientB, pluginA, relayedPersonA, relayedClientA, relayedPluginA]), true, "a revocation of something no MCP session uses ends none");
-  const held = g.call(at(a.project_id), "hold");
+  // The handler is attached when the call starts: the call may settle before the revocation's own work returns.
+  const held = assert.rejects(g.call(at(a.project_id), "hold"), sentThenClosed("actions.forbidden"));
   await waitFor(() => g.sent().includes("hold"));
   await revoked(partition(a), "assistant", "mcp:external");
-  await assert.rejects(held, sentThenClosed("actions.forbidden"));
+  await held;
   await g.ended([personA, relayedPersonA]);
   assert.equal(g.running([personB, clientA, clientB, pluginA, relayedClientA, relayedPluginA]), true, "the person's session in another project, a client's and a plugin's keep running");
   await revoked(partition(b), `plugin:${pluginUuid}`, `action:mcp.connector.${g.id}.record`);
@@ -208,11 +210,11 @@ test("S-mcp-session-pool revoking an MCP grant ends the sessions of the subject 
   await revoked({ kind: "home" }, `plugin:${pluginUuid}`, `mcp-tool:${g.id}:record`);
   await g.ended([pluginA, relayedPluginA]);
   // A relayed call already sent when client-1 loses its grant: its program ends, the call reports the revocation, and nothing more reaches the server.
-  const relayedHeld = g.call(at(a.project_id, { delegated_by: relayedBy, principal: client("client-1") }), "hold");
+  const relayedHeld = assert.rejects(g.call(at(a.project_id, { delegated_by: relayedBy, principal: client("client-1") }), "hold"), sentThenClosed("actions.forbidden"));
   await waitFor(() => g.sent().filter(text => text === "hold").length === 2);
   const sentBefore = g.sent();
   await revoked({ kind: "home" }, "mcp_client:client-1", "mcp:external");
-  await assert.rejects(relayedHeld, sentThenClosed("actions.forbidden"));
+  await relayedHeld;
   await g.ended([clientA, clientB, relayedClientA]);
   assert.deepEqual(g.sent(), sentBefore, "the revoked call sends nothing after the revocation");
   assert.equal(g.running([personB, otherClientA]), true, "revoking one client's grant ends that principal's programs, relayed ones included, not the person's under its actor id nor another client's");

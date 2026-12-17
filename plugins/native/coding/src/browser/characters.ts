@@ -1,5 +1,5 @@
+import { showFailure } from "./dom.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
 /** A role as a session keeps it: one of the person's originals or a member of this project (resolved at the start of each turn). */
@@ -135,7 +135,7 @@ export function characterChoice(ports: CharacterPorts) {
     }
     catch (failure) {
       if (request === ticket && current() === id)
-        error.textContent = errorMessage(failure);
+        showFailure(error, failure);
     }
   };
   lifetime.listen(closeButton, 'click', close);
@@ -178,7 +178,7 @@ export function characterChoice(ports: CharacterPorts) {
         else titles.set(id, previousTitle);
         if (current() === id) controls();
       }
-      error.textContent = uiText.text('coding.choice.save-failed', { reason: errorMessage(failure) });
+      showFailure(error, failure, uiText.text('coding.choice.save-failed'), { retry_save: () => submit.click() });
     }
     finally {
       busy = false;

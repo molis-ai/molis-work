@@ -1,4 +1,4 @@
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -154,11 +154,9 @@ test("a real inserted SDK step and its verdict are saved in a fixed report that 
   fixture.answerModel(async (_url: unknown, init: RequestInit) => {
     const wire = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const request = JSON.parse(wire);
-    // The SDK may ask the tool-free history selector between steps. Only a builder turn drives the board.
-    if (!request.tools?.length) {
-      assert.ok(Array.isArray(parseFencedMaterials<{ older: unknown[] }>(request.messages[0].content).older));
-      return cogniaModelResponse(JSON.stringify({ selections: [] }));
-    }
+    const snapshot = compactionAnswer(request);
+    if (snapshot !== undefined) return cogniaModelResponse(snapshot);
+    assert.ok(request.tools?.length, "only a builder turn can advance the board");
     turn++;
     const system = JSON.stringify(request.system), project = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(project && prefix);
     if (turn === 1) return codingToolResponse("board-read", { board: project });

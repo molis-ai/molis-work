@@ -14,7 +14,7 @@ const REVIEW_KIND = {
   operation: ["workbench.assistant-review.change-data", "edit"],
   "tool-operation": ["workbench.assistant-review.change-data", "edit"],
   rewind: ["workbench.assistant-review.change-data", "edit"],
-} satisfies Record<Exclude<AssistantPendingReview["kind"], typeof ASSISTANT_NEXT_STEP_REVIEW>, readonly [string, string]>;
+} satisfies Record<Exclude<AssistantPendingReview["kind"], typeof ASSISTANT_NEXT_STEP_REVIEW | "step-continuation">, readonly [string, string]>;
 
 const escaped = (original: string) => escapeHtml(original).replaceAll("\r", "&#13;");
 const fixedWord = (ref: OwnedTextRef, words: string) => '<span data-assistant-review-copy="' + escaped(JSON.stringify(ref)) + '" translate="no">' + escaped(words) + '</span>';
@@ -27,8 +27,9 @@ export function readAssistantReviewWords(words: AssistantReviewWords, read: UiSa
 export function renderAssistantReviewHtml(review: AssistantPendingReview, ports: AssistantTextPorts, read: UiSayTool["text"], display?: AssistantReviewDisplay): string {
   const copy = (words: AssistantReviewWords) => words.map(word => typeof word === "string" ? '<span translate="no">' + escaped(word) + '</span>' : fixedWord(word, read(word))).join("");
   const say = (key: string) => fixedWord({ owner: "workbench", key }, ports.say(key));
-  // 「接着做下一步？」 (PWA-156): nothing is held but the step itself, so it asks to go on, not to run something.
-  if (review.kind === ASSISTANT_NEXT_STEP_REVIEW) return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-step-gate.kicker")}</span></div><p class="assistant-card-title">${copy([review.summary])}</p>`
+  // 「接着做下一步？」 (PWA-156): nothing is held but the step itself, so it asks to go on, not to run something. The platform's step
+  // continuation (`step-continuation`, any Agent's "ask before each next step") is the same question.
+  if (review.kind === ASSISTANT_NEXT_STEP_REVIEW || review.kind === "step-continuation") return `<div class="assistant-card-head"><span class="assistant-card-kicker is-attention"><span class="assistant-state-ring" data-mw-state="approval" aria-hidden="true"></span>${say("workbench.assistant-step-gate.kicker")}</span></div><p class="assistant-card-title">${copy([review.summary])}</p>`
     + review.fields.map(field => `<p class="assistant-muted">${copy([field.value])}</p>`).join("")
     + `<div class="assistant-card-actions"><button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-step-gate.go-on-short")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.assistant-step-gate.not-now-short")}</button></div><p class="assistant-card-hint">${say("workbench.assistant-step-gate.hint")}</p>`;
   const [kind, kindIcon] = REVIEW_KIND[review.kind];
@@ -51,6 +52,7 @@ export function renderAssistantReviewHtml(review: AssistantPendingReview, ports:
   if (exact.length) html += `<details class="assistant-exact"><summary>${say("workbench.assistant-review.exact-arguments-capability")}</summary>${exact.map(field => `<p class="assistant-muted">${copy(field.label)}</p><pre><span translate="no">${escaped(field.value)}</span></pre>`).join("")}</details>`;
   const { approve, reject } = review.decisions;
   const choices = (approve.available ? `<button class="mw-btn mw-btn--primary mw-btn--sm" type="button" data-assistant-decision="approve">${say("workbench.assistant-review.allow-run")}</button>` : "")
+    + (review.remember_tool && approve.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="approve" data-assistant-remember>${say("workbench.assistant-review.allow-remember-tool")}</button>` : "")
     + (reject.available ? `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-assistant-decision="reject">${say("workbench.agent-review.reject")}</button>` : "")
     + (review.permission_available && approve.available ? `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-assistant-permission-open="${escaped(review.review_id)}">${say("workbench.authorization.choose")}</button>` : "");
   const hint = approve.available ? say("workbench.assistant-review.decision-hint") : fixedWord(approve.reason, read(approve.reason));

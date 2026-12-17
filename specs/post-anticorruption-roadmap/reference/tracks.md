@@ -243,7 +243,7 @@ C1 管合同与公开 API（含三组极薄 Wave-0 解耦 PR：`W0-F`［`W0-A`/`
 | [110-3](batches/110.md#batch-110-item-3) | MCP 个人空间显式绑定守卫（独立并行小 PR，决定 86） | C1 | 是 | — |
 | [111-1](batches/111.md#batch-111-item-1) | 发布与引用式推送引擎（决定 72） | C3 | 是 | C1、G |
 | [111-2](batches/111.md#batch-111-item-2) | 复用 Pages，另 13 个业务插件接通 `push` 声明（U8）与沙箱支持，6 个插件不声明 | E | 是 | C1 |
-| [111-3](batches/111.md#batch-111-item-3) | 工作台空间、右栏发布和项目引用、G1～G5 全量焊死、清退临时白名单与文档收尾 | D | 是 | C1、C3、E、F |
+| [111-3](batches/111.md#batch-111-item-3) | 工作台空间、「待发布」和项目引用、G1～G5 全量焊死、清退临时白名单与文档收尾 | D | 是 | C1、C3、E、F |
 | [112-1](batches/112.md#batch-112-item-1) | 彻底删除 `jelly-whisper` 与 626 MB 模型链、更名 `molis-material` 补日文 OCR | F | 是 | C1、E |
 | [112-2](batches/112.md#batch-112-item-2) | Jelly 瘦身为 4 张关系表（日历＋极简随手记）并清退私有 AI | E | 是 | C1、D |
 | [SRV-2-A](batches/srv-2.md#srv-2-item-1) | Rust/WASM 同步传输核心、Outbox、大附件续传与冲突双留底座（单主人 Sync-Host 链首棒） | G | 是 | C1 |

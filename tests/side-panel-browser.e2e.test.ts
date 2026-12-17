@@ -693,7 +693,8 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
   });
   t.after(() => adapter.close());
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
+  // The side panel is a grant its trusted caller gives the round.
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
   const fields = async () => JSON.parse(String(await page.evaluate("JSON.stringify(Object.fromEntries([...document.querySelectorAll('textarea,input')].map(el => [el.id + (el.dataset.gen ? '#' + el.dataset.gen : ''), el.value])))"))) as Record<string, string>;
   const focused = async () => String(await page.evaluate("(() => { const el = document.activeElement; return el && el !== document.body ? el.id + (el.dataset.gen ? '#' + el.dataset.gen : '') : 'body'; })()"));
 
@@ -701,8 +702,8 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     await page.navigate(`http://127.0.0.1:${address.port}/${name}`);
     await until(() => page.snapshot(), state => state.title === `BL101 ${name}` && !state.loading, `the ${name} page`);
     turn = 0; target = undefined;
-    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: name });
-    const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Search.", budget: { max_turns: 10 } });
+    const session = await adapter.createSession({ ...owner, role_id: "helper", title: name });
+    const run = await adapter.start({ ...owner, session, role_id: role.role_id, role, task: "Search.", budget: { max_turns: 10 } });
     const seen = new Set<string>(), row = { focusAtCard: "", card: "", decision: "" as string | Error };
     const settled = () => adapter.read(run.ref).then(view => ["completed", "failed", "cancelled", "stopped"].includes(view.phase));
     for (let n = 0; n < 3000 && !await settled(); n++) {

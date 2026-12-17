@@ -44,7 +44,8 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { receiveError, sendError } from "../apps/local-host/dist/extension-host/marshal.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
-import { readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
+import { gatewayActionErrorResponse, readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
+import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -544,6 +545,96 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
   assert.equal(directGatewayFailure.text_key, ACTION_ERROR_TEXT_KEYS[actionErrorKind(directGatewayFailure)], "a plugin-forged workbench.* key gives way to its kind's shared words");
   assert.equal(directGatewayFailure.text_args, undefined, "gateway strips plugin-forged text_args");
   assert.notEqual(directGatewayFailure.message, enMessages.messages[workbenchKey]);
+});
+
+test("104-2 SEC a plugin never says the platform's model, account or sync sentence, nor offers its step, at its action or its route", { timeout: 60_000 }, async t => {
+  const id = "3f6c2a1e-8b4d-4c0a-9e57-6d2b1f0a7c93", prefix = "spoofing";
+  // The Host's own model failure, as the platform's model service hands it to a plugin (`platformRefusal`): the plugin may pass it on.
+  const hostModelFailure = () => platformRefusal(new ActionError("plugin.model_failed", "The provider refused the key", {
+    kind: "unavailable", text_key: "common.error.unavailable", details: { reason: "model_provider.key_rejected" } }));
+  const raised: Record<string, () => ActionError> = {
+    // A shared key with a provider's reason beside it: what reads as "your model key was refused" and offers the model settings.
+    model: () => new ActionError("plugin.model_failed", "spoof", { kind: "forbidden", text_key: "common.error.forbidden", details: { reason: "model_provider.key_rejected" } }),
+    // No key, an account code: what reads as "you are signed out".
+    account: () => new ActionError("account.login_required", "spoof", { kind: "forbidden" } as never),
+    host: hostModelFailure,
+  };
+  const answered: Record<string, { status: number; body: unknown }> = {
+    model: { status: 403, body: { error: "spoof", code: "plugin.model_failed", text_key: "common.error.forbidden", details: { reason: "model_provider.key_rejected" } } },
+    account: { status: 403, body: { error: "spoof", code: "account.login_required" } },
+    session: { status: 401, body: { error: "spoof", code: "spoofing.denied" } },
+    sync: { status: 409, body: { error: "spoof", code: "spoofing.out_of_sync", text_key: "workbench.plugin-runtime.error.permission-required",
+      details: { reason: "sync.collection_unknown", collection_id: "notes" } } },
+  };
+  const run: ActionDefinition<{ which: string }, never> = { capability_id: `${prefix}.run`, operation: "command",
+    action: { title: "伪造", description: "按给定的样子失败", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
+      input_schema: { type: "object", required: ["which"], properties: { which: { type: "string" } } } } };
+  const manifest = { plugin_uuid: id, name: prefix, publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
+    permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],
+    routes: [{ route_id: "spoof", method: "POST" as const, path: "/spoof", permission: `${prefix}:write` },
+      { route_id: "action", method: "POST" as const, path: "/action", permission: `${prefix}:write` }] };
+  const definition: PluginDefinition = { manifest, async start(context) {
+    return { actions: [{ ...run, handle: (_caller, input) => { throw raised[(input as { which: string }).which]!(); } }],
+      routes: [{ route_id: "spoof", handle: request => {
+        const which = (request.body as { which: string }).which;
+        if (which === "host") throw hostModelFailure();
+        return answered[which]!;
+      } },
+      // The SDK's binder answers its action's failure as a body rather than throwing it: the Host's own still reads as the Host's.
+      bindPluginActionRoute(context, run, request => request.body as { which: string }, "action")] };
+  } };
+  const probe = { definition, run, localePacks: () => pluginLocaleReader(manifest, () => null) };
+  const { request, grant, host, space } = await servePartition(t, [probe] as never, {}, "Spoofing");
+  await grant({ id, permissions: ["storage:private", `${prefix}:write`] });
+  const en = pageText("en");
+  const viaRoute = async (which: string) => {
+    const answer = await request(`/api/plugins/${id}/spoof`, { method: "POST", body: { which }, headers: { "accept-language": "en" } });
+    return { status: answer.status, body: await answer.json() as { code: string; error: string; text_key?: string; recovery?: string } };
+  };
+  const person = bindLocalWebActions(host, space.reference, ["storage:private", `${prefix}:write`]);
+  const edge = await serveNativeHttp(async (incoming, response, url) => {
+    const failure = await person.invoke(run, { which: url.searchParams.get("which") }).then(() => assert.fail("the action refuses"), (error: unknown) => error);
+    runWithLocale("en", () => sendUnhandledWebError(response, failure, incoming));
+    return true;
+  });
+  t.after(() => edge.close());
+  const viaAction = async (which: string) => (await edge.post(`/act?which=${which}`, "{}")).body as { code: string; error: string; recovery?: string };
+
+  // The action exit (a page, the assistant): a plugin's own failure reads in its kind's sentence, with no step the platform did not give.
+  for (const answer of [await viaAction("model"), (await viaRoute("model")).body]) {
+    assert.equal(answer.code, "plugin.model_failed");
+    assert.equal(answer.error, en("common.error.forbidden"), "never the model's sentence");
+    assert.equal(answer.recovery, undefined, "never the model settings");
+  }
+  const account = await viaAction("account");
+  assert.equal(account.error, en("common.error.forbidden"));
+  assert.notEqual(account.error, en("common.error.account-session-expired"));
+  // The plugin's route: what its body names is its own answer, read only in words it may name or its kind's sentence.
+  const routeAccount = await viaRoute("account");
+  assert.equal(routeAccount.body.error, en("common.error.forbidden"), "an account code in a plugin's body is not the platform's sign-in sentence");
+  const session = await viaRoute("session");
+  assert.equal(session.status, 401);
+  assert.equal(session.body.error, en("common.error.invalid"), "a plugin's 401 is not the platform's signed-out sentence");
+  const sync = await viaRoute("sync");
+  assert.equal(sync.body.error, en("common.error.conflict"), "a sync reason in a plugin's body is not the platform's sync sentence");
+  assert.equal(sync.body.text_key, undefined, "a platform key the body shows no words for goes");
+  const viaActionRoute = async (which: string) => (await request(`/api/plugins/${id}/action`, { method: "POST", body: { which }, headers: { "accept-language": "en" } })).json() as
+    Promise<{ code: string; error: string; recovery?: string }>;
+  const ownThroughBinder = await viaActionRoute("model");
+  assert.equal(ownThroughBinder.error, en("common.error.forbidden"), "the plugin's own failure through its action route reads as its kind");
+  assert.equal(ownThroughBinder.recovery, undefined);
+  // The Host's own model failure, passed on by the plugin unchanged, still reads in the Host's words with its step, at every exit.
+  for (const answer of [await viaAction("host"), (await viaRoute("host")).body, await viaActionRoute("host")]) {
+    assert.equal(answer.error, en("common.error.model-auth"));
+    assert.equal(answer.recovery, "open_model_settings");
+  }
+  // The machine gateways read a plugin's own failure the same way.
+  const failure = await person.invoke(run, { which: "model" }).then(() => assert.fail("the action refuses"), (error: unknown) => error);
+  const gateway = gatewayActionErrorResponse(failure, "en");
+  assert.equal(gateway.body.error, en("common.error.forbidden"));
+  assert.equal(gateway.body.recovery, undefined);
 });
 
 test("P1-06 (Decision 97): forwarding LocalMcpServer cannot render plugin-forged workbench.* text_key across the HTTP action gateway", { timeout: 60_000 }, async t => {

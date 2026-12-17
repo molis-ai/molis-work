@@ -1,5 +1,5 @@
 import { DEFAULT_SHORTCUT_KINDS } from "../../contract.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closest } from "./dom.js";
 import { flushEdit } from "./edit.js";
 import { shortcutActions } from "./model.js";
@@ -78,9 +78,9 @@ export async function submitComposer(page: ShelfPage, event: Event): Promise<voi
     paintPreview(page);
     syncShelfStage(page);
   } catch (error) {
-    if (page.lifetime.alive && status) {
+    if (page.lifetime.alive && status && !isAbort(error)) {
       if (failureCode(error) === "shelf.conflict") form.dataset.revision = page.snapshot.action_bar_revision ?? "";
-      status.textContent = messageOf(error);
+      molisWorkRequest.show(status, error, uiText.text("shelf.settings.save-failed"));
     }
   } finally {
     buttons.forEach((button) => { button.disabled = false; });

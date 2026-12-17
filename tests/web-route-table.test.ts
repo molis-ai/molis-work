@@ -104,6 +104,7 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/search/status" },
   { method: "POST", path: "/api/search/query", body: {} },
   { method: "POST", path: "/api/placement/describe", body: {} },
+  { method: "POST", path: "/api/publishing/preview", body: { subjects: [] } },
   { method: "GET", path: "/api/contextual/surfaces" },
   { method: "GET", path: "/api/functions" },
   { method: "GET", path: "/api/functions/settings" },

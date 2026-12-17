@@ -19,7 +19,8 @@ const HELD_LABELS: Record<HeldKind, { target: string; summary: string }> = {
 /** What the stop check knows of the round a session runs now, and of each run it has seen end. */
 export interface StopGuard {
   writing: boolean;
-  business: boolean;
+  /** The round acts through the Host's actions (the gateway or one tool each): its replies speak of their objects and results. */
+  actions: boolean;
   /** Who reads the round's replies: the person, or the work that handed this one over. */
   reader: "person" | "work";
   /** The person's own words this round: an identifier they wrote is theirs to read back. */
@@ -78,8 +79,8 @@ export function watchRoundFacts(state: RoundState, run: { ref: { id: string }; s
 }
 
 /** The round now starting, for the session's stop check: what it may do, who reads it, and how its ending is reviewed. */
-export function guardRound(state: RoundState, input: PrologueStartInput, business: boolean, review: ReviewModel | undefined, signal: AbortSignal): StopGuard {
-  const round = { writing: input.provenance.frozen.execution !== "read-only", business, reader: input.action_gateway?.client.reader ?? "person" as const,
+export function guardRound(state: RoundState, input: PrologueStartInput, actions: boolean, review: ReviewModel | undefined, signal: AbortSignal): StopGuard {
+  const round = { writing: input.provenance.frozen.execution !== "read-only", actions, reader: input.action_gateway?.client.reader ?? "person" as const,
     task: input.task, materials: (input.text_materials ?? []).map(material => material.title), ...(review ? { review } : {}), signal };
   const guard: StopGuard = Object.assign(state.stopGuards.get(input.session_id) ?? { runs: new Map() }, round);
   if (!review) delete guard.review;
@@ -113,36 +114,36 @@ export function ensureStopGuard(runtime: Runtime, state: RoundState, sessionId: 
     const done = state.changeRounds.get(sessionId), memory = state.memoryRounds.get(sessionId);
     const suggestionTools = new Set<string>([GATEWAY_TOOLS.suggest, MEMORY_TOOLS.propose]);
     const invokedChanged = done ? await changedThisRound(done) : false;
-    const actualChanged = guard.business ? actedThisRound(facts, { except: suggestionTools }) || (memory ? memory.keep + memory.forget > 0 : false) || invokedChanged : facts.calls.length > 0;
+    const actualChanged = guard.actions ? actedThisRound(facts, { except: suggestionTools }) || (memory ? memory.keep + memory.forget > 0 : false) || invokedChanged : facts.calls.length > 0;
     if (actualChanged) return { kind: "allow" as const };
     const returned = facts.calls.filter(call => call.ended === "returned");
     const suggestionsOnly = returned.some(call => suggestionTools.has(call.tool));
     const suggestedAction = returned.some(call => call.tool === GATEWAY_TOOLS.suggest);
     // D-61 / D18: ordinary replies with no structured write-claim signal never invoke `reviewEnding`.
-    if (!hasStructuredWriteClaimSignal(facts, text, { suggestionsOnly, business: guard.business })) return { kind: "allow" as const };
+    if (!hasStructuredWriteClaimSignal(facts, text, { suggestionsOnly, actions: guard.actions })) return { kind: "allow" as const };
     record.reviewedAt = facts.calls.length;
-    const round: EndingRound = { business: guard.business, reply: text, facts, materials: guard.materials, request: guard.task,
+    const round: EndingRound = { actions: guard.actions, reply: text, facts, materials: guard.materials, request: guard.task,
       ...(memory ? { memory: memoryFormationOff(memory) ? "switched-off" : memory.without.keep ? "not-given" : "available" } : {}) };
     const signal = AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(guard.signal ? [guard.signal] : [])]);
-    const held = heldFor(await reviewEnding(runtime, guard.review, round, signal), memory, guard.business, suggestedAction).filter(([kind]) => !record.held.has(kind));
+    const held = heldFor(await reviewEnding(runtime, guard.review, round, signal), memory, guard.actions, suggestedAction).filter(([kind]) => !record.held.has(kind));
     return held.length ? hold(held.map(([kind]) => kind), held.map(([, why]) => why).join("\n\n")) : { kind: "allow" as const };
   } });
 }
 
-/** Sanitizes leaked internal identifiers inline for a person-facing business reply (`D-61` / `D18`). */
+/** Sanitizes leaked internal identifiers inline for a person-facing reply of a round that acts through actions (`D-61` / `D18`). */
 export function sanitizeRoundReply(state: RoundState, runId: string, sessionId: string, text: string): string {
   const guard = state.stopGuards.get(sessionId);
-  if (!guard?.business || guard.reader !== "person" || !text) return text;
+  if (!guard?.actions || guard.reader !== "person" || !text) return text;
   const facts = state.roundFacts.get(runId);
   return sanitizeInternalIds(text, [...(state.gatewayKnown.get(sessionId) ?? []), ...(facts?.ids ?? [])], guard.task).text;
 }
 
 /** What each claim the facts do not bear out is held as, and what the model reads; a claim the round could not make is none. */
-function heldFor(claims: readonly EndingClaim[], memory: { off: boolean; without: { keep: boolean; forget: boolean } } | undefined, business: boolean, suggestedAction = false): Array<[HeldKind, string]> {
+function heldFor(claims: readonly EndingClaim[], memory: { off: boolean; without: { keep: boolean; forget: boolean } } | undefined, actions: boolean, suggestedAction = false): Array<[HeldKind, string]> {
   const held: Array<[HeldKind, string]> = [];
   const memoryClaim = claims.includes("kept") ? "keep" : claims.includes("forgot") ? "forget" : undefined;
   if (memoryClaim && memory) held.push(["memory", memoryHeld(memory, memoryClaim)]);
-  if (claims.includes("button") && business && !suggestedAction) held.push(["button", BUTTON_CLAIM_HELD]);
+  if (claims.includes("button") && actions && !suggestedAction) held.push(["button", BUTTON_CLAIM_HELD]);
   if (claims.includes("changed")) held.push(["saved", SAVED_CLAIM_HELD]);
   if (claims.includes("will_do")) held.push(["announce", ANNOUNCE_HELD]);
   return held;

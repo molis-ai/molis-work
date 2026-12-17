@@ -2,6 +2,7 @@ import type { TodoQuickRead } from "../quick-entry.js";
 import { arrive, iconSvg, make } from "./dom.js";
 import { undoOf } from "./page.js";
 import type { ItemPayload, TodoPage, TodoRow } from "./types.js";
+import { showsText } from "../visible-text.js";
 
 const uiText = globalThis.t;
 
@@ -37,7 +38,7 @@ export function installQuick(page: TodoPage): void {
   let reading: AbortController | null = null;
   const quickState = (): QuickState | null => {
     const text = el.quickInput.value.trim();
-    if (!text) return null;
+    if (!showsText(text)) return null;
     // Only dates read for exactly this line count. The line is the title as typed; a date only fills its own field.
     const read = state.quickRead?.text === text ? state.quickRead.read : null;
     const parts = (read?.parts ?? []).filter((part) => !state.dropped.has(part.phrase));
@@ -45,7 +46,7 @@ export function installQuick(page: TodoPage): void {
   };
   const readDates = async () => {
     const text = el.quickInput.value.trim();
-    if (!text || state.quickRead?.text === text) return;
+    if (!showsText(text) || state.quickRead?.text === text) return;
     const controller = reading = new AbortController();
     try {
       const read = await page.request<TodoQuickRead>("POST", "/dates/read", { text, now: wallNow() }, controller.signal);
@@ -62,7 +63,7 @@ export function installQuick(page: TodoPage): void {
   page.setBusy = (value) => {
     state.busy = value;
     el.bench.setAttribute("aria-busy", String(value));
-    el.quickSubmit.disabled = value || !el.quickInput.value.trim();
+    el.quickSubmit.disabled = value || !showsText(el.quickInput.value);
   };
   page.renderQuick = () => {
     const current = quickState();
@@ -132,7 +133,7 @@ export function installQuick(page: TodoPage): void {
     state.dropped = new Set();
     stopReading();
     page.renderQuick();
-    if (el.quickInput.value.trim()) pause = window.setTimeout(() => void readDates(), READ_PAUSE_MS);
+    if (showsText(el.quickInput.value)) pause = window.setTimeout(() => void readDates(), READ_PAUSE_MS);
   });
   el.quickInput.addEventListener("keydown", (event) => {
     // An Enter that confirms an IME composition must not submit.

@@ -16,7 +16,7 @@ test("a failed task keeps its arguments and uses the reader’s language until t
   const name = "Draft  版";
   let failed = true;
   try {
-    tasks.every({ id: "pending", title: "Pending", owner: "test", intervalMs: 60_000, run() {
+    tasks.every({ id: "pending", title: { key: "workbench.periodic-tasks.project-schedules" }, owner: "test", intervalMs: 60_000, run() {
       if (failed) throw new ActionError("test.pending", "Private diagnostic", {
         text_key: "workbench.project-settings.unavailable", text_args: { name },
       });
@@ -56,14 +56,21 @@ test("W4-09-01: 设置 › 诊断 lists the server's periodic tasks from their o
   t.after(() => rm(home, { recursive: true, force: true }));
   const web = await start(home);
   t.after(web.close);
-  const section = async () => {
-    const html = await (await fetch(web.origin + "/settings/diagnostics")).text();
+  const section = async (locale = "zh") => {
+    const html = await (await fetch(web.origin + "/settings/diagnostics", { headers: { cookie: `molis_work_locale=${locale}` } })).text();
     const found = html.match(/<section[^>]*data-periodic-tasks[^>]*>([\s\S]*?)<\/section><\/section>|<section[^>]*data-periodic-tasks[^>]*>[\s\S]*?(?=<section[^>]*aria-labelledby="launcher-title")/);
     assert.ok(found, "the diagnostics page has a 后台任务 section");
     return found[0];
   };
   const first = await section();
-  for (const title of ["项目休眠巡检", "完成上次没删完的项目", "清理过期的桌面截图"]) assert.ok(first.includes(title), title);
+  const titles = ["workbench.periodic-tasks.project-schedules", "workbench.periodic-tasks.project-deletions", "workbench.periodic-tasks.computer-records"] as const;
+  for (const key of titles) assert.ok(first.includes(readWorkbenchText(key, "zh")), key);
+  // 104-2: each task's name is a key of the workbench's words, read in the page's language; none stays in the language it was written in.
+  for (const locale of ["en", "ja"] as const) {
+    const shown = await section(locale);
+    for (const key of titles) assert.ok(shown.includes(readWorkbenchText(key, locale)), `${locale} ${key}`);
+    for (const key of titles) assert.ok(!shown.includes(readWorkbenchText(key, "zh")), `${locale}: no Chinese name is left on the page (${key})`);
+  }
   // Hardcoding remediation C2: new material for work in progress is looked for when a project's journal or library changes, not polled.
   assert.ok(!first.includes("为进行中的工作找新资料"), "no five-minute new-material poll");
   // Batch 108: reminders fall due in the due registry and wake only their plugin, so no task asks every plugin each minute.
@@ -74,7 +81,7 @@ test("W4-09-01: 设置 › 诊断 lists the server's periodic tasks from their o
   const deadline = Date.now() + 10_000;
   let row = "";
   while (Date.now() < deadline) {
-    row = (await section()).split("完成上次没删完的项目")[1]!.split('data-slot="setting-row"')[0]!;
+    row = (await section()).split(readWorkbenchText("workbench.periodic-tasks.project-deletions", "zh"))[1]!.split('data-slot="setting-row"')[0]!;
     if (row.includes("上次 ")) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
@@ -114,7 +121,7 @@ test("P1-33 localhost-07 C-09: PeriodicTask.run receives an AbortSignal that abo
 
   const unsubscribeA = periodic.every({
     id: "task-a",
-    title: "Task A",
+    title: { key: "workbench.periodic-tasks.project-schedules" },
     owner: "test",
     intervalMs: 60_000,
     run(signal) {
@@ -129,7 +136,7 @@ test("P1-33 localhost-07 C-09: PeriodicTask.run receives an AbortSignal that abo
   });
   periodic.every({
     id: "task-b",
-    title: "Task B",
+    title: { key: "workbench.periodic-tasks.project-schedules" },
     owner: "test",
     intervalMs: 60_000,
     run(signal) {
@@ -162,7 +169,7 @@ test("P1-33 localhost-07 C-09: PeriodicTask.run receives an AbortSignal that abo
 
 test("stop drains removed runs and an old unsubscribe cannot stop a replacement", async () => {
   const periodic = createPeriodicTasks(), cleanup = Promise.withResolvers<void>();
-  const task = { id: "index", title: "Index", owner: "test", intervalMs: 60_000 };
+  const task = { id: "index", title: { key: "workbench.periodic-tasks.project-schedules" }, owner: "test", intervalMs: 60_000 };
   const remove = periodic.every({ ...task, run: () => cleanup.promise });
   periodic.wake();
   remove();

@@ -1,7 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button } from "./dom.js";
 import { OWN_SOURCES, ROLE_KEY } from "./labels.js";
 import { filterValue, maybe, notice, noticeFailure, q, tx, type CogniaPage } from "./page.js";
@@ -131,15 +131,22 @@ export async function load(page: CogniaPage, signal?: AbortSignal, more = false)
   paintModel(page);
   renderRows(page);
   notice(page, "");
+  const again = maybe(page, "[data-cognia-notice] [data-cognia-action=reload]");
+  if (again) again.hidden = false;
   paintManage(page);
 }
 
 /** A load that tells the person when it fails, in the notice and in place when the initial list never loaded. */
 export const reload = (page: CogniaPage): Promise<void> => load(page).catch((error: unknown) => {
-  const message = messageOf(error);
-  noticeFailure(page, error, { retry: () => void reload(page) });
+  if (isAbort(error)) return;
+  const steps = { retry: () => void reload(page) };
   const rows = q(page, "[data-cognia-rows]");
   if (!page.loaded || rows.querySelector(".mw-loading")) {
-    rows.innerHTML = `<div class="mw-empty mw-empty--error" role="alert"><p>${esc(message)}</p>${button(uiText.text("common.control.retry"), "reload")}</div>`;
+    rows.innerHTML = '<div class="mw-empty mw-empty--error" role="alert"><p></p></div>';
+    molisWorkRequest.show(rows.querySelector("p")!, error, undefined, steps);
+  } else {
+    noticeFailure(page, error, steps);
+    const again = maybe(page, "[data-cognia-notice] [data-cognia-action=reload]");
+    if (again) again.hidden = stepOf(error) === "retry";
   }
 });

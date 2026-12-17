@@ -124,6 +124,16 @@ export function decodeLocalWebPathPart(part: string): string {
   }
 }
 
+/**
+ * An address the server has no page or API for. A person's own navigation to it goes back to the projects, which say there was no page
+ * there (the fragment never reaches the server, so the projects' address stays its own); any other caller gets the refusal as JSON.
+ */
+export function sendLocalWebNotFound(request: IncomingMessage, response: ServerResponse): void {
+  if (!isTopLevelNavigation(request)) return sendLocalWebRefusal(response, new ActionError("actions.missing", "Page not found", { text_key: "workbench.project-navigation.page-not-found" }));
+  response.writeHead(303, { location: "/#page-not-found", "cache-control": "no-store" });
+  response.end();
+}
+
 /** Unexpected route failures are logged. Only structured responses carry the diagnostic call id. */
 export function sendUnhandledWebError(response: ServerResponse, error: unknown, request?: IncomingMessage,
   unavailablePage?: { render(): string; csp: string }): void {

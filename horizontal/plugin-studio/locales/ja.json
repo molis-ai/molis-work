@@ -48,7 +48,6 @@
     "plugin-builder.studio.preview-failed": "プレビューを開始できませんでした：{reason}",
     "plugin-builder.studio.sandbox-reset-done": "サンドボックスを初期化しました。次回は空の状態から始まります。",
     "plugin-builder.studio.load-failed": "プラグイン下書きを読み込めませんでした。もう一度お試しください。",
-    "plugin-builder.studio.retry": "再試行",
     "plugin-builder.studio.action-failed": "操作を完了できませんでした。もう一度お試しください。"
   }
 }

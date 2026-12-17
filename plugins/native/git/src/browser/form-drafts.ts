@@ -1,3 +1,4 @@
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { emptyForm, formKey, type WorkspaceForm } from "./editing.js";
 import { active } from "./page.js";
@@ -65,13 +66,21 @@ export function installFormDrafts(page: GitPage): void {
   // These fields come back from their drafts after a page reload (a language switch), so they are not text it would lose, unless a save failed.
   const kept = (yes: boolean) => keepDraft([...Object.values(textFields).map(selector => page.s(`[data-git-${selector}]`)), page.conflictText], yes);
   kept(true);
+  const tryAgain = () => { void retryDrafts(page).catch(() => {}); };
   page.drafts = new DraftStore(page.host.drafts, { changed: (state, reason) => {
     if (!page.lifetime.alive) return;
     kept(state !== "failed");
-    status.dataset.state = state; status.hidden = state === "ready"; retry.hidden = state !== "failed";
-    note.textContent = state === "saving" ? uiText.text("git.draft.saving") : state === "failed" ? uiText.text("git.draft.failed", { reason }) : "";
+    status.dataset.state = state;
+    status.hidden = state === "ready" || isAbort(reason);
+    retry.hidden = state !== "failed" || stepOf(reason) !== null;
+    if (state === "failed" && !status.hidden) {
+      note.textContent = uiText.text("git.draft.failed") + " ";
+      const detail = document.createElement("span");
+      note.append(detail);
+      molisWorkRequest.show(detail, reason, undefined, { retry: tryAgain, retry_save: tryAgain });
+    } else note.textContent = state === "saving" ? uiText.text("git.draft.saving") : "";
   } });
-  page.lifetime.listen(retry, "click", () => { void retryDrafts(page).catch(() => {}); });
+  page.lifetime.listen(retry, "click", tryAgain);
   for (const [key, selector] of Object.entries(textFields)) page.lifetime.listen(page.s(`[data-git-${selector}]`), key === "prBase" ? "change" : "input", () => rememberForm(page));
   for (const selector of Object.values(checks)) page.lifetime.listen(page.s(`[data-git-${selector}]`), "change", () => rememberForm(page));
 }

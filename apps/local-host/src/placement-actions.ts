@@ -123,6 +123,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
         stage: "settle", occurred_at: pass.started_at, detail: { pending: pass.pending, left: pass.left } });
   } });
   const publishingIn = (call: Pick<PlacementPorts, "scope" | "ledger">) => createPublishing({ homeDirectory: ports.homeDirectory, permissions: ports.permissions, scope: call.scope, ledger: call.ledger,
+    projects: async () => (await servicePorts.spaces()).filter(space => space.kind === "project"),
     published: (caller, publication, projects) => {
       liveObservation(ports.homeDirectory)?.sink("home").bind({ kind: "background", entry: "background", actor_id: caller.audit_actor_id ?? caller.actor_id, project_id: null })
         .record({ fact: "home.placement_published", outcome: "succeeded", stage: "publish", occurred_at: publication.published_at,

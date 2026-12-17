@@ -131,8 +131,18 @@ function textOf(source: { text_key?: unknown; text_args?: unknown } | undefined)
   return { text_key: source.text_key, ...(args ? { text_args: args } : {}) };
 }
 
+const ANSWERED_FAILURE = Symbol.for("molis.work.answeredFailure");
+
 export function actionErrorResponse(error: unknown, options: ActionErrorBodyOptions = {}): { status: number; body: ActionErrorBody } {
-  return { status: actionHttpStatus(error), body: actionErrorBody(error, options) };
+  return Object.defineProperty({ status: actionHttpStatus(error), body: actionErrorBody(error, options) }, ANSWERED_FAILURE, { value: error });
+}
+
+/**
+ * The failure an answer was made from (`actionErrorResponse`), in the process that made it; nothing once the answer crossed a process.
+ * A plugin route's dispatch reads it to tell a refusal whose owner the Host knows (its own, handed to the plugin) from the plugin's own words.
+ */
+export function answeredFailure(answer: unknown): unknown {
+  return answer && typeof answer === "object" ? (answer as Record<symbol, unknown>)[ANSWERED_FAILURE] : undefined;
 }
 
 const RESPONSE_WORDS = Symbol.for("molis.work.responseWords");

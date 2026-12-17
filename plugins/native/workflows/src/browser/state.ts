@@ -3,9 +3,7 @@ import { readPages } from "./request.js";
 import { usesBriefPreset } from "../template-fields.js";
 import type { WorkflowLink } from "../model.js";
 import { ruleKey } from "./chain.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkflowsPage } from "./page.js";
-import { toast } from "./toast.js";
 import type { JudgmentChoice, Ready, Station, StationInfo } from "./types.js";
 
 const uiText = globalThis.t;
@@ -52,6 +50,6 @@ export function readyState(page: WorkflowsPage, link: WorkflowLink): Ready {
 export async function loadRules(page: WorkflowsPage, force?: boolean): Promise<JudgmentChoice[]> {
   const { ui } = page;
   if (ui.judgments && !force) return ui.judgments;
-  try { ui.judgments = (await readPages("/judgments", path => page.api<Page<JudgmentChoice>>(path))).items; } catch (error) { ui.judgments = []; toast(page, messageOf(error), "error"); }
+  try { ui.judgments = (await readPages("/judgments", path => page.api<Page<JudgmentChoice>>(path))).items; } catch (error) { ui.judgments = []; page.failure(error); }
   return ui.judgments;
 }

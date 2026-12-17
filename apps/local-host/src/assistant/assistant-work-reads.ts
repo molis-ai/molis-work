@@ -366,7 +366,10 @@ export class AssistantWorkReads {
     return rows.flatMap(row => {
       if (row.receipt?.status !== "pending") return [];
       const review = projectAssistantReview(row.request, titleOf, row.decisions);
-      if (!work.reply_target && !work.archived && row.decisions.approve.available && host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
+      if (!work.reply_target && !work.archived && row.decisions.approve.available) {
+        if (row.request.remember_tool) review.remember_tool = true;
+        else if (host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
+      }
       return [review];
     });
   }

@@ -47,7 +47,6 @@ export type AgentExactDelegationScope = {
   readonly input_json: string;
 } & (
   | { readonly kind: "action-exact"; readonly action: ExactActionReference }
-  | { readonly kind: "mcp-exact"; readonly source_id: string; readonly connection_identity: string; readonly tool: string; readonly tool_digest: string }
   | { readonly kind: "command-exact"; readonly workspace_id: string; readonly workspace_path: string }
 );
 

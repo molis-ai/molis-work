@@ -17,13 +17,39 @@ export interface RoundTool { readonly executor: string; readonly registration: T
 /** The per-turn JSON Schema branches of a round's tools, by tool name (`DynamicTool.parameterBranches`). */
 export type RoundParameterBranches = (name: string) => ReturnType<NonNullable<DynamicTool["parameterBranches"]>>;
 
-/** Every action tool's name starts with this: what tells an action call (recorded at the action exit) from the runtime's own tools. */
-export const MOLIS_ACTION_TOOL_PREFIX = "molis-action-";
-export const agentActionToolName = (ref: ExactActionReference, scope: string) => MOLIS_ACTION_TOOL_PREFIX + scope + "-" + createHash("sha256")
-  .update(JSON.stringify([ref.capability_id, ref.provider_id])).digest("hex").slice(0, 24);
-/** A run's action tools by the name the model calls them: the naming above, for the actions it froze under its scope. */
-export const actionToolRefs = (refs: readonly ExactActionReference[], scope: string): ReadonlyMap<string, ExactActionReference> =>
-  new Map(refs.map(ref => [agentActionToolName(ref, scope), { capability_id: ref.capability_id, provider_id: ref.provider_id }]));
+/**
+ * Every action tool's name starts with this (S-28): what tells an action call (asked before it runs, recorded at the action exit) from the
+ * runtime's own tools, the gateway's and MCP's. No other tool name may start with it.
+ */
+export const ACTION_TOOL_PREFIX = "act__";
+/** The longest tool name every supported protocol accepts (the OpenAI and Anthropic tool APIs both stop at 64 characters). */
+const TOOL_NAME_CHARS = 64;
+/** Enough of the identity digest that two actions of one round never share a name; a clash is refused, never resolved by order. */
+const IDENTITY_HEX = 12;
+
+/**
+ * An action tool's name: the capability in a form the model can read, then a digest of exactly which provider's capability it is. It
+ * depends on that action alone, so reordering the round's tools or adding and removing other providers never renames it, and the same
+ * capability from two providers gets two names. The name is only for choosing: a call is run, reviewed and recorded against the provider
+ * and capability the Host bound to that name.
+ */
+export function agentActionToolName(ref: ExactActionReference): string {
+  const digest = createHash("sha256").update(JSON.stringify([ref.provider_id, ref.capability_id])).digest("hex").slice(0, IDENTITY_HEX);
+  // A capability id is an identifier: keep the characters a tool name may hold, so the model still reads which capability it is.
+  const readable = ref.capability_id.replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, TOOL_NAME_CHARS - ACTION_TOOL_PREFIX.length - 2 - IDENTITY_HEX);
+  return `${ACTION_TOOL_PREFIX}${readable}__${digest}`;
+}
+
+/** A round's action tools by the name the model calls them, for the actions it froze: the one way back from a name to its action. */
+export function actionToolRefs(refs: readonly ExactActionReference[]): ReadonlyMap<string, ExactActionReference> {
+  const byName = new Map<string, ExactActionReference>();
+  for (const ref of refs) {
+    const name = agentActionToolName(ref), held = byName.get(name);
+    if (held && (held.capability_id !== ref.capability_id || held.provider_id !== ref.provider_id)) throw new Error(`Two actions of one round share the tool name ${name}`);
+    byName.set(name, { capability_id: ref.capability_id, provider_id: ref.provider_id });
+  }
+  return byName;
+}
 
 /** The host tool a role grants to suggest: its tool is the round's own (below), not a Prologue system tool. */
 export const SUGGEST_HOST_TOOL = GATEWAY_TOOLS.suggest;
@@ -81,8 +107,8 @@ export function prologueActionTools(
 ) {
   const tools = [...(actions?.tools ?? [])].sort((a, b) => compareCodeUnits(JSON.stringify([a.capability_id, a.provider.provider_id]),
     JSON.stringify([b.capability_id, b.provider.provider_id])));
-  // The SDK retains the first declaration under an id. Fingerprint exactly what it will keep, including the
-  // effect and timeout. A localized label does not create a new tool; a new definition must.
+  // A session's tools are bound again every round (`runtime.sessions.open`), so a changed definition reaches the model under the same name,
+  // and an unchanged set sends the same tools byte for byte (the cached prefix stays).
   const suggests = Boolean(suggest && tools.length);
   const definitions = tools.map(view => {
     const schema = actionSchemaForModel(view.action.input_schema);
@@ -93,12 +119,14 @@ export function prologueActionTools(
       timeoutMs: Math.min(timeoutMs, view.action.execution?.timeout_ms ?? timeoutMs),
     };
   });
-  const scope = createHash("sha256").update(JSON.stringify({ timeoutMs, suggests, symbols, ...(queryGateway && { retry: true }), definitions, identities: tools.map(view => [view.provider.provider_id, view.capability_id]) })).digest("hex").slice(0, 24);
+  const names = actionToolRefs(tools.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })));
+  // Names the round's own suggest and symbol tools: they change with the set of actions they point at, never with their order.
+  const scope = createHash("sha256").update(JSON.stringify({ suggests, symbols, ...(queryGateway && { retry: true }), names: [...names.keys()] })).digest("hex").slice(0, 24);
   const executors: Record<string, ToolRunner> = {};
   const effects = new Map<string, ReturnType<typeof actionEffect>>();
   const contributions = tools.map((view, index) => {
     const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
-    const name = agentActionToolName(reference, scope);
+    const name = agentActionToolName(reference);
     effects.set(name, actionEffect(view));
     const wrapped = view.action.input_schema.type !== "object";
     executors[name] = call => runActionTool(call, runSignal, async execution => {
@@ -118,17 +146,17 @@ export function prologueActionTools(
     contributions.push(changeTool(timeoutMs));
     executors[GATEWAY_TOOLS.change] = changeExecutor(queryGateway, feedback, runSignal, reviews, undefined, results);
   }
-  const names = contributions.map(item => item.registration.name);
-  const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith("molis-action-")).map(item => item.registration.name));
+  const toolNames = contributions.map(item => item.registration.name);
+  const writes = new Set(contributions.filter(item => item.registration.effectKind === "external_send" && item.registration.name.startsWith(ACTION_TOOL_PREFIX)).map(item => item.registration.name));
   const roundTools: readonly RoundTool[] = contributions;
   const prepareReview = async (origin: EffectOrigin | undefined, name: string, args: unknown) => {
-    const view = tools.find(view => agentActionToolName({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, scope) === name);
+    const view = tools.find(view => agentActionToolName({ capability_id: view.capability_id, provider_id: view.provider.provider_id }) === name);
     if (!view || !reviews || actionReads(view)) return;
     const input = view.action.input_schema.type === "object" ? args : (args as Record<string, unknown>).input;
     try { await reviews.prepare(origin, name, args, view, input, actions!.client); }
     catch (error) { throw actionClientFailure(view, error); }
   };
-  return { tools: roundTools, executors, names, scope, prepareReview, writes, effects };
+  return { tools: roundTools, executors, names: toolNames, scope, prepareReview, writes, effects };
 }
 
 /**

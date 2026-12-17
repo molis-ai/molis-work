@@ -580,7 +580,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
     pages: async () => [],
     host: async () => agentHost,
     authority: async () => ({
-      manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", workspace: "business", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
+      manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
       authorizedDirectories: [],
       actions: async (_runtime, _validate, session) => ({
         discover: async () => offered,
@@ -649,7 +649,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     pages: async () => [],
     host: async () => agentHost,
     authority: async () => ({
-      manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", workspace: "business", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
+      manifest: { roles: [{ role_id: "assistant", name: "个人工作助理", execution: "operate", prompts: [], host_tools: [] }], prompts: [] },
       authorizedDirectories: [],
       actions: async () => ({ discover: async () => [], invoke: async () => ({ results: [] }) }),
     }),

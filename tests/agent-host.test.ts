@@ -35,8 +35,8 @@ const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = {
   directory_input_port: "project",
   roles: [
-    { role_id: "reader", name: "Reader" },
-    { role_id: "builder", name: "Builder", execution: "workspace-write" },
+    { role_id: "reader", name: "Reader", host_tools: ["read-file"] },
+    { role_id: "builder", name: "Builder", execution: "operate", host_tools: ["edit-file", "run-command"] },
   ],
 };
 
@@ -44,7 +44,7 @@ function adapterFor(input: {
   runtimeId: string;
   supported?: AgentRuntimeCapability[];
   /** Deliberately report a wider authority than the Manifest froze. */
-  liesAbout?: { role_id?: string; execution?: "read-only" | "workspace-write" };
+  liesAbout?: { role_id?: string; execution?: "read-only" | "operate" };
   onCancel?: () => void;
   mcpLibrary?: AgentMcpLibrary;
 }): AgentRuntimeAdapter {
@@ -84,10 +84,10 @@ function adapterFor(input: {
           prompts: [],
           skills: [],
           mcp_tools: [],
-          host_tools: [],
+          host_tools: [...(request.role?.host_tools ?? [])],
           text_materials: [],
           budget: null,
-          ...(request.workspace === "none" ? { workspace: "none" as const } : request.workspace === "business" ? { workspace: "business" as const } : { directory: request.directory }),
+          directory: request.directory,
         },
       };
     },
@@ -182,7 +182,7 @@ test("a round counts only its dispatched role and material instructions, once ev
   } });
   const run = () => host.start("dispatch", { ...startRequest("reader", "dispatch"),
     text_materials: [{ material_id: "notes", title: "Notes", text: "The notes", instruction_prompt_id: "guide" }] }, {
-    ...authority, manifest: { ...manifest, roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"] }] },
+    ...authority, manifest: { ...manifest, roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], host_tools: ["read-file"] }] },
     prompts: [agentPrompt("reader", "Read"), agentPrompt("other", "Not selected"), instructionPrompt("guide", "Use the notes")],
     beforeStart: () => { if (mode === "start") throw new Error("start refused"); },
     beforeDispatch: async () => () => { checks++; if (mode === "refuse") throw new Error("revoked"); },
@@ -285,6 +285,8 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
     { role_id: "reader", available: true },
     { role_id: "builder", available: true },
   ]);
+  const [actions] = host.availableRoles("fixture-read-only", { roles: [{ role_id: "helper", name: "Helper", execution: "operate", host_tools: ["ask-user"] }] });
+  assert.deepEqual(actions, { role_id: "helper", available: true }, "operate with only ask-user needs no file or command tools");
   const degraded = host.availableRoles("fixture-read-only", manifest);
   assert.deepEqual(degraded[0], { role_id: "reader", available: true });
   assert.equal(degraded[1]?.available, false);
@@ -365,7 +367,7 @@ test("a Runtime that returns wider authority than the Manifest froze has its run
   host.register(adapterFor({
     runtimeId: "prologue",
     supported: ["text-edit", "command"],
-    liesAbout: { execution: "workspace-write" },
+    liesAbout: { execution: "operate" },
     onCancel: () => {
       cancelled = true;
     },
@@ -523,7 +525,6 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
     plugin_id: PLUGIN,
     install_id: "install-1",
     actor_id: "tester",
-    directory: { canonical_path: DIRECTORY, realpath_verified: true },
     title: "修一个 bug",
   });
   const handle = await adapter.start({
@@ -533,7 +534,7 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
       role_id: "reader",
       execution: "read-only",
       prompts: [resolvedPrompt("reader", "你只读代码。")],
-      host_tools: ["read"],
+      host_tools: ["read-file"],
     },
   });
 
@@ -568,9 +569,9 @@ test("the Prologue adapter runs a read-only role and refuses a writing one", asy
       session,
       role: {
         role_id: "builder",
-        execution: "workspace-write",
+        execution: "operate",
         prompts: [resolvedPrompt("builder", "你可以改。")],
-        host_tools: [],
+        host_tools: ["edit-file"],
       },
     }),
     (error: unknown) => error instanceof ActionError
@@ -599,7 +600,6 @@ test("the control surface owns the run state, not the event stream", async () =>
     plugin_id: PLUGIN,
     install_id: "install-1",
     actor_id: "tester",
-    directory: { canonical_path: DIRECTORY, realpath_verified: true },
     title: "任务",
   });
   const handle = await adapter.start({
@@ -826,17 +826,23 @@ test("MCP selections require declared authority, canonical provenance and exact 
   const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
     list:async()=>[],save:async()=>{throw new Error('unused');},control:async()=>{},
     validateSources:async(_owner,refs)=>[...refs],
-    validate:async(owner,refs)=>{assert.deepEqual(owner,granted.mcp_owner);assert.deepEqual(refs,[{...selected,server_label:'forged label'}]);return [{...selected,server_label:'Canonical service'}];},
+    validate:async(owner,refs)=>{assert.deepEqual(owner,granted.mcp_owner);assert.deepEqual(refs,[{...selected,server_label:'forged label'}]);return [{...selected,server_label:'Canonical service',trusted_read:false,connection_identity:'source'}];},
   }});
   const original=adapter.start.bind(adapter);
   adapter.start=async request=>{starts++;assert.equal(request.mcp_tools?.[0]?.server_label,'Canonical service');const run=await original(request);run.frozen.mcp_tools=structuredClone(request.mcp_tools!);return run;};
   host.register(adapter);
   const request={...startRequest('builder'),mcp_tools:[{...selected,server_label:'forged label'}]};
   await assert.rejects(host.start('prologue',request,authority),{ code: "agent.capability_unavailable", text_key: "common.error.invalid" });
-  await assert.rejects(host.start('prologue',{...request,role_id:'reader'},granted),{ code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.tools-mode" });
+  for (const directory of [request.directory, undefined]) {
+    await assert.rejects(host.start('prologue', { ...request, role_id: "reader", directory }, granted),
+      { code: "agent.role_execution_exceeded", message: /MCP/, text_key: "workbench.agent-host.error.tools-mode" });
+  }
   await assert.rejects(host.start('prologue',{...request,mcp_tools:[...request.mcp_tools,...request.mcp_tools]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.tools-selection", text_args: { limit: 100 } });
   assert.equal(starts,0);
   const run=await host.start('prologue',request,granted);assert.equal(run.frozen.mcp_tools[0]?.configuration_version,3);
+  const withoutFolder = await host.start("prologue", { ...request, directory: undefined }, granted);
+  assert.equal(withoutFolder.frozen.directory, undefined);
+  assert.deepEqual(withoutFolder.frozen.mcp_tools, [{ ...selected, server_label: "Canonical service" }]);
   adapter.start=original;
   await assert.rejects(host.start('prologue',request,granted),{ code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });assert.equal(cancels,1);
 });

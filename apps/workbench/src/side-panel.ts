@@ -139,9 +139,8 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
 /* The column stands between the top strip and the bottom bar, the work gives way to it (styles/workbench-frame.ts owns the room),
  * and each block is a small sheet of its own. At 760 and under it lies beneath the work instead, one block at a time. */
 export const SIDE_PANEL_STYLES = String.raw`
-html body.immersive-workbench .mw-side-column{position:fixed;z-index:10;top:var(--side-top);right:var(--frame-gap);bottom:var(--side-bottom);width:var(--side-panel-width,320px);animation:side-column-in var(--dur-arrive) var(--ease-quint)}
+html body.immersive-workbench .mw-side-column{position:fixed;z-index:10;top:var(--side-top);right:var(--frame-gap);bottom:var(--side-bottom);width:var(--side-panel-width,320px)}
 html body.immersive-workbench .mw-side-column[hidden]{display:none}
-@keyframes side-column-in{from{opacity:0;transform:translateX(16px)}}
 .mw-side-column .mw-side-block{min-height:230px}
 .mw-side-column .mw-side-block[data-folded]{min-height:46px}
 .mw-side-column .mw-side-block[hidden]{display:none}
@@ -169,7 +168,7 @@ body.is-side-resizing{cursor:col-resize;user-select:none}
  .mw-side-column .mw-side-block{flex:1 1 auto}
  .side-panel-divider{display:none}
 }
-@media(prefers-reduced-motion:reduce){html body.immersive-workbench .mw-side-column{animation:none}.side-panel-divider::after{transition:none}}
+@media(prefers-reduced-motion:reduce){.side-panel-divider::after{transition:none}}
 `.replace(/\n\s*/g, "");
 
 export const SIDE_PANEL_SCRIPT = readFileSync(new URL("./side-arrival.js", import.meta.url), "utf8").trim();

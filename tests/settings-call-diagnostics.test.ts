@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
+import { readErrorWord, readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // W3-01 F: 设置 › 诊断 looks a call up by its 诊断编号, and the call history shows the id of each row. The pages are served by the real Host
@@ -213,6 +213,26 @@ test("the call history shows the id of every row with a copy button, 未执行 f
     assert.match(byId(A), /诊断编号 a1b2c3d4/);
     assert.match(history, /href="\/settings\/diagnostics[^"]*"/, "and the page says where to look an id up");
     assert.deepEqual(idsOf(await read("/settings/history")), [D]);
+  });
+});
+
+test("104-2 a call row names its action and provider in the page's language, from the words it kept, on both call views", { timeout: 60_000 }, async () => {
+  await withPages(async ({ read, projectId, record }) => {
+    // An action and provider that name their words (`title_text`), and a Host action whose words the platform's library holds.
+    record(A, "test.fixture.write", "保存设置", refused, {}, { provider_title: "要求、证据与认可",
+      words: { title_text: { key: "workbench.periodic-tasks.project-schedules" }, provider: { kind: "system", title_text: { owner: "workbench", key: "workbench.provider.acceptance" } } } });
+    record(B, "agent.evidence.check", "Check command receipts", refused, {}, { provider_id: "platform", provider_title: "", words: { provider: { kind: "system" } } });
+    for (const path of ["/settings/diagnostics", `/settings/history?project=${projectId}`]) {
+      for (const locale of ["zh", "en"] as const) {
+        const rows = rowsOf(await read(path, locale));
+        const row = (id: string) => rows.find(item => item.includes(`data-molis-call-id="${id}"`))!;
+        assert.match(row(A), new RegExp(`<strong>${readWorkbenchText("workbench.periodic-tasks.project-schedules", locale)}</strong>`), `${path} ${locale}`);
+        assert.ok(row(A).includes(readWorkbenchText("workbench.provider.acceptance", locale)), `${path} ${locale}: the provider in the page's language`);
+        assert.ok(row(B).includes(`<strong>${readWorkbenchText("workbench.capability-library.platform--agent-evidence-check.title", locale)}</strong>`), `${path} ${locale}`);
+      }
+      // The words it was recorded in stay only where no key says otherwise.
+      assert.doesNotMatch(rowsOf(await read(path, "en")).join(""), /保存设置|要求、证据与认可/u, path);
+    }
   });
 });
 

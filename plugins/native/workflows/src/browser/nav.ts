@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import { drawFlow } from "./flow.js";
 import { drawList } from "./list.js";
@@ -59,7 +59,13 @@ export function setMode(page: WorkflowsPage, mode: Mode) {
 
 export async function loadList(page: WorkflowsPage) {
   try { adoptList(page, await readList(page)); }
-  catch (error) { page.listEl.innerHTML = `<p class="wf-error">${esc((error as Error).message)}</p>`; }
+  catch (error) {
+    if (isAbort(error)) return;
+    const line = document.createElement("p");
+    line.className = "wf-error";
+    molisWorkRequest.show(line, error, uiText.text("workflows.error.request"), { retry: () => void loadList(page) });
+    page.listEl.replaceChildren(line);
+  }
 }
 
 /** The list from its start again, at least as many rows as already shown, so reading again never takes rows away. */
@@ -116,11 +122,11 @@ export function onModelReady(page: WorkflowsPage) {
 }
 
 /** The workflow can no longer be read: back to the list, with a note saying why when there is one. */
-export function leaveUnreadable(page: WorkflowsPage, id: string, note: string | null) {
+export function leaveUnreadable(page: WorkflowsPage, id: string, error: unknown) {
   const { ui, root } = page;
   root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
   ui.workflow = null; ui.instance = null; ui.returnTo = null; remember(page); setMode(page, "list"); drawList(page);
-  if (note) { const el = required(root, "[data-wf-gone]"); el.textContent = note; el.hidden = false; }
+  if (error) { const el = required(root, "[data-wf-gone]"); molisWorkRequest.show(el, error, uiText.text("workflows.flow.gone")); el.hidden = false; }
 }
 
 export async function showFlow(page: WorkflowsPage, id: string, { keepInstance = false, revision = ++page.navId } = {}): Promise<Flow | undefined> {

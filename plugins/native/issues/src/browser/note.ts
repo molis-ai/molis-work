@@ -5,11 +5,11 @@ const say = globalThis.say;
 const t = globalThis.t;
 
 /** The page can retain an unbounded original refusal or question alongside its own stable words. */
-export type IssueNote = string | { text: OwnedTextRef; models?: true } | { reply: string; json_invalid?: true; truncated?: true };
+export type IssueNote = string | { text: OwnedTextRef } | { reply: string; json_invalid?: true; truncated?: true };
 
-export function issueNote(key: string, options?: { question?: string; models?: true }): IssueNote {
+export function issueNote(key: string, options?: { question?: string }): IssueNote {
   const args = options?.question === undefined ? undefined : [{ kind: "text" as const, name: "question", text: options.question }];
-  return { text: { owner: "1af96624-4c5a-46a1-a53e-e5e5c6fdb973", key, args }, models: options?.models };
+  return { text: { owner: "1af96624-4c5a-46a1-a53e-e5e5c6fdb973", key, args } };
 }
 
 export function issueNoteText(note: IssueNote | undefined, missingShots?: boolean): string {

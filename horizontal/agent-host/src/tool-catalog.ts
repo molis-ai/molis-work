@@ -1,4 +1,4 @@
-import { BUSINESS_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { CONVERSATION_HOST_TOOLS, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { STEP_PROGRESS_TOOL, STEP_TOOLS } from "./execution-plan.js";
@@ -6,7 +6,7 @@ import { FIND_SYMBOL_TOOL } from "./code-intelligence/symbol-tools.js";
 
 // Every tool an Agent round can be given, in one place (specs/capability-pack/contract-design.md §5): the names roles' `host_tools`
 // use, where each comes from, and the runtime's own name for it. Groups already named elsewhere (the capability gateway, the step
-// tools, the business tools) are read from there, not written again; a role naming anything else is refused (`agent.role_tool_unknown`).
+// tools, the conversation tools) are read from there, not written again; a role naming anything else is refused (`agent.role_tool_unknown`).
 
 export interface AgentToolEntry {
   /** The name roles' `host_tools` use. */
@@ -20,6 +20,10 @@ export interface AgentToolEntry {
   unasked?: true;
   /** Works on the task board (reads or reports a step, waits, hands work out): a round holding it is told how the board is used (`taskboard-prompt.ts`). */
   board?: true;
+  /** Works in the round's folder: offered only to a round that was given one. */
+  folder?: true;
+  /** The Runtime capability it needs beyond reading (`AgentRuntimeCapabilityMatrix`). */
+  needs?: "text-edit" | "command";
   /** A short catalog summary. Tools sent to a model have their own registered descriptions. */
   description: string;
 }
@@ -28,13 +32,14 @@ export interface AgentToolEntry {
 export const AGENT_RUNTIME = { package: "@prologue/sdk", version: "0.1.0-rc.4" } as const;
 
 
-type Marks = { unasked?: true; board?: true };
-const marks = (more: Marks): Marks => ({ ...(more.unasked ? { unasked: true } : {}), ...(more.board ? { board: true } : {}) });
+type Marks = { unasked?: true; board?: true; folder?: true; needs?: "text-edit" | "command" };
+const marks = (more: Marks): Marks => ({ ...(more.unasked ? { unasked: true } : {}), ...(more.board ? { board: true } : {}),
+  ...(more.folder ? { folder: true } : {}), ...(more.needs ? { needs: more.needs } : {}) });
 const runtime = (name: string, writes: boolean, description: string, more: { runtime_name?: string; origin?: KitToolOrigin } & Marks = {}): AgentToolEntry =>
   ({ name, origin: more.origin ?? "runtime", runtime_name: more.runtime_name ?? name, writes, description, ...marks(more) });
 const host = (name: string, origin: KitToolOrigin, writes: boolean, description: string, more: Marks = {}): AgentToolEntry => ({ name, origin, writes, description, ...marks(more) });
 
-const BUSINESS: Record<(typeof BUSINESS_HOST_TOOLS)[number], { writes: boolean; description: string } & Marks> = {
+const CONVERSATION: Record<(typeof CONVERSATION_HOST_TOOLS)[number], { writes: boolean; description: string } & Marks> = {
   "ask-user": { writes: false, description: "Ask the person a question and wait for the answer." },
   "update-todo": { writes: false, description: "Keep this round's own todo list." },
   "find-tools": { writes: false, description: "Look up the full schema of a tool offered by name only." },
@@ -54,24 +59,24 @@ const SUBAGENT: Record<string, { writes: boolean; description: string } & Marks>
 };
 
 export const AGENT_TOOLS: readonly AgentToolEntry[] = [
-  runtime("read-file", false, "Read a file in the round's directory.", { runtime_name: "read" }),
-  runtime("list", false, "List a directory in the round's directory."),
-  runtime("search", false, "Search the files of the round's directory."),
-  runtime("write", true, "Write a file in the round's directory."),
-  runtime("edit-file", true, "Edit part of a file in the round's directory.", { runtime_name: "edit" }),
-  runtime("run-command", true, "Run a command in the round's directory and wait for it."),
-  runtime("start-command", true, "Start a command in the background."),
-  runtime("command-output", false, "Read a background command's output.", { unasked: true }),
-  runtime("command-stop", true, "Stop a background command."),
-  runtime("await-commands", false, "Wait for background commands to finish.", { unasked: true }),
+  runtime("read-file", false, "Read a file in the round's directory.", { runtime_name: "read", folder: true }),
+  runtime("list", false, "List a directory in the round's directory.", { folder: true }),
+  runtime("search", false, "Search the files of the round's directory.", { folder: true }),
+  runtime("write", true, "Write a file in the round's directory.", { folder: true, needs: "text-edit" }),
+  runtime("edit-file", true, "Edit part of a file in the round's directory.", { runtime_name: "edit", folder: true, needs: "text-edit" }),
+  runtime("run-command", true, "Run a command in the round's directory and wait for it.", { folder: true, needs: "command" }),
+  runtime("start-command", true, "Start a command in the background.", { folder: true, needs: "command" }),
+  runtime("command-output", false, "Read a background command's output.", { unasked: true, folder: true }),
+  runtime("command-stop", true, "Stop a background command.", { folder: true, needs: "command" }),
+  runtime("await-commands", false, "Wait for background commands to finish.", { unasked: true, folder: true }),
   runtime("list-mcp-resources", false, "List the resources the round's MCP servers offer."),
   runtime("read-mcp-resource", false, "Read one resource of the round's MCP servers."),
   // 代码理解：官方编码包声明的工具，执行器由宿主按人配置的语言服务器提供（code-intelligence）。
-  runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL }),
-  ...Object.entries(BUSINESS).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "business", ...more })),
+  runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL, folder: true }),
+  ...Object.entries(CONVERSATION).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "conversation", ...more })),
   ...Object.entries(SUBAGENT).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "subagent", ...more })),
-  // board-open is already in the business set (any round may take up a cell); a plan round needs it too, so it is listed once.
-  ...STEP_TOOLS.filter(name => !(name in BUSINESS)).map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
+  // board-open is already in the conversation set (any round may take up a cell); a plan round needs it too, so it is listed once.
+  ...STEP_TOOLS.filter(name => !(name in CONVERSATION)).map(name => runtime(name, name !== "board-read", name === "board-read" ? "Read the conversation's task board, or another board the round may read." : "Report progress on the cells the round holds.",
     { origin: "plan-step", board: true, ...(name === "board-read" ? {} : { unasked: true as const }) })),
   host(STEP_PROGRESS_TOOL, "plan-step", true, "Record intermediate progress on the confirmed plan step this round holds.", { board: true }),
   host(SUBMIT_RESULT_TOOL, "role-result", false, "Submit this round's result using its role's schema."),
@@ -149,6 +154,16 @@ const BOARD_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => ent
 /** Whether a round offered these tools works on the task board, and so is told how the board is used. */
 export function worksOnBoard(tools: readonly string[]): boolean {
   return tools.some(name => BOARD_TOOLS.has(name));
+}
+
+/** Whether a role's tool works in the round's folder, so it is offered only to a round that was given one. */
+export function worksInFolder(tool: string): boolean {
+  return BY_NAME.get(tool)?.folder === true;
+}
+
+/** The Runtime capabilities a set of tools needs beyond reading: editing text files, running commands. */
+export function runtimeCapabilitiesFor(tools: readonly string[]): ReadonlyArray<"text-edit" | "command"> {
+  return [...new Set(tools.flatMap(tool => { const needs = BY_NAME.get(tool)?.needs; return needs ? [needs] : []; }))];
 }
 
 /** The entry for a role's tool name; none for a name outside the set. */

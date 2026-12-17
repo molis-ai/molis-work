@@ -4,13 +4,11 @@ import type { WorkflowActionStep } from "../model.js";
 import { WORKFLOW_PAYLOAD_FIELDS, tokenLabel } from "../template-fields.js";
 import { ruleKey } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { copy, ico, settle, uid } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
 import { fitPop, markOpen, placePop } from "./popover.js";
 import { chainOf, saveFlow } from "./save.js";
 import { insertStn } from "./chain.js";
-import { toast } from "./toast.js";
 import type { ActionChoice, StepDraft } from "./types.js";
 
 const uiText = globalThis.t;
@@ -19,7 +17,7 @@ const uiText = globalThis.t;
 export async function loadActions(page: WorkflowsPage): Promise<ActionChoice[]> {
   const { ui } = page;
   if (ui.actionSteps) return ui.actionSteps;
-  try { ui.actionSteps = (await readPages("/steps/actions", path => page.api<Page<ActionChoice>>(path))).items; } catch (error) { ui.actionSteps = []; toast(page, messageOf(error), "error"); }
+  try { ui.actionSteps = (await readPages("/steps/actions", path => page.api<Page<ActionChoice>>(path))).items; } catch (error) { ui.actionSteps = []; page.failure(error); }
   return ui.actionSteps;
 }
 

@@ -1,6 +1,6 @@
 import { admitFiles, showAdmissionError } from "./admit.js";
 import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closest } from "./dom.js";
 import { submitComposer } from "./composer.js";
 import { copyFiles } from "./clips.js";
@@ -51,7 +51,7 @@ function installStrip(page: ShelfPage): void {
       await copyFiles(page, [page.selected]);
     } catch (error) {
       if (!lifetime.alive) return;
-      page.stickyHint = messageOf(error);
+      if (!isAbort(error)) page.stickyHint = { error };
       renderBar(page, page.lastBarKind);
     }
   });

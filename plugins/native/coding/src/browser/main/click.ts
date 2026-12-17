@@ -1,4 +1,3 @@
-import { errorMessage } from "../dom.js";
 import { GOAL_CLICKS } from "./click-goals.js";
 import { NAVIGATION_CLICKS } from "./click-navigation.js";
 import { RECOVERY_CLICKS } from "./click-recovery.js";
@@ -25,7 +24,7 @@ export async function onClick(page: Page, event: MouseEvent) {
     const rule = RULES.find(([selector]) => target.matches(selector));
     if (rule) await rule[1](page, target, event);
   } catch (error) {
-    status(page, errorMessage(error), true);
+    status(page, { error });
     controls(page);
   }
 }

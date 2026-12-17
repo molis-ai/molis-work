@@ -28,7 +28,7 @@ const sse = (id: string, turn: ScriptedTurn) => {
 
 /** A plugin's one role that reads and writes files and runs commands in its project folder. */
 const runner = {
-  manifest: { roles: [{ role_id: "runner", name: "Runner", execution: "workspace-write" as const, prompts: ["base", "runner"], host_tools: ["read-file", "write", "run-command"] }] },
+  manifest: { roles: [{ role_id: "runner", name: "Runner", execution: "operate" as const, prompts: ["base", "runner"], host_tools: ["read-file", "write", "run-command"] }] },
   prompts: [agentPrompt("base", "Run the requested checks.", { layer: "base" }), agentPrompt("runner", "Run each command you are asked to.", { layer: "role" })],
 };
 
@@ -74,7 +74,7 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
       const folder = { workspace_id: workspace, canonical_path: directory };
       const directories = { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: false };
       script.push(...turnsToRun);
-      const session = await current.adapter.createSession({ ...owner, directory: location, title: task });
+      const session = await current.adapter.createSession({ ...owner, title: task });
       const handle = await current.host.start("prologue", { ...owner, session, directory: location, role_id: "runner", task },
         { ...runner, authorizedDirectories: [directory], directories, ...hooks });
       return handle.ref;

@@ -37,19 +37,19 @@
     "status": 404,
     "type": "application/json",
     "code": "actions.missing",
-    "text_key": "workbench.request.that-molis-work-project-was-not-found"
+    "text_key": "workbench.project-navigation.page-not-found"
   },
   "GET /plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8 (page)": {
     "status": 404,
     "type": "application/json",
     "code": "actions.missing",
-    "text_key": "workbench.request.that-molis-work-project-was-not-found"
+    "text_key": "workbench.project-navigation.page-not-found"
   },
   "GET /plugins/no-such-plugin (page)": {
     "status": 404,
     "type": "application/json",
     "code": "actions.missing",
-    "text_key": "workbench.request.that-molis-work-project-was-not-found"
+    "text_key": "workbench.project-navigation.page-not-found"
   },
   "GET /api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-operation": {
     "status": 400,
@@ -67,7 +67,7 @@
     "status": 404,
     "type": "application/json",
     "code": "actions.missing",
-    "text_key": "workbench.request.that-molis-work-project-was-not-found"
+    "text_key": "workbench.project-navigation.page-not-found"
   },
   "GET /settings (page)": {
     "status": 302,
@@ -500,6 +500,15 @@
     "type": "application/json",
     "code": "actions.input_invalid",
     "error": "请填写「object」。"
+  },
+  "POST <project>/api/publishing/preview": {
+    "status": 200,
+    "type": "application/json",
+    "keys": [
+      "items",
+      "kinds",
+      "projects"
+    ]
   },
   "GET <project>/api/contextual/surfaces": {
     "status": 200,

@@ -152,9 +152,9 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   // What each round asked the Host for: a delegated work never gets the person's side panel browser.
-  const starts: Array<{ task: string; browser?: false; queued?: unknown }> = [];
+  const starts: Array<{ task: string; queued?: unknown; sidePanel?: true }> = [];
   const start = host.start.bind(host);
-  host.start = (async (runtime, input, authority) => { starts.push(input as never); return start(runtime, input, authority); }) as typeof host.start;
+  host.start = (async (runtime, input, authority) => { starts.push({ ...input, ...(authority?.sidePanel ? { sidePanel: authority.sidePanel } : {}) } as never); return start(runtime, input, authority); }) as typeof host.start;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
     authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
@@ -176,8 +176,9 @@ test("a work hands an independent part to a work of its own, waits for it, reads
     assert.ok(!childTools[0]!.includes("delegate-work") && !childTools[0]!.includes("check-delegated-work"), "a delegated work does not delegate further");
     // The hand-off fills the context. The SDK compacts before the parent asks for its child's result.
     assert.deepEqual(done.rounds[0]!.activity.map(item => item.verb), ["delegate", "compact", "delegate-check"]);
-    assert.equal(starts[0]!.browser, undefined, "the person's own work may use the side panel browser");
-    assert.ok(starts.length > 1 && starts.slice(1).every(input => input.browser === false), "the delegated work starts without it");
+    // The side panel is a grant the Assistant gives its own conversation's round; a delegated work's round is not given it.
+    assert.equal(starts[0]!.sidePanel, true, "the person's own work may use the side panel browser");
+    assert.ok(starts.length > 1 && starts.slice(1).every(input => input.sidePanel === undefined), "the delegated work starts without it");
     assert.ok(starts.every(input => input.queued === "carry"), "RC-06: each round takes the words its session kept from a round that had just ended");
     await service.list();
     assert.deepEqual(service.notices.notices(null).filter(notice => notice.work_id === child.work.work_id), [], "a delegated work reports to its parent, not to the person");
@@ -281,7 +282,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     const child = store.create({ actor_id: "web-user", title: "早先的子任务", scope: parent.work.scope.project_id, origin: { surface: "assistant", title: `「${parent.work.title}」委托` }, project_ref: project,
       delegated_by: { taskboard_id: store.get("web-user", parent.work.work_id).taskboard_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
     const session = await host.createSession("prologue", { project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "web-user",
-      title: child.title, workspace: "business", role_id: "assistant" }, await assistantRoundActions(local, child, () => new Set()));
+      title: child.title, role_id: "assistant" }, await assistantRoundActions(local, child, () => new Set()));
     store.update("web-user", child.work_id, null, { session_id: session.session_id });
     await service.delegation(store.get("web-user", parent.work.work_id))!.follow_up(child.work_id, "接着把这一部分做完");
     await until(async () => (await service.read(child.work_id)).work.state === "completed", "sub-task completion");
@@ -962,7 +963,7 @@ test("SAI-05/08: an admitted stop fences new input; its replay cannot stop a new
   } finally { first.resolve(); second.resolve(); release.resolve(); await f.close(); }
 });
 
-test("SAI-01/02/04/09: the actual Assistant business role dispatches SDK children and continues only its owned child", { timeout: 60_000 }, async t => {
+test("SAI-01/02/04/09: the actual Assistant role dispatches SDK children and continues only its owned child", { timeout: 60_000 }, async t => {
   const childBodies: string[] = [];
   const f = await delegationFixture(t, [() => {
     const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);

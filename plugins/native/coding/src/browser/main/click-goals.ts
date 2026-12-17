@@ -1,4 +1,4 @@
-import { errorMessage } from "../dom.js";
+import { showFailure } from "../dom.js";
 import type { ClickRule } from "./click-types.js";
 import { loadGoals, openGoals, renderGoalPreview } from "./goals.js";
 import { api } from "./request.js";
@@ -55,7 +55,7 @@ export const GOAL_CLICKS: readonly ClickRule[] = [
       q<HTMLButtonElement>("[data-coding-goal-save]").disabled = false;
     } catch (error) {
       if (!lifetime.alive) return;
-      if (ticket === s.goalTicket && reading === s.goalReading) q("[data-coding-goal-error]").textContent = errorMessage(error);
+      if (ticket === s.goalTicket && reading === s.goalReading) showFailure(q("[data-coding-goal-error]"), error);
     }
   }],
 ];

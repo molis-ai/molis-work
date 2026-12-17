@@ -1,9 +1,11 @@
 import { clearResultSelection, currentResult, selectResult, type DiffResult, type ResultSelection } from "./result-selection.js";
+import { drawComparison } from "./comparison.js";
+import type { DiffView } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { diffState, request, sayRefusal, showReviews } from "./page.js";
 import type { GitPage } from "./page.js";
 import { loadResults } from "./results.js";
-import type { DiffAnswer, HtmlAnswer, Selected } from "./types.js";
+import type { DiffAnswer, Selected } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -20,10 +22,10 @@ function title(page: GitPage, item: Selected): void {
 /** Shows the diff that was read and kept, with the action that stages or unstages it. */
 export async function fixed(page: GitPage, item: Selected, selection: ResultSelection & DiffResult): Promise<void> {
   const { q, action, diffNotice } = page;
-  const value = await diffState<HtmlAnswer>(page, item.reference);
+  const value = await diffState<{ view: DiffView }>(page, item.reference);
   if (!currentResult(page, selection)) return;
   title(page, item);
-  setContentHtml(q("[data-git-diff]"), value.html || "");
+  setContentHtml(q("[data-git-diff]"), drawComparison(value.view, item));
   diffNotice.textContent = uiText.text("git.diff.as-read", { version: item.version });
   await showReviews(page);
   if (!currentResult(page, selection)) return;

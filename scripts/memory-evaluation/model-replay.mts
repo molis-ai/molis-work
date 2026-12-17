@@ -15,7 +15,7 @@ export const MEMORY_MODEL_CALIBRATION = {
   maxRequestBytes: 12000,
   maxDurationMs: 90_000,
 } as const;
-const manifest: AgentManifest = { roles: [{ role_id: "reader", name: "记忆机制校准", workspace: "none", execution: "read-only", host_tools: [], prompts: [] }] };
+const manifest: AgentManifest = { roles: [{ role_id: "reader", name: "记忆机制校准", execution: "read-only", host_tools: [], prompts: [] }] };
 type ModelPorts = Pick<PrologueNodeAdapterOptions, "modelConfiguration" | "resolveCredential">;
 type Environment = Awaited<ReturnType<typeof memoryEvaluationEnvironment>>;
 
@@ -57,8 +57,8 @@ export async function runMemoryEvaluationTask(env: Environment, arm: EvaluationA
       } catch (error) { recallFailure = error instanceof Error ? error.message : String(error); throw error; }
       finally { recallLatencyMs = performance.now() - recallStarted; }
     } };
-    const session = await env.host.createSession("prologue", { ...owner, workspace: "none", role_id: "reader", title: item.id }, authority);
-    const handle = await env.host.start("prologue", { ...owner, session, workspace: "none", role_id: "reader", task: item.request.query ?? "", budget: {
+    const session = await env.host.createSession("prologue", { ...owner, role_id: "reader", title: item.id }, authority);
+    const handle = await env.host.start("prologue", { ...owner, session, role_id: "reader", task: item.request.query ?? "", budget: {
       max_turns: 1, max_output_tokens: MEMORY_MODEL_CALIBRATION.maxOutputTokens, max_total_tokens: MEMORY_MODEL_CALIBRATION.maxTokensPerRun, max_duration_ms: MEMORY_MODEL_CALIBRATION.maxDurationMs,
     } }, authority);
     const outcome = await ended(env, handle, observationTimeoutMs, started);

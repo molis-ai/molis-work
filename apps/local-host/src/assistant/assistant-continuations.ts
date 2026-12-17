@@ -2,7 +2,7 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
+import { type AssistantSendInput, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -109,7 +109,7 @@ export class AssistantContinuations {
       : view?.continuation && ["blocked", "needs-reconciliation"].includes(view.continuation.state) ? "needs-check" : fallback;
   }
   /** A user Send invalidates a start being prepared, even before its first await. Its SDK wait is withdrawn separately. */
-  begin(work: StoredWork, text?: string, writeDraft = true) {
+  begin(work: StoredWork, text?: string, options?: { writeDraft: boolean; target?: AssistantSendInput["target"] }) {
     // Re-asking an old card is never an instruction to replace a send in progress.
     if (text === undefined && this.inputs.has(work.work_id)) throw reaskBusy();
     const token = Symbol(); this.inputs.set(work.work_id, token);
@@ -118,10 +118,10 @@ export class AssistantContinuations {
     const end = () => { if (current()) this.inputs.delete(work.work_id); this.end(work.work_id); };
     try {
       const before = work.continuation_hold;
-      // A re-ask brings the question's saved fields, not new composer words.
-      // Only acceptance may lift the previous pause or stop. A refusal leaves it intact.
-      const updated = text === undefined ? work : this.ports.store.update(this.ports.actorId, work.work_id, null,
-        { ...(writeDraft ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
+      // A re-ask or an answer belongs to one question. A refusal must not pause a different
+      // turn or erase its review. Only acceptance may lift the previous hold.
+      const updated = text === undefined || options?.target === "answer" ? work : this.ports.store.update(this.ports.actorId, work.work_id, null,
+        { ...(options?.writeDraft !== false ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
       const settle = (to: StoredWork["continuation_hold"]) => {
         if (current() && updated.continuation_hold !== to
           && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === updated.continuation_hold)

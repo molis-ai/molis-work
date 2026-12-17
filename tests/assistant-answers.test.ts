@@ -607,6 +607,12 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   }, "folder question");
   const [question] = round.awaiting_input;
   const answer = { run_id: round.run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision };
+  // A stale composer cannot submit words to the folder chooser or switch to a supplement.
+  await assert.rejects(service.send({ work_id: ask.work.work_id, request_id: "req-folder-text", text: "Venue", target: "answer",
+    answer_to: { ...answer, pending_revision: question!.pending_revision! } }, caller), { code: "assistant.stale" });
+  const waiting = (await service.read(ask.work.work_id)).work;
+  assert.equal(waiting.state, "waiting-input", "a rejected answer cannot pause the pending question");
+  assert.equal(waiting.draft, "Venue", "the unsent words remain a draft");
   await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "unlinked" }, caller), { code: "assistant.scope" });
   await service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller);
   const result = await until(async () => {

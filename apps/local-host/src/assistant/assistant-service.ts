@@ -351,7 +351,7 @@ export class AssistantService {
       if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
       if (created && input.executor_session_id) work = await adoptSession(this.store, this.actorId, work, await this.dispatcher.executorOf(work), input.executor_session_id, assertInput);
       if ((!author || input.reask !== undefined) && work.executor.kind === "assistant") {
-        inputHold = this.continuations.begin(work, input.reask === undefined ? text : undefined, draftCurrent());
+        inputHold = this.continuations.begin(work, input.reask === undefined ? text : undefined, { writeDraft: draftCurrent(), target: input.target });
         work = inputHold.work; savedDraft = work.draft_revision;
         // A newer draft can supersede preparation, never an accepted turn. The
         // original caller, assignment, work lifetime and authority still apply.

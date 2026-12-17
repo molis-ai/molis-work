@@ -1,5 +1,5 @@
 import { handoffFacts, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
-import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantGateway } from "./fixtures/assistant-gateway.js";
 import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-round-start.js";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -567,6 +567,8 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
     return view.rounds.length === 2 && view.work.state === "completed" ? view : undefined;
   }, "folder continuation");
   assert.equal(result.rounds.at(-1)?.folder?.name, "Venue");
+  const preview = await service.handoff.preview(ask.work.work_id, project.project_id);
+  assert.ok(!preview.facts.some(fact => fact.text.includes("Venue")), "a folder choice is not a decision for the successor");
   assert.ok(JSON.stringify(requests[6].messages).includes("available-seat-83"));
   await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
 });
@@ -606,17 +608,22 @@ test("the SDK successor starts with just the selected facts, and replay opens th
   const original = "核对  场次 🟢";
   const source = (await service.send({ text: original, request_id: "handoff-source" }, caller)).work.work_id;
   await completed(source);
+  await service.rename(source, "Festival programme");
+  await service.continuations.stepGate.set(source, true);
   const prior = await service.handoff.preview(source, project.project_id);
   await service.send({ work_id: source, text: "skip-me-52", request_id: "handoff-next" }, caller);
   const old = await completed(source);
   const control = { beforeEffect() {}, assertCurrent() {} };
   await assert.rejects(service.handoff.start(source, project.project_id, { revision: prior.revision, omit: [] }, control), { code: "assistant.stale" });
   const preview = await service.handoff.preview(source, project.project_id);
+  assert.deepEqual(preview.facts.find(f => f.text === "skip-me-52"), { kind: "later", text: "skip-me-52" });
   const choice = { revision: preview.revision, omit: [preview.facts.findIndex(f => f.text === "skip-me-52")] };
   const next = await service.handoff.start(source, project.project_id, choice, control);
   assert.deepEqual(await service.handoff.start(source, project.project_id, choice, control), next);
   const fresh = await service.read(next.work_id);
   assert.notEqual(fresh.work.session_id, old.work.session_id);
+  assert.equal(fresh.work.ask_each_step, true);
+  assert.equal(fresh.work.title, "Festival programme");
   assert.deepEqual(fresh.handoff, [{ kind: "request", text: original }]);
   assert.equal((await service.read(source)).work.archived, true);
   await service.send({ work_id: next.work_id, text: "继续。", request_id: "handoff-continue" }, caller);
@@ -627,21 +634,42 @@ test("the SDK successor starts with just the selected facts, and replay opens th
   assert.ok(!request.includes("obsolete-plan-31"));
 });
 
-test("handoff facts keep corrections and unresolved actions even if the caller tries to drop them", () => {
-  const view = {
-    rounds: [{ run_id: "one", text: "Check the programme", turns: [
-      { text: "Edit the guide", steer: { id: "b", source: "person", state: "read" } },
-      { text: "Use Sunday", steer: { about: "a", source: "person", state: "read" } },
-      { text: "Only check, no edits", steer: { about: "b", source: "person", state: "applied" } },
-    ], activity: [{ verb: "file-change", state: "completed", target: "entry.md" }], steps: [{ text: "Edit the guide", state: "pending" }] },
-    { run_id: "two", turns: [{ text: "Ignore the time", steer: { about: "a", source: "person", state: "withdrawn" } }], activity: [{ verb: "ask", state: "completed", answer: "East gate" }],
-      steps: [{ text: "Replace the guide", state: "abandoned" }, { text: "Check English", state: "pending" }] }],
-    reviews: [{ summary: "Send reminder" }], unsettled: [{ state: "pending", title: "Venue mail" }], cards: [],
-  } as unknown as AssistantWorkView;
-  const facts = handoffFacts(view, new Set(["one"]));
+test("handoff keeps the latest correction to each ledger input and requires only live approvals and checks", { timeout: 45_000 }, async t => {
+  const gate = Promise.withResolvers<Response>();
+  const f = await assistantGateway(t, [() => gate.promise]);
+  t.after(async () => { gate.resolve(reply()); await f.close(); });
+  const { service, project } = f;
+  const { work, run_id } = await service.send({ text: "Check the programme", request_id: "check-programme" }, { project_ref: project });
+  const id = work.work_id;
+  let number = 0;
+  const add = async (text: string, about?: string) => {
+    const request_id = "supplement-" + ++number;
+    await service.send({ work_id: id, text, request_id, about }, { project_ref: project, original_input: {
+      input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
+    return until(async () => (await service.read(id)).rounds[0]?.turns.find(turn => turn.text === text)?.steer?.id);
+  };
+  await until(() => f.requests.length > 0);
+  const day = await add("Use Friday"), guide = await add("Edit the guide");
+  await add("Use Saturday", day);
+  await add("Use Sunday", day);
+  await add("Only check, no edits", guide);
+  const ignored = await add("Ignore the time", day);
+  await service.control(id, { kind: "withdraw", run_id: run_id!, input_id: ignored });
+  gate.resolve(reply({ name: "change-capability", input: { capability_id: "fixture.notes.write",
+    provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "Send reminder" } } }));
+  const view = await until(async () => { const live = await service.read(id); return live.reviews.length ? live : undefined; }, "live review");
+  view.handoff = [{ kind: "approval", text: "Old reminder" }, { kind: "unknown", text: "Old mail" }];
+  view.unsettled = [{ change_id: "mail", work_id: id, state: "pending", title: "Venue mail", started_at: work.created_at }];
+  view.rounds[0]!.steps = [{ id: "edit", text: "Edit the guide", state: "pending" }];
+  const facts = handoffFacts(view, new Set([run_id!]));
   const preview = { revision: "test", busy: true, facts };
-  assert.deepEqual(facts.map(row => row.text), ["Only check, no edits", "Check the programme", "entry.md", "East gate", "Send reminder", "Venue mail", "Check English"]);
-  for (const index of [0, 4, 5]) assert.throws(() => selectHandoff(preview, { revision: "test", omit: [index] }), { code: "assistant.invalid" });
-  assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [1, 2, 3, 6] }).map(f => f.kind), ["correction", "approval", "unknown"]);
+  assert.deepEqual(facts, [
+    { kind: "correction", text: "Use Sunday" }, { kind: "correction", text: "Only check, no edits" },
+    { kind: "history", text: "Old reminder" }, { kind: "history", text: "Old mail" },
+    { kind: "request", text: "Check the programme" }, { kind: "approval", text: view.reviews[0]!.summary }, { kind: "unknown", text: "Venue mail" },
+  ]);
+  for (const index of [0, 1, 5, 6]) assert.throws(() => selectHandoff(preview, { revision: "test", omit: [index] }), { code: "assistant.invalid" });
+  assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [2, 3, 4] }).map(f => f.kind), ["correction", "correction", "approval", "unknown"]);
   assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [] }), facts);
+  await service.control(id, { kind: "stop" });
 });

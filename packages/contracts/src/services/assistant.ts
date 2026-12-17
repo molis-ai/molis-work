@@ -451,7 +451,7 @@ export interface AssistantRelatedWork {
   updated_at: string;
 }
 
-export type AssistantHandoffFact = { kind: "request" | "goal" | "decision" | "file" | "todo" | "correction" | "approval" | "unknown"; text: string };
+export type AssistantHandoffFact = { kind: "request" | "later" | "history" | "decision" | "file" | "todo" | "correction" | "approval" | "unknown"; text: string };
 export function requiredHandoffFact({ kind }: AssistantHandoffFact) {
   return kind === "correction" || kind === "approval" || kind === "unknown";
 }

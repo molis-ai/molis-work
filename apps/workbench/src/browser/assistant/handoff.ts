@@ -8,7 +8,7 @@ const HANDOFF_WINDOW = 0.75;
 export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel: HTMLElement,
   switchTo: (id: string | null) => Promise<void>, error: (cause: unknown) => void) {
   const names = {
-    request: say("workbench.handoff.request"), goal: say("workbench.handoff.goal"), decision: say("workbench.handoff.decision"),
+    request: say("workbench.handoff.request"), later: say("workbench.handoff.later"), history: say("workbench.handoff.history"), decision: say("workbench.handoff.decision"),
     file: say("workbench.handoff.file"), todo: say("workbench.handoff.todo"), correction: say("workbench.handoff.correction"),
     approval: say("workbench.handoff.approval"), unknown: say("workbench.handoff.unknown"),
   };

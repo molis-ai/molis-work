@@ -285,11 +285,13 @@ export class AssistantStore {
     return row && readStoredWork(row.body);
   }
 
-  create(input: { handoff?: StoredWork["handoff"]; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
+  create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; ask_each_step?: true; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
     report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("工作分区与项目引用不一致");
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
+      ...(input.character ? { character: structuredClone(input.character) } : {}),
+      ...(input.ask_each_step ? { ask_each_step: true as const } : {}),
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
       ...(input.report ? { report: structuredClone(input.report) } : {}),
       executor: input.executor ?? { kind: "assistant" },

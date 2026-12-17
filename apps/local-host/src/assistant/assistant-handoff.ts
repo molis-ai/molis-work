@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import { assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact,
   type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -14,11 +13,16 @@ const busy = () => assistantErrors.busy("The source session has not settled", un
 
 /** Use only attributed inputs, answered questions, effects and the current structured task list. No generated history digest. */
 export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<string>): AssistantHandoffFact[] {
-  const facts = (view.handoff ?? []).filter(item => item.kind !== "todo" && item.kind !== "correction");
-  let correction = view.handoff?.find(item => item.kind === "correction");
+  const facts: AssistantHandoffFact[] = [];
+  const corrections = new Map<string, AssistantHandoffFact>();
   const put = (kind: AssistantHandoffFact["kind"], text: string) => {
     if (text && !facts.some(item => item.kind === kind && item.text === text)) facts.push({ kind, text });
   };
+  for (const item of view.handoff ?? []) {
+    if (item.kind === "todo") continue;
+    // Only the current conversation's live receipts can require a new decision or check.
+    put(item.kind === "approval" || item.kind === "unknown" ? "history" : item.kind, item.text);
+  }
   // Corrections point to a specific ledger input. Never reintroduce the amended wording as a separate goal.
   const superseded = new Set<string>();
   for (const round of view.rounds) for (const { steer } of round.turns) {
@@ -26,13 +30,13 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
       superseded.add(steer.about);
   }
   for (const round of view.rounds) {
-    if (originals.has(round.run_id)) put(facts.some(item => item.kind === "request") ? "goal" : "request", round.text);
+    if (originals.has(round.run_id)) put(facts.some(item => item.kind === "request") ? "later" : "request", round.text);
     for (const turn of round.turns) {
       const input = turn.steer;
       if (!input || superseded.has(input.id) || input.state === "withdrawn" || !(input.source === "person" || input.original?.source === "person")) continue;
       const text = input.original?.text ?? turn.text;
-      if (input.about) correction = { kind: "correction", text };
-      else put("goal", text);
+      if (input.about) corrections.set(input.about, { kind: "correction", text });
+      else put("later", text);
     }
     for (const action of round.activity) {
       if (action.state === "unknown") put("unknown", action.target);
@@ -49,8 +53,7 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
   if (latest && !latest.turns.some(turn => turn.steer?.about && turn.steer.state !== "withdrawn")) {
     for (const step of latest.steps ?? []) if (step.state === "pending" || step.state === "in-progress") put("todo", step.text);
   }
-  if (correction) facts.unshift(correction);
-  return facts;
+  return [...corrections.values(), ...facts];
 }
 
 export function selectHandoff(preview: AssistantHandoffPreview, choice: AssistantHandoffChoice) {
@@ -105,7 +108,7 @@ export class AssistantHandoff {
     const preview = await this.preview(id, project);
     const facts = selectHandoff(preview, choice);
     if (preview.busy) throw busy();
-    const title = readWorkbenchText("workbench.handoff.new");
+    const title = work.title;
     await this.archive(id, caller, async (adapter, control) => {
       const lifecycle = adapter.sessionLifecycle;
       if (!lifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable");
@@ -120,6 +123,7 @@ export class AssistantHandoff {
         });
       // Record the SDK's acceptance even if the browser disconnects. A retry uses the same permanent successor.
       next = this.store.create({ actor_id: this.actor, title, origin: null, scope: work.scope.project_id,
+        character: work.character, ask_each_step: work.ask_each_step,
         project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
         handoff: { source: id, key, session_id: session.session_id, facts } });
     });

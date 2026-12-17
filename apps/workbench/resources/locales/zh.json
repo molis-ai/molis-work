@@ -1708,6 +1708,7 @@
     "workbench.publishing.waiting": "待发布",
     "workbench.publishing.waiting-n": "待发布 {n} 份",
     "workbench.publishing.unfinished-n": "{n} 份还没做完",
+    "workbench.publishing.waiting-and-unfinished": "待发布 {n} 份，另有 {unfinished} 份还没做完",
     "workbench.publishing.missing-n": "还有 {n} 个没到",
     "workbench.publishing.sending": "正在发",
     "workbench.publishing.sent-all": "发出去了",

@@ -1708,6 +1708,7 @@
     "workbench.publishing.waiting": "公開待ち",
     "workbench.publishing.waiting-n": "公開待ち {n} 件",
     "workbench.publishing.unfinished-n": "{n} 件が未完了",
+    "workbench.publishing.waiting-and-unfinished": "公開待ち {n} 件、未完了 {unfinished} 件",
     "workbench.publishing.missing-n": "{n} 件が届いていません",
     "workbench.publishing.sending": "公開しています",
     "workbench.publishing.sent-all": "公開しました",

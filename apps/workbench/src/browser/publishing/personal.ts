@@ -45,25 +45,20 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
   const goneTo = (subject: PublishSubject) => sent?.find((one) => one.subject && sameSubject(one.subject, subject))?.projects.length ?? 0;
   const unfinished = () => sent?.filter((one) => one.unfinished && one.subject).length ?? 0;
 
+  const circleLabel = (state: PublishingFlow["state"], waiting: number, missing: number) => {
+    if (state === "sending") return t.text("workbench.publishing.sending");
+    if (state === "unknown") return t.text("workbench.publishing.no-answer");
+    if (state === "sent") return missing ? t.text("workbench.publishing.missing-n", { n: missing }) : t.text("workbench.publishing.sent-all");
+    if (waiting && missing) return t.text("workbench.publishing.waiting-and-unfinished", { n: waiting, unfinished: missing });
+    return missing ? t.text("workbench.publishing.unfinished-n", { n: missing }) : t.text("workbench.publishing.waiting-n", { n: waiting });
+  };
   const drawCircle = () => {
     const { state } = flow,
       waiting = toPublish.items().length,
       missing = state === "choosing" ? unfinished() : flow.missing;
-    const label =
-      state === "sending"
-        ? t.text("workbench.publishing.sending")
-        : state === "unknown"
-          ? t.text("workbench.publishing.no-answer")
-          : state === "sent"
-            ? missing
-              ? t.text("workbench.publishing.missing-n", { n: missing })
-              : t.text("workbench.publishing.sent-all")
-            : [waiting ? t.text("workbench.publishing.waiting-n", { n: waiting }) : "", missing ? t.text("workbench.publishing.unfinished-n", { n: missing }) : ""]
-                .filter(Boolean)
-                .join(t.text("common.punctuation.clause-separator"));
     circle.hidden = state === "choosing" && !waiting && !missing;
     circle.innerHTML = state === "sending" ? renderSpinner() : icon(state === "sent" && !missing ? "check" : "upload");
-    circle.ariaLabel = circle.title = label;
+    circle.ariaLabel = circle.title = circleLabel(state, waiting, missing);
     const badge = state === "sending" ? "" : state === "unknown" ? "?" : state === "choosing" && waiting ? String(waiting) : missing ? String(missing) : "";
     if (badge) circle.dataset.badge = badge;
     else delete circle.dataset.badge;

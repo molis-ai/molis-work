@@ -1714,6 +1714,7 @@
     "workbench.publishing.waiting": "To publish",
     "workbench.publishing.waiting-n": "{n} to publish",
     "workbench.publishing.unfinished-n": "{n} unfinished",
+    "workbench.publishing.waiting-and-unfinished": "{n} to publish, {unfinished} unfinished",
     "workbench.publishing.missing-n": "{n} not delivered yet",
     "workbench.publishing.sending": "Publishing",
     "workbench.publishing.sent-all": "Published",

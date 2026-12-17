@@ -84,7 +84,8 @@ test("what is put aside is published from its circle, and the project looks befo
 
   // Taking it back, from the original on the personal home.
   await open(`${b.personal}/`);
-  await waitFor("document.querySelector('[data-home-published] [data-placement-part=sent]')");
+  await click("[data-tab-home] .tab-item-trigger");
+  await waitFor("document.querySelector('[data-home-published] [data-placement-part=sent]')?.checkVisibility()");
   await click("[data-home-published] [data-placement-part=sent]");
   await waitFor("document.querySelectorAll('.publish-sent [data-sent=ask]').length === 2", 20_000);
   await click(".publish-sent [data-sent=ask]");

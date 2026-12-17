@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { PAGES_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-pages";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
-import { pagesHost } from "./fixtures/pages-host.js";
+import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
 
 interface FakeNode {
@@ -153,7 +152,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
     body: { dataset: { routePrefix: "" } },
   };
   const windowStub = { addEventListener: EventTarget.prototype.addEventListener.bind(new EventTarget()),
-    MolisWorkPagesEditor: {
+    editor: {
       bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }),
       emptyDoc: () => "empty", canShow: () => true,
       mount: (_host: unknown, options: { doc: string; onChange: () => void }) => {
@@ -193,8 +192,7 @@ test("Pages 切换文档会先保存离开的草稿，旧响应不能把新正�
   globalThis.fetch = fetchStub;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
   try {
-    const factory = Function(`return (${PAGES_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof pagesHost>) => void;
-    factory(pagesHost(fakeLifetime(), { mountPluginClient: undefined }));
+    mountPagesClient(pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined }));
     await flush();
     await workbench.listeners.click(click("button[data-page-id]", { pageId: "A" }));
     await flush();
@@ -324,7 +322,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
   Object.assign(globalThis, {
     document: documentStub,
     window: { addEventListener: EventTarget.prototype.addEventListener.bind(new EventTarget()),
-      MolisWorkPagesEditor: {
+      editor: {
       bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }),
         emptyDoc: () => "empty", canShow: () => true,
         mount: (_host: unknown, options: { doc: string; onChange: () => void }) => {
@@ -350,8 +348,7 @@ test("Pages 保存失败时不发布、不关闭、不切走草稿", async () =>
   }) as typeof fetch;
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
   try {
-    const factory = Function(`return (${PAGES_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof pagesHost>) => void;
-    factory(pagesHost(fakeLifetime(), { mountPluginClient: undefined }));
+    mountPagesClient(pagesHost(fakeLifetime(), { root: workbench, mountPluginClient: undefined }));
     await flush();
     await workbench.listeners.click(click("button[data-page-id]", { pageId: "A" }));
     editorBody = "unsaved";

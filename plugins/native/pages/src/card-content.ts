@@ -22,20 +22,3 @@ export function cardDom(node: Node, attrs: Record<string, string>): DOMOutputSpe
   return ["article", attrs, ["span", { class: "pages-card-mark", "aria-hidden": "true" }],
     ["span", { class: "pages-card-body" }, ["strong", title || ""], ...details.map(text => ["p", text] as DOMOutputSpec)]];
 }
-
-/** Index widgets are derived from this fixed document, rather than from the live editor's NodeViews. */
-export function fillStaticIndexes(root: HTMLElement, doc: Node): void {
-  const headings: string[] = [], dated: string[] = [];
-  doc.descendants(node => {
-    if (node.type.name === "heading") headings.push(node.textContent);
-    const at = node.type.name === "task_card" ? node.attrs.due : node.type.name === "event_card" ? node.attrs.at : "";
-    if (at) dated.push(`${String(at)} · ${String(node.attrs.title || localized("pages.editor.event", "日程"))}`);
-  });
-  const fill = (selector: string, rows: readonly string[]) => root.querySelectorAll(selector).forEach(element => {
-    const list = root.ownerDocument.createElement("ul");
-    rows.forEach(text => { const item = root.ownerDocument.createElement("li"); item.textContent = text; list.append(item); });
-    element.replaceChildren(list);
-  });
-  fill("[data-pages-toc]", headings);
-  fill("[data-pages-calendar]", dated);
-}

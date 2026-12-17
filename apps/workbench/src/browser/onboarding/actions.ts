@@ -12,7 +12,7 @@ import { pickerOf } from "./sources.js";
 import type { Page, Progress, Selection } from "./state.js";
 import type { Render, SourceKind } from "./types.js";
 import type { Uploads } from "./uploads.js";
-import { introKey, type Welcome } from "./welcome.js";
+import type { Welcome } from "./welcome.js";
 
 interface ActionHost extends Frame {
   selection: Selection;
@@ -28,9 +28,10 @@ interface ActionHost extends Frame {
   saves: Saves;
   welcome: Welcome;
   model: ModelSlide;
+  exitPath: string;
 }
 export function bindActions(host: ActionHost) {
-  const { frame: root, app, arrival, firstRun, page, progress, selection, render, directories, uploads, model } = host;
+  const { frame: root, app, arrival, page, progress, selection, render, directories, uploads, model } = host;
   const { source, grants } = selection,
     { ready } = host.sources;
   const { save, pending, saveDraft, preserveEdits } = host.saves;
@@ -137,13 +138,7 @@ export function bindActions(host: ActionHost) {
     if (b.id === "cx-exit") {
       try {
         await pending();
-        if (firstRun) await api("/api/onboarding/dismiss", { kind: "first_run" });
-        try {
-          sessionStorage.removeItem(introKey);
-        } catch {
-          /* Ignore sessionStorage cleanup failure on exit. */
-        }
-        location.assign("/");
+        location.assign(host.exitPath);
       } catch (err) {
         page.error = keepFailure(err);
         render();

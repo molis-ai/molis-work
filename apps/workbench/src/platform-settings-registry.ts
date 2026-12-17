@@ -32,6 +32,7 @@ const PAGE_TITLE = {
   update: "workbench.settings-sections.running-and-updates",
   diagnostics: "workbench.settings-renderer.diagnostics",
   history: "workbench.settings-sections.call-history",
+  storage: "workbench.settings-storage.title",
   sync: "workbench.settings-renderer.sync",
   memory: "workbench.settings-renderer.memory",
   "work-records": "workbench.settings-renderer.work-records",
@@ -49,6 +50,7 @@ const ROW_LABEL = {
   appearance: "workbench.settings-sections.appearance-and-language",
   update: "workbench.settings-sections.running-and-updates",
   diagnostics: "workbench.settings-sections.diagnostics",
+  storage: "workbench.settings-storage.title",
   sync: "workbench.settings-sections.sync",
   memory: "workbench.settings-sections.memory",
   "work-records": "workbench.settings-sections.work-records",
@@ -65,6 +67,7 @@ const ROW_GROUP = {
   appearance: "workbench.settings-sections.this-device",
   update: "workbench.settings-sections.this-device",
   diagnostics: "workbench.settings-sections.this-device",
+  storage: "workbench.settings-sections.this-device",
   sync: "workbench.settings-sections.personal",
   memory: "workbench.settings-sections.personal",
   "work-records": "workbench.settings-sections.personal",
@@ -81,11 +84,12 @@ export const settingsPageTitle = (id: keyof typeof PAGE_TITLE) => t.text(PAGE_TI
 export const settingsRowLabel = (id: keyof typeof ROW_LABEL) => t.text(ROW_LABEL[id]);
 
 const SECTIONS = [
-  // 本机: the look, the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app) and what went wrong.
+  // 本机: the look, the program (运行 and 更新 in one page; its two desktop switches show only in the desktop app), what went wrong and what takes space.
   { id: "appearance", title: PAGE_TITLE.appearance, row: { label: ROW_LABEL.appearance, icon: "sun", group: ROW_GROUP.appearance, order: 10 } },
   { id: "update", title: PAGE_TITLE.update, row: { label: ROW_LABEL.update, icon: "refresh", group: ROW_GROUP.update, order: 11 } },
   // diagnostics: the Host's web-call-diagnostics.ts reads call.
   { id: "diagnostics", title: PAGE_TITLE.diagnostics, query: "call", hash: "#agent-diagnostics", row: { label: ROW_LABEL.diagnostics, icon: "bug", group: ROW_GROUP.diagnostics, order: 12 } },
+  { id: "storage", title: PAGE_TITLE.storage, row: { label: ROW_LABEL.storage, icon: "save", group: ROW_GROUP.storage, order: 13 } },
   // 调用记录 has no row: diagnostics links to it. web-capabilities.ts reads project/q/kind for it.
   { id: "history", title: PAGE_TITLE.history, help: "call-history", query: "q kind", under: "diagnostics" },
   { id: "sync", title: PAGE_TITLE.sync, row: { label: ROW_LABEL.sync, icon: "network", group: ROW_GROUP.sync, order: 15 } },

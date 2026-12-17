@@ -19,7 +19,6 @@ export function firstCharacters(value: string, limit: number): string {
   return value.slice(0, end);
 }
 
-/** The node a page the server drew must have. */
 export const required = requiredQuery(selector => `Pages page is missing ${selector}`);
 
 export const stop = (event: Event) => { event.preventDefault(); event.stopPropagation(); };

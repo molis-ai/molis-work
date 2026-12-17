@@ -12,7 +12,6 @@ import { DOMSerializer, Node } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { endPagesTransients } from "./editor-transient.js";
-import { fillStaticIndexes } from "./card-content.js";
 import { revealHeading, headingIndexAt, selectEnclosingBlock, docStart, popEscape, splitTaskItem } from "./commands.js";
 import { findPlugin } from "./editor-find.js";
 import { slashPlugin, mentionPlugin } from "./editor-insert-menu.js";
@@ -22,7 +21,7 @@ import { nodesToMarkdown } from "./to-markdown.js";
 import { emptyDoc, nodeFromUnknown, pagesNodeJSON, pagesSchema, safePagesHeadingLevel } from "./schema.js";
 import { pagesFocusPlugin } from "./focus.js";
 import type { Translate, PagesEditorMountOptions, PagesEditorHandle } from "./editor-types.js";
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { t, overlayRoot, keepFocus } from "./editor-view-ui.js";
 import { codeHighlightPlugin } from "./editor-node-media.js";
 import { hoverHandlePlugin } from "./editor-block-plugin.js";
@@ -52,6 +51,23 @@ export function toMarkdown(value: unknown): string {
   const nodes: Node[] = [];
   nodeFromUnknown(value).forEach((child) => { nodes.push(child); });
   return nodesToMarkdown(nodes).trim() + "\n";
+}
+
+/** Index widgets are derived from this fixed document, rather than from the live editor's NodeViews. */
+function fillStaticIndexes(root: HTMLElement, doc: Node): void {
+  const headings: string[] = [], dated: string[] = [];
+  doc.descendants(node => {
+    if (node.type.name === "heading") headings.push(node.textContent);
+    const at = node.type.name === "task_card" ? node.attrs.due : node.type.name === "event_card" ? node.attrs.at : "";
+    if (at) dated.push(`${String(at)} · ${String(node.attrs.title || uiText.text("pages.editor.event"))}`);
+  });
+  const fill = (selector: string, rows: readonly string[]) => root.querySelectorAll(selector).forEach(element => {
+    const list = root.ownerDocument.createElement("ul");
+    rows.forEach(text => { const item = root.ownerDocument.createElement("li"); item.textContent = text; list.append(item); });
+    element.replaceChildren(list);
+  });
+  fill("[data-pages-toc]", headings);
+  fill("[data-pages-calendar]", dated);
 }
 
 export function toHTML(value: unknown): string {

@@ -16,8 +16,8 @@ import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts
 import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
+import { PAGES_TEMPLATES } from "@molis-ai/molis-work-plugin-pages";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
-import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
 import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
@@ -163,17 +163,13 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-158 RAC-159",
     owner: "pages",
     dir: "plugins/native/pages",
-    script: PAGES_CLIENT_FACTORY_SCRIPT,
-    scriptHeader: /globalThis\.MolisWorkPagesEditor = MolisWorkPagesEditor; return \(host\) => \{/u,
+    script: readFileSync("plugins/native/pages/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:surface-focus", "molis:context-tools", "molis-work:select-item", "data-pages-back", "pages.error.no-project"],
     forbiddenBundle: /molisWorkControlHeaders/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["pages"], () => renderPagesWorkbench({ primitives: { escape: String, text: pageText("en", "pages") } })),
-      expectedKey: "pages.action.new-doc",
-    }),
   },
   {
     id: "RAC-152 RAC-153",
@@ -286,7 +282,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   });
   checkScanOwner("lingguang", f => f === "plugins/native/lingguang/src/ui.ts" || f.startsWith("plugins/native/lingguang/src/browser/"));
   checkScanOwner("pages", f => [
-    "plugins/native/pages/src/ui.ts", "plugins/native/pages/src/comment-side-view.ts",
+    "plugins/native/pages/src/ui.ts", "plugins/native/pages/src/template-cards.ts",
     "plugins/native/pages/src/comment-side-client.ts", "plugins/native/pages/src/comment-editor-client.ts", "plugins/native/pages/src/landing-editor.ts",
   ].includes(f) || f.startsWith("plugins/native/pages/src/browser/"), {
     extraKeys: PAGES_TEMPLATES.flatMap(t => [`pages.template.${t.id}.title`, `pages.template.${t.id}.summary`]),

@@ -118,10 +118,11 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
       const status = molisWorkOnboardingStatus(homeDirectory, projectCount);
       const requestedMode = url.searchParams.get("mode");
       // The first run is for a person who has not met the product yet: one who put it off or finished it and has no project
-      // right now begins a new project the way anyone does, without the opening and Welcome again.
+      // right now begins a new project the way anyone does, without the opening and Welcome again. So does one who asks for a
+      // new project outright while the first run still stands (the first card's other button).
       const mode = requestedMode === "update" || (status.update_required && requestedMode !== "new-project")
         ? "update"
-        : status.first_run_required
+        : status.first_run_required && requestedMode !== "new-project"
           ? "first_run"
           : "new_project";
       response.writeHead(200, {
@@ -131,6 +132,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
       });
       response.end(ports.renderOnboarding({
         mode,
+        noProject: projectCount === 0,
         currentVersion: status.current_version,
         controlToken,
         cliAvailability: await ports.cliAvailability(),

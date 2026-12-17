@@ -28,6 +28,8 @@ export interface OnboardingRenderPrimitives {
 export interface MolisWorkOnboardingRenderOptions {
   mode: "first_run" | "new_project" | "update" | "scene";
   projectId?: string;
+  /** There is no project to go back to: the way out of the journey is the personal space. */
+  noProject?: boolean;
   currentVersion: string | null;
   controlToken?: string;
   cliAvailability?: Record<string, boolean>;

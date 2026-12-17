@@ -60,6 +60,10 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.sync.title", what: "workbench.settings-help.sync.what",
     how: "workbench.settings-help.sync.how", scope: "workbench.settings-help.sync.scope",
   },
+  storage: {
+    title: "workbench.settings-help.storage.title", what: "workbench.settings-help.storage.what",
+    how: "workbench.settings-help.storage.how", scope: "workbench.settings-help.storage.scope",
+  },
   capabilities: {
     title: "workbench.settings-help.capabilities.title", what: "workbench.settings-help.capabilities.what",
     how: "workbench.settings-help.capabilities.how", scope: "workbench.settings-help.capabilities.scope",

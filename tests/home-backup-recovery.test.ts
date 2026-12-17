@@ -107,7 +107,7 @@ test("an interrupted restore rolls back every swapped file and can be retried", 
   }
   assert.ok(interrupted);
   assert.deepEqual(read(), ["current", "current"]);
-  assert.deepEqual(listRestoredOriginals({ homeDirectory }), []);
+  assert.deepEqual(await listRestoredOriginals({ homeDirectory }), []);
   await restoreHomeSnapshot({ homeDirectory, source });
   assert.deepEqual(read(), ["saved", "saved"]);
 });

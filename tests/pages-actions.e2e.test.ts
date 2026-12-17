@@ -6,12 +6,84 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
+
+test("Pages exports the open document's headings and dated cards as text in the HTML file", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { projectId, homeDirectory, command, sessionId, origin } = browser;
+  const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
+  const heading = "<b>Plans</b>", event = "Review & release";
+  const store = openPagesStore(homeDirectory, projectId!);
+  const doc = (() => {
+    try {
+      return store.create({ title: "Checklist", body: { type: "doc", content: [
+        { type: "toc" }, { type: "heading", content: [{ type: "text", text: heading }] },
+        { type: "event_card", attrs: { title: event, at: "2026-12-01" } }, { type: "calendar" },
+      ] } });
+    } finally { store.close(); }
+  })();
+  await browser.navigate(() => command("Page.navigate", {
+    url: `${origin}/projects/${projectId}/?openPlugin=${id}&openItem=${doc.id}`,
+  }, sessionId));
+  await frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.includes('Plans')");
+  // Capture the real download at the shell and keep it out of the system's Downloads folder.
+  await browser.evaluate(`(() => {
+    const create = URL.createObjectURL, files = new Map();
+    URL.createObjectURL = blob => { const url = create(blob); files.set(url, blob); return url; };
+    document.addEventListener("click", event => {
+      const file = event.target.closest("a[download]");
+      if (!file) return;
+      event.preventDefault();
+      window.exported = files.get(file.href).text();
+    }, true);
+  })()`);
+  await frame.click("[data-pages-more]");
+  await frame.click("[data-pages-export=html]");
+  await browser.waitFor("!!window.exported");
+  const rows = await browser.evaluate(`window.exported.then(source => {
+    const doc = new DOMParser().parseFromString(source, "text/html");
+    return [...doc.querySelectorAll("[data-pages-toc] li, [data-pages-calendar] li")].map(li => li.textContent);
+  })`);
+  assert.deepEqual(rows, [heading, "2026-12-01 · " + event]);
+});
+
+test("Pages: a meeting template opens in the editor, pins a version and shares its document with the comments frame", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  await browser.setViewport(1440, 960);
+  const id = builtinPluginUuid("pages");
+  const page = await pluginFrameBrowser(t, browser, id);
+  const comments = await pluginFrameBrowser(t, browser, id, `iframe[data-side-frame][src*="/side/${id}/comments"]`);
+  await browser.navigate(() => browser.command("Page.navigate", {
+    url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${id}`,
+  }, browser.sessionId));
+  await page.waitFor("document.querySelector('[data-pages-empty]:not([hidden]) strong')?.textContent === '还没有文档'");
+  await page.click("[data-pages-empty] [data-pages-templates]");
+  await page.waitFor("document.querySelector('[data-pages-template-dialog][open] [data-pages-template=meeting-notes] strong')?.textContent === '会议纪要'");
+  await page.click("[data-pages-template=meeting-notes]");
+  await page.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.trim().length > 0");
+  assert.equal(await page.evaluate("document.querySelector('[data-pages-artifact-bar]').textContent"), "存为固定版本");
+  await page.click("[data-pages-artifact-bar]");
+  await page.waitFor("document.querySelector('[data-pages-rows] [data-mw-state=saved]')?.textContent === '固定版本 v1'");
+  const { items: [doc] } = await browser.web.get<{ items: { title: string; fixed_ordinal: number }[] }>(
+    `/projects/${browser.projectId}/api/plugins/${id}/pages`);
+  assert.ok(doc);
+  assert.equal(doc.fixed_ordinal, 1);
+  await page.click("[data-pages-comments-open]");
+  await comments.waitFor(`document.querySelector('[data-comment-title]')?.textContent === ${JSON.stringify(doc.title)}`);
+  await comments.click("[data-comment-mode=notes]");
+  await comments.waitFor("document.querySelector('[data-comment-mode=notes]').getAttribute('aria-pressed') === 'true'");
+  await comments.click("[data-comment-mode=comments]");
+  await comments.waitFor("document.querySelector('[data-comment-discussion]:not([hidden]) [data-comment-new]')?.checkVisibility()");
+  await comments.click("[data-comment-new]");
+  await comments.waitFor("document.activeElement === document.querySelector('[data-comment-draft]')");
+});
 
 // SYS-15-V1: selection, return to list and reopening keep the isolated document in sync with its shell.
 
@@ -46,9 +118,9 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
   const sharedText = "fixture text shared by both editors", sharedBlockId = crypto.randomUUID();
   async function openDocument(browser: NonNullable<typeof first>, user: string) {
     // The two otherwise unmodified Pages frames use a deterministic transport instead of a remote Worker.
-    await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-      target[key]=host=>{if(key==='${builtinPluginUuid("pages")}'&&!host.side){const editor=window.MolisWorkPagesEditor;
-        window.MolisWorkPagesEditor={...editor,mount(dom,options){
+    browser.observePageClient(builtinPluginUuid("pages"), `if (!host.side) {
+        const editor=page.Editor;
+        page.Editor={...editor,mount(dom,options){
           const handle=editor.mount(dom,options);
           const participant={kind:'human', userId:${JSON.stringify(user)}, id:${JSON.stringify(user)}};
           const relay=window.pagesCancelRelay={frames:[],snapshot:()=>({block:handle.view.state.doc.firstChild?.attrs.id,
@@ -63,8 +135,8 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
             return {send(frame){relay.frames.push(frame)}, close(){}};
           }}},'shared-room',()=>{});
           return handle;
-        }};}return factory(host);};return true;
-    }});`);
+        }};
+    }`, "mounted");
     const pages = await pluginFrameBrowser(t, browser, builtinPluginUuid("pages"));
     const store = openPagesStore(browser.homeDirectory, browser.projectId!);
     const doc = (() => {
@@ -129,10 +201,10 @@ test("T5 Pages cancels the actual writing request and clears the attributed curs
 test("PAGESCTX-05: real unsaved long drafts keep their context through the child observer and parent, then save and switch cleanly", { timeout: 120000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, origin, projectId, homeDirectory, web } = browser;
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-    target[key]=host=>{if(key==='${builtinPluginUuid("pages")}'&&!host.side){const editor=window.MolisWorkPagesEditor;
-      window.MolisWorkPagesEditor={...editor,mount(...args){return window.contextBudgetEditor=editor.mount(...args);}};}return factory(host);};return true;
-  }});`);
+  browser.observePageClient(builtinPluginUuid("pages"), `if (!host.side) {
+    const editor=page.Editor;
+    page.Editor={...editor,mount(...args){return window.contextBudgetEditor=editor.mount(...args);}};
+  }`, "mounted");
   const pages = await pluginFrameBrowser(t, browser, builtinPluginUuid("pages"));
   const documentOf = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   const store = openPagesStore(homeDirectory, projectId!);

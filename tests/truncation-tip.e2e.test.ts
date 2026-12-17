@@ -61,7 +61,7 @@ test("VUX-05: the tooltip shows a cut name, a clamped summary and the cut text u
   await hover("#card");
   assert.equal(await tipBecomes(summary), summary, "a clamped summary is shown whole");
   await hover("#whole");
-  // Nothing can signal that no tooltip is coming: the rest (420 ms in tip.ts) is waited out on the clock.
+  // Nothing can signal that no tooltip is coming: the rest (250 ms in tip.ts) is waited out on the clock.
   await pause(700);
   assert.equal(await evaluate<string | null>(TIP), null, "a text that fits gets no tooltip");
   assert.equal(await evaluate("document.querySelector('#name').getAttribute('title')"), "旧提示", "the title comes back when the tooltip goes");

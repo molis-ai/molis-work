@@ -37,6 +37,7 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     const was = workspace.dataset.directory;
     workspace.dataset.directory = now;
     const over = now === "over";
+    if (over) treePane.querySelector("[data-redrawn]")?.removeAttribute("data-redrawn");
     treePane.inert = now === "closed";
     stage.inert = over;
     scrim.hidden = !over;

@@ -2039,7 +2039,7 @@ export async function pollDeviceOAuth(home: string, input: { origin: string; sta
 export function registerConnectorDevicePolling(home: string, periodic: PeriodicTasks): void {
   const inFlight = new Map<string, Promise<unknown>>();
   const stopping = new AbortController();
-  periodic.every({ id: "connector-device-authorization", title: "完成设备登录授权", owner: "connectors", intervalMs: 2000,
+  periodic.every({ id: "connector-device-authorization", title: { key: "workbench.periodic-tasks.connector-device-authorization" }, owner: "connectors", intervalMs: 2000,
     run: () => runWithMolisWorkHome(home, async () => {
       if (stopping.signal.aborted) return;
       expireConnectorAuthorizations(home);

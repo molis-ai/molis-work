@@ -1,9 +1,11 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required, settle, targetOf } from "./dom.js";
 import { filterPicks } from "./dialog.js";
 import { cancelHand, resumeRun } from "./handoff.js";
 import type { WorkflowsPage } from "./page.js";
 import { moveTo, removeAt, debounce, flushSave, saveFlow, undo } from "./save.js";
+
+const uiText = globalThis.t;
 
 const manualFields = (form: HTMLFormElement) => ({
   title: (form.elements.namedItem("title") as HTMLInputElement).value,
@@ -130,7 +132,13 @@ export function wireRoot(page: WorkflowsPage) {
     const submit = required(dlg, "[data-wf-dialog-submit]");
     if (submit.hasAttribute("data-loading")) return;
     submit.setAttribute("data-loading", ""); submit.insertAdjacentHTML("afterbegin", '<span class="mw-spinner" aria-hidden="true"></span>');
-    try { await page.submitForm(); } catch (error) { const el = required(dlg, "[data-wf-dialog-error]"); el.textContent = messageOf(error); el.hidden = false; settle(el); }
+    try { await page.submitForm(); } catch (error) {
+      if (isAbort(error)) return;
+      const el = required(dlg, "[data-wf-dialog-error]");
+      const retry = () => formEl.requestSubmit();
+      molisWorkRequest.show(el, error, uiText.text("workflows.error.request"), { retry, retry_save: retry });
+      el.hidden = false; settle(el);
+    }
     finally { submit.removeAttribute("data-loading"); submit.querySelector(".mw-spinner")?.remove(); }
   });
 }

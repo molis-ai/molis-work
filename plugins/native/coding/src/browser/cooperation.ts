@@ -2,7 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "./session-title.js";
 import { drawBackground, drawBanner, drawSection } from "./cooperation-draw.js";
 import type { BackgroundTask, Coop, CooperationClient, CooperationPorts, Delegations, Mail } from "./cooperation-types.js";
-import { el, errorMessage } from "./dom.js";
+import { el, showFailure } from "./dom.js";
 
 export type { CooperationClient, CooperationPorts } from "./cooperation-types.js";
 
@@ -100,7 +100,7 @@ async function createDelegation(coop: Coop, dialog: Dialog, reading: Reading, ev
     await refresh(coop, reading, true);
   } catch (error) {
     if (!lifetime.alive) return;
-    message.textContent = errorMessage(error);
+    showFailure(message, error);
   } finally {
     send.disabled = false;
   }

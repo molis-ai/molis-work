@@ -1,4 +1,4 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { Draft, Ppt, PptPage, Slide } from "./types.js";
@@ -116,7 +116,7 @@ export function installEditor(page: PptPage): void {
         if (listed(next) !== listed(before)) page.renderSlideList(next);
         page.showNote("", false);
       } catch (error) {
-        if (seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;
+        if (!isAbort(error) && seq === s.editorSeq && s.selected?.id === savingId) s.saveError = error;
         throw error;
       }
     }
@@ -145,7 +145,7 @@ export function installEditor(page: PptPage): void {
     s.saveTimer = setTimeout(() => {
       if (seq !== s.editorSeq) return;
       void page.save().catch((error: unknown) => {
-        if (seq === s.editorSeq) page.showNote(messageOf(error) || uiText.text("ppt.save.failed"), true);
+        if (seq === s.editorSeq) page.showFailure(error, uiText.text("ppt.save.failed"));
       });
     }, 400);
   };

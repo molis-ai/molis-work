@@ -229,8 +229,7 @@ export function bindPageEvents(page: JellyPage): void {
     } else if (act === "close-categories") {
       state.categoriesOpen = false;
       paint();
-    } else if (act === "retry") run(refresh);
-    else if (act === "more-notes") run(async () => { await loadNotes(true); paint(); });
+    } else if (act === "more-notes") run(async () => { await loadNotes(true); paint(); });
     else if (act === "new-note")
       run(async () => {
         await saveNote(state.note);

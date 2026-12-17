@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 
 import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFailureSteps, UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * Where a floating layer goes: beside, above or below what it belongs to, kept inside the screen or the stage the person is
@@ -138,8 +138,26 @@ export function followScroll(panel: Element, run: () => void): () => void {
 // For the page programs that carry these functions as source text (floating-source.ts): what `placeStacked` closes over.
 export { GAP as FLOATING_GAP, MARGIN as FLOATING_MARGIN, clampTo, pick as pickSide, placeStacked };
 
-/** Text to show for an error raised by a client action, including a thrown string. */
-export const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
+/**
+ * A page's failure toast (`molisWorkRequest.toast`), in the same frame as its request and its own steps, so the diagnostic ID and the
+ * next step the failure names stay on it. Made the first time a failure is shown, gone with `scope`; a cancelled call shows nothing.
+ */
+export function createFailureToast(root: HTMLElement, scope: { readonly signal: AbortSignal }) {
+  let target: HTMLElement | undefined;
+  return (error: unknown, fallback?: string, steps?: UiFailureSteps): void => {
+    if (scope.signal.aborted || isAbort(error)) return;
+    if (!target) {
+      const toast = document.createElement("div");
+      toast.className = "mw-toast mw-toast--host";
+      toast.dataset.failureToast = "";
+      toast.setAttribute("role", "status");
+      root.append(toast);
+      scope.signal.addEventListener("abort", () => toast.remove(), { once: true });
+      target = toast;
+    }
+    molisWorkRequest.toast(target, error, fallback, { steps });
+  };
+}
 
 export const statusOf = (error: unknown): number | undefined => (error as { status?: number } | null)?.status;
 export const codeOf = (error: unknown): string | undefined => (error as { code?: string } | null)?.code;

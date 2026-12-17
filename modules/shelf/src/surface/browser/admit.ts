@@ -1,5 +1,5 @@
 import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bufferToBase64 } from "./dom.js";
 import { expandShelfStage } from "./preview.js";
 import { showProblem } from "./panes.js";
@@ -74,8 +74,11 @@ export async function admitFiles(page: ShelfPage, files: readonly Source[]): Pro
         applySnapshot(page, payload.snapshot, single ? payload.item?.item_id : undefined);
       } catch (error) {
         if (!page.lifetime.alive) return;
+        if (isAbort(error)) { row.remove(); return; }
         status.className = "shelf-read-error";
-        status.textContent = messageOf(error) || uiText.text("shelf.admit.could-not-add-material");
+        molisWorkRequest.show(status, error, uiText.text("shelf.admit.could-not-add-material"), { retry: run });
+        // A failed line always keeps its file for another try; the view already offers it when the failure's own step is a retry.
+        if (stepOf(error) === "retry") return;
         const retry = document.createElement("button");
         retry.type = "button";
         retry.className = "mw-btn mw-btn--ghost mw-btn--sm";
@@ -93,9 +96,12 @@ export async function admitFiles(page: ShelfPage, files: readonly Source[]): Pro
 }
 
 export function showAdmissionError(page: ShelfPage, error: unknown): void {
-  const message = messageOf(error);
+  if (!page.lifetime.alive || isAbort(error)) return;
   expandShelfStage(page, true);
-  if (!page.selected) showProblem(page, uiText.text("shelf.admit.could-not-add-material"), message);
-  page.stickyHint = message;
+  // The bar always says why (SYS-15); with nothing selected the preview shows it too, and only one of the two draws its controls.
+  if (!page.selected) {
+    showProblem(page, uiText.text("shelf.admit.could-not-add-material"), error);
+    page.stickyHint = molisWorkRequest.text(error, uiText.text("shelf.admit.could-not-add-material"));
+  } else page.stickyHint = { error };
   renderBar(page, page.lastBarKind);
 }

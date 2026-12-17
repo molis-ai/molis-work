@@ -1,5 +1,5 @@
 import { format, dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "../dom.js";
+import { el, showFailure } from "../dom.js";
 import { controls } from "./controls.js";
 import type { Page } from "./page.js";
 import { api, sessionPath } from "./request.js";
@@ -83,7 +83,7 @@ export async function readRecovery(page: Page) {
     if (s.current === id && ticket === s.generation) {
       s.recoveryKey = "";
       q("[data-coding-recovery-list]").replaceChildren();
-      q("[data-coding-recovery-status]").textContent = uiText.text("coding.recovery.check-failed", { reason: errorMessage(error) });
+      showFailure(q("[data-coding-recovery-status]"), error, uiText.text("coding.recovery.check-failed"));
     }
   } finally {
     if (ticket === s.generation) {
@@ -141,7 +141,7 @@ export async function readCheckpoints(page: Page) {
     if (!lifetime.alive) return;
     if (s.current === id && s.generation === ticket) {
       s.checkpointKey = "";
-      q("[data-coding-checkpoints-status]").textContent = uiText.text("coding.checkpoints.unreadable", { reason: errorMessage(error) });
+      showFailure(q("[data-coding-checkpoints-status]"), error, uiText.text("coding.checkpoints.unreadable"));
     }
   } finally {
     if (s.generation === ticket) {

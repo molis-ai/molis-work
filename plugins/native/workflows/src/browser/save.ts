@@ -1,10 +1,10 @@
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkflowLink } from "../model.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { copy, ico, motion, uid } from "./dom.js";
 import { drawFlow } from "./flow.js";
 import { drawList } from "./list.js";
-import { emitCtx } from "./nav.js";
+import { emitCtx, showFlow } from "./nav.js";
 import { settle } from "./refresh.js";
 import type { WorkflowsPage } from "./page.js";
 import { DEFAULT_BODY_TOKEN, usesBriefPreset } from "../template-fields.js";
@@ -24,14 +24,19 @@ const applyPatch = (flow: Flow, patch: { chain?: Chain; title?: string }) => Obj
 
 /** Keeps what is not saved yet in this tab, so a reload does not lose it. */
 function retain(page: WorkflowsPage) {
-  try { sessionStorage.setItem(draftId(page), JSON.stringify([...page.edits].filter(([, edit]) => Object.keys(edit.patch).length).map(([id, edit]) => [id, { flow: edit.flow, patch: edit.patch, error: edit.error }]))); }
+  try {
+    const drafts = [...page.edits].filter(([, edit]) => Object.keys(edit.patch).length);
+    sessionStorage.setItem(draftId(page), JSON.stringify(drafts.map(([id, { flow, patch, error }]) => [
+      id, { flow, patch, error: { callId: (error as { callId?: string } | null)?.callId, recovery: stepOf(error) } },
+    ])));
+  }
   catch { /* The live editor still retains its draft if session storage is unavailable. */ }
 }
 
 export function restoreDrafts(page: WorkflowsPage) {
   try {
     const saved = JSON.parse(sessionStorage.getItem(draftId(page)) || "[]") as [string, Pick<Edit, "flow" | "patch" | "error">][];
-    for (const [id, edit] of saved) page.edits.set(id, { ...edit, pending: 0, error: edit.error || uiText.text("workflows.save.failed") });
+    for (const [id, edit] of saved) page.edits.set(id, { ...edit, pending: 0 });
   } catch { /* An unreadable saved draft does not prevent opening the stored workflow. */ }
 }
 
@@ -55,9 +60,21 @@ export function paintSave(page: WorkflowsPage, mode?: SaveMode) {
   const state: SaveMode = mode || (edit?.error ? "error" : edit?.pending ? "unsaved" : "saved");
   const el = root.dataset.wfMode === "workflow" ? view.querySelector<HTMLElement>("[data-wf-save-state]") : null;
   if (!el) return;
-  el.dataset.state = state; el.dataset.mwState = state === "error" ? "failed" : state; el.title = edit?.error || "";
-  el.innerHTML = state === "error" ? esc(uiText.text("workflows.save.failed")) + ` <button type="button" class="mw-btn mw-btn--link" data-wf-action="retry-save"${edit?.pending ? " disabled" : ""}>${esc(uiText.text("workflows.save.retry"))}</button>`
-    : state === "saving" ? `<span class="mw-spinner" aria-hidden="true"></span><span>${esc(uiText.text("workflows.save.saving"))}</span>` : state === "unsaved" ? esc(uiText.text("workflows.save.unsaved")) : `${ico("check")}<span>${esc(uiText.text("workflows.save.saved"))}</span>`;
+  el.dataset.state = state; el.dataset.mwState = state === "error" ? "failed" : state;
+  if (state === "error" && edit) {
+    const retry = () => retrySave(page);
+    const check = () => { void showFlow(page, edit.flow.workflow_id).catch(page.failure); };
+    molisWorkRequest.show(el, edit.error, uiText.text("workflows.save.failed"), { retry, retry_save: retry, check_result: check });
+    const step = stepOf(edit.error);
+    if (step !== "retry" && step !== "retry_save") {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "mw-btn mw-btn--link"; button.dataset.wfAction = "retry-save";
+      button.textContent = uiText.text("workflows.save.retry");
+      el.append(button);
+    }
+    return;
+  }
+  el.innerHTML = state === "saving" ? `<span class="mw-spinner" aria-hidden="true"></span><span>${esc(uiText.text("workflows.save.saving"))}</span>` : state === "unsaved" ? esc(uiText.text("workflows.save.unsaved")) : `${ico("check")}<span>${esc(uiText.text("workflows.save.saved"))}</span>`;
 }
 
 /** Sends the changes waiting out their delay now. */
@@ -96,8 +113,8 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
   if (!edit.error) edit.pending += 1;
   if (ui.workflow === flow) {
     drawFlow(page); drawList(page);
-    if (patch.announce) toast(page, patch.announce, "", { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
-    else if (lost > 0) toast(page, uiText.text("workflows.toast.back-to-manual", { count: lost }), "", { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
+    if (patch.announce) toast(page, patch.announce, { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
+    else if (lost > 0) toast(page, uiText.text("workflows.toast.back-to-manual", { count: lost }), { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
   }
   if (edit.error) { if (ui.workflow === flow) paintSave(page); return; }
   clearTimeout(page.saveId); page.saveId = setTimeout(() => { if (ui.workflow === flow && edit.pending) paintSave(page, "saving"); }, 260);
@@ -110,7 +127,7 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
         const prior = answer.previous;
         page.undos.push({ id: flow.workflow_id, ...(body.title !== undefined ? { title: prior.title } : {}),
           ...(body.chain ? { chain: copy({ stations: prior.stations, links: prior.links }) } : {}) });
-        toast(page, uiText.text("workflows.toast.other-edit"), "", { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
+        toast(page, uiText.text("workflows.toast.other-edit"), { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
         if (edit.pending === 1 && !page.pendingEdits.size) {
           Object.assign(flow, answer.workflow);
           drawFlow(page);
@@ -120,10 +137,11 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
       if (row) { Object.assign(row, answer.workflow); drawList(page); }
       if (edit.pending === 1) edit.patch = {};
     } catch (error) {
-      edit.error = messageOf(error); retain(page);
+      if (isAbort(error)) return;
+      edit.error = error; retain(page);
       try { const answer = await page.api<SaveAnswer>("/" + flow.workflow_id); applyPatch(Object.assign(flow, answer.workflow), edit.patch); }
       catch { /* Keep the original save error and local edits when the owner cannot be reloaded. */ }
-      if (ui.workflow === flow) { drawFlow(page); toast(page, messageOf(error), "error"); }
+      if (ui.workflow === flow) drawFlow(page);
     } finally {
       edit.pending -= 1; retain(page);
       if (ui.workflow === flow) { clearTimeout(page.saveId); paintSave(page); emitCtx(page); }

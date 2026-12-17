@@ -23,3 +23,15 @@ export function showFailureWords(target: { textContent: string | null }, failure
   if (own?.name === "AbortError") { target.textContent = ""; return; }
   target.textContent = own?.name === "Error" && typeof own.message === "string" && own.message ? own.message : fallback ?? "";
 }
+
+/**
+ * For a fake page with no real elements: the failure view it reaches through `molisWorkRequest` (`text`, `show`, `toast`, words only as in
+ * `showFailureWords`), the element its own failure toast makes (`createFailureToast` asks the document for one), and every failure shown.
+ */
+export function fakeFailureView() {
+  const shown: unknown[] = [];
+  const show = (target: { textContent: string | null }, failure: unknown, fallback?: string) => { shown.push(failure); showFailureWords(target, failure, fallback); };
+  const text = (failure: unknown, fallback?: string) => { const target = { textContent: "" as string | null }; showFailureWords(target, failure, fallback); return target.textContent ?? ""; };
+  const element = () => ({ className: "", dataset: {} as Record<string, string>, textContent: "" as string | null, setAttribute() {}, remove() {} });
+  return { shown, view: { show, toast: show, text }, element };
+}

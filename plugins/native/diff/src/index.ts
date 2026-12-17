@@ -31,16 +31,12 @@ export {
   DIFF_SNAPSHOTS_GROUP,
   diffManifest,
 } from "./manifest.js";
+export { DIFF_LABELS } from "./labels.js";
 export {
-  DIFF_LABELS,
   DIFF_UI_CONTRIBUTION_ID,
   diffUiContribution,
   diffUiDescriptor,
-  type DiffUiModel,
-  type DiffUiPrimitives,
 } from "./ui.js";
 export { createDiffPlugin, type DiffPluginPorts } from "./plugin.js";
-
-export { DIFF_CLIENT_FACTORY_SCRIPT } from "./client.js";
 
 export { diffActions, DIFF_ACTIONS } from "./actions.js";

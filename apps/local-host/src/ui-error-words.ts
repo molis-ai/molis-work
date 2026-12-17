@@ -1,6 +1,6 @@
 import { syncErrorKey } from "./sync-error-keys.js";
 import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
-import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { readTextArgs, type OwnedTextRef, type TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
@@ -257,9 +257,17 @@ export function pluginModelFailure(body: { readonly code?: unknown; readonly det
   return { error: readErrorWord(MODEL_FAILURE_TEXT_KEYS[reason], localeOverride), ...(recovery ? { recovery } : {}) };
 }
 
+const KIND_KEYS: ReadonlySet<string> = new Set(Object.values(ACTION_ERROR_TEXT_KEYS));
+
 /** Whether a body names no key, or only one of the kinds' shared sentences (what a refusal with nothing more to say carries). */
 function kindSentenceOnly(body: { readonly text_key?: unknown }): boolean {
-  return typeof body.text_key !== "string" || (Object.values(ACTION_ERROR_TEXT_KEYS) as string[]).includes(body.text_key);
+  return typeof body.text_key !== "string" || KIND_KEYS.has(body.text_key);
+}
+
+/** What a plugin's own answer with no words it may name reads as: its status's kind sentence, never one only the platform says (a 401's "signed out"). */
+function kindKeyOfStatus(status: number): CommonErrorKey {
+  const key = statusToErrorKey(status);
+  return KIND_KEYS.has(key) ? key : "common.error.invalid";
 }
 
 function keyForError(code: string | undefined, details: unknown, status: number): CommonErrorKey {
@@ -308,10 +316,19 @@ export function readSyncReason(code: string, options: {
  * plugin's dictionary, or a shared refusal key), its sync or model reason, then its code's sentence, its kind's or its status's.
  * Never its message: that is for developers. Structured fields (`code`, `details`, `call_id`, `recovery`) stay as they are.
  */
-/** The words for a body, and whether they are its own key's: a body never names a key whose words it does not show. */
-function bodyWords(record: Record<string, unknown>, status: number, locale: string | null | undefined, reader?: PluginTextReader | null): Pick<ActionErrorBody, "error" | "recovery"> & { keyed: boolean } {
+/**
+ * The words for a body, and whether they are its own key's: a body never names a key whose words it does not show. `pluginOwned` is a
+ * plugin's own failure or route answer: it reads only in the words it may name or its kind's sentence, since a sync, model or code
+ * sentence, and the next step that comes with it, are the platform's to say.
+ */
+function bodyWords(record: Record<string, unknown>, status: number, locale: string | null | undefined, reader?: PluginTextReader | null,
+  pluginOwned = false): Pick<ActionErrorBody, "error" | "recovery"> & { keyed: boolean } {
   const own = reader ? pluginRefusalWords(record, reader, locale) : null;
   if (own !== null) return { error: own, keyed: true };
+  if (pluginOwned) {
+    const shared = sharedRefusalWords(record, locale);
+    return shared !== null ? { error: shared, keyed: true } : { error: readErrorWord(kindKeyOfStatus(status), locale), keyed: false };
+  }
   const sync = syncRefusalWords(record, locale);
   if (sync !== null) return { error: sync, keyed: true };
   // A model failure whose key is only its kind's sentence reads its reason, which says more; any other shared key reads as named.
@@ -329,10 +346,13 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   // A Host refusal's ref (`platform_ref`) is the Host's own; it never leaves (`restoredPlatformRefusal` reads it first).
   const { platform_ref: _ref, ...record } = value as Record<string, unknown>;
   if (typeof record.error !== "string") return record;
-  const { keyed, ...words } = bodyWords(record, status, localeOverride ?? activeLocale() ?? pageLocale(), reader);
-  // A key stays with its body: a plugin's own key is read by its page with its own dictionary. A plugin route's body (`reader` given,
-  // null for a plugin with no dictionary) never passed a refusal door, so a platform key it shows no words for is not its to name: it goes.
-  const foreign = reader !== undefined && !keyed && typeof record.text_key === "string" && isPlatformTextKey(record.text_key);
+  // A plugin route's body (`reader` given, null for a plugin with no dictionary) is the plugin's own answer: it never passed a refusal door,
+  // and a Host refusal it hands back unchanged is restored before this (`restoredPlatformRefusal`).
+  const pluginRoute = reader !== undefined;
+  const { keyed, ...words } = bodyWords(record, status, localeOverride ?? activeLocale() ?? pageLocale(), reader, pluginRoute);
+  // A key stays with its body: a plugin's own key is read by its page with its own dictionary. A platform key a plugin route's body shows
+  // no words for is not its to name: it goes.
+  const foreign = pluginRoute && !keyed && typeof record.text_key === "string" && isPlatformTextKey(record.text_key);
   return { ...(foreign ? stripTextKey(record) : record), ...words };
 }
 
@@ -433,8 +453,9 @@ export function gatewayActionErrorResponse(
   locale: string | null,
   options?: GatewayActionErrorOptions,
 ): { status: number; body: ActionErrorBody } {
-  const response = actionErrorResponse(error), activation = refusingActivation(error);
-  if (!activation) {
+  // A plugin's own failure never reads a sentence only the platform says; the Host's own, passed on by a plugin's action, still does.
+  const response = actionErrorResponse(error), activation = refusingActivation(error), owned = isPluginRaised(error);
+  if (!owned) {
     const modelFailure = pluginModelFailure(response.body, locale);
     if (modelFailure !== null) return { status: response.status, body: { ...stripTextKey(response.body), ...modelFailure } };
   }
@@ -445,19 +466,19 @@ export function gatewayActionErrorResponse(
   if (own !== null) return { status: response.status, body: { ...response.body, error: own } };
   // No words of its own that this caller may read: the key goes, and the words are its code's (never the message).
   const body = typeof key === "string" ? stripTextKey(response.body) : response.body;
-  const { keyed: _keyed, ...words } = bodyWords(body as unknown as Record<string, unknown>, response.status, locale);
+  const { keyed: _keyed, ...words } = bodyWords(body as unknown as Record<string, unknown>, response.status, locale, undefined, owned);
   return { status: response.status, body: { ...body, ...words } };
 }
 
-/** Only the original refusal carries its trusted owner: its own key reads with that owner's dictionary. A plugin's refusal with no key
- * of its own reads as its sync reason or its code's sentence; any other failure goes on to the body's words (`bodyWords`). */
+/** Only the original refusal carries its trusted owner: its own key reads with that owner's dictionary. A plugin's own failure with no
+ * words it may name reads as its kind (`bodyWords`); any other failure goes on to the body's words. */
 function webRefusalWords(error: unknown, { status, body }: ReturnType<typeof actionErrorResponse>, locale?: string | null): string | null {
-  // A model failure that names only its kind's sentence (one a plugin's process copied on, say) reads its reason, which says more.
-  const modelFailure = !refusingActivation(error) && kindSentenceOnly(body) ? pluginModelFailure(body, locale) : null;
+  const owned = isPluginRaised(error);
+  // The Host's model failure that names only its kind's sentence (one a plugin's process handed back, say) reads its reason, which says more.
+  const modelFailure = !owned && kindSentenceOnly(body) ? pluginModelFailure(body, locale) : null;
   if (modelFailure !== null) return modelFailure.error;
   const keyed = resolveActionErrorText(error, locale);
-  if (keyed !== null || !refusingActivation(error)) return keyed;
-  return syncRefusalWords(body, locale) ?? readErrorWord(keyForError(body.code, body.details, status), locale);
+  return keyed !== null || !owned ? keyed : bodyWords(body as unknown as Record<string, unknown>, status, locale, undefined, true).error;
 }
 
 /** Build a localized, sanitized `{ status, body }` from any thrown failure, preserving `code` and `details`. */
@@ -465,7 +486,7 @@ export function localizeActionErrorResponse(error: unknown, localeOverride?: str
   const response = actionErrorResponse(error);
   const words = webRefusalWords(error, response, localeOverride);
   if (words !== null) {
-    const recovery = pluginModelFailure(response.body)?.recovery ?? response.body.recovery;
+    const recovery = (isPluginRaised(error) ? undefined : pluginModelFailure(response.body)?.recovery) ?? response.body.recovery;
     return { status: response.status, body: { ...response.body, error: words, ...(recovery ? { recovery } : {}) } };
   }
   const localized = localizeWebErrorBody(response.status, response.body, localeOverride) as ActionErrorBody;

@@ -98,7 +98,7 @@ export interface Ready { readonly ready: boolean; readonly reason: string; reado
 /** A change to the open workflow: its chain and/or its title; the rest says how the change reads to the person. */
 export interface Patch { chain?: Chain; title?: string; undoable?: boolean; announce?: string }
 /** What the open workflow has not saved yet. `pending` counts writes in flight. */
-export interface Edit { flow: Flow; patch: { chain?: Chain; title?: string }; pending: number; error: string | null }
+export interface Edit { flow: Flow; patch: { chain?: Chain; title?: string }; pending: number; error: unknown }
 export interface PendingEdit { flow: Flow; patch: Patch; timer: ReturnType<typeof setTimeout> }
 export interface Undo { id: string; chain?: Chain; title?: string }
 

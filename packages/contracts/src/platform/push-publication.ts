@@ -1,6 +1,7 @@
 import type { ActionSubject } from "./action-subjects.js";
 import type { AssetRef, AssetUuid } from "./asset-ref.js";
 import type { PartitionId } from "./partition-scope.js";
+import type { PluginUuid } from "./plugin-identity.js";
 
 /**
  * Push as publish + reference (batch 111-1, decision 72; specs/unified-partition-plugins/publish-and-reference.md §3). The owner plugin fixes
@@ -49,6 +50,43 @@ export interface PushTarget {
   readonly publication: PushPublication;
   readonly state: "published" | "withdrawn";
   readonly settled: boolean;
+}
+
+/** `in_use`: the project's reference points at this version now; null when the project cannot be read here. */
+export interface PushTargetView extends PushTarget { readonly in_use: boolean | null }
+
+/** What publishing these objects would meet, as it is now. Asking fixes no version, turns nothing on and sends nothing. */
+export interface PushPreview {
+  /** The kinds the personal space can publish. */
+  readonly kinds: readonly string[];
+  readonly items: readonly PushPreviewItem[];
+  readonly projects: readonly PushPreviewProject[];
+}
+export interface PushPreviewItem {
+  readonly subject: ActionSubject;
+  /** The newest version still published, and the projects it reached. */
+  readonly newest: PushPublication | null;
+  readonly newest_in: readonly PartitionId[];
+  /** Whether the object says something else than `newest`; null when there is none, or its owner cannot say. */
+  readonly changed: boolean | null;
+}
+export interface PushPreviewProject {
+  readonly project_id: PartitionId;
+  readonly title: string;
+  /** The owner plugins that are off there and would be turned on with it. */
+  readonly turns_on: readonly PluginUuid[];
+  /** What the project has of each item, in the items' order; null when the project cannot be read now. */
+  readonly references: readonly (PushReference | null)[] | null;
+}
+
+/** One object of the personal space that was published. `subject` is null once its version is no longer kept here; the title it had stays. */
+export interface PushPublished {
+  readonly subject: ActionSubject | null;
+  readonly latest: PushPublication;
+  /** The projects a version of it reached and is still published to; none once every version was withdrawn. */
+  readonly projects: readonly PartitionId[];
+  /** Something recorded for it has not been carried out on this device yet. */
+  readonly unfinished: boolean;
 }
 
 /** Strip a private field, or replace a list of ActionSubjects with opaque lineages at this path (R8). */

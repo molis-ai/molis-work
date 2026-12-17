@@ -16,8 +16,8 @@ export interface DraftEntry<T> { readonly key: string; readonly value: T | null;
 interface Slot<T> { readonly key: string; value: T | null; saved: Promise<void> | null }
 
 export interface DraftStoreOptions {
-  /** Hears every change of the saving state, with the reason of a failure (in the page's language) while one stands. */
-  readonly changed?: (state: DraftSaveState, reason: string) => void;
+  /** Hears every change of the saving state, with the original failure for the page’s failure view. */
+  readonly changed?: (state: DraftSaveState, reason: unknown) => void;
 }
 
 export interface DraftUpdateOptions {
@@ -37,7 +37,6 @@ const words = (key: string, values?: Parameters<UiTextTool["text"]>[1]): string 
   const tool = Reflect.get(globalThis, "t") as Partial<UiTextTool> | undefined;
   return typeof tool?.text === "function" ? tool.text(key, values) ?? key : key;
 };
-const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 /** Another view of the same page wrote the key after this store read or wrote it, so this write was not made. */
 class DraftChanged extends Error {
@@ -82,11 +81,11 @@ function parsed<T>(raw: string | null): T | null {
  */
 export class DraftStore {
   readonly #storage: UiPageDrafts;
-  readonly #changed: (state: DraftSaveState, reason: string) => void;
+  readonly #changed: (state: DraftSaveState, reason: unknown) => void;
   readonly #entries = new Map<string, Slot<unknown>>();
   readonly #reads = new Map<string, Promise<DraftEntry<unknown>>>();
   readonly #writing = new Set<Promise<void>>();
-  readonly #failures = new Map<string, { reason: string; write: boolean; retry(): Promise<unknown> }>();
+  readonly #failures = new Map<string, { reason: unknown; write: boolean; retry(): Promise<unknown> }>();
   readonly #inside: Inside = { bases: new Map(), settled: new Map(), baselines: new Map() };
   /** Each key's latest write: its monotonic sequence token, what it wrote, and how it settled. */
   readonly #latest = new Map<string, { token: number; raw: string | null; outcome: Promise<Outcome> }>();
@@ -107,7 +106,7 @@ export class DraftStore {
    */
   get teamRecovery(): boolean { return this.#storage.teamRecovery === true; }
   get unsaved(): boolean { return this.#writing.size > 0 || [...this.#failures.values()].some(failure => failure.write); }
-  #draw(): void { this.#changed(this.state, this.#failures.values().next().value?.reason ?? ""); }
+  #draw(): void { this.#changed(this.state, this.#failures.values().next().value?.reason); }
   /** The entry of a key, at once: its value is what was read or last written, `null` before either. */
   entry<T>(key: string): DraftEntry<T> { return this.#slot<T>(key); }
   #slot<T>(key: string): Slot<T> {
@@ -140,7 +139,7 @@ export class DraftStore {
       return entry;
     }).catch((error: unknown) => {
       this.#reads.delete(key);
-      this.#failures.set(key, { reason: messageOf(error), write: false, retry: () => this.read(key) }); this.#draw();
+      this.#failures.set(key, { reason: error, write: false, retry: () => this.read(key) }); this.#draw();
       throw error;
     });
     this.#reads.set(key, reading);
@@ -202,7 +201,7 @@ export class DraftStore {
       // Retrying writes this view's value over whatever the key now holds: the person chose it, having been told.
       if (entry.saved === writing) {
         const retry = async () => { this.#inside.bases.set(entry.key, await this.#storage.read(entry.key)); this.#latest.delete(entry.key); await this.write(entry.key, entry.value); };
-        this.#failures.set(entry.key, { reason: messageOf(error), write: true, retry });
+        this.#failures.set(entry.key, { reason: error, write: true, retry });
         settle(false);
       }
       this.#writing.delete(writing); this.#draw();

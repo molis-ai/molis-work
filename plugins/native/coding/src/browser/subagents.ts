@@ -2,7 +2,7 @@ import type { FailureFacts } from "../timeline-words.js";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { el, errorMessage } from "./dom.js";
+import { el } from "./dom.js";
 import type { FailureExplanation, PagePorts } from "./types.js";
 import { subtaskDescription } from "./subtask-words.js";
 
@@ -184,7 +184,7 @@ const act = async (panel: Panel, id: string, group: SubagentGroup, child: Child,
     }
   } catch (error) {
     if (!lifetime.alive) return;
-    if (current() === id) status(errorMessage(error), true);
+    if (current() === id) status({ error });
   } finally {
     pending.delete(child.subagent_id);
     panel.stale();
@@ -275,7 +275,7 @@ function childRow(panel: Panel, id: string, group: SubagentGroup, child: Child, 
   const row = el("details"), summary = el("summary", heading(panel, child) + " · " + resultState);
   row.dataset.child = child.subagent_id;
   row.open = opened.has(child.subagent_id);
-  const conversation = button(panel, text("coding.subtask.open-result"), () => panel.ports.openConversation(id, group.run_id, child.subagent_id).catch(error => panel.ports.status(errorMessage(error), true)));
+  const conversation = button(panel, text("coding.subtask.open-result"), () => panel.ports.openConversation(id, group.run_id, child.subagent_id).catch(error => panel.ports.status({ error })));
   conversation.classList.add("mw-btn--ghost"); conversation.dataset.codingChildConversation = child.subagent_id;
   conversation.id = "coding-child-result-" + encodeURIComponent(JSON.stringify([id, group.run_id, child.subagent_id]));
   row.append(summary, conversation, assignment(panel, child, opened));

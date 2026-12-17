@@ -6,6 +6,7 @@ import { runCommand } from "./commands.js";
 import { fitArea, targetElement } from "./dom.js";
 import { choiceFor } from "./review-choices.js";
 import type { TodoPage } from "./types.js";
+import { showsText } from "../visible-text.js";
 
 const fieldAttribute = (name: string) => (name.startsWith("waiting.") ? "waiting" : name);
 
@@ -70,7 +71,7 @@ export function listen(page: TodoPage): void {
     const name = field.dataset.todoField ?? "";
     if (name === "title" || name === "notes") fitArea(field);
     if (name === "notes") page.paintOtherEdits();
-    if (name === "title" && field.value.trim()) {
+    if (name === "title" && showsText(field.value)) {
       field.setAttribute("aria-invalid", "false");
       page.$("[data-todo-title-error]").hidden = true;
     }

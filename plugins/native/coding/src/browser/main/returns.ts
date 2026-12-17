@@ -1,7 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
-import { errorMessage } from "../dom.js";
 import type { Page } from "./page.js";
 import { status } from "./request.js";
 import { select } from "./select.js";
@@ -34,7 +33,7 @@ async function goForModel(page: Page, send: () => Promise<void>): Promise<void> 
       carry = { draft_key: draftKey(session), step: "send" };
     }
     await back(page, await host.returns.go({ kind: "model" }, carry), send);
-  } catch (error) { status(page, errorMessage(error), true); }
+  } catch (error) { status(page, { error }); }
 }
 
 async function back(page: Page, outcome: UiReturnOutcome, send: () => Promise<void>): Promise<void> {
@@ -61,6 +60,6 @@ async function back(page: Page, outcome: UiReturnOutcome, send: () => Promise<vo
       if (s.current !== session) return;
       if (!input.value.trim()) { input.value = words; window.molisFit?.(input); input.dispatchEvent(new Event("input", { bubbles: true })); }
       await send();
-    })().catch((error: unknown) => status(page, errorMessage(error), true));
+    })().catch((error: unknown) => status(page, { error }));
   });
 }

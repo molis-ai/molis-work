@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isValidFibonacciStoryPoints } from "../plan-content.js";
 import { stepActorText } from "./step-actor.js";
-import { el, errorMessage } from "./dom.js";
+import { el } from "./dom.js";
 import type { Amendment, PlanEntry, StepNode } from "./shapes.js";
 import { activeLeafSteps, formatBoardProgressSummary, parseStepProgressPercent, scopeRemoved, settled, skipped, stepOf, stepPointsBadge } from "./taskboard-steps.js";
 import type { PagePorts, Translate } from "./types.js";
@@ -77,7 +77,7 @@ async function amend(ports: ProgressPorts, card: HTMLElement, runId: string, ame
     delete card.dataset.editing;
   } catch (error) {
     if (!lifetime.alive) return;
-    status(errorMessage(error), true);
+    status({ error });
   } finally {
     delete card.dataset.busy;
     card.dataset.signature = "";

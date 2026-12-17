@@ -1,6 +1,7 @@
 import { fakeIntegrationResults, pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import type { WriterIntegrationResult } from "@molis-ai/molis-work-plugin-git";
 import assert from "node:assert/strict";
+import { shownDiff } from "./diff-browser.js";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -191,7 +192,8 @@ test("DEL-01～06 DEL-08: the fixed change set lists what a confirmed integratio
     assert.match((await request(prefix + "?fixed=1&change_index=3")).body.patch, /^--- \/dev\/null\n\+\+\+ b\/src\/new\.ts\n/);
     const diff = await request(`/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?version_uuid=${encodeURIComponent(saved.body.reference.version_uuid)}&change_index=1`);
     assert.equal(diff.status, 200); assert.equal(diff.body.view.files[1].kind, "deleted"); assert.equal(diff.body.view.removed, true);
-    assert.match(diff.body.html, /这个文件被删除了/); assert.deepEqual(diff.body.view.rows.map((row: { kind: string }) => row.kind), ["delete", "delete"]);
+    assert.ok(!("html" in diff.body));
+    assert.match(await shownDiff("zh", diff.body.view), /这个文件被删除了/); assert.deepEqual(diff.body.view.rows.map((row: { kind: string }) => row.kind), ["delete", "delete"]);
     { const output = await fetch(`http://127.0.0.1:${address.port}${prefix}/output`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ expected_reference: null }) }); assert.equal(output.status, 200, await output.text()); }
     const catalog = await request(`/api/plugins/${CODING}/artifacts`); assert.equal(catalog.body.artifacts[0].file_count, 4);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }

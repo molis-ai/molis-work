@@ -8,6 +8,8 @@ import { promisify } from "node:util";
 import test from "node:test";
 import type { AgentRunRef, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import type { DiffView } from "@molis-ai/molis-work-plugin-diff";
+import { shownDiff } from "./diff-browser.js";
 import type { CodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
@@ -45,7 +47,19 @@ test("S6 Coding writes the actual workspace through the installed SDK, Git stage
   assert.ok(file.review);
   assert.deepEqual([file.review.before_text, file.review.after_text, file.review.execution], [before, after, "applied"]);
   const fixedPath = (ref: ArtifactReference) => diff + "?version_uuid=" + encodeURIComponent(ref.version_uuid);
-  const codingView = await f.call<{ html: string }>(project, fixedPath(fixedCoding.body.reference)); assert.equal(codingView.status, 200); assert.match(codingView.body.html, /SDK authored line/); assert.match(codingView.body.html, /Keep this exact final line/);
+  const open = async (ref: ArtifactReference) => {
+    const result = await f.call<{ view: DiffView }>(project, fixedPath(ref));
+    assert.equal(result.status, 200);
+    assert.ok(!("html" in result.body));
+    const rows = result.body.view.rows;
+    assert.equal(rows.filter(row => row.kind !== "insert").map(row => row.text + row.ending).join(""), before);
+    assert.equal(rows.filter(row => row.kind !== "delete").map(row => row.text + row.ending).join(""), after);
+    const html = await shownDiff("en", result.body.view);
+    assert.match(html, /SDK authored line 🌲/);
+    assert.match(html, /Keep this exact final line/);
+    return result;
+  };
+  const codingView = await open(fixedCoding.body.reference);
   const selected = await f.call<{ result: { before: string; after: string; revision: string }; selected: { reference: ArtifactReference } }>(project, gitApi + "/diff", { workspace_id: f.workspaceId, path: ["note"], side: "worktree" });
   assert.equal(selected.status, 200, JSON.stringify(selected.body)); assert.deepEqual([selected.body.result.before, selected.body.result.after], [before, after]);
   const prepared = await f.call<{ review_id: string }>(project, gitApi + "/prepare-index", { workspace_id: f.workspaceId, path: ["note"], action: "stage", revision: selected.body.result.revision, operation_id: randomUUID() });
@@ -55,6 +69,6 @@ test("S6 Coding writes the actual workspace through the installed SDK, Git stage
   const staged = await f.call<{ receipt: { effect_settled: boolean } }>(project, "/api/agent/reviews/decide", { review_id: prepared.body.review_id, version: presented.reference.version, decision: "approve" });
   assert.equal(staged.status, 200, JSON.stringify(staged.body)); assert.equal(staged.body.receipt.effect_settled, true);
   assert.equal(await git("show", ":note"), after);
-  const gitView = await f.call<{ html: string }>(project, fixedPath(selected.body.selected.reference)); assert.equal(gitView.status, 200); assert.match(gitView.body.html, /SDK authored line/); assert.match(gitView.body.html, /Keep this exact final line/);
+  await open(selected.body.selected.reference);
   assert.deepEqual((await f.call(project, fixedPath(fixedCoding.body.reference))).body, codingView.body, "staging cannot rewrite Coding's frozen original change set");
 });

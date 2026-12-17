@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { withToolAttempt } from "@molis-ai/molis-work-service-observation";
+import { assistantGateway, count, until, write } from "./fixtures/assistant-gateway.js";
+import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+import { observationHome, pluginCaller } from "./fixtures/observation-home.js";
+
+// 63-1 (specs/post-anticorruption-roadmap/reference/batches/63.md): one piece of work, followed from the tool attempt through the action it called to
+// the receipt its owner gave. A real runtime, the real action gateway and a real store; only the model's replies are scripted.
+
+installHostUiText();
+const project = "project";
+
+test("63-1: two tool attempts and one delivery read as two attempts and one delivery, each attempt joined to its own action", { timeout: 60_000 }, async t => {
+  const observed = observationHome(t, [project]);
+  const a = randomUUID(), b = randomUUID(), owner = randomUUID();
+  const read: ActionDefinition = { ...count, capability_id: "notes.read", action: { ...count.action, scheduling: "concurrent" } };
+  const publish: ActionDefinition = { ...write, capability_id: "report.publish" };
+  const readBoth = () => reply([a, b, a].map(provider_id => ({ name: "read-capability", input: { provider_id, capability_id: "notes.read", input: {} } })));
+  const publishOnce = () => reply({ name: "change-capability", input: { provider_id: owner, capability_id: "report.publish", input: { text: "Weekly report" } } });
+  const f = await assistantGateway(t, [readBoth, publishOnce, publishOnce, () => reply()], {
+    observeRun: ({ owner: session, call_id }) => observed.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: session.actor_id, project_id: session.project_id,
+      install_id: session.install_id, ...(call_id ? { call_id } : {}) }),
+    toolAttempt: withToolAttempt, actionObserved: (caller, action, value) => observed.layer.observed(caller, action, value),
+  });
+  t.after(() => f.close());
+  for (const provider_id of [a, b]) f.local.actionRegistry(f.project).registerProvider({ provider: { kind: "plugin", provider_id, title: "Notes" }, definitions: [read],
+    handlers: [{ ...read, handle: () => ({ answer: "same words" }) }] });
+  let published = 0;
+  const late: Promise<unknown>[] = [];
+  f.local.actionRegistry(f.project).registerProvider({ provider: { kind: "plugin", provider_id: owner, title: "Reports" }, definitions: [publish], handlers: [{ ...publish, async handle() {
+    if (++published === 1) throw new ActionError("actions.conflict", "The draft changed: private words");
+    const delivered = { fact: `${owner}.delivery`, stage: "completed", outcome: "succeeded", work: { work_ref: "weekly-report" }, subjects: [{ kind: "report", id: "r1", version: 3 }] } as const;
+    await observed.report(pluginCaller(owner, project), delivered);
+    // The same receipt arrives again once the call is long over: it is the same delivery, and no longer part of that attempt.
+    late.push(new Promise(resolve => setTimeout(resolve, 400)).then(() => observed.report(pluginCaller(owner, project), delivered)));
+    return { saved: true };
+  } }] });
+
+  const sent = await f.service.send({ text: "Read both notebooks and publish the report.", request_id: randomUUID() }, { project_ref: f.project });
+  assert.equal(sent.outcome, "started");
+  const run_id = sent.run_id!, session_id = f.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).session_id!;
+  const approved = new Set<string>();
+  await until(async () => {
+    for (const review of f.queue.list(project, "pending")) if (!approved.has(review.review_id)) {
+      approved.add(review.review_id);
+      await f.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" });
+    }
+    const view = await f.adapter.read({ run_id, session_id });
+    if (["failed", "cancelled", "stopped"].includes(view.phase)) assert.fail(view.stop_reason ?? view.phase);
+    return view.phase === "completed";
+  }, "the round to end");
+  await Promise.all(late);
+
+  const records = await observed.records({ run_id });
+  const attempts = records.filter(record => record.fact === "agent.tool"), calls = records.filter(record => record.fact === "action.call");
+  assert.deepEqual(attempts.map(record => [record.stage, record.outcome]), [["read-capability", "succeeded"], ["read-capability", "succeeded"], ["read-capability", "succeeded"],
+    ["change-capability", "failed"], ["change-capability", "succeeded"]]);
+  assert.equal(new Set(attempts.map(record => record.detail.tool_call_id)).size, 5);
+  const callOf = (attempt: (typeof attempts)[number]) => calls.filter(call => call.detail.tool_call_id === attempt.detail.tool_call_id);
+  // Three reads of one capability at the same moment: each attempt finds its own, though two of them asked the same provider the same thing.
+  assert.deepEqual(attempts.slice(0, 3).map(attempt => callOf(attempt).map(call => call.provider_id)), [[a], [b], [a]]);
+  assert.ok(calls.every(call => call.work.invocation_id && !call.coalesced), "an attempt's read keeps a row of its own to be checked by");
+  const digests = calls.filter(call => call.detail.action === "notes.read").map(call => JSON.stringify(call.evidence));
+  assert.equal(new Set(digests).size, 1, "and the same content behind the rows is stored once");
+  assert.deepEqual(attempts.slice(3).map(attempt => callOf(attempt).map(call => [call.outcome, call.detail.failure_class])), [[["failed", "conflict"]], [["succeeded", undefined]]]);
+  assert.ok(!JSON.stringify(records).includes("private words"), "a failed call keeps its code and sort, never its message (S-18)");
+  // The owner's receipt names the attempt it was given in; the one that came later names none, and is not guessed into one.
+  const receipts = await observed.records({ work_ref: "weekly-report" });
+  assert.deepEqual(receipts.map(record => [record.work.run_id, record.detail.tool_call_id]), [[run_id, attempts[4]!.detail.tool_call_id], [undefined, undefined]]);
+  // One attempt, whole: what was tried, what it called and what came of it.
+  assert.deepEqual((await observed.records({ run_id, tool_call_id: String(attempts[4]!.detail.tool_call_id) })).map(record => record.fact).sort(), ["action.call", "agent.tool", `${owner}.delivery`].sort());
+
+  const { totals, gaps } = await observed.summary({ project_id: project });
+  assert.deepEqual(totals.tools, { attempts: 5, outcomes: { succeeded: 4, failed: 1 }, linked: 5, no_action: 0, runtime: 0, unlinked: 0, ambiguous: 0 });
+  assert.deepEqual([totals.actions.commands, totals.actions.commands_succeeded, totals.actions.from_tools], [2, 1, 5]);
+  assert.deepEqual([totals.work.completed, totals.work.executed], [1, 1], "a receipt that arrives twice is one delivery");
+  assert.deepEqual([totals.model.requests, totals.model.outcomes, totals.model.kinds.first, totals.model.model_unknown], [4, { succeeded: 4 }, 4, 0]);
+  assert.deepEqual([totals.model.tokens.output, totals.model.tokens.cache_read], [{ known: 40, reported: 4, estimated: 0, unknown: 0 }, { known: 0, reported: 0, estimated: 0, unknown: 4 }], "cache the model never reported is unknown, not zero");
+  assert.deepEqual(gaps, []);
+  // The count is of the same rows a query returns.
+  assert.equal(totals.records.rows, (await observed.records({ project_id: project })).length);
+});

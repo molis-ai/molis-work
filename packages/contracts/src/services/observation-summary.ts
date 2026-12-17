@@ -59,8 +59,11 @@ export interface ObservationSummaryInput extends Omit<ObservationQueryInput, "ki
   readonly record_sets?: readonly { readonly id: string; readonly record_ids: readonly string[] }[];
 }
 
-/** A sum over what was reported, and how many requests it says nothing about. Unknown is never added as zero. */
-export interface ObservationKnownSum { readonly known: number; readonly reported: number; readonly unknown: number }
+/**
+ * A sum over the requests there is a number for: how many of those the provider reported and how many are estimates, and how many requests the
+ * sum says nothing about. Unknown is never added as zero.
+ */
+export interface ObservationKnownSum { readonly known: number; readonly reported: number; readonly estimated: number; readonly unknown: number }
 
 /**
  * Tool attempts of Agent rounds, joined to the actions they made by run and tool call. `linked`: at least one action call is on record.
@@ -110,7 +113,7 @@ export interface ObservationModelSummary {
     readonly cache_read: ObservationKnownSum;
     readonly cache_write: ObservationKnownSum;
   };
-  readonly cost: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number }[]; readonly unknown: number };
+  readonly cost: { readonly by_currency: readonly { readonly currency: string; readonly amount: number; readonly requests: number; readonly estimated: number }[]; readonly unknown: number };
   readonly duration_ms: ObservationKnownSum;
   readonly ttft_ms: ObservationKnownSum;
 }

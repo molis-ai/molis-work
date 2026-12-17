@@ -23,6 +23,8 @@ const FACTS = "COALESCE(coalesced_count, 1)";
 /** One request handle: the Host's own sight of it and its receipt carry the same number; one with no number is only itself. */
 const REQUEST = `COALESCE(run_id, '') || char(31) || COALESCE(json_extract(detail, '$.model_call_id'), json_extract(detail, '$.call_id'), 'record:' || record_id)`;
 const MODEL = "json_extract(conditions, '$.model.provider') || '/' || json_extract(conditions, '$.model.model_id')";
+/** A piece of work: one owner's number for it, in one installation and one project. The same number anywhere else is other work. */
+const WORK = "json_array(owner_kind, owner_id, project_id, install_id, work_ref)";
 const MODEL_FACTS = `${AGENT} AND fact IN ('agent.usage', 'agent.model_request')`;
 
 const STAGES = JSON.stringify(OBSERVATION_WORK_STAGES);
@@ -66,13 +68,16 @@ class Counts {
   readonly tools = { attempts: 0, outcomes: {} as Tally<ObservationOutcome>, linked: 0, no_action: 0, runtime: 0, unlinked: 0, ambiguous: 0 };
   readonly actions = { calls: 0, commands: 0, queries: 0, outcomes: {} as Tally<ObservationOutcome>, commands_succeeded: 0, from_tools: 0 };
   readonly model = { requests: 0, outcomes: {} as Tally<ObservationOutcome>, kinds: { first: 0, retry: 0, fallback: 0, unknown: 0 }, not_sent: 0, model_unknown: 0,
-    sums: {} as Tally<SumColumn>, reported: {} as Tally<SumColumn>, cost: [] as { currency: string; amount: number; requests: number }[] };
+    sums: {} as Tally<SumColumn>, given: {} as Tally<SumColumn>, estimated: {} as Tally<SumColumn>, cost: [] as { currency: string; amount: number; requests: number; estimated: number }[] };
   readonly skills: Record<ObservationSkillStage, number> = { offered: 0, selected: 0, rejected_over_limit: 0, effective: 0 };
   readonly work: Tally<ObservationWorkStage | "undone_or_reworked" | "completed_then_undone" | "referenced" | "referenced_unconfirmed"> = {};
 
   totals(): ObservationSummaryTotals {
     const { model, work } = this, n = (key: keyof Counts["work"]) => work[key] ?? 0;
-    const sum = (column: SumColumn): ObservationKnownSum => ({ known: model.sums[column] ?? 0, reported: model.reported[column] ?? 0, unknown: model.requests - (model.reported[column] ?? 0) });
+    const sum = (column: SumColumn): ObservationKnownSum => {
+      const given = model.given[column] ?? 0, estimated = model.estimated[column] ?? 0;
+      return { known: model.sums[column] ?? 0, reported: given - estimated, estimated, unknown: model.requests - given };
+    };
     const costed = model.cost.reduce((all, row) => all + row.requests, 0);
     const summary: ObservationModelSummary = {
       requests: model.requests, outcomes: model.outcomes, kinds: model.kinds, not_sent: model.not_sent, model_unknown: model.model_unknown,
@@ -91,8 +96,12 @@ class Counts {
   }
 }
 
-const SUM_COLUMNS = ["input", "prompt", "output", "cache_read", "cache_write", "duration_ms", "ttft_ms"] as const;
-type SumColumn = (typeof SUM_COLUMNS)[number];
+/** Each summed column, and the columns whose source says whether its number is an estimate. */
+const SUM_COLUMNS = { input: ["input"], prompt: ["input", "cache_read", "cache_write"], output: ["output"], cache_read: ["cache_read"], cache_write: ["cache_write"], duration_ms: [], ttft_ms: [] } as const;
+type SumColumn = keyof typeof SUM_COLUMNS;
+const COLUMNS = Object.keys(SUM_COLUMNS) as SumColumn[], TOKENS = ["input", "output", "cache_read", "cache_write"] as const;
+/** Whether the number a request has in this column rests on an estimate. */
+const estimated = (column: SumColumn) => SUM_COLUMNS[column].map(source => `(${source}_estimated AND ${source} IS NOT NULL)`).join(" OR ") || "0";
 
 /** Read every section of the summary for one way of grouping, each in one statement over the same records. */
 function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by?: ObservationSummaryGroupBy): Map<string, Counts> {
@@ -118,15 +127,15 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
 
   // An attempt is joined to what it called by the round and the number of the call, both of which the Host stamped. A number the round used
   // twice names no single attempt, and an attempt that succeeded with no action call in reach is a gap in the evidence: neither is settled by time or name.
+  // Both sides are gathered once and joined, so a store of any size is read through, not searched again for every attempt.
   for (const row of read<{ outcome: ObservationOutcome; link: "linked" | "no_action" | "runtime" | "unlinked" | "ambiguous"; n: number }>(`, tool AS (
-      SELECT grp, outcome, json_extract(detail, '$.capability_id') IS NOT NULL AS names_action,
-        (SELECT COUNT(*) FROM readable r WHERE r.run_id = counted.run_id AND r.owner_kind = 'service' AND r.owner_id = 'agent' AND r.fact = 'agent.tool'
-          AND json_extract(r.detail, '$.tool_call_id') = json_extract(counted.detail, '$.tool_call_id')) AS attempts,
-        EXISTS (SELECT 1 FROM readable r WHERE r.run_id = counted.run_id AND r.owner_kind = 'service' AND r.owner_id = 'gateway' AND r.fact = 'action.call'
-          AND json_extract(r.detail, '$.tool_call_id') = json_extract(counted.detail, '$.tool_call_id')) AS acted
-      FROM counted WHERE ${AGENT} AND fact = 'agent.tool')
-    SELECT grp, outcome, CASE WHEN attempts > 1 AND (acted OR names_action) THEN 'ambiguous' WHEN acted THEN 'linked' WHEN NOT names_action THEN 'runtime'
-      WHEN outcome = 'succeeded' THEN 'unlinked' ELSE 'no_action' END AS link, COUNT(*) AS n FROM tool GROUP BY grp, outcome, link`)) {
+      SELECT grp, outcome, run_id, ${TOOL_CALL} AS tool_call, json_extract(detail, '$.capability_id') IS NOT NULL AS names_action FROM counted WHERE ${AGENT} AND fact = 'agent.tool'),
+    link AS MATERIALIZED (
+      SELECT run_id, ${TOOL_CALL} AS tool_call, SUM(${AGENT} AND fact = 'agent.tool') AS attempts, SUM(${GATEWAY} AND fact = 'action.call') AS acted
+      FROM readable WHERE owner_kind = 'service' AND fact IN ('agent.tool', 'action.call') AND run_id IS NOT NULL AND ${TOOL_CALL} IS NOT NULL GROUP BY run_id, tool_call)
+    SELECT grp, outcome, CASE WHEN link.attempts > 1 AND (link.acted > 0 OR names_action) THEN 'ambiguous' WHEN link.acted > 0 THEN 'linked' WHEN NOT names_action THEN 'runtime'
+      WHEN outcome = 'succeeded' THEN 'unlinked' ELSE 'no_action' END AS link, COUNT(*) AS n
+    FROM tool LEFT JOIN link ON link.run_id = tool.run_id AND link.tool_call = tool.tool_call GROUP BY grp, outcome, 3`)) {
     const { tools } = of(row.grp);
     tools.attempts += row.n; tools[row.link] += row.n; add(tools.outcomes, row.outcome, row.n);
   }
@@ -135,30 +144,30 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
   // a provider counts apart; where it does not say how it counts, or what it cached, the whole prompt is unknown.
   const request = `, seen AS (
       SELECT grp, ${REQUEST} AS request, fact = 'agent.usage' AS receipt, outcome, ${MODEL} AS model, json_extract(detail, '$.attempt_kind') AS kind,
-        json_extract(detail, '$.input_tokens') AS input, json_extract(detail, '$.output_tokens') AS output, json_extract(detail, '$.cache_read_tokens') AS cache_read,
-        json_extract(detail, '$.cache_write_tokens') AS cache_write, json_extract(detail, '$.prompt_includes_cache') AS includes_cache,
-        json_extract(detail, '$.cost') AS cost, json_extract(detail, '$.currency') AS currency,
+        ${TOKENS.map(token => `json_extract(detail, '$.${token}_tokens') AS ${token}, COALESCE(json_extract(detail, '$.${token}_tokens_source') = 'estimated', 0) AS ${token}_estimated`).join(", ")},
+        json_extract(detail, '$.prompt_includes_cache') AS includes_cache, json_extract(detail, '$.cost') AS cost, json_extract(detail, '$.currency') AS currency,
+        COALESCE(json_extract(detail, '$.cost_source') = 'estimated', 0) AS cost_estimated,
         json_extract(detail, '$.duration_ms') AS duration_ms, json_extract(detail, '$.ttft_ms') AS ttft_ms
       FROM counted WHERE ${MODEL_FACTS}),
     request AS (
       SELECT grp, request, COALESCE(MAX(CASE WHEN receipt THEN outcome END), MAX(outcome)) AS outcome, COALESCE(MAX(CASE WHEN receipt THEN model END), MAX(model)) AS model,
-        MAX(kind) AS kind, MAX(input) AS input, MAX(output) AS output, MAX(cache_read) AS cache_read, MAX(cache_write) AS cache_write,
+        MAX(kind) AS kind, ${TOKENS.map(token => `MAX(${token}) AS ${token}, MAX(${token}_estimated) AS ${token}_estimated`).join(", ")}, MAX(cost_estimated) AS cost_estimated,
         CASE MAX(includes_cache) WHEN 1 THEN MAX(input) WHEN 0 THEN MAX(input) + MAX(cache_read) + MAX(cache_write) END AS prompt,
         MAX(cost) AS cost, MAX(currency) AS currency, MAX(duration_ms) AS duration_ms, MAX(ttft_ms) AS ttft_ms
       FROM seen GROUP BY grp, request)`;
-  type Sums = { [Column in SumColumn as `${Column}_sum` | `${Column}_n`]: number };
+  type Sums = { [Column in SumColumn as `${Column}_sum` | `${Column}_n` | `${Column}_e`]: number };
   for (const row of read<{ outcome: ObservationOutcome; kind: string | null; no_model: number; n: number } & Sums>(`${request} SELECT grp, outcome, kind, model IS NULL AS no_model, COUNT(*) AS n,
-    ${SUM_COLUMNS.map(column => `COALESCE(SUM(${column}), 0) AS ${column}_sum, COUNT(${column}) AS ${column}_n`).join(", ")} FROM request GROUP BY grp, outcome, kind, no_model`)) {
+    ${COLUMNS.map(column => `COALESCE(SUM(${column}), 0) AS ${column}_sum, COUNT(${column}) AS ${column}_n, SUM(CASE WHEN ${column} IS NOT NULL AND (${estimated(column)}) THEN 1 ELSE 0 END) AS ${column}_e`).join(", ")} FROM request GROUP BY grp, outcome, kind, no_model`)) {
     const { model } = of(row.grp);
     if (row.outcome === "no_action") { model.not_sent += row.n; continue; }
     model.requests += row.n; add(model.outcomes, row.outcome, row.n);
     model.kinds[row.kind === "first" || row.kind === "retry" || row.kind === "fallback" ? row.kind : "unknown"] += row.n;
     if (row.no_model) model.model_unknown += row.n;
-    for (const column of SUM_COLUMNS) { add(model.sums, column, row[`${column}_sum`]); add(model.reported, column, row[`${column}_n`]); }
+    for (const column of COLUMNS) { add(model.sums, column, row[`${column}_sum`]); add(model.given, column, row[`${column}_n`]); add(model.estimated, column, row[`${column}_e`]); }
   }
-  for (const row of read<{ currency: string; amount: number; n: number }>(`${request} SELECT grp, currency, SUM(cost) AS amount, COUNT(*) AS n FROM request
+  for (const row of read<{ currency: string; amount: number; n: number; estimated: number }>(`${request} SELECT grp, currency, SUM(cost) AS amount, COUNT(*) AS n, SUM(cost_estimated) AS estimated FROM request
     WHERE cost IS NOT NULL AND currency IS NOT NULL AND outcome <> 'no_action' GROUP BY grp, currency ORDER BY currency`)) {
-    of(row.grp).model.cost.push({ currency: row.currency, amount: row.amount, requests: row.n });
+    of(row.grp).model.cost.push({ currency: row.currency, amount: row.amount, requests: row.n, estimated: row.estimated });
   }
 
   for (const row of read<{ stage: ObservationSkillStage; n: number }>(` SELECT grp, stage, COUNT(DISTINCT COALESCE(run_id, call_id, record_id) || char(31) || json_extract(k.value, '$.id')) AS n
@@ -173,19 +182,21 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
   const staged = `, staged AS (
       SELECT grp, m.value AS counts_as, record_id, owner_kind, owner_id, project_id, install_id, work_ref, subjects, json_extract(detail, '$.receipt_id') AS receipt,
         json_extract(detail, '$.confirmed_by_owner') AS by_owner, json_extract(detail, '$.confirmed_by_work_ref') AS by_work,
-        json_array(owner_kind, owner_id, project_id, install_id, work_ref) AS work
+        ${WORK} AS work
       FROM counted JOIN json_each(?) m ON m.key = counted.stage
       WHERE (outcome = 'succeeded' OR m.value IN ('presented', 'viewed') AND outcome = 'waiting' OR m.value = 'executed' AND outcome = 'failed')
-        AND (m.value IN (${INTERACTIONS}) OR ${proven("owner_kind", "owner_id", "m.value")})),
-    delivered AS (SELECT * FROM staged WHERE counts_as IN ('executed', 'completed') AND work_ref IS NOT NULL)`;
-  for (const row of read<{ executed: number; completed: number; completed_then_undone: number; referenced: number; referenced_unconfirmed: number }>(`${staged}
+        AND (m.value IN (${INTERACTIONS}) OR ${proven("owner_kind", "owner_id", "m.value")}))`;
+  // Whether a delivery was taken back, or a reference's delivery confirmed, is asked of everything in reach: it may have happened outside the window.
+  for (const row of read<{ executed: number; completed: number; completed_then_undone: number; referenced: number; referenced_unconfirmed: number }>(`${staged},
+    delivered AS (SELECT * FROM staged WHERE counts_as IN ('executed', 'completed') AND work_ref IS NOT NULL),
+    undone AS MATERIALIZED (SELECT DISTINCT ${WORK} AS work FROM readable WHERE stage IN ('undone', 'reworked') AND outcome = 'succeeded' AND work_ref IS NOT NULL),
+    receipt AS MATERIALIZED (SELECT DISTINCT json_array(owner_id, work_ref) AS delivery FROM readable WHERE stage = 'completed' AND outcome = 'succeeded' AND work_ref IS NOT NULL
+      AND json_extract(detail, '$.confirmed_by_owner') IS NULL AND ${proven("owner_kind", "owner_id", "stage")})
     SELECT grp, COUNT(DISTINCT CASE WHEN by_owner IS NULL THEN work END) AS executed,
       COUNT(DISTINCT CASE WHEN by_owner IS NULL AND counts_as = 'completed' THEN work END) AS completed,
-      COUNT(DISTINCT CASE WHEN by_owner IS NULL AND counts_as = 'completed' AND EXISTS (SELECT 1 FROM readable r WHERE r.work_ref = delivered.work_ref AND r.owner_kind = delivered.owner_kind
-        AND r.owner_id = delivered.owner_id AND r.project_id IS delivered.project_id AND r.install_id IS delivered.install_id AND r.stage IN ('undone', 'reworked') AND r.outcome = 'succeeded') THEN work END) AS completed_then_undone,
+      COUNT(DISTINCT CASE WHEN by_owner IS NULL AND counts_as = 'completed' AND work IN (SELECT work FROM undone) THEN work END) AS completed_then_undone,
       COUNT(DISTINCT CASE WHEN by_owner IS NOT NULL AND counts_as = 'completed' THEN work END) AS referenced,
-      COUNT(DISTINCT CASE WHEN by_owner IS NOT NULL AND counts_as = 'completed' AND NOT EXISTS (SELECT 1 FROM readable r WHERE r.work_ref = by_work AND r.owner_id = by_owner AND r.stage = 'completed'
-        AND r.outcome = 'succeeded' AND json_extract(r.detail, '$.confirmed_by_owner') IS NULL AND ${proven("r.owner_kind", "r.owner_id", "r.stage")}) THEN work END) AS referenced_unconfirmed
+      COUNT(DISTINCT CASE WHEN by_owner IS NOT NULL AND counts_as = 'completed' AND json_array(by_owner, by_work) NOT IN (SELECT delivery FROM receipt) THEN work END) AS referenced_unconfirmed
     FROM delivered GROUP BY grp`, STAGES, PROVEN, PROVEN)) {
     const { grp, ...counts } = row;
     Object.assign(of(grp).work, counts);

@@ -1,7 +1,7 @@
 """Parse and validate structured delivery receipt blocks in pull request bodies.
 
 A pull request targeting main declares its roadmap delivery outcome once inside
-an HTML comment outside fenced code blocks:
+an HTML comment outside fenced or inline code:
 
     <!-- delivery
     # status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）
@@ -24,6 +24,8 @@ INLINE_COMMENT_RE = re.compile(r'\s+#.*$')
 PLACEHOLDER_RE = re.compile(r'<[^>\n]+>')
 TEMPLATE_NOTE_PREFIX = '一句话说明本次交付'
 FENCE_RE = re.compile(r'^\s*(`{3,}|~{3,})')
+PARA_BREAK_RE = re.compile(r'\r?\n[ \t]*\r?\n')
+BACKTICK_RUN_RE = re.compile(r'`+')
 
 
 class ReceiptError(ValueError):
@@ -110,14 +112,51 @@ def _parse_section(lines):
     return {'item': item, 'status': status, 'note': note, 'parts': parts}
 
 
+def _find_closing_backticks(text, start, count, limit):
+    """Return end index of the matching backtick run of exact length `count`, or -1."""
+    for match in BACKTICK_RUN_RE.finditer(text, start, limit):
+        if match.end() - match.start() == count:
+            return match.end()
+    return -1
+
+
+def extract_receipt_blocks(text):
+    """Extract raw delivery receipt bodies outside fenced blocks and inline code spans."""
+    cleaned = strip_fenced_code(text or '')
+    blocks = []
+    pos = 0
+    length = len(cleaned)
+    while pos < length:
+        next_tick = cleaned.find('`', pos)
+        next_comment = cleaned.find('<!--', pos)
+        if next_comment == -1:
+            break
+        if next_tick != -1 and next_tick < next_comment:
+            end_tick = next_tick
+            while end_tick < length and cleaned[end_tick] == '`':
+                end_tick += 1
+            count = end_tick - next_tick
+            para = PARA_BREAK_RE.search(cleaned, end_tick)
+            limit = para.start() if para else length
+            close_end = _find_closing_backticks(cleaned, end_tick, count, limit)
+            pos = close_end if close_end != -1 else end_tick
+            continue
+        match = BLOCK_RE.match(cleaned, next_comment)
+        if match:
+            blocks.append(match.group(1))
+            pos = match.end()
+        else:
+            pos = next_comment + 4
+    return blocks
+
+
 def parse_receipts(body):
     """Parse delivery receipts from a PR body.
 
     Returns {'present': bool, 'opt_out': bool, 'entries': list[dict]}.
     Raises ReceiptError if a block exists but is malformed.
     """
-    cleaned = strip_fenced_code(body or '')
-    blocks = BLOCK_RE.findall(cleaned)
+    blocks = extract_receipt_blocks(body or '')
     if not blocks:
         return {'present': False, 'opt_out': False, 'entries': []}
 

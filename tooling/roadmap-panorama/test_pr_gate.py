@@ -88,6 +88,35 @@ class ReceiptsParserTest(unittest.TestCase):
         tpl = format_receipt_template('91-3').replace('本次完成内容（partial 时写清剩余项）', '完成流式回答')
         self.assertEqual(parse_receipts(tpl)['entries'][0]['status'], 'done')
 
+    def test_ignores_inline_code_spans_and_preserves_backticks_in_receipt_notes(self):
+        prose_opt_out = (
+            "说明：PR 正文支持 `<!-- delivery ... -->` 语法，非交付 PR 写 ``<!-- delivery\n"
+            "none\n-->`` 即可跳过。\n\n"
+            "<!-- delivery\n"
+            "none\n"
+            "-->\n"
+        )
+        parsed = parse_receipts(prose_opt_out)
+        self.assertTrue(parsed['present'])
+        self.assertTrue(parsed['opt_out'])
+        self.assertEqual(parsed['entries'], [])
+
+        prose_with_real_block = (
+            "本 PR 改动了 `<!-- delivery ... -->` 解析器（未闭合反引号 ` 也不跨段影响）。\n\n"
+            "<!-- delivery\n"
+            "item: 91-3\n"
+            "status: done\n"
+            "note: 更新 `receipts.py` 与 `status.json`，保留 `host.boards` 说明\n"
+            "-->\n"
+        )
+        parsed2 = parse_receipts(prose_with_real_block)
+        self.assertTrue(parsed2['present'])
+        self.assertFalse(parsed2['opt_out'])
+        self.assertEqual(len(parsed2['entries']), 1)
+        self.assertEqual(parsed2['entries'][0]['item'], '91-3')
+        self.assertIn('`receipts.py`', parsed2['entries'][0]['note'])
+        self.assertIn('`host.boards`', parsed2['entries'][0]['note'])
+
     def test_rejects_invalid_receipts(self):
         bad_bodies = [
             "<!-- delivery\n-->",

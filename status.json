@@ -1,6 +1,6 @@
 {
   "revision": "bf56978dc09984a6f4ef506eb444db9f731396b6",
-  "generatedAt": "2026-12-17T15:01:51Z",
+  "generatedAt": "2026-12-17T15:03:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10320,6 +10320,10 @@
     {
       "number": 3352,
       "title": "fix(assistant): a work's view answered late never puts an older state back (WLN-32)"
+    },
+    {
+      "number": 3354,
+      "title": "docs(roadmap): 62-2 后置到服务端批编为 SRV-9，62-3 留在原位（决定 106）"
     }
   ]
 }

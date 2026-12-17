@@ -1,6 +1,6 @@
 {
   "revision": "dffedc5a96efa39c864c9944c63f819e8c0ceca3",
-  "generatedAt": "2026-12-17T16:10:29Z",
+  "generatedAt": "2026-12-17T16:18:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -3798,8 +3798,8 @@
       "batch": "63",
       "title": "补齐观测记录与聚合查询",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [

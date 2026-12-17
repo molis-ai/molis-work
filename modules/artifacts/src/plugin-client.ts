@@ -36,7 +36,7 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   };
   const operations = createPluginArtifactOperations({ api: input.api, process: input.process, manifest,
     project_id: input.project_id, actor_id, author: input.author, assertInput: input.assertInput, assertCallerCurrent: input.assertCallerCurrent,
-    authorize: permission => context.requireGrant(permission) });
+    authorize: permission => context.requireGrant(permission), ...(input.keptContent ? { keptContent: input.keptContent } : {}) });
   const providerId = `sdk.artifacts.${context.install_id}`;
   const definitions: ActionDefinition[] = [], handlers: ActionHandlerBinding[] = [];
   function bind<I>(contract: ActionDefinition<I>, run: (value: I) => unknown) {
@@ -80,6 +80,11 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   };
   return { dispose, writer: operations.writer, client: {
     read: value => invoke(read, referenceInput(value)) as ReturnType<PluginArtifactClient["read"]>,
+    // The record is asked for through the same recorded call as `read`; only then is the content opened, under its own checks.
+    async content(value) {
+      const reference = referenceInput(value);
+      return invoke(read, reference) === null ? null : await operations.client.content(reference);
+    },
     head: artifactId => invoke(head, { artifact_id: artifactId }) as ReturnType<PluginArtifactClient["head"]>,
     readOwn: value => invoke(own, ownInput(value)) as ReturnType<PluginArtifactClient["readOwn"]>,
     publish: value => invoke(publish, artifactInput(value)) as ReturnType<PluginArtifactClient["publish"]>,

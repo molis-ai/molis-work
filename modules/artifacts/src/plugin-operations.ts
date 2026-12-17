@@ -17,13 +17,14 @@ export interface PluginArtifactOperationsInput {
   /** Throws once the original caller of the action this runs for is cancelled or no longer authorized; asked right before a write. */
   assertCallerCurrent(): void;
   assertInput(schema: ActionSchema, value: unknown): void;
+  /** Reads a version its owner keeps itself, as this plugin. Without it such a version has a record and no content to give. */
+  keptContent?(version: ArtifactVersionRecord): Promise<unknown>;
 }
 
 const UNCONSUMABLE = {
   artifact_unavailable: { message: "Version is unavailable", text_key: "workbench.artifacts.error.version-unavailable" },
   artifact_archived: { message: "Version is archived", text_key: "workbench.artifacts.error.archived" },
   consumer_missing: { message: "Plugin does not consume this type", text_key: "workbench.artifacts.error.incompatible" },
-  content_kept_by_owner: { message: "Owner-kept content cannot be a plugin input", text_key: "workbench.artifacts.error.owner-kept" },
 } as const;
 
 /**
@@ -114,6 +115,14 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       }
       return artifact;
     },
+    async content(value) {
+      const record = this.read(value);
+      if (!record) return null;
+      // Only a 成果 is kept by its owner; a process item always has its content in the record.
+      if (!("origin" in record) || !isOwnerKeptVersion(record)) return record.payload;
+      if (!input.keptContent) throw pluginArtifactErrors.plugin_incompatible("Owner-kept content is unavailable", { key: "workbench.artifacts.error.owner-unavailable" });
+      return await input.keptContent(record);
+    },
     head(artifactId) {
       requirePermission("artifact:read");
       const latest = latestOwnArtifact(artifactId);
@@ -187,11 +196,6 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
   // Personal 成果 belongs to the Home's person; personal process items still belong to the recording actor.
   if (kind === "process_item" && value.scope === "personal" && value.owner_actor_id !== input.actor_id) {
     return "denied";
-  }
-  // `services.artifacts.read` answers from the library's record, which holds no content for a version its owner keeps: handing that over as
-  // an input would look like an empty one. A plugin takes such a version once reading another owner's content is open to it (batch 111 PR 3).
-  if (kind === "artifact" && isOwnerKeptVersion(value)) {
-    return "content_kept_by_owner";
   }
   const compatibility = versionConsumptionCompatibility(value, kind === "artifact" ? manifest.artifacts.consumes : manifest.process_items?.consumes ?? []);
   return compatibility.reason === "compatible_consumer" ? null : compatibility.reason;

@@ -41,6 +41,10 @@ export function homePluginArtifactsFor(declared: PluginManifest, context: Plugin
       const { client, allows } = forCall(), record = client.read(reference);
       return record && allows(record) ? record : null;
     },
+    async content(reference) {
+      const { client, allows } = forCall(), record = client.read(reference);
+      return record && allows(record) ? await client.content(reference) : null;
+    },
     listConsumable: filter => {
       const { client, allows } = forCall();
       return client.listConsumable(filter).filter(allows);

@@ -61,6 +61,12 @@ export interface PluginArtifactClient {
   /** Read one fixed version by reference, whether it is a 成果 or a process item (only a 成果 has an `origin`). */
   read(reference: ArtifactReference): ArtifactVersionRecord | ProcessItemRecord | null;
   /**
+   * The content of a version `read` answers, wherever it is kept: JSON as its value, anything else as its bytes; null when `read` answers
+   * null. The record of a version its owner keeps itself (`services.fixedVersions`) holds no content, so a plugin that takes another's
+   * version as its input asks here. It is read as this plugin, for this one call, and stops when the right to read is lost.
+   */
+  content(reference: ArtifactReference): Promise<unknown>;
+  /**
    * The newest version of one of this Plugin's own lines of 成果 in the project, and the revision of the object it pinned
    * (null when the project holds none), so the next pin asks for a version the 成果库 does not have yet. A line another
    * producer started is refused.

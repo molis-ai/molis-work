@@ -3472,7 +3472,6 @@
     "workbench.artifacts.error.status-denied": "Only the owner or creator of this artifact can change its version status.",
     "workbench.artifacts.error.archived": "This version is archived. Choose another version.",
     "workbench.artifacts.error.incompatible": "This plugin can’t use this type of artifact. Choose a different plugin or artifact.",
-    "workbench.artifacts.error.owner-kept": "This version is stored by the plugin that created it. Other plugins can’t use it yet.",
     "workbench.artifacts.error.history-incomplete": "The other device is missing versions saved here. Your local versions are intact. Compare the versions before syncing again.",
     "workbench.artifacts.error.archive-conflict": "The archive history differs between devices. Your local history is intact. Check it before syncing again.",
     "workbench.artifacts.error.title-required": "Enter a title for the artifact.",

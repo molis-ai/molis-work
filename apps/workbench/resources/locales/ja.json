@@ -3376,7 +3376,6 @@
     "workbench.artifacts.error.status-denied": "バージョンの状態を変更できるのは、この成果物の所有者または作成者だけです。",
     "workbench.artifacts.error.archived": "このバージョンはアーカイブ済みです。別のバージョンを選んでください。",
     "workbench.artifacts.error.incompatible": "このプラグインではこの種類の成果物を使えません。別のプラグインか成果物を選んでください。",
-    "workbench.artifacts.error.owner-kept": "このバージョンは作成元のプラグインに保存されているため、ほかのプラグインではまだ使えません。",
     "workbench.artifacts.error.history-incomplete": "別の端末に、この端末で保存した版がありません。この端末の版は残っています。両方の版を確認してから、もう一度同期してください。",
     "workbench.artifacts.error.archive-conflict": "端末間でアーカイブ履歴が異なります。この端末の履歴は残っています。履歴を確認してから、もう一度同期してください。",
     "workbench.artifacts.error.title-required": "成果物のタイトルを入力してください。",

@@ -865,7 +865,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   /* These lists cascade on first arrival (or a new timeline day). After four rows, the rest are already visible. */
   :is(
     ${WORKBENCH} .immersive-home .home-tl__rows[data-arrive],
-    ${WORKBENCH} .is-arriving .plugin-market-list,
+    ${WORKBENCH} .is-arriving .plugin-market-group:first-child > .plugin-market-list,
     ${WORKBENCH} .plugin-stage-shell.is-arriving > .plugin-stage-list,
     .mw-catalog .mw-motion-list.is-arriving
   ) > :nth-child(-n + 4) {

@@ -430,7 +430,7 @@ CREATE TABLE push_operations (            -- 只记已完成的操作（V2：不
 | UPP-01 | 空 Home 首次启动落在个人空间；再次打开保留[各分区自己的首页选择](#home-pages-owner)，删项目不会清除个人首页或复用旧批准；切换器顶部固定「个人空间」，其下项目与新建；`listProjects()` 不含个人空间，`listPartitions()` 含 |
 | UPP-02 | 用 `personal` 建项目、导入、同步接收、整项目复制、共享、改名、回收、删除均被拒（`S-personal-partition-reserved`） |
 | UPP-03 | 全部 **20 个平等内置插件**（Goals、Coding、Git、Diff、Feed、Inbox、Risk、Schedule、Work Brief、Workflows、Pages、PPT、Form、Dataset、灵光、Todo、Jelly、Cognia、Images、Issues；`text-stats` 已于 `#2243` 删除，创作台 `#2239` 归平台，Shelf `44B` 归纯平台 `modules/shelf`，旧 Alchemist `44B` 彻底删除）都能在个人空间与任一项目里添加、移除；移除后数据保留，重新添加恢复；没有「隐藏」 |
-| UPP-04 | 插件市场与切换器没有「个人 · 所有项目共用」，按类别分组 |
+| UPP-04 | 插件市场与切换器没有「个人 · 所有项目共用」。市场按类别分组；切换器平铺在用的，能直接搜（[整体设计](../../docs/design/whole-product/README.md)已定稿的工作台骨架） |
 | UPP-05 | 插件业务代码里没有 `WHERE project_id = ?`（门禁量；平台模块自己的表——如 `modules/shelf`——不在此列） |
 | UPP-06 | 分区 A 的插件实例读不到 B 的库与文件；按[总览权限](#overview-readers)验证本人、部分授权的个人助理、项目 Agent、MCP、工作流及插件，覆盖撤权时的缓存和在途读取 |
 | UPP-07 | 个人空间总览在 20 个项目、其中 19 个休眠时，不启动任何休眠项目的监督器与沙箱进程；开库次数与项目数无关 |

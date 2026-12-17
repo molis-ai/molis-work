@@ -112,21 +112,20 @@ test("RAC-433 C-10 Coding's stage draws only its own isolated page and never spl
   });
 });
 
-test("RAC-434 each companion's own stage keeps the markup the Coding client fills, built from stable keys of the plugin's own words", async () => {
+test("RAC-434 Git mounts its own client and Diff keeps its own isolated comparison", async () => {
   await withProject(async (store, state) => {
     const { html } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [], model: model() });
-    for (const [name, label] of Object.entries({ git: "查看工作区的改动", diff: "打开资料" })) {
-      const surface = builtinPluginUuid(name);
-      const stage = stageOf(html, surface);
-      assert.match(stage, /data-plugin-document/, `${name} renders inside an opaque plugin frame`);
-      const doc = stageDocumentOf(stage);
-      assert.match(doc, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${surface}"`), `${name} keeps its companion hooks`);
-      assert.match(stage, /hidden/, `${name} starts hidden until the client shows it`);
-      assert.ok(doc.includes(label), `${name} draws its own stage words: ${label}`);
-      assert.doesNotMatch(doc, new RegExp(`>${name}\\.stage\\.`));
-    }
-    const git = stageDocumentOf(stageOf(html, builtinPluginUuid("git")));
-    assert.match(git, /data-git-browser/); assert.match(git, /data-git-results/);
+    const git = stageOf(html, builtinPluginUuid("git"));
+    assert.match(git, /data-plugin-slot="workbench.main"/);
+    assert.match(git, /data-deferred-surface hidden/);
+    assert.doesNotMatch(git, /data-plugin-document|data-git-browser/);
+    const diff = stageOf(html, builtinPluginUuid("diff"));
+    assert.match(diff, /data-plugin-document/);
+    assert.match(diff, /hidden/);
+    const doc = stageDocumentOf(diff);
+    assert.ok(doc.includes("打开资料"));
+    assert.match(doc, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${builtinPluginUuid("diff")}"`));
+    assert.doesNotMatch(doc, />diff\.stage\./);
     // A list companion reaches the files it compares through the platform's 资料, which every project page has, so the
     // way is the same whichever plugins the project shows (Files, the plugin it used to name, retired in batch 06).
     assert.match(stageDocumentOf(stageOf(html, builtinPluginUuid("diff"))), /data-companion-open="materials"/);

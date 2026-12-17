@@ -72,7 +72,7 @@ const listItem = object({ kind: { enum: ["staged", "changes", "conflicts"] }, pa
 const view = object({ phase: { enum: ["waiting", "loading", "ready", "not-a-repository", "unavailable", "error"] }, head: text, upstream: nullable(object({ name: text, ahead: integer, behind: integer })),
   counts: object({ conflicts: integer, staged: integer, changes: integer }), message: text,
   reason: { const: "directory_not_created" }, recovery: text, truncated: boolean, committable: boolean, selected: listItem }, ["phase", "head", "upstream", "counts", "message", "truncated", "committable"]);
-const selected = object({ workspace_id: id, path, side: { enum: ["index", "worktree"] }, previous_path: path, revision: id, version: integer, reference }, ["workspace_id", "path", "side", "revision", "version", "reference"]);
+const selected = object({ workspace_id: id, path, side: { enum: ["index", "worktree"] }, previous_path: path, changed_mode: fileMode, revision: id, version: integer, reference }, ["workspace_id", "path", "side", "revision", "version", "reference"]);
 const diffResult = object({ outcome: { const: "diff" }, path, previous_path: path, side: { enum: ["index", "worktree"] }, before_exists: boolean, after_exists: boolean,
   before: text, after: text, before_mode: nullable(fileMode), after_mode: nullable(fileMode), revision: id }, ["outcome", "path", "side", "before_exists", "after_exists", "before", "after", "before_mode", "after_mode", "revision"]);
 const failureResult = object({ outcome: { enum: ["denied", "not-a-repository", "unavailable", "changed", "unsupported", "binary", "too-large", "conflict", "missing", "error"] }, message: text });
@@ -90,7 +90,7 @@ const observation = object({ revision: id, observed_at: text, files: { type: "ar
 interface Workspace { workspace_id: string; name: string; handle: string }
 const historyPage = (items: Record<string, unknown>) => object({ workspace, items: { type: "array", items }, next_cursor: nullable(text) });
 
-export interface GitSelected { workspace_id: string; path: readonly string[]; side: "index" | "worktree"; previous_path?: readonly string[]; revision: string; version: number; reference: ArtifactReference }
+export interface GitSelected { workspace_id: string; path: readonly string[]; side: "index" | "worktree"; previous_path?: readonly string[]; changed_mode?: "100644" | "100755"; revision: string; version: number; reference: ArtifactReference }
 interface GitSaved { version: number; reference: ArtifactReference; result: GitReviewedResult; saved_at: string }
 type ResultRow = { result: GitReviewedResult; saved: GitSaved | null; unavailable?: string };
 export interface GitIndexObservation { revision: string; observed_at: string; files: { path: string; text: string | null; mode: "100644" | "100755" | null }[]; matches_before: boolean; matches_after: boolean }

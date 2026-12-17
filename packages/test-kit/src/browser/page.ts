@@ -49,7 +49,8 @@ export class ChromePage {
    * Clicks the element's centre with real mouse events. Like a person, it waits (up to `timeoutMs`, default 5 s) for the element
    * to be there, laid out, enabled and on top; one still missing, disabled, hidden or covered then throws, naming why. Right before
    * pressing it checks the element has not moved and is still what is under the point, measuring again if not; one that keeps moving
-   * fails naming what is there instead. A press that still reached another element fails at once, naming that element.
+   * fails naming what is there instead. A press that still reached another element is held back there and the element measured
+   * again; one missed on every try fails naming the element the last press reached.
    */
   async click(selector: string, options: { readonly timeoutMs?: number } = {}): Promise<void> {
     const timeoutMs = options.timeoutMs ?? 5_000;
@@ -82,8 +83,8 @@ export class ChromePage {
       await this.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
       await this.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
       const landed = await this.evaluate<string | null>(pressLanding).catch((error: unknown) => { if (pressReadLost(error)) return null; throw error; });
-      if (landed !== null) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
-      return;
+      if (landed === null) return;
+      if (attempt === PRESS_ATTEMPTS) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
     }
   }
 

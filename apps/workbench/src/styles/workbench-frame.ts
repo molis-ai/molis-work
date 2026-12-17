@@ -165,6 +165,10 @@ ${BAR} .work-pop .work-stack[hidden]{display:none}
 .work-pop-group>h3>small{font-size:11px;font-variant-numeric:tabular-nums}
 /* While the conversation is open it is the input's: the circles and the tools step back. */
 ${BAR} :is(.mw-bar-circles,.mw-bar-tools){transition:opacity ${HOVER},visibility ${HOVER}}
+/* Writing in a page, the frame recedes: the top strip, the directory, the blocks on the right, the circles and the tools, until
+   the pointer or the focus comes to one (docs/design/whole-product, contextual/bus.ts). The input stays as it is. */
+:is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:opacity var(--dur-move) var(--ease-quint)}
+html body.immersive-workbench[data-writing]:not(.arrival-page) :is(.workbench-header.immersive-titlebar,.workbench-directory,.mw-side-column .mw-side-block,.workbench-bar .mw-bar-circles,.workbench-bar .mw-bar-tools):not(:hover,:focus-within){opacity:.4}
 ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0;visibility:hidden}
 /* The circles' panels. */
 .bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
@@ -264,7 +268,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 }
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
-  ${STAGE}{transition:none}
+  ${STAGE},:is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}
 }
 `;
 /** The sheet as the page gets it: comments and source indentation stay in source. */

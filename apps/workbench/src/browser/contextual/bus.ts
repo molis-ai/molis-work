@@ -25,6 +25,16 @@ export function createBus(api: ContextApi, bar: Bar, landing: Landing, error: Sh
     pending = undefined;
   }
 
+  /* Writing in a page, the frame around it recedes until the pointer or the focus comes to a part of it
+     (docs/design/whole-product, `.quiet`). It starts with the first words written and lasts while that page keeps the focus,
+     pauses included; the focus going anywhere else ends it. */
+  const quiet = () => {
+    const page = document.activeElement instanceof HTMLIFrameElement && document.activeElement.closest("[data-plugin-stage]");
+    if (!page) document.body.removeAttribute("data-writing");
+    else if (current?.focus.activity === "editing" && current.focus.place === "main") document.body.setAttribute("data-writing", "");
+  };
+  document.addEventListener("focusin", quiet);
+
   function clear() {
     const leaving = current;
     current = null;
@@ -34,6 +44,7 @@ export function createBus(api: ContextApi, bar: Bar, landing: Landing, error: Sh
     cancel();
     if (leaving) void api.cancel(leaving.source.pane);
     bar.idle();
+    quiet();
   }
 
   function report(source: Source, detail: SurfaceFocus | null) {
@@ -52,6 +63,7 @@ export function createBus(api: ContextApi, bar: Bar, landing: Landing, error: Sh
     if (samePane && before.focus.context_id === focus.context_id && before.source.element === source.element) {
       before.focus = focus;
       bar.reanchor();
+      quiet();
       return;
     }
 
@@ -69,6 +81,7 @@ export function createBus(api: ContextApi, bar: Bar, landing: Landing, error: Sh
     const writing = focus.activity === "editing" && before?.focus.activity === "editing" && before.focus.object.id === focus.object.id;
     if (!writing && bar.plan && (bar.plan.context_id !== focus.context_id || before?.source.element !== source.element)) bar.idle();
     pending = rank(candidates, active, bar, error);
+    quiet();
   }
 
   function dismiss() {

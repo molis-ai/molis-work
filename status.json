@@ -1,17 +1,18 @@
 {
   "revision": "5e8f989e9ca7c62744db246b59372aeabbe0aa51",
-  "generatedAt": "2026-12-17T14:39:54Z",
+  "generatedAt": "2026-12-17T14:45:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
-    "next": 3,
-    "ready": 5,
+    "active": 6,
+    "next": 4,
+    "ready": 4,
     "design": 12,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
+      "63-1",
       "91-3",
       "91-4",
       "111-3a",
@@ -19,6 +20,7 @@
       "129-2"
     ],
     "next": [
+      "63-2",
       "111-3b",
       "128-2",
       "129-6"
@@ -26,7 +28,6 @@
     "ready": [
       "62-2/3",
       "62-4A",
-      "63-1",
       "91B-2",
       "91B-3"
     ],
@@ -3770,17 +3771,20 @@
       "batch": "63",
       "title": "补齐观测记录与聚合查询",
       "kind": "实现",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "2934"
+        "2934",
+        "3353"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "3353"
+      ],
       "parts": [],
-      "who": "",
-      "note": "#2934 结清 BL-evaluation-read-cost（证据批读动作）；埋点补齐与 SQL 聚合合同未做",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3353 lane/63-1-attribution。此前#2934 结清 BL-evaluation-read-cost（证据批读动作）；埋点补齐与 SQL 聚合合同未做",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6823,7 +6827,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 63-1",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

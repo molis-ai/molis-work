@@ -1,4 +1,4 @@
-import { ActionError, bindActionHandler, requireSynchronous, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isDirectHuman, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -21,6 +21,7 @@ export interface PublishingHostPorts {
   readonly homeDirectory: string;
   readonly permissions: () => Pick<UnifiedPermissionService, "check" | "assetPublishing"> | undefined;
   readonly scope: PublishingPorts["scope"];
+  readonly projects: PublishingPorts["projects"];
   readonly ledger: ContextLedgerApi;
   /** Keeps a record of what the Assistant published and tells the person. */
   readonly published?: PublishingPorts["published"];
@@ -40,7 +41,9 @@ export function createPublishing(ports: PublishingHostPorts): PublishingService 
     read: (partitionId, work) => withPartitionLibrary(home, partitionId, false, work),
     spaceId: () => ensureStorageSpace(home).spaceId,
     scope: ports.scope,
+    projects: ports.projects,
     publisher: kind => publisherOf(effectivePluginManifests(undefined, home), kind),
+    kinds: () => effectivePluginManifests(PERSONAL_SPACE_PROJECT_ID, home).flatMap(item => item.push?.kinds.map(kind => kind.kind) ?? []),
     version: (partitionId, owner, versionUuid) => {
       const version = keptVersionIn(home, partitionId, owner, versionUuid);
       return version && { ref: assetRefOf(owner, version), object: { kind: version.object_kind, id: version.object_id }, withdrawn_at: version.withdrawn_at };
@@ -90,6 +93,9 @@ function ownProject(caller: ActionExecutionContext, projectId: string): string {
 export function publishingHandlers(service: (caller: ActionExecutionContext) => PublishingService, after: () => void): ActionHandlerBinding[] {
   return [
     bindActionHandler(publishingActions.publish, (input, caller) => service(caller).publish(caller, input).finally(after)),
+    bindActionHandler(publishingActions.preview, (input, caller) => service(caller).preview(input.subjects)),
+    bindActionHandler(publishingActions.published, (_input, caller) => ({ published: service(caller).list() })),
+    bindActionHandler(publishingActions.resume, async (input, caller) => ({ targets: await service(caller).resume(caller, input.version_uuid).finally(after) })),
     bindActionHandler(publishingActions.targets, (input, caller) => service(caller).targets(input.subject)),
     bindActionHandler(publishingActions.withdraw, (input, caller) => service(caller).withdraw(caller, input.version_uuid).finally(after)),
     bindActionHandler(publishingActions.references, (input, caller) => ({ references: service(caller).references(ownProject(caller, input.project_id)) })),

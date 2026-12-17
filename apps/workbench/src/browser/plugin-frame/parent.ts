@@ -577,7 +577,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
-  const modal = pageModal(scope, frame);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, placeKey, host.mountObject);
   const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
   let childExpanded: string | null = null;
@@ -619,6 +618,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); }, error => {
       if (scope.alive) toastFailure(error);
     });
+  const modal = pageModal(scope, frame, visible);
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // The page's framed areas share one trusted layer and the same visibility and press checks.
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
@@ -632,7 +632,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const state = () => {
-    const shown = visible(); reviews.sync(shown);
+    const shown = visible();
+    reviews.sync(shown);
+    modal.sync(shown);
     environment.publishState(shown);
     refresh.setVisible(shown);
   };
@@ -755,7 +757,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     if (message.type === "context-intake") { makeIntake(message); return; }
     if (message.type === "presentation") { presentation(message); return; }
-    if (message.type === "modal") { modal(message.open); return; }
+    if (message.type === "modal") { modal.report(message.open); return; }
     if (message.type === "interaction") {
       if (scope.visible) {
         const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;

@@ -452,7 +452,7 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
   const seen = () => evaluate<Seen>(OUTSIDE);
   const covered = (now: Seen) => now.outside.length >= 5 && now.outside.every((point) => point.color === scrim && point.opacity === 1);
   const settle = async (want: boolean) => { for (let wait = 0; wait < 40; wait++) { if (covered(await seen()) === want) return; await pause(100); } };
-  const open = () => view.evaluate("(() => { const dialog = document.createElement('dialog'); dialog.id = 'vux29-cover'; dialog.className = 'mw-dialog'; dialog.innerHTML = '<p>VUX-29</p><button>ok</button>'; document.body.append(dialog); dialog.showModal(); return true; })()");
+  const open = () => view.evaluate("(() => { const dialog = document.createElement('dialog'); dialog.id = 'vux29-cover'; dialog.className = 'mw-dialog'; dialog.innerHTML = '<div id=\"vux29-body\" style=\"height:120px;overflow:auto\"><p style=\"height:900px\">VUX-29</p></div><button>ok</button>'; document.body.append(dialog); dialog.showModal(); return true; })()");
   const close = () => view.evaluate("document.getElementById('vux29-cover')?.remove()");
 
   const before = await seen();
@@ -465,6 +465,20 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
   t.diagnostic(`modal open: ${JSON.stringify(during)}`);
   assert.ok(covered(during), `VUX-29: outside the frame shows the backdrop colour ${scrim} at full strength (${JSON.stringify(during.outside)})`);
   assert.equal(during.inside, "iframe", "the frame itself is not covered a second time (its dialog has its own backdrop)");
+  // The cover must stop the press over the bar without taking the wheel inside the frame.
+  const circle = await evaluate<{ x: number; y: number }>(`(() => {
+    const box = document.querySelector('[data-bar-menu="plugins"]').getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  })()`);
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await command("Input.dispatchMouseEvent", { type, ...circle, button: "left", clickCount: 1 }, sessionId);
+  }
+  assert.equal(await evaluate(`document.querySelector('[data-bar-panel="plugins"]').hidden`), true);
+  const point = await view.point("#vux29-body");
+  await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...point }, sessionId);
+  await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 0, deltaY: 120 }, sessionId);
+  await view.waitFor("document.getElementById('vux29-body').scrollTop > 0");
+  assert.equal(await view.evaluate("document.getElementById('vux29-cover').matches(':modal')"), true);
   // Reduced motion: shown at once, no fade.
   assert.match(during.animated, /^0 none (none|all)?/, `no animation under reduced motion (${during.animated})`);
 
@@ -474,11 +488,22 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
 
   // Hidden frame: the cover goes with it (the workbench is not left dimmed behind a page nobody sees).
   await open(); await settle(true);
-  await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = true`);
+  const surface = `section[data-work-surface="${builtinPluginUuid("todo")}"]`;
   const covers = () => evaluate<number>("document.querySelectorAll('.mw-modal-cover').length");
-  for (let wait = 0; wait < 40 && await covers(); wait++) await pause(100);
-  assert.equal(await covers(), 0, "a hidden frame leaves nothing covered");
-  await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = false`);
+  const blocked = () => evaluate<boolean>("document.querySelector('button[data-bar-menu=plugins]').closest('[inert]') !== null");
+  // Switching tabs hides the surface. Opening an owned preview hides only its underlying iframe.
+  for (const selector of [surface, surface + " iframe[data-plugin-frame]"]) {
+    await evaluate(`document.querySelector('${selector}').hidden = true`);
+    for (let wait = 0; wait < 40 && await covers(); wait++) await pause(100);
+    assert.equal(await covers(), 0, `hiding ${selector} leaves nothing covered`);
+    assert.equal(await blocked(), false);
+    await evaluate(`document.querySelector('${selector}').hidden = false`);
+    // Showing the same frame again does not call showModal a second time.
+    await settle(true);
+    assert.equal(await view.evaluate("document.getElementById('vux29-cover').matches(':modal')"), true);
+    assert.ok(covered(await seen()), "returning to the open dialog covers the workbench again");
+    assert.equal(await blocked(), true);
+  }
 
   // Motion allowed: the cover fades in (an animation is running or has just run), as the backdrop of a dialog does.
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);

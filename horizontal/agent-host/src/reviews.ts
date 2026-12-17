@@ -152,13 +152,37 @@ function assertOwned(request: AgentReviewRequest): void {
 
 type PolicySource = Extract<ReviewDecisionSource, { kind: "policy" }>;
 type RunHold = {
+  readonly grantId?: string;
   readonly scopeKey: string;
   readonly subjectKey: string;
   readonly capability: string;
-  readonly check: PermissionCheckRequest;
   stopped: boolean;
   readonly stops: Map<string, { stop(): Promise<void>; claims: Set<string> }>;
 };
+
+/** Space-scoped UPS subject key (`space:<partitionId>`, matching `horizontal/permissions` and the permission contract). */
+const spaceSubjectKey = (partitionId: string): string => `space:${partitionId}`;
+
+/**
+ * The UPS revocation target a standing policy hold actually depends on: folder writes and workspace-auto tiers are stored
+ * under `space:<partitionId>` (with `trust:workspace-auto` for the tier), while command rules and desktop-app grants belong
+ * to the check's own subject. Keying `#runHolds` by the full target prevents default `dir:write:<folder>` holds in different
+ * partitions from colliding.
+ */
+function policyHoldTarget(source: PolicySource, check: PermissionCheckRequest): { readonly key: string; readonly grantId?: string; readonly scopeKey: string; readonly subjectKey: string; readonly capability: string } {
+  const scopeKey = permissionScopeKey(check.scope);
+  if (source.owner === "agent.folder-write" && check.scope.kind === "partition") {
+    const subjectKey = spaceSubjectKey(check.scope.partitionId);
+    const grantId = source.id === check.capability ? undefined : source.id;
+    return { key: `${scopeKey}\u0000${subjectKey}\u0000${check.capability}\u0000${source.id}`, grantId, scopeKey, subjectKey, capability: check.capability };
+  }
+  if (source.owner === "agent.workspace-tier" && check.scope.kind === "partition") {
+    const subjectKey = spaceSubjectKey(check.scope.partitionId);
+    return { key: `${scopeKey}\u0000${subjectKey}\u0000${capability.workspaceAuto}\u0000${source.id}`, grantId: source.id, scopeKey, subjectKey, capability: capability.workspaceAuto };
+  }
+  const subjectKey = subjectKeyOf(check.subject);
+  return { key: `${scopeKey}\u0000${subjectKey}\u0000${check.capability}\u0000${source.id}`, grantId: source.id, scopeKey, subjectKey, capability: check.capability };
+}
 
 const personPermissionCaller = (_actorId: string, projectId: string | null, callId: string): PermissionCaller => ({
   principal: { kind: "human", entry: "workbench" },
@@ -309,14 +333,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   #subscribeRevocations(): void {
     this.#offRevoked = this.#permissions.onRevoked(event => {
-      for (const [grantId, hold] of this.#runHolds) {
-        if (grantId !== event.grantId && !(hold.scopeKey === event.scopeKey && hold.subjectKey === event.subjectKey && hold.capability === event.capability)) continue;
+      for (const [holdKey, hold] of this.#runHolds) {
+        const matched = (hold.grantId !== undefined && hold.grantId === event.grantId)
+          || (hold.scopeKey === event.scopeKey && hold.subjectKey === event.subjectKey && hold.capability === event.capability);
+        if (!matched) continue;
         hold.stopped = true;
         for (const [runId, use] of [...hold.stops]) {
           hold.stops.delete(runId);
           void use.stop().catch(() => undefined);
         }
-        this.#runHolds.delete(grantId);
+        this.#runHolds.delete(holdKey);
       }
     });
   }
@@ -376,7 +402,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       : !permission.mcp && decision.via === "tier_default" && sandboxed ? "agent.workspace-tier" : undefined;
     if (!owner) return undefined;
     const listed = await this.#permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(scope), effect: "allow",
-      ...(owner !== "agent.workspace-tier" ? { subjectKey: subjectKeyOf(check.subject), capabilityPrefix: check.capability } : { capabilityPrefix: capability.workspaceAuto }) });
+      ...(owner !== "agent.workspace-tier" ? { subjectKey: subjectKeyOf(check.subject), capabilityPrefix: check.capability }
+        : { subjectKey: spaceSubjectKey(projectId), capabilityPrefix: capability.workspaceAuto }) });
     const grant = listed.items.find(item => item.grantId === decision.grantId);
     if (!grant) return undefined;
     // Who kept the rule is recorded with it; the tier is the person's own setting (only a person can change it).
@@ -398,7 +425,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const check: PermissionCheckRequest = { scope: permission.scope, subject: permission.subject, capability: permission.capability, effect: permission.effect,
       caller: { principal: permission.subject.kind === "plugin" ? { kind: "plugin", plugin_uuid: permission.subject.pluginUuid } : { kind: "assistant" }, project_id: projectId } };
     if (!this.#folderWritable(check)) return undefined;
-    const listed = await this.#permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(permission.scope), effect: "allow", capabilityPrefix: permission.capability });
+    const listed = await this.#permissions.listGrants(personListCaller(projectId), { scopeKey: permissionScopeKey(permission.scope), subjectKey: spaceSubjectKey(projectId), effect: "allow", capabilityPrefix: permission.capability });
     const grant = listed.items.find(item => item.capability === permission.capability);
     const source: PolicySource = { kind: "policy", owner: "agent.folder-write", id: grant?.grantId ?? permission.capability, revision: 1,
       set_by: LOCAL_PERSON_ACTOR_ID, set_at: grant?.createdAt ?? this.#now().toISOString() };
@@ -420,11 +447,11 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const check = this.#checkRequestForPolicy(source, request, permission);
     if (!check) throw agentErrors.review_not_permitted("Reused permission belongs to another run", { key: "common.error.forbidden" });
     this.#assertRuleCurrent(source, check);
-    const scopeKey = permissionScopeKey(check.scope), subjectKey = subjectKeyOf(check.subject);
-    let hold = this.#runHolds.get(source.id);
+    const target = policyHoldTarget(source, check);
+    let hold = this.#runHolds.get(target.key);
     if (!hold || hold.stopped) {
-      hold = { scopeKey, subjectKey, capability: check.capability, check, stopped: false, stops: new Map() };
-      this.#runHolds.set(source.id, hold);
+      hold = { grantId: target.grantId, scopeKey: target.scopeKey, subjectKey: target.subjectKey, capability: target.capability, stopped: false, stops: new Map() };
+      this.#runHolds.set(target.key, hold);
     }
     const use = hold.stops.get(run.run_id) ?? { stop, claims: new Set<string>() };
     use.claims.add(request.review_id);
@@ -439,7 +466,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
         use.claims.delete(request.review_id);
         if (!currentHold.stopped && !use.claims.size && currentHold.stops.get(run.run_id) === use) {
           currentHold.stops.delete(run.run_id);
-          if (!currentHold.stops.size && this.#runHolds.get(source.id) === currentHold) this.#runHolds.delete(source.id);
+          if (!currentHold.stops.size && this.#runHolds.get(target.key) === currentHold) this.#runHolds.delete(target.key);
         }
       },
     };
@@ -447,9 +474,9 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   /** Detaches C-09 active-run stop hooks when a run reaches a terminal state; never deletes lasting UPS grants. */
   releaseRun(runId: string): void {
-    for (const [grantId, hold] of this.#runHolds) {
+    for (const [holdKey, hold] of this.#runHolds) {
       hold.stops.delete(runId);
-      if (!hold.stops.size) this.#runHolds.delete(grantId);
+      if (!hold.stops.size) this.#runHolds.delete(holdKey);
     }
   }
 

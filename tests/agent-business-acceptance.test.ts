@@ -95,8 +95,9 @@ test("ACC-01 Assistant reads a note, borrows a folder for one round and drops it
   for (const [index, body] of f.requests.entries()) {
     const offered = names(body);
     assert.ok(offered.includes("read-capability"));
-    for (const name of ["read", "list", "search"]) assert.equal(offered.includes(name), index === 2 || index === 3, name);
-    for (const name of ["write", "edit", "run-command"]) assert.ok(!offered.includes(name), name);
+    // Only the middle round has the read/write folder. Its authority never includes commands or survives restart.
+    for (const name of ["read", "list", "search", "write", "edit"]) assert.equal(offered.includes(name), index === 2 || index === 3, name);
+    assert.ok(!offered.includes("run-command"));
   }
 });
 

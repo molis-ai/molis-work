@@ -667,15 +667,16 @@ test("the Assistant combines its folder reads with the gateway and still checks 
       { code: "agent.capability_unavailable", message: /gateway and individual actions/, text_key: "common.error.invalid" });
     assert.equal(f.requests.length, 1);
     const names = () => f.requests.at(-1).tools.map((tool: { name: string }) => tool.name) as string[];
-    for (const tool of ["read", "list", "search"]) assert.ok(!names().includes(tool), tool);
+    for (const tool of ["read", "list", "search", "write", "edit", "run-command"]) assert.ok(!names().includes(tool), tool);
     const started = await f.host.start("prologue", { ...base, directory, action_gateway: true }, authority);
     await until(async () => (await f.adapter.read(started.ref)).phase === "completed", "gateway and folder");
-    for (const tool of ["read", "list", "search", "read-capability", "change-capability"]) assert.ok(names().includes(tool), tool);
-    for (const tool of ["write", "edit", "run-command"]) assert.ok(!names().includes(tool), tool);
+    // Decision A gives a writable folder the reviewed edit tools for this round only.
+    for (const tool of ["read", "list", "search", "write", "edit", "read-capability", "change-capability"]) assert.ok(names().includes(tool), tool);
+    assert.ok(!names().includes("run-command"));
     const thread = await f.host.start("prologue", { ...base, role_id: "thread-reply", action_gateway: true }, authority);
     await until(async () => (await f.adapter.read(thread.ref)).phase === "completed", "read-only gateway");
     assert.ok(names().includes("read-capability"));
-    for (const tool of ["change-capability", "change-reversible", "read", "list", "search"]) assert.ok(!names().includes(tool), tool);
+    for (const tool of ["change-capability", "change-reversible", "read", "list", "search", "write", "edit", "run-command"]) assert.ok(!names().includes(tool), tool);
     // A read-only round is never shown the change tool, so a call to it is refused by name and reaches no provider.
     const { activity } = await f.adapter.read(thread.ref);
     assert.deepEqual(activity.filter(step => step.name.endsWith("-capability")).map(step => [step.name, step.state, step.error_code]), [

@@ -36,7 +36,7 @@ let count = 0;
 
 interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: ComposerSender }
 
-const mount: ComposerMount = (root, options, state, composition) => {
+const mount: ComposerMount = (root, options, { state, edits }, composition) => {
   instances.get(root)?.();
   const life = new AbortController(), basics = composerBasics(options);
   if (!root.querySelector(".mw-composer")) root.innerHTML = renderComposer(firstScreen(basics, ""));
@@ -72,7 +72,7 @@ const mount: ComposerMount = (root, options, state, composition) => {
     const now = [...attached(c), ...c.items.flatMap((item) => item.file ? [item.file] : [])];
     if (now.length !== carried.length || now.some((one, index) => one !== carried[index])) { carried = now; options.onMaterials?.(); }
   };
-  const retained = retainComposer(c, state), drafts = composerDrafts(c, retained), menus = composerMenus(c), sender = composerSender(c, drafts, retained);
+  const retained = retainComposer(c, state), drafts = composerDrafts(c, retained, edits), menus = composerMenus(c), sender = composerSender(c, drafts, retained);
   drafts.load();
 
   const files = Object.assign(document.createElement("input"), { type: "file", multiple: true, hidden: true });

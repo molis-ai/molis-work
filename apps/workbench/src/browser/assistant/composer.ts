@@ -305,6 +305,7 @@ export function createComposer({
         void switchTo(id);
       }),
       captureTarget: receipts.captureTarget,
+      sendContext: display.discussionMode ? undefined : sender.sendContext,
       newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(),

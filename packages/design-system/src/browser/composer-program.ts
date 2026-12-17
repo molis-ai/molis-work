@@ -1,5 +1,5 @@
 import { compositionTail } from "../composer-rules.js";
-import type { Kept } from "./composer-storage.js";
+import type { composerMemory } from "./composer-storage.js";
 import type { ComposerFileFact, ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
 /**
@@ -10,7 +10,7 @@ import type { ComposerFileFact, ComposerHandle, ComposerOptions } from "@molis-a
 
 export const COMPOSER_ASSET = "/assets/molis-work-composer.js";
 
-export type ComposerMount = (root: HTMLElement, options: ComposerOptions, state: Kept, composition?: ReturnType<typeof compositionTail>) => { handle: ComposerHandle; send(mode?: "after-run"): Promise<void> };
+export type ComposerMount = (root: HTMLElement, options: ComposerOptions, memory: ReturnType<typeof composerMemory>, composition?: ReturnType<typeof compositionTail>) => { handle: ComposerHandle; send(mode?: "after-run"): Promise<void> };
 
 /** A framed page can return file facts instead of the original File object. */
 export const replacesFile = (file: File, replacing: readonly ComposerFileFact[]) =>

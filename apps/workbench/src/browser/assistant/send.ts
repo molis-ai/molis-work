@@ -85,6 +85,16 @@ export function createSend({
     if (current.id === body.request_id && current.submission_id === body.submission_id) store.set(unsentKey, null);
   };
   const sendTarget = () => session.curId || JSON.stringify([session.project?.id, targeting.nextScope, targeting.nextExec, targeting.nextMode, targeting.nextChar, session.curEvent, session.currentWorkItem?.id || null]);
+  // Only a press before the editor has loaded needs this comparison. Include
+  // the full selected passage and unsaved edits, never just a chip's caption.
+  const sendContext = () => {
+    const { captured_at, ...context } = materials.pageContext();
+    const target = receipts.target();
+    return JSON.stringify([sendTarget(), targeting.pendingChar, editorState.itemScopeDismissed,
+      target, target === "answer" || receipts.into() ? receipts.answerTo() : session.view && inputRound(session.view)?.run_id,
+      context,
+      materials.sendMaterials().map(item => item.draft ? item : [item.material_id, item.object])]);
+  };
   const retainSent = (work: AssistantWork) => {
     const index = session.works.findIndex(row => row.work_id === work.work_id);
     const cached = session.works[index];
@@ -341,5 +351,5 @@ export function createSend({
     const kept = unsent(unsentSlot());
     return Boolean(kept.id && (kept.page !== page || !retryable.has(kept.id)));
   };
-  return { reaskQuestion, redoWithSkills, post, previousReceipt, release, checkCorrection, checkingReceipt };
+  return { reaskQuestion, redoWithSkills, post, sendContext, previousReceipt, release, checkCorrection, checkingReceipt };
 }

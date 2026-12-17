@@ -76,6 +76,51 @@ test("CUI-17: a candidate or a changed edit on the first screen cannot submit on
   } finally { close(); await barrier.close(); }
 });
 
+test("CUI-17: a later page selection cannot ride an earlier press during startup", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const { posts, close } = await trace(browser);
+  await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
+  const text = "先核对 A", selected = "下一份材料 B";
+  try {
+    const page = browser.reloadPage(), script = await barrier.next();
+    await browser.waitFor(`${field} && window.molisComposer && !window.molisComposerProgram`);
+    await putInput(browser, text); await browser.evaluate(`${field}.focus()`);
+    await key(browser, "Enter");
+    await browser.evaluate(`(() => {
+      const paragraph = document.createElement("p"); paragraph.textContent = ${JSON.stringify(selected)};
+      document.body.append(paragraph); getSelection().selectAllChildren(paragraph);
+    })()`);
+    await browser.waitFor(`document.querySelector('[data-strip-key="selection"]')?.textContent.includes(${JSON.stringify(selected)})`);
+    await barrier.release(script); await page;
+    await browser.waitFor(`Boolean(window.molisComposerProgram) && ${ready}`);
+    assert.deepEqual(posts.map(post => post.context?.selection?.text), []);
+    assert.equal(await browser.evaluate(`${field}.value`), text);
+    await browser.click("[data-assistant-composer] [data-composer-send]");
+    await browser.waitFor(`${CURRENT_WORK} && ${ready}`);
+    assert.deepEqual(posts.map(post => [post.text, post.context?.selection?.text]), [[text, selected]]);
+  } finally { close(); await barrier.close(); }
+});
+
+test("CUI-18: reloading during startup restores the draft without replaying Enter", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const { posts, close } = await trace(browser);
+  await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
+  const text = "核对 A\n\n保留  空格";
+  try {
+    const page = browser.reloadPage(); await barrier.next(); await page;
+    await browser.waitFor(`${field} && window.molisComposer && !window.molisComposerProgram`);
+    await putInput(browser, text); await browser.evaluate(`${field}.focus()`);
+    await key(browser, "Enter");
+    const next = browser.reloadPage(), script = await barrier.next();
+    await barrier.release(script); await next;
+    await browser.waitFor(`Boolean(window.molisComposerProgram) && ${field}?.hasAttribute("data-draft-kept")`);
+    assert.equal(await browser.evaluate(`${field}.value`), text);
+    assert.equal(posts.length, 0);
+  } finally { close(); await barrier.close(); }
+});
+
 test("CUI-17: an incoming free-text question leaves a supplement in place and only an explicit answer reaches the card", { timeout: 90_000 }, async t => {
   const gate = Promise.withResolvers<void>();
   const behavior = { question: "free-text" as const, replyText: "", held: gate.promise };

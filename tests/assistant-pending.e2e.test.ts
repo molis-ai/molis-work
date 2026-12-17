@@ -252,6 +252,37 @@ async function otherWindow(t: TestContext, browser: SendBrowser) {
   return first;
 }
 
+test("CUI-18: handing a saved edit to the loaded composer preserves another window's newer draft", { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const second = await otherWindow(t, browser);
+  await second.wait(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
+  const flush = `(async () => {
+    const writes = [];
+    document.dispatchEvent(new CustomEvent("molis-work:draft-flush", { detail: { waitUntil: write => writes.push(write) } }));
+    await Promise.all(writes);
+  })()`;
+  await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
+  try {
+    const page = browser.reloadPage(), script = await barrier.next();
+    await browser.waitFor(`${field} && window.molisComposer && !window.molisComposerProgram`);
+    await putInput(browser, a);
+    await browser.evaluate(flush);
+    await second.evaluate(`(() => {
+      const input = ${field}; input.value = ${JSON.stringify(b)}; input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await second.evaluate(flush);
+    await barrier.release(script); await page;
+    await browser.waitFor("Boolean(window.molisComposerProgram)");
+    assert.equal(await browser.evaluate(`${field}.value`), a);
+    await browser.evaluate(flush);
+    await barrier.close();
+    await browser.reloadPage();
+    await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
+    assert.equal(await browser.evaluate(`${field}.value`), b);
+  } finally { await barrier.close(); }
+});
+
 test("CUI-18: a late negative check cannot invite a repeat after the sending window received success", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
   const first = await otherWindow(t, browser);

@@ -1,5 +1,5 @@
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { composerLocalDraft, composerMemory } from "./composer-storage.js";
+import { composerMemory } from "./composer-storage.js";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { COMPOSER_ASSET, composerComposition, composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
 
@@ -40,28 +40,36 @@ function statusLine(root: HTMLElement, message: string) {
 function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHandle {
   pending.get(root)?.();
   const ready = globalThis.molisComposerProgram;
-  const state = composerMemory(root, options);
-  if (ready) return ready(root, options, state).handle;
+  const memory = composerMemory(root, options);
+  if (ready) return ready(root, options, memory).handle;
+  const { state, edits } = memory;
   let handle: ComposerHandle | null = null, gone = false, edited: string | undefined;
-  const field = root.querySelector<HTMLTextAreaElement>(".mw-composer__input"), local = composerLocalDraft(root, options);
+  const field = root.querySelector<HTMLTextAreaElement>(".mw-composer__input");
   const first = new AbortController(), listener = { signal: first.signal };
   const composition = field ? composerComposition(field, first.signal) : undefined;
   // Keep a press with the visible edit until the ordinary sender can check it.
   // A different edit, destination or mount must never inherit that press.
   const button = root.querySelector<HTMLButtonElement>("[data-composer-send]");
-  let intent: ReturnType<typeof composerKey> = null, line: HTMLElement | undefined, running = false, failed = false;
+  type Key = NonNullable<ReturnType<typeof composerKey>>;
+  let intent: { key: Key; context?: string } | null = null, line: HTMLElement | undefined, running = false, failed = false;
+  edits.observe(first.signal, refused => {
+    if (first.signal.aborted || !field) return;
+    field.toggleAttribute("data-draft-kept", !refused);
+    if (refused && !failed && !intent) line = statusLine(root, options.labels.unsaved);
+  });
   const reset = () => {
     intent = null; line?.remove(); line = undefined;
     if (button) button.disabled = failed || !edited?.trim() || !!field?.disabled || !!state.waitingFiles?.length;
   };
-  const press = (key: NonNullable<typeof intent>) => {
+  const press = (key: Key) => {
     if (!button || button.disabled || !edited || field?.disabled) return;
-    intent = key;
+    intent = { key, context: options.sendContext?.() };
     if (document.activeElement === button) field?.focus({ preventScroll: true });
     button.disabled = true;
     line = statusLine(root, options.labels.sendingText);
   };
-  field?.addEventListener("input", () => { edited = field.value; reset(); }, listener);
+  window.addEventListener("pagehide", reset, listener);
+  field?.addEventListener("input", () => { edited = field.value; edits.save(edited); reset(); }, listener);
   field?.addEventListener("keydown", event => {
     if (composing(event)) return;
     if (composition?.enter(event)) return event.preventDefault();
@@ -89,15 +97,14 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
       if (gone) throw new DOMException("Input closed", "AbortError");
       first.abort(); pending.delete(root);
       const range = field && [field.selectionStart, field.selectionEnd, field.selectionDirection] as const;
-      const mounted = mount(root, options, state, composition);
+      const mounted = mount(root, options, memory, composition);
       handle = mounted.handle;
-      if (edited !== undefined && field && range) {
-        field.value = edited;
-        field.setSelectionRange(...range);
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-      }
+      if (edited !== undefined && field && range) field.setSelectionRange(...range);
       for (const call of waiting.splice(0)) call();
-      if (intent && root.isConnected && field?.value === edited) void mounted.send(intent === "after-run" ? intent : undefined);
+      const pressed = intent; intent = null;
+      if (pressed && root.isConnected && field?.value === edited && pressed.context === options.sendContext?.()) {
+        void mounted.send(pressed.key === "after-run" ? pressed.key : undefined);
+      }
     }), closed]).catch(error => {
       if (!gone) {
         failed = true; reset();
@@ -119,13 +126,9 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
     if (gone) return;
     gone = true; cancel();
     if (handle) { handle.destroy(); return; }
-    waiting.length = 0; first.abort(); line?.remove();
+    waiting.length = 0; void edits.flush(); first.abort(); line?.remove();
     if (pending.get(root) === destroy) pending.delete(root);
-    if (edited !== undefined) {
-      if (field) state.selection = { text: edited, range: [field.selectionStart, field.selectionEnd, field.selectionDirection] };
-      if (options.draft && "adapter" in options.draft) void options.draft.adapter.write(edited).catch(() => { /* The old owner has no mounted status line. */ });
-      else local?.write(edited);
-    }
+    if (edited !== undefined && field) state.selection = { text: edited, range: [field.selectionStart, field.selectionEnd, field.selectionDirection] };
     if (field) { field.value = ""; field.disabled = false; }
   };
   pending.set(root, destroy);

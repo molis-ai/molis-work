@@ -143,8 +143,9 @@ const BUNDLES: readonly BundleSpec[] = [
     dir: "plugins/native/jelly",
     script: readFileSync("plugins/native/jelly/dist/client.mjs", "utf8"),
     module: true,
-    marks: ["data-assistant-context", "molis-work:select-item", "molis-work:item-unreadable", "jelly.note.saved"],
-    forbiddenBundle: /molisWorkControlHeaders|life\.fetch|molisWorkRequest|\/api\/plugins\//u,
+    marks: ["data-assistant-context", "molis-work:select-item", "molis-work:item-unreadable", "jelly.note.saved", "molisWorkRequest.show(", "molisWorkRequest.toast("],
+    // Jelly still sends every request through invokeAction. Only rendering a failure can use the page request global.
+    forbiddenBundle: /molisWorkControlHeaders|life\.fetch|molisWorkRequest(?!\.(?:show|toast)\()|\/api\/plugins\//u,
   },
   {
     id: "RAC-146 RAC-147",

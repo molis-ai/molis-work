@@ -1,6 +1,5 @@
 import type { CodingSessionUsage as UsageTotal } from "../session-window.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
 /** What the session read says about spending (src/usage.ts, routes-sessions.ts write it). */
@@ -87,7 +86,7 @@ function drawContext({ ports, panel }: PanelParts, { data, run }: MeterView) {
       status(data.compact_requested ? uiText.text("coding.meter.compact-cancelled") : uiText.text("coding.meter.compact-set"));
     } catch (error) {
       if (!lifetime.alive) return;
-      status(errorMessage(error), true);
+      status({ error });
     } finally {
       compact.disabled = false;
     }
@@ -147,7 +146,7 @@ function drawBudget({ ports, panel, budgetSaved, setBudgetDirty }: PanelParts, d
       await refresh();
     } catch (error) {
       if (!lifetime.alive) return;
-      status(errorMessage(error), true);
+      status({ error });
     } finally {
       save.disabled = false;
     }

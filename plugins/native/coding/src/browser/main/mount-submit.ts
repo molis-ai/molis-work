@@ -1,7 +1,6 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { commandsClient } from "../commands.js";
-import { errorMessage } from "../dom.js";
 import { codingCommands } from "./commands.js";
 import { refreshState } from "./configuration.js";
 import { loadArchivedDirectory } from "./directory.js";
@@ -39,7 +38,7 @@ async function togglePriority(page: Page, button: HTMLButtonElement) {
       ? uiText.text("coding.priority.notified", { sessions: listArg(result.notified.map(title => uiText.text("coding.quote", { title }))), paths: listArg(result.paths) }) : uiText.text("coding.priority.no-one"));
     await refreshState(page);
   } catch (error) {
-    status(page, errorMessage(error), true);
+    status(page, { error });
   } finally {
     button.disabled = false;
   }
@@ -80,7 +79,7 @@ export function mountRefresh(page: Page) {
   const { host, lifetime, refs, s } = page;
   lifetime.whenVisible(signal => {
     s.viewSignal = signal;
-    void refreshState(page).then(() => { lifetime.assertCurrent(signal); return readCurrent(page); }).catch(error => { if (!signal.aborted) status(page, errorMessage(error), true); });
+    void refreshState(page).then(() => { lifetime.assertCurrent(signal); return readCurrent(page); }).catch(error => { if (!signal.aborted) status(page, { error }); });
     return () => { s.liveTicket++; s.liveRun = ""; };
   });
   const off = host.onRefresh?.(async ({ target, signal }) => {
@@ -91,7 +90,7 @@ export function mountRefresh(page: Page) {
       lifetime.assertCurrent(signal);
       // A notice naming only other sessions leaves the open one as it is.
       if (s.current && (!subjects || subjects.some(subject => subject.kind !== "coding_session" || subject.id === s.current))) await readCurrent(page);
-    } catch (error) { if (!signal.aborted) status(page, errorMessage(error), true); }
+    } catch (error) { if (!signal.aborted) status(page, { error }); }
   });
   if (off) lifetime.own(off);
 }

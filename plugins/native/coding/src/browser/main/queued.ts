@@ -1,5 +1,5 @@
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "../dom.js";
+import { el } from "../dom.js";
 import { refreshState } from "./configuration.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
@@ -42,7 +42,7 @@ function queuedAction(page: Page, id: string, queued: QueuedRound, label: string
       await refreshState(page);
       await readCurrent(page);
     } catch (error) {
-      status(page, errorMessage(error), true);
+      status(page, { error });
     } finally {
       button.disabled = false;
     }

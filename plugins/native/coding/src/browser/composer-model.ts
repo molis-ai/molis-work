@@ -1,5 +1,4 @@
 import { escapeHtml, renderButton, renderSelect, renderSettingRow } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
 /** A model the Host's catalog lists (`state.models`). */
@@ -192,7 +191,7 @@ export function composerModels(ports: ComposerModelPorts): ComposerModels {
       await switchModel(live, { provider_id: model.provider_id, model_id: model.model_id });
       status(readText("coding.model.switch-asked", { model: model.label }));
     } catch (error) {
-      if (lifetime.alive) status(readText("coding.model.switch-failed", { reason: errorMessage(error) }), true);
+      if (lifetime.alive) status({ error, context: readText("coding.model.switch-failed") });
     } finally {
       switching = false;
       paint();

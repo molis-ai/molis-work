@@ -1,3 +1,4 @@
+import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import { workflowsRequest } from "./request.js";
 import type { Edit, PendingEdit, Ui, Undo, WorkflowsHost, WorkflowsRequest } from "./types.js";
@@ -20,6 +21,7 @@ export interface WorkflowsPage {
   readonly pop: HTMLElement;
   readonly dlg: HTMLDialogElement;
   readonly formEl: HTMLFormElement;
+  readonly failure: ReturnType<typeof createFailureToast>;
   readonly toastEl: HTMLElement;
   readonly ui: Ui;
   /** What each open workflow has not saved yet, and the changes waiting out their delay. */
@@ -61,6 +63,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
     pop: required(root, "[data-wf-pop]"),
     dlg: required<HTMLDialogElement>(root, "[data-wf-dialog]"),
     formEl: required<HTMLFormElement>(root, "[data-wf-dialog-form]"),
+    failure: createFailureToast(root, host.scope),
     toastEl: required(root, "[data-wf-toast]"),
     ui: {
       workflows: [], listCursor: null, stations: [], ai: false, loaded: false, judgments: null, actionSteps: null, stepDraft: null, stepQuery: "", stepIndex: null,

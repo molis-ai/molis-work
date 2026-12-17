@@ -3,7 +3,8 @@ import test from "node:test";
 import vm from "node:vm";
 import { AGENT_STUDIO_CLIENT_FACTORY_SCRIPT, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 import type { UiConfirmOptions } from "@molis-ai/molis-work-contracts/platform/ui";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // P1-22: Plugin Studio browser client behavioral regressions:
 // 1. Initial load failure shows an error state with retry (never disguised as empty drafts), and retry recovers.
@@ -11,7 +12,13 @@ import { pageTextScript } from "./fixtures/page-text.js";
 // 3. Switching drafts while an async action (preview/build) is in flight never lets the stale draft overwrite the new draft's DOM.
 // 4. Delete-draft confirmation passes `UiConfirmOptions` with `tone: "danger"` and an explicit verb `confirmLabel` (C-08).
 
+const words = pageText("zh", "plugin-builder");
 class FakeElement {
+  readonly classList = new Set<string>();
+  readonly style = { pointerEvents: "" };
+  getAttribute(name: string) { return this.attrs[name] ?? null; }
+  closest(selector: string) { return this.getAttribute(selector.slice(1, -1)) === null ? null : this; }
+  remove(): void {}
   #text = "";
   get textContent() { return this.#text; }
   set textContent(value: string) { this.#text = value; this.children = []; }
@@ -34,7 +41,7 @@ class FakeElement {
     if (selector === "[data-agent-studio]") return this;
     return this.part(selector);
   }
-  append(...nodes: Array<FakeElement | string>): void {
+  append(...nodes: unknown[]): void {
     for (const node of nodes) if (node instanceof FakeElement) this.children.push(node);
   }
   replaceChildren(...nodes: FakeElement[]): void {
@@ -50,7 +57,8 @@ class FakeElement {
   }
   focus(): void {}
   findByData(key: string, value?: string): FakeElement | undefined {
-    if (this.dataset[key] !== undefined && (value === undefined || this.dataset[key] === value)) return this;
+    const found = this.dataset[key] ?? this.attrs["data-" + key];
+    if (found !== undefined && (value === undefined || found === value)) return this;
     for (const child of this.children) {
       const hit = child.findByData(key, value);
       if (hit) return hit;
@@ -76,12 +84,17 @@ function mountStudio(
   const toasts: Array<{ message: string; isError?: boolean }> = [];
   const confirmCalls: unknown[][] = [];
   const controller = new AbortController();
+  const view = createUiFailureView({
+    createElement: document.createElement, readText: words, copy: async () => {}, setTimeout: () => 0, clearTimeout: () => {},
+  });
+  let click!: (event: { target: unknown }) => void;
+  view.install({ documentElement: { dataset: {} }, addEventListener: (_, listener) => { click = listener; } });
   const ctx: Record<string, unknown> = {
     document,
     location: { origin: "http://127.0.0.1:4207" },
     URL,
     DOMException,
-    molisWorkRequest: { text: (error: unknown, fallback?: string) => (error instanceof Error && error.message ? error.message : fallback ?? "") },
+    molisWorkRequest: view,
   };
   ctx.globalThis = ctx;
   const mount = vm.runInNewContext(`${pageTextScript("zh", "plugin-builder")}\n(${AGENT_STUDIO_CLIENT_FACTORY_SCRIPT})`, ctx) as (host: unknown) => void;
@@ -102,6 +115,7 @@ function mountStudio(
   });
   return {
     root,
+    click,
     toasts,
     confirmCalls,
     draftsList: root.part("[data-studio-drafts]"),
@@ -137,7 +151,7 @@ test("P1-22: load failure shows an explicit error and retry button instead of em
   const page = mountStudio(async ref => {
     assert.equal(ref.capability_id, "plugin_builder.drafts.list");
     attempts += 1;
-    if (attempts === 1) throw new Error("后端暂不可用");
+    if (attempts === 1) throw Object.assign(new Error(words("plugin-builder.studio.load-failed")), { callId: "studio-list-42", recovery: "retry" });
     return { drafts: [DRAFT_A] };
   });
   await flush();
@@ -145,11 +159,13 @@ test("P1-22: load failure shows an explicit error and retry button instead of em
   assert.ok(errorBox, "initial load failure must render load error box");
   assert.equal(page.draftsList.findByData("studioEmptyDrafts"), undefined, "load failure must not be disguised as empty state");
   assert.equal(page.emptyView.dataset.tone, "warn");
-  assert.match(page.emptyView.textContent, /后端暂不可用/u);
+  assert.equal(page.emptyView.textContent, words("plugin-builder.studio.load-failed"));
+  assert.ok(errorBox.findByData("molis-call-id", "studio-list-42"));
 
-  const retryBtn = page.draftsList.findByData("studioRetry", "true");
+  const retryBtn = errorBox.findByData("molis-failure-step", "retry");
   assert.ok(retryBtn, "load error must offer a retry button");
-  await retryBtn.fire("click");
+  assert.equal(retryBtn.textContent, words("common.recovery.retry"));
+  page.click({ target: retryBtn });
   await flush();
   assert.equal(attempts, 2);
   assert.equal(page.draftsList.findByData("studioLoadError"), undefined);
@@ -164,7 +180,7 @@ test("P1-22: action errors are caught visibly and stale async responses cannot o
     if (ref.capability_id === "plugin_builder.drafts.list") return { drafts: [DRAFT_A, DRAFT_B] };
     if (ref.capability_id === "plugin_builder.sandbox.preview" && input.build_uuid === "draft-a") return previewA.promise;
     if (ref.capability_id === "plugin_builder.build" && input.build_uuid === "draft-a") return buildA.promise;
-    if (ref.capability_id === "plugin_builder.build" && input.build_uuid === "draft-b") throw new Error("沙盒构建异常");
+    if (ref.capability_id === "plugin_builder.build" && input.build_uuid === "draft-b") throw Object.assign(new Error(words("plugin-builder.studio.action-failed")), { callId: "studio-build-12", recovery: "open_model_settings" });
     throw new Error(`unexpected call ${ref.capability_id}`);
   });
   await flush();
@@ -196,7 +212,9 @@ test("P1-22: action errors are caught visibly and stale async responses cannot o
   await flush();
   assert.equal(page.feedbackEl.hidden, false);
   assert.equal(page.feedbackEl.dataset.tone, "warn");
-  assert.match(page.feedbackEl.textContent, /沙盒构建异常/u);
+  assert.equal(page.feedbackEl.textContent.trim(), words("plugin-builder.studio.action-failed"));
+  assert.ok(page.feedbackEl.findByData("molis-call-id", "studio-build-12"));
+  assert.equal(page.feedbackEl.findByData("molis-failure-step", "open_model_settings")?.attrs.href, "/settings/models");
 
   // Switch back to Draft A, trigger build, switch to Draft B, and reject Draft A's build:
   // the late error goes to toast rather than clobbering Draft B's feedback bar.
@@ -204,10 +222,16 @@ test("P1-22: action errors are caught visibly and stale async responses cannot o
   await rowA.fire("click");
   await page.buildBtn.fire("click");
   await page.draftsList.findByData("studioDraftRow", "draft-b")!.fire("click");
-  buildA.reject(new Error("Draft A 延迟失败"));
+  buildA.reject(Object.assign(new Error(words("plugin-builder.studio.action-failed")), { callId: "studio-late-13", recovery: "reconnect" }));
   await flush();
   assert.equal(page.feedbackEl.hidden, true, "stale Draft A error must not overwrite Draft B feedback");
-  assert.ok(page.toasts.some(toast => toast.isError === true && toast.message.includes("Draft A 延迟失败")));
+  const toast = page.root.findByData("failureToast");
+  assert.ok(toast);
+  assert.ok(toast.classList.has("is-visible"));
+  assert.equal(toast.textContent.trim(), words("plugin-builder.studio.action-failed"));
+  assert.ok(toast.findByData("molis-call-id", "studio-late-13"));
+  assert.equal(toast.findByData("molis-failure-step", "reconnect")?.attrs.href, "/settings/connectors");
+  assert.equal(page.toasts.length, 0);
 });
 
 test("P1-22 C-08: delete draft calls host.confirm with UiConfirmOptions (tone='danger' and explicit verb confirmLabel)", async () => {

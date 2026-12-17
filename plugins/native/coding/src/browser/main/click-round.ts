@@ -4,7 +4,6 @@ import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
 import { showRoundDetails } from "../../timeline.js";
 import { directoryStatus, loadArchivedDirectory, renderDirectory } from "./directory.js";
-import { errorMessage } from "../dom.js";
 import { commitRound } from "./click-commit.js";
 import type { ClickRule } from "./click-types.js";
 import { continueRound, currentSelection, recoverAndContinue, startRound } from "./composer.js";
@@ -38,7 +37,7 @@ async function nudge(page: Page, target: HTMLButtonElement) {
     await refreshState(page);
     await readCurrent(page);
   } catch (error) {
-    status(page, errorMessage(error), true);
+    status(page, { error });
   } finally {
     s.sending = false;
     controls(page);
@@ -62,7 +61,7 @@ async function rerunChecks(page: Page, target: HTMLButtonElement) {
     await refreshState(page);
     await readCurrent(page);
   } catch (error) {
-    status(page, errorMessage(error), true);
+    status(page, { error });
   } finally {
     s.sending = false;
     controls(page);
@@ -83,12 +82,12 @@ export async function openMcp(page: Page) {
 
 /** Brings an archived session back into the active list. */
 async function restore(page: Page, id: string) {
-  directoryStatus(page, "");
+  directoryStatus(page);
   try {
     await api(page, sessionPath(id), "PATCH", { archive: false });
     if (page.s.archivedDirectory) page.s.archivedDirectory.rows = page.s.archivedDirectory.rows.filter(row => row.session_id !== id);
     await refreshState(page); directoryStatus(page, uiText.text("coding.session.restored")); status(page, uiText.text("coding.session.restored"));
-  } catch (error) { directoryStatus(page, errorMessage(error)); throw error; }
+  } catch (error) { directoryStatus(page, error); throw error; }
 }
 
 /** Archives the session right away; the page goes back to the list and the toast offers it back (BP coding archive without confirm). */
@@ -145,7 +144,7 @@ function rename(page: Page) {
     if (isComposing || keyCode === 229) return;
     if (key === "Enter") {
       event.preventDefault();
-      void save().catch(error => { if (s.current === id) status(page, errorMessage(error), true); });
+      void save().catch(error => { if (s.current === id) status(page, { error }); });
     }
     if (key === "Escape") title.textContent = sessionTitle(s.state.sessions.find(item => item.session_id === s.current)) || "";
   });
@@ -175,7 +174,7 @@ export function bindSkillRedo(page: Page) {
     void startRound(page, id, undefined, INTENT_BY_ROLE[run.frozen.role_id] || s.intent, page.refs.composerModels.value(),
       { ...currentSelection(page, id), skills: (detail.named ?? []).map(skill => skill.ref) }, { auto_skills: false, repeat_run_id: run.ref.run_id })
       .then(async () => { s.follow.resume(); await refreshState(page); await readCurrent(page); })
-      .catch(error => status(page, errorMessage(error), true))
+      .catch(error => status(page, { error }))
       .finally(() => { s.sending = false; controls(page); });
   });
 }

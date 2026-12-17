@@ -4,7 +4,6 @@ import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contract
 import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerNotice, ComposerOutcome, ComposerPause, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { sessionTitle } from "../session-title.js";
 import { codingComposerLabels } from "../../composer-labels.js";
-import { errorMessage } from "../dom.js";
 import { mac } from "../matching.js";
 import { codingCommands } from "./commands.js";
 import { chooseIntent, configurationChanged, refreshState, rememberConfiguration } from "./configuration.js";
@@ -49,7 +48,7 @@ function pauseOf(page: Page): ComposerPause | null {
         status(page, kind === "pause" ? readText("coding.run.pause-received") : readText("coding.run.resumed"));
         await readCurrent(page);
       } catch (error) {
-        status(page, errorMessage(error), true);
+        status(page, { error });
       }
     },
   };
@@ -64,7 +63,7 @@ export async function stopRound(page: Page) {
     status(page, readText("coding.run.stop-received"));
     await readCurrent(page);
   } catch (error) {
-    status(page, errorMessage(error), true);
+    status(page, { error });
   }
 }
 
@@ -168,15 +167,18 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
     else if (!await startFromComposer(page, id, task, selection, intent, model, commandPrompt)) return { state: "failed", message: readText("coding.composer.cancelled") };
     if (s.current === id) refs.prompts?.sent();
     surfaceChanged(page, id);
-    void refreshState(page).then(() => readCurrent(page)).catch(error => status(page, errorMessage(error), true));
+    void refreshState(page).then(() => readCurrent(page)).catch(error => status(page, { error }));
     return { state: "sent" };
   } catch (error) {
     // Words whose arrival is not known are checked, never sent blind: reading the session shows whether they landed, and if they did
     // not, sending them again goes under the same key.
-    if (stepOf(error) === "check_result") return { state: "unknown", check: async () => {
-      await refreshState(page).then(() => readCurrent(page));
-      return refs.inputReceipts.settled(id);
-    } };
+    if (stepOf(error) === "check_result") {
+      if (s.current === id) status(page, { error });
+      return { state: "unknown", check: async () => {
+        await refreshState(page).then(() => readCurrent(page));
+        return refs.inputReceipts.settled(id);
+      } };
+    }
     const sentMaterials = run && !isTerminalOrReconcilingAgentPhase(run.phase) ? picks : materials;
     const failures = failedMaterialsOf(error);
     const unreadable = input.materials.flatMap((item, index) => {
@@ -184,13 +186,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
       const key = selectionMaterialKey(item), failed = failures?.find(one => (one.key ?? selectionMaterialKey(sentMaterials[one.index ?? -1])) === key);
       return failed ? [{ index, reason: failed.reason }] : [];
     });
-    const savedKeys = new Set((s.materialSelections.get(id) || []).map(selectionMaterialKey));
-    const stripKeys = new Set(unreadable.map(item => selectionMaterialKey(input.materials[item.index])));
-    const failedKeys = failures?.map(item => item.key ?? selectionMaterialKey(sentMaterials[item.index ?? -1]));
-    // startRound has drawn the saved selections' recovery. Each remaining failed choice is marked in the input's own strip.
-    const pageFeedback = s.current === id && !(run && !isTerminalOrReconcilingAgentPhase(run.phase)) && failedKeys?.some(key => savedKeys.has(key))
-      && failedKeys.every(key => savedKeys.has(key) || stripKeys.has(key));
-    return { state: "failed", message: errorMessage(error), ...(pageFeedback ? { feedback: "page" } : {}), ...(unreadable.length ? { unreadable } : {}) };
+    if (s.current === id) status(page, { error });
+    return { state: "failed", message: readText("coding.error.request"), feedback: "page", ...(unreadable.length ? { unreadable } : {}) };
   } finally {
     s.sending = false;
     s.composerSending = false;

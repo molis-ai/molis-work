@@ -1,5 +1,5 @@
 import { renderBar } from "./bar.js";
-import { messageOf, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closest } from "./dom.js";
 import { saveSettings } from "./composer.js";
 import { actionOrder } from "./model.js";
@@ -59,7 +59,7 @@ async function drop(page: ShelfPage, event: Event): Promise<void> {
     await saveSettings(page, { action_order: order }, page.dragRevision);
   } catch (error) {
     if (!page.lifetime.alive) return;
-    page.stickyHint = messageOf(error);
+    if (!isAbort(error)) page.stickyHint = { error };
   }
   renderBar(page, page.lastBarKind);
 }

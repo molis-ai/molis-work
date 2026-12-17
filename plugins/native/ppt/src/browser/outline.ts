@@ -2,7 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OutlineDocument } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../pagination.js";
 import { pagePath } from "./directory.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Failure, OutlineAttempt, Ppt, PptPage } from "./types.js";
 
 const uiText = globalThis.t;
@@ -30,7 +30,8 @@ export function installOutline(page: PptPage): void {
   // The same outline asked for again (the same deck version, source and words) is the same request: one key until slides come back.
   let asked: { readonly fingerprint: string; readonly key: string } | null = null;
   /** A failure as the platform shows one: its words, its diagnostic ID, and checking when whether slides were added is not known. */
-  const showOutlineFailure = (error: unknown, reply?: string) => {
+  const showOutlineFailure = (error: unknown, reply?: string, truncated = false) => {
+    if (isAbort(error)) return;
     const errorBox = q<HTMLElement>("[data-ppt-outline-error]");
     if (!errorBox) return;
     errorBox.hidden = false;
@@ -40,6 +41,7 @@ export function installOutline(page: PptPage): void {
       void page.refresh({ trigger: "manual", signal: page.host.scope.signal })
         .then(() => { asked = null; box?.close(); }, (next: unknown) => showOutlineFailure(next));
     } });
+    if (truncated) errorBox.prepend(uiText.text("common.model.answer-truncated"), " ");
     if (reply !== undefined) {
       const original = document.createElement("span");
       original.className = "ppt-outline-reply";
@@ -48,18 +50,11 @@ export function installOutline(page: PptPage): void {
       errorBox.scrollIntoView({ block: "nearest" });
     }
   };
-  const showOutlineError = (text: string, reply?: string) => {
+  const showOutlineError = (text: string) => {
     const errorBox = q<HTMLElement>("[data-ppt-outline-error]");
     if (!errorBox) return;
     errorBox.hidden = !text;
-    errorBox.textContent = text || "";
-    if (reply !== undefined) {
-      const original = document.createElement("span");
-      original.className = "ppt-outline-reply";
-      original.textContent = reply;
-      errorBox.append(original);
-      errorBox.scrollIntoView({ block: "nearest" });
-    }
+    errorBox.textContent = text;
   };
 
   const markCurrent = (selector: string, current: (button: HTMLElement) => boolean) => {
@@ -136,11 +131,11 @@ export function installOutline(page: PptPage): void {
         pageNote.textContent = reason || (documents.length ? "" : uiText.text("ppt.outline.no-docs"));
       }
     } catch (error) {
-      if (signal.aborted || read !== sourceRead || !box.open) return;
+      if (signal.aborted || read !== sourceRead || !box.open || isAbort(error)) return;
       if (pageNote) {
         pageNote.hidden = false;
         pageNote.classList.add("is-error");
-        pageNote.textContent = messageOf(error) || uiText.text("ppt.outline.docs-failed");
+        molisWorkRequest.show(pageNote, error, uiText.text("ppt.outline.docs-failed"), { retry: () => void paintOutlineSource() });
       }
     }
   };
@@ -221,8 +216,7 @@ export function installOutline(page: PptPage): void {
         const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
         const truncated = details?.truncated === true;
         const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
-        if (truncated) showOutlineError(uiText.text("common.model.answer-truncated"), reply);
-        else showOutlineFailure(error, reply);
+        showOutlineFailure(error, reply, truncated);
       }
     } finally {
       if (s.outline === attempt) endOutline();

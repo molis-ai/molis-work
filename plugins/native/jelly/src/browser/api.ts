@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Failure, JellyHost } from "./types.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 
@@ -28,8 +29,9 @@ export async function call<O>(host: JellyHost, capability: JellyAction, input: u
   try {
     return await host.invokeAction<O>({ capability_id: capability }, input);
   } catch (error) {
+    if (isAbort(error)) throw error;
     const failure = (
-      error instanceof Error ? error : new Error(uiText.text("jelly.error.action-failed"))
+      error && typeof error === "object" ? error : new Error(uiText.text("jelly.error.action-failed"))
     ) as Failure & { body?: { details?: Failure["details"] } };
     if (failure.body?.details && !failure.details) failure.details = failure.body.details;
     const refusal = host.readRefusal(failure.status ?? 0, failure.code);
@@ -56,5 +58,3 @@ export const isConflict = (error: unknown): boolean => {
   const code = (error as Failure | null)?.code;
   return code === "jelly.conflict" || code === "jelly.not_found";
 };
-export const messageOf = (error: unknown): string =>
-  (error instanceof Error && error.message) || uiText.text("jelly.error.action-failed");

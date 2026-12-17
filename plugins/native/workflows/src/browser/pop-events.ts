@@ -1,5 +1,4 @@
 import { ruleKey } from "./chain.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required, settle, targetOf } from "./dom.js";
 import { linkView, checkReady, switchKind } from "./link.js";
 import { openRun, } from "./nav.js";
@@ -8,7 +7,6 @@ import type { WorkflowsPage } from "./page.js";
 import { markOpen, movePop } from "./popover.js";
 import { chainOf, debounce, insertAt, saveFlow } from "./save.js";
 import { checkStep, drawStep, saveStep, setMap, stepOf } from "./step.js";
-import { toast } from "./toast.js";
 import type { PayloadFieldName } from "./types.js";
 import type { WorkflowLinkKind } from "../model.js";
 
@@ -38,7 +36,7 @@ export function wirePopover(page: WorkflowsPage) {
     if (act === "return-to-run") {
       const back = ui.returnTo; if (!back) return;
       pop.hidePopover();
-      openRun(page, back.instance, back.step).catch((error) => toast(page, messageOf(error), "error"));
+      openRun(page, back.instance, back.step).catch((error) => page.failure(error));
     }
   });
 

@@ -34,7 +34,7 @@ export function shelfClient(host: ShelfHost): void {
     selected: null, selection: new Set(), pending: null, choices: {}, runningJob: null, selectedChild: null, openFolders: new Set(), runWatch: null,
     selClip: null, clipSelection: new Set(), clipExpanded: false, compare: false, compareSourceId: null,
     editing: false, editLoading: false, editDraft: "", textCache: new Map(), textVersion: 0, editTimer: 0, arranging: false,
-    lastBarKind: "empty", stickyHint: "", admitRetry: null, materialPreview: null, materialTicket: 0, editWrites: Promise.resolve(),
+    lastBarKind: "empty", stickyHint: "", materialPreview: null, materialTicket: 0, editWrites: Promise.resolve(),
     multiMode: false, composingAction: false, loadVersion: 0, wantedId: null, findTimer: 0, dragSlot: "", dragOrder: null,
   };
   installDirectory(page);

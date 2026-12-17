@@ -22,7 +22,7 @@ The folders come from the [current-project settings protocol](../../../docs/plat
 - 负责：工作树变更与提交草稿；仓库读取（`git.inspect`）、暂存与提交等经人审查的操作、并行写入者的独立工作树与成果整合（`git.writers.*`）；操作记录存在自己的私有存储。
 - 不负责：自己起进程（只经平台 `services.vcs`）、批准操作（平台审查队列）、渲染比较（Diff）。
 - 公开入口：`@molis-ai/molis-work-plugin-git`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（动作声明与路由绑定、错误码、页面部件和 `messageOf`）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（动作声明与路由绑定、错误码、页面部件和共用失败视图）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 插件不自己起进程：`git`、`gh` 只经平台受限执行服务（S-git-plugin-command-scope）；写入只在人批准的审查执行里，经 `publishIndex`、`writeReviewedFiles`、`allocate`。
   - 来源会话与轮次由平台核对，Git 不读别人的会话：平台答 `vcs.source_foreign`、`vcs.source_missing`、`vcs.source_unsettled`，Git 换成自己的 `git.writer.session_foreign`、`git.writer.source_missing`、`git.writer.unsettled`（`writerSourceRefusal`），句子在 Git 的语言文件里。

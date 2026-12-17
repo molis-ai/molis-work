@@ -1,3 +1,5 @@
+import { createFailureToast, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
   StudioBuildResult,
   StudioDraft,
@@ -57,18 +59,14 @@ export function studioClient(host: StudioHost): void {
   let refreshSeq = 0;
   let previewGeneration = 0;
   let hasLoaded = false;
-  let loadError: string | null = null;
+  let loadError: unknown = null;
+  const failureToast = createFailureToast(shell, host.scope);
   let busy = false;
 
   const selected = (): StudioDraft | undefined => drafts.find(item => item.build_uuid === selectedId);
 
   function isAborted(error: unknown): boolean {
-    return host.scope.signal.aborted || (error instanceof DOMException && error.name === "AbortError");
-  }
-
-  function errorMessage(error: unknown, fallback: string): string {
-    const request = (globalThis as { molisWorkRequest?: { text(value: unknown, fallback?: string): string } }).molisWorkRequest;
-    return request ? request.text(error, fallback) : fallback;
+    return host.scope.signal.aborted || isAbort(error);
   }
 
   function setFeedback(text: string, tone: "info" | "warn" = "info"): void {
@@ -84,14 +82,14 @@ export function studioClient(host: StudioHost): void {
     feedbackEl.textContent = text;
   }
 
-  function showActionError(error: unknown, forSelection?: number): void {
-    const message = errorMessage(error, t("plugin-builder.studio.action-failed"));
-    if (forSelection !== undefined && selectionSeq !== forSelection) {
-      host.showToast(message, true);
+  function showActionError(error: unknown, forSelection?: number, fallback = t("plugin-builder.studio.action-failed"), steps?: UiFailureSteps): void {
+    if (!selected() || !feedbackEl || (forSelection !== undefined && selectionSeq !== forSelection)) {
+      failureToast(error, fallback, steps);
       return;
     }
-    if (selected()) setFeedback(message, "warn");
-    else host.showToast(message, true);
+    feedbackEl.hidden = false;
+    feedbackEl.dataset.tone = "warn";
+    molisWorkRequest.show(feedbackEl, error, fallback, steps);
   }
 
   function clearPreview(): void {
@@ -123,23 +121,15 @@ export function studioClient(host: StudioHost): void {
   function renderDrafts(): void {
     if (!draftsList) return;
     draftsList.replaceChildren();
-    if (loadError && !hasLoaded) {
+    if (loadError !== null && !hasLoaded) {
       const box = document.createElement("div");
       box.className = "as-load-error";
       box.setAttribute("role", "alert");
       box.dataset.studioLoadError = "true";
       const note = document.createElement("p");
       note.className = "as-draft-id";
-      note.textContent = loadError;
-      const retry = document.createElement("button");
-      retry.type = "button";
-      retry.className = "mw-btn mw-btn--sm";
-      retry.dataset.studioRetry = "true";
-      retry.textContent = t("plugin-builder.studio.retry");
-      retry.addEventListener("click", () => {
-        void loadDrafts();
-      });
-      box.append(note, retry);
+      molisWorkRequest.show(note, loadError, t("plugin-builder.studio.load-failed"), { retry: () => void loadDrafts() });
+      box.append(note);
       draftsList.append(box);
     } else if (!drafts.length) {
       const empty = document.createElement("p");
@@ -181,8 +171,8 @@ export function studioClient(host: StudioHost): void {
     if (!current) {
       emptyView.hidden = false;
       detailView.hidden = true;
-      if (loadError && !hasLoaded) {
-        emptyView.textContent = loadError;
+      if (loadError !== null && !hasLoaded) {
+        emptyView.textContent = t("plugin-builder.studio.load-failed");
         emptyView.dataset.tone = "warn";
       } else {
         emptyView.textContent = t("plugin-builder.studio.select-draft");
@@ -224,15 +214,9 @@ export function studioClient(host: StudioHost): void {
       await refreshDrafts(preferId);
     } catch (error) {
       if (isAborted(error) || seq !== refreshSeq) return;
-      const message = errorMessage(error, t("plugin-builder.studio.load-failed"));
-      loadError = message;
-      if (!hasLoaded) {
-        renderDrafts();
-      } else if (selected()) {
-        setFeedback(message, "warn");
-      } else {
-        host.showToast(message, true);
-      }
+      loadError = error ?? {};
+      if (!hasLoaded) renderDrafts();
+      else showActionError(error, undefined, t("plugin-builder.studio.load-failed"), { retry: () => void loadDrafts(preferId) });
     }
   }
 
@@ -417,8 +401,7 @@ export function studioClient(host: StudioHost): void {
           const message = code === "plugin_builder.package_unbuilt"
             ? t("plugin-builder.studio.package-unbuilt")
             : t("plugin-builder.studio.install-failed");
-          if (sameDraft()) setFeedback(message, "warn");
-          else host.showToast(message, true);
+          showActionError(error, atSelection, message);
           return;
         }
         if (!sameDraft()) return;
@@ -432,8 +415,7 @@ export function studioClient(host: StudioHost): void {
         } else if (outcome.status === "cancelled") {
           if (sameDraft()) setFeedback(t("plugin-builder.studio.install-cancelled"), "info");
         } else {
-          if (sameDraft()) setFeedback(t("plugin-builder.studio.install-failed"), "warn");
-          else host.showToast(t("plugin-builder.studio.install-failed"), true);
+          showActionError(outcome, atSelection, t("plugin-builder.studio.install-failed"));
         }
       }, atSelection);
     });

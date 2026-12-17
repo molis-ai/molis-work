@@ -65,12 +65,11 @@ export type ConfirmRecipe = Pick<Recipe, "recipe" | "short_title" | "label" | "b
 export interface ChildRef { readonly item_id: string; readonly relative: string }
 
 /** A partial add: the files that did not go in, with the words they were reported with. */
-export interface AdmitRetry { readonly files: readonly File[]; readonly hint: string }
 
 export interface MaterialPreview { readonly id: string; readonly fingerprint: string }
 
 /** A request failure the Host or this plugin's routes explained: the code and, for a job, the snapshot taken after it. */
-export interface ShelfFailure extends Error { readonly code: string; readonly status: number; readonly body: unknown; retryFiles?: readonly File[] }
+export interface ShelfFailure extends Error { readonly code: string; readonly status: number; readonly body: unknown; }
 
 export type SettingsPatch = ShelfSettingsPatch;
 
@@ -117,8 +116,7 @@ export interface ShelfPage {
   editTimer: number;
   arranging: boolean;
   lastBarKind: BarKind;
-  stickyHint: string;
-  admitRetry: AdmitRetry | null;
+  stickyHint: string | { error: unknown };
   materialPreview: MaterialPreview | null;
   materialTicket: number;
   editWrites: Promise<unknown>;

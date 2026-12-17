@@ -1,6 +1,6 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { el, errorMessage } from "../dom.js";
+import { el, showFailure } from "../dom.js";
 import { sessionTitle } from "../session-title.js";
 import type { CodingWorkbenchHost } from "../workbench.js";
 import { hostRequest } from "./request.js";
@@ -58,7 +58,13 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
       rows = append ? [...rows, ...value.items] : [...value.items]; cursor = value.next_cursor; notice.textContent = ""; render();
     } finally { if (ticket === readTicket) { loading = false; more.disabled = false; } }
   };
-  const fail = (error: unknown) => { if (lifetime.alive) notice.textContent = errorMessage(error); };
+  const fail = (error: unknown) => {
+    const reread = () => { if (lifetime.alive && !loading) void read().catch(fail); };
+    if (lifetime.alive) showFailure(notice, error, undefined, { check_result: reread });
+  };
+  const failedRead = (error: unknown) => {
+    if (lifetime.alive) showFailure(notice, error, undefined, { retry: () => void read().catch(failedRead) });
+  };
   /** Archives or restores a session at once; archiving is restorable, so the toast offers it back (BP coding archive without confirm). */
   const change = async (id: string, archive: boolean) => {
     await request("/sessions/" + encodeURIComponent(id), "PATCH", { archive }); await read();
@@ -93,7 +99,7 @@ export function mountCodingDirectory(host: CodingWorkbenchHost): void {
   });
   const search = root.querySelector("[data-coding-search]"); if (search) lifetime.listen(search, "input", render);
   // Changes arrive as the Host's notices; coming back into view reads again too (the view's `refresh` in the Manifest).
-  const unsubscribe = host.onRefresh?.(({ signal }) => read(false, signal).catch(error => { if (!signal.aborted) fail(error); }));
+  const unsubscribe = host.onRefresh?.(({ signal }) => read(false, signal).catch(error => { if (!signal.aborted) failedRead(error); }));
   if (unsubscribe) lifetime.own(unsubscribe);
-  void read().catch(fail);
+  void read().catch(failedRead);
 }

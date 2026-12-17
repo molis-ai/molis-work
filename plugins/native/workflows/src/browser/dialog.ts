@@ -1,6 +1,6 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readPages } from "./request.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { ico, required, settle, when } from "./dom.js";
 import { openRun, showFlow } from "./nav.js";
 import type { WorkflowsPage } from "./page.js";
@@ -62,8 +62,10 @@ export async function startRun(page: WorkflowsPage) {
     required<HTMLButtonElement>(dlg, "[data-wf-dialog-submit]").disabled = !(items.length || canBlank);
     (body.querySelector<HTMLElement>("[data-wf-pick-filter]") || body.querySelector<HTMLElement>("input[name=start]:checked") || body.querySelector<HTMLElement>("input[name=blank_title]"))?.focus();
   } catch (error) {
-    if (!current()) return;
-    const el = required(dlg, "[data-wf-dialog-error]"); el.textContent = messageOf(error); el.hidden = false;
+    if (!current() || isAbort(error)) return;
+    const el = required(dlg, "[data-wf-dialog-error]");
+    molisWorkRequest.show(el, error, uiText.text("workflows.error.request"), { retry: () => { if (current()) void startRun(page); } });
+    el.hidden = false;
   }
 }
 

@@ -1,4 +1,4 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderBar } from "./bar.js";
 import { fillConfirm } from "./confirm.js";
 import { closest } from "./dom.js";
@@ -98,7 +98,7 @@ const hiddenActionClick: Handler = async (page, event) => {
   if (hide) next.add(slot);
   else next.delete(slot);
   try { await saveSettings(page, { hidden_actions: [...next] }); }
-  catch (error) { if (page.lifetime.alive) page.stickyHint = messageOf(error); }
+  catch (error) { if (page.lifetime.alive && !isAbort(error)) page.stickyHint = { error }; }
   renderBar(page, page.lastBarKind);
   return true;
 };

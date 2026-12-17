@@ -9,17 +9,22 @@ import { preparePagesIntakeOffers } from "../plugins/native/pages/dist/intake-of
 
 // 111-3a 「记一句」: where a sentence can go is read from Manifests, and what each owner makes of it is the person's words.
 
-test("a plugin's place for a sentence is its entry that keeps one at once and can be undone; a proposal, a delivery or a blank one is none", () => {
-  const entry = (intake: Record<string, unknown>, undo = true) => ({ capability_id: "ledger.note", operation: "command" as const,
-    action: { intake: { item_kind: "note", title: "Note", verb: "Note", describe: "", examples: ["A line"], ...intake }, ...(undo ? { undo: { capability_id: "ledger.revert", input: {} } } : {}) } });
+test("a plugin's place for a sentence is its entry that keeps one at once and can be undone; one a model drafts, a proposal, a delivery or a blank one is none", () => {
+  const entry = (intake: Record<string, unknown>, undo = true) => ({ capability_id: `ledger.${String(intake.intake_id)}`, operation: "command" as const,
+    action: { intake: { item_kind: "note", title: "Note", verb: "Note", describe: "", examples: ["A line"], prepare: { capability_id: "ledger.offers" }, ...intake }, ...(undo ? { undo: { capability_id: "ledger.revert", input: {} } } : {}) } });
   const placeOf = (...actions: unknown[]) => {
     const plugin_id = "1f4e90b7-2849-4c0c-9168-2d858a54f9d8";
     const words = projectDirectoryWords({ plugin_uuid: plugin_id, name: "Ledger", ui: { views: [] }, actions } as never);
     return clientPluginDirectory(sanitizePluginDirectory([{ plugin_id, ...words }])).find(item => item.id === plugin_id)!.sentence_intake;
   };
-  assert.equal(placeOf(entry({ intake_id: "blank", accepts: [] }), entry({ intake_id: "line" }), entry({ intake_id: "second" })), "line", "the first that takes text");
-  for (const refused of [entry({ intake_id: "line" }, false), entry({ intake_id: "line", effect: "proposes" }), entry({ intake_id: "line", multiple: true }), entry({ intake_id: "line", accepts: [{ kind: "notification" }] })])
+  const line = { capability_id: "ledger.line", intake_id: "line" };
+  assert.deepEqual(placeOf(entry({ intake_id: "blank", accepts: [] }), entry({ intake_id: "line" }), entry({ intake_id: "second" })), line, "the first that takes text, by its action and its own id");
+  assert.deepEqual(placeOf(entry({ intake_id: "line", places: ["side", "main"] })), line);
+  for (const refused of [entry({ intake_id: "line" }, false), entry({ intake_id: "line", effect: "proposes" }), entry({ intake_id: "line", multiple: true }), entry({ intake_id: "line", accepts: [{ kind: "notification" }] }),
+    entry({ intake_id: "line", prepare: undefined }), entry({ intake_id: "line", places: ["side", "assistant"] })]) {
     assert.equal(placeOf(refused), undefined);
+    assert.deepEqual(placeOf(refused, entry({ intake_id: "second" })), { capability_id: "ledger.second", intake_id: "second" }, "one that cannot is passed over");
+  }
   const built = BUILTIN_PLUGIN_CATALOG.filter(({ manifest }) => projectDirectoryWords(manifest).sentence_intake).map(({ manifest }) => manifest.name).sort();
   assert.ok(built.length >= 3, `the plugins that ship offer places: ${built}`);
 });

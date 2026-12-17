@@ -4,6 +4,7 @@ import {
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerAttachmentState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { readBase64 } from "../read-base64.js";
 import type { Api, ReadText } from "./types.js";
 
 export const createMaterialTitle = (readText: ReadText) => (material: Pick<AssistantMaterial, "title" | "pages" | "chunks" | "truncated">) => {
@@ -25,7 +26,6 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
     const ext = extOf(file);
     return ext && Object.hasOwn(formats.mime_by_extension, ext) ? formats.mime_by_extension[ext] : "";
   };
-  const readBase64 = (file: File) => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] || ""); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
   const isImage = (file: File) => /^image\//.test(typeOf(file)) || formats.image_extensions.includes(extOf(file));
   const isDocument = (file: File) => formats.document_mimes.includes(typeOf(file)) || formats.document_extensions.includes(extOf(file));
   // Non-OOXML office files without a direct reader guide export: a spreadsheet keeps its table as CSV, slides and documents keep their words as PDF or plain text.

@@ -28,6 +28,7 @@ interface ActionHost extends Frame {
   saves: Saves;
   welcome: Welcome;
   model: ModelSlide;
+  exitPath: string;
 }
 export function bindActions(host: ActionHost) {
   const { frame: root, app, arrival, page, progress, selection, render, directories, uploads, model } = host;
@@ -137,7 +138,7 @@ export function bindActions(host: ActionHost) {
     if (b.id === "cx-exit") {
       try {
         await pending();
-        location.assign("/");
+        location.assign(host.exitPath);
       } catch (err) {
         page.error = keepFailure(err);
         render();

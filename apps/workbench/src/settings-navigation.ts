@@ -41,11 +41,13 @@ function settingsContextHref(
  * The 项目 circle's panel (decision 101; docs/design/whole-product `switch`): one list — 个人空间 first, then the projects, the
  * current one with how much waits in it and its matters under it — and, below, the matters' own page, the settings and the two
  * ways to a project that is not listed; search, for a hand with no keyboard. The matters are the page's to draw (browser/mainline-switcher.ts, `[data-project-matters]`).
+ * `firstRun`: 「所有项目」 only leads back here until the first card is put away (browser/first-run.ts shows it then).
  */
 function renderProjectPanel(
   currentProject: WebProjectNavigation | null,
   projects: readonly WebProjectNavigation[],
   manageHref = "/",
+  firstRun = false,
 ): string {
   const all = projects.length ? projects : currentProject ? [currentProject] : [];
   const personal = { project_id: "personal", display_name: uiText.text("workbench.settings-navigation.personal-space") };
@@ -65,7 +67,7 @@ function renderProjectPanel(
   return `<p class="bar-panel__label">${uiText("workbench.settings-navigation.projects")}</p><div class="project-panel-list">${[personal, ...all.filter(project => project.project_id !== "personal")].map(row).join("")}</div><hr>`
     // Search is ⌘K from anywhere; here it is a row too, for a hand with no keyboard.
     + `<button class="mw-menu__item" type="button" data-global-search-open>${icon("search")}<span>${uiText("workbench.immersive-shell.search")}</span><span class="mw-menu__shortcut" aria-hidden="true">⌘K</span></button>`
-    + `${settings}<a class="mw-menu__item" href="/onboarding?mode=new-project">${icon("plus")}<span>${uiText("workbench.settings-navigation.new-project")}</span></a><a class="mw-menu__item" href="${manageHref}">${icon("grid")}<span>${uiText("workbench.settings-navigation.all-projects")}</span></a>`;
+    + `${settings}<a class="mw-menu__item" href="/onboarding?mode=new-project">${icon("plus")}<span>${uiText("workbench.settings-navigation.new-project")}</span></a><a class="mw-menu__item" href="${manageHref}"${firstRun ? " data-first-run-after hidden" : ""}>${icon("grid")}<span>${uiText("workbench.settings-navigation.all-projects")}</span></a>`;
 }
 
 function renderSettingsNavigation(

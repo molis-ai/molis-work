@@ -2101,6 +2101,7 @@
     "workbench.jot.unsure": "We can’t tell if it was saved. Your words are still here. Press Return again; it won’t be saved twice.",
     "workbench.jot.needs-more": "{plugin} needs more details, so this wasn’t saved. Your words are still here; you can save them somewhere else.",
     "workbench.jot.shelved": "On the Shelf. Drag it where you need it",
+    "workbench.jot.not-shelved": "Not added to the Shelf: {files}.",
     "workbench.personal-tasks.all": "Tasks across projects",
     "workbench.personal-tasks.incomplete": "Some tasks could not be loaded.",
     "workbench.personal-tasks.load-more": "Load more tasks",

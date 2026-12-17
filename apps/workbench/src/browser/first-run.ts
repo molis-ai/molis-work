@@ -1,6 +1,7 @@
 /**
  * The personal space's first card (src/project-home.ts draws it while the first run has not ended). Its ways on are links; 「以后再说」
- * is the one thing that puts it away, kept in the Home's first-run state. `changed` draws the page again without it.
+ * is the one thing that puts it away, kept in the Home's first-run state. `changed` draws the page again without it, and what the bar held
+ * back meanwhile is there again (`data-first-run-after`: 「所有项目」 leads back to this page until then).
  */
 const ENDED = "molis-work:first-run-ended";
 /** A split pane copies the page as it was first drawn, so a card put away earlier is taken off the copy too. */
@@ -19,6 +20,7 @@ export function bindFirstRun(root: HTMLElement, changed: () => void): () => void
     try {
       await molisWorkRequest("/api/onboarding/dismiss", { body: { kind: "first_run" } });
       ended = true;
+      for (const held of document.querySelectorAll<HTMLElement>("[data-first-run-after]")) held.hidden = false;
       document.dispatchEvent(new CustomEvent(ENDED));
     } catch (error) {
       molisWorkRequest.show(problem, error);

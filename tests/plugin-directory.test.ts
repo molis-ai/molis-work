@@ -372,7 +372,7 @@ test("RAC-606 the page carries the directory for its scripts: a plugin that decl
     assert.match(String(entry.id), /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u);
     if ("opening_view" in entry) assert.equal(typeof entry.opening_view, "string");
     if ("order" in entry) assert.equal(typeof entry.order, "number");
-    if ("sentence_intake" in entry) assert.equal(typeof entry.sentence_intake, "string");
+    if ("sentence_intake" in entry) assert.deepEqual(Object.keys(entry.sentence_intake as object).sort(), ["capability_id", "intake_id"]);
     if ("deep_link_aliases" in entry) assert.ok(Array.isArray(entry.deep_link_aliases));
     if ("record_views" in entry) assert.equal(typeof entry.record_views, "object");
     if ("search_row" in entry) assert.equal(typeof entry.search_row, "object");

@@ -2089,6 +2089,7 @@
     "workbench.jot.unsure": "不知道存上没有。这句话还在，再按一次回车就行，不会记两遍。",
     "workbench.jot.needs-more": "「{plugin}」还要别的信息，没存成。这句话还在，可以换个地方存。",
     "workbench.jot.shelved": "放到 Shelf 了，要用时拖过去",
+    "workbench.jot.not-shelved": "没放进 Shelf：{files}。",
     "workbench.personal-tasks.all": "所有项目的待办",
     "workbench.personal-tasks.incomplete": "部分待办暂时无法读取。",
     "workbench.personal-tasks.load-more": "加载更多待办",

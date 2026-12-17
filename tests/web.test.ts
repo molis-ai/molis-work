@@ -258,6 +258,11 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     // A round left part-way is what the card takes up.
     const journey = withContextJourneys(homeDirectory, store => store.save({ ...store.create(randomUUID()), phase: "review", summary: { title: "周六的放映会", body: "", truncated: false, references: [] } }));
     assert.match(await personalPage(), new RegExp(`接着上次：周六的放映会[\\s\\S]*href="/onboarding\\?journey=${journey.id}"`, "u"));
+    // Back from connecting an account it is still the first run.
+    assert.match(await (await webFetch(`${origin}/onboarding?journey=${journey.id}&oauth=connected`)).text(), /data-onboarding-mode="first_run"/);
+    // 「所有项目」 would only lead back here: it waits for the card to be put away.
+    const allProjects = /<a class="mw-menu__item" href="\/"( data-first-run-after hidden)?>/u;
+    assert.ok(allProjects.exec(fresh)?.[1]);
     // Asking for a new project outright is not the first run, though it still stands.
     assert.match(await (await webFetch(`${origin}/onboarding?mode=new-project&start=blank`)).text(), /data-onboarding-mode="new_project"/);
 
@@ -281,10 +286,13 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     });
     assert.equal(dismissed.status, 200);
 
-    assert.doesNotMatch(await personalPage(), /data-first-run/, "put off, the card is gone");
+    const later = await personalPage();
+    assert.doesNotMatch(later, /data-first-run/, "put off, the card is gone");
+    assert.ok(allProjects.test(later));
     // Having put the first run off, a person is not a new person again: a new project starts at the sources.
     const again = await (await webFetch(`${origin}/onboarding?mode=new-project`)).text();
     assert.match(again, /data-onboarding-mode="new_project"/);
+    assert.match(again, /id="cx-exit" aria-label="回个人空间"/, "with no project there is none to go back to");
 
     const projectIndex = await webFetch(`${origin}/`, { redirect: "manual" });
     assert.equal(projectIndex.status, 200);

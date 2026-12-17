@@ -40,10 +40,11 @@ export interface PluginDirectoryEntry {
    */
   readonly uses?: readonly string[];
   /**
-   * Its creation entry that keeps a sentence at once (`intake_id`): it takes text, makes one thing without a card, and its owner declared
-   * the undo. The personal space's 「记一句」 offers the plugins that have one; the first is the plugin's. Absent means there is none.
+   * Its creation entry that keeps a sentence at once: on the main stage it takes text, its owner prepares the input and declared the undo,
+   * and it makes one thing without a card. The personal space's 「记一句」 offers the plugins that have one; the first is the plugin's.
+   * Absent means there is none. `capability_id` tells it from another plugin's entry of the same `intake_id`.
    */
-  readonly sentence_intake?: string;
+  readonly sentence_intake?: SentenceIntake;
   /** Projected file open / import / export handler declarations (S07). */
   readonly file_handlers?: readonly PluginFileHandlerDeclaration[];
   /** Approved `http:`/`https:` origins declared under `surface:browser` for the market card. */
@@ -67,6 +68,11 @@ export interface DirectoryViewToolbarAction {
   readonly icon_svg_data_uri?: string;
   readonly action_id?: string;
   readonly event?: string;
+}
+
+export interface SentenceIntake {
+  readonly capability_id: string;
+  readonly intake_id: string;
 }
 
 export type DirectoryView = Omit<UiViewDeclaration, "title_text" | "icon" | "toolbar_actions"> & {
@@ -108,10 +114,11 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
 }
 
 /** The first entry that can keep a sentence without asking anything back: what 「记一句」 names when it saves. */
-function sentenceIntake(manifest: DirectoryWordSource): string | undefined {
-  for (const { action } of manifest.actions ?? []) {
+function sentenceIntake(manifest: DirectoryWordSource): SentenceIntake | undefined {
+  for (const { capability_id, action } of manifest.actions ?? []) {
     const intake = action.intake;
-    if (intake && takesSelectedText(intake) && intake.effect !== "proposes" && !intake.multiple && action.undo) return intake.intake_id;
+    if (intake && takesSelectedText(intake) && intake.prepare && (!intake.places || intake.places.includes("main"))
+      && intake.effect !== "proposes" && !intake.multiple && action.undo) return { capability_id, intake_id: intake.intake_id };
   }
   return undefined;
 }

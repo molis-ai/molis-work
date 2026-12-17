@@ -1,5 +1,8 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
@@ -33,6 +36,13 @@ const helpers = ({ command, sessionId, evaluate, waitFor, navigate, origin, home
     try { return store.list({ actor: "user", actorId: "test" }); } finally { store.close(); }
   },
 });
+/** The next sentence is saved, and its answer is lost on the way. */
+const LOSE_ANSWER = `{ const send = window.fetch; window.fetch = async (input, init) => {
+  const answer = await send(input, init);
+  if (!String(input?.url ?? input).includes("/api/contextual/create")) return answer;
+  window.fetch = send;
+  throw new TypeError("lost");
+}; }`;
 const CARDS = "[...document.querySelectorAll('.placement-toast strong')].map(node => node.textContent)";
 
 test("a fresh Home opens in the personal space: one card, put off for good, and a sentence that is in the to-dos", { timeout: 180_000 }, async t => {
@@ -49,8 +59,12 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await assertLayoutClean(evaluate, "the first card on a phone");
   await setViewport(1440, 900);
 
+  // The way to all projects only leads back here until the card is put away.
+  const allProjects = "document.querySelector('[data-bar-panel=projects] [data-first-run-after]')";
+  assert.equal(await evaluate(`${allProjects}.hidden`), true);
   await click("[data-first-run-later]");
   await waitFor("!document.querySelector('[data-first-run]') && document.querySelector('[data-home-group=start]')?.checkVisibility()");
+  assert.equal(await evaluate(`${allProjects}.hidden`), false);
   assert.equal((await web.get<{ first_run_required: boolean }>("/api/onboarding/status")).first_run_required, false);
 
   // Where it goes is what Manifests declare. One that is off is turned on by choosing it, and says so there.
@@ -74,6 +88,18 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await press("Enter");
   await waitFor("document.querySelector('[data-jot-text]').value === ''", 20_000);
   assert.equal(todos().length, 1);
+
+  // Files the Shelf would not take are all named, and nothing says they are there.
+  const folder = await mkdtemp(join(tmpdir(), "molis-jot-files-")), files = ["预算表.csv", "场地照片.txt"].map(name => join(folder, name));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  for (const file of files) await writeFile(file, "x");
+  await evaluate(`{ const send = window.fetch; window.fetch = (input, init) => String(input?.url ?? input).includes("/api/platform/shelf/items")
+    ? Promise.resolve(new Response(JSON.stringify({ error: { code: "e2e.failed", message: "e2e" } }), { status: 500, headers: { "content-type": "application/json" } })) : send(input, init); }`);
+  const { root } = await command<{ root: { nodeId: number } }>("DOM.getDocument", { depth: 0 }, sessionId);
+  const { nodeId } = await command<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-jot-pick]" }, sessionId);
+  await command("DOM.setFileInputFiles", { nodeId, files }, sessionId);
+  await waitFor("document.querySelector('[data-jot-note]').textContent.startsWith('没放进 Shelf：预算表.csv、场地照片.txt。')");
+  assert.equal(await evaluate(`${CARDS}.some(words => words.includes('Shelf'))`), false);
 
   // The to-dos' own page has it, and the next visit remembers where the last one went.
   await go(`/projects/personal/?openPlugin=${TODO}`);
@@ -107,15 +133,14 @@ test("from a project a sentence goes to the personal space: kept when closed or 
   await click(".project-panel-jot");
   assert.equal(await evaluate(`${text}.value`), "买放映机灯泡", "what was not saved is still there");
 
+  // The choice holds also while the browser keeps nothing.
+  await evaluate("{ const set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('full'); }; window.keepAgain = () => { Storage.prototype.setItem = set; }; }");
   await choose(panel, "待办");
   await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent === '个人空间开启了「待办」。'`, 30_000);
+  assert.equal(await evaluate(`document.querySelector('${panel} [data-jot-to]').value`), TODO);
+  await evaluate("window.keepAgain()");
   // The answer is lost after it was saved: the sentence stays, and the same one sent again is not a second to-do.
-  await evaluate(`{ const send = window.fetch; window.fetch = async (input, init) => {
-    const answer = await send(input, init);
-    if (!String(input?.url ?? input).includes("/api/contextual/create")) return answer;
-    window.fetch = send;
-    throw new TypeError("lost");
-  }; }`);
+  await evaluate(LOSE_ANSWER);
   await evaluate(`${text}.focus()`);
   await press("Enter");
   await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent.startsWith('不知道存上没有')`, 20_000);
@@ -125,4 +150,31 @@ test("from a project a sentence goes to the personal space: kept when closed or 
   assert.equal(await evaluate(`${text}.value`), "");
   assert.deepEqual(todos().map(item => item.title), ["买放映机灯泡"]);
   assert.equal(await evaluate("location.pathname"), `/projects/${projectId}/`);
+
+  // Nor when the page was opened again in between: the sentence comes back with where it went and the request it was sent with.
+  const titles = () => todos().map(item => item.title).sort();
+  await click("[data-bar-menu=projects]");
+  await click(".project-panel-jot");
+  await type("订二十把椅子");
+  await evaluate(LOSE_ANSWER);
+  await press("Enter");
+  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent.startsWith('不知道存上没有')`, 20_000);
+  await go(`/projects/${projectId}/`);
+  await waitFor("document.querySelector('[data-bar-menu=projects]')?.checkVisibility() && document.querySelector('[data-home-sources]')");
+  await click("[data-bar-menu=projects]");
+  await click(".project-panel-jot");
+  await waitFor(`${text}.checkVisibility() && document.activeElement === ${text}`);
+  assert.deepEqual(await evaluate(`[${text}.value, document.querySelector('${panel} [data-jot-to]').value]`), ["订二十把椅子", TODO]);
+
+  // Another window shows the same sentence, and lets it go once it is saved here.
+  const { targetId } = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
+  t.after(() => command("Target.closeTarget", { targetId }).catch(() => undefined));
+  const other = await browser.openPage(targetId), line = "document.querySelector('[data-work-surface=home] [data-jot-text]')";
+  await other.command("Page.navigate", { url: `${browser.origin}/projects/personal/` });
+  await other.wait(`${line}?.checkVisibility() && ${line}.value === "订二十把椅子"`, { timeoutMs: 20_000 });
+  await evaluate(`${text}.focus()`);
+  await press("Enter");
+  await waitFor(`document.querySelector('${panel}').hidden && ${text}.value === ""`, 20_000);
+  await other.wait(`${line}.value === ""`);
+  assert.deepEqual(titles(), ["买放映机灯泡", "订二十把椅子"].sort());
 });

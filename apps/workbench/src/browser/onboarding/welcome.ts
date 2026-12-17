@@ -154,18 +154,11 @@ export function createWelcome(
     };
   }
 
-  function startOpening(fromLogin = false) {
+  function startOpening() {
     const wordmark = app.querySelector<HTMLElement>(".ob-greeting-wordmark [data-wordmark]"),
       titleMark = document.querySelector<HTMLElement>(".arrival-titlebar [data-wordmark]");
     if (titleMark) titleMark.style.visibility = "hidden";
     arrival.mountCaption(app.querySelector(".opening-caption [data-caption]"));
-    if (fromLogin) {
-      // The name has already expanded into place. Continue it without a blank frame or a second typing sequence.
-      wordmark!.dataset.pace = "ritual";
-      arrival.settleWordmark(wordmark);
-      app.querySelector(".opening")!.classList.add("is-done", "is-ready");
-      return;
-    }
     openingHandle = arrival.typeWordmark(wordmark, {
       pace: "ritual",
       onDone: () => app.querySelector(".opening")?.classList.add("is-done", "is-ready"),

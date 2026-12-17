@@ -132,12 +132,15 @@ for (const [name, entry, prepared] of [
   });
 }
 
-test("RAC-137 R11: a page names a creation entry by the id its owner declared; one match is its key, none or two is refused", () => {
+test("RAC-137 R11: a page names a creation entry by the id its owner declared; one match is its key, none or two is refused unless the action is named too", () => {
   const entry = view("notes.create", { intake: intake() }), twin = view("tasks.create", { intake: intake({ title: "任务", verb: "记成任务" }) });
   const at = focus("n2"), key = contextualCandidates([entry, offers], at).find(item => item.origin === "intake")!.key;
   assert.equal(intakeKey([entry, offers], at, undefined, "note"), key);
   assert.throws(() => intakeKey([entry, offers], at, undefined, "nobody-declares-this"), { code: "contextual.stale", text_key: "workbench.contextual.error.destination-changed" });
   assert.throws(() => intakeKey([entry, twin, offers], at, undefined, "note"), { code: "contextual.stale", text_key: "workbench.contextual.error.destination-changed" });
+  // Two plugins may call their entry the same: the action that declares it tells them apart, and names nothing by itself.
+  assert.equal(intakeKey([entry, twin, offers], at, undefined, "note", "notes.create"), key);
+  assert.throws(() => intakeKey([entry, twin, offers], at, undefined, "note", "nobody.create"), { code: "contextual.stale" });
 });
 
 test("W4-1 Q08: with an undo offered now, the entry is made at once and the undo kept behind a token", async () => {

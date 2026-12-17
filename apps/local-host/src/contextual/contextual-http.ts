@@ -296,7 +296,8 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       // A page that names the entry by the id its owner declared (`intake_id`) instead of a key it never saw listed.
       sendJson(response, 200, await whileWaited(response, async signal => {
         const views = await actions.discover();
-        const key = body.intake_id === undefined ? readString(body.key, "key") : intakeKey(views, focus, landing, readString(body.intake_id, "intake_id"));
+        const key = body.intake_id === undefined ? readString(body.key, "key") : intakeKey(views, focus, landing, readString(body.intake_id, "intake_id"),
+          body.capability_id === undefined ? undefined : readString(body.capability_id, "capability_id"));
         return createChosen({ project: ports.scope, actor: ports.actor_id }, views, focus, landing, key, readString(body.request_id, "request_id"),
           { actions, ports: draftPorts(ports.homeDirectory), signal }, ports.undoLifetime);
       }));

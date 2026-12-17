@@ -106,7 +106,7 @@ test("standalone sign-in retries an unavailable method list and uses only the of
   await page.wait("document.querySelector('.account-form input[type=password]')?.checkVisibility()");
 });
 
-test("a confirmed standalone sign-in shows the expanded name before the first journey loads, once", { timeout: 90_000 }, async t => {
+test("a confirmed standalone sign-in lands in the person's own space, and its first card opens the first run", { timeout: 90_000 }, async t => {
   const auth = accountPeer();
   const entry = await openEntry(t, auth.server, auth.configure);
   if (!entry) return;
@@ -125,15 +125,6 @@ test("a confirmed standalone sign-in shows the expanded name before the first jo
     return Response.json(await page.evaluate(`molisWorkRequest(${JSON.stringify(path)}, ${JSON.stringify(options)})`));
   }, await page.evaluate<string>("location.href"));
   assert.equal(result.status, 200);
-  // Waiting for the final state misses a second typing sequence, especially in still mode.
-  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `
-    new MutationObserver((changes, observer) => {
-      const mark = document.querySelector('#cx-app .opening [data-wordmark]');
-      if (!mark) return;
-      window.firstOpening = { state: mark.dataset.state, loading: mark.closest('#cx-app').ariaBusy };
-      observer.disconnect();
-    }).observe(document, { childList: true, subtree: true });
-  ` });
   await Promise.all([
     browser.event("Page.frameNavigated", ({ frame }) => {
       const url = new URL((frame as { url: string }).url);
@@ -141,9 +132,8 @@ test("a confirmed standalone sign-in shows the expanded name before the first jo
     }, 30_000),
     page.click("[data-account-entry-retry]"),
   ]);
-  await page.wait("document.querySelector('[data-action=intro-next]') && document.readyState === 'complete'");
-  assert.deepEqual(await page.evaluate("window.firstOpening"), { state: "done", loading: "true" }, "show the complete name while the journey is still loading");
-  await Promise.all([browser.event("Page.loadEventFired"), page.command("Page.reload")]);
-  await page.wait("document.querySelector('[data-action=intro-next]')");
-  assert.equal(await page.evaluate("window.firstOpening.loading"), "false", "refresh does not replay the login handoff");
+  await page.wait("document.querySelector('[data-first-run-start]')?.checkVisibility() && document.readyState === 'complete'");
+  assert.equal(await page.evaluate("location.pathname"), "/projects/personal/");
+  await Promise.all([browser.event("Page.loadEventFired"), page.click("[data-first-run-start]")]);
+  await page.wait("document.querySelector('.opening [data-wordmark]') && document.querySelector('[data-action=intro-next]')");
 });

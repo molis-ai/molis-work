@@ -126,7 +126,7 @@ export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> 
   prefixLocalLinks(html: string, prefix: string): string;
   renderWorkbenchDocument(request: WorkbenchDocumentRenderRequest): string;
   /** The 项目 circle's panel: the spaces, the current one's matters and the ways to another. */
-  renderProjectPanel(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string): string;
+  renderProjectPanel(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string, firstRun?: boolean): string;
   /** The model a plugin's declared stage is drawn with, from this page's view. */
   stageModel(projectPluginId: string, view: TView): unknown;
   appearance?: WorkbenchAppearancePorts;
@@ -248,7 +248,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
       ${renderWorkbenchBar(primitives, { sideTabs, nav: {
         enabled: enabledPlugins, directory, hostSurfaces: true, personalSpace: view.project?.project_id === "personal",
         rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins, view.pinned_plugins),
-        projects: renderProjectPanel(view.project ?? null, projectOptions, "__PROJECT_INDEX__"),
+        projects: renderProjectPanel(view.project ?? null, projectOptions, "__PROJECT_INDEX__", !!view.first_run),
         personal: renderPersonalMenuItems(primitives, !!appearance),
       } })}
       ${[...(view.plugin_overlays ?? []), ...declared.overlays].join("")}

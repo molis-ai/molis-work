@@ -132,6 +132,7 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
       });
       response.end(ports.renderOnboarding({
         mode,
+        noProject: projectCount === 0,
         currentVersion: status.current_version,
         controlToken,
         cliAvailability: await ports.cliAvailability(),

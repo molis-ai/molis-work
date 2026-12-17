@@ -2089,6 +2089,7 @@
     "workbench.jot.unsure": "保存できたか確認できません。入力した内容は残っています。もう一度 Enter を押してください。二重には保存されません。",
     "workbench.jot.needs-more": "「{plugin}」には追加の情報が必要なため、保存できませんでした。入力した内容は残っているので、別の場所に保存できます。",
     "workbench.jot.shelved": "Shelf に置きました。必要なときにドラッグできます",
+    "workbench.jot.not-shelved": "Shelf に置けませんでした：{files}。",
     "workbench.personal-tasks.all": "すべてのプロジェクトのタスク",
     "workbench.personal-tasks.incomplete": "一部のタスクを読み込めませんでした。",
     "workbench.personal-tasks.load-more": "タスクをさらに表示",

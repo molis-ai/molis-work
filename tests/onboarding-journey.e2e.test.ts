@@ -801,6 +801,43 @@ test("a new project begun from the chooser starts at the sources, a blank start 
   await waitFor("document.querySelector('.chooser')");
 });
 
+test("connecting mail in the first run comes back to the first run, and with no project the way out is the personal space", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, "empty");
+  if (!journey) return;
+  const { view, go, evaluate, waitFor, click, navigate, command, sessionId } = journey;
+  await view(1440);
+  // A mailbox this computer can sign in to; its provider sends the person straight back, in a browser with no record of the opening.
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `{ const send = window.fetch; window.fetch = async (input, init) => {
+    const path = new URL(String(input?.url ?? input), location.href).pathname;
+    if (path === "/api/onboarding/context" && !init?.body) {
+      const config = await (await send(input, init)).json();
+      return Response.json({ ...config, mailboxes: [{ service_id: "gmail", title: "Gmail", account_title: "Gmail", configured: true, connections: [] }] });
+    }
+    if (!path.endsWith("/oauth/start")) return send(input, init);
+    const { onboarding_id, onboarding_first_run } = JSON.parse(init.body);
+    localStorage.removeItem("molis-work:onboarding-intro");
+    return Response.json({ authorization_url: location.origin + "/onboarding?" + (onboarding_first_run ? "" : "mode=new-project&") + "journey=" + onboarding_id + "&oauth=cancelled" });
+  }; }` }, sessionId);
+  await go("/projects/personal/");
+  await evaluate("localStorage.setItem('molis-work:onboarding-intro', 'done')");
+  await go("/onboarding");
+  await waitFor(obView("sources"));
+  await click("[data-open=mail]");
+  await navigate(() => click("[data-action=connect]"));
+  await waitFor(`${obView("sources")} && !!document.querySelector('.cx-error')?.textContent.trim()`);
+  const frame = "[document.body.dataset.onboardingMode, document.querySelectorAll('.mw-steps li').length, document.querySelector('#cx-exit').textContent.trim()]";
+  assert.deepEqual(await evaluate(frame), ["first_run", 7, "回个人空间"]);
+  await navigate(() => click("#cx-exit"));
+  assert.equal(await evaluate("location.pathname"), "/projects/personal/");
+  // The first run put off, a new project is begun the way anyone does; there is still no project to go back to.
+  await journey.web.post("/api/onboarding/dismiss", { kind: "first_run" });
+  await go("/onboarding?mode=new-project");
+  await waitFor(obView("sources"));
+  assert.deepEqual(await evaluate(frame), ["new_project", 5, "回个人空间"]);
+  await navigate(() => click("#cx-exit"));
+  assert.equal(await evaluate("location.pathname"), "/projects/personal/");
+});
+
 test("files and a whole folder chosen before reload reach the Host with their original paths and contents", { timeout: 90_000 }, async t => {
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;

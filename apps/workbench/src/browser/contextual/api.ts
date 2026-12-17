@@ -6,7 +6,7 @@ import type {
 export type Prepared = Awaited<ReturnType<ContextActionChosen["prepare"]>> & Pick<FragmentActionOffer, "summary" | "editable" | "missing">;
 type Control = Parameters<ContextActionChosen["prepare"]>[0];
 type Choice = { pane_id: string; focus: SurfaceFocus; key: string; request_id: string; landing?: SurfaceLanding };
-type Creation = { focus: SurfaceFocus; request_id: string; landing?: SurfaceLanding } & ({ key: string } | { intake_id: string });
+type Creation = { focus: SurfaceFocus; request_id: string; landing?: SurfaceLanding } & ({ key: string } | { intake_id: string; capability_id?: string });
 type Created = { created: boolean; draft: ContextualDraft; subject?: ActionSubject; undo_token?: string };
 
 export function newRequestId() {

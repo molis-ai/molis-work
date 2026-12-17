@@ -50,10 +50,9 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     finding: { query: string; found: readonly SearchReferenceCandidate[] | null; problem?: unknown; seq: number } | null = null,
     naming = false;
 
-  const known = () => toPublish.items().filter(({ kind }) => host.kinds().includes(kind));
   /** Its plugin is on in the personal space, as the Host says it; until that is read, as the page's own directory does. */
-  const can = (item: PublishSubject) => (look?.kinds ?? host.kinds()).includes(item.kind);
-  const going = () => known().filter(can);
+  const can = ({ kind }: PublishSubject) => host.kinds().includes(kind) && (look?.kinds.includes(kind) ?? true);
+  const going = () => toPublish.items().filter(can);
   /** What a publishing before this one left unfinished. */
   const stuck = () => (host.sent() ?? []).flatMap((one) => (one.unfinished && one.subject ? [{ ...one, subject: one.subject }] : []));
   const seen = (item: PublishSubject) => look?.items.findIndex((one) => sameSubject(one.subject, item)) ?? -1;
@@ -76,7 +75,7 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
 
   /* ---- Reading ---- */
   const read = async (again = false) => {
-    const items = known(),
+    const items = going(),
       left = stuck(),
       key = JSON.stringify([items.map(({ kind, id }) => [kind, id]), left.map(({ latest }) => latest.version.asset_uuid)]);
     if (!again && key === asked) return;
@@ -95,6 +94,8 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
       look = next;
       unfinished = targets.flat();
       problem = null;
+      // Which can go is known only now: what a project lacks is asked for those alone.
+      if (going().length !== items.length) return void read();
     } catch (error) {
       if (signal.aborted) return;
       asked = "";

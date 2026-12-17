@@ -1,6 +1,6 @@
 {
   "revision": "79e7ff4b6f67834fda280625a954b8d05d5103e7",
-  "generatedAt": "2026-12-17T17:50:06Z",
+  "generatedAt": "2026-12-17T17:52:27Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10260,6 +10260,10 @@
     {
       "number": 3364,
       "title": "fix(local-host,cli,plugin-runtime): harden error channel, refusal vouching, CLI sanitization, and Host dead-code cleanup"
+    },
+    {
+      "number": 3366,
+      "title": "fix(plugins): align Group A native plugins and probe-plugin with 104-2 failure, abort, cleanup, and Decision 97 rules"
     }
   ]
 }

@@ -247,8 +247,8 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
     layer.flush();
     const id = `${CONTENT_PLUGIN_ID}/${offer.ref.skill_id}`;
     const stages = observed(layer, db => readRecords(db, { fact: "agent.skill" }))!.value.filter(record => record.subjects.some(subject => subject.kind === "skill" && subject.id === id));
-    assert.deepEqual(stages.map(record => [record.stage, record.outcome]), [["selected", "succeeded"], ["effective", "succeeded"], ["rejected_over_limit", "refused"],
-      ["rejected_over_limit", "refused"], ["selected", "succeeded"], ["effective", "succeeded"], ["offered", "succeeded"]], "the refused manual read is no stage: it was never on offer");
+    assert.deepEqual(stages.map(record => [record.stage, record.outcome]), [["selected", "succeeded"], ["effective", "succeeded"], ["selected", "succeeded"], ["rejected_over_limit", "refused"],
+      ["selected", "succeeded"], ["rejected_over_limit", "refused"], ["selected", "succeeded"], ["effective", "succeeded"], ["offered", "succeeded"]], "the refused manual read is no stage: it was never on offer");
     assert.ok(!JSON.stringify(stages).includes("references/template.md"));
     assert.ok(stages.every(record => record.work.call_id), "each joins the round by its operation number");
   } finally { await h.close(); }

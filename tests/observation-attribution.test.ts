@@ -75,7 +75,12 @@ test("63-1: two tool attempts and one delivery read as two attempts and one deli
   const digests = calls.filter(call => call.detail.action === "notes.read").map(call => JSON.stringify(call.evidence));
   assert.equal(new Set(digests).size, 1, "and the same content behind the rows is stored once");
   assert.deepEqual(attempts.slice(3).map(attempt => callOf(attempt).map(call => [call.outcome, call.detail.failure_class])), [[["failed", "conflict"]], [["succeeded", undefined]]]);
-  assert.ok(!JSON.stringify(records).includes("private words"), "a failed call keeps its code and sort, never its message (S-18)");
+  // A call that failed keeps its code and sort on both sides of the link, and neither what it was asked nor what it said (S-18); one that succeeded is
+  // kept by the action's record.
+  const kept = async (record: { readonly record_id: string }) => (await observed.service.invoke(person({ project_id: project }), observationActions.evidenceGet, { record_id: record.record_id })).items
+    .map(item => [item.role, item.status === "available" ? item.text : item.status === "missing" ? item.reason : item.status]);
+  for (const record of [attempts[3]!, ...callOf(attempts[3]!), attempts[4]!]) assert.deepEqual(await kept(record), [["input", "by_rule"], ["result", "by_rule"]]);
+  assert.deepEqual((await kept(callOf(attempts[4]!)[0]!))[0], ["input", JSON.stringify({ text: "Weekly report" })]);
   // The owner's receipt names the attempt it was given in; the one that came later names none, and is not guessed into one.
   const receipts = await observed.records({ work_ref: "weekly-report" });
   assert.deepEqual(receipts.map(record => [record.work.run_id, record.detail.tool_call_id]), [[run_id, attempts[4]!.detail.tool_call_id], [undefined, undefined]]);
@@ -91,6 +96,39 @@ test("63-1: two tool attempts and one delivery read as two attempts and one deli
   assert.deepEqual(gaps, []);
   // The count is of the same rows a query returns.
   assert.equal(totals.records.rows, (await observed.records({ project_id: project })).length);
+});
+
+test("63-1 C-08: a write that was sent stays the attempt's when the tool returns first; one that was never sent is no action, not a tool of the runtime's", { timeout: 120_000 }, async t => {
+  // Rejected at its review; out of time while its owner still works; cancelled by the person while its owner still works.
+  for (const way of ["rejected", "slow", "cancelled"] as const) {
+    const observed = observationHome(t, [project]), owner = randomUUID();
+    const publish: ActionDefinition = { ...write, capability_id: "report.publish", action: { ...write.action, ...(way === "slow" ? { execution: { timeout_ms: 100 } } : {}) } };
+    const f = await assistantGateway(t, [() => reply({ name: "change-capability", input: { provider_id: owner, capability_id: "report.publish", input: { text: "Weekly report" } } }), () => reply()], {
+      observeRun: ({ owner: session }) => observed.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: session.actor_id, project_id: session.project_id }),
+      toolAttempt: withToolAttempt, actionObserved: (caller, action, value) => observed.layer.observed(caller, action, value),
+    });
+    try {
+      let entered = false, finish = () => {};
+      const working = new Promise<void>(resolve => { finish = resolve; });
+      f.local.actionRegistry(f.project).registerProvider({ provider: { kind: "plugin", provider_id: owner, title: "Reports" }, definitions: [publish],
+        handlers: [{ ...publish, async handle() { entered = true; await working; return { saved: true }; } }] });
+      const sent = await f.service.send({ text: "Publish the report.", request_id: randomUUID() }, { project_ref: f.project });
+      const run_id = sent.run_id!, session_id = f.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).session_id!;
+      const review = await until(() => f.queue.list(project, "pending")[0], "the write's review");
+      await f.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: way === "rejected" ? "reject" : "approve" });
+      if (way !== "rejected") await until(() => entered, "the owner at work");
+      const stopped = way === "cancelled" ? f.adapter.control({ run_id, session_id }, { kind: "cancel" }) : undefined;
+      // The tool has answered; the owner, where it was asked, is still at work.
+      await until(async () => (await observed.records({ fact: "agent.tool" })).length, `the ${way} tool's return`);
+      finish();
+      await stopped;
+      const calls = () => observed.records({ fact: "action.call" });
+      if (way !== "rejected") await until(async () => (await calls()).length, "the action's record");
+      const [attempt] = await observed.records({ fact: "agent.tool" }), { tools, actions } = (await observed.summary()).totals;
+      assert.deepEqual((await calls()).map(call => [call.work.run_id, call.detail.tool_call_id]), way === "rejected" ? [] : [[run_id, attempt!.detail.tool_call_id]], way);
+      assert.deepEqual([tools.attempts, tools.linked, tools.no_action, tools.runtime, actions.from_tools], way === "rejected" ? [1, 0, 1, 0, 0] : [1, 1, 0, 0, 1], way);
+    } finally { await f.close(); }
+  }
 });
 
 test("63-1 OCL-15: with recording paused, or a recorder that fails, the round runs, the write lands and nothing is counted", { timeout: 60_000 }, async t => {

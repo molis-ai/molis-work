@@ -11,7 +11,7 @@ import { authorizeObservationScope, authorizeObservationUse, coverageProjectFilt
 import { observationErrors } from "./errors.js";
 import { readStoredSettings, recordingStateOf } from "./management-state.js";
 import { rowsAs } from "./queries.js";
-import { recordFilters, type ReadActionDeps } from "./read-actions.js";
+import { recordFilters, SIMULATED_SOURCE_CLASSES, type ReadActionDeps } from "./read-actions.js";
 
 type Param = string | number;
 interface Sql { readonly sql: string; readonly params: readonly Param[] }
@@ -23,8 +23,10 @@ const FACTS = "COALESCE(coalesced_count, 1)";
 /** One request handle: the Host's own sight of it and its receipt carry the same number; one with no number is only itself. */
 const REQUEST = `COALESCE(run_id, '') || char(31) || COALESCE(json_extract(detail, '$.model_call_id'), json_extract(detail, '$.call_id'), 'record:' || record_id)`;
 const MODEL = "json_extract(conditions, '$.model.provider') || '/' || json_extract(conditions, '$.model.model_id')";
-/** A piece of work: one owner's number for it, in one installation and one project. The same number anywhere else is other work. */
-const WORK = "json_array(owner_kind, owner_id, project_id, install_id, work_ref)";
+/** Real work, or one replay, trial or demonstration of it: what happens in one says nothing about a delivery in another (63.md, OCL-13). */
+const REALM = `CASE WHEN source_class IN (${SIMULATED_SOURCE_CLASSES.map(source => `'${source}'`).join(", ")}) THEN source_class || ':' || COALESCE(json_extract(detail, '$.evaluation_replay_id'), '') ELSE '' END`;
+/** A piece of work: one owner's number for it, in one installation, one project and one realm. The same number anywhere else is other work. */
+const WORK = `json_array(owner_kind, owner_id, project_id, install_id, ${REALM}, work_ref)`;
 const PLUGIN = "COALESCE(CASE WHEN owner_kind = 'plugin' THEN owner_id END, json_extract(conditions, '$.plugin.id'))";
 const MODEL_FACTS = `${AGENT} AND fact IN ('agent.usage', 'agent.model_request')`;
 
@@ -131,7 +133,7 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
   // twice names no single attempt, and an attempt that succeeded with no action call in reach is a gap in the evidence: neither is settled by time or name.
   // Both sides are gathered once and joined, so a store of any size is read through, not searched again for every attempt.
   for (const row of read<{ outcome: ObservationOutcome; link: "linked" | "no_action" | "runtime" | "unlinked" | "ambiguous"; n: number }>(`, tool AS (
-      SELECT grp, outcome, run_id, ${TOOL_CALL} AS tool_call, json_extract(detail, '$.capability_id') IS NOT NULL AS names_action FROM counted WHERE ${AGENT} AND fact = 'agent.tool'),
+      SELECT grp, outcome, run_id, ${TOOL_CALL} AS tool_call, (json_extract(detail, '$.capability_id') IS NOT NULL OR json_extract(detail, '$.calls_action') IS 1) AS names_action FROM counted WHERE ${AGENT} AND fact = 'agent.tool'),
     link AS MATERIALIZED (
       SELECT run_id, ${TOOL_CALL} AS tool_call, SUM(${AGENT} AND fact = 'agent.tool') AS attempts, SUM(${GATEWAY} AND fact = 'action.call') AS acted
       FROM readable WHERE owner_kind = 'service' AND fact IN ('agent.tool', 'action.call') AND run_id IS NOT NULL AND ${TOOL_CALL} IS NOT NULL GROUP BY run_id, tool_call)
@@ -184,21 +186,22 @@ function countBy(db: DatabaseSync, readable: Sql, scoped: Sql, grouping: Sql, by
   const staged = `, staged AS (
       SELECT grp, m.value AS counts_as, record_id, owner_kind, owner_id, project_id, install_id, work_ref, subjects, json_extract(detail, '$.receipt_id') AS receipt,
         json_extract(detail, '$.confirmed_by_owner') AS by_owner, json_extract(detail, '$.confirmed_by_work_ref') AS by_work,
-        ${WORK} AS work
+        ${WORK} AS work, ${REALM} AS realm
       FROM counted JOIN json_each(?) m ON m.key = counted.stage
       WHERE (outcome = 'succeeded' OR m.value IN ('presented', 'viewed') AND outcome = 'waiting' OR m.value = 'executed' AND outcome = 'failed')
         AND (m.value IN (${INTERACTIONS}) OR ${proven("owner_kind", "owner_id", "m.value")}))`;
-  // Whether a delivery was taken back, or a reference's delivery confirmed, is asked of everything in reach: it may have happened outside the window.
+  // Whether a delivery was taken back, or a reference's delivery confirmed, is asked of everything in reach: it may have happened outside the window,
+  // though only in the same project and never in a replay of the work.
   for (const row of read<{ executed: number; completed: number; completed_then_undone: number; referenced: number; referenced_unconfirmed: number }>(`${staged},
     delivered AS (SELECT * FROM staged WHERE counts_as IN ('executed', 'completed') AND work_ref IS NOT NULL),
     undone AS MATERIALIZED (SELECT DISTINCT ${WORK} AS work FROM readable WHERE stage IN ('undone', 'reworked') AND outcome = 'succeeded' AND work_ref IS NOT NULL),
-    receipt AS MATERIALIZED (SELECT DISTINCT json_array(owner_id, work_ref) AS delivery FROM readable WHERE stage = 'completed' AND outcome = 'succeeded' AND work_ref IS NOT NULL
+    receipt AS MATERIALIZED (SELECT DISTINCT json_array(project_id, ${REALM}, owner_id, work_ref) AS delivery FROM readable WHERE stage = 'completed' AND outcome = 'succeeded' AND work_ref IS NOT NULL
       AND json_extract(detail, '$.confirmed_by_owner') IS NULL AND ${proven("owner_kind", "owner_id", "stage")})
     SELECT grp, COUNT(DISTINCT CASE WHEN by_owner IS NULL THEN work END) AS executed,
       COUNT(DISTINCT CASE WHEN by_owner IS NULL AND counts_as = 'completed' THEN work END) AS completed,
       COUNT(DISTINCT CASE WHEN by_owner IS NULL AND counts_as = 'completed' AND work IN (SELECT work FROM undone) THEN work END) AS completed_then_undone,
       COUNT(DISTINCT CASE WHEN by_owner IS NOT NULL AND counts_as = 'completed' THEN work END) AS referenced,
-      COUNT(DISTINCT CASE WHEN by_owner IS NOT NULL AND counts_as = 'completed' AND json_array(by_owner, by_work) NOT IN (SELECT delivery FROM receipt) THEN work END) AS referenced_unconfirmed
+      COUNT(DISTINCT CASE WHEN by_owner IS NOT NULL AND counts_as = 'completed' AND json_array(project_id, realm, by_owner, by_work) NOT IN (SELECT delivery FROM receipt) THEN work END) AS referenced_unconfirmed
     FROM delivered GROUP BY grp`, STAGES, PROVEN, PROVEN)) {
     const { grp, ...counts } = row;
     Object.assign(of(grp).work, counts);
@@ -241,6 +244,9 @@ export async function handleRecordsSummarize(deps: ReadActionDeps, caller: Actio
     authorizeObservationUse(caller, input.use, settings);
     return settings;
   });
+  if ((input.record_sets !== undefined) !== (input.group_by === "record_set") || (input.record_sets !== undefined && input.record_ids !== undefined)) {
+    throw observationErrors.invalid_query("record_sets goes with group_by: \"record_set\" and replaces record_ids", { key: "common.error.invalid" });
+  }
   const timeZone = checkedTimeZone(input.time_zone);
   const scope = await authorizeObservationScope(deps.env, caller, input), projects = recordsProjectFilter(scope), coverage = coverageProjectFilter(scope);
   const sets = input.group_by === "record_set" ? { record_ids: [...new Set((input.record_sets ?? []).flatMap(set => set.record_ids))] } : {};

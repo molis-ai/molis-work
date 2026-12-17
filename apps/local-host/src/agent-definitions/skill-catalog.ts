@@ -256,10 +256,11 @@ export class SkillCatalog {
           ...(data!.connections.length ? { connections: data!.connections } : {}) };
       });
       this.holdRead(caller, selected);
-      this.stage(caller, "selected", selected.map(skill => skill.ref));
+      // Chosen is what the AI asked for and may use; of those, the bodies it was given are in effect and the rest did not fit.
+      const over = results.filter(result => !result.ok && result.reason === "over_limit").map(result => result.ref), cut = over.length;
+      this.stage(caller, "selected", [...selected.map(skill => skill.ref), ...over]);
       this.stage(caller, "effective", selected.map(skill => skill.ref));
-      const over = results.filter(result => !result.ok && result.reason === "over_limit"), cut = over.length;
-      this.stage(caller, "rejected_over_limit", over.map(result => result.ref));
+      this.stage(caller, "rejected_over_limit", over);
       return cut ? { results, cut } : { results };
     });
   }

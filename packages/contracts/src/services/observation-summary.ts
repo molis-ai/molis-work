@@ -70,9 +70,10 @@ export interface ObservationKnownSum { readonly known: number; readonly reported
 
 /**
  * Tool attempts of Agent rounds, joined to the actions they made by run and tool call. `linked`: at least one action call is on record.
- * `no_action`: the attempt ended without success and no action call is on record. `runtime`: a tool of the runtime's own that calls no action.
+ * `no_action`: a tool that calls actions ended without success and no action call is on record. `runtime`: a tool that calls no action at all.
  * Not attributable, and never guessed: `unlinked` succeeded, yet no action call can be read in this scope; `ambiguous`: the round used the
- * same tool call number more than once.
+ * same tool call number more than once. A subagent's own tool events do not reach the Host: its attempts are not here, though the actions they
+ * made are in `actions`.
  */
 export interface ObservationToolSummary {
   readonly attempts: number;
@@ -128,7 +129,7 @@ export interface ObservationWorkSummary extends Readonly<Record<ObservationWorkS
   readonly completed_then_undone: number;
   /** Completions that name another owner's delivery (`work.confirmed_by`): the delivery is that owner's, so these are not in `completed`. */
   readonly referenced: number;
-  /** Of those, the ones whose owner's receipt cannot be read in this scope. */
+  /** Of those, the ones whose owner's receipt is not on record in the same project. */
   readonly referenced_unconfirmed: number;
 }
 

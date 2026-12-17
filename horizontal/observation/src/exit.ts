@@ -72,7 +72,9 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
   const detail: Record<string, string | number | boolean> = { action: reference, operation: action.operation };
   if (!observation.outcome.ok) {
     if (observation.outcome.code) detail.code = observation.outcome.code;
-    detail.failure_class = outcome === "cancelled" ? "cancelled" : failureClass(observation.outcome.code);
+    // The code says what happened; only a call stopped without one the table knows is put down as cancelled.
+    const sort = failureClass(observation.outcome.code);
+    detail.failure_class = sort === "unclassified" && outcome === "cancelled" ? "cancelled" : sort;
   }
   if (observation.handler_started) detail.duration_ms = Math.max(0, Math.round(observation.ended_at - observation.started_at));
   // Which runtime client acted (an MCP client and its session, an Agent round): the Host's audit name, never one read from input.
@@ -90,7 +92,7 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
       : [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }];
   const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }], detail, occurred_at: new Date(observation.started_at).toISOString(),
     ...(action.plugin ? { conditions: { plugin: { id: action.plugin.uuid } } } : {}) };
-  const attempt = currentToolAttempt();
+  const attempt = currentToolAttempt(observation.started_at);
   const coalesce = outcome === "succeeded" && action.operation === "query"
     ? JSON.stringify([context.call_id ?? null, context.runtime_session_id ?? null, context.actor_id, context.audience, action.provider_id ?? null, reference,
       ...(attempt ? [attempt.run_id, attempt.tool_call_id] : [])]) : undefined;
@@ -100,6 +102,7 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
     ...(action.provider_id ? { provider_id: action.provider_id } : {}),
     ...(action.source_class ? { source_class: action.source_class } : {}),
     ...(coalesce ? { coalesce_key: coalesce } : {}),
+    started_at: observation.started_at,
     evidence,
   });
 }

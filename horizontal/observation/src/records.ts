@@ -127,12 +127,13 @@ function recordDetail(owner: ObservationOwner, input: ObservationFactInput, link
 }
 
 /**
- * Which round and tool attempt a record belongs to, when it is made while one runs (63-1). A record with no run of its own joins the round's; one
- * that has its own (a model call an action made) keeps it and names the round as its parent.
+ * Which round and tool attempt a record belongs to, when it is made while one runs (63-1). A record with no run of its own joins the round's. A
+ * platform service's that has its own (a model call an action made) keeps it and names the round as its parent; a plugin or the shell cannot move
+ * what it reports there into another round.
  */
-function attemptLinks(attempt: ToolAttempt | undefined, ownRun: string | undefined): { readonly run_id?: string; readonly detail: ObservationDetail } {
-  if (!attempt) return { ...(ownRun === undefined ? {} : { run_id: ownRun }), detail: {} };
-  const other = ownRun !== undefined && ownRun !== attempt.run_id;
+function attemptLinks(owner: ObservationOwner, attempt: ToolAttempt | undefined, saidRun: string | undefined): { readonly run_id?: string; readonly detail: ObservationDetail } {
+  if (!attempt) return { ...(saidRun === undefined ? {} : { run_id: saidRun }), detail: {} };
+  const ownRun = owner.kind === "service" ? saidRun : undefined, other = ownRun !== undefined && ownRun !== attempt.run_id;
   return { run_id: ownRun ?? attempt.run_id, detail: { tool_call_id: attempt.tool_call_id, ...(other ? { parent_run_id: attempt.run_id } : {}) } };
 }
 
@@ -177,6 +178,8 @@ export interface CallFacts {
   /** A class the Host registration fixed for this call (a trial replay); it wins over the ambient source. */
   readonly source_class?: "trial";
   readonly coalesce_key?: string;
+  /** When the call began: a tool attempt that ended while it ran still made it. */
+  readonly started_at?: number;
   /** Evidence the exit made itself (the call's input and result); it replaces `input.evidence`. */
   readonly evidence?: readonly PendingEvidence[];
 }
@@ -196,7 +199,7 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
   const own = owner.kind !== "shell" && input.source_class && (OBSERVATION_OWNER_SOURCE_CLASSES as readonly string[]).includes(input.source_class) ? input.source_class : undefined;
   const replayId = currentEvaluationReplayId();
   const source: ObservationSourceClass = replayId ? "replay" : call.source_class ?? currentObservationSource() ?? own ?? "real";
-  const links = attemptLinks(currentToolAttempt(), input.work?.run_id);
+  const links = attemptLinks(owner, currentToolAttempt(call.started_at), input.work?.run_id);
   const detail = recordDetail(owner, input, links.detail, replayId);
   const subjects: ObservationSubject[] = (input.subjects ?? []).map(subject => ({
     kind: redactSecrets(subject.kind),

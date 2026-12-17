@@ -15,8 +15,9 @@ const save: ExitAction = { capability_id: "notes.save", provider_id: A, operatio
 const done = (extra: Partial<ExitObservation> = {}): ExitObservation => ({ invocation_id: randomUUID(), started_at: Date.parse("2026-12-01T08:00:00Z"), ended_at: Date.parse("2026-12-01T08:00:01Z"),
   handler_started: true, input: { text: "x" }, result: { saved: true }, outcome: { ok: true }, aborted: false, ...extra });
 const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ audience: "agent", actor_id: "agent:prologue", call_id: "op-1", ...extra });
-const tool = (run_id: string, tool_call_id: string, outcome: "succeeded" | "failed" = "succeeded", action = true): ObservationFactInput => ({ fact: "agent.tool", outcome, stage: "act__notes", work: { run_id },
-  detail: { tool_call_id, ...(action ? { provider_id: A, capability_id: "notes.save" } : {}) } });
+/** As a round records its attempts: a directly bound action by name, a gateway tool only as one that calls, a tool of the runtime's own as neither. */
+const tool = (run_id: string, tool_call_id: string, outcome: "succeeded" | "failed" = "succeeded", kind: "bound" | "gateway" | "runtime" = "bound"): ObservationFactInput => ({ fact: "agent.tool", outcome, stage: kind, work: { run_id },
+  detail: { tool_call_id, ...(kind === "bound" ? { provider_id: A, capability_id: "notes.save" } : kind === "gateway" ? { calls_action: true } : {}) } });
 
 test("63-1: an attempt with no link of its own is said to have none, never given the nearest action", async t => {
   const home = observationHome(t), agentRecords = home.layer.sink("agent").bind(agentOrigin());
@@ -27,29 +28,35 @@ test("63-1: an attempt with no link of its own is said to have none, never given
   // One attempt that called two actions, one refused before it called any, one that succeeded while its action is on record without the link.
   await call({ run_id: "run-1", tool_call_id: "t1" }); await call({ run_id: "run-1", tool_call_id: "t1" }, list);
   agentRecords.record(tool("run-1", "t1"));
-  agentRecords.record(tool("run-1", "t2", "failed"));
-  await call(undefined); agentRecords.record(tool("run-1", "t3"));
+  agentRecords.record(tool("run-1", "t2", "failed")); agentRecords.record(tool("run-1", "g2", "failed", "gateway"));
+  await call(undefined); agentRecords.record(tool("run-1", "t3")); agentRecords.record(tool("run-1", "g3", "succeeded", "gateway"));
   // The model gave two calls of one round the same number: which of them saved is not known.
   await call({ run_id: "run-1", tool_call_id: "same" }); agentRecords.record(tool("run-1", "same", "failed")); agentRecords.record(tool("run-1", "same"));
   // The same number in another round is another attempt, and a tool of the runtime's own calls no action.
   await call({ run_id: "run-2", tool_call_id: "t1" }); agentRecords.record(tool("run-2", "t1"));
-  agentRecords.record(tool("run-2", "t9", "succeeded", false));
+  agentRecords.record(tool("run-2", "t9", "succeeded", "runtime"));
   const { totals } = await home.summary();
-  assert.deepEqual(totals.tools, { attempts: 7, outcomes: { succeeded: 5, failed: 2 }, linked: 2, no_action: 1, runtime: 1, unlinked: 1, ambiguous: 2 });
+  assert.deepEqual(totals.tools, { attempts: 9, outcomes: { succeeded: 6, failed: 3 }, linked: 2, no_action: 2, runtime: 1, unlinked: 2, ambiguous: 2 });
   assert.equal(totals.tools.attempts, (await home.records({ fact: "agent.tool" })).length);
   assert.deepEqual([totals.actions.calls, totals.actions.from_tools], [5, 4]);
 });
 
-test("63-1: what a scope left running goes on without the attempt's name, and a run of its own names the round as its parent", async t => {
+test("63-1: an action the attempt had begun is still its own when it ends later; what the scope left behind begins without its name", async t => {
   const home = observationHome(t);
-  let late: Promise<void> | undefined;
+  let late: Promise<void> | undefined, slow: Promise<void> | undefined;
   await withToolAttempt({ run_id: "run-1", tool_call_id: "t1" }, async () => {
     // A model call the action made has a run of its own; its tokens belong to the round that asked for it.
     home.layer.sink("agent").bind(agent()).record({ fact: "agent.usage", stage: "inference", outcome: "succeeded", work: { run_id: "own-run" }, detail: { call_id: "c1" } });
-    late = new Promise<void>(resolve => setTimeout(resolve, 30)).then(() => home.layer.observed(agent(), save, done()));
+    // Cancelled or out of time, the tool returns first and the write it sent settles afterwards.
+    const started_at = Date.now();
+    slow = new Promise<void>(resolve => setTimeout(resolve, 30)).then(() => home.layer.observed(agent(), save, done({ invocation_id: "slow", started_at })));
+    late = new Promise<void>(resolve => setTimeout(resolve, 60)).then(() => home.layer.observed(agent(), save, done({ invocation_id: "late", started_at: Date.now() })));
+    await new Promise(resolve => setTimeout(resolve, 5));
   });
-  await late;
-  const [usage, after] = await home.records();
+  await Promise.all([slow, late]);
+  const records = await home.records(), usage = records.find(record => record.fact === "agent.usage");
+  const [held, after] = ["slow", "late"].map(id => records.find(record => record.work.invocation_id === id));
+  assert.deepEqual([held!.work.run_id, held!.detail.tool_call_id], ["run-1", "t1"], "sent before the attempt ended, so it can be found from it");
   assert.deepEqual([usage!.work.run_id, usage!.detail.parent_run_id, usage!.detail.tool_call_id], ["own-run", "run-1", "t1"]);
   assert.deepEqual([after!.work.run_id, after!.detail.tool_call_id], [undefined, undefined], "a job the attempt started is not the attempt");
 });
@@ -58,6 +65,9 @@ test("63-1: a plugin's or the shell's word links nothing, refers to nothing it d
   const home = observationHome(t);
   await home.report(pluginCaller(A), { fact: `${A}.saved`, outcome: "succeeded", detail: { tool_call_id: "t1", parent_run_id: "run-1", confirmed_by_owner: B, evaluation_replay_id: "r1", size: 3 } });
   assert.deepEqual((await home.records())[0]!.detail, { size: 3 }, "links, delivery references and replays are the layer's own fields");
+  // Reported while an attempt of one round runs, it is that round's, whatever round it says it belongs to.
+  await withToolAttempt({ run_id: "run-1", tool_call_id: "t1" }, () => home.report(pluginCaller(A), { fact: `${A}.moved`, outcome: "succeeded", work: { run_id: "run-2" } }));
+  assert.deepEqual((await home.records({ fact: `${A}.moved` })).map(record => [record.work.run_id, record.detail]), [["run-1", { tool_call_id: "t1" }]]);
   await home.report(person(), { fact: "ui.outcome", stage: "completed", outcome: "succeeded", work: { work_ref: "w" } }, { fact: "ui.outcome", stage: "adopted", outcome: "succeeded", work: { work_ref: "w" } },
     { fact: "ui.outcome", stage: "chosen", outcome: "succeeded", work: { work_ref: "w" } });
   home.layer.sink("scheduler").bind({ kind: "background", entry: "schedule", actor_id: "system", project_id: "p1" }).record({ fact: "scheduler.run", stage: "completed", outcome: "succeeded", work: { work_ref: "w" } });
@@ -80,6 +90,14 @@ test("63-1: a delivery is its owner's, once: repeats, references, undoing and th
   const one = (await home.summary()).totals.work, all = (await home.summary({ all_projects: true })).totals.work;
   assert.deepEqual([one.executed, one.completed, one.referenced, one.referenced_unconfirmed], [3, 3, 2, 1]);
   assert.deepEqual([all.completed, all.completed_then_undone], [4, 0]);
+  assert.deepEqual((await home.records({ work_ref: "job-1" })).map(record => [record.work.confirmed_by, record.detail]), [[{ owner: A, work_ref: "report" }, {}]]);
+  // Neither another project's delivery of that number nor a replay of the work confirms it or takes anything back.
+  await home.report(pluginCaller(A, "p2"), delivered(A, "never"));
+  await withObservationSource("replay", () => home.report(pluginCaller(A), delivered(A, "never"), { fact: `${A}.delivery`, stage: "undone", outcome: "succeeded", work: { work_ref: "report" } }), "replay-1");
+  const untouched = (await home.summary({ all_projects: true })).totals.work;
+  assert.deepEqual([untouched.referenced_unconfirmed, untouched.completed_then_undone, untouched.undone], [1, 0, 0]);
+  const replayed = (await home.summary({ all_projects: true, include_simulated: true })).totals.work;
+  assert.deepEqual([replayed.completed, replayed.completed_then_undone, replayed.undone], [6, 0, 1], "shown beside the real work, the replay is still its own");
   // Taken back later: it was delivered, and then undone.
   home.at("2026-12-02T08:00:00.000Z");
   await home.report(pluginCaller(A), { fact: `${A}.delivery`, stage: "undone", outcome: "succeeded", work: { work_ref: "report" } });
@@ -154,6 +172,9 @@ test("63-1: each way of grouping adds up to the same records", async t => {
   const rows = await home.records(), [first, second, third] = rows.map(row => row.record_id);
   const sets = await home.summary({ group_by: "record_set", record_sets: [{ id: "one", record_ids: [first!, second!] }, { id: "two", record_ids: [second!, third!] }, { id: "gone", record_ids: ["missing"] }] });
   assert.deepEqual([sets.totals.records.rows, sets.groups.map(group => [group.key, group.records.rows])], [3, [["one", 2], ["two", 2]]]);
+  for (const unclear of [{ record_sets: [{ id: "one", record_ids: [first!] }] }, { group_by: "record_set" as const }, { group_by: "record_set" as const, record_ids: [first!], record_sets: [] }]) {
+    await assert.rejects(home.summary(unclear), { code: "observation.invalid_query" }, "sets that would be ignored, or that replace another choice, are refused");
+  }
 });
 
 test("63-1 OCL-11: counting is reading: the same people, projects and purposes, and a purpose turned off stops it at once", async t => {

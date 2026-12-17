@@ -97,7 +97,9 @@ export async function summarizeRunRecords(client: ActionClient, nestedCaller: Ac
  * current observation scope and evaluation-use grant apply, including to a replay. A sample can be removed and registered again under the same ID
  * and version, so its current pins, and the accumulated sample hold, cannot supply missing members of a historical attempt.
  */
-export async function summarizeRunEvidence(client: ActionClient, caller: ActionCallContext, runs: readonly EvaluationRunView[]) {
+export async function summarizeRunEvidence(client: ActionClient, caller: ActionCallContext, runs: readonly EvaluationRunView[]):
+  Promise<{ readonly totals?: ObservationSummaryTotals; readonly byRun: ReadonlyMap<string, ObservationSummaryTotals> }> {
+  if (!runs.length) return { byRun: new Map() };
   const record_sets = runs.map(run => ({ id: run.run_id, record_ids: [...new Set(run.replay?.replay_record_ids
     ?? run.expectation_results.flatMap(expectation => expectation.evidence_refs.map(ref => ref.record_id)))] }));
   const summary = await client.invoke(caller, obsRef(observationActions.recordsSummarize), {

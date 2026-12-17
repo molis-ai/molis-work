@@ -152,7 +152,7 @@ export function summarizeEvaluationMetrics(
   stored: readonly StoredRunWithOutcomes[],
   selectedSampleCount: number,
   /** What the platform counted over the records the runs cited: all of them together, and each run's own. */
-  evidence: { readonly totals: ObservationSummaryTotals; readonly byRun: ReadonlyMap<string, ObservationSummaryTotals> },
+  evidence: { readonly totals?: ObservationSummaryTotals; readonly byRun: ReadonlyMap<string, ObservationSummaryTotals> },
 ): EvaluationMetricsSummary {
   const verdictCounts: Record<EvaluationVerdict, number> = { passed: 0, failed: 0, unknown: 0 };
   const unknownReasonCounts: Partial<Record<EvaluationUnknownReason, number>> = {};
@@ -178,7 +178,7 @@ export function summarizeEvaluationMetrics(
       counted.executed < view.funnel.executed || counted.completed < view.funnel.completed)) excludedExecutionRuns++;
   }
 
-  const totals = { ...funnelOf(evidence.totals.work), excluded_execution_runs: excludedExecutionRuns, unattributed_interactions: unattributedInteractions };
+  const totals = { ...funnelOf(evidence.totals?.work), excluded_execution_runs: excludedExecutionRuns, unattributed_interactions: unattributedInteractions };
   for (const stage of interactions) totals[stage] += unattributedInteractions[stage];
   const denominator = stored.length;
   const evaluableCount = verdictCounts.passed + verdictCounts.failed;

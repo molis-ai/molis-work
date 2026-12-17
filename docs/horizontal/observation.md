@@ -88,9 +88,9 @@ AI 每次调工具，宿主都在[绑定执行器的地方](../../horizontal/age
 | 动作里另起的模型调用 | 它有自己的 `run_id`，`detail.parent_run_id` 指回这一轮 |
 | 失败属于哪一类 | 看 `detail.failure_class`。它只由错误码推出，不含错误原文。`outcome_unknown` 表示已发出、结果不明，先核对再重做 |
 
-范围随这次调用结束而关闭。它留下的后台任务、定时器不再带编号，靠同一操作的 `call_id` 或业务方回执的 `work_ref` 接上。同一轮里模型把一个编号用了两次，就分不清是哪一次，汇总里列为 `ambiguous`。
+工具可能比它调的动作先结束，例如本人取消或等待超时。结束前已经发出的动作，什么时候有结果都仍归这次尝试。结束之后才开始的调用、后台任务和定时器不再带编号，靠父调用的 `invocation_id`、同一操作的 `call_id` 或业务方回执的 `work_ref` 接上。同一轮里模型把一个编号用了两次，就分不清是哪一次，汇总里列为 `ambiguous`。
 
-助理一轮的 Skill 走到哪一步，看 `agent.skill` 的 `stage`：`offered`（能选）、`selected`（选中）、`rejected_over_limit`（篇幅不够被拒）、`effective`（正文给了模型）。
+助理一轮的 Skill 走到哪一步，看 `agent.skill` 的 `stage`：`offered`（能选）、`selected`（选中）、`rejected_over_limit`（选中了，但篇幅放不下）、`effective`（正文给了模型）。
 
 <a id="summarize"></a>
 
@@ -98,11 +98,12 @@ AI 每次调工具，宿主都在[绑定执行器的地方](../../horizontal/age
 
 要数工作记录，就调 `observation.records.summarize`。评测、用量统计和长期验证共用它，别把明细取回来自己加。它收的筛选条件、权限和用途开关都与 `records.query` 相同，所以数字可以和明细逐条对上。实现只在 [summary.ts](../../horizontal/observation/src/summary.ts) 一处。
 
-- **数什么。** `tools` 是工具尝试，`actions` 是动作调用，`model` 是实际发出的模型请求，`skills` 是 Skill 各阶段，`work` 是业务成果。`group_by` 可按项目、天、入口、运行、角色、提示词、插件、提供方、动作、模型、Skill 分组。按天分组时传 `time_zone`，缺省用本机时区。
+- **数什么。** `tools` 是本轮自己的工具尝试。子代理的工具事件宿主读不到，它调的动作照常计入 `actions`，所以 `actions.from_tools` 可能多于 `tools.linked`。`actions` 是动作调用，`model` 是实际发出的模型请求，`skills` 是 Skill 各阶段，`work` 是业务成果。`group_by` 可按项目、天、入口、运行、角色、提示词、插件、提供方、动作、模型、Skill 分组。按天分组时传 `time_zone`，缺省用本机时区。
 - **成果按交付计。** 同一回执到几次都算一份。撤销和返工另计，`completed_then_undone` 说明交付后又撤回了多少。写了 `confirmed_by` 的算引用，不另算一份。
 - **用量按请求计。** 看到发出和收到回执是同一次请求。失败的、重试的、备用模型的各算各的。回执没写模型时，用量进合计，不放到任何模型名下。
+- **分清没调动作和查不到动作。** 会调动作的工具，失败且没有动作记录算 `no_action`，例如本人拒绝了审批。成功却查不到动作算 `unlinked`，是缺证。`runtime` 只指本来就不调动作的工具。
 - **不知道就写不知道。** 用量分 `reported`（供应商报的）、`estimated`（估的）、`unknown`（没有数）。工具尝试的 `unlinked`、`ambiguous`、引用的 `referenced_unconfirmed` 都是缺证。`gaps` 列出丢失、清理和暂停的时段，先看它再下结论。
-- **模拟不混入。** 试用、回放、演示、自检默认不算，本人回看也一样。要算就传 `include_simulated`、`source_classes` 或 `replay_id`。
+- **模拟不混入。** 试用、回放、演示、自检默认不算，本人回看也一样。回放里的撤销和确认只对那次回放有效，不改变真实交付。别的项目里的同名回执也不算确认。要算就传 `include_simulated`、`source_classes` 或 `replay_id`。
 
 统计是否得到本人同意，也只认工作记录的用途开关。[75-A](../../specs/post-anticorruption-roadmap/reference/batches/75.md#usage-consent) 落地时给统计加一项自己的用途，默认关闭。每次汇总都现查开关，关掉后立即读不到，不留旧结果。
 

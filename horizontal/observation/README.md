@@ -19,7 +19,7 @@
 | [src/service.ts](src/service.ts) | `ObservationLayer`：出口、服务的 sink、全部 `observation.*@1` 公开动作、到期清理与删项目／清插件数据入口 |
 | [src/records.ts](src/records.ts) | 从可信上下文拼一条记录：主人、入口、来源类别、脱敏明细 |
 | [src/exit.ts](src/exit.ts) | 动作调用记什么（设计 §7 的出口表） |
-| [src/attempt-scope.ts](src/attempt-scope.ts) | 工具尝试范围 `withToolAttempt`：范围内的记录自动带上运行与工具编号 |
+| [src/attempt-scope.ts](src/attempt-scope.ts) | 工具尝试范围 `withToolAttempt`：范围内的记录自动带上运行与工具编号，工具结束前已发出的动作结束得再晚也算它的 |
 | [src/failure-class.ts](src/failure-class.ts) | 由错误码推出失败类别，不读错误原文 |
 | [src/summary.ts](src/summary.ts) | `observation.records.summarize`：唯一数工作记录的地方，一条 SQL 出一类合计 |
 | [src/report.ts](src/report.ts) | `observation.report`：上报方、前缀、单次与每天限额、暂停短路 |
@@ -65,7 +65,7 @@ node scripts/run-tests.mjs tests/observation-layer.test.ts
   - 主人、身份、项目、入口只从可信上下文来；写入方只能写自己前缀下的事实，外壳只经 Host 签发入口凭据的路由（安全不变量 `S-observation-records`）。
   - 读取动作严格遵守跨项目边界（S-observation-records）与用途开关（OCL-11）：非本人受众只能读当前项目上下文、不得跨项目或用 `lookback`；任一用途关闭后查询与凭已缓存 `record_id` 读证据立即拒 `observation.use_disabled`。
   - 汇总与明细用同一套筛选和权限；谁能证明哪类成果、按什么计只写在合同 `observation-summary.ts`，消费方不另列名单、不自己累加。分不清、读不到的单列，不补零，不按时间或名称配对。
-  - 运行与工具编号只由范围或平台服务写，插件与外壳在 `detail` 里写同名字段会被丢掉。
+  - 运行与工具编号只由范围或平台服务写，插件与外壳在 `detail` 里写同名字段会被丢掉。在某轮的范围里上报时，插件写的 `work.run_id` 也不算，以范围为准。
   - 管理与清理动作仅对本人（`user`）开放；清理只删工作记录与无引用快照并记 `expired` 缺口，绝不删业务原内容；容量提醒线到达后只提醒不自动删记录、不阻断写入（OCL-12）。
   - 处理器开始前被拒的只留最小一行；处理器开始后任何失败都不存输入与结果（S-12、S-18）。
   - 证据先脱敏再存，摘要带密钥，正文加密；密钥只在 Home 的密钥库。

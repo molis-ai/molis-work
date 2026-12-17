@@ -138,6 +138,13 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
   const press = (event: Event) => {
     pressed = (event.target as Element).closest("[data-composer-send]") ? { running: c.running, delivery: c.delivery } : undefined;
   };
+  // An empty running composer has Stop in Send's place. A mouse still aimed at Send
+  // must not stop a turn that arrived under it. Touch and keyboard target the visible action.
+  let aimedAtSend = false;
+  shell.addEventListener("pointermove", event => {
+    aimedAtSend = event.pointerType === "mouse" && !!(event.target as Element).closest("[data-composer-send]");
+  }, { signal });
+  shell.addEventListener("pointerleave", () => { aimedAtSend = false; }, { signal });
   shell.addEventListener("pointerdown", press, { signal });
   shell.addEventListener("pointercancel", () => { pressed = undefined; }, { signal });
   shell.addEventListener("click", (event) => {
@@ -153,6 +160,7 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     if (data.composerSend !== undefined || data.composerStatusAction === "retry") return void sender.send();
     if (data.composerStatusAction === "check") return void sender.confirm();
     if (data.composerStop !== undefined && c.ai?.stop) {
+      if (aimedAtSend && event.detail && event.pointerType === "mouse") { aimedAtSend = false; return; }
       c.stopping = true; c.paint();
       return void c.ai.stop(signal).catch(() => undefined).finally(() => { if (!signal.aborted) { c.stopping = false; c.paint(); } });
     }

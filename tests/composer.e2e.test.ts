@@ -342,7 +342,8 @@ test("a turn running keeps the input on its one row: stop stands in send's place
     const root = document.getElementById("composer-probe"); globalThis.composerHandle.destroy(); root.replaceChildren();
     globalThis.composerHandle = window.molisComposer(root, { kind: "ai", labels: ${JSON.stringify(COMPOSER_AI_LABELS)}, entry: "running-row", draft: { conversation: "running-row" },
       delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: true }, "after-run": { available: true } }),
-      stop: async () => {}, submit: async () => ({ state: "sent" }) });
+      stop: async () => { globalThis.stops++; }, submit: async () => ({ state: "sent" }) });
+    globalThis.stops = 0;
   })()`);
   await c.ready("#composer-probe");
   const look = () => c.page.evaluate<{ rest: boolean; state: string; height: number; status: boolean; stop: boolean; send: boolean; end: number }>(`(() => {
@@ -353,9 +354,23 @@ test("a turn running keeps the input on its one row: stop stands in send's place
   })()`);
   const idle = await look();
   assert.deepEqual(idle, { rest: true, state: "", height: idle.height, status: false, stop: false, send: true, end: idle.end });
+  const aim = await c.page.evaluate<{ x: number; y: number }>(`(() => {
+    const { right, top, width, height } = document.querySelector("#composer-probe [data-composer-send]").getBoundingClientRect();
+    return { x: right - width / 2, y: top + height / 2 };
+  })()`);
+  const mouse = (type: string, x = aim.x) => c.page.command("Input.dispatchMouseEvent", { type, x, y: aim.y,
+    ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+  await mouse("mouseMoved");
   await c.page.evaluate("globalThis.composerHandle.setRunning(true)");
   await c.page.wait("document.querySelector('#composer-probe .mw-composer').dataset.state === 'running'");
   assert.deepEqual(await look(), { rest: true, state: "running", height: idle.height, status: false, stop: true, send: false, end: idle.end }, "nothing written: stop in send's place");
+  // CUI-19. The same screen position has changed meaning under a stationary mouse.
+  assert.ok(await c.page.evaluate(`!!document.elementFromPoint(${aim.x}, ${aim.y}).closest('[data-composer-stop]')`));
+  await mouse("mousePressed"); await mouse("mouseReleased");
+  assert.equal(await c.page.evaluate("globalThis.stops"), 0, "aiming at Send cannot stop a new turn");
+  await mouse("mouseMoved", aim.x - 1);
+  await mouse("mousePressed", aim.x - 1); await mouse("mouseReleased", aim.x - 1);
+  assert.equal(await c.page.evaluate("globalThis.stops"), 1, "Stop responds to a fresh pointer action");
   // Words written while it runs take the rows above, with stop and the delivery choice at the foot; taking them back is the row again.
   await c.page.click("#composer-probe .mw-composer__input");
   await c.type("补一句");

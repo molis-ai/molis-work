@@ -78,15 +78,6 @@ export const sessionsApi = {
   toolSearch: (input: ExternalSessionToolSearchInput, signal?: AbortSignal) => post<ExternalSessionToolSearchOutput>("/api/sessions/tool-search", input, undefined, signal),
 };
 
-export async function copyPlainText(value: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 export function formatActivityTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const ms = Date.parse(iso);

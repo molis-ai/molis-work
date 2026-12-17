@@ -1,4 +1,4 @@
-import { GOALS_PLUGIN_ID, FEED_PLUGIN_ID } from "../identity.js";
+import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
 import type { FeedPage } from "./factory.js";
@@ -215,9 +215,7 @@ export function feedStage(page: FeedPage) {
       finally { try { check(); release(); } catch { /* Old selection. */ } } return;
     }
     const row = target.closest<HTMLElement>(ENTRY); if (!row) return;
-    const id = row.dataset.feedEntryId!;
-    if (host.mount?.target_slot_id === "workbench.directory") host.openItem(FEED_PLUGIN_ID, id, row.querySelector("strong")?.textContent || undefined);
-    else await select(id, true);
+    await select(row.dataset.feedEntryId!, true);
   };
   page.listen("keydown", event => {
     const target = event.target instanceof Element ? event.target : null;

@@ -3,6 +3,7 @@ import { characterActionClient, type ActionClient } from "./action-client.js";
 import { characterSkillClient, type SkillClient } from "./skill-client.js";
 import { renderBuiltinRoles } from "./builtin.js";
 import { pageRequest, partsOf, type CharacterRecord, type Method, type Part } from "./common.js";
+import { showRoleRetry } from "./retry.js";
 import { RoleDrawer } from "./drawer.js";
 import { characterImportClient, type ImportClient } from "./import-client.js";
 import { startCharacterTerminal } from "./terminal.js";
@@ -123,7 +124,10 @@ class RolesPage {
     this.busy = true; this.render();
     // R8 role editor feedback preset (#2111): a short action need not flash a notice. This delay only affects the label.
     const pending = say("workbench.roles.working"), slow = this.catalog ? setTimeout(() => { this.note(pending); this.pendingNotice = true; }, 400) : undefined;
-    try { await action(); } catch (error) { this.failure(error); }
+    try { await action(); } catch (error) {
+      if (!this.catalog) showRoleRetry(this.body, () => void this.act(() => this.load()), error);
+      else this.failure(error);
+    }
     finally {
       clearTimeout(slow);
       if (this.pendingNotice) this.note("");

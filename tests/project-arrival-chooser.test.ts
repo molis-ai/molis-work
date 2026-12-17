@@ -31,9 +31,13 @@ test("the chooser is the arrival frame: titlebar, stage, and the resident bar, o
   assert.match(html, /class="mw-caption"/, "the chooser carries the caption");
   assert.match(html, /href="\/settings\/kit"[^>]*>[\s\S]*?能力/);
   assert.match(html, /href="\/settings\/appearance"[^>]*>[\s\S]*?设置/);
-  assert.match(html, /role="tab"[^>]*aria-controls="side-body-tasks"/);
-  assert.match(html, /id="side-body-tasks"[^>]*role="tabpanel"/);
-  assert.match(html, /<div class="workbench-bar arrival-bar" data-dock data-bar="chooser"/);
+  const tool = html.split("<button ").find(part => part.split(">")[0]!.includes('data-side-tool="tasks"'));
+  const block = html.split("<section ").find(part => part.split(">")[0]!.includes('data-side-block="tasks"'));
+  const label = tool?.split('aria-label="')[1]?.split('"')[0];
+  assert.ok(label && block?.split(">")[0]!.includes(`aria-label="${label}"`), "the tasks tool and block share an accessible name");
+  assert.ok(tool?.includes('aria-pressed="false"'));
+  assert.ok(block?.split("</section>")[0]!.includes('data-side-body="tasks"'));
+  assert.match(html, /<div class="workbench-bar arrival-bar" data-bar="chooser"/);
   assert.match(html, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
   assert.match(html, /data-assistant-island|mw-composer__input/, "the bar's centre is the assistant");
   assert.match(html, /<main class="arrival-stage" id="stage"><div class="stage-split chooser" data-view="chooser"/);

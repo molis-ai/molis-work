@@ -44,7 +44,17 @@ export async function readFullText(page: ShelfPage, item: Item, beginEdit = fals
 /** Hooks the media in the preview to their files and reads the full text of each document on show. */
 export function fillReading(page: ShelfPage): void {
   const { preview, host, reading } = page;
-  for (const node of preview.querySelectorAll<HTMLElement>("[data-shelf-media]")) host.loadMedia(node, node.dataset.shelfMedia ?? "");
+  for (const node of preview.querySelectorAll<HTMLElement>("[data-shelf-media]")) {
+    if (node instanceof HTMLImageElement) {
+      const viewport = document.createElement("div");
+      viewport.className = "shelf-zoom";
+      viewport.tabIndex = 0;
+      node.replaceWith(viewport);
+      viewport.append(node);
+      page.zooms.push(window.molisMediaZoom!(viewport, node));
+    }
+    host.loadMedia(node, node.dataset.shelfMedia ?? "");
+  }
   for (const node of preview.querySelectorAll<HTMLElement>("[data-shelf-read]")) {
     const item = itemById(page, node.dataset.shelfRead);
     if (!item || page.textCache.has(item.item_id)) continue;
@@ -194,6 +204,7 @@ function paintComparison(page: ShelfPage, selected: Item): void {
 export function paintPreview(page: ShelfPage): void {
   const { stage, bench, preview, snapshot, selected, selClip } = page;
   if (!page.lifetime.alive || page.composingAction) return;
+  page.zooms.splice(0).forEach(zoom => zoom.dispose());
   stage.classList.remove("is-confirm", "is-run", "is-fail");
   const line = bench.querySelector<HTMLElement>("[data-shelf-run-line]");
   if (line) line.hidden = true;

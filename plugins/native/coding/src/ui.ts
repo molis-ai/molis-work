@@ -82,8 +82,6 @@ export const codingUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "Coding",
   surfaces: [
-    // The session list is the page's own left column (its five faces follow the session on show); the workbench draws no second
-    // copy in its directory (one list, user 2026-11-10, specs/unified-input-voice §10.4).
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],

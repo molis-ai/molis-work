@@ -6,6 +6,7 @@
 export const CHARACTERS_STYLES = `
   .settings-content > .roles-page, .desktop-work-surface.roles-page { display: block; width: 100%; max-width: 760px; margin-inline: auto; }
   .desktop-work-surface.roles-page[hidden] { display: none; }
+  .roles-page { container: plugin-stage / inline-size; }
   .roles-page .settings-heading p, .roles-hint { text-wrap: pretty; }
   /* The page's empty list is a stage empty state: centred, its actions too (order audit, VUX-46). */
   .roles-page .mw-empty { justify-items: center; text-align: center; }
@@ -60,9 +61,9 @@ export const CHARACTERS_STYLES = `
   .characters-row-chevron { width: 14px; height: 14px; color: var(--faint); }
   .characters-tag { padding: 1px 8px; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); color: var(--ink-soft); font-size: 11px; line-height: 18px; white-space: nowrap; }
   .characters-tag--quiet { color: var(--muted); }
-  .characters-tag--attention { color: var(--amber); box-shadow: 0 0 0 1px color-mix(in srgb, var(--amber) 34%, transparent); }
+
   .characters-group-label { margin: 12px 10px 4px; font-size: 12px; font-weight: 500; color: var(--muted); }
-  @media (max-width: 760px) { .characters-row { grid-template-columns: minmax(0, 1fr) 14px; } .characters-row-meta { grid-column: 1; justify-content: flex-start; } .characters-row-chevron { grid-row: 1; grid-column: 2; } }
+  @container plugin-stage (max-width: 760px) { .characters-row { grid-template-columns: minmax(0, 1fr) 14px; } .characters-row-meta { grid-column: 1; justify-content: flex-start; } .characters-row-chevron { grid-row: 1; grid-column: 2; } }
   .roles-link { color: var(--accent); font-size: 12px; text-underline-offset: 3px; }
   .roles-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   dialog.roles-drawer { width: min(520px, 100vw); }
@@ -96,9 +97,9 @@ export const CHARACTERS_STYLES = `
   .roles-ask__title svg { flex: none; width: 16px; height: 16px; color: var(--amber); }
   .roles-ask__body { margin: 0 0 8px 24px; color: var(--ink-soft); font-size: 12px; line-height: 1.6; }
   @media (prefers-reduced-motion: reduce) { .roles-inset, .roles-more .mw-menu, .roles-ask, .roles-row.is-flash { animation: none; } }
-  @media (max-width: 759px) { .roles-diff { grid-template-columns: minmax(0, 1fr); } }
-  @media (max-width: 599px) { .roles-btns { width: 100%; justify-content: flex-end; } }
-  .characters-import-dialog { width: min(62rem, calc(100vw - 32px)) !important; }
+  @container plugin-stage (max-width: 759px) { .roles-diff { grid-template-columns: minmax(0, 1fr); } }
+  @container plugin-stage (max-width: 599px) { .roles-btns { width: 100%; justify-content: flex-end; } }
+  dialog.characters-import-dialog { width: min(62rem, calc(100% - 32px)); }
   .characters-dialog { width: min(42rem, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
   .characters-dialog .mw-form__body { display: flex; flex-direction: column; gap: 16px; }
   .characters-dialog label { display: flex; flex-direction: column; gap: 8px; font-size: 12px; }
@@ -124,5 +125,5 @@ export const CHARACTERS_STYLES = `
   .characters-terminal .tui-xterm { position: absolute; inset: 0; }
   .characters-terminal-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; }
   [data-character-native-runs] { display: flex; gap: 8px; flex-wrap: wrap; }
-  @media (max-width: 640px) { .characters-run-modes { grid-template-columns: 1fr; } .characters-terminal { height: 350px; } }
+  @container plugin-stage (max-width: 640px) { .characters-run-modes { grid-template-columns: 1fr; } .characters-terminal { height: 350px; } }
 `;

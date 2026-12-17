@@ -49,8 +49,7 @@ function mount(root: HTMLElement) {
   const part = <T extends HTMLElement = HTMLElement>(name: string) => root.querySelector<T>(attr(name))!;
   const list = part("list"),
     detail = part("detail"),
-    banner = part("error"),
-    toast = part("toast");
+    banner = part("error");
   const summaryEl = part("summary"),
     emptyEl = part("empty");
   const project = part<HTMLSelectElement>("project"),
@@ -95,11 +94,6 @@ function mount(root: HTMLElement) {
   const date = (at: string | null) => (at ? format.date(at, "datetime") : "");
   const busy = (node: HTMLElement, on: boolean) =>
     on ? node.setAttribute("aria-busy", "true") : node.removeAttribute("aria-busy");
-  const showToast = (msg: string) => {
-    if (!toast) return;
-    toast.textContent = msg;
-    toast.hidden = !msg;
-  };
   const identity = (item: { owner: string; id: string }) => JSON.stringify([item.owner, item.id]);
   const path = "/api/settings/authorizations";
   const isProjectValue = (v: string) => Boolean(v && v !== "home" && v !== "device");
@@ -426,7 +420,7 @@ function mount(root: HTMLElement) {
         grants = grants.map((g) => (identity(g) === identity(saved) ? saved : g));
       }
       window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-      showToast(ui("workbench.authorization.revoked-toast", { title: item.title }));
+      window.molisToast?.(ui("workbench.authorization.revoked-toast", { title: item.title }));
       paintList();
     } catch (failure) {
       problem(banner, failure);

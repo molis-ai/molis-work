@@ -31,7 +31,7 @@ export function activeOutgoingDependsOn(item: GoalsTreeItem): GoalRelationRecord
   );
 }
 
-export function goalWorkSatisfied(item: GoalsTreeItem): boolean {
+export function goalWorkSatisfied(item: Pick<GoalsTreeItem, "goal" | "display_status">): boolean {
   return (
     item.display_status === "completed" ||
     item.goal.fulfillment_state === "satisfied"

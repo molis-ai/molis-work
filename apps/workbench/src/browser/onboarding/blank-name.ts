@@ -127,10 +127,9 @@ export function createBlankName(
             variant: "primary",
             size: "lg",
             type: "submit",
-            label: globalThis.t.text(page.busy ? "workbench.context-onboarding.creating" : "workbench.context-onboarding.create-project"),
+            label: globalThis.t.text("workbench.context-onboarding.create-project"),
             key: "↵",
             cls: "ob-continue",
-            disabled: page.busy,
             attrs: { form: "cx-blank-form", "aria-keyshortcuts": "Enter" },
           }),
       },
@@ -167,7 +166,7 @@ export function createBlankName(
     page.busy = true;
     render();
     try {
-      await adopt(true);
+      await window.molisBusy!(bar.querySelector<HTMLButtonElement>("[form=cx-blank-form]")!, () => adopt(true));
     } catch (failure) {
       page.error = keepFailure(failure);
     } finally {

@@ -118,7 +118,7 @@ test("T7: unsent Pages and project Home assistant text reaches personal Shelf af
       const { errorText } = await page.command<{ errorText?: string }>("Page.navigate", { url: pagesUrl });
       assert.equal(errorText, undefined, "a cancelled reload would still show the original drafts");
       await documentFrame.waitFor(`document.querySelector('[data-pages-title]')?.value === ${JSON.stringify(title)}`);
-      await page.wait(`document.querySelector('[data-side-tab="${commentsTab}"]:not([hidden])')`);
+      await page.wait(`document.querySelector('[data-side-tool="${commentsTab}"]:not([hidden])')`);
       assert.equal(await page.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{ detail:{tab:${JSON.stringify(commentsTab)}}, cancelable:true }))`), false);
       await comments.waitFor("document.querySelector('[data-comment-form]:not([hidden]) textarea:not([disabled])')").catch(async error => {
         const state = await comments.evaluate('({text: document.body.innerText, comments: !!document.querySelector("[data-pages-comments]"), form: document.querySelector("[data-comment-form]")?.hidden, disabled: document.querySelector("[data-comment-draft]")?.disabled})');

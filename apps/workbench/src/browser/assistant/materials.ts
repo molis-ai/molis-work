@@ -191,11 +191,9 @@ export function createMaterials({
   island.addEventListener("focusout", () => setTimeout(() => contextStrip?.paint(), 0));
   const pageContext = () => {
     const ctx = pageCtx();
-    const cur = document.querySelector<HTMLElement>("[data-plugin-picker-current]");
     const active = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]");
     const surf = (tray.sel && tray.sel.externalSession && tray.joined.has("selection")) ? "sessions" : (ctx && ctx.surface) || (active && active.dataset.workSurfaceOpen) || "home";
-    const named = cur ? cur.querySelector<HTMLElement>(".plugin-picker-chip.is-focused") || cur.querySelector<HTMLElement>(".plugin-picker-chip") || cur : null;
-    const title = (ctx && ctx.surface_title) || (named ? named.textContent.trim() : "");
+    const title = (ctx && ctx.surface_title) || (active ? active.title : "");
     const res: AssistantContextSnapshot = { source: Object.assign({ surface:surf }, ctx && ctx.plugin_id ? { plugin_id: ctx!.plugin_id } : {}, title ? { title } : {}), captured_at: new Date().toISOString() };
     const page = pageObject();
     if (page && page.included) res.object = page.object;

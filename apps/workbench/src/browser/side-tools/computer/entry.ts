@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ComputerActivity,
   ComputerClientMessage,
@@ -35,7 +35,6 @@ function mountComputer() {
     ready = false,
     state: ComputerState | null = null;
   let shown = false,
-    panelOpen = false,
     retry = 0,
     retryTimer: ReturnType<typeof setTimeout> | undefined;
   let pending: ArrayBuffer | null = null,
@@ -49,7 +48,7 @@ function mountComputer() {
   const sendRaw = (message: ComputerClientMessage) => {
     if (socket && socket.readyState === 1 && ready) socket.send(JSON.stringify(message));
   };
-  const visible = () => shown && panelOpen && document.visibilityState === "visible";
+  const visible = () => shown && document.visibilityState === "visible";
   const connect = () => {
     if (socket) return;
     clearTimeout(retryTimer);
@@ -178,14 +177,16 @@ function mountComputer() {
         ) +
         missing
           .map(
-            (k) =>
+            (k, index) =>
               '<div class="side-computer-perm"><span>' +
               esc(names[k] || k) +
-              '</span><button type="button" data-computer-grant="' +
-              esc(k) +
-              '" class="primary">' +
-              esc(globalThis.t.text("workbench.side-panel-computer.grant")) +
-              "</button></div>",
+              "</span>" +
+              renderButton({
+                label: globalThis.t.text("workbench.side-panel-computer.grant"),
+                variant: index === 0 ? "primary" : "secondary",
+                attrs: { "data-computer-grant": k },
+              }) +
+              "</div>",
           )
           .join("");
     } else if (problem) {
@@ -284,12 +285,13 @@ function mountComputer() {
   connect();
   document.addEventListener("molis:side-shown", (event) => {
     const { detail } = event as SideShown;
-    panelOpen = detail?.open !== false;
-    const now = detail?.tab === "computer" && panelOpen;
-    if (now && !shown) {
-      shown = true;
+    if (detail?.tab !== "computer") return;
+    const now = detail.open !== false,
+      came = now && !shown;
+    shown = now;
+    if (came) {
       connect();
-    } else shown = now && shown;
+    }
     sendRaw({ type: "visible", visible: visible() });
   });
 }

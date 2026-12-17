@@ -1,3 +1,4 @@
+import { copyTabBeside, moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -66,8 +67,7 @@ test("91B-0b a delayed record stays with the chosen copy, even if focus changes 
       cancelable: true, detail: { surface: "${plugin}", request: { id, reason: "link" }, reply: shown => replies.push([id, shown]) }
     }));
   })()`);
-  await browser.click("[data-layout-open]");
-  await browser.click("[data-layout-split=right]");
+  await copyTabBeside(browser);
   await browser.waitFor("window.releaseCopy");
   const key = (index: number) => browser.evaluate<string>(`document.querySelector('[data-tab-pane]:nth-of-type(${index}) ${surface}').dataset.paneTab`);
   const first = await key(1), copy = await key(2);
@@ -194,10 +194,6 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
     await frame.waitFor("window.pageHost");
     return frame.evaluate<string>("pageHost.placeKey");
   };
-  const layout = async (selector: string) => {
-    await browser.click("[data-layout-open]");
-    await browser.click(selector);
-  };
   await browser.navigate(() => browser.command("Page.navigate", {
     url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}`,
   }, browser.sessionId));
@@ -209,7 +205,7 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   assert.notEqual(original, head);
   await left.waitFor(`window.firstHost === pageHost && pageHost.placeKey === ${JSON.stringify(original)}`);
 
-  await layout("[data-layout-split=right]");
+  await copyTabBeside(browser);
   const copy = await place(right);
   assert.equal(copy, await browser.evaluate("document.querySelector('[data-tab-pane]:nth-of-type(2) [data-item-id=CORE][aria-current]').dataset.tabId"));
   assert.notEqual(copy, original);
@@ -282,7 +278,7 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   await browser.waitFor("!document.querySelector('[data-plugin-embedded]')");
 
   await browser.evaluate(`window.beforeMove = document.querySelector('[data-pane-tab="${copy}"] > iframe[data-plugin-frame]')`);
-  await layout("[data-layout-action=to-side]");
+  await moveTabToSide(browser, copy);
   const holder = `#side-panel [data-side-pane-tab="${copy}"] > [data-pane-tab="${copy}"] > iframe[data-plugin-frame="${plugin}"]`;
   await browser.waitFor(`document.querySelector('${holder}')`);
   assert.equal(await browser.evaluate(`document.querySelector('${holder}') === beforeMove`), true);
@@ -300,7 +296,7 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
 
   for (const [owner, view] of [[issues, "capture"], [SHELF_PLUGIN_ID, "side"]] as const) {
     const tab = `plugin:${owner}/${view}`;
-    await browser.click(`[data-side-tabs] [role=tab][data-side-tab="${tab}"]`);
+    await pressSideTool(browser, tab);
     const side = await pluginFrameBrowser(t, browser, owner, `[data-side-body="${tab}"] iframe`);
     assert.equal(await place(side), `side:${owner}/${view}`);
     // A declared plugin surface receives the same mount as an installed package. The integrated Shelf has no plugin mount.
@@ -456,22 +452,17 @@ test("91B-0b moving the last tab reads related items once per visit to project h
   const side = `#side-panel [data-side-pane-tab] ${notes}`;
   const frame = await pluginFrameBrowser(t, browser, plugin, undefined, main);
   await frame.waitFor(`document.querySelector('input[data-field="text"]') && !document.body.hidden`);
-  const layout = async (action: string) => {
-    await evaluate("document.querySelector('[data-layout-open]').click()");
-    await evaluate(`document.querySelector('[data-layout-action=${action}]').click()`);
-  };
   const rendered = () => evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   let reads = 0;
   browser.server.prependListener("request", request => {
     if (new URL(request.url!, origin).pathname === prefix + "/api/placement/related") ++reads;
   });
   for (let i = 1; i <= 10; ++i) {
-    await layout("to-side");
+    await moveTabToSide(browser);
     await waitFor(`document.querySelector('${side}')?.checkVisibility() && !document.querySelector('[data-work-surface=home]').hidden`);
     await until(() => reads, count => count >= i, "project home reads its related items");
-    await layout("to-main");
+    await browser.click("[data-side-block]:not([hidden]):has([data-side-pane-tab]) [data-side-to-main]");
     await waitFor(`document.querySelector('${main}')?.checkVisibility()`);
-    await browser.click("[data-side-toggle]");
     await waitFor("document.body.dataset.sideOpen === 'false'");
     await rendered();
     assert.equal(reads, i, `one read per home visit after ${i} round trips`);
@@ -494,10 +485,6 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
       return true;
     }
   });`);
-  const layout = async (action: string) => {
-    await browser.click("[data-layout-open]");
-    await browser.click(`[data-layout-action=${action}]`);
-  };
   await browser.navigate(() => browser.command("Page.navigate", {
     url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}&openItem=CORE`,
   }, browser.sessionId));
@@ -530,7 +517,7 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   const editing = () => frame.evaluate("[savedHost === pageHost, pageHost.placeKey, editor.value, editor.selectionStart, editor.selectionEnd, editor.scrollTop, document.activeElement === editor]");
   const before = await editing();
   assert.deepEqual(before, [true, id, "文" + "草稿\n".repeat(30), 4, 6, 31, true]);
-  await layout("to-side");
+  await moveTabToSide(browser, id);
   const side = `#side-panel [data-side-pane-tab="${id}"]`;
   await browser.waitFor(`document.querySelector('${side} > ${root}') === beforeMove && beforeMove.getBoundingClientRect().height > 0`);
   await frame.waitFor("document.hasFocus() && document.activeElement === editor");
@@ -542,36 +529,31 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
     beforeMove.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: null, intent: "restore" } }));
   })`), true);
   await frame.evaluate("pageHost.recordSelected('CORE', 'Edited core')");
-  await browser.waitFor(`document.querySelector('[data-side-pane="${id}"]').ariaLabel === "Edited core"`);
+  const fold = `[data-side-block]:has(${side.replace("#side-panel ", "")}) [data-side-fold]`;
+  await browser.waitFor(`document.querySelector('${fold}').textContent === "Edited core"`);
   assert.equal(await frame.evaluate("selected.includes(null)"), false);
-  await browser.click("[data-side-toggle]");
+  await browser.click(fold);
   await frame.waitFor("!pageHost.scope.visible");
-  assert.equal(await browser.evaluate("beforeMove.isConnected && beforeMove.hidden"), true);
-  await browser.click("[data-side-toggle]");
+  assert.equal(await browser.evaluate("beforeMove.isConnected && !beforeMove.checkVisibility()"), true);
+  await browser.click(fold);
   await frame.waitFor("pageHost.scope.visible && pageHost === savedHost");
   const width = () => browser.evaluate<number>("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))");
   const initial = await width();
   await browser.evaluate("document.querySelector('.side-panel-divider').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft'}))");
   assert.ok(await width() > initial);
-  await layout("solo");
-  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), true);
-  await layout("solo");
-  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), false);
   const tool = `plugin:${SHELF_PLUGIN_ID}/side`;
-  await browser.click(`[data-side-tabs] [role=tab][data-side-tab="${tool}"]`);
+  await pressSideTool(browser, tool);
   await browser.waitFor(`document.querySelector('[data-side-body="${tool}"] iframe[data-side-frame]')?.contentDocument?.readyState === 'complete'`);
   await browser.evaluate(`window.toolPage = document.querySelector('[data-side-body="${tool}"] iframe').contentDocument`);
+  assert.equal(await frame.evaluate("pageHost.scope.visible"), true, "opening Shelf leaves the other block visible when both fit");
+  await browser.click(fold);
   await frame.waitFor("!pageHost.scope.visible");
-  await browser.click("[data-workspace-history=back]");
-  await frame.waitFor("pageHost.scope.visible");
-  await browser.click("[data-workspace-history=forward]");
-  await frame.waitFor("!pageHost.scope.visible");
-  await browser.click("[data-workspace-history=back]");
+  await browser.click(fold);
   await frame.waitFor("pageHost.scope.visible");
   await browser.setViewport(700, 900);
   await browser.waitFor("innerWidth === 700 && beforeMove.getClientRects().length > 0");
   await browser.setViewport(1440, 900);
-  await layout("to-main");
+  await browser.click("[data-side-block]:not([hidden]):has([data-side-pane-tab]) [data-side-to-main]");
   await browser.waitFor(`document.querySelector('[data-tab-pane-body] > ${root}') === beforeMove && !beforeMove.hidden`);
   assert.equal(await browser.evaluate("beforeMove.dataset.pluginPage === grant"), true);
   assert.equal(await browser.evaluate(`document.querySelector('[data-titlebar-tabs] [data-tab-id="${id}"] .tab-item-name').textContent`), "Edited core");
@@ -582,7 +564,7 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   await frame.waitFor("compositions.length === 4");
   assert.deepEqual(await frame.evaluate("compositions"), ["start", "文", "start", "文"]);
   assert.equal(await frame.evaluate("editor.value"), "文草稿\n文\n" + "草稿\n".repeat(28));
-  await layout("to-side");
+  await moveTabToSide(browser, id);
   await frame.evaluate("pageHost.recordGone('CORE')");
   await browser.waitFor(`document.querySelector('${side} [data-tab-gone-stage="${id}"]') && !beforeMove.isConnected`);
   await browser.click(`${side} [data-tab-gone-stage] button`);

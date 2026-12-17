@@ -23,7 +23,7 @@ export function openAccountTenants(ui: AccountUi, account: Extract<AccountView, 
       select.onchange = () => { const tenant = tenants.find(t => t.tenantId === select.value); if (tenant) void perform(() => renderTenantMembers(panel, tenant, account.user.userId)); };
       if(policy.mode==='SELF_SERVICE')button('workbench.account-tenants.create',()=>{
         panel.begin('workbench.account-tenants.create');const name=ui.field('workbench.account.tenant-name','name','text','organization');
-        panel.submit('workbench.account-tenants.create',()=>panel.change('/tenants',{name:name.value.trim()},'workbench.account-tenants.created'));button('common.control.back',()=>perform(load));
+        panel.submit('workbench.account-tenants.create',()=>panel.change('/tenants',{name:name.value.trim()},'workbench.account-tenants.created'), load);
       });
       // Authenticated AccountView.issuer has already been checked against the pinned Auth origin.
       button('workbench.account.open-billing', () => {

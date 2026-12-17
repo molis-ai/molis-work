@@ -55,7 +55,7 @@ function renderContentsEntries(entries: readonly MainlineContentEntryView[]): st
 
 export function mountWorkItemContents(host: WorkItemContentsHost) {
   const root = document.querySelector<HTMLElement>("[data-side-item-contents]");
-  const tabBtn = document.querySelector<HTMLElement>('[data-side-tab="item-contents"]');
+  const tabBtn = document.querySelector<HTMLElement>('[data-side-tool="item-contents"]');
   const globals = globalThis as typeof globalThis & PlacementToastGlobal;
   const request = globals.molisWorkRequest;
   if (!root || !request) return null;

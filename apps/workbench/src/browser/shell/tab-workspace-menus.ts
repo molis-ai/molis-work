@@ -1,4 +1,4 @@
-import type { LayoutNode, MenuEntry, Tab } from "./tabs.js";
+import type { LayoutNode, Tab } from "./tabs.js";
 import type { Workspace } from "./tab-workspace.js";
 
 /** Keep a popover inside the viewport. Tall menus scroll instead of clipping past the top.
@@ -217,31 +217,6 @@ export function createMenus(
     placeMenu(workspace.tabMenu, anchor, true);
     workspace.tabMenu.querySelector("button")?.focus();
   };
-  // The right side's tabs open this same menu (07-S2); the side gives the rows (side-panel.ts), each named data-side-menu.
-  const openSideTabMenu = (anchor: HTMLElement, entries: MenuEntry[]) => {
-    workspace.tabMenuAnchor = anchor;
-    workspace.tabMenu.replaceChildren();
-    workspace.tabMenu.setAttribute("aria-label", globalThis.t.text("workbench.tab-workspace-menus.tab-actions"));
-    const heading = document.createElement("strong");
-    heading.textContent = heading.title = anchor.querySelector<HTMLElement>(".tab-item-name")?.textContent || "";
-    workspace.tabMenu.append(heading);
-    entries.forEach(({ key, icon, label, run }) =>
-      workspace.tabMenu.append(
-        menuRow(
-          label,
-          icon,
-          () => {
-            workspace.tabMenu.hidePopover();
-            run();
-          },
-          { data: { sideMenu: key } },
-        ),
-      ),
-    );
-    onlyMenu(workspace.tabMenu);
-    placeMenu(workspace.tabMenu, anchor, false);
-    workspace.tabMenu.querySelector("button")?.focus();
-  };
   const openGroupMenu = (paneId: string, groupId: string, anchor: HTMLElement) => {
     const pane = workspace.panes.paneById(paneId);
     if (!pane) return;
@@ -339,7 +314,7 @@ export function createMenus(
   const placeText = (plugin: string, paneId: string) => {
     const side = workspace.placeOf(plugin)?.side;
     const at = side
-      ? workspace.state.side.tabs.some((tab) => tab.itemId === side) && { side: true as const }
+      ? workspace.state.side.blocks.some((block) => block.itemId === side) && { side: true as const }
       : workspace.ops.locate(workspace.state, plugin);
     return !at
       ? ""
@@ -348,25 +323,6 @@ export function createMenus(
         : at.paneId === paneId
           ? globalThis.t.text("workbench.tab-workspace-menus.pane")
           : globalThis.t.text("workbench.tab-workspace-menus.pane-n", { n: workspace.ops.paneNumber(workspace.state, at.paneId) });
-  };
-  /* The start page (the top strip's ＋) says what this list says, while the top strip's own ＋ is put away (specs/work-line §6.5):
-     where an open plugin is, seen from the focused column, and what was just closed. */
-  const startPage = {
-    placeOf: (plugin: string) => placeText(plugin, workspace.state.focusedPaneId),
-    recent: () =>
-      workspace.pluginGroups
-        .recent()
-        .map((entry) => ({
-          plugin: entry.record.plugin,
-          title: entry.record.tab ? entry.record.title : workspace.ops.pluginTitle(entry.record.plugin),
-        })),
-    reopen: (index: number) => {
-      const entry = workspace.pluginGroups.recent()[index];
-      if (entry) {
-        workspace.column = "main";
-        workspace.pluginGroups.reopen(entry);
-      }
-    },
   };
   const openPlusMenu = (paneId: string, anchor: HTMLElement) => {
     if (plusMenu.matches(":popover-open")) {
@@ -662,8 +618,8 @@ export function createMenus(
     anchor.setAttribute("aria-expanded", "true");
     input.focus();
   };
-  /* The titlebar's one layout button (§4.6.2 S2, 口径 6): its menu acts on the column the focus is in, the focused pane or the
-     right side, and says which in its title. 独看 is its own state (口径 2), not a cover. */
+  /* The top strip's one button (decision 101): one sheet or two, side by side or one over the other. What else a tab can do is in
+     its own menu; the right column has its own tools. 独看 is its own state (口径 2), not a cover. */
   const layoutMenu = document.createElement("div");
   layoutMenu.className = "workspace-layout-menu mw-menu tab-menu";
   layoutMenu.setAttribute("popover", "auto");
@@ -679,9 +635,8 @@ export function createMenus(
     layoutMenu.hidePopover();
     layoutAnchor?.focus({ preventScroll: true });
   });
-  // The focused column goes alone: the right side when the focus is in it (open), otherwise the focused pane (口径 2, PFG-22).
   const toggleSolo = () => {
-    workspace.ops.toggleSolo(workspace.state, workspace.column === "side" && Boolean(workspace.sidePane?.isOpen()));
+    workspace.ops.toggleSolo(workspace.state);
     workspace.sidePane?.restore();
   };
   const equalWidths = (node?: LayoutNode | null) => {
@@ -692,141 +647,75 @@ export function createMenus(
   };
   const openLayoutMenu = (anchor: HTMLElement) => {
     layoutAnchor = anchor;
-    const pane = workspace.ops.focused(workspace.state),
-      split = workspace.state.panes.length > 1,
-      solo = Boolean(workspace.state.solo);
-    const sideOpen = Boolean(workspace.sidePane?.isOpen()),
-      inSide = workspace.column === "side" && sideOpen,
-      sideTab = workspace.ops.sideActive(workspace.state);
-    const title = inSide
-      ? globalThis.t.text("workbench.tab-workspace-menus.layout-right")
-      : split
-        ? globalThis.t.text("workbench.tab-workspace-menus.layout-pane-n", { n: workspace.ops.paneNumber(workspace.state, pane.id) })
-        : globalThis.t.text("workbench.tab-workspace-menus.layout-main");
+    const { ops, state } = workspace,
+      pane = ops.focused(state),
+      split = state.panes.length > 1,
+      solo = Boolean(state.solo),
+      narrow = workspace.panes.narrow();
     const act = (run: () => void) => () => {
       layoutMenu.hidePopover();
       run();
       workspace.panes.apply();
       workspace.panes.persist();
-      if (workspace.column === "side") {
-        const tab = document.querySelector<HTMLElement>("[data-side-tabs] [data-side-tab][aria-selected=true]");
-        (tab?.getClientRects().length ? tab : document.querySelector<HTMLElement>("[data-side-ear]"))?.focus({ preventScroll: true });
-      } else workspace.strip.focusActiveTab();
+      workspace.strip.focusActiveTab();
     };
-    const head = document.createElement("p");
-    head.className = "tab-menu-head";
-    head.setAttribute("aria-hidden", "true");
-    head.textContent = title;
-    layoutMenu.setAttribute("aria-label", title);
+    layoutMenu.setAttribute("aria-label", globalThis.t.text("workbench.immersive-shell.layout"));
     const soloRow = menuRow(
       globalThis.t.text(solo ? "workbench.tab-workspace-menus.one-pane-show-all" : "workbench.tab-workspace-menus.show-only-pane"),
       "maximize",
       act(toggleSolo),
-      { keys: keyName("⌘⇧↵", "Ctrl+Shift+Enter"), disabled: !solo && !inSide && !split && !sideOpen, data: { layoutAction: "solo" } },
+      { keys: keyName("⌘⇧↵", "Ctrl+Shift+Enter"), data: { layoutAction: "solo" } },
     );
-    const goTo = [...workspace.state.panes]
-      .sort((a, b) => workspace.ops.paneNumber(workspace.state, a.id) - workspace.ops.paneNumber(workspace.state, b.id))
-      .map((candidate) =>
-        menuRow(
-          split
-            ? globalThis.t.text("workbench.tab-workspace-menus.pane-n-2", { n: workspace.ops.paneNumber(workspace.state, candidate.id) })
-            : globalThis.t.text("workbench.tab-workspace-menus.main"),
-          "",
-          act(() => {
-            workspace.state.focusedPaneId = candidate.id;
-            workspace.column = "main";
-          }),
-          { checked: !inSide && candidate === pane, data: { focusPane: candidate.id } },
-        ),
-      );
-    if (workspace.state.side.tabs.length)
-      goTo.push(
-        menuRow(
-          globalThis.t.text("workbench.tab-workspace-menus.right-2"),
-          "",
-          act(() => {
-            workspace.column = "side";
-            if (!sideOpen) workspace.sidePane?.toggle();
-          }),
-          { checked: inSide, data: { focusPane: "side" } },
-        ),
-      );
+    const next = [...state.panes].sort((a, b) => ops.paneNumber(state, a.id) - ops.paneNumber(state, b.id)).find((other) => other !== pane);
+    const tab = next && ops.movable(state, pane.id);
     layoutMenu.replaceChildren(
-      head,
       menuGroup(
         "",
-        inSide
+        split
           ? [
+              menuRow(globalThis.t.text("workbench.tab-workspace-menus.merge-into-one-pane"), "frame", act(() => ops.mergePanes(state)), {
+                data: { layoutAction: "merge" },
+              }),
               menuRow(
-                globalThis.t.text("workbench.tab-workspace-menus.move-tab-main-area"),
+                globalThis.t.text(
+                  ops.splitDirection(state) === "row" ? "workbench.tab-workspace-menus.stack-them" : "workbench.tab-workspace-menus.side-by-side",
+                ),
+                "switch",
+                act(() => ops.turnSplit(state)),
+                { disabled: narrow, data: { layoutAction: "turn" } },
+              ),
+              menuRow(globalThis.t.text("workbench.tab-workspace-menus.equal-widths"), "columns", act(() => equalWidths(state.layout.tree!)), {
+                disabled: narrow,
+                data: { layoutAction: "equal" },
+              }),
+              menuRow(
+                globalThis.t.text("workbench.tab-workspace-menus.move-to-other-pane"),
                 "arrow",
-                () => {
-                  layoutMenu.hidePopover();
-                  workspace.plugins.moveToMain(sideTab!.id);
-                },
-                { disabled: sideTab?.kind !== "pane", data: { layoutAction: "to-main" } },
+                act(() => ops.moveTab(state, pane.id, tab!.id, next!.id)),
+                { disabled: !tab, data: { layoutAction: "move" } },
               ),
               soloRow,
             ]
           : [
-              menuRow(
-                globalThis.t.text("workbench.tab-workspace-menus.split-right"),
-                "columns",
-                act(() => workspace.ops.splitPane(workspace.state, pane.id, "right", "copy")),
-                { disabled: workspace.panes.narrow(), data: { layoutSplit: "right" } },
-              ),
-              menuRow(
-                globalThis.t.text("workbench.tab-workspace-menus.split-down"),
-                "frame",
-                act(() => workspace.ops.splitPane(workspace.state, pane.id, "bottom", "copy")),
-                { disabled: workspace.panes.narrow(), data: { layoutSplit: "bottom" } },
-              ),
-              menuRow(
-                globalThis.t.text("workbench.tab-workspace-menus.move-tab-right"),
-                "arrow",
-                () => {
-                  layoutMenu.hidePopover();
-                  workspace.plugins.moveToSide(pane.id);
-                },
-                { disabled: !workspace.ops.movable(workspace.state, pane.id), data: { layoutAction: "to-side" } },
-              ),
-              soloRow,
+              menuRow(globalThis.t.text("workbench.tab-workspace-menus.split-right"), "columns", act(() => ops.splitBeside(state, "right")), {
+                disabled: narrow,
+                data: { layoutSplit: "right" },
+              }),
+              menuRow(globalThis.t.text("workbench.tab-workspace-menus.split-down"), "frame", act(() => ops.splitBeside(state, "bottom")), {
+                disabled: narrow,
+                data: { layoutSplit: "bottom" },
+              }),
+              (solo || state.side.open) && soloRow,
             ],
       ),
-      menuGroup("", [
-        !inSide &&
-          menuRow(
-            globalThis.t.text("workbench.tab-workspace-menus.merge-into-one-pane"),
-            "minus",
-            act(() => workspace.ops.mergePanes(workspace.state)),
-            { disabled: !split, data: { layoutAction: "merge" } },
-          ),
-        menuRow(
-          globalThis.t.text(sideOpen ? "workbench.tab-workspace-menus.hide-right-side" : "workbench.tab-workspace-menus.show-right-side"),
-          "panel",
-          act(() => workspace.sidePane?.toggle()),
-          { keys: keyName("⌘\\", "Ctrl+\\"), disabled: !workspace.state.side.tabs.length, data: { layoutAction: "side" } },
-        ),
-        !inSide &&
-          menuRow(
-            globalThis.t.text("workbench.tab-workspace-menus.equal-widths"),
-            "columns",
-            act(() => equalWidths(workspace.state.layout.tree!)),
-            { disabled: !split, data: { layoutAction: "equal" } },
-          ),
-        !inSide &&
-          menuRow(
-            globalThis.t.text("workbench.tab-workspace-menus.close-pane"),
-            "x",
-            act(() => workspace.ops.closePane(workspace.state, pane.id)),
-            { disabled: !split, data: { layoutAction: "close" } },
-          ),
-      ]),
-      menuGroup(globalThis.t.text("workbench.tab-workspace-menus.go"), goTo),
     );
+    const hint = document.createElement("p");
+    hint.className = "tab-menu-hint";
+    hint.textContent = globalThis.t.text("workbench.tab-workspace-menus.or-drag-a-tab");
+    if (!narrow) layoutMenu.append(hint);
     onlyMenu(layoutMenu);
     placeMenu(layoutMenu, anchor, false);
     layoutMenu.querySelector<HTMLElement>("[role^=menuitem]:not(:disabled)")?.focus();
   };
-  return { toggleSolo, openTabMenu, openAllTabs, openPlusMenu, openSideTabMenu, openLayoutMenu, openGroupMenu, startPage };
+  return { toggleSolo, openTabMenu, openAllTabs, openPlusMenu, openLayoutMenu, openGroupMenu };
 }

@@ -116,13 +116,6 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   const words = registeredBuiltinText(scheduleManifest);
   assert.ok(words);
   const render: typeof host.render = request => runWithLocale("zh", () => runWithRegisteredText(words, () => host.render(request)));
-  const directory = render({
-    contribution_id: SCHEDULE_UI_CONTRIBUTION_ID,
-    surface: "directory",
-    model: model(),
-  });
-  assert.equal(directory, "");
-  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("schedule")}"`));
   const empty = render({
     contribution_id: SCHEDULE_UI_CONTRIBUTION_ID,
     surface: "workbench",

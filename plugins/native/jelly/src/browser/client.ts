@@ -3,7 +3,7 @@ import { escapeHtml as escapeText, localDate, mountPluginStage } from "@molis-ai
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "../refresh.js";
 import { call, isConflict, messageOf, readPages } from "./api.js";
-import { noteName } from "./markdown.js";
+import { noteName } from "../note-name.js";
 import { blankNote, clockLabel, homeZone, isoWeekday, parseClock } from "./util.js";
 import { bindPageEvents } from "./events.js";
 import { noteMarks, period, renderCalendar, renderCategories, renderHeader, renderNotes, renderPanel } from "./views.js";

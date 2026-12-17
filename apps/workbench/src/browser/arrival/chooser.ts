@@ -105,6 +105,8 @@ function mountChooser(assistant: ReturnType<typeof createAssistant>) {
       row = id ? rowOf(id) : null;
     const context = $(".bar-start", bar);
     const enter = $('[data-act="enter"]', bar);
+    enter.classList.toggle("mw-btn--primary", !!row);
+    enter.classList.toggle("mw-btn--secondary", !row);
     if (!id || !row) {
       context.innerHTML =
         '<div class="mw-bar-context" data-slot="bar-context"><span class="mw-bar-context__mark"><svg aria-hidden="true"><use href="#icon-search"></use></svg></span><span class="mw-bar-context__text"><strong></strong><small></small></span></div>';

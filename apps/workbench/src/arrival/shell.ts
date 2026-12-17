@@ -4,7 +4,7 @@ import { ACCOUNT_CLIENT_SCRIPT } from "../scripts/account.js";
 import { t as uiText, escapeHtml, icon, renderEmpty, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT, renderCaption, renderIconSprite, renderWordmark, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { homePluginSideTabs } from "../home-plugin-navigation.js";
-import { renderSidePanel, renderSideStrip, SIDE_PANEL_SCRIPT, SIDE_PANEL_STYLES } from "../side-panel.js";
+import { renderSidePanel, renderSideTools, SIDE_PANEL_SCRIPT, SIDE_PANEL_STYLES } from "../side-panel.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge, renderWorkbenchDocument } from "../document-shell.js";
 import { createWorkbenchLocale } from "../i18n.js";
 import { renderInlinePageText, renderLanguageHead, type InlinePageText } from "../language-resource.js";
@@ -77,25 +77,27 @@ function caption() {
 export function createArrivalShell(p: ArrivalShellPrimitives) {
   const { escapeHtml, icon } = p;
 
-  function tools(options: ArrivalTitlebarOptions, sideStrip: string): string {
+  function tools(options: ArrivalTitlebarOptions, sideTools: string): string {
     const link = (path: string, glyph: PluginIconName, label: string, aria: string) =>
       `<a class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" href="${path}" aria-label="${escapeHtml(aria)}">${icon(glyph)}<span data-slot="button-label">${escapeHtml(label)}</span></a>`;
     const theme = options.theme
-      ? `<span class="arrival-theme"><button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" id="cx-theme" aria-label="${uiText("workbench.shell.switch-theme")}">${icon("switch")}<span data-slot="button-label">${uiText("workbench.shell.switch-theme")}</span></button></span>` : "";
-    const global = options.tools === false ? "" : `<span class="arrival-global">${link("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"), uiText.text("workbench.shell.open-capabilities"))}${link("/settings/appearance", "settings", uiText.text("workbench.shell.settings"), uiText.text("workbench.shell.open-system-settings"))}${sideStrip}</span>`;
+      ? `<span class="arrival-theme">${["light", "dark"].map(value =>
+        `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-theme-option="${value}" aria-label="${uiText("workbench.shell.switch-theme")}">${icon("switch")}<span data-slot="button-label">${uiText("workbench.shell.switch-theme")}</span></button>`).join("")}</span>`
+      : "";
+    const global = options.tools === false ? "" : `<span class="arrival-global">${link("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"), uiText.text("workbench.shell.open-capabilities"))}${link("/settings/appearance", "settings", uiText.text("workbench.shell.settings"), uiText.text("workbench.shell.open-system-settings"))}${sideTools}</span>`;
     const account = options.account ? `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-account-link aria-label="${uiText("workbench.shell.account")}">${icon("user")}<span data-slot="button-label" data-personal-name>${uiText("workbench.shell.not-signed")}</span></button>` : "";
     return `<nav class="arrival-tools" aria-label="${uiText("workbench.shell.everywhere")}">${theme}${account}${global}</nav>`;
   }
 
   /** The titlebar: the mark and its wordmark, the caption on the chooser, and what is within reach on the right. */
-  function titlebar(options: ArrivalTitlebarOptions, sideStrip: string): string {
+  function titlebar(options: ArrivalTitlebarOptions, sideTools: string): string {
     const drag = ' data-tauri-drag-region="deep"';
-    return `<header class="arrival-titlebar" data-region="titlebar"${drag}><span class="arrival-brand"${drag}>${icon("brand")}${renderWordmark()}</span>${options.caption ? caption() : ""}<span class="arrival-spacer"${drag}></span>${tools(options, sideStrip)}</header>`;
+    return `<header class="arrival-titlebar" data-region="titlebar"${drag}><span class="arrival-brand"${drag}>${icon("brand")}${renderWordmark()}</span>${options.caption ? caption() : ""}<span class="arrival-spacer"${drag}></span>${tools(options, sideTools)}</header>`;
   }
 
   /** The bar: three blocks on the desk. The center is a whole element (the Assistant's island, or a status). */
   function bar(options: { kind: string; start?: string; center?: string; end?: string }): string {
-    return `<div class="workbench-bar arrival-bar" data-dock data-bar="${escapeHtml(options.kind)}" aria-label="${uiText("workbench.shell.bottom-bar")}"><div class="bar-start">${options.start ?? ""}</div>${options.center ?? '<div class="bar-center"></div>'}<div class="bar-end">${options.end ?? ""}</div></div>`;
+    return `<div class="workbench-bar arrival-bar" data-bar="${escapeHtml(options.kind)}" aria-label="${uiText("workbench.shell.bottom-bar")}"><div class="bar-start">${options.start ?? ""}</div>${options.center ?? '<div class="bar-center"></div>'}<div class="bar-end">${options.end ?? ""}</div></div>`;
   }
 
   function document(options: ArrivalDocumentOptions): string {
@@ -103,7 +105,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
     const sideViews = { projectTools: false, tasks: options.titlebar.tools !== false && options.titlebar.tasks === true };
     const hasSide = sideTabs.length > 0 || sideViews.tasks;
     const side = hasSide ? renderSidePanel(p, sideTabs, sideViews) : "";
-    const sideStrip = hasSide ? renderSideStrip(p, sideTabs, sideViews) : "";
+    const sideTools = hasSide ? renderSideTools(sideTabs, sideViews) : "";
     const appearance = p.appearance?.current();
     return `<!doctype html>
 <html lang="${p.htmlLang()}">
@@ -121,7 +123,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
 <body${p.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="arrival-page immersive-workbench" data-arrival="${options.screen}"${options.bodyAttrs ?? ""}>
   ${p.renderIconSprite()}
   <div class="arrival" data-workspace data-screen="${options.screen}">
-    ${titlebar(options.titlebar, sideStrip)}
+    ${titlebar(options.titlebar, sideTools)}
     ${options.stage}
     ${options.bar}
     ${side}

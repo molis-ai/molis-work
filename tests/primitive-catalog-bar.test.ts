@@ -38,9 +38,9 @@ test("RAC-80/81: the bar specimen draws the plugin directory with the sample pro
   for (const id of BACKBONE) assert.ok(bright.includes(id), `${id} is the backbone and stays bright`);
   for (const id of bright) assert.ok(enabled.has(id), `${id} is bright because the sample project has it enabled`);
   // The plugin studio is the platform's framed surface (47-1 C), in every project: the rail never draws it as a tile, and the
-  // switcher's head carries it as its own 创作台 button (renderPickerExtend), read from its declaration.
+  // panel carries it as its own row (renderPickerExtend), read from its declaration.
   assert.ok(!tiles(html).includes(studio.manifest.plugin_uuid), "the plugin studio is not a rail tile");
-  assert.match(html, new RegExp(`class="[^"]*plugin-picker-extend-btn[^"]*"[^>]*data-plugin-id="${studio.manifest.plugin_uuid}"[^>]*data-work-surface-open="${BUILDER_PLUGIN_ID}"`), "the studio is the picker's 创作台 button");
+  assert.match(html, new RegExp(`data-plugin-id="${studio.manifest.plugin_uuid}"[^>]*data-work-surface-open="${BUILDER_PLUGIN_ID}"`), "the studio is the picker's 创作台 button");
   for (const id of enabled) if (directory.includes(id)) assert.ok(bright.includes(id), `${id} is an enabled directory plugin and is drawn bright`);
   assert.deepEqual(grey.slice().sort(), directory.filter(id => !enabled.has(id)).sort(),
     "the grey cells are exactly the directory's plugins the sample project has not added");

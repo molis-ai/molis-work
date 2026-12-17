@@ -81,7 +81,7 @@ export function pageMountSelection(owner: RuntimeStageOwner, mount: UiSurfaceDes
   const { manifest } = owner.entry, { descriptor } = owner.view;
   const { surface_id: surface, target_slot_id } = mount;
   const reader = stageObjectAction(manifest);
-  const slot = target_slot_id === "workbench.directory" ? "navigator" : target_slot_id === "workbench.side" ? "side" : undefined;
+  const slot = target_slot_id === "workbench.side" ? "side" : undefined;
   const candidates = (manifest.ui.views ?? []).filter(view => view.slot === slot
     && (view.contribution_id ?? manifest.plugin_uuid + "." + view.view_id) === descriptor.contribution_id);
   const selected = slot ? candidates.find(view => view.view_id === surface) ?? (candidates.length === 1 ? candidates[0] : undefined)
@@ -95,11 +95,10 @@ export function pageMountSelection(owner: RuntimeStageOwner, mount: UiSurfaceDes
   return { view_id: viewId ?? selected?.view_id, surfaceSlotSource, objectPresentation };
 }
 
-export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string } | { directory: string }): PageSelection {
+export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string }): PageSelection {
   const release = installedPageRelease(record);
-  const directory = panel && "directory" in panel;
-  const selected = directory ? { surface: panel.directory, view_id: undefined } : panel ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
-  const slot = directory ? "workbench.directory" : panel ? "workbench.side" : "workbench.main";
+  const selected = panel ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
+  const slot = panel ? "workbench.side" : "workbench.main";
   const mount = owner.view.descriptor.surfaces?.find(surface => surface.surface_id === selected?.surface
     && surface.target_slot_id === slot && surface.format === "declarative-html");
   if (!mount || owner.scope !== (project_id === null ? "home" : "project") || !sameInstalledRelease(release, owner.installation)) throw refused();

@@ -167,6 +167,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   assert.equal(await browser.evaluate("!!document.querySelector('[data-work-task-float]')"), true, "the card stays beside the conversation");
   await browser.click("[data-work-task-float] [data-subtask-close]"); await browser.waitFor("!document.querySelector('[data-work-task-float]')");
   await browser.click("[data-assistant-panel-close]");
+  assert.equal(await browser.evaluate("document.querySelector('[data-assistant-panel]').hidden"), true, "minimize closes the parent before the reply arrives");
   followUp.resolve();
   let updates: AssistantNotice[] = [];
   for (const end = Date.now() + 15_000; Date.now() < end;) {

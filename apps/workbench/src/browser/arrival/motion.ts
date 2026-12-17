@@ -4,9 +4,9 @@ export interface ArrivalMotion {
   arrive(element: Element | null, frames: Keyframe[], options: KeyframeAnimationOptions): Animation | null;
   cascade(elements: Element[], options: { delay: number; step: number }): void;
   mountCaption(element: Element | null): void;
-  typeWordmark(element: Element | null, options: { pace: "ritual" | "quick"; delay: number; onDone?: () => void }): { skip(): void } | null;
+  typeWordmark(element: Element | null, options: { pace: "ritual" | "quick"; delay?: number; onDone?: () => void }): { skip(): void } | null;
   settleWordmark(element: Element | null): void;
-  flyTo(from: Element, to: Element, options: { duration: number }): Promise<unknown>;
+  flyTo(from: Element, to: Element, options?: { duration: number }): Promise<unknown>;
 }
 
 declare global {

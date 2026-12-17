@@ -133,12 +133,6 @@
     "feed.sources.choose-account-connection": "アカウント連携を選択",
     "feed.sources.choose-account-source-saves-once": "このソースで使うアカウントを選ぶとすぐに保存されます。",
     "feed.sources.choose-source-follow": "購読したいコンテンツのソースを選んでください。",
-    "feed.sources.count-count": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} 件のソース"
-      }
-    },
     "feed.sources.source-deleted-history-kept": "ソースを削除し、取得を停止しました。既存のメッセージと実行履歴は残ります。同じソースを再度追加すると戻りますが、定期取得とアカウントは設定し直してください。",
     "feed.sources.delete-source-together-its-local-messages-materials-inbox": "このソースと、ローカルのメッセージ・資料・Inboxへの参照・実行履歴をまとめて削除しますか？削除するとMolis Workから復元できません。",
     "feed.sources.latest-updates-all-sources": "すべてのソースの最新情報",
@@ -189,7 +183,6 @@
     "feed.stage.read": "既読",
     "feed.ui.account-connection": "使用するアカウント連携",
     "feed.ui.account-source": "アカウント / ソース",
-    "feed.ui.accounts": "アカウント",
     "feed.ui.accounts-connected-sources-pull-schedules": "アカウント、連携ソース、取得スケジュール",
     "feed.ui.active": "有効",
     "feed.ui.add-inbox": "Inboxに追加",
@@ -240,12 +233,6 @@
         "other": "{count} 件"
       }
     },
-    "feed.ui.count-count-3": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} 件のソース"
-      }
-    },
     "feed.ui.count-count-4": {
       "plural_arg": "count",
       "forms": {
@@ -291,7 +278,6 @@
     "feed.ui.full-message-source-existing-materials-remain-linked": "メッセージ全文、ソース、既存の資料の関連付けはそのまま残ります",
     "feed.ui.full-messages-remain-feed-view-only-checking-source": "メッセージ全文はFeedに保存されたままです。ここはソース確認専用の表示です。",
     "feed.ui.git-hub-accounts-managed-settings-connectors-feed-uses": "GitHubアカウントは「設定 › サービス連携」で管理されます。Feedは同じ連携を使って通知を取得します。",
-    "feed.ui.go-up-one-level": "1つ上へ戻る",
     "feed.ui.goal-uses-message-traceable-input": "目標では、このメッセージがたどれる参考ソースとして紐付きます",
     "feed.ui.hidden-default-list-restore-status-filter": "通常の一覧には表示されませんが、状態の絞り込みから元に戻せます",
     "feed.ui.hourly": "1時間ごと",
@@ -308,7 +294,6 @@
     "feed.ui.keyword": "キーワード",
     "feed.ui.kind": "種類",
     "feed.ui.label": "オン",
-    "feed.ui.last": "前回",
     "feed.ui.last-24-hours": "過去24時間",
     "feed.ui.last-30-days": "過去30日間",
     "feed.ui.last-7-days": "過去7日間",
@@ -336,17 +321,14 @@
     "feed.ui.messages-will-appear-here-after-first-pull": "メッセージがまだありません。初回取得後にここへ表示されます",
     "feed.ui.mode": "モード",
     "feed.ui.my-sources": "マイソース",
-    "feed.ui.needs-attention": "要対応",
     "feed.ui.needs-attention-2": "確認が必要です",
     "feed.ui.new-capture-rule": "収集ルールを追加",
     "feed.ui.newest-first": "新しい順",
-    "feed.ui.next": "次回",
     "feed.ui.next-pull": "次回の取得",
     "feed.ui.no-capture-rules-yet-add-one-below-right": "収集ルールがまだありません。Feedのまま下からすぐ追加できます。",
     "feed.ui.no-manageable-sources-yet": "管理できるソースがまだありません",
     "feed.ui.no-run-history-yet": "実行履歴がまだありません",
     "feed.ui.no-source-messages-yet": "このソースのメッセージがまだありません",
-    "feed.ui.no-sources-match-these-filters": "条件に一致するソースがありません",
     "feed.ui.no-sources-yet": "ソースがまだありません",
     "feed.ui.not-ignored": "無視以外",
     "feed.ui.oldest-first": "古い順",
@@ -369,7 +351,6 @@
     "feed.ui.promoted": "目標に変換済み",
     "feed.ui.promoted-goal": "目標に変換済み",
     "feed.ui.provider-manages-addresses-account-identity-only-non-secret": "アドレスとサインイン情報は「設定 › サービス連携」で管理されます。ここでは取得設定のみ保存します",
-    "feed.ui.public-feeds": "公開Feed",
     "feed.ui.public-source": "公開ソース",
     "feed.ui.pull-completed": "取得完了",
     "feed.ui.pull-failed": "取得失敗",
@@ -418,8 +399,6 @@
     "feed.ui.source-2": "ソース別",
     "feed.ui.source-address-account": "ソースのURLまたはアカウント",
     "feed.ui.source-details": "ソース詳細",
-    "feed.ui.source-filters": "ソースの絞り込み",
-    "feed.ui.source-list": "ソース一覧",
     "feed.ui.source-messages": "ソースのメッセージ",
     "feed.ui.source-name": "ソース名",
     "feed.ui.source-paused": "ソースは一時停止中です",

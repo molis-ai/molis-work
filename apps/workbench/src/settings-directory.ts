@@ -19,19 +19,19 @@ function localeSwitchHref(locale: import("./i18n.js").WebLocalePreference, nextP
   return `/locale?lang=${locale}&next=${encodeURIComponent(nextPath)}`;
 }
 
-/** Personal identity and login entry stay inside main's project menu, followed by capabilities and settings. */
+/**
+ * The rows the 你 circle's menu carries above the account's own (browser/account-menu.ts puts them there): 通知 with how many want
+ * a hand, 记忆, 能力 and 设置.
+ */
 export function renderPersonalMenuItems(primitives: SettingsDirectoryPrimitives, appearance = false): string {
   const { icon } = primitives;
-  return `<div class="navigator-personal" data-personal-menu>
-    <button class="personal-account" type="button" data-account-link aria-label="${uiText("workbench.settings-directory.account")}">
-      <span class="personal-account-avatar" aria-hidden="true">${icon("user")}</span>
-      <span class="personal-account-copy"><strong data-personal-name>${uiText("workbench.settings-directory.not-signed")}</strong><small data-personal-status>${uiText("workbench.settings-directory.local-space")}</small></span>
-    </button>
-    <button class="immersive-plugin-link account-global-item" type="button" data-unified-account-link aria-label="${uiText("workbench.settings-directory.molis-account")}" title="${uiText("workbench.settings-directory.molis-account")}">${icon("user")}<span data-unified-account-name>${uiText("workbench.settings-directory.molis-account")}</span></button>
-    <a class="immersive-plugin-link account-global-item" href="__SYSTEM_CAPABILITIES__" data-capabilities-open aria-label="${uiText("workbench.settings-directory.open-capabilities")}" title="${uiText("workbench.settings-directory.capabilities")}">${icon("sparkles")}<span>${uiText("workbench.settings-directory.capabilities")}</span></a>
-    <button class="immersive-plugin-link account-global-item personal-settings" type="button" data-plugin-id="settings" data-directory-open="settings" aria-label="${uiText("workbench.settings-directory.open-global-settings")}" title="${uiText("workbench.settings-directory.settings")}">${icon("settings")}<span>${uiText("workbench.settings-directory.settings")}</span></button>
-    ${appearance ? `<button class="immersive-plugin-link account-global-item" type="button" data-appearance-restore>${icon("settings")}<span>${uiText("workbench.settings-directory.restore-built-appearance")}</span></button>` : ""}
-  </div>`;
+  const row = (tag: "a" | "button", glyph: PluginIconName, label: string, attrs: string, after = "") =>
+    `<${tag}${tag === "button" ? ' type="button"' : ""} class="mw-menu__item" ${attrs}>${icon(glyph)}<span>${label}</span>${after}</${tag}>`;
+  return row("button", "bell", uiText("workbench.account-bar.notices"), "data-bar-notices", `<b class="mw-account-count" data-bar-notices-count hidden></b>`)
+    + row("a", "note", uiText("workbench.bar.memory"), `href="/settings/memory"`)
+    + row("a", "sparkles", uiText("workbench.kit.title"), `href="__SYSTEM_CAPABILITIES__" data-capabilities-open`)
+    + row("button", "settings", uiText("workbench.account-bar.settings"), `data-plugin-id="settings" data-directory-open="settings"`)
+    + (appearance ? row("button", "undo", uiText("workbench.settings-directory.restore-built-appearance"), "data-appearance-restore") : "");
 }
 
 export function renderSettingsNav(
@@ -53,7 +53,6 @@ export function renderSettingsNav(
     listAttrs: { "data-settings-directory-nav": true },
     body: groups.map(({ group, sections }) => `${labelled ? `<p class="settings-directory-group" aria-hidden="true">${escapeHtml(group)}</p>` : ""}${sections.map((section) => renderDirectoryRow({
       title: section.label,
-      icon: section.icon,
       density: "compact",
       current: section.id === preset,
       attrs: { "data-settings-section": section.id,
@@ -71,30 +70,22 @@ export function renderSettingsDirectorySection(
   shown?: readonly string[],
   dynamicPlugins: readonly DynamicPluginSettingsNavItem[] = [],
 ): string {
-  const { icon } = primitives;
   const formOwners = new Map(dynamicPlugins.filter(item => item.kind === "entries").map(item => [item.section_id, item.plugin_id]));
-  return `<section class="plugin-section is-expanded" data-plugin-section="settings" data-plugin-expanded="true" hidden>
-    <div class="immersive-plugin-link" aria-hidden="true">${icon("settings")}<span>${uiText("workbench.settings-directory.settings")}</span></div>
-    <div class="plugin-section-body">
+  return `<section class="settings-directory" data-plugin-section="settings" hidden>
       <div class="mw-toggle-group settings-scope-switch settings-scope-switch--drawer" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><button class="mw-toggle is-current" type="button" data-directory-open="settings" aria-pressed="true">${uiText("workbench.settings-navigation.scope-global")}</button><button class="mw-toggle" type="button" data-directory-open="project-settings" aria-pressed="false">${uiText("workbench.settings-navigation.scope-project")}</button></div>
       <div class="settings-nav-filter settings-nav-filter--drawer"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
       ${renderSettingsNav(primitives, groupedGlobalSettingsSections(shown, dynamicPlugins), "appearance", "workbench.settings-directory.system-settings", "settings", formOwners)}
       <p class="settings-nav-empty" data-settings-nav-empty hidden>${uiText("workbench.settings-navigation.no-matching-settings")}</p>
-    </div>
   </section>`;
 }
 
 /** Project settings directory: all platform project settings sections are always listed, regardless of installed plugins (H3, PEQ-01). */
 export function renderProjectSettingsDirectorySection(primitives: SettingsDirectoryPrimitives): string {
-  const { icon } = primitives;
-  return `<section class="plugin-section is-expanded" data-plugin-section="project-settings" data-plugin-expanded="true" hidden>
-    <div class="immersive-plugin-link" aria-hidden="true">${icon("settings")}<span>${uiText("workbench.settings-directory.project-settings")}</span></div>
-    <div class="plugin-section-body">
+  return `<section class="settings-directory" data-plugin-section="project-settings" hidden>
       <div class="mw-toggle-group settings-scope-switch settings-scope-switch--drawer" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><button class="mw-toggle" type="button" data-directory-open="settings" aria-pressed="false">${uiText("workbench.settings-navigation.scope-global")}</button><button class="mw-toggle is-current" type="button" data-directory-open="project-settings" aria-pressed="true">${uiText("workbench.settings-navigation.scope-project")}</button></div>
       <div class="settings-nav-filter settings-nav-filter--drawer"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
       ${renderSettingsNav(primitives, [{ group: "", sections: PLATFORM_PROJECT_SETTINGS_REGISTRY.flatMap(section => "row" in section ? [{ id: section.id, icon: section.row.icon, label: projectSettingsLabel(section.id) }] : []) }], "general", "workbench.settings-directory.project-settings", "project-settings")}
       <p class="settings-nav-empty" data-settings-nav-empty hidden>${uiText("workbench.settings-navigation.no-matching-settings")}</p>
-    </div>
   </section>`;
 }
 

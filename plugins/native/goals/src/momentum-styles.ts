@@ -170,7 +170,6 @@ export const GOALS_MOMENTUM_STYLES = `
     .workspace[data-workspace-mode="focus"] > .goal-momentum { display: none !important; }
     .workspace[data-workspace-mode="graph"] > .goal-momentum { display: grid; grid-row: 1 / -1; }
     body[data-desktop-shell="true"] .workspace[data-workspace-mode="graph"] .goal-momentum .graph-toolbar-copy { display: none; }
-    .tree-pane[data-navigator-view="graph"] .goal-list-view { display: block; }
   }
 
   @media (max-width: 760px) {
@@ -282,7 +281,6 @@ export const GOALS_MOMENTUM_STYLES = `
     html[data-density="compact"] body[data-board-view] .navigator-project { padding: 8px 12px 8px; gap: 4px; }
     html[data-density="compact"] body[data-board-view] .navigator-project-primary { gap: 8px; }
     html[data-density="compact"] body[data-board-view] .navigator-project-primary > strong { font-size: 13px; }
-    html[data-density="compact"] body[data-desktop-shell="true"][data-board-view] .tree-pane { grid-template-rows: auto 30px auto minmax(0, 1fr) 32px; }
     html[data-density="compact"] body[data-desktop-shell="true"][data-board-view] .desktop-pane-header--navigator { min-height: 30px; padding-inline: 12px; }
     html[data-density="compact"] body[data-desktop-shell="true"][data-board-view] .goal-document { padding: 12px 16px 32px; }
   }

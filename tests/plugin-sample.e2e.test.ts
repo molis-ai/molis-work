@@ -1,3 +1,4 @@
+import { copyTabBeside, moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -140,7 +141,7 @@ test("129-2 the installed sample keeps all notes across the first cursor, creati
   }
 });
 
-test("91B-0a the packed sample opens both side tabs, follows its own notes and withdraws the tabs when disabled", sandboxTimeout, async t => {
+test("91B-0a the packed sample opens both side tools, follows its own notes and withdraws the tools when disabled", sandboxTimeout, async t => {
   const h = await openTestHome(t);
   const project = await createPackageProject(h, "Side views");
   const sample = fileURLToPath(new URL("../examples/plugin-sample/", import.meta.url));
@@ -155,7 +156,7 @@ test("91B-0a the packed sample opens both side tabs, follows its own notes and w
     const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
       on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const url = h.origin + "/projects/" + project.project_id + "/?openPlugin=" + plugin_id;
-    const tab = (view: string) => `[data-side-tabs] [role=tab][data-side-plugin="${plugin_id}/${view}"]`;
+    const tab = (view: string) => `[data-side-tool][data-side-plugin="${plugin_id}/${view}"]`;
     const side = (view: string) => pluginFrameBrowser(t, driver, plugin_id, `[data-side-body="plugin:${plugin_id}/${view}"] iframe`);
     const tabs = `[...document.querySelectorAll('${tab("checklist")},${tab("detail")}')].map(tab => tab.dataset.sidePlugin)`;
     const gone = `${tabs}.length === 0 && !document.querySelector('[data-side-body^="plugin:${plugin_id}/"] iframe')`;
@@ -181,8 +182,7 @@ test("91B-0a the packed sample opens both side tabs, follows its own notes and w
     await stage.waitFor("document.querySelectorAll('li input').length === 2");
     const ids = await stage.evaluate<string[]>("[...document.querySelectorAll('li input')].map(input => input.value)");
     assert.notEqual(ids[0], ids[1]);
-    await page.click("[data-side-ear]");
-    await page.click(tab("detail"));
+    await openSideTool(page, `plugin:${plugin_id}/detail`);
     const detail = await side("detail");
     for (const id of [ids[0], ids[1], ids[0]]) {
       await stage.click(`input[value="${id}"]`);
@@ -194,13 +194,11 @@ test("91B-0a the packed sample opens both side tabs, follows its own notes and w
     await stage.click("[data-open]");
     await tool.waitFor("document.querySelector('[data-pending]:checked') && document.querySelector('li[hidden][data-dimmed]')");
     assert.equal(await tool.evaluate(`localStorage.getItem("pending:side:${plugin_id}/checklist")`), "1");
-    await page.click("[data-layout-open]");
-    await page.click("[data-layout-split=right]");
+    await copyTabBeside(page);
     const right = await pluginFrameBrowser(t, driver, plugin_id, undefined,
       `[data-tab-pane]:nth-of-type(2) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin_id}"]`);
     await right.waitFor("document.querySelectorAll('li input').length === 2");
-    await page.click("[data-layout-open]");
-    await page.click("[data-layout-action=to-side]");
+    await moveTabToSide(page);
     const moved = await pluginFrameBrowser(t, driver, plugin_id, undefined,
       `#side-panel [data-side-pane-tab] > [data-pane-tab] > iframe[data-plugin-frame="${plugin_id}"]`);
     await moved.waitFor("document.querySelectorAll('li input').length === 2");
@@ -213,8 +211,7 @@ test("91B-0a the packed sample opens both side tabs, follows its own notes and w
       { plugin_id, expected_installation: projectInstallation(disabled) });
     await page.wait(tabs + ".length === 2");
     assert.deepEqual(await page.evaluate(tabs), expected);
-    await page.click("[data-side-ear]");
-    await page.click(tab("checklist"));
+    await openSideTool(page, `plugin:${plugin_id}/checklist`);
     await tool.waitFor("document.querySelectorAll('li').length === 2");
     await project.uninstall(plugin_id);
     await page.wait(gone);

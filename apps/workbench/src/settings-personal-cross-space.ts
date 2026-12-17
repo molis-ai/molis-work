@@ -52,10 +52,6 @@ export function renderPersonalCrossSpaceSection(): string {
     ${renderSettingsSection({ title: uiText.text("workbench.cross-space.ways-title"), body: ways })}
     ${renderSettingsSection({ title: uiText.text("workbench.cross-space.list-title"), body: listBody })}
     <p class="up-foot-note">${icon("link")}<span>${escapeHtml(uiText.text("workbench.cross-space.refs-note"))}</span></p>
-    <div class="mw-toast up-toast" data-cross-space-toast role="status" aria-live="polite" hidden>
-      <span data-cross-space-toast-text></span>
-      <button type="button" class="mw-toast__action" data-cross-space-toast-undo>${escapeHtml(uiText.text("workbench.cross-space.restore"))}</button>
-    </div>
   </section>`;
 }
 
@@ -86,6 +82,5 @@ export const PERSONAL_CROSS_SPACE_STYLES = `
 .up-empty-dashed{border:1px dashed var(--line-strong,var(--line));border-radius:var(--r-card);padding:24px 18px;text-align:center;display:grid;justify-items:center;gap:6px}
 .up-empty-dashed .mw-empty__title{font-size:var(--type-section-size,15px);color:var(--ink)}
 .up-empty-dashed .mw-empty__body{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);max-width:42ch}
-.up-toast{margin-top:12px}
 @media(max-width:640px){.up-ways{grid-template-columns:minmax(0,1fr)}.up-ways-mid{transform:rotate(90deg)}}
 `;

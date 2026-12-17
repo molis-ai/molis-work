@@ -162,7 +162,6 @@ export const PAGE_STATE_OWNERS = {
       "apps/workbench/src/browser/mainline-switcher.ts",
       "apps/workbench/src/browser/work-item-page.ts",
       "apps/workbench/src/browser/work-item-contents.ts",
-      "apps/workbench/src/browser/shell/top-corner.ts",
     ],
     state: "The current project's mainline work-item selection, switcher list, per-item counts, and 「放进事项」 picker dialog.",
   },
@@ -578,12 +577,12 @@ export const DOM_EVENTS = [
   {
     name: "molis:side-open", kind: "request", owner: "side-panel", on: "document", cancelable: true,
     detail: "{ tab, view?, target?, focus? }",
-    summary: "Open the side panel on a tab (files, browser, a plugin view) with a target. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
+    summary: "Open a block of the right column (files, browser, a plugin view) with a target. A panel that takes it calls preventDefault(); same-origin frames post the same as a message.",
   },
   {
     name: "molis:side-shown", kind: "announcement", owner: "side-panel", on: "document",
     detail: "{ tab, target, open }",
-    summary: "A tab of the side panel is now shown (or the panel closed); the tab's owner loads what it was asked to show.",
+    summary: "One block of the right column came into sight, was asked for again with a target, or left it (open); its owner loads what it was asked to show.",
   },
   {
     name: "molis:skill-pick-open", kind: "request", owner: "skill-picks", on: "document", cancelable: true,

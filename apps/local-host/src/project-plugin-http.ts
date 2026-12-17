@@ -320,15 +320,14 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     assertStageInstallation("project", current(), expected ?? installedStageIdentity("project", record));
     const platform = installed.platformFor(pluginId);
     const entry = manifest && { manifest };
-    const viewId = url.searchParams.get("side"), directory = url.searchParams.get("directory");
-    if (directory !== null && (viewId !== null || !projection)) throw new ActionError("actions.input_invalid", "Invalid page surface", { text_key: "common.error.invalid" });
+    const viewId = url.searchParams.get("side");
     const side = entry && viewId !== null ? runtimeSideView(platform, entry, viewId) : undefined;
     const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : side?.owner;
     if (!owner) throw new ActionError("actions.provider_changed", "Stage instance changed", { text_key: "workbench.project.error.plugin-changed" });
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? "web-user", projectId: options.projectId,
       prefix, release, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner,
-        side && viewId !== null ? { view_id: viewId, surface: side.mount.surface } : directory !== null ? { directory } : undefined) });
+        side && viewId !== null ? { view_id: viewId, surface: side.mount.surface } : undefined) });
     if (projection) {
       sendLocalWebJson(response, 200, document);
       return true;

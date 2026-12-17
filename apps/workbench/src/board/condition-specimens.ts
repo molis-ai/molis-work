@@ -20,7 +20,7 @@ const params = (say: Say): readonly BoardFrameParam[] => [
   ["text", say("workbench.condition-specimens.body-language"), [["zh", "中文"], ["en", "English"], ["mixed", say("workbench.condition-specimens.mixed")]]],
   ["kind", say("workbench.settings-sync-comparison.content"), [["code", say("workbench.condition-specimens.programming")], ["prose", say("workbench.condition-specimens.non-programming")]]],
   ["font", say("workbench.env.font"), [["system", say("workbench.client-render.system")], ["fallback", say("workbench.condition-specimens.fallback-only-simulated")]]],
-  ["copy", say("workbench.condition-specimens.copy-result"), [["ok", say("workbench.navigation-specimens.ok")], ["fail", say("workbench.condition-specimens.fails-simulated")]]],
+  ["copy", say("workbench.condition-specimens.copy-result"), [["ok", say("workbench.condition-specimens.ok")], ["fail", say("workbench.condition-specimens.fails-simulated")]]],
   ["width", say("workbench.condition-specimens.container"), [["760", say("workbench.condition-specimens.wide-window")], ["420", say("workbench.condition-specimens.one-split-pane")], ["360", say("workbench.account-management.phone")]]],
 ];
 

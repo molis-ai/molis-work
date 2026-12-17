@@ -18,9 +18,9 @@ export interface BuilderUiModel { readonly primitives?: { text(value: string, va
 /** The studio's place in the workbench: its own entry in the plugin list and its stage. */
 export const builderUiContribution: UiContribution<BuilderUiModel | null> = {
   descriptor: { contribution_id: BUILDER_UI_ID, kind: 'primary-page', label: '插件创作工作台',
-    surfaces: [{ surface_id: 'directory', target_slot_id: 'workbench.directory', format: 'declarative-html' }, { surface_id: 'workbench', target_slot_id: 'workbench.main', format: 'declarative-html' }], slots: [] },
+    surfaces: [{ surface_id: 'workbench', target_slot_id: 'workbench.main', format: 'declarative-html' }], slots: [] },
   render: request => {
     const primitives = request.model?.primitives;
-    return request.surface === 'directory' ? '' : renderStudioStage(primitives && ((key, values) => primitives.text(key, values)));
+    return renderStudioStage(primitives && ((key, values) => primitives.text(key, values)));
   },
 };

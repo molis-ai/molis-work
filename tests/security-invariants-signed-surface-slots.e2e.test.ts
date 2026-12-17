@@ -166,8 +166,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   assert.ok(retired.status === 403 || retired.status === 409, "an old page or activation cannot read after the original install restarts");
   assert.doesNotMatch(await retired.text(), new RegExp(title, "u"));
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
-  await b.click("[data-plugin-picker-toggle]");
-  await b.click('[data-plugin-picker-popover] [data-work-surface-open="' + surfaceId + '"]');
+  await b.click("[data-bar-menu=plugins]");
+  await b.click('[data-bar-panel=plugins] [data-work-surface-open="' + surfaceId + '"]');
   await b.waitFor(`${one(area)}?.textContent.includes('暂时读不到') && !${one(content)}`, 15_000);
   assert.deepEqual(await b.evaluate(`[document.querySelectorAll(${JSON.stringify(stage)}).length, document.querySelectorAll(${JSON.stringify(frames)}).length]`), [1, 1],
     "the switcher reopens the same single original stage");
@@ -183,8 +183,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   assert.deepEqual(ownerRow(), [entry.status, entry.revision], "reopening from the Inbox does not write the owner's row either");
   assert.deepEqual(handling(), ["open", entry.revision], "the platform records the reopening");
   await b.reloadPage();
-  await b.click("[data-plugin-picker-toggle]");
-  await b.click('[data-plugin-picker-popover] [data-work-surface-open="' + surfaceId + '"]');
+  await b.click("[data-bar-menu=plugins]");
+  await b.click('[data-bar-panel=plugins] [data-work-surface-open="' + surfaceId + '"]');
   await b.waitFor(`${one(content)}?.innerText.includes(${JSON.stringify(title)})`, 15_000);
 });
 

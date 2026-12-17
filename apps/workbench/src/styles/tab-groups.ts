@@ -1,7 +1,7 @@
 /**
- * Tab groups on the desk (specs/plugin-tab-groups): each group is a tinted run in its colour — a plugin's catalog hue,
- * or the colour a person chose — holding its tabs; the current tab is still a small piece of the sheet. Appended after
- * the Soft Workbench final layer, so it wins over the generic tab rules only inside groups.
+ * Tab groups in the strip (specs/plugin-tab-groups). A plugin's own pages stand together without a mark: a tab's glyph and name
+ * say enough (decision 101). A group a person made carries its name in the colour they chose, a folded one its count. Appended
+ * after the Soft Workbench final layer, so it wins over the generic tab rules only inside groups.
  */
 const WORKBENCH = "body.immersive-workbench";
 const GROUP_IN = ".tab-group:is([data-plugin-group], [data-tab-group])";
@@ -10,32 +10,11 @@ const GROUP = `${WORKBENCH} .tab-strip ${GROUP_IN}`;
 export const TAB_GROUP_STYLES = `
   ${WORKBENCH} .tab-strip .tab-scroll { gap: 6px; }
   ${WORKBENCH} .tab-strip .tab-item[data-tab-kind="plugin"]:not([data-pinned]) { width: max-content; flex-shrink: 0; }
-  ${GROUP} {
-    --group-wash: color-mix(in srgb, var(--group-color) 10%, transparent);
-    height: 28px; gap: 2px; padding: 2px; border-radius: var(--r-row, 10px); background: var(--group-wash);
-    transition: background-color var(--dur-move) var(--ease-quint);
-  }
-  ${GROUP}[data-active="true"] { --group-wash: color-mix(in srgb, var(--group-color) 15%, transparent); }
-  ${GROUP}::after { display: none; }
-  ${GROUP} .tab-group-pages { gap: 2px; }
-  ${GROUP} { --group-ink: color-mix(in srgb, var(--group-color) 72%, var(--ink)); }
-  ${GROUP} .tab-item { height: 24px; border-radius: 8px; color: color-mix(in srgb, var(--group-color) 35%, var(--ink)); }
-  ${GROUP} .tab-item svg.tab-item-icon { color: var(--group-color); }
-  ${GROUP} .tab-item:hover { background: color-mix(in srgb, var(--group-color) 12%, transparent); color: var(--ink); }
-  ${GROUP} .tab-item[aria-current] { background: var(--paper); color: var(--ink); box-shadow: var(--lift-1); }
-  ${GROUP} .tab-item[aria-current]::after {
-    content: ""; position: absolute; left: 50%; bottom: 1px; width: 14px; height: 2px; border-radius: 2px;
-    background: var(--group-fill, var(--group-color)); transform: translateX(-50%); pointer-events: none;
-  }
-  ${GROUP} .tab-item[data-tab-kind="plugin"], ${GROUP} .tab-item[data-tab-kind="plugin"]:is(:hover, [aria-current]) { color: var(--group-ink); font-weight: var(--weight-control, 500); }
-  ${WORKBENCH} .tab-strip:has(.tab-view-chip.is-exclusive) ${GROUP_IN} .tab-item[aria-current] { background: transparent; box-shadow: none; }
-  ${WORKBENCH} .tab-strip:has(.tab-view-chip.is-exclusive) ${GROUP_IN} .tab-item[aria-current]::after { display: none; }
   ${GROUP} .tab-group-count {
     flex: none; display: inline-grid; place-items: center; min-width: 16px; height: 16px; margin-left: 6px; padding: 0 4px;
     border-radius: var(--r-tag, 6px); background: var(--group-color); color: var(--paper); font-size: 11px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums;
   }
   ${GROUP}[data-collapsed="true"] .tab-item[data-tab-kind="plugin"] { display: inline-flex; }
-  ${GROUP}[data-collapsed="true"] .tab-group-sep { display: none; }
 
   /* Where a dragged tab or group will land: inside a group the slot is a tab of that group; a whole group's slot is the group. */
   ${GROUP} [data-tab-reorder-slot] { height: 24px; border-radius: 8px; background: color-mix(in srgb, var(--group-color) 22%, transparent); box-shadow: none; }
@@ -69,8 +48,6 @@ export const TAB_GROUP_STYLES = `
   @keyframes tab-undo-arrive { from { opacity: 0; transform: translateX(-6px); } }
 
   @media (max-width: 760px), (pointer: coarse) {
-    ${GROUP} { height: auto; padding: 0; border-radius: 12px; }
-    ${GROUP} .tab-item { height: 44px; border-radius: 12px; }
     ${GROUP} .tab-group-label { height: 44px; min-width: 44px; }
     ${WORKBENCH} .tab-undo-chip { height: 44px; }
     ${GROUP} [data-tab-reorder-slot], ${WORKBENCH} .tab-strip [data-tab-reorder-slot].is-group { height: 44px; border-radius: 12px; }

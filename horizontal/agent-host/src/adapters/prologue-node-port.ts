@@ -315,11 +315,16 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         if (!(await carried(ref, owner)).includes(id)) throw agentErrors.history_scope("Write outside this handoff", { key: "common.error.forbidden" });
         return checkHandoffWrite(deps.runtime, id);
       },
-      async handoff(ref, key, title, writes = []) {
-        const { index } = await open(ref);
-        // The SDK owns the chain and the quiescence check. No previous task board is a clean handoff fact.
+      async handoff(ref, key, title, writes) {
+        const { index, session } = await open(ref);
+        // An archived source can only replay. The SDK verifies the key and returns the original list, including settled writes.
         const { sessionSuccessor: next, checkFirst } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key,
-          boards: [], acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) });
+          boards: [], ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) }) })
+          .catch(error => {
+            if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT")
+              throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.closed" });
+            throw error;
+          });
         const saved = await deps.index.read(next.id);
         if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
         const ids = checkFirst.map(item => item.effect.id);

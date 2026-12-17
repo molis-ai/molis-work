@@ -21,7 +21,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import { AssistantObservedStates } from "./assistant-observed-states.js";
-import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -37,11 +37,13 @@ import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-table-s
 
 export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 
+type HandoffCheck = { effect_id: string; title: string };
+
 /** A work as stored: the public record plus the project reference its actions and sessions are bound to. */
 export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
-  handoff?: { source: string; session_id: string; key: string;
-    facts: import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffFact[];
-    checks: { effect_id: string; title: string }[] };
+  handoff?: { source: string; session_id: string; key: string; facts: AssistantHandoffFact[]; checks: HandoffCheck[] };
+  /** Preserve the original positions of optional facts and the titles of operations until Work records the SDK handoff. */
+  handoff_preview?: { preview: AssistantHandoffPreview; checks: HandoffCheck[] };
   actor_id: string;
   thread_round?: AssistantThreadRound;
   /** Set only at Host creation. While waiting for the first round's receipts, keep its captions and dedupe keys, never its materials. */
@@ -349,7 +351,7 @@ export class AssistantStore {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {

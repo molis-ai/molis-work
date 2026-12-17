@@ -1000,9 +1000,12 @@ test("PREP-108-04: a change the stop reaches before it is sent never runs, and t
 });
 
 // PWA-136: an effect of unknown outcome is shown as not known and checked, never re-sent.
-for (const carry of [false, true]) test(carry
-  ? "APR-08/11 ADH-12: a confirmed handoff carries one unknown write and checks its late receipt without redispatch"
-  : "APR-08/11 ADH-12: stopping a change preserves the original unknown effect, then records its owner's late receipt for a freshly authorized round (PWA-136)", { timeout: 60_000 }, async t => {
+for (const scenario of ["stop", "carry", "replay"] as const) test({
+  stop: "APR-08/11 ADH-12: stopping a change preserves the original unknown effect, then records its owner's late receipt for a freshly authorized round (PWA-136)",
+  carry: "APR-08/11 ADH-12: a confirmed handoff reflects the late receipt and allows writes without a manual check",
+  replay: "APR-08/11 ADH-12: replay after an SDK commit and a late receipt restores the same successor and original checks",
+}[scenario], { timeout: 60_000 }, async t => {
+  const carry = scenario !== "stop";
   const slow: ActionDefinition = { ...write, capability_id: "fixture.slow.write", action: { ...write.action, title: "Save slowly",
     subject_kinds: ["note"], result_subject: { id: "id", revision: "version" },
     output_schema: { type: "object", required: ["id", "version"], properties: { id: { type: "string" }, version: { type: "integer" } } } } };
@@ -1092,6 +1095,37 @@ for (const carry of [false, true]) test(carry
       assert.ok(!JSON.stringify(preview).includes("private-tool-input"));
       const transfer = (omit: number[]) => f.service.handoff.start(source, project, { revision: preview.revision, omit }, control);
       await assert.rejects(transfer([preview.facts.findIndex(item => item.kind === "unknown")]), { code: "assistant.invalid" });
+      if (scenario === "replay") {
+        const interrupted = t.mock.method(f.store, "create", () => { throw new Error("Work store unavailable"); }, { times: 1 });
+        await assert.rejects(transfer([]), { code: "assistant.needs_check", text_key: "workbench.assistant.error.archive-incomplete" });
+        const committed = interrupted.mock.calls[0]!.arguments[0].handoff!;
+        assert.equal((await lifecycle.read(original)).view.state, "archived");
+        assert.equal(f.store.get("web-user", source).archived, false);
+        assert.equal(f.store.successor("web-user", source), undefined);
+        assert.deepEqual(committed.checks, [{ effect_id: writes[0]!.effect_id, title: "Slow · Save slowly" }]);
+        finish();
+        await until(async () => (await f.service.read(source)).unsettled?.[0]?.state === "completed", "late receipt before retry");
+        await f.reopen();
+        const restored = f.adapter.sessionLifecycle!;
+        assert.deepEqual(await restored.handoffWrites!(original), [], "the live unknown set is now empty");
+        assert.deepEqual(await f.service.handoff.preview(source, project), preview);
+        await assert.rejects(transfer([preview.facts.findIndex(item => item.kind === "request")]),
+          { code: "actions.conflict", text_key: "workbench.handoff.closed" });
+        assert.equal(f.store.successor("web-user", source), undefined);
+        const next = await transfer([]);
+        assert.deepEqual(await transfer([]), next);
+        assert.deepEqual(f.store.get("web-user", next.work_id).handoff, committed);
+        const replay = await asHost(() => restored.handoff!(original, committed.key, "Check the note",
+          [{ ...writes[0]!, revision: "stale-after-settlement" }]));
+        assert.equal(replay.session_id, committed.session_id);
+        assert.deepEqual(replay.checkFirst, [writes[0]!.effect_id], "the SDK receipt is replayed without acknowledging a second list");
+        assert.deepEqual((await f.service.read(next.work_id)).handoff_checks, [{ title: "Slow · Save slowly", state: "completed" }]);
+        assert.equal((await f.service.read(source)).work.archived, true);
+        assert.equal(f.store.get("web-user", source).handoff_preview, undefined);
+        assert.equal(f.requests.length, 1);
+        assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
+        return;
+      }
       const next = await transfer([]);
       successor = next.work_id;
       assert.deepEqual(await transfer([]), next);

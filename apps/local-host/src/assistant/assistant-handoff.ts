@@ -109,7 +109,7 @@ function operationTitle(host: AgentHost, view: AssistantWorkView, write: AgentHa
 export interface SessionTransfer {
   readonly checking: boolean;
   withdraw?(host: AgentHost, adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<StoredWork | undefined>;
-  commit(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<void>;
+  commit(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, remember: (selection: NonNullable<StoredWork["handoff_preview"]>) => void): Promise<void>;
 }
 
 export class AssistantHandoff {
@@ -130,6 +130,12 @@ export class AssistantHandoff {
 
   private async snapshot(id: string, project: string) {
     const work = this.work(id, project);
+    const host = await this.host(), lifecycle = host.adapter(RUNTIME).sessionLifecycle;
+    if (!lifecycle?.handoffWrites) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
+    // A late receipt can change both the revision and the positions in omit. Only the SDK's archive permits replay.
+    if (work.handoff_preview && !work.archived && (await lifecycle.read(sessionRef(work))).view.state === "archived") {
+      return { ...work.handoff_preview, reviews: [], run_id: undefined, writes: undefined };
+    }
     const view = await this.source.read(id);
     let before = view.earlier_rounds;
     while (before) {
@@ -138,12 +144,10 @@ export class AssistantHandoff {
       before = page.earlier_rounds;
     }
     const originals = new Set(this.store.rounds(id).filter(row => !row.written_by && !row.opening && !row.handover).map(row => row.run_id));
-    const host = await this.host(), lifecycle = host.adapter(RUNTIME).sessionLifecycle;
-    if (!lifecycle?.handoffWrites) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
     const prior = new Map(work.handoff?.checks.map(check => [check.effect_id, check.title]));
     const writes = await lifecycle.handoffWrites(sessionRef(work));
-    const titles = new Map(writes.map(write => [write.effect_id, prior.get(write.effect_id) ?? operationTitle(host, view, write)]));
-    const facts = handoffFacts(view, originals, [...titles.values()]);
+    const checks = writes.map(write => ({ effect_id: write.effect_id, title: prior.get(write.effect_id) ?? operationTitle(host, view, write) }));
+    const facts = handoffFacts(view, originals, checks.map(check => check.title));
     const state = view.work.state;
     const last = view.rounds.at(-1), children = view.sdk_subtasks;
     const reviews = view.reviews.map(({ review_id, version }) => ({ review_id, version }));
@@ -158,7 +162,7 @@ export class AssistantHandoff {
       !!view.queued_inputs?.length || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state)) ||
       !!children && ("error" in children || children.children.some(child => child.state === "running")) ||
       view.rounds.some(row => row.phase === "unknown" || row.phase === "reconcile-required" && !row.ended_at);
-    return { preview: { facts, revision, busy: blocked }, reviews, run_id: last?.run_id, writes, titles };
+    return { preview: { facts, revision, busy: blocked }, reviews, run_id: last?.run_id, writes, checks };
   }
 
   async check(id: string, project: string, index: unknown, caller: AgentActionReviewControl) {
@@ -184,7 +188,7 @@ export class AssistantHandoff {
       if (!work.archived) await this.archive(id, caller);
       return { work_id: next.work_id };
     }
-    const { preview, reviews, run_id, writes, titles } = await this.snapshot(id, project);
+    const { preview, reviews, run_id, writes, checks } = await this.snapshot(id, project);
     const facts = selectHandoff(preview, choice);
     if (preview.busy) throw busy();
     const title = work.title;
@@ -218,26 +222,30 @@ export class AssistantHandoff {
       await stopOriginalRun(adapter, run, control);
       return undefined;
     };
-    const commit: SessionTransfer["commit"] = async (adapter, control) => {
+    const commit: SessionTransfer["commit"] = async (adapter, control, remember) => {
       const lifecycle = adapter.sessionLifecycle;
       if (!lifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
       const current = this.work(id, project);
       if (current.session_id !== work.session_id || current.revision !== revision) throw changed();
-      const fresh = await this.preview(id, project);
-      if (fresh.busy || fresh.revision !== preview.revision) throw changed();
+      if (writes) {
+        const fresh = await this.preview(id, project);
+        if (fresh.busy || fresh.revision !== preview.revision) throw changed();
+        await control.beforeEffect();
+        remember({ preview, checks });
+      }
       const session = await adapter.withEffect({ beforeEffect: async () => { await control.beforeEffect(); }, assert_current: control.assertCurrent },
         () => lifecycle.handoff!(sessionRef(work), key, title, writes)).catch(error => {
           if (error?.code === "SESSION_HANDOFF_BUSY") throw busy();
           throw error;
         });
       // Record the SDK's acceptance even if the browser disconnects. A retry uses the same permanent successor.
-      const checks = session.checkFirst.map(effect_id => ({ effect_id, title: titles.get(effect_id)! }));
+      if (session.checkFirst.length !== checks.length || session.checkFirst.some((id, i) => id !== checks[i]?.effect_id)) throw changed();
       next = this.store.create({ actor_id: this.actor, title, origin: null, scope: work.scope.project_id,
         character: work.character, ask_each_step: work.ask_each_step,
         project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
         handoff: { source: id, key, session_id: session.session_id, facts: facts.filter(item => item.kind !== "unknown"), checks } });
     };
-    await this.archive(id, caller, { commit, checking: writes.length > 0, ...(reviews.length ? { withdraw } : {}) });
+    await this.archive(id, caller, { commit, checking: checks.length > 0, ...(reviews.length ? { withdraw } : {}) });
     if (!next) throw changed();
     return { work_id: (next as StoredWork).work_id };
   }

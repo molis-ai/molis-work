@@ -57,7 +57,9 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   current();
   if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("Archive still in progress", { key: "workbench.assistant.error.archiving" });
   try {
-    if (transfer && archived && adapter) await transfer.commit(adapter, control);
+    if (transfer && archived && adapter) await transfer.commit(adapter, control, handoff_preview => {
+      expected = store.update(actorId, workId, expected.revision, { handoff_preview }, false);
+    });
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
       if (followUps.list(member.work_id).some(item => item.enabled)) await followUps.stopForArchive(member.work_id,
@@ -83,11 +85,13 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
       }
     }
     await beforeEffect();
-    expected = store.update(actorId, workId, expected.revision, { archived });
+    expected = store.update(actorId, workId, expected.revision, { archived, handoff_preview: undefined });
     if (!archived && lifecycle) await adapter!.withEffect!({ beforeEffect, assert_current: current }, () => lifecycle.unarchive(sessionRef(expected)));
     await finish?.();
     current(); return expected;
   } catch (error) {
+    // A different key on replay is a refusal, even while the original archive still needs recording.
+    if (transfer && sessionArchived && error instanceof ActionError && error.code === "actions.conflict") throw error;
     const business = store.get(actorId, workId).archived;
     const execution = lifecycle ? await lifecycle.read(sessionRef(expected)).catch(() => null) : null;
     if (adapter && (execution === null || business !== (execution.view.state === "archived"))) {

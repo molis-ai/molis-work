@@ -163,6 +163,14 @@ host.openItem(host.pluginId, article.id, article.title)
 
 安装单、连接卡、已声明的插件位和评审槽继续使用[宿主控件](UI-PLATFORM.md#原处卡片与定位)。插件只需预留位置。
 
+### 输入框里的分组选择
+
+页面通过 `@molis-ai/molis-work-plugin-sdk/page-globals` 的 `ComposerOptions.mentionChoices(query, signal)` 增加一组或多组 `@` 选项。空查询也会调用，异步加载要响应取消。返回 `Promise<readonly ComposerChoiceMention[]>`，每行提供 `title`、`hint`、`group`、`icon` 和 `pick()`，可用 `disabled: true` 禁止选择。选中可用项时调用 `pick()`，不会把选项名称写进正文。需要插入文字时用已有的 `mentions`。
+
+`chip()` 返回 `ComposerChip` 或 `null`。可用 `kind: "folder"` 显示文件夹，`name` 为名称，`source` 为范围，`remove.label` 和 `remove.run()` 负责移除。省略 `kind` 沿用命令样式，也可以显式指定 `"command"`。设计系统的 `renderComposerFolderChip(name, scope, removeLabel)` 只渲染这个标记。
+
+选择和标记只管理本页交互，不能授予目录权限。工作台的助理仅接受本人发送或回答时选定的 `workspace_id`。插件页不能替本人选择、回答目录问题或调用 `works.handoff`。见 [Agent 轮次的目录与交接](PROLOGUE-AI.md#one-round-folders)。
+
 ## 成果类型声明
 
 写进成果库的类型要在 Manifest 的 `artifacts.produces` 声明，并满足下面几条（成果库只收人要留存、引用的固定版本，见 [Artifacts 模块](../modules/artifacts.md)）。规则在 `packages/plugin-sdk/src/artifact-declarations.ts`，由 `parsePluginManifest` 在解析时检查，所以 `definePlugin`、命令行 `pack` 与 `create`、Runtime 的安装与内容替换、本地开发加载走的是同一份；不满足时一次报出全部问题（`plugin.declaration_invalid`，Runtime 安装包成 `plugin.manifest_invalid`）。

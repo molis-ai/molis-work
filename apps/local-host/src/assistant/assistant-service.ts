@@ -1,3 +1,4 @@
+import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { readWorkbenchText } from "../ui-error-words.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -85,6 +86,7 @@ async function holdExistingWorkLifetime(ports: Pick<AssistantServicePorts, "host
 
 export class AssistantService {
   /** The maps a round being started keeps until it is recorded, shared by the collaborators that prepare it. */
+  readonly handoff: AssistantHandoff;
   private readonly starting = new Map<string, string>();
   private readonly titles = new Map<string, CapabilityTitles>();
   private readonly recalled = new Map<string, string>();
@@ -174,8 +176,9 @@ export class AssistantService {
       } });
     this.materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments, (work, item, signal) => checkMaterialEdition(work, item, ports, signal));
     this.reads = new AssistantWorkReads(store, ports, actorId, now, { startingAt: (...a) => this.dispatcher.startingAt(...a), capabilityTitles: (...a) => this.outcomes.capabilityTitles(...a), executorOf: (...a) => this.dispatcher.executorOf(...a), holdsImage: (...a) => this.materialAccess.holdsImage(...a), continuations: this.continuations, delegations: this.delegations });
+    this.handoff = new AssistantHandoff(store, actorId, () => ports.host(), this, (id, control, transfer) => this.archive(id, true, control, transfer));
     this.dispatcher = new AssistantDispatch(store, ports, actorId, now, this.starting, this.titles, this.recalled, this.chosenMemory, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), stateSafely: (...a) => this.reads.stateSafely(...a), executorGone: (...a) => this.reads.executorGone(...a), summary: work => this.reads.summary(work), roundMaterials: (...a) => this.materials.roundMaterials(...a), memoryForRound: (...a) => this.memory.memoryForRound(...a), notice: (...a) => this.notices.notice(...a), read: (...a) => this.read(...a), continuations: this.continuations, delegations: this.delegations });
-    this.outcomes = new AssistantOutcomes(store, ports, actorId, now, this.titles, { executorOf: (...a) => this.dispatcher.executorOf(...a), dispatch: (...a) => this.dispatcher.dispatch(...a), latestRun: (...a) => this.reads.latestRun(...a), read: (...a) => this.read(...a), jobs: this.jobs, stepGate: this.continuations.stepGate });
+    this.outcomes = new AssistantOutcomes(store, ports, actorId, now, this.titles, { signal: this.background.signal, executorOf: (...a) => this.dispatcher.executorOf(...a), dispatch: (...a) => this.dispatcher.dispatch(...a), latestRun: (...a) => this.reads.latestRun(...a), read: (...a) => this.read(...a), jobs: this.jobs, stepGate: this.continuations.stepGate });
     this.workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes: this.outcomes, dispatch: (...args) => this.dispatcher.dispatch(...args), executorOf: (...args) => this.dispatcher.executorOf(...args), parentOf: work => this.delegations.parentOf(work), read: workId => this.read(workId), summary: work => this.reads.summary(work),
       publicWork: (work, state) => this.reads.publicWork(work, state),
       applyControl: (work, control, caller) => controlAssistantWork(work, control, this.controlPorts(), caller) });
@@ -294,6 +297,11 @@ export class AssistantService {
       const assertLifetime = existing && existing.executor.kind === "assistant" && !existing.reply_target && input.delivery !== "after-run"
         ? await holdExistingWorkLifetime(this.ports, existing) : undefined;
       const partition = existing ? workReference(existing) : await this.partitionOf(caller.project_ref, input.scope);
+      if (input.workspace_id !== undefined && (!caller.holdFolder || !original_input || author || caller.thread_context || input.subtask
+        || input.target || input.delivery || input.steer_run_id || input.about || choice?.kind === "plugin" || existing?.reply_target || existing?.delegated_by
+        || existing?.executor.kind === "plugin" || caller.project_ref?.project_id !== partition.project_id))
+        throw assistantErrors.scope("A project folder requires a personal Assistant send in this project", { key: "common.error.forbidden" });
+      const folder = input.workspace_id !== undefined ? caller.holdFolder!(partition.project_id, input.workspace_id) : undefined;
       materials = await this.materialAccess.documentInputs(materials);
       materials = await readComposerMaterials(materials, { project_ref: partition }, this.ports);
       if (caller.thread_context) materials = [...materials, caller.thread_context];
@@ -362,7 +370,7 @@ export class AssistantService {
       assertInput();
       const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await this.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
       const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(this.store, this.actorId, input.subtask.binding); };
-      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
+      const result = await this.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
         delivered: (run_id, outcome) => { delivered = { run_id, outcome }; }, answer_to: input.answer_to, steer_run_id: input.steer_run_id, delivery: input.delivery, byHost: Boolean(author) || !original_input, about: input.about, original_input, reply_locale: caller.reply_locale, draftCurrent, connector_categories: methods.categories, bindings: methods.bindings, roles: methods.roles, ...(input.auto_skills === false ? { auto_skills: false as const } : {}) }, { assertCurrent: methods.handoff.assertCurrent, accepted: runId => { accepted = true; methods.handoff.accepted(runId); } });
       delivered = undefined;
       if (input.submission_id !== undefined) result.submission_id = input.submission_id;
@@ -481,12 +489,12 @@ export class AssistantService {
   }
 
   /** Put away (or back). Putting away is quiet: it waits for no round in progress here or in what it handed out, and takes its timed rounds with it. */
-  async archive(workId: string, archived: boolean, caller?: AgentActionReviewControl): Promise<AssistantWork> {
+  async archive(workId: string, archived: boolean, caller?: AgentActionReviewControl, transfer?: SessionTransfer): Promise<AssistantWork> {
     const original = this.store.get(this.actorId, workId);
     const children = this.store.delegatedBy(this.actorId, original, "any");
     const release = this.store.permissionTransitions.holdWorkPermissions([workId, ...children.map(item => item.work_id)], true, archived ? "archive" : "restore");
     let work: StoredWork;
-    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.starting, original, [original, ...children], archived, caller); }
+    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.starting, original, [original, ...children], archived, caller, transfer); }
     finally { release(); }
     const hasSession = work.session_id || work.executor.kind === "plugin" && work.executor.session_id;
     return this.reads.publicWork(work, hasSession ? await this.reads.stateSafely(work) : "idle");

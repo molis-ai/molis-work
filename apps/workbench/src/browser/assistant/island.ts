@@ -6,6 +6,7 @@ import { createCatalog } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
 import { createComposer } from "./composer.js";
 import { createConnection } from "./connection.js";
+import { createHandoff } from "./handoff.js";
 import { createConversation } from "./conversation.js";
 import { createDrafts } from "./drafts.js";
 import { workRoute } from "./work-stream.js";
@@ -356,6 +357,7 @@ export function createAssistant(host: Host) {
     select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); },
   });
   const renderer = createRender({
+    handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError),
     panel, host, island, pathPanel,
     surroundings: { paint: work => materials.surroundings.paint(work) },
     sideContext: { paint: () => materials.sideContext.paint() }, results,

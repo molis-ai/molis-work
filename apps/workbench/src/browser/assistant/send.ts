@@ -18,6 +18,7 @@ type Body = AssistantSendInput & { submission_id: string; materials: AssistantMa
 type Stored = { partition: string; edit?: string; page?: string; id: string; submission_id: string; target: string; route: string; work: string | null };
 export type ProjectOnce = WorkItem | false | null;
 export interface Extra {
+  workspace_id?: string;
   edit?: string; named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
   context?: AssistantSendInput["context"]; executor?: string | null;
@@ -236,7 +237,7 @@ export function createSend({
     const submission = extra.named || extra.request_id || crypto.randomUUID();
     const recovering = !extra.named && kept.id && kept.work === (session.curId || null) && kept.target === target && kept.route === route;
     const pageSend = extra.written_by === "page";
-    const body: Body = { text, request_id: recovering ? kept.id! : submission, submission_id: submission,
+    const body: Body = { text, ...(extra.workspace_id ? { workspace_id: extra.workspace_id } : {}), request_id: recovering ? kept.id! : submission, submission_id: submission,
       ...(pageSend ? { written_by: extra.written_by, context: extra.context, materials: extra.materials ?? [] }
         : { context: materials.pageContext(), materials: [...materials.sendMaterials(), ...(extra.materials ?? [])] }) };
     const character = pageSend ? undefined : session.curId ? targeting.pendingChar : targeting.nextChar;

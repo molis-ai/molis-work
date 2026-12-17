@@ -58,6 +58,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
 
 /** An authorized directory. The Host resolves and verifies it; the Plugin never passes a raw path. */
 export interface AgentWorkingDirectory {
+  /** Only a read root, even for a role that can operate on business data. */
+  read_only?: true;
   canonical_path: string;
   realpath_verified: boolean;
 }

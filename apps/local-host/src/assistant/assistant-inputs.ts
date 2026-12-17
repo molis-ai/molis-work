@@ -1,13 +1,13 @@
 import { roundMaterialId } from "./assistant-method-materials.js";
 import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromptDelivery, hostSupplement, supplementMaterial, SKILL_BINDINGS } from "@molis-ai/molis-work-service-agent-host";
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
-import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
+import { FOLDER_ANSWER, ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { folderQuestion, type AssistantContextSnapshot, type AssistantMaterial, type AssistantSendInput, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import { textFieldId } from "../agent-question-card.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -52,16 +52,18 @@ export type DelegationEvent =
 export function inputEvent(intent: SendIntent | undefined, text: string) {
   const event = intent?.event ?? (intent?.resume_wait ? { source: "wait" as const, reason: text } : undefined);
   if (!event) return;
-  const prompt = { wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER }[event.source];
+  const prompt = { wait: CONTINUATION_RESUME, delegation: ASSIGNMENT, handback: HAND_BACK_TRIGGER, report: REPORT_ONLY, "parked-answer": PARKED_ANSWER, "folder-answer": FOLDER_ANSWER }[event.source];
   if (event.source === "report") return { prompt, event: { source: event.source,
     tasks: event.tasks.map(({ title, outcome, source, detail }) => ({ title, outcome, source, detail })) } };
   return { prompt, event };
 }
 
 export interface SendIntent { submission_id?: string; schedule_label?: string; resume_wait?: "explicit" | "subtask-update"; reask?: true;
+  folder?: ReturnType<typeof import("./assistant-round-start.js").holdRoundFolder>;
+  folderAnswerRun?: string;
   /** Host-only, from the same scoped read as the supplied role bodies. */
   roles?: readonly PromptMaterial[];
-  event?: DelegationEvent | { source: "parked-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
+  event?: DelegationEvent | { source: "parked-answer" | "folder-answer" } | { source: "report"; tasks: readonly import("./assistant-task-reports.js").ReportFact[] };
   id?: string; steer_run_id?: string; answer_to?: AssistantSendInput["answer_to"]; delivery?: AgentSteerMode; byHost?: boolean; about?: string; original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef; reply_locale?: WebLocale; draftCurrent?: () => boolean;
   /** False: the person asked for this round without automatic Skills (`AssistantSendInput.auto_skills`). */
   auto_skills?: false;
@@ -331,7 +333,7 @@ export function assertRoundToAddress(hasRound: boolean, intent?: RoundTarget): v
  * `draft_from_composer` on the drawn view), so the two never disagree.
  */
 export function composerQuestion(questions: AgentRunView["awaiting_input"]): { question: AgentRunView["awaiting_input"][number]; field?: string } | undefined {
-  const [only, ...more] = questions, asked = only?.questions ?? [], words = asked.filter(item => item.type === "text");
+  const [only, ...more] = questions.filter(item => !folderQuestion(item.questions)), asked = only?.questions ?? [], words = asked.filter(item => item.type === "text");
   if (!only || only.answerable === false || more.length) return undefined;
   if (!asked.length) return only.allows_free_text ? { question: only } : undefined;
   if (words.length !== 1) return undefined;

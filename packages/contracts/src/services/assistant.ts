@@ -343,6 +343,7 @@ export interface AssistantCharacter { ref: AssistantCharacterRef; title: string;
 
 /** One round the person started, with the run's own facts. */
 export interface AssistantRound {
+  folder?: AssistantFolder;
   run_id: string;
   /** Echo only the accepted opening's client submission, never a textual match. */
   submission_id?: string;
@@ -468,7 +469,25 @@ export interface AssistantRelatedWork {
   updated_at: string;
 }
 
+export type AssistantHandoffFact = { kind: "request" | "later" | "history" | "decision" | "file" | "todo" | "correction" | "approval" | "unknown"; text: string };
+export function requiredHandoffFact({ kind }: AssistantHandoffFact) {
+  return kind === "correction" || kind === "approval" || kind === "unknown";
+}
+export interface AssistantHandoffPreview { revision: string; facts: AssistantHandoffFact[]; busy: boolean }
+export interface AssistantHandoffChoice { revision: string; omit: number[] }
+
+export interface AssistantHandoffCheck {
+  title: string;
+  state: "pending" | "completed" | "failed";
+}
+
 export interface AssistantWorkView {
+  /** Receipt order is stable. The page can name a position, never an arbitrary effect. */
+  handoff_checks?: AssistantHandoffCheck[];
+  handoff?: AssistantHandoffFact[];
+  /** Read-only link to the source of withdrawn approvals, never supplied to the model. */
+  handoff_source?: string;
+  withdrawn_reviews?: Pick<AssistantPendingReview, "review_id" | "version" | "run_id" | "summary">[];
   /** Original SDK dispatches, separate from delegated Works; read failure is never an empty child list. */
   sdk_subtasks?: { children: import("./agent-host.js").AgentSubagentView[] } | { error: string };
   work: AssistantWork;
@@ -525,7 +544,22 @@ export interface AssistantRoundsPage {
 
 export type { AssistantRecovery } from "./assistant-recovery.js";
 
+/** Project membership and access are read at send. No path is accepted from the composer. */
+export interface AssistantFolder {
+  workspace_id: string;
+  name: string;
+  access: "read" | "read_write" | null;
+}
+
+/** Reserved structured ask-user id, declared by the Assistant work prompt (62-1A). */
+export const PROJECT_FOLDER_QUESTION = "project-folder";
+export function folderQuestion(questions?: readonly import("./agent-interaction.js").AgentQuestion[]) {
+  const one = questions?.length === 1 ? questions[0] : undefined;
+  return one?.id === PROJECT_FOLDER_QUESTION && one.type === "text" && !one.required ? one : undefined;
+}
+
 export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
+  workspace_id?: string;
   /** The child conversation never silently redirects to a newer execution or starts from a plain supplement. */
   subtask?: { binding: AssistantSubtaskBinding; operation: "send" | "continue" };
   /** Omitted starts a new work. */

@@ -6,6 +6,7 @@ import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
+import { folderPicker } from "./folders.js";
 import { createAttachments } from "./attachments.js";
 import type { createCatalog } from "./catalog.js";
 import type { createChoosers } from "./choosers.js";
@@ -77,6 +78,12 @@ export function createComposer({
   /* ─── The input: the platform's composer ──────────────────────────────── */
   const composerWords = () => assistantComposerLabels(readText, /Mac|iPhone|iPad/.test(navigator.platform));
   const words = composerWords();
+  const folders = folderPicker(api, readText, () => {
+    const work = getWork();
+    if (display.discussionMode || editorState.boundPage || !session.project || choices.selectedPartition() !== session.project.id
+      || (work ? work.executor.kind !== "assistant" || work.reply_target || work.delegated_by || isLive(work.state) : targeting.nextExec !== "assistant")) return null;
+    return JSON.stringify([session.project.id, session.curId, session.curEvent]);
+  });
   // Each adapter owns its own attachment references. Dropping a conversation
   // releases the files even if it was not mounted when access ended.
   const attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();
@@ -250,7 +257,7 @@ export function createComposer({
       setTimeout(syncComposer, 0);
     }
   };
-  const shown = () => JSON.stringify([display.discussionMode, display.discussionThreadId, receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
+  const shown = () => JSON.stringify([folders.current()?.workspace_id, display.discussionMode, display.discussionThreadId, receiverNow()?.label, Boolean(getWork()), deliveryNow(), controlsNow().map((one) => [one.id, one.label, "value" in one ? one.value : undefined, "options" in one ? one.options : undefined])]);
   const assistantInputName = () => attr(input, "aria-label", words.input);
   let refreshComposerWords = assistantInputName;
   // A framed composer can remount in the same object tab. Keep the tab identity only for restoring its editor.
@@ -305,8 +312,9 @@ export function createComposer({
         void switchTo(id);
       }),
       captureTarget: receipts.captureTarget,
-      sendContext: display.discussionMode ? undefined : sender.sendContext,
+      sendContext: display.discussionMode ? undefined : () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id]),
       newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
+      mentionChoices: folders.choices, chip: folders.chip,
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(),
       near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
@@ -335,7 +343,7 @@ export function createComposer({
     // thread's). A new work's first Send moving it to that work waits until the composer has settled the Send.
     if ((page ? editorState.boundPage !== page : mountedFor !== desiredMount) && !(editorState.sending && editorState.handedOver && !page)) {
       // Destroy flushes captured edits, including typing before the shared script arrived.
-      composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null;
+      folders.clear(); composer?.destroy(); editorState.boundPage?.bind(null); editorState.boundPage = null;
       editorState.handedOver = false; closeSendTo(false);
       return page ? mountPage(page) : mountComposer();
     }
@@ -362,18 +370,22 @@ export function createComposer({
     }));
     const { materials, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
-    const asked = { projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
+    const folder = folders.current();
+    const asked = { workspace_id: folder?.workspace_id, projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
     const outcome = (error: SendError): ComposerOutcome => {
       const { checkSend } = error;
       if (checkSend) return { state: "unknown", check: () => {
         editorState.sending += 1;
-        return checkSend().finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); });
+        return checkSend().then(state => { if (state === "sent") folders.take(folder); return state; }).finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); });
       } };
       return { state: "failed", message: error.message, recovery: stepOf(error) ?? undefined,
         feedback: error.feedback,
         unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
     };
-    return sender.post(text, asked).then((res) => asOutcome(res, sent.request_id), outcome);
+    return sender.post(text, asked).then(res => {
+      if (res.consumed) folders.take(folder);
+      return asOutcome(res, sent.request_id);
+    }, outcome);
   }
   /** Words sent for the person by a page or by search, not typed in the box: what the person is writing stays where it is. */
   const say = (text: string, extra: Extra) => {

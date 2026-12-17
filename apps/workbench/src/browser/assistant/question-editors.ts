@@ -1,4 +1,5 @@
-import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { askFolder } from "./folders.js";
+import { folderQuestion, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { InteractionClient, InteractionClientHost, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { questionDraft } from "./drafts.js";
@@ -200,6 +201,18 @@ export function questionEditors({ session, api, host, readText, drawn, reaskQues
     const previous = questions.get(id);
     if (previous?.card === card) previous.flush();
     releaseQuestions(card);
+    const folder = folderQuestion(question.questions);
+    if (folder && question.answerable && work.executor.kind === "assistant" && !work.delegated_by && !work.reply_target && work.scope.project_id) {
+      const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.dataset.folder === key;
+      void askFolder(card, key, folder.prompt, api, readText, async workspace_id => {
+        if (!current()) return;
+        const next = await api("", "POST", { pending_id: question.pending_id, run_id: round.run_id,
+          pending_revision: question.pending_revision, ...(workspace_id ? { workspace_id } : { answers: [] }) }, workUrl(work, session, host.route, "/answer"));
+        if (current() && adoptView(work.work_id, next)) poll();
+      }, cause => { if (current()) showError(cause); });
+      return;
+    }
+    delete card.dataset.folder;
     questions.set(id, mount(card, work, round, question, id, key));
   };
   const fillFor = (question: Question & { run_id: string }) => questions.get(questionKey(question.run_id, question))?.fill;

@@ -80,7 +80,7 @@ export interface AgentToolActivity {
   /** The verified command receipt's end; absent means no readable receipt. */
   command_end?: number | "cancelled" | "timed-out" | "signal";
   /** Original answers or selected labels grouped by question (decision 91). Only from a successful ask-user receipt. */
-  answers?: readonly (readonly string[])[];
+  answers?: readonly { question_id?: string; values: readonly string[] }[];
   /** Execution preview, bounded independently of the person's input (L5-16). */
   output?: string;
   output_truncated?: boolean;

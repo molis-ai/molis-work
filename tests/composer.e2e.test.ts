@@ -331,6 +331,63 @@ test("BCD-01 BCD-11 BCD-12: the line above the box follows the page, takes the r
   assert.notEqual(seen.outline, readOnly, "BCD-01: without the line the focused box has its own outline again");
 });
 
+// User 2026-12-17: a turn running keeps the input as it was. Its state is the page's to say (the state circle, the conversation),
+// so the input does not grow a status line when a turn starts and shrink when it ends, moving what stands above it.
+test("a turn running keeps the input on its one row: stop stands in send's place, and nothing above moves when the turn starts or ends", { timeout: 120_000 }, async (t) => {
+  const c = await open(t);
+  if (!c) return;
+  await c.page.viewport(390, 844, true);
+  await c.mountPlain();
+  await c.page.evaluate(`(() => {
+    const root = document.getElementById("composer-probe"); globalThis.composerHandle.destroy(); root.replaceChildren();
+    globalThis.composerHandle = window.molisComposer(root, { kind: "ai", labels: ${JSON.stringify(COMPOSER_AI_LABELS)}, entry: "running-row", draft: { conversation: "running-row" },
+      delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: true }, "after-run": { available: true } }),
+      stop: async () => {}, submit: async () => ({ state: "sent" }) });
+  })()`);
+  await c.ready("#composer-probe");
+  const look = () => c.page.evaluate<{ rest: boolean; state: string; height: number; status: boolean; stop: boolean; send: boolean; end: number }>(`(() => {
+    const shell = document.querySelector("#composer-probe .mw-composer"), end = shell.querySelector(".mw-composer__end").getBoundingClientRect();
+    return { rest: shell.hasAttribute("data-rest"), state: shell.dataset.state ?? "", height: Math.round(shell.querySelector(".mw-composer__box").getBoundingClientRect().height),
+      status: Boolean(shell.querySelector(".mw-composer__status")), stop: Boolean(shell.querySelector("[data-composer-stop]")?.checkVisibility()),
+      send: Boolean(shell.querySelector("[data-composer-send]")), end: Math.round(end.right) };
+  })()`);
+  const idle = await look();
+  assert.deepEqual(idle, { rest: true, state: "", height: idle.height, status: false, stop: false, send: true, end: idle.end });
+  await c.page.evaluate("globalThis.composerHandle.setRunning(true)");
+  await c.page.wait("document.querySelector('#composer-probe .mw-composer').dataset.state === 'running'");
+  assert.deepEqual(await look(), { rest: true, state: "running", height: idle.height, status: false, stop: true, send: false, end: idle.end }, "nothing written: stop in send's place");
+  // Words written while it runs take the rows above, with stop and the delivery choice at the foot; taking them back is the row again.
+  await c.page.click("#composer-probe .mw-composer__input");
+  await c.type("补一句");
+  await c.page.wait("!document.querySelector('#composer-probe .mw-composer').hasAttribute('data-rest')");
+  assert.equal(await c.page.evaluate("Boolean(document.querySelector('#composer-probe [data-composer-send]') && document.querySelector('#composer-probe [data-composer-stop]'))"), true);
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: process.platform === "darwin" ? 4 : 2, commands: ["selectAll"] });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA" });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await c.page.wait("document.querySelector('#composer-probe .mw-composer').hasAttribute('data-rest')");
+  assert.equal((await look()).height, idle.height);
+  // A way chosen for the next words stays in sight with nothing written: the split button says it.
+  await c.type("补一句");
+  await c.page.click("#composer-probe [data-compose-menu-toggle]");
+  await c.page.click("#composer-probe [data-composer-delivery=after-run]");
+  await c.page.click("#composer-probe .mw-composer__input");
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: process.platform === "darwin" ? 4 : 2, commands: ["selectAll"] });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA" });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await c.page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+  await c.page.wait("!document.querySelector('#composer-probe .mw-composer__input').value");
+  assert.deepEqual(await c.page.evaluate("[...document.querySelectorAll('#composer-probe [data-composer-send]')].map(send => send.textContent.trim())"), [COMPOSER_AI_LABELS.modes["after-run"].name]);
+  // Back to the ordinary way: stop alone in send's place again, on the one row.
+  await c.page.click("#composer-probe [data-compose-menu-toggle]");
+  await c.page.click("#composer-probe [data-composer-delivery=next-boundary]");
+  await c.page.wait("document.querySelector('#composer-probe .mw-composer').hasAttribute('data-rest')");
+  assert.deepEqual(await look(), { rest: true, state: "running", height: idle.height, status: false, stop: true, send: false, end: idle.end });
+  await c.page.evaluate("globalThis.composerHandle.setRunning(false)");
+  await c.page.wait("!document.querySelector('#composer-probe .mw-composer').dataset.state");
+  assert.deepEqual(await look(), idle);
+});
+
 async function open(t: TestContext, locale: "zh" | "en" = "zh") {
   // The browser context first: `after` hooks run in the order they were added, so it lets go of the page before the Home closes.
   const browser = await getComposerChrome();
@@ -762,7 +819,7 @@ const AI_EN: MwComposerAiLabels = {
     interrupt: { name: "Interrupt and redirect", title: "Interrupt and redirect", description: "Drops the reply being written and follows this instead; what is done stays done" },
     "after-run": { name: "Next turn", title: "Next turn (⌘⇧↵)", description: "Queued for the start of the next turn you begin" },
   },
-  unsupported: "This receiver does not take this delivery", running: "Running", runningText: "Working on this turn · sending again adds to it",
+  unsupported: "This receiver does not take this delivery",
   queued: "This turn just ended; kept for the next one", replayed: "This was already sent; it was not sent again",
 };
 const AI_WORDS = {

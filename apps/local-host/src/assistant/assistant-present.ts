@@ -12,7 +12,7 @@ import { AGENT_TOOLS, ROUND_TEXT_READER } from "@molis-ai/molis-work-service-age
 import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { failedStep } from "./activity-failure.js";
-import { assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
+import { PROJECT_FOLDER_QUESTION, assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { desktopVerb } from "./desktop-activity.js";
 import { readWorkbenchText } from "../ui-error-words.js";
@@ -251,8 +251,9 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     // itself failed. Only an actual tool error is a diagnostic in that case.
     const { detail, failure } = item.skill && !item.error_code ? {} : failedStep(item);
     const capability = isCapability && item.target ? { capability_id: item.target } : {};
-    const answer = verb === "ask" && item.state === "completed"
-      ? item.answers?.map(group => group.length === 1 ? group[0] : format.list.text([...group])).filter(Boolean).join("\n")
+    // The folder has a one-turn receipt. It cannot be carried to a successor as a lasting decision.
+    const answer = verb === "ask" && item.state === "completed" && !(item.answers?.length === 1 && item.answers[0]?.question_id === PROJECT_FOLDER_QUESTION)
+      ? item.answers?.map(({ values }) => values.length === 1 ? values[0] : format.list.text([...values])).filter(Boolean).join("\n")
       : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
     return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...(named ? { provider: named.provider } : {}),

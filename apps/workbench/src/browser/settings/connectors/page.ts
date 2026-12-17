@@ -8,7 +8,7 @@ export type UsageRead = { usages?: Parameters<typeof connectorSwitchLeft>[1]; is
 export type Field = HTMLInputElement | HTMLSelectElement;
 type StateMark = HTMLElement & { molisBefore?: HTMLElement };
 type Action = (area: HTMLElement, button: HTMLButtonElement) => Promise<void>;
-type Control = HTMLButtonElement | HTMLSelectElement;
+type Control = HTMLButtonElement | HTMLSelectElement | HTMLInputElement;
 export interface Notice {
   id?: string;
   message: string;

@@ -70,9 +70,7 @@ export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSo
   function close() { current?.handle?.destroy(); current?.ready(); current = undefined; }
   function show(view: MwSubtaskConversationView, hold: string | null): boolean {
     const options = source.composer(view);
-    // The conversation shows the actual phase, including waiting for an answer.
-    // An active turn still accepts supplements. It need not be executing.
-    const { running: _running, runningText: _runningText, ...labels } = options.labels;
+    const { labels } = options;
     const request = pending.get(view.target);
     // A receipt can settle before the refreshed view arrives; that stale pending is still the local composer's request.
     if (request?.settled && request.requestId !== view.pending?.requestId) pending.delete(view.target);

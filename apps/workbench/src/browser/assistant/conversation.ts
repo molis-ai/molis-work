@@ -1,5 +1,7 @@
 import { questionEditors } from "./question-editors.js";
 import { pendingMessages } from "./pending.js";
+import { folderQuestion } from "@molis-ai/molis-work-contracts/services/assistant";
+import { folderReceipt } from "./folders.js";
 import type { RecordElement } from "./step-row.js";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import {
@@ -283,28 +285,33 @@ export function createConversation({
     // matching controls as well, before placing the retained nodes in order.
     for (const child of [...node.children] as HTMLElement[]) {
       const key = child.dataset.entry;
-      if ((key === "materials" || key?.startsWith("sources:")) && !round.materials?.length) child.remove();
+      if (((key === "materials" && !round.folder) || key?.startsWith("sources:")) && !round.materials?.length) child.remove();
       if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("sources:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
     }
     const stepsShown = Boolean(round.steps && round.steps.length);
     const activity = assistantChildActivity(round, session.view?.sdk_subtasks?.children ?? []);
-    activity.forEach((item, index) => { if (!(stepsShown && item.verb === "todo")) entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item }); });
+    const choosingFolder = round.awaiting_input.some(question => question.answerable && folderQuestion(question.questions));
+    activity.forEach((item, index) => {
+      if (stepsShown && item.verb === "todo" || choosingFolder && item.verb === "ask" && item.state === "started") return;
+      entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item });
+    });
     entries.sort((a, b) => a.order - b.order);
     // Which Agent ran this round, when the work changed hands.
     if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
     else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
     // What this round carried reads as a line under the person's own message; the side pane keeps the full list.
     let carried: HTMLElement | null = null, sourcesChanged = false;
-    if (round.materials && round.materials.length) {
+    if (round.folder || round.materials?.length) {
       carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
       const compositionHere = host.positions && work.scope.project_id === session.project?.id;
-      const shown = round.materials.filter(material => !material.object || !compositionHere);
-      const signature = JSON.stringify([compositionHere, round.materials.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
+      const shown = (round.materials ?? []).filter(material => !material.object || !compositionHere);
+      const signature = JSON.stringify([round.folder, compositionHere, round.materials?.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
       if (carried.dataset.signature !== signature) {
         sourcesChanged = carried.hasAttribute("data-signature");
         carried.dataset.signature = signature;
         carried.setAttribute("aria-label", readText("workbench.assistant-source.attached"));
         carried.replaceChildren(...shown.map(material => attachmentChip(material, round)));
+        if (round.folder) carried.prepend(folderReceipt(round.folder, readText));
       }
     }
     if (update || !round.text) {

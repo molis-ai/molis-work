@@ -110,9 +110,6 @@ export interface MwComposerAiLabels extends MwComposerLabels {
   /** The running send is `modes["next-boundary"]`; a mode the receiver does not say it takes is `unsupported`. */
   modes: Readonly<Record<AgentSteerMode, MwComposerDeliveryWords>>;
   unsupported: string;
-  /** Omit when the conversation already shows the current phase. Send modes still follow the active turn. */
-  running?: string;
-  runningText?: string;
   /** What the receipt says of the send: it waits for the next turn ("这一轮刚结束，留到下一轮"), or it had gone already. */
   queued: string;
   replayed: string;
@@ -228,7 +225,8 @@ function sendControl(options: MwComposerOptions, state: ShellState | undefined, 
 }
 
 /**
- * Pause (where the target takes it), stop and send at the end, while a turn runs. The microphone's place is first, before them: a page that takes voice gives its name and it is drawn
+ * Pause (where the target takes it), stop and send at the end, while a turn runs; with nothing written then, stop stands in send's
+ * place (user 2026-12-17: the input keeps its one row while a turn runs). The microphone's place is first, before them: a page that takes voice gives its name and it is drawn
  * there, `aria-disabled` (so it keeps its focus stop and tooltip) until voice input is connected; without it nothing is drawn.
  */
 function endGroup(options: MwComposerOptions, state: ShellState | undefined): string {
@@ -239,12 +237,14 @@ function endGroup(options: MwComposerOptions, state: ShellState | undefined): st
   const pause = running && options.pause ? renderButton({ label: options.pause.label, variant: "ghost", size: "sm", disabled: options.pause.busy === true,
     attrs: { title: options.pause.title, "data-composer-pause": "" } }) : "";
   const stop = running ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
-  return `<div class="mw-composer__end">${mic}${pause}${stop}${sendControl(options, state, !options.text?.trim())}</div>`;
+  const empty = !options.text?.trim(), chosen = options.kind === "ai" && options.delivery && options.delivery !== "next-boundary";
+  // A delivery chosen for the next words stays in sight, as the split button that says it.
+  return `<div class="mw-composer__end">${mic}${pause}${stop}${running && empty && !chosen ? "" : sendControl(options, state, empty)}</div>`;
 }
 
 /**
  * The composer's first screen: the text, the status and the bottom bar (＋, who it goes to — AI only —, the scene controls, send). `data-rest` marks it at rest
- * (nothing written, no status, no state): on a phone or in a short window the page sheet lays it out as one row (＋, who it goes
+ * (nothing written, no status, no state but a turn running with the ordinary delivery): on a phone or in a short window the page sheet lays it out as one row (＋, who it goes
  * to, the input, send) until something is written, attached or said; the client keeps the mark as that changes.
  */
 export function renderComposer(options: MwComposerOptions): string {
@@ -253,6 +253,6 @@ export function renderComposer(options: MwComposerOptions): string {
   const status = options.disabled ? { caption: options.disabled.caption, text: options.disabled.reason } : options.status;
   const textarea = `<textarea class="mw-composer__input" data-fit rows="1" aria-label="${escapeHtml(options.labels.input)}"${
     options.placeholder ? ` placeholder="${escapeHtml(options.placeholder)}"` : ""}${disabled ? " disabled" : ""}>${escapeHtml(options.text ?? "")}</textarea>`;
-  const rest = !options.text && !status && !state;
+  const rest = !options.text?.trim() && !status && (!state || state === "running" && !(options.kind === "ai" && options.delivery && options.delivery !== "next-boundary"));
   return `<div class="mw-composer" data-slot="composer"${state ? ` data-state="${state}"` : ""}${rest ? " data-rest" : ""}${renderAttrs(options.attrs)}><div class="mw-composer__box"><div class="mw-composer__text">${textarea}</div>${statusRow(status, state)}<div class="mw-composer__foot">${startGroup(options, disabled)}${endGroup(options, state)}</div></div></div>`;
 }

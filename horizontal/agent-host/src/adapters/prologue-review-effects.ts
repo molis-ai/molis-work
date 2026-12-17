@@ -6,6 +6,12 @@ import { isGatewayChange } from "./prologue-action-gateway.js";
 type ReviewEffect = { effect: Effect | undefined; dispatch: DispatchReceipt | { state: "unknown" }; inspectionFailure?: unknown };
 const committingReceipts = new WeakMap<Runtime, Map<string, Promise<ReviewEffect>>>();
 
+/** Readers share the late-receipt fence without inspecting the dispatch or starting a reconciliation. */
+export async function readReviewEffect(runtime: Runtime, ref: ExactRef<"effect">) {
+  const committing = committingReceipts.get(runtime)?.get(ref.id);
+  return committing ? (await committing).effect : runtime.effects.get(ref);
+}
+
 /** Reconcile only the original SDK dispatch evidence; never infer execution from business data or replay it. */
 export async function inspectReviewEffect(runtime: Runtime, ref: ExactRef<"effect">): Promise<ReviewEffect> {
   const pending = () => committingReceipts.get(runtime)?.get(ref.id);

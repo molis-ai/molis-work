@@ -1,6 +1,16 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `ba95126191`（2026-12-15，单次调用与 Agent 共用模型重试与备选切换）
+## 当前包 · 官方 main `de052c46ae`（2026-12-17，并发读取、快照截断保护与交接核对）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,989,975 字节**，SHA-256 为 `a43d0d7f31d9a4044a93f34cedcc43b66cfae04c7bdd59172d9343a96a63e5e0`。官方提交为 `de052c46ae8bff0d553120b00446616057857516`，树为 `c014c57784c8e63340f87e5a978451a8c0efa7fd`。用户于 2026-12-15 批准 [62-1A](../../specs/post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 的换包，12-16 确认交接决定 B。相对 Work main 采用的 `ba95126191` 多两个首父提交 [#258](https://github.com/molis-ai/molis-prologue/pull/258) 和 [#259](https://github.com/molis-ai/molis-prologue/pull/259)。
+
+- 同模型压缩器的冷调用接受本轮的 `maxOutputTokens`，同前缀调用沿用父请求的参数。模型因输出上限停下时，两条路径都结算用量并以 `MODEL_OUTPUT_TRUNCATED` 拒绝未写完的快照，保留原历史。
+- 读工具可用 `concurrentRead` 声明能否并发，网关可按每次调用的参数同步判断。调度和 `idempotent` 回放分开，同样的参数也能每次读到新结果。
+- 可信应用可在交接时用 `acknowledgeUnknown` 逐笔确认结果未知的写入。SDK 核对原轮次、操作和派出指纹，清单变化就拒绝交接。回执的 `checkFirst` 始终为数组，同键重试返回原清单。新对话可以读和提问，核对完才可写。核对只查原回执，永不重发操作。指纹可能包含工具输入，不写进日志、交接事实或模型请求。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，两次 `cmp` 均通过。来源表累计记录 192 个 Prologue 提交。上一份 ba95126191 包（1,984,794 字节）可按 Git blob `a328390fab83c0a0b53fde45074a8cf73bdc9cbd` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `ba95126191`（2026-12-15，单次调用与 Agent 共用模型重试与备选切换）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,984,794 字节**，SHA-256 为 `66363c108695be80a27554a12685d2b3453ec847414492fc150a6ed1a0400ad3`。官方提交为 `ba95126191cd903f1fa446171de7eeabf43a436c`，树为 `b6ac0609e7474f990f86a69d24e8afed225a8328`。用户于 2026-12-15 批准这次上游改动与换包（[104-1](../../specs/post-anticorruption-roadmap/reference/batches/104.md#scope-104-1)）。相对上一份多两个首父提交：
 

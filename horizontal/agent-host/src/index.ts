@@ -58,7 +58,7 @@ import {
 } from "./run-start.js";
 
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority, type DecisionOwner } from "./reviews.js";
-export { commandPermission, folderWritePermission, surfacePermission, type CommandFacts, type ReviewPermission } from "./review-permissions.js";
+export { mcpToolTarget, commandPermission, folderWritePermission, surfacePermission, type CommandFacts, type ReviewPermission } from "./review-permissions.js";
 export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
 export { isValidStoryPoints } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
@@ -241,6 +241,8 @@ export interface AgentStartAuthority {
    * read-write folders (batch 113 D-10, SSC-15). A folder the person set read-only is never among them; the Host's worktrees are read by `worktrees`.
    */
   authorizedDirectories: readonly string[];
+  /** A single Host-checked read root for this start only. Never counts as an execution or stdio directory. */
+  readFolder?: { canonical_path: string; workspace_id: string };
   /** The project's folders as the Host read them for this call: what a round freezes as `RunDirectories`, and which folders are read-only. */
   directories?: {
     revision: string;
@@ -252,6 +254,8 @@ export interface AgentStartAuthority {
      * the folders). Only the Host gives it, like `reply_language`: no start request carries it (S-project-instructions-trust).
      */
     instructions_trusted: boolean;
+    /** Even a writable directory needs the person's decision on each proposed change. */
+    review_each_change?: true;
   };
   /** The Host's own worktrees of the default directory, verified now: the only other places a round (a writing child among them) may work in. */
   worktrees?(): Promise<readonly AgentHostWorktree[]>;

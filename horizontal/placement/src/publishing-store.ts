@@ -97,7 +97,7 @@ export function publishingTargets(db: PublishingDatabase) {
     /** Records the withdrawal of a version everywhere it went; from here on nothing gives it back. Answers the projects it went to. */
     withdraw(versionUuid: string, at: string): PushTarget[] {
       db.prepare("UPDATE push_targets SET withdrawn_at = ?, settled = 0 WHERE version_uuid = ? AND withdrawn_at IS NULL").run(at, versionUuid);
-      return (db.prepare("SELECT * FROM push_targets WHERE version_uuid = ? ORDER BY partition_id").all(versionUuid) as TargetRow[]).map(targetOf);
+      return this.ofVersion(versionUuid);
     },
     /** Only while a row still says what was carried out: one changed meanwhile is carried out again. */
     settled(targets: readonly PushTarget[]): void {
@@ -106,6 +106,13 @@ export function publishingTargets(db: PublishingDatabase) {
     },
     unsettled(): PushTarget[] {
       return (db.prepare("SELECT * FROM push_targets WHERE settled = 0 ORDER BY published_at, partition_id, version_uuid").all() as TargetRow[]).map(targetOf);
+    },
+    ofVersion(versionUuid: string): PushTarget[] {
+      return (db.prepare("SELECT * FROM push_targets WHERE version_uuid = ? ORDER BY partition_id").all(versionUuid) as TargetRow[]).map(targetOf);
+    },
+    /** Everything ever published from here, newest first. */
+    all(): PushTarget[] {
+      return (db.prepare("SELECT * FROM push_targets ORDER BY published_at DESC, version_uuid, partition_id").all() as TargetRow[]).map(targetOf);
     },
     ofLineage(lineageId: string): PushTarget[] {
       return (db.prepare("SELECT * FROM push_targets WHERE lineage_id = ? ORDER BY published_at DESC, version_uuid, partition_id").all(lineageId) as TargetRow[]).map(targetOf);

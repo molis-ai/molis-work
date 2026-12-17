@@ -78,7 +78,12 @@ test("a document published to a project opens there, gets a new version, is save
   assert.match(JSON.stringify(await at(a).invoke(pagesActions.get, { id: copy.object.id })), /第二版正文/u, "the copy is the project's own");
   assert.match(JSON.stringify(await personal.invoke(pagesActions.get, { id: document.id })), /第二版正文/u, "the original is as it was");
   const { targets } = await me.invoke(publishingActions.targets, { subject });
-  assert.deepEqual(targets.map(target => [target.state, target.settled]), [["withdrawn", true], ["published", true]]);
+  assert.deepEqual(targets.map(target => [target.state, target.settled, target.in_use]), [["withdrawn", true, true], ["published", true, false]]);
+  const look = await me.invoke(publishingActions.preview, { subjects: [subject] });
+  assert.ok(look.kinds.includes(PAGES_SUBJECT_KIND) && !look.kinds.includes("goal"), "what is on in the personal space can be published");
+  assert.deepEqual([look.items[0]!.newest?.version.asset_uuid, look.items[0]!.changed], [first.publication.version.asset_uuid, true]);
+  assert.deepEqual(look.projects.map(project => [project.title, project.turns_on]), [["Project A", []], ["Project B", [PAGES_PLUGIN_ID]]]);
+  assert.deepEqual((await me.invoke(publishingActions.published, {})).published.map(item => [item.subject, item.projects]), [[subject, [a.project_id]]]);
   await assert.rejects(publish(b.project_id), { code: "placement.publish_plugin_off" });
 });
 

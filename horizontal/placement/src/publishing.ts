@@ -1,8 +1,9 @@
 import { setImmediate } from "node:timers/promises";
-import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, requireSynchronous, type ActionExecutionContext, type ActionSubjectContext, type ArtifactCompareResult, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, fileContentOf, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pinActionSubject, requireSynchronous, type ActionExecutionContext, type ActionSubject, type ActionSubjectContext, type ArtifactCompareResult, type ArtifactContinueResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { AssetRef } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { isDirectHuman, type AssetPublishingGrants } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { PushPublication, PushPublishInput, PushPublishResult, PushDerivedFrom, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
+import type { PushPreview, PushPublication, PushPublished, PushPublishInput, PushPublishResult, PushDerivedFrom, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTarget, PushTargetView, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { PUSH_REFERENCE_KIND, type PlacedObject, type PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import type { PlacementScope } from "./index.js";
@@ -47,6 +48,10 @@ export interface PublishingPorts {
    * that plugin's own library: what a plugin says about a version is never taken as the fact.
    */
   publisher(kind: string): PublishingPlugin | null;
+  /** The kinds the personal space can publish: those of the plugins that are on there. */
+  kinds(): readonly string[];
+  /** The projects the person can publish to, with the names they read. */
+  projects(): Promise<readonly { readonly project_id: string; readonly title: string }[]>;
   version(partitionId: string, owner: string, versionUuid: string): PublishedVersionFacts | null;
   /** Marks the owner's own record withdrawn, once; the same call again does nothing. */
   withdrawVersion(partitionId: string, owner: string, versionUuid: string, at: string): void;
@@ -82,8 +87,7 @@ export class PublishingService {
     const { subject } = input, partitions = [...new Set(input.to_partition_ids)];
     if (!partitions.length || partitions.includes(PERSONAL_SPACE_PROJECT_ID)) throw publishingErrors.publish_target_invalid("Publication requires a target project", { key: "workbench.placement.error.publish-target" });
     if (partitions.some(partition => !this.ports.grants.mayPublish(caller, partition))) throw publishingErrors.publish_not_allowed("Caller cannot publish from personal space", { key: "workbench.placement.error.publish-not-allowed" });
-    const publisher = this.ports.publisher(subject.kind);
-    if (!publisher) throw publishingErrors.publish_not_supported("No publisher for this subject kind", { key: "workbench.placement.error.publish-unsupported" });
+    const publisher = this.publisherOf(subject.kind);
     const ready: string[] = [], results = new Map<string, PushPublishTargetResult>();
     for (const partition of partitions) {
       const error = await this.unready(caller, partition, publisher.plugin_uuid, input.enable_plugin === true).catch(failed);
@@ -109,13 +113,73 @@ export class PublishingService {
     return { publication, targets: partitions.map(partition => results.get(partition)!) };
   }
 
+  /** What publishing these objects would meet, for the person to decide on. It reads only: no version is fixed and no plugin turned on. */
+  async preview(subjects: readonly ActionSubject[]): Promise<PushPreview> {
+    const items = await Promise.all(subjects.map(async subject => {
+      const publisher = this.publisherOf(subject.kind), { targets, changed } = await this.sent(subject, publisher);
+      const newest = targets.find(target => target.state === "published")?.publication ?? null;
+      return { publisher, lineage_id: lineageIdOf(this.ports.spaceId(), { owner: publisher.plugin_uuid, ...subject }), view: { subject, newest, changed,
+        newest_in: targets.filter(target => target.state === "published" && target.publication.version.asset_uuid === newest?.version.asset_uuid).map(target => target.partition_id) } };
+    }));
+    const projects = (await this.ports.projects()).map(({ project_id, title }) => {
+      const target = this.ports.target(project_id), plugins = [...new Set(items.map(item => item.publisher.plugin_uuid))] as PluginUuid[];
+      return { project_id, title, turns_on: plugins.filter(plugin => target && !target.pluginEnabled(plugin)), references: this.ports.read(project_id, db => {
+        const references = publishingReferences(db, project_id);
+        return items.map(item => references.get(referenceIdOf(item.lineage_id, project_id)));
+      }) };
+    });
+    return { kinds: [...this.ports.kinds()], items: items.map(item => item.view), projects };
+  }
+
   /**
-   * Every version of this object that went somewhere, newest first, and whether the object now says something else than the newest one still
-   * published (`changed`, as its owner compares them; null when there is none, or the owner cannot say).
+   * Every version of this object that went somewhere, newest first, with which project uses it, and whether the object now says something
+   * else than the newest one still published (`changed`, as its owner compares them; null when there is none, or the owner cannot say).
    */
-  async targets(object: { readonly kind: string; readonly id: string }): Promise<{ targets: PushTarget[]; changed: boolean | null }> {
+  async targets(object: ActionSubject): Promise<{ targets: PushTargetView[]; changed: boolean | null }> {
     const publisher = this.ports.publisher(object.kind);
     if (!publisher) return { targets: [], changed: null };
+    const { targets, changed } = await this.sent(object, publisher);
+    const using = new Map([...new Set(targets.map(target => target.partition_id))].map(partition =>
+      [partition, this.ports.target(partition) && this.ports.read(partition, db => new Map(publishingReferences(db, partition).list().map(reference => [reference.reference_id, reference.version.asset_uuid])))]));
+    return { targets: targets.map(target => {
+      const project = using.get(target.partition_id);
+      return { ...target, in_use: project ? project.get(target.reference_id) === target.publication.version.asset_uuid : null };
+    }), changed };
+  }
+
+  /** Everything published from the personal space, the latest first: one line for each original. */
+  list(): PushPublished[] {
+    const waiting = new Set(this.waiting().map(target => target.publication.lineage_id)), byLineage = new Map<string, PushTarget[]>();
+    for (const target of this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).all())) {
+      const { lineage_id } = target.publication, same = byLineage.get(lineage_id);
+      if (same) same.push(target); else byLineage.set(lineage_id, [target]);
+    }
+    return [...byLineage.values()].map(targets => {
+      const latest = targets[0]!.publication;
+      return { subject: this.ports.version(PERSONAL_SPACE_PROJECT_ID, latest.version.owner, latest.version.asset_uuid)?.object ?? null, latest,
+        projects: [...new Set(targets.filter(target => target.state === "published").map(target => target.partition_id))], unfinished: waiting.has(latest.lineage_id) };
+    });
+  }
+
+  /** Finishes a publishing cut short: what is recorded for this version and nothing else, so an edit made since is never sent along. */
+  async resume(caller: ActionExecutionContext, versionUuid: string): Promise<PushPublishTargetResult[]> {
+    if (!isDirectHuman(caller)) throw publishingErrors.publish_not_allowed("Finishing a publication requires a direct human caller", { key: "workbench.placement.error.publish-not-allowed" });
+    await caller.beforeEffect();
+    const targets = this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => {
+      this.assertNotWithdrawn(db, versionUuid);
+      return publishingTargets(db).ofVersion(versionUuid);
+    });
+    if (!targets.length) throw publishingErrors.reference_missing("Version has no publication targets", { key: "workbench.placement.error.not-published" });
+    const results: PushPublishTargetResult[] = [];
+    for (const target of targets) {
+      const error_code = target.settled ? null : await this.carryOut(target, caller).then(() => null, failed);
+      results.push({ partition_id: target.partition_id, reference_id: target.reference_id, error_code });
+    }
+    this.ports.changed([PERSONAL_SPACE_PROJECT_ID, ...targets.map(target => target.partition_id)]);
+    return results;
+  }
+
+  private async sent(object: ActionSubject, publisher: PublishingPlugin): Promise<{ targets: PushTarget[]; changed: boolean | null }> {
     const targets = this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).ofLineage(lineageIdOf(this.ports.spaceId(), { owner: publisher.plugin_uuid, ...object })));
     const newest = targets.find(target => target.state === "published")?.publication;
     const compare = newest && publisher.compare_action && await this.ownerAction(PERSONAL_SPACE_PROJECT_ID, publisher, publisher.compare_action);
@@ -123,6 +187,13 @@ export class PublishingService {
     const artifact = versionRecord(newest, { artifact_id: newest.lineage_id, partition_id: PERSONAL_SPACE_PROJECT_ID, subject: object });
     const { state } = await compare.client.invoke(compare.caller, compare.action, { artifact }) as ArtifactCompareResult;
     return { targets, changed: state === "changed" ? true : state === "same" ? false : null };
+  }
+
+  /** Who publishes this kind; refused where nothing does. */
+  private publisherOf(kind: string): PublishingPlugin {
+    const publisher = this.ports.publisher(kind);
+    if (!publisher) throw publishingErrors.publish_not_supported("No publisher for this subject kind", { key: "workbench.placement.error.publish-unsupported" });
+    return publisher;
   }
 
   /** Takes one version back from every project it went to. Copies already saved there are their own objects and stay. */
@@ -156,6 +227,8 @@ export class PublishingService {
       const references = publishingReferences(db, partitionId);
       if (!references.get(referenceId)) throw publishingErrors.reference_missing("Project reference not found", { key: "workbench.placement.error.reference-missing" });
       if (!references.choose(referenceId, versionUuid, this.ports.now().toISOString())) throw publishingErrors.publish_withdrawn("Version is not published to this project or was withdrawn", { key: "workbench.placement.error.version-unavailable" });
+      // A project can still list what it may not read: a version withdrawn before the project heard of it, or one nobody published to it.
+      this.assertReadable(partitionId, versionUuid);
       return references.get(referenceId)!;
     });
     this.ports.changed([partitionId]);
@@ -167,6 +240,12 @@ export class PublishingService {
     const { reference, version, publisher, artifact } = this.ports.read(partitionId, db =>
       this.offered(publishingReferences(db, partitionId), referenceId, versionUuid));
     const owner = publisher && await this.ownerAction(partitionId, publisher, publisher.preview_action);
+    const { title, media_type = "application/octet-stream" } = version.version.snapshot;
+    const file = owner ? await owner.client.invoke(owner.caller, owner.action, { artifact }) as FileContent
+      : await this.ports.content(caller, version.version.asset_uuid).then(bytes => fileContentOf({ subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: version.version.asset_uuid, title, media_type,
+        ...(/^text\/|[/+]json$/u.test(media_type) ? { text: new TextDecoder().decode(bytes) } : { bytes }) }));
+    // It may have been withdrawn while the owner was reading it.
+    this.assertReadable(partitionId, version.version.asset_uuid);
     const lineages = version.version.snapshot.related_lineages;
     const related = lineages?.length ? this.ports.read(partitionId, db => {
       const references = publishingReferences(db, partitionId);
@@ -175,11 +254,7 @@ export class PublishingService {
         return peer && peer.state !== "withdrawn" && this.ports.grants.readable(partitionId, peer.version.asset_uuid) ? peer : null;
       });
     }) : undefined;
-    const result = { reference, version, ...(related ? { related } : {}) };
-    if (owner) return { ...result, generic: false, file: await owner.client.invoke(owner.caller, owner.action, { artifact }) as FileContent };
-    const bytes = await this.ports.content(caller, version.version.asset_uuid), { title, media_type = "application/octet-stream" } = version.version.snapshot;
-    return { ...result, generic: true, file: fileContentOf({ subject: { kind: PUSH_REFERENCE_KIND, id: referenceId }, revision: version.version.asset_uuid, title, media_type,
-      ...(/^text\/|[/+]json$/u.test(media_type) ? { text: new TextDecoder().decode(bytes) } : { bytes }) }) };
+    return { reference, version, generic: !owner, file, ...(related ? { related } : {}) };
   }
 
   /** A reference read as an object of its project: the text of the version it points at now, or only its title once that was withdrawn. */
@@ -216,6 +291,10 @@ export class PublishingService {
     return { object, title: open.title, open: { project_id: partitionId, surface: open.surface, id: open.id } };
   }
 
+  private assertReadable(partitionId: string, versionUuid: string): void {
+    if (!this.ports.grants.readable(partitionId, versionUuid)) throw publishingErrors.reference_unreadable("Version is not published here or not synced yet", { key: "workbench.placement.error.version-unreadable" });
+  }
+
   /** A version this reference offers and this project may read; the reference alone, which anyone in the project could have written, is not enough. */
   private offered(references: ReturnType<typeof publishingReferences>, referenceId: string, versionUuid?: string) {
     const reference = references.get(referenceId);
@@ -224,7 +303,7 @@ export class PublishingService {
     const version = references.versions(referenceId).find(item => item.version.asset_uuid === (versionUuid ?? reference.version.asset_uuid));
     if (!version) throw publishingErrors.reference_missing("Version not found in reference", { key: "workbench.placement.error.version-missing" });
     if (version.withdrawn_at !== null) throw publishingErrors.publish_withdrawn("Publisher withdrew this version", { key: "workbench.placement.error.version-withdrawn" });
-    if (!this.ports.grants.readable(partitionId, version.version.asset_uuid)) throw publishingErrors.reference_unreadable("Version is not published here or not synced yet", { key: "workbench.placement.error.version-unreadable" });
+    this.assertReadable(partitionId, version.version.asset_uuid);
     const publisher = this.ports.publisher(reference.kind);
     return { reference, version, publisher: publisher?.plugin_uuid === reference.version.owner ? publisher : null,
       // The project's plugin is told of the original by its lineage only.

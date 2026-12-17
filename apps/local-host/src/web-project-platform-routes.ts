@@ -50,6 +50,7 @@ import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { handleMaterialsHttp } from "./materials-http.js";
 import { handlePluginTrustHttp } from "./plugin-trust-http.js";
 import { handlePlacementHttp } from "./placement-http.js";
+import { handlePublishingHttp } from "./publishing-http.js";
 import { handleContextualHttp } from "./contextual/contextual-http.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
 import { sendLocalWebRefusal, sendLocalWebJson as sendJson, writeLocalJson, readLocalWebBody as readBody, requestHeader } from "./web-http.js";
@@ -310,6 +311,8 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "observation-api", handle: ({ request, response, url, localHost, hostReference }) => handleObservationHttp(request, response, url, localHost, hostReference) },
   { id: "placement", handle: ({ request, response, url, localHost, hostReference }) =>
     handlePlacementHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
+  { id: "publishing", handle: ({ request, response, url, localHost, hostReference }) =>
+    handlePublishingHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
   // What the person has in hand, ranked from the same directory under their own authority (specs/archive/contextual-interaction).
   { id: "contextual", handle: async context => context.url.pathname.startsWith("/api/contextual/")
     && await handleContextualHttp(context.request, context.response, context.url, contextualPorts(context)) },

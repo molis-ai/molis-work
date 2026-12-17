@@ -681,14 +681,19 @@ export class MolisWorkLocalHost {
     if (!catalog) throw new ActionError("actions.forbidden", "Project catalog unavailable");
     return catalog.access.read(current => {
       assertPassiveProjectAvailable(catalog.home, projectId);
-      const folders = current.projectDirectories(projectId).directories;
+      const { directories: folders, revision } = current.projectDirectories(projectId);
+      const base = folders.find(folder => folder.default);
       const available = folders.filter(folder => !selected || folder.workspace_id === selected).map(folder => {
         const allowed = folder.state === "ok" && folder.realpath_verified && this.checkWorkspacePath({
           projectId, workspaceId: folder.workspace_id, folders, resourcePath: folder.canonical_path,
           caller: { project_id: projectId, principal: { kind: "assistant" } },
         })?.verdict === "allow";
         return { workspace_id: folder.workspace_id, name: folder.display_name, access: allowed ? folder.access : null,
-          ...(selected && allowed ? { canonical_path: folder.canonical_path } : {}) };
+          ...(selected && allowed && base ? { canonical_path: folder.canonical_path, directories: {
+            revision, default: { workspace_id: base.workspace_id, canonical_path: base.canonical_path },
+            folders: folders.map(({ workspace_id, canonical_path, access }) => ({ workspace_id, canonical_path, access })),
+            instructions_trusted: false, review_each_change: true as const,
+          } } : {}) };
       });
       if (!selected) {
         const known = new Set(available.map(row => row.workspace_id));

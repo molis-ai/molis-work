@@ -450,7 +450,7 @@ export class AssistantDispatch {
           ...(intent?.subtask && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] } : {}),
           ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
-          { ...authority, ...(intent?.folder ? { readFolder: { canonical_path: intent.folder.directory.canonical_path, workspace_id: intent.folder.folder.workspace_id } } : {}), ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
+          { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
             round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
             handing: () => intent?.handed?.() });
         handoff.accepted(started.ref.run_id); return started;

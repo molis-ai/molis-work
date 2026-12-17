@@ -8,14 +8,16 @@ import { assistantErrors } from "./assistant-errors.js";
 import type { StoredWork } from "./assistant-store.js";
 
 /** The caller holds this exact membership for one send. Recheck before starting and before each runtime dispatch. */
-export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string })[], project: string, id: string) {
+export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string; directories?: import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority["directories"] })[], project: string, id: string) {
   const current = () => {
     const row = typeof id === "string" && id && read(project, id).find(item => item.workspace_id === id);
     if (!row || !row.access || !row.canonical_path) throw assistantErrors.scope("Folder unavailable for this project", undefined, { key: "workbench.composer.folder-unavailable" });
     return { ...row, canonical_path: row.canonical_path };
   };
-  const { canonical_path, ...folder } = current();
-  return { folder, directory: { canonical_path, realpath_verified: true, read_only: true as const },
+  const { canonical_path, directories, ...folder } = current();
+  const readOnly = folder.access === "read";
+  return { folder, directory: { canonical_path, realpath_verified: true, ...(readOnly ? { read_only: true as const } : {}) },
+    authority: readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories },
     assertCurrent() {
       const latest = current();
       if (latest.canonical_path !== canonical_path || latest.access !== folder.access) throw assistantErrors.stale("Project folder changed");

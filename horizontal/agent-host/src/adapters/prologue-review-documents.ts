@@ -172,7 +172,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     // (user 2026-12-15): later rounds read it as instructions, so what goes into it is the person's to see first. One-way tightening on the
     // runtime's own list of those names (decision 90).
     const folder = directories.execution.kind === "folder" ? directories.execution.workspace_id : directories.default;
-    permit(folderWritePermission(index.owner, folder, directories.read_write.includes(folder) && !instructionFile(review.path)
+    permit(folderWritePermission(index.owner, folder, !directories.review_each_change && directories.read_write.includes(folder) && !instructionFile(review.path)
       && Boolean(run?.stop && run.usePolicy && !run.workSelection)));
   }
   // The check before review of exactly this text, when the round's hook made one (prologue-write-checks.ts).

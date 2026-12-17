@@ -207,7 +207,7 @@ export function placeOf(directory: AgentWorkingDirectory | undefined, authority:
 /** Where the round works, frozen into its record from the folders the Host read for it; none for a round without a directory. */
 export function runDirectoriesOf(authority: AgentStartAuthority, place: RunDirectories["execution"] | undefined): RunDirectories | undefined {
   const folders = authority.directories;
-  return place && folders ? { directories_revision: folders.revision, default: folders.default.workspace_id,
+  return place && folders ? { ...(folders.review_each_change ? { review_each_change: true as const } : {}), directories_revision: folders.revision, default: folders.default.workspace_id,
     read_write: folders.folders.filter(item => item.access === "read_write").map(item => item.workspace_id),
     read: folders.folders.filter(item => item.access === "read").map(item => item.workspace_id), execution: place } : undefined;
 }
@@ -231,7 +231,8 @@ export function checkStartRole(adapter: AgentRuntimeAdapter, runtimeId: string, 
   if (request.directory === undefined) return { role, execution, place: undefined };
   if (!roleWorksInFolder(role)) throw agentErrors.role_execution_exceeded(`角色 ${role.role_id} 不在目录里工作，不能为它选择目录`);
   if (request.directory.read_only && request.directory.realpath_verified && authority.readFolder?.canonical_path === request.directory.canonical_path) {
-    if (role.host_tools?.some(tool => worksInFolder(tool) && agentTool(tool)?.writes))
+    // The runtime enforces the directory's read-only posture on edits. A read root never admits a command role.
+    if (role.host_tools?.some(tool => worksInFolder(tool) && agentTool(tool)?.needs === "command"))
       throw directoryReadOnly(authority.readFolder.workspace_id);
     return { role, execution, place: { kind: "folder" as const, workspace_id: authority.readFolder.workspace_id } };
   }

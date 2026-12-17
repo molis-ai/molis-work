@@ -336,3 +336,24 @@ test("S-composer-source-call B10-R4: a source cannot return another kind among i
   const valid = await post("/api/composer/pick", { ...entry, query: "", limit: 5 });
   assert.equal(valid.status, 200); assert.deepEqual(valid.body.items, [own]);
 });
+
+test("a plugin page cannot send or answer with a one-round folder or invoke works.handoff", async t => {
+  const probe = homeProbe("folderpage", undefined, "project");
+  const f = await servePartition(t, [probe.definition], {}, "Folder page");
+  await f.grant(probe);
+  const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
+  assert.equal(opened.status, 200);
+  const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
+  const work = "/api/assistant/works/old";
+  for (const [path, body] of [
+    ["/api/assistant/send", { request_id: "send-folder", text: "Read it", workspace_id: "venue" }],
+    [work + "/answer", { run_id: "run", pending_id: "question", pending_revision: 1, workspace_id: "venue" }],
+    [work + "/handoff", { revision: "prior", omit: [] }],
+  ] as const) {
+    const response = await f.request(path, { method: "POST", body, headers });
+    assert.equal(response.status, 403, path + " " + await response.text());
+  }
+  assert.equal((await f.request("/api/assistant/folders", { headers })).status, 403);
+  assert.equal((await f.request(work + "/handoff", { headers })).status, 403);
+  assert.deepEqual((await (await f.request("/api/assistant/works")).json() as { items: unknown[] }).items, []);
+});

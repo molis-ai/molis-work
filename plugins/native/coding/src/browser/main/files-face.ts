@@ -1,7 +1,7 @@
+import { showFailure } from "../dom.js";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "../dom.js";
 import type { Page } from "./page.js";
 
 const FOLDER_READ: ActionReference = { capability_id: "projects.workspace.files.read" };
@@ -74,7 +74,7 @@ export function mountFilesFace(page: Page): FilesFace {
           button.setAttribute("aria-expanded", String(open)); below.hidden = !open;
           if (!open || below.firstChild) return;
           button.disabled = true;
-          try { await list(id, entry.path, below, at); } catch (error) { if (at === ticket) below.textContent = errorMessage(error); } finally { button.disabled = false; }
+          try { await list(id, entry.path, below, at); } catch (error) { if (at === ticket) showFailure(below, error); } finally { button.disabled = false; }
         });
       } else if (entry.kind === "file") {
         lifetime.listen(button, "click", () => void openFile(id, entry, button));
@@ -95,7 +95,7 @@ export function mountFilesFace(page: Page): FilesFace {
         detail: { tab: "files", target: { subject: { kind: "workspace_file", id: id + ":" + entry.path.join("/") }, title: entry.name }, focus: true } }));
       said.textContent = uiText.text("coding.files.opened", { name: entry.name });
     } catch (error) {
-      if (lifetime.alive) said.textContent = errorMessage(error);
+      if (lifetime.alive) showFailure(said, error);
     } finally { button.disabled = false; }
   }
 
@@ -106,7 +106,7 @@ export function mountFilesFace(page: Page): FilesFace {
     if (!id) { said.textContent = uiText.text("coding.files.none"); return; }
     said.textContent = uiText.text("coding.files.reading");
     try { await list(id, [], tree, at); if (at === ticket) said.textContent = ""; }
-    catch (error) { if (at === ticket && lifetime.alive) said.textContent = errorMessage(error); }
+    catch (error) { if (at === ticket && lifetime.alive) showFailure(said, error); }
   }
 
   lifetime.listen(folder, "change", () => { viewing = folder.value === working() ? null : folder.value; void load(); });

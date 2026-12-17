@@ -1,5 +1,6 @@
+import { showFailure } from "./request.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { contentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { contentHtml, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escText, escapeAttr } from "./dom.js";
 import { childOf, childUrl, fileUrl, hasFile, isFailed } from "./model.js";
 import type { Item, ShelfPage } from "./types.js";
@@ -19,8 +20,10 @@ export const docHtml = (kicker: string, title: string, body: string): string =>
   + String(body || "").split(/\n+/).map((line) => "<p>" + escText(line) + "</p>").join("") + "</div>";
 
 /** Shows why something could not be read, in the preview. */
-export const showProblem = (page: ShelfPage, title: string, message: string): void => {
-  page.preview.innerHTML = docHtml("Shelf", title, message);
+export const showProblem = (page: ShelfPage, title: string, error: unknown): void => {
+  if (isAbort(error)) return;
+  page.preview.innerHTML = docHtml("Shelf", title, "");
+  showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
 
 function failedPane(_page: ShelfPage, item: Item): string {

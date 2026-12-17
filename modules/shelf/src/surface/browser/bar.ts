@@ -1,3 +1,4 @@
+import { showFailure } from "./request.js";
 import { escText, escapeAttr } from "./dom.js";
 import { actIdFor, agentMissing, ai, actionOrder, batch, hasFile, hiddenActions, recipeFor, shortcutFor, stageBusy } from "./model.js";
 import { opSvg } from "./rows.js";
@@ -70,8 +71,8 @@ function paintHint(page: ShelfPage, kind: BarKind): void {
   if (!hint) return;
   if (page.stickyHint) {
     hint.hidden = false;
-    hint.textContent = page.stickyHint;
-    if (page.admitRetry?.hint === page.stickyHint) hint.insertAdjacentHTML("beforeend", ' <button type="button" class="mw-btn mw-btn--link mw-btn--sm" data-shelf-retry-admit>' + escText(uiText.text("shelf.bar.try-the-ones-not-added")) + "</button>");
+    if (typeof page.stickyHint === "string") hint.textContent = page.stickyHint;
+    else showFailure(hint, page.stickyHint.error);
     return;
   }
   hint.textContent = uiText.text("shelf.ui.configure-an-ai-model-in");

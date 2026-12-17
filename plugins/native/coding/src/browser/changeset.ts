@@ -1,7 +1,7 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { el, errorMessage } from "./dom.js";
+import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
 interface ChangeFile {
@@ -374,7 +374,7 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, ver
   } catch (error) {
     if (!lifetime.alive) return;
     if (r.ticket === token) {
-      message.textContent = errorMessage(error);
+      showFailure(message, error);
       q("[data-coding-change-body]").replaceChildren();
       q("[data-coding-change-files]").replaceChildren();
     }
@@ -392,7 +392,7 @@ async function setOutput(r: Reader, target: HTMLButtonElement) {
   } catch (error) {
     if (!ports.lifetime.alive) return;
     if (token === r.ticket) {
-      r.message.textContent = errorMessage(error);
+      showFailure(r.message, error);
       target.disabled = false;
     }
   }
@@ -442,7 +442,7 @@ async function returnRemarks(r: Reader, target: HTMLButtonElement) {
   } catch (error) {
     if (!ports.lifetime.alive) return;
     if (r.ticket === token) {
-      r.message.textContent = errorMessage(error);
+      showFailure(r.message, error);
       target.disabled = false;
     }
   }

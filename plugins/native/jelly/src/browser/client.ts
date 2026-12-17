@@ -1,8 +1,8 @@
-import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { escapeHtml as escapeText, localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createFailureToast, isAbort, setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "../refresh.js";
-import { call, isConflict, messageOf, readPages } from "./api.js";
+import { call, isConflict, readPages } from "./api.js";
 import { noteName } from "./markdown.js";
 import { blankNote, clockLabel, homeZone, isoWeekday, parseClock } from "./util.js";
 import { bindPageEvents } from "./events.js";
@@ -56,7 +56,7 @@ function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
       notes: "",
       scope: "onlyThis",
       conflict: false,
-      error: "",
+      error: null,
       busy: false,
     };
   }
@@ -77,7 +77,7 @@ function buildDraft(entry: JellyOccurrence | null, day: string): Draft {
     notes: entry.notes,
     scope: "onlyThis",
     conflict: false,
-    error: "",
+    error: null,
     busy: false,
   };
 }
@@ -139,7 +139,7 @@ export function mountJelly(host: JellyHost): void {
     filter: new Set(),
     query: "",
     load: "loading",
-    error: "",
+    error: null,
     draft: null,
     dayNote: blankNote(),
     note: blankNote(),
@@ -173,7 +173,8 @@ export function mountJelly(host: JellyHost): void {
   let loadedNotesQuery: string | undefined;
   const toast = (key: string, values?: Record<string, string>, undo?: () => void) =>
     host.showToast(uiText.text(key, values), undo ? { undo } : undefined);
-  const fail = (error: unknown) => host.showToast(messageOf(error), true);
+  const failureToast = createFailureToast(root, scope);
+  const fail = (error: unknown) => failureToast(error, uiText.text("jelly.error.action-failed"));
 
   function paint(preserveInputs = false): void {
     const scroll = view.querySelector(".jelly-nlist")?.scrollTop;
@@ -188,7 +189,7 @@ export function mountJelly(host: JellyHost): void {
         ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
         : null;
     const nextView = view.ownerDocument.createElement("template");
-    nextView.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"gone" in state.notice ? uiText("jelly.sync.gone") : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
+    nextView.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice></p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
     if (view.innerHTML !== nextView.innerHTML) {
       const previous = view.firstElementChild, header = nextView.content.firstElementChild;
       if (previous && header && previous.isEqualNode(header)) {
@@ -196,6 +197,18 @@ export function mountJelly(host: JellyHost): void {
         while (previous.nextSibling) previous.nextSibling.remove();
         view.append(nextView.content);
       } else view.replaceChildren(nextView.content);
+    }
+    const notice = view.querySelector<HTMLElement>("[data-jelly-notice]");
+    if (notice && state.notice) molisWorkRequest.show(notice, state.notice.error, uiText.text("jelly.sync.gone"));
+    const loadError = view.querySelector<HTMLElement>("[data-jelly-load-error]");
+    if (loadError) molisWorkRequest.show(loadError, state.error, uiText.text("jelly.load.failed-text"), { retry: () => void refresh().catch(fail) });
+    const formError = view.querySelector<HTMLElement>(".jelly-form-error");
+    if (formError && state.draft?.error) {
+      const draft = state.draft;
+      const retry = () => { if (state.draft === draft && !draft.busy) void saveEntry().catch(fail); };
+      molisWorkRequest.show(formError, draft.error, uiText.text("jelly.error.action-failed"), {
+        retry, retry_save: retry, check_result: () => { readForm(); void refresh().catch(fail); },
+      });
     }
     for (const [selector, value] of pendingInputs) {
       const input = selector && view.querySelector<HTMLInputElement>(selector);
@@ -247,11 +260,11 @@ export function mountJelly(host: JellyHost): void {
       state.occurrences = [...new Map(calendar.items.map(entry => [entry.id, entry])).values()];
       state.loaded = range;
       state.load = "ready";
-      state.error = "";
+      state.error = null;
     } catch (error) {
-      if (!current()) return;
+      if (!current() || isAbort(error)) return;
       state.load = "failed";
-      state.error = messageOf(error);
+      state.error = error;
     }
   }
   async function loadDayNote(signal = scope.signal): Promise<void> {
@@ -499,7 +512,7 @@ export function mountJelly(host: JellyHost): void {
     readForm();
     const draft = state.draft!;
     if (!draft.title.trim()) {
-      draft.error = uiText.text("jelly.error.title-required");
+      draft.error = new Error(uiText.text("jelly.error.title-required"));
       paint();
       return;
     }
@@ -512,7 +525,7 @@ export function mountJelly(host: JellyHost): void {
       end_time: draft.allDay ? null : parseClock(draft.end_time),
     };
     if (schedule.reminder_minutes !== null && (!Number.isInteger(schedule.reminder_minutes) || schedule.reminder_minutes < 0 || schedule.reminder_minutes > 10_080)) {
-      draft.error = uiText.text("jelly.error.reminder-range");
+      draft.error = new Error(uiText.text("jelly.error.reminder-range"));
       paint();
       return;
     }
@@ -522,7 +535,7 @@ export function mountJelly(host: JellyHost): void {
         schedule.end_time === null ||
         (end === draft.start_date && schedule.end_time <= schedule.start_time))
     ) {
-      draft.error = uiText.text("jelly.error.time-order");
+      draft.error = new Error(uiText.text("jelly.error.time-order"));
       paint();
       return;
     }
@@ -535,7 +548,7 @@ export function mountJelly(host: JellyHost): void {
     };
     const rule = { weekdays: draft.weekdays, until: draft.until || null };
     draft.busy = true;
-    draft.error = "";
+    draft.error = null;
     paint();
     try {
       const entry = draft.occurrence;
@@ -570,7 +583,7 @@ export function mountJelly(host: JellyHost): void {
     } catch (error) {
       draft.busy = false;
       if (isConflict(error)) draft.conflict = true;
-      else draft.error = messageOf(error);
+      else if (!isAbort(error)) draft.error = error;
       paint();
     }
   }
@@ -624,7 +637,7 @@ export function mountJelly(host: JellyHost): void {
         restored: Object.values(restored).reduce((count, group) => count + group.length, 0), skipped: skipped.length,
       }));
     } catch (error) {
-      if (isConflict(error)) toast("jelly.undo.changed");
+      if (isConflict(error)) failureToast(error, uiText.text("jelly.undo.changed"));
       else fail(error);
     }
   }
@@ -636,7 +649,7 @@ export function mountJelly(host: JellyHost): void {
     try {
       await call(host, "jelly.category.save", { id, ...patch, read_revision: category.revision, read_name: category.name });
     } catch (error) {
-      if (isConflict(error)) toast("jelly.conflict.category");
+      if (isConflict(error)) failureToast(error, uiText.text("jelly.conflict.category"));
       else fail(error);
     }
     await refresh();
@@ -704,10 +717,11 @@ export function mountJelly(host: JellyHost): void {
     run(async () => {
       // A refused read is said as the platform says it, never as gone (VUX-12).
       // Only a refusal or a row that is not there counts as unreadable; any other failure (the Host restarting, a damaged row) is a failure.
-      let refused = "";
+      let refused = false, reason: unknown;
       const settle = (error: unknown): null => {
         const failure = error as Failure | null;
-        refused ||= host.readRefusal(failure?.status ?? 0, failure?.code) ?? "";
+        reason = error;
+        refused = Boolean(host.readRefusal(failure?.status ?? 0, failure?.code));
         if (refused || failure?.status === 404 || failure?.code === "jelly.not_found") return null;
         throw error;
       };
@@ -731,7 +745,7 @@ export function mountJelly(host: JellyHost): void {
       if (!entry) {
         root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
         if (!quiet || refused) {
-          state.notice = refused ? { text: refused } : { gone: true };
+          state.notice = { error: reason };
           paint();
         }
         return;

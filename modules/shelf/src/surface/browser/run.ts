@@ -1,5 +1,5 @@
 import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { setText } from "./dom.js";
 import { aiLabel, batch, confirmRecipe, isLocalRecipe } from "./model.js";
 import { paintPreview } from "./preview.js";
@@ -36,10 +36,10 @@ function runLine(page: ShelfPage, recipe: ConfirmRecipe): string {
 }
 
 /** The job could not be done: the stage says why, or goes back when the person cancelled it. */
-function showRunFailure(page: ShelfPage, error: unknown, line: HTMLElement | null): void {
+function showRunFailure(page: ShelfPage, error: unknown, line: HTMLElement | null, tracking?: string): void {
   const snapshot = failureSnapshot(error);
   if (snapshot) page.snapshot = snapshot;
-  if (failureCode(error) === "shelf.cancelled") {
+  if (isAbort(error) || failureCode(error) === "shelf.cancelled") {
     page.pending = null;
     paintLists(page);
     paintPreview(page);
@@ -47,7 +47,16 @@ function showRunFailure(page: ShelfPage, error: unknown, line: HTMLElement | nul
   }
   page.stage.classList.remove("is-run");
   page.stage.classList.add("is-fail");
-  if (line) { line.hidden = false; line.textContent = messageOf(error); }
+  if (line) {
+    line.hidden = false;
+    const back = page.bench.querySelector<HTMLElement>("[data-shelf-back]");
+    if (back) back.hidden = stepOf(error) === "adjust_materials";
+    molisWorkRequest.show(line, error, uiText.text("shelf.panes.the-job-failed"), {
+      adjust_materials: () => back?.click(),
+      retry: () => { if (!page.runningJob) void runJob(page, tracking); },
+      check_result: tracking ? () => { if (!page.runningJob) void runJob(page, tracking); } : undefined,
+    });
+  }
   setText(page.bench, "[data-shelf-back]", uiText.text("shelf.panes.back-to-materials-then-retry"));
   paintLists(page);
   renderBar(page, page.lastBarKind);
@@ -57,11 +66,10 @@ function jobFailureError(payload: TrackedJobResponse): ShelfFailure {
   const body: Record<string, unknown> = { ...(payload.error_body ?? {}), snapshot: payload.snapshot };
   const message = typeof body.error === "string" && body.error
     ? body.error
-    : payload.status === "cancelled"
-      ? "任务已取消"
-      : uiText.text("shelf.directory.could-not-read-the-shelf");
+    : uiText.text("shelf.panes.the-job-failed");
   return Object.assign(new Error(message), {
     code: typeof body.code === "string" ? body.code : (payload.status === "cancelled" ? "shelf.cancelled" : "shelf.job_failed"),
+    callId: body.call_id, recovery: body.recovery,
     status: payload.error_status ?? (payload.status === "cancelled" ? 409 : 500),
     body,
   }) as ShelfFailure;
@@ -166,7 +174,7 @@ function waitForTrackedJob(page: ShelfPage, jobId: string): Promise<TrackedJobRe
 }
 
 /** Runs the confirmed action on the chosen materials. */
-export async function runJob(page: ShelfPage): Promise<void> {
+export async function runJob(page: ShelfPage, tracking?: string): Promise<void> {
   const recipe = confirmRecipe(page);
   const { selected, pending } = page;
   if (!recipe || !selected || !pending) return;
@@ -184,7 +192,7 @@ export async function runJob(page: ShelfPage): Promise<void> {
   }
   const cancel = page.bench.querySelector<HTMLElement>("[data-shelf-cancel]");
   try {
-    const started = await post<StartedJobResponse>(page, "/jobs", {
+    const started = tracking ? { job_id: tracking } : await post<StartedJobResponse>(page, "/jobs", {
       recipe: recipe.recipe,
       item_ids: ran,
       option_id: pending.option || "",
@@ -193,10 +201,11 @@ export async function runJob(page: ShelfPage): Promise<void> {
     });
     if (!page.lifetime.alive) return;
     // Bind this stage strictly to the exact job_id we started — never guess from running_jobs[0].
-    page.runningJob = started.job_id;
+    tracking = page.runningJob = started.job_id;
     if (cancel) cancel.hidden = false;
     const settled = await waitForTrackedJob(page, started.job_id);
     if (!page.lifetime.alive) return;
+    tracking = undefined;
     if (settled.status !== "succeeded") {
       throw jobFailureError(settled);
     }
@@ -206,7 +215,7 @@ export async function runJob(page: ShelfPage): Promise<void> {
     applySnapshot(page, settled.snapshot, stayed ? settled.result?.item_id : undefined);
   } catch (error) {
     if (!page.lifetime.alive) return;
-    showRunFailure(page, error, line);
+    showRunFailure(page, error, line, tracking);
   } finally {
     page.runningJob = null;
     if (cancel) cancel.hidden = true;

@@ -1,7 +1,6 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../usage.js";
-import { errorMessage } from "../dom.js";
 import { planProgress } from "../plan-progress.js";
 import { sessionTitle } from "../session-title.js";
 import type { Amendment } from "../shapes.js";
@@ -25,7 +24,7 @@ async function amend(page: Page, runId: string, amendment: Amendment, live: bool
     if (!live) status(page, result.board?.terminal ? uiText.text("coding.board.saved-done") : uiText.text("coding.board.saved-continue"));
     else status(page, result.steered ? uiText.text("coding.board.steered") : uiText.text("coding.board.steer-failed", { reason: result.steer_error || uiText.text("coding.common.unknown-reason") }), !result.steered);
   } catch (error) {
-    status(page, errorMessage(error), true);
+    status(page, { error });
   }
   // The board's copy of rounds outside the loaded window is kept by round count; a change to the graph renews it.
   s.boardAll.key = "";

@@ -43,6 +43,16 @@ export function installList(page: IssuesPage): void {
       // Where it was written (the place before the project) tells two short titles apart at a glance.
       + state.rows.map(savedRow).join("")
       || '<li class="issues-empty">' + esc(t.text("issues.list.empty", { keys: mac ? "⌘⇧I" : "Ctrl+Shift+I" })) + "</li>";
+    // Keep interactive diagnostics outside the row button.
+    state.pending.forEach((item, index) => {
+      if (!item.failure) return;
+      const detail = document.createElement("small");
+      detail.className = "issues-meta";
+      molisWorkRequest.show(detail, item.failure, t.text("issues.error.failed"), {
+        check_result: () => page.run(() => page.refreshList(scope.signal)),
+      });
+      el.list.children[index]?.append(detail);
+    });
     page.$("more").hidden = !state.next;
     if (focused) (el.list.querySelector<HTMLElement>(`[data-issue-id="${CSS.escape(focused)}"]`) ?? el.desc).focus({ preventScroll: true });
     state.fresh = null;
@@ -106,7 +116,10 @@ export function installList(page: IssuesPage): void {
   }).catch((error: unknown) => {
     if (signal.aborted || !scope.alive || isAbort(error)) return;
     el.list.removeAttribute("aria-busy");
-    el.list.innerHTML = '<li class="issues-empty">' + esc(t.text("issues.list.read-failed")) + ' <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-issue-reload>' + esc(t.text("issues.list.retry")) + "</button></li>";
+    const line = document.createElement("li");
+    line.className = "issues-empty";
+    molisWorkRequest.show(line, error, t.text("issues.list.read-failed"), { retry: () => void page.refreshList(scope.signal) });
+    el.list.replaceChildren(line);
     page.$("more").hidden = true;
   });
 }

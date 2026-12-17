@@ -96,7 +96,7 @@
     "git.dir.title": "Git changes",
     "git.directory.name": "Git",
     "git.directory.summary": "Inspect repository commits, branches, and changes.",
-    "git.draft.failed": "Couldn’t save your edits. Keep this page open and try again: {reason}",
+    "git.draft.failed": "Couldn’t save your edits. Keep this page open and try again.",
     "git.draft.not-ready": "Wait for the saved edits to finish loading.",
     "git.draft.saving": "Saving edits…",
     "git.error.workspace-unreadable": "Couldn’t read the project folder",

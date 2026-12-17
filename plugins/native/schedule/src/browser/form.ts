@@ -1,5 +1,4 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { required, showMessage } from "./dom.js";
+import { required, showFailure, showMessage } from "./dom.js";
 import type { SchedulePage } from "./page.js";
 import { post, read } from "./request.js";
 import { closeForm, refreshStage, showForm } from "./stage.js";
@@ -100,7 +99,7 @@ async function submit(page: SchedulePage): Promise<void> {
     form.reset();
     await refreshStage(page, result.task.task_id, "task");
   } catch (error) {
-    showMessage(page.errorEl, messageOf(error) || uiText.text("schedule.error.create"));
+    showFailure(page.errorEl, error, uiText.text("schedule.error.create"), { retry: () => void submit(page), retry_save: () => void submit(page), check_result: () => void refreshStage(page) });
   } finally {
     setCreating(page, false);
   }

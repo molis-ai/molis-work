@@ -1,5 +1,5 @@
+import { showFailure } from "./dom.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage } from "./dom.js";
 export interface SavedHistory {
   readonly total: number;
   readonly state?: string;
@@ -41,7 +41,7 @@ export function showSavedHistory(turns: HTMLElement, history: SavedHistory | und
       } catch (error) {
         const note = document.createElement("p");
         note.role = "status";
-        note.textContent = errorMessage(error) || uiText.text("coding.saved-history.load-failed");
+        showFailure(note, error, uiText.text("coding.saved-history.load-failed"));
         section?.append(note);
       } finally {
         earlier.disabled = false;

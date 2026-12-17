@@ -92,7 +92,7 @@
     "git.dir.title": "Git の変更",
     "git.directory.name": "Git",
     "git.directory.summary": "プロジェクトリポジトリのブランチや変更を確認できます。",
-    "git.draft.failed": "編集を保存できませんでした。このページを開いたままもう一度お試しください：{reason}",
+    "git.draft.failed": "編集を保存できませんでした。このページを開いたままもう一度お試しください。",
     "git.draft.not-ready": "保存済みの編集の読み込みが終わるまでお待ちください。",
     "git.draft.saving": "編集を保存しています…",
     "git.error.workspace-unreadable": "プロジェクトフォルダーを読み込めませんでした",

@@ -1,12 +1,11 @@
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { bufferToBase64 } from "./dom.js";
 import { expandShelfStage } from "./preview.js";
 import { showProblem } from "./panes.js";
-import { post } from "./request.js";
+import { BatchFailure, post } from "./request.js";
 import { applySnapshot } from "./snapshot.js";
-import type { Item, ShelfFailure, ShelfPage, SnapshotAnswer } from "./types.js";
+import type { Item, ShelfPage, SnapshotAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -51,7 +50,7 @@ export async function admitFolderEntry(page: ShelfPage, entry: FileSystemDirecto
 export async function admitFiles(page: ShelfPage, files: readonly File[]): Promise<void> {
   let lastId = "";
   let added = 0;
-  const refused: { file: File; reason: string }[] = [];
+  const refused: { file: File; error: unknown }[] = [];
   try {
     for (const file of files) {
       try {
@@ -60,24 +59,32 @@ export async function admitFiles(page: ShelfPage, files: readonly File[]): Promi
         page.snapshot = payload.snapshot;
         added += 1;
       } catch (error) {
-        if (!page.lifetime.alive || files.length === 1) throw error;
-        refused.push({ file, reason: messageOf(error) });
+        if (!page.lifetime.alive || isAbort(error)) throw error;
+        refused.push({ file, error });
       }
     }
   } finally {
     if (lastId) applySnapshot(page, page.snapshot, lastId);
   }
   if (!refused.length) return;
-  const list = listArg(refused.map((entry) => uiText.text("shelf.admit.file-reason", { name: entry.file.name, reason: entry.reason })));
-  throw Object.assign(new Error(uiText.text("shelf.admit.done-added-count-could-not", { done: added, count: refused.length, list })), { retryFiles: refused.map((entry) => entry.file) });
+  const retry = (files: File[]) => {
+    page.stickyHint = "";
+    renderBar(page, page.lastBarKind);
+    void admitFiles(page, files).catch(error => showAdmissionError(page, error));
+  };
+  const remaining = refused.filter(entry => !stepOf(entry.error)).map(entry => entry.file);
+  throw new BatchFailure(added, refused.map(({ file, error }) => ({
+    name: file.name, error, retry: () => retry([file]),
+  })), files.length > 1 && remaining.length ? () => retry(remaining) : undefined);
 }
 
 export function showAdmissionError(page: ShelfPage, error: unknown): void {
-  const message = messageOf(error);
-  const retryFiles = (error as ShelfFailure).retryFiles;
-  page.admitRetry = retryFiles ? { files: retryFiles, hint: message } : null;
+  if (!page.lifetime.alive || isAbort(error)) return;
   expandShelfStage(page, true);
-  if (!page.selected) showProblem(page, uiText.text("shelf.admit.could-not-add-material"), message);
-  page.stickyHint = message;
+  if (!page.selected) {
+    showProblem(page, uiText.text("shelf.admit.could-not-add-material"), error);
+    return;
+  }
+  page.stickyHint = { error };
   renderBar(page, page.lastBarKind);
 }

@@ -162,13 +162,16 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     await evaluate(`(() => {
       const file=(name,text)=>({name,isFile:true,isDirectory:false,file:resolve=>resolve(new File([text],name,{type:'text/plain'}))});
       const folder={name:'混合目录',isDirectory:true,isFile:false,createReader:()=>{let read=false;return {readEntries:resolve=>{const entries=read?[]:[file('内部.txt','inside folder')];read=true;queueMicrotask(()=>resolve(entries))}}}};
-      const broken={name:'不可读.txt',isFile:true,isDirectory:false,file:(_,reject)=>reject(new Error('fixture unreadable file'))};
+      const broken={name:'不可读.txt',isFile:true,isDirectory:false,file:(_,reject)=>reject(new DOMException('fixture unreadable file','NotReadableError'))};
       const entries=[folder,broken,file('外部.txt','outside folder')];
       const event=new Event('drop',{bubbles:true,cancelable:true});
       Object.defineProperty(event,'dataTransfer',{value:{types:['Files'],items:entries.map(entry=>({webkitGetAsEntry:()=>entry})),files:[]}});
       document.querySelector('[data-shelf=directory]').dispatchEvent(event);
     })()`);
-    await waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('fixture unreadable file')");
+    const words = pageText("zh", "shelf");
+    await waitFor("document.querySelector('[data-shelf-bar-hint]').textContent.includes('不可读.txt')");
+    assert.equal(await evaluate("document.querySelector('[data-shelf-bar-hint]').textContent"),
+      words("shelf.admit.done-added-count-could-not", { done: 2, count: 1 }) + "不可读.txt " + words("shelf.request.shelf-request-failed"));
     const materials=(await shelf.snapshot()).materials;
     const folder=materials.find(item=>item.name==='混合目录');
     const file=materials.find(item=>item.name==='外部.txt');

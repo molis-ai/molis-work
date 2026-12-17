@@ -1,6 +1,6 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { tint } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { arrive, calm, fill, ico, kindName, required, settle, when } from "./dom.js";
 import { dataHtml, handoffKey, renderHandoff } from "./handoff.js";
 import type { WorkflowsPage } from "./page.js";
@@ -196,8 +196,8 @@ function syncFrame(page: WorkflowsPage, slot: HTMLElement, run: Run, index: numb
   embedded.ready.then(() => {
     if (slot.dataset.src === src) slot.classList.remove("is-loading", "is-cold");
   }).catch((error) => {
-    if (!region.isConnected) return;
+    if (!region.isConnected || isAbort(error)) return;
     slot.classList.remove("is-loading", "is-cold");
-    region.textContent = messageOf(error);
+    molisWorkRequest.show(region, error, uiText.text("workflows.content-client.station-unavailable"));
   });
 }

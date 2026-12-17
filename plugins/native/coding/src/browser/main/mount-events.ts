@@ -1,6 +1,6 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { errorMessage, part } from "../dom.js";
+import { part } from "../dom.js";
 import { renderGoalFace, renderGoalRows } from "./goals.js";
 import { applyConfiguration, refreshState, rememberConfiguration } from "./configuration.js";
 import { controls, drawComposer } from "./controls.js";
@@ -31,10 +31,10 @@ function listenSelect(page: Page) {
     root.dataset.codingDetail = String(Boolean(itemId));
     s.sessionOnShow = Boolean(itemId);
     drawComposer(page);
-    if (itemId) { void openCodingItem(page, itemId).catch(error => status(page, errorMessage(error), true)); return; }
+    if (itemId) { void openCodingItem(page, itemId).catch(error => status(page, { error })); return; }
     refs.taskboard.refreshOutline();
     renderGoalFace(page);
-    void refs.draft.flush().catch(error => status(page, errorMessage(error), true));
+    void refs.draft.flush().catch(error => status(page, { error }));
   });
 }
 
@@ -89,7 +89,7 @@ function listenCharacter(page: Page) {
     if (s.creatingCharacterSession || !selected?.character_id) return;
     s.creatingCharacterSession = true;
     void bringCharacter(page, selected)
-      .catch(error => status(page, uiText.text("coding.character.session-failed", { reason: errorMessage(error) }), true))
+      .catch(error => status(page, { error, context: uiText.text("coding.character.session-failed") }))
       .finally(() => { s.creatingCharacterSession = false; });
   });
 }

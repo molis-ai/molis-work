@@ -5,7 +5,7 @@ import vm from "node:vm";
 import { pageRequest as pageRequestWithView } from "./fixtures/page-request.js";
 import { workbench as codingWorkbench } from "@molis-ai/molis-work-plugin-coding/registration";
 import { SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/browser-assets.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // C-08 / SPC-C08 / VUX-40:
 // 1. Enabling a disabled project plugin runs ONLY in the trusted Host settings shell (`SETTINGS_CLIENT_SCRIPT` on
@@ -39,7 +39,9 @@ class FakeElement {
   addEventListener(type: string, listener: (event: { preventDefault(): void }) => unknown) { this.#listeners.set(type, [...(this.#listeners.get(type) ?? []), listener]); }
   removeEventListener() {}
   fire(type: string) { return Promise.all((this.#listeners.get(type) ?? []).map(listener => listener({ preventDefault() {} }))); }
-  setAttribute() {}
+  readonly attrs: Record<string, string> = {};
+  setAttribute(name: string, value: string) { this.attrs[name] = value; }
+  prepend(...strings: string[]) { this.#text = strings.join("") + this.#text; }
   reset() {}
   focus() {}
 }
@@ -56,7 +58,7 @@ function pageRequest(answers: (url: string, method: string) => Answer, requests:
       requests.push({ url, method: init.method, ...(typeof init.body === "string" ? { body: JSON.parse(init.body) } : {}) });
       return new Response(JSON.stringify(found.body), { status: found.status });
     },
-    origin: "http://127.0.0.1:1", token: () => "token", newKey: () => "key", readText: text => text,
+    origin: "http://127.0.0.1:1", token: () => "token", newKey: () => "key", readText: pageText("zh", "coding"),
   }, () => new FakeElement());
 }
 
@@ -154,10 +156,18 @@ test("Coding srcdoc settings client uses only its own pluginRoute and host.onRef
 });
 
 test("Coding srcdoc settings reports a forbidden read without offering an untrusted self-enable button", async () => {
-  const page = codingSrcdocFixture(url => url === STATE ? answer(403, { error: "没有权限", code: "actions.forbidden" }) : answer(500, {}));
+  const text = pageText("zh", "coding");
+  const page = codingSrcdocFixture(url => url === STATE ? answer(403, {
+    error: text("common.error.forbidden"), code: "actions.forbidden", call_id: "denied-mcp-read", recovery: "reconnect",
+  }) : answer(500, {}));
   await page.settled();
-  assert.equal(page.status.textContent, "MCP 状态暂不可读：没有权限");
-  assert.equal(page.status.children.length, 0);
+  assert.equal(page.status.textContent.trim(), text("coding.mcp-config.unreadable") + " " + text("common.error.forbidden"));
+  assert.equal(page.status.children.length, 2);
+  const [step, diagnostic] = page.status.children;
+  assert.equal(step?.attrs["data-molis-failure-step"], "reconnect");
+  assert.equal(step?.attrs.href, "/settings/connectors");
+  assert.equal(step?.textContent, text("common.recovery.reconnect"));
+  assert.equal(diagnostic?.attrs["data-molis-call-id"], "denied-mcp-read");
   assert.equal(page.intervalStarts(), 0);
   assert.equal(page.requests.some(r => r.url.startsWith("/api/settings/")), false);
 });

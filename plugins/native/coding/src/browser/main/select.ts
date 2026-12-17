@@ -11,7 +11,6 @@ import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { closeReport, showReport } from "./report.js";
 import { api, sessionPath, status } from "./request.js";
-import { errorMessage } from "../dom.js";
 import type { ArtifactRow, SessionData, SessionRecord } from "./shapes.js";
 
 /** Forgets what the last session on show was holding, so the next one is read from nothing. */
@@ -26,7 +25,7 @@ export function leaveSession(page: Page, flush = true) {
   closeReport(page);
   if (s.current) {
     s.offsets.set(s.current, turns.scrollTop);
-    if (flush) void draft.flush().catch(error => status(page, errorMessage(error), true));
+    if (flush) void draft.flush().catch(error => status(page, { error }));
   }
   void showReviews(page, q("[data-coding-host-reviews]"), []);
   s.recoveryLoading = false;

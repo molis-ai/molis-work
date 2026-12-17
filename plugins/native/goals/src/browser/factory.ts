@@ -89,7 +89,7 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
   const signal = scope.signal;
   // The frame owns the controls and the click handlers for the failure it received.
   const failureToast = document.createElement("div");
-  failureToast.className = "mw-toast mw-toast--host goal-failure-toast";
+  failureToast.className = "mw-toast mw-toast--host";
   failureToast.dataset.failureToast = "";
   failureToast.setAttribute("role", "status");
   root.append(failureToast);

@@ -1,6 +1,6 @@
 import { admitFiles, showAdmissionError } from "./admit.js";
 import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { closest } from "./dom.js";
 import { submitComposer } from "./composer.js";
 import { copyFiles } from "./clips.js";
@@ -61,7 +61,7 @@ function installStrip(page: ShelfPage): void {
       await copyFiles(page, [page.selected]);
     } catch (error) {
       if (!lifetime.alive) return;
-      page.stickyHint = messageOf(error);
+      if (!isAbort(error)) page.stickyHint = { error };
       renderBar(page, page.lastBarKind);
     }
   });
@@ -88,14 +88,6 @@ export function installControls(page: ShelfPage): void {
   lifetime.listen(preview, "submit", (event) => submitComposer(page, event));
   lifetime.listen(bench, "keydown", activatePaper);
   lifetime.listen(bench, "click", (event) => benchClick(page, event));
-  lifetime.listen(bench, "click", (event) => {
-    if (!closest(event, "[data-shelf-retry-admit]") || !page.admitRetry) return;
-    const { files } = page.admitRetry;
-    page.admitRetry = null;
-    page.stickyHint = "";
-    renderBar(page, page.lastBarKind);
-    admitFiles(page, files).catch((error) => { if (lifetime.alive) showAdmissionError(page, error); });
-  });
   lifetime.listen(bench.querySelector("[data-shelf-run]"), "click", () => runJob(page));
   lifetime.listen(bench.querySelector("[data-shelf-cancel]"), "click", () => cancelJob(page));
   lifetime.listen(preview, "input", (event) => typedInEditor(page, event));

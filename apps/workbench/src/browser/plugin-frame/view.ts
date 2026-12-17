@@ -1,3 +1,4 @@
+import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget, PluginRefreshOutput, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -7,8 +8,8 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import { childTaskView } from "./task-child.js";
 import { childEmbeds } from "./embed.js";
 import { childSurfaceSlots } from "./surface-slot-child.js";
-import type { UiPageData, UiPageQuery, UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
+import { UI_HOST_CLIENT_CODES, type UiPageData, type UiPageQuery, type UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { FrameDown, FramePack, FrameReadError, FrameScope, FrameUp } from "./types.js";
 import { framePage, renderedFrameText } from "./document.js";
 
 /**
@@ -97,7 +98,8 @@ export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     if (event.data.type !== "document") return;
     const entry = pending.get(event.data.id); if (!entry) return;
-    entry.finish(event.data.page ?? event.data.html, event.data.error ? new Error(event.data.error) : undefined);
+    const { error, page, html } = event.data;
+    entry.finish(page ?? html, error && Object.assign(new Error(error.message), error));
   });
   const read = (query?: UiPageQuery) => new Promise<string | UiPageData>((resolve, reject) => {
     if (!scope.alive) { reject(new Error("View closed")); return; }
@@ -151,9 +153,13 @@ async function readStageDocument(path: string, language: string, current: () => 
   for (let attempt = 0; attempt < 2; attempt++) {
     const response = await molisWorkRequest<Response>(path, { as: "response", scope, signal });
     if (!response.ok) {
-      const body = await response.json().catch(() => null) as { error?: unknown } | null;
+      const body = await response.json().catch(() => null);
       current();
-      throw new Error(typeof body?.error === "string" && body.error !== "" ? body.error : molisWorkRequest.text(null));
+      const field = (value: unknown) => typeof value === "string" && value !== "" ? value : null;
+      throw Object.assign(new Error(field(body?.error) ?? molisWorkRequest.text(null)), {
+        status: response.status, code: field(body?.code) ?? UI_HOST_CLIENT_CODES.uncoded,
+        callId: field(body?.call_id), recovery: field(body?.recovery),
+      });
     }
     if (response.headers.get("content-language") === language) return response.text();
     await response.body?.cancel();
@@ -241,7 +247,14 @@ export async function readPageDocument(port: MessagePort, id: number, root: HTML
     }
     port.postMessage({ type: "document", id, html } satisfies FrameDown);
   } catch (error) {
-    if (scope.alive && !signal?.aborted) port.postMessage({ type: "document", id, error: error instanceof Error ? error.message : "View unavailable" } satisfies FrameDown);
+    if (!scope.alive || signal?.aborted) return;
+    // Only the public failure fields cross the port. Never forward the response body or an exception's stack.
+    const failure = error as FrameReadError | null;
+    const reason: FrameReadError = typeof failure?.status === "number" && typeof failure.code === "string"
+      ? { message: failure.message, code: failure.code, status: failure.status, callId: failure.callId ?? null,
+        recovery: isActionRecovery(failure.recovery) ? failure.recovery : null }
+      : { message: molisWorkRequest.text(null) };
+    port.postMessage({ type: "document", id, error: reason } satisfies FrameDown);
   }
 }
 

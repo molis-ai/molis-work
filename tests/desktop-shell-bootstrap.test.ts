@@ -175,6 +175,73 @@ test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to 
   ]));
 });
 
+test("decision 63 ① native desktop bootstrap forwards Tauri molis:window-focus and initial isFocused without stale overwrite", async () => {
+  let focusListener: ((event: { payload: unknown }) => void) | undefined;
+  let resolveInitialFocus!: (focused: boolean) => void;
+  const initialFocus = new Promise<boolean>((resolve) => { resolveInitialFocus = resolve; });
+  const dataset: Record<string, string> = {};
+  const forwarded: boolean[] = [];
+  const win: Record<string, unknown> = {
+    addEventListener: () => {},
+  };
+  win.top = win;
+  const context: Record<string, unknown> = {
+    URL,
+    Response,
+    console: { warn: () => {} },
+    window: win,
+    document: {
+      readyState: "loading",
+      visibilityState: "visible",
+      documentElement: { dataset, style: { setProperty: () => {} } },
+      addEventListener: () => {},
+    },
+    location: {
+      href: "http://127.0.0.1:4173/projects/test",
+      origin: "http://127.0.0.1:4173",
+      replace: () => {},
+    },
+    molisWorkNativeDesktop: true,
+    __TAURI__: {
+      core: { invoke: async () => ({}) },
+      event: {
+        listen: async (name: string, fn: (event: { payload: unknown }) => void) => {
+          if (name === "molis:window-focus") focusListener = fn;
+          return () => {};
+        },
+      },
+      window: {
+        getCurrentWindow: () => ({
+          label: "main",
+          isFullscreen: async () => false,
+          onResized: async () => () => {},
+          isFocused: () => initialFocus,
+        }),
+      },
+    },
+  };
+  runInNewContext(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, context);
+  assert.equal(context.molisWorkNativeFocusBridged, true);
+  assert.ok(typeof focusListener === "function", "listens for molis:window-focus");
+
+  // Event arriving before trackWindowActive() sets dataset directly and records state.
+  focusListener!({ payload: { focused: false } });
+  assert.equal(context.molisWorkNativeWindowFocused, false);
+  assert.equal(dataset.windowActive, "false");
+
+  // A slower initial isFocused() resolution must not overwrite the newer event.
+  resolveInitialFocus(true);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(context.molisWorkNativeWindowFocused, false);
+  assert.equal(dataset.windowActive, "false");
+
+  // Once trackWindowActive() registers molisWorkWindowFocusChanged, focus updates forward to it.
+  context.molisWorkWindowFocusChanged = (focused: boolean) => { forwarded.push(focused); };
+  focusListener!({ payload: { focused: true } });
+  focusListener!({ payload: { focused: false } });
+  assert.deepEqual(forwarded, [true, false]);
+});
+
 function loadColdStartBootstrapCatalog() {
   const languagesJson = JSON.parse(
     readFileSync(new URL("../apps/workbench/resources/languages.json", import.meta.url), "utf8"),

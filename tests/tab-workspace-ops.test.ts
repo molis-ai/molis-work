@@ -983,4 +983,11 @@ test("splitting from the strip puts the other thing open here beside what shows,
   ops.splitBeside(alone, "bottom");
   const home = ops.focused(alone)!;
   assert.deepEqual([alone.panes.length, home.tabs.length, home.activeTabId, home.viewPlugin], [2, 0, null, null]);
+
+  // A page of the platform's own has no second copy to leave behind: it stays where it is.
+  const page = ops.create(), pane = ops.focused(page)!;
+  pane.tabs.push({ id: "system:one", kind: "system", owner: "reference", plugin: "", itemId: "one", title: "One" });
+  pane.activeTabId = "system:one";
+  ops.splitBeside(page, "right");
+  assert.deepEqual(page.panes.map(({ tabs }) => tabs.map(({ itemId }) => itemId)), [["one"], []]);
 });

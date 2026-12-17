@@ -291,7 +291,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
   const splitPane = (state, paneId, edge, mode, sourcePaneId = paneId, sourceTabId = null) => {
     const pane = state.panes.find((candidate) => candidate.id === paneId);
     const source = state.panes.find((candidate) => candidate.id === sourcePaneId);
-    const active = source?.tabs.find((tab) => tab.id === (sourceTabId || source.activeTabId));
+    const active = mode === "empty" ? null : source?.tabs.find((tab) => tab.id === (sourceTabId || source.activeTabId));
     // A pane on the project home splits off another on it; only something shown can be moved.
     if (!pane || !source || !active && !source.viewPlugin && mode === "move") return state;
     if (active?.kind === "system") mode = "move";
@@ -305,7 +305,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
       state.focusedPaneId = nextPane.id;
     };
     if (!active) {
-      place({ id: uid(), tabs: [], activeTabId: null, groups: [], viewPlugin: source.viewPlugin });
+      place({ id: uid(), tabs: [], activeTabId: null, groups: [], viewPlugin: mode === "empty" ? null : source.viewPlugin });
       if (mode === "move") {
         source.viewPlugin = null;
         if (!source.tabs.length) closePane(state, source.id);
@@ -739,10 +739,7 @@ export function withLayout(base) {
     const pane = base.focused(state), shown = pane.tabs.find((tab) => tab.id === pane.activeTabId);
     const plugin = shown?.plugin ?? pane.viewPlugin;
     const other = pane.tabs.findLast((tab) => tab !== shown && !(tab.kind === "plugin" && tab.plugin === plugin));
-    if (other) return base.splitPane(state, pane.id, edge, "move", pane.id, other.id);
-    base.splitPane(state, pane.id, edge, "copy");
-    Object.assign(base.focused(state), { tabs: [], activeTabId: null, groups: [], viewPlugin: null });
-    return base.normalizeLayout(state);
+    return other ? base.splitPane(state, pane.id, edge, "move", pane.id, other.id) : base.splitPane(state, pane.id, edge, "empty");
   };
   const splitAround = (state) => {
     const find = (node) => node?.children ? node.children.some((child) => child.paneId === state.focusedPaneId) ? node : node.children.map(find).find(Boolean) : null;

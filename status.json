@@ -1,6 +1,6 @@
 {
   "revision": "79e7ff4b6f67834fda280625a954b8d05d5103e7",
-  "generatedAt": "2026-12-17T17:24:41Z",
+  "generatedAt": "2026-12-17T17:31:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10244,6 +10244,10 @@
     {
       "number": 3361,
       "title": "docs(skills,platform,backlog): clean up 104-2/Decision 99 wording, sync 129-2 ui guide, log 91B-1 handoffs"
+    },
+    {
+      "number": 3362,
+      "title": "fix(plugin-frame): 首页打开记录时，等框拿到焦点再把选择交给页面"
     }
   ]
 }

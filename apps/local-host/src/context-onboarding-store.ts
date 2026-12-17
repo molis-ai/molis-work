@@ -152,6 +152,8 @@ export interface ContextJourney {
   oauth_status?: "pending" | "connected" | "cancelled" | "failed";
   oauth_state?: string;
   oauth_expires_at?: number;
+  /** The authorization was started from the first run, where its callback returns. */
+  oauth_first_run?: true;
   /**
    * The summary's batches: the round, its batches done and in all; `notes` are the batches whose notes are staged (by digest).
    * `batches` counts every call of the summary, done and still to come (later rounds estimated from how much the notes shrink).

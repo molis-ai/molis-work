@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { escapeHtml as esc, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { failureText } from "./api.js";
 export { esc };
@@ -307,28 +308,17 @@ export const secondary = (label: string, action: string, o?: { disabled?: boolea
     attrs: { "data-action": action, ...(o?.icon ? { "aria-label": globalThis.t.text(label) } : {}) },
   });
 
-export function createSteps(firstRun: boolean) {
+export function createSteps(firstRun: boolean, noProject: boolean) {
   const stepLabels = () =>
     firstRun ? ["language", "appearance", "sources", "scope", "model", "reading", "start"] : ["sources", "scope", "model", "reading", "start"];
   const stepIndex = (step: string) => stepLabels().indexOf(step);
   const stepsBar = (step: string) => steps(stepLabels().length, stepIndex(step));
-  const exitButton = () =>
-    firstRun
-      ? btn({
-          variant: "ghost",
-          size: "lg",
-          label: globalThis.t.text("workbench.context-onboarding.not-now"),
-          cls: "arrival-back",
-          attrs: { id: "cx-exit" },
-        })
-      : btn({
-          variant: "ghost",
-          size: "lg",
-          icon: "back",
-          label: globalThis.t.text("workbench.context-onboarding.return-project"),
-          cls: "arrival-back",
-          attrs: { id: "cx-exit", "aria-label": globalThis.t.text("workbench.context-onboarding.return-project") },
-        });
-  return { stepIndex, stepsBar, exitButton, stepLabels };
+  const exitButton = () => {
+    const label = globalThis.t.text(noProject ? "workbench.first-run.back" : "workbench.context-onboarding.return-project");
+    return btn({ variant: "ghost", size: "lg", icon: "back", label, cls: "arrival-back", attrs: { id: "cx-exit", "aria-label": label } });
+  };
+  /** Where the way out goes: the place its words name. */
+  const exitPath = noProject ? "/projects/" + PERSONAL_SPACE_PROJECT_ID + "/" : "/";
+  return { stepIndex, stepsBar, exitButton, exitPath, stepLabels };
 }
 export type Steps = ReturnType<typeof createSteps>;

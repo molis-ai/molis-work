@@ -152,6 +152,8 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   // The title is the whole first line, never a cut of it; the page shortens it for display only. The full text goes to the notes.
   const title = (text.split("\n")[0] ?? text).trim() || text;
   const { object } = input.fragment;
+  // Written on a space's own page (「记一句」), not taken from anything: the person noted it by hand, and the store says so when no source comes.
+  const written = object.kind === "project";
   // The todo is made where the call is (the partition the fragment's page is in): the library is that partition's.
   const offerTitle = readText("todo.intake.todo.verb", {}, "记成待办");
   const selectedContent = readText("todo.offer.selected-content", {}, "选中的内容");
@@ -162,10 +164,10 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
     : readText("todo.offer.summary-from-selection", { title: snippet }, `记一条待办：「${snippet}」（记下它出自选中的内容）`);
   return [{ offer_id: "todo", title: offerTitle, action: { capability_id: "todo.items.create" }, input: {
     title, ...(text !== title ? { notes: text } : {}), request_id: input.request_id,
-    sources: [{ ...todoSourceRef("todo.source.material"), title: object.title || selectedContent, excerpt: text, reason,
-      subject: { kind: object.kind, id: object.id }, open: null }] },
+    ...(written ? {} : { sources: [{ ...todoSourceRef("todo.source.material"), title: object.title || selectedContent, excerpt: text, reason,
+      subject: { kind: object.kind, id: object.id }, open: null }] }) },
     // Only the offer's one-line summary is shortened; the input above carries the whole text, editable before saving.
-    summary, editable: ["title", "notes", "due_date"] }];
+    ...(written ? {} : { summary }), editable: ["title", "notes", "due_date"] }];
 }
 export const TODO_ACTION_PERMISSIONS = [...new Set(TODO_ACTIONS.flatMap(definition => definition.action.permissions))];
 

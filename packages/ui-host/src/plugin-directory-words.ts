@@ -1,5 +1,5 @@
 import { browserSiteDeclarations, type PluginFileHandlerDeclaration, type PluginManifest, type PluginMarketDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { isDeliveredIntake, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDeliveredIntake, takesSelectedText, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFrameStyleFeature, TextRef, UiIconDeclaration, UiRecordRowDeclaration, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginTextOwner, resolveManifestText, sanitizeSvgDataUri, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -41,6 +41,12 @@ export interface PluginDirectoryEntry {
    * asks for (`sources:pull_connector`…). Read from the Manifest as written; the directory keeps no list of plugins or offers.
    */
   readonly uses?: readonly string[];
+  /**
+   * Its creation entry that keeps a sentence at once: on the main stage it takes text, its owner prepares the input and declared the undo,
+   * and it makes one thing without a card. The personal space's 「记一句」 offers the plugins that have one; the first is the plugin's.
+   * Its `intake_id`, which is one within the plugin; absent means there is none.
+   */
+  readonly sentence_intake?: string;
   /** Projected file open / import / export handler declarations (S07). */
   readonly file_handlers?: readonly PluginFileHandlerDeclaration[];
   /** Approved `http:`/`https:` origins declared under `surface:browser` for the market card. */
@@ -104,6 +110,16 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
   });
 }
 
+/** The first entry that can keep a sentence without asking anything back: what 「记一句」 names when it saves. */
+function sentenceIntake(manifest: DirectoryWordSource): string | undefined {
+  for (const { action } of manifest.actions ?? []) {
+    const intake = action.intake;
+    if (intake && takesSelectedText(intake) && intake.prepare && (!intake.places || intake.places.includes("main"))
+      && intake.effect !== "proposes" && !intake.multiple && action.undo) return intake.intake_id;
+  }
+  return undefined;
+}
+
 function projectIcon(icon: UiIconDeclaration | undefined, icons?: Readonly<Record<string, string>>): { readonly icon?: string; readonly icon_svg_data_uri?: string } {
   if (typeof icon === "string") return { icon };
   if (icon && typeof icon === "object" && typeof icon.svg_path === "string") {
@@ -140,12 +156,12 @@ function projectFileHandlers(handlers: PluginManifest["file_handlers"]): PluginF
  * running, stopped or only listed (a bundled package, a preview): its own keys by its Manifest's prefix (`pluginTextOwner`), its words only from
  * `resolve`, built from that plugin's own language files (S-84).
  */
-export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver, icons?: Readonly<Record<string, string>>): Pick<PluginDirectoryEntry, "name" | "summary" | "market" | "uses" | "ui" | "dependency_reasons" | "file_handlers" | "browser_sites"> {
+export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver, icons?: Readonly<Record<string, string>>): Pick<PluginDirectoryEntry, "name" | "summary" | "market" | "uses" | "sentence_intake" | "ui" | "dependency_reasons" | "file_handlers" | "browser_sites"> {
   const owner = pluginTextOwner(manifest), copy: WordCopier = (original, ref) => resolveManifestText(owner, original, ref, resolve);
   // A plugin's blank intake is placed on its first navigator or island view: where 「从目标新建…」 opens it.
   const intakes = personIntakes(manifest), launch = (manifest.ui.views ?? []).find(view => view.slot === "navigator" || view.slot === "island");
   const blank = intakes.find(({ intake, station }) => station && intake.accepts?.length === 0);
-  const uses = declaredUses(manifest);
+  const uses = declaredUses(manifest), sentence = sentenceIntake(manifest);
   const fileHandlers = projectFileHandlers(manifest.file_handlers);
   const browserSites = manifest.permissions ? browserSiteDeclarations({ permissions: manifest.permissions }) : [];
   const uiIcon = projectIcon(manifest.ui.icon, icons);
@@ -170,7 +186,7 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: M
   const { search_row, record_row, style_features, page_routes } = manifest.ui;
   return { ...nameWords(manifest, copy),
     ...(manifest.market ? { market: { category: manifest.market.category } } : {}),
-    ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
+    ...(uses.length ? { uses } : {}), ...(sentence ? { sentence_intake: sentence } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
     ...(fileHandlers ? { file_handlers: fileHandlers } : {}),
     ...(browserSites.length ? { browser_sites: browserSites } : {}),
     ui: {

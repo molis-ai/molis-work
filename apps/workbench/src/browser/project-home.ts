@@ -3,6 +3,8 @@ import { replaceHomeRecent, replaceHomeSlice } from "./home-slice.js";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { escapeHtml, icon, renderAlert, renderBadge, renderButton, renderPopover, renderStatusMark, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reconcileSurfaceRows } from "./project-home-rows.js";
+import { bindFirstRun } from "./first-run.js";
+import { bindJotLine } from "./jot.js";
 import { bindPersonalTasks } from "./personal-tasks.js";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay } from "@molis-ai/molis-work-design-system";
 import { homeButton, homeReadAt, homeWord, isPlacementControl, renderHome, renderHomePeek, subjectKey, type HomeControl } from "./project-home-render.js";
@@ -12,6 +14,7 @@ import { createPositionPeek } from "./project-position-peek.js";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { editLayout, homeBlocks, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-layout.js";
 import { mountCustomPageBlock, type CustomPageBlockAsset, type CustomPageBlockHost, type CustomPageBlockRefreshDetail, type MountedCustomPageBlock } from "./project-home-custom-block.js";
 
@@ -61,6 +64,7 @@ export { createPositionViews } from "./project-position.js";
 export { mountSkillPicks } from "./skill-picks.js";
 export { mountStartEntries } from "./project-start-entries.js";
 export { installWorkBar } from "./work-bar.js";
+export { mountJotPanel } from "./jot.js";
 export { presentationWord, renderHomePeek, renderPositionGroup, surfaceCorrectionWord } from "./project-home-render.js";
 
 function bindHomeControls(root: HTMLElement, peek: HTMLDialogElement, act: (key: string, focus: HTMLElement) => Promise<void>, closePeek: () => void, onClose: () => void,
@@ -144,7 +148,7 @@ function yieldPrimary(root: Element) {
   const panel = root.ownerDocument.querySelector<HTMLElement>("[data-assistant-panel]");
   const apply = () => {
     const open = Boolean(panel && !panel.hidden);
-    for (const button of root.querySelectorAll(":is(.mw-first-page__step, .mw-first-page__ask) :is(.mw-btn--primary, [data-home-yielded])")) {
+    for (const button of root.querySelectorAll(":is(.home-first-run, .mw-first-page__step, .mw-first-page__ask) :is(.mw-btn--primary, [data-home-yielded])")) {
       button.toggleAttribute("data-home-yielded", open);
       button.classList.toggle("mw-btn--primary", !open);
       button.classList.toggle("mw-btn--secondary", open);
@@ -183,7 +187,7 @@ export function mountHome(host: HomeHost) {
   const surface = host.root ?? document.querySelector<HTMLElement>('[data-work-surface="home"]');
   if (!surface) return null;
   const root = surface;
-  const releasePersonalTasks = bindPersonalTasks(root);
+  const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (display) { paint(display); primary.apply(); } })];
   const groups = root.querySelector<HTMLElement>("[data-home-groups]")!, status = root.querySelector<HTMLElement>("[data-home-status]")!;
   const margin = root.querySelector<HTMLElement>("[data-home-margin]")!;
   /** Where the label of the writing the page's sentences are from goes, in the line over the title. */
@@ -350,7 +354,7 @@ export function mountHome(host: HomeHost) {
 
   function paint(result: SurfaceHomeDisplay) {
     const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll, opened,
-      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting,
+      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting, starting: Boolean(root.querySelector("[data-first-run]")), personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID,
       settingsHref: section => host.settingsHref?.(section) ?? "#" }, corrections.rendering(result));
     reconcileSurfaceRows(groups, page.column, rowMarkup);
     syncCustomBlocks(result);
@@ -725,7 +729,7 @@ export function mountHome(host: HomeHost) {
     dispose() {
       root.removeEventListener("molis-work:view-refresh", onHomeRefresh);
       stream.close(); sliceRead?.abort(); pendingSlices.clear();
-      releasePersonalTasks();
+      for (const release of releases) release();
       unwatch();
       primary.stop();
       shown = false;

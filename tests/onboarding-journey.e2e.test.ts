@@ -133,8 +133,11 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   for (const name of ["首版功能范围.md", "用户访谈-0926.md", "竞品笔记.md", "设计评审纪要.txt"]) await writeFile(join(folder, name), `# ${name}\n\n${"这是一份示例材料，用来确认带入、阅读和保存的每一步。".repeat(20)}`);
   await view(1440);
 
-  // The way in lands on the first run, and a new person sees the opening on a screen of its own.
+  // The way in lands in the person's own space; its first card leads to the first run, and the opening has a screen of its own.
   await go("/");
+  assert.equal(await evaluate("location.pathname"), "/projects/personal/");
+  await waitFor("document.querySelector('[data-first-run-start]')?.checkVisibility()");
+  await navigate(() => click("[data-first-run-start]"));
   assert.equal(await evaluate("location.pathname"), "/onboarding");
   assert.equal(await evaluate("document.body.dataset.onboardingMode"), "first_run");
   await waitFor(screen("opening"));
@@ -147,7 +150,7 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await waitFor(screen("welcome") + " && document.querySelector('.welcome')?.dataset.step === 'language'");
   assert.equal(await evaluate("document.querySelectorAll('.mw-steps li').length"), 7);
   assert.equal(await evaluate("[...document.querySelectorAll('.mw-steps li')].findIndex(li => li.hasAttribute('aria-current'))"), 0);
-  assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "稍后再说");
+  assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "回个人空间");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.arrival-global')).display"), "none", "only the theme switch stays in the titlebar");
   await assertLayoutClean(evaluate, "language");
   // Rule 93: a language change loads the page again, and the welcome comes back on the same question in the chosen language.
@@ -158,7 +161,7 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   };
   await choose("en");
   assert.deepEqual(await evaluate("[document.querySelector('#ob-title').textContent, document.querySelector('.ob-greeting strong').textContent]"), ["Language", "Hello."]);
-  assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "Not now");
+  assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "Back to personal space");
   assert.deepEqual(await evaluate("document.body.innerText.replace('简体中文', '').replace('日本語', '').match(/\\p{Script=Han}/gu)"), null, "nothing is left in Chinese but the languages' own names");
   assert.deepEqual(await evaluate(`[
     document.querySelector('.welcome-options [data-ui-language=en]').getAttribute('aria-current'),
@@ -796,6 +799,43 @@ test("a new project begun from the chooser starts at the sources, a blank start 
   await navigate(() => click("#cx-exit"));
   assert.equal(await evaluate("location.pathname"), "/");
   await waitFor("document.querySelector('.chooser')");
+});
+
+test("connecting mail in the first run comes back to the first run, and with no project the way out is the personal space", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, "empty");
+  if (!journey) return;
+  const { view, go, evaluate, waitFor, click, navigate, command, sessionId } = journey;
+  await view(1440);
+  // A mailbox this computer can sign in to; its provider sends the person straight back, in a browser with no record of the opening.
+  await command("Page.addScriptToEvaluateOnNewDocument", { source: `{ const send = window.fetch; window.fetch = async (input, init) => {
+    const path = new URL(String(input?.url ?? input), location.href).pathname;
+    if (path === "/api/onboarding/context" && !init?.body) {
+      const config = await (await send(input, init)).json();
+      return Response.json({ ...config, mailboxes: [{ service_id: "gmail", title: "Gmail", account_title: "Gmail", configured: true, connections: [] }] });
+    }
+    if (!path.endsWith("/oauth/start")) return send(input, init);
+    const { onboarding_id, onboarding_first_run } = JSON.parse(init.body);
+    localStorage.removeItem("molis-work:onboarding-intro");
+    return Response.json({ authorization_url: location.origin + "/onboarding?" + (onboarding_first_run ? "" : "mode=new-project&") + "journey=" + onboarding_id + "&oauth=cancelled" });
+  }; }` }, sessionId);
+  await go("/projects/personal/");
+  await evaluate("localStorage.setItem('molis-work:onboarding-intro', 'done')");
+  await go("/onboarding");
+  await waitFor(obView("sources"));
+  await click("[data-open=mail]");
+  await navigate(() => click("[data-action=connect]"));
+  await waitFor(`${obView("sources")} && !!document.querySelector('.cx-error')?.textContent.trim()`);
+  const frame = "[document.body.dataset.onboardingMode, document.querySelectorAll('.mw-steps li').length, document.querySelector('#cx-exit').textContent.trim()]";
+  assert.deepEqual(await evaluate(frame), ["first_run", 7, "回个人空间"]);
+  await navigate(() => click("#cx-exit"));
+  assert.equal(await evaluate("location.pathname"), "/projects/personal/");
+  // The first run put off, a new project is begun the way anyone does; there is still no project to go back to.
+  await journey.web.post("/api/onboarding/dismiss", { kind: "first_run" });
+  await go("/onboarding?mode=new-project");
+  await waitFor(obView("sources"));
+  assert.deepEqual(await evaluate(frame), ["new_project", 5, "回个人空间"]);
+  await navigate(() => click("#cx-exit"));
+  assert.equal(await evaluate("location.pathname"), "/projects/personal/");
 });
 
 test("files and a whole folder chosen before reload reach the Host with their original paths and contents", { timeout: 90_000 }, async t => {

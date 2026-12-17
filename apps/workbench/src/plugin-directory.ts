@@ -142,11 +142,13 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const style_features = sanitizePluginFrameStyleFeatures(entry.ui.style_features);
     const uiIcon = knownIcon(entry.ui.icon) ? entry.ui.icon : undefined;
     const uiSvgIcon = uiIcon ? null : sanitizeSvgDataUri(entry.ui.icon_svg_data_uri);
+    const sentence = key(entry.sentence_intake);
     const file_handlers = sanitizeFileHandlers(entry.file_handlers);
     const browser_sites = sanitizeBrowserSites(entry.browser_sites);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
     entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
       ...(entry.market && PLUGIN_MARKET_CATEGORIES.includes(entry.market.category) ? { market: { category: entry.market.category } } : {}),
+      ...(sentence ? { sentence_intake: sentence } : {}),
       ...(file_handlers ? { file_handlers } : {}),
       ...(browser_sites ? { browser_sites } : {}),
       ...directoryMarks(entry),
@@ -212,6 +214,8 @@ export interface ClientDirectoryEntry {
   readonly record_views?: Readonly<Record<string, string>>;
   /** Other deep-link surface aliases declared by this plugin's views (`deep_link_aliases`). */
   readonly deep_link_aliases?: readonly string[];
+  /** The entry that keeps a sentence at once (`sentence_intake`), for 「记一句」. */
+  readonly sentence_intake?: string;
   /** Projected file open / import / export handlers (`manifest.file_handlers`, S07). */
   readonly file_handlers?: readonly PluginFileHandlerDeclaration[];
   /** View-level toolbar actions keyed by `view_id` (`manifest.ui.views[].toolbar_actions`, S11). */
@@ -280,6 +284,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
         accepts_objects: views.some(view => view.accepts_objects === true),
         ...(Object.keys(records).length ? { record_views: records } : {}),
         ...(aliases.length ? { deep_link_aliases: aliases } : {}),
+        ...(entry.sentence_intake ? { sentence_intake: entry.sentence_intake } : {}),
         ...(entry.file_handlers?.length ? { file_handlers: entry.file_handlers } : {}),
         ...(Object.keys(toolbarByView).length ? { view_toolbar_actions: toolbarByView } : {}),
         ...(entry.ui.page_routes?.length ? { page_routes: entry.ui.page_routes } : {}),

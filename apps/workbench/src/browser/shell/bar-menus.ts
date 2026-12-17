@@ -1,7 +1,8 @@
 /**
  * The panels the bottom bar's circles open (decision 101), drawn closed by the server (immersive-shell.ts `renderWorkbenchBar`): one
- * at a time, each rising from its own circle. Opening one selects and starts nothing. It closes on a choice that goes
- * somewhere, a press outside, Escape (the focus goes back to its circle), the page moving on and the window losing the focus.
+ * at a time, each rising from its own circle, or the one it names (`data-bar-from`: 「记一句」 is opened from inside the 项目 panel).
+ * Opening one selects and starts nothing. It closes on a choice that goes somewhere, a press outside, Escape (the focus goes back
+ * to its circle), the page moving on and the window losing the focus.
  */
 export interface BarMenus {
   on(id: string, hooks: { opened?(): void; closed?(): void }): void;
@@ -12,8 +13,8 @@ export interface BarMenus {
 
 export function createBarMenus(bar: HTMLElement): BarMenus {
   const hooks = new Map<string, { opened?(): void; closed?(): void }>();
-  const circle = (id: string) => bar.querySelector<HTMLElement>(`[data-bar-menu="${id}"]`);
   const panel = (id: string) => bar.querySelector<HTMLElement>(`[data-bar-panel="${id}"]`);
+  const circle = (id: string) => bar.querySelector<HTMLElement>(`[data-bar-menu="${panel(id)?.dataset.barFrom ?? id}"]`);
   let shown = "";
   const place = () => {
     const node = panel(shown),
@@ -42,7 +43,8 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     circle(id)?.setAttribute("aria-expanded", "true");
     hooks.get(id)?.opened?.();
     place();
-    node.querySelector<HTMLElement>("input, [aria-current], a[href], button")?.focus({ preventScroll: true });
+    const first = node.querySelector<HTMLElement>("textarea") ?? node.querySelector<HTMLElement>("input, [aria-current], a[href], button");
+    first?.focus({ preventScroll: true });
   };
   bar.addEventListener("click", (event) => {
     const id = (event.target as Element).closest<HTMLElement>("[data-bar-menu]")?.dataset.barMenu;
@@ -53,7 +55,7 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
   document.addEventListener("click", (event) => {
     if (!shown) return;
     const path = event.composedPath();
-    if (path.includes(circle(shown)!)) return;
+    if (path.some((node) => node instanceof Element && node.matches("[data-bar-menu]"))) return;
     const goes = path.some((node) => node instanceof Element && node.matches("a[href], [data-work-surface-open], [data-directory-open], [data-global-search-open]"));
     if (goes || !path.includes(panel(shown)!)) close();
   });
@@ -66,6 +68,7 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const node = panel(shown)!;
+    if (document.activeElement instanceof HTMLTextAreaElement) return;
     if (!node.contains(document.activeElement) || node.querySelector("[data-plugin-strip]")?.contains(document.activeElement)) return;
     const rows = [...node.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input")].filter((row) => row.checkVisibility());
     const next = rows[rows.indexOf(document.activeElement as HTMLElement) + (event.key === "ArrowDown" ? 1 : -1)];

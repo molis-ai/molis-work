@@ -43,6 +43,42 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }
   [data-personal-tasks-body] > section > h3 { margin: .6rem 0 .2rem; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); font-weight: 600; }
+  /* The first card: one question and its ways on. 「以后再说」 stands apart at the far end; narrow, the ways take a line each. */
+  .home-first-run { margin-block-start: 22px; padding: 20px 22px 22px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); }
+  .home-first-run h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; text-wrap: balance; }
+  .home-first-run > p { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .home-first-run__ways { display: flex; flex-wrap: wrap; gap: 8px; margin-block-start: 16px; }
+  .home-first-run__ways > :last-child { margin-inline-start: auto; }
+  .home-first-run > .home-first-run__error { margin-block-start: 10px; color: var(--red); }
+  @container (max-width: 400px) {
+    .home-first-run__ways { flex-direction: column; }
+    .home-first-run__ways > :last-child { margin-inline-start: 0; }
+  }
+  /* 「记一句」: one raised field, its place and its files inside the same edge. The line grows with the words. */
+  .jot { margin: 0; }
+  .jot--line { margin-block: 18px 0; }
+  .jot__row { display: flex; align-items: flex-end; gap: 4px; padding: 6px 8px 6px 16px; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-2); transition: box-shadow var(--dur-hover) var(--ease-quint); }
+  .jot__row:has(.jot__text:focus) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), var(--lift-2); }
+  .jot .jot__text { display: block; box-sizing: border-box; flex: 1; inline-size: 100%; min-inline-size: 0; min-block-size: 38px; margin: 0; padding: 8px 0; border: 0; outline: 0; background: none; color: var(--ink); font: inherit; font-size: 15px; line-height: 22px; }
+  /* The whole field says where the caret is. */
+  body.immersive-workbench .jot .jot__text:focus-visible { outline: 0; }
+  html[data-resolved-theme="dark"] .jot .jot__text { background: none; }
+  .jot .jot__text::placeholder { color: var(--muted); }
+  .jot[aria-busy="true"] .jot__text { color: var(--muted); }
+  .jot .mw-select-picker { flex: none; inline-size: auto; max-inline-size: 45%; }
+  .jot .mw-select-picker__trigger { min-block-size: 30px; margin-block: 4px; padding-inline: 8px 22px; border: 0; border-radius: var(--r-control); background-color: transparent; box-shadow: none; color: var(--ink-soft); font: inherit; font-size: 13px; font-weight: var(--weight-control, 500); white-space: nowrap; }
+  .jot .mw-select-picker__trigger > span { overflow: hidden; text-overflow: ellipsis; }
+  @media (hover: hover) and (pointer: fine) { .jot .mw-select-picker__trigger:hover { background-color: var(--nav-hover); color: var(--ink); } }
+  .jot__row > .mw-btn { flex: none; margin-block: 4px; }
+  @media (max-width: 760px), (pointer: coarse) {
+    .jot .jot__text { min-block-size: 44px; padding-block: 11px; }
+    .jot .mw-select-picker__trigger, .jot__row > .mw-btn { margin-block: 0; }
+    .jot__row > .mw-btn { min-inline-size: 44px; }
+  }
+  .jot__note { margin: 6px 0 0; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: var(--type-note-line-height, 1.6); overflow-wrap: anywhere; }
+  /* The line under the home's field is kept open, so what is said there moves nothing below it. */
+  .jot--line .jot__note { min-block-size: 1.6em; padding-inline: 16px; }
+  .jot__note[data-tone="error"] { color: var(--red); }
   .home-row .mw-presentation__row-title:is([aria-haspopup], [role="button"]) { cursor: pointer; }
   @media (max-width: 760px), (pointer: coarse) {
     [data-personal-tasks] > summary { min-block-size: 44px; align-content: center; }

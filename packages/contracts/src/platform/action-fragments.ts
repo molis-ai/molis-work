@@ -67,6 +67,7 @@ export interface FragmentTarget {
 
 export interface FragmentOffersInput {
   readonly fragment: {
+    /** What the fragment is in. `kind: "project"`: the person wrote it on the space's own page, so it is not shown or kept as a source. */
     readonly object: { readonly kind: string; readonly id: string; readonly version?: string | number; readonly title?: string };
     readonly granularity: FragmentGranularity;
     readonly targets: readonly FragmentTarget[];

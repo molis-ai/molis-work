@@ -40,11 +40,12 @@ function mount() {
     selection = new Selection(),
     choices = new Choices();
   const requests = journeyRequests(selection);
-  const steps = createSteps(firstRun);
+  const steps = createSteps(firstRun, document.body.hasAttribute("data-onboarding-no-project"));
   const { exitButton, stepsBar } = steps;
   const stage = createStage(shell, selection, page, steps, view, () => welcome.startOpening());
   const { render } = stage;
-  const welcome = createWelcome(page, app, arrival, firstRun, steps, render);
+  // Back from signing in (also in the desktop's outside browser, which has no record of it) the opening is behind the person.
+  const welcome = createWelcome(page, app, arrival, firstRun && !requests.params.has("oauth"), steps, render);
   const sources = createSelection(selection, native);
   const saves = createSaves(selection, choices);
   const directories = createDirectories(selection, progress, render, saves.save);
@@ -200,7 +201,7 @@ function mount() {
   bindDrop(frame, page, progress, uploads, render, saves.save);
   frame.addEventListener("invalid", blankName.showMissingBlankName, true);
   frame.addEventListener("submit", blankName.submitBlankName);
-  bindActions({ ...shell, selection, page, progress, render, directories, uploads, flow, sessions, sources, dialogs, saves, welcome, model });
+  bindActions({ ...shell, selection, page, progress, render, directories, uploads, flow, sessions, sources, dialogs, saves, welcome, model, exitPath: steps.exitPath });
   welcome.bindKeys(bar);
 
   /* ───────── A model connected while this journey is open: read it again when the stage is showing the step. ───────── */
@@ -233,12 +234,7 @@ function mount() {
         }
       })();
       const mark = document.querySelector(".arrival-titlebar [data-wordmark]");
-      if (page.introStep === "opening" && arrived === "login") {
-        // Paint the same sheet while the journey loads. The normal render supplies its controls when ready.
-        stage.resumeOpening();
-        app.innerHTML = welcome.opening().html;
-        welcome.startOpening(true);
-      } else if (page.introStep !== "opening") {
+      if (page.introStep !== "opening") {
         if (!arrived) arrival.typeWordmark(mark, { pace: "quick", delay: 250 });
         else arrival.settleWordmark(mark);
       }

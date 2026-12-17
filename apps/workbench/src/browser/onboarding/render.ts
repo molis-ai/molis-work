@@ -94,8 +94,5 @@ export function createStage(
     get lastView() {
       return lastView;
     },
-    resumeOpening() {
-      lastView = frame.dataset.screen = "opening";
-    },
   };
 }

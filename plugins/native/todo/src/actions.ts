@@ -206,7 +206,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bindDirectoryListHandler(todoActions.directoryList, caller => read(store => {
       // A waiting to-do is waiting on someone else.
       const items = selectView(store.list(todoAccess(caller)), "all", today());
-      return [{ rows: items.map(item => ({ id: item.id, title: item.title, ...(item.status === "doing" ? { state: "running" as const } : {}) })) }];
+      return [{ rows: items.map(item => ({ id: item.id, title: item.title, kind: TODO_SUBJECT_KIND, ...(item.status === "doing" ? { state: "running" as const } : {}) })) }];
     })),
     bindActionHandler(todoActions.list, (input, caller) => read(store => {
       const access = todoAccess(caller);

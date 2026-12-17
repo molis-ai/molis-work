@@ -8,11 +8,19 @@ type Attrs = Record<string, AttrValue>;
 
 export type TextDirectoryRow = { label: string; /** Something is going on in it: the words are darker. */ live?: boolean; current?: boolean; mark?: string; attrs?: Attrs;
   /** Not a place to go: the name of the rows under it (a folder, a source), or a line that says there are none. */
-  as?: "heading" | "note" };
+  as?: "heading" | "note";
+  /** A word or two after the name, quieter than it; `news` is something the person has not looked at. */
+  note?: string; news?: boolean;
+  /** One thing to do with the row without opening it, at its end: there when the row is pointed at, has the focus, is current or has it done (`pressed`). */
+  key?: { icon: PluginIconName; label: string; pressed: boolean; attrs?: Attrs } };
 export type TextDirectoryGroup = { label: string; icon: PluginIconName; hue?: string; attrs?: Attrs; rows: readonly TextDirectoryRow[] };
 
-const directoryRow = (row: TextDirectoryRow): string => row.as ? `<p class="mw-text-dir__${row.as}">${escapeHtml(row.label)}</p>`
-  : `<button type="button" class="mw-text-dir__row"${row.live ? " data-live" : ""}${row.current ? ' aria-current="page"' : ""}${renderAttrs({ title: row.label, ...row.attrs })}><span>${escapeHtml(row.label)}</span>${row.mark ?? ""}</button>`;
+const directoryRow = (row: TextDirectoryRow): string => {
+  if (row.as) return `<p class="mw-text-dir__${row.as}">${escapeHtml(row.label)}</p>`;
+  const place = `<button type="button" class="mw-text-dir__row"${row.live ? " data-live" : ""}${row.current ? ' aria-current="page"' : ""}${renderAttrs({ title: row.label, ...row.attrs })}><span>${escapeHtml(row.label)}</span>${
+    row.note ? `<small${row.news ? " data-news" : ""}>${escapeHtml(row.note)}</small>` : ""}${row.mark ?? ""}</button>`;
+  return row.key ? `<div class="mw-text-dir__line">${place}<button type="button" class="mw-text-dir__key" aria-pressed="${row.key.pressed}" aria-label="${escapeHtml(row.key.label)}" title="${escapeHtml(row.key.label)}"${renderAttrs(row.key.attrs)}>${icon(row.key.icon)}</button></div>` : place;
+};
 
 /** One list of words: no frame, no ground, no bar under the current row. A group is its plugin's small coloured glyph and name; opening the name lays that plugin's whole list on the sheet. */
 export function renderTextDirectory(options: { label: string; top: readonly TextDirectoryRow[]; groups: readonly TextDirectoryGroup[]; className?: string; attrs?: Attrs }): string {
@@ -32,11 +40,11 @@ export function renderSideColumn(options: { label: string; blocks: readonly stri
   return `<aside class="mw-side-column" data-slot="side-column" aria-label="${escapeHtml(options.label)}"${renderAttrs(options.attrs)}>${options.blocks.join("")}</aside>`;
 }
 
-type BarKey = { icon: PluginIconName; label: string; on?: boolean; /** Something new or unfinished behind it. */ dot?: "news" | "wait"; attrs?: Attrs };
+type BarKey = { icon: PluginIconName; label: string; on?: boolean; /** Something new or unfinished behind it. */ dot?: "news" | "wait"; /** How many are behind it; `wait` in amber: something there is unfinished. */ badge?: { text: string; tone?: "wait" }; attrs?: Attrs };
 
 /** Left of the input: you, the project, the plugins. Each opens a menu from itself. */
 export function renderBarCircles(options: { label: string; items: readonly BarKey[] }): string {
-  return `<div class="mw-bar-circles" role="group" aria-label="${escapeHtml(options.label)}">${options.items.map(item => `<button type="button" class="mw-bar-circle" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}"${item.dot ? ` data-dot="${item.dot}"` : ""}${renderAttrs(item.attrs)}>${icon(item.icon)}</button>`).join("")}</div>`;
+  return `<div class="mw-bar-circles" role="group" aria-label="${escapeHtml(options.label)}">${options.items.map(item => `<button type="button" class="mw-bar-circle" aria-label="${escapeHtml(item.label)}" title="${escapeHtml(item.label)}"${item.dot ? ` data-dot="${item.dot}"` : ""}${item.badge ? ` data-badge="${escapeHtml(item.badge.text)}"${item.badge.tone ? ` data-badge-tone="${item.badge.tone}"` : ""}` : ""}${renderAttrs(item.attrs)}>${icon(item.icon)}</button>`).join("")}</div>`;
 }
 
 /** Right of the input: the tools that open a block in the right column. A pressed one has its block open. */

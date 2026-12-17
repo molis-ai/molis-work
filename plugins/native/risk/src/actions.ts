@@ -102,7 +102,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
   };
   return [
     bindDirectoryListHandler(riskActions.directoryList, () => read(store => [{
-      rows: store.all().filter(risk => risk.status !== "closed").map(risk => ({ id: risk.risk_id, title: risk.title })),
+      rows: store.all().filter(risk => risk.status !== "closed").map(risk => ({ id: risk.risk_id, title: risk.title, kind: RISK_KIND })),
     }])),
     bindActionHandler(riskActions.list, ({ page_size, cursor, ...filter }, caller) => read(store => ({ ...store.list(filter, { page_size, cursor }, pageCaller(caller)), owners: store.owners() }))),
     bindActionHandler(riskActions.get, ({ risk_id }) => read(store => ({ risk: store.get(risk_id), links: store.links(risk_id), events: store.events(risk_id) }))),

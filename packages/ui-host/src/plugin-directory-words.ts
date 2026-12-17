@@ -14,6 +14,8 @@ export interface PluginDirectoryEntry {
   readonly plugin_id: string;
   readonly name: string;
   readonly summary?: string;
+  /** The kinds of its objects the personal space can publish to projects (`push.kinds`); absent when it publishes none. */
+  readonly publishes?: readonly string[];
   /**
    * Host-derived marks computed from each plugin's Manifest and the installed catalog, applied identically to built-in and
    * external plugins: whether the plugin declares the Home scope (`home`), and the plugin UUIDs it is enabled with
@@ -78,7 +80,7 @@ export type PluginDirectory = readonly PluginDirectoryEntry[];
 const SERVICE_BLOCKS = ["connections", "connection_services", "integrations", "image_generation", "local_tools", "local_access", "owner_files",
   "vcs", "reviews", "attention", "background", "events", "ports", "agent", "overview_projection", "person_settings", "sync"] as const satisfies readonly (keyof PluginManifest)[];
 
-export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
+export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text" | "push">
   & { readonly ui: Pick<PluginManifest["ui"], "icon" | "views" | "locales" | "page_routes" | "search_row" | "record_row" | "style_features">; readonly actions?: PluginManifest["actions"];
     readonly permissions?: PluginManifest["permissions"]; readonly dependencies?: PluginManifest["dependencies"];
     readonly file_handlers?: PluginManifest["file_handlers"] }
@@ -138,7 +140,7 @@ function projectFileHandlers(handlers: PluginManifest["file_handlers"]): PluginF
  * running, stopped or only listed (a bundled package, a preview): its own keys by its Manifest's prefix (`pluginTextOwner`), its words only from
  * `resolve`, built from that plugin's own language files (S-84).
  */
-export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver, icons?: Readonly<Record<string, string>>): Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "dependency_reasons" | "file_handlers" | "browser_sites"> {
+export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver, icons?: Readonly<Record<string, string>>): Pick<PluginDirectoryEntry, "name" | "summary" | "publishes" | "uses" | "ui" | "dependency_reasons" | "file_handlers" | "browser_sites"> {
   const owner = pluginTextOwner(manifest), copy: WordCopier = (original, ref) => resolveManifestText(owner, original, ref, resolve);
   // A plugin's blank intake is placed on its first navigator or island view: where 「从目标新建…」 opens it.
   const intakes = personIntakes(manifest), launch = (manifest.ui.views ?? []).find(view => view.slot === "navigator" || view.slot === "island");
@@ -167,6 +169,7 @@ export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: M
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
   const { search_row, record_row, style_features, page_routes } = manifest.ui;
   return { ...nameWords(manifest, copy),
+    ...(manifest.push?.kinds.length ? { publishes: manifest.push.kinds.map(({ kind }) => kind) } : {}),
     ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
     ...(fileHandlers ? { file_handlers: fileHandlers } : {}),
     ...(browserSites.length ? { browser_sites: browserSites } : {}),

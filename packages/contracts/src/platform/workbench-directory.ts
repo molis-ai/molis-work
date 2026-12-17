@@ -17,6 +17,8 @@ export interface DirectoryListRow {
   /** The object's id in the plugin's own page, as `host.openItem` takes it; for a `collection`, the view id `host.openView` takes. */
   id: string;
   title: string;
+  /** The object's kind, when `id` is also the id its owner knows it by: what the platform does with an object (publishing it) is then offered on the row. */
+  kind?: string;
   /** A row opens an object. `collection` opens the plugin's page on one of its collections (a folder, a source). */
   opens?: "collection";
   /** Something is going on in it: it waits for the person, or work is under way. A row at rest has none. */
@@ -36,7 +38,7 @@ inputSchemaFor<DirectoryListInput>()(DIRECTORY_LIST_INPUT_SCHEMA);
 const text = { type: "string", minLength: 1 } as const;
 export const DIRECTORY_LIST_OUTPUT_SCHEMA: ActionSchema = closed({
   sections: { type: "array", items: closed({ title: text, title_text: TEXT_REF_SCHEMA,
-    rows: { type: "array", items: closed({ id: text, title: { type: "string" }, opens: { enum: ["collection"] }, state: { enum: ["waiting", "running"] } }, ["id", "title"]) } }, ["rows"]) },
+    rows: { type: "array", items: closed({ id: text, title: { type: "string" }, kind: text, opens: { enum: ["collection"] }, state: { enum: ["waiting", "running"] } }, ["id", "title"]) } }, ["rows"]) },
   more: { type: "integer", minimum: 0 },
 }, ["sections", "more"]);
 

@@ -225,7 +225,7 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   const personal = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.equal(personal.state, "ok");
   assert.deepEqual([personal.location?.title, personal.location?.access], ["个人空间", "private"]);
-  assert.deepEqual(personal.can, { move: true, copy: true, use_in_project: true });
+  assert.deepEqual(personal.can, { move: true, copy: false, use_in_project: false }, "it is published to a project, or moves there");
   assert.deepEqual(personal.open, { project_id: "personal", surface: NOTES_PLUGIN_ID, id: "n1" });
   const clip = await f.service.describe(CLIP);
   assert.deepEqual([clip.location?.title, clip.location?.access], ["个人空间", "private"]);

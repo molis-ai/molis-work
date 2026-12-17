@@ -186,7 +186,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       });
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
     bindDirectoryListHandler(lingguangActions.directoryList, () => ports.read(store => [{
-      rows: store.list().map(spark => ({ id: spark.id, title: spark.title || t.text("lingguang.untitled") })),
+      rows: store.list().map(spark => ({ id: spark.id, title: spark.title || t.text("lingguang.untitled"), kind: sparkPublication.push.kind })),
     }])),
     ...createLingguangSearchHandlers(ports.read),
   ];

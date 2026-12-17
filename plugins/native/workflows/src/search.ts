@@ -47,7 +47,7 @@ export function createWorkflowsSearchHandlers(projectId: string, read: Workflows
       return read(store => [{
         rows: collectPagesSync(cursor => store.listPage({ cursor })).map(flow => {
           const state = directoryState(store, flow);
-          return { id: flow.workflow_id, title: flow.title || t.text("workflows.flow.untitled"), ...(state ? { state } : {}) };
+          return { id: flow.workflow_id, title: flow.title || t.text("workflows.flow.untitled"), kind: "workflow", ...(state ? { state } : {}) };
         }),
       }]);
     }),

@@ -1,4 +1,4 @@
-import { isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, PERSONAL_SPACE_PROJECT_ID, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind, PresentationObject, PresentationObjectAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceCardAction, SurfaceConsequence, SurfaceItem, SurfaceItemAction, SurfaceItemNotice, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -45,13 +45,15 @@ function safeNext(declaration: PresentationObjectAction, view: ActionView): bool
   return read && (!Array.isArray(required) || required.every(key => typeof key === "string" && Object.hasOwn(declaration.input_from ?? {}, key)));
 }
 
-function genericOperations(form: FormKind, views: readonly ActionView[], dependencies: ActionView[]): SurfaceItemAction[] {
+function genericOperations(form: FormKind, owner: SurfacePlugin, views: readonly ActionView[], dependencies: ActionView[]): SurfaceItemAction[] {
   const actions: SurfaceItemAction[] = [{ ref: "open", primary: false }];
   if (form === "chip" || form === "row") actions.push({ ref: "peek", primary: false });
   if (form === "card") {
     const available = (definition: { capability_id: string }) => views.find(view => view.availability.available
       && view.capability_id === definition.capability_id && view.provider.provider_id === PLACEMENT_PROVIDER_ID);
-    const link = available(placementActions.link), convert = available(placementActions.convert);
+    // From the personal space an object reaches a project as a version the person publishes, not as a link to the original.
+    const personal = views.some(view => ownsView(owner, view) && view.provider.project_id === PERSONAL_SPACE_PROJECT_ID);
+    const link = personal ? undefined : available(placementActions.link), convert = available(placementActions.convert);
     if (link) { actions.push({ ref: "place", primary: false }); dependencies.push(link); }
     if (convert) { actions.push({ ref: "hand_off", primary: false }); dependencies.push(convert); }
   }
@@ -80,6 +82,6 @@ export function operationsFor(object: PresentationObject, owner: SurfacePlugin, 
     notices.push({ reason: ownedTextRef(notice.reason, owner.text_owner), ...(next ? { next: actionFor(next.declaration, next.view, false) } : {}) });
   }
   // A notice's next action is drawn from these same usable operations.
-  actions.push(...genericOperations(form, views, dependencies));
+  actions.push(...genericOperations(form, owner, views, dependencies));
   return { actions, dependencies, ...(notices.length ? { notices } : {}) };
 }

@@ -800,6 +800,8 @@ export const PAGES_STYLES = `
   @media (max-width: 760px) {
     .pages-title, .pages-editor-host { width: calc(100% - 32px); }
     .pages-title { margin-top: 24px; font-size: 32px; padding-left: 32px; }
+    /* It is in ⋯ as well; the room goes to where the document is and what can be done with it. */
+    [data-pages-artifact-bar] { display: none; }
     .pages-editor-host { --pages-gutter: 36px; }
     .pages-block-handle { width: 44px; }
     .pages-block-handle [data-pages-grip] { display: grid; }

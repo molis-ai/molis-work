@@ -7,7 +7,7 @@ import type {
   PluginRouteResponse,
   PluginExecutionControl,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorResponse, createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, answeredFailure, createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 
 import type { PluginHostLifecycle } from "./lifecycle.js";
 import { isOwnedRefusal } from "./plugin-refusal-door.js";
@@ -236,7 +236,12 @@ export class PluginRouteRouter {
     try {
       lifetime?.assertActive();
       const result = binding.chunked_json ? dispatchChunkedJsonRoute(binding, request) : binding.handle(request);
-      return await (lifetime ? lifetime.wait(Promise.resolve(result)) : result);
+      const answer = await (lifetime ? lifetime.wait(Promise.resolve(result)) : result);
+      // An answer the handler made from a refusal whose owner the Host knows (`bindPluginActionRoute` answers its action's failure, the
+      // Host's own included) reads as that owner's, as when the handler throws it.
+      const failure = answeredFailure(answer);
+      if (isOwnedRefusal(failure) && !refusalAnswers.has(answer)) refusalAnswers.set(answer, failure);
+      return answer;
     } catch (error) {
       if (isCodedFailure(error)) return codedRouteAnswer(error);
       throw error;

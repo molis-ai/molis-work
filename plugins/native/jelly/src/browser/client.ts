@@ -190,6 +190,9 @@ export function mountJelly(host: JellyHost): void {
         : null;
     const nextView = view.ownerDocument.createElement("template");
     nextView.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice></p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
+    // The failure view fills these after drawing: compare the page as it was drawn, so a failure on show does not redraw it (and the field
+    // being typed in) on every paint. They are filled again below.
+    for (const node of view.querySelectorAll("[data-jelly-notice], [data-jelly-load-error], .jelly-form-error")) node.textContent = "";
     if (view.innerHTML !== nextView.innerHTML) {
       const previous = view.firstElementChild, header = nextView.content.firstElementChild;
       if (previous && header && previous.isEqualNode(header)) {

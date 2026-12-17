@@ -186,7 +186,9 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
       const key = selectionMaterialKey(item), failed = failures?.find(one => (one.key ?? selectionMaterialKey(sentMaterials[one.index ?? -1])) === key);
       return failed ? [{ index, reason: failed.reason }] : [];
     });
-    if (s.current === id) status(page, { error });
+    // The page explains the failure only on the session it shows; one the person left behind is said by the composer itself.
+    if (s.current !== id) return { state: "failed", message: molisWorkRequest.text(error, readText("coding.error.request")), ...(unreadable.length ? { unreadable } : {}) };
+    status(page, { error });
     return { state: "failed", message: readText("coding.error.request"), feedback: "page", ...(unreadable.length ? { unreadable } : {}) };
   } finally {
     s.sending = false;

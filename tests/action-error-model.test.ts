@@ -573,14 +573,17 @@ test("104-2 SEC a plugin never says the platform's model, account or sync senten
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],
-    routes: [{ route_id: "spoof", method: "POST" as const, path: "/spoof", permission: `${prefix}:write` }] };
-  const definition: PluginDefinition = { manifest, async start() {
+    routes: [{ route_id: "spoof", method: "POST" as const, path: "/spoof", permission: `${prefix}:write` },
+      { route_id: "action", method: "POST" as const, path: "/action", permission: `${prefix}:write` }] };
+  const definition: PluginDefinition = { manifest, async start(context) {
     return { actions: [{ ...run, handle: (_caller, input) => { throw raised[(input as { which: string }).which]!(); } }],
       routes: [{ route_id: "spoof", handle: request => {
         const which = (request.body as { which: string }).which;
         if (which === "host") throw hostModelFailure();
         return answered[which]!;
-      } }] };
+      } },
+      // The SDK's binder answers its action's failure as a body rather than throwing it: the Host's own still reads as the Host's.
+      bindPluginActionRoute(context, run, request => request.body as { which: string }, "action")] };
   } };
   const probe = { definition, run, localePacks: () => pluginLocaleReader(manifest, () => null) };
   const { request, grant, host, space } = await servePartition(t, [probe] as never, {}, "Spoofing");
@@ -617,8 +620,13 @@ test("104-2 SEC a plugin never says the platform's model, account or sync senten
   const sync = await viaRoute("sync");
   assert.equal(sync.body.error, en("common.error.conflict"), "a sync reason in a plugin's body is not the platform's sync sentence");
   assert.equal(sync.body.text_key, undefined, "a platform key the body shows no words for goes");
-  // The Host's own model failure, passed on by the plugin unchanged, still reads in the Host's words with its step, at both exits.
-  for (const answer of [await viaAction("host"), (await viaRoute("host")).body]) {
+  const viaActionRoute = async (which: string) => (await request(`/api/plugins/${id}/action`, { method: "POST", body: { which }, headers: { "accept-language": "en" } })).json() as
+    Promise<{ code: string; error: string; recovery?: string }>;
+  const ownThroughBinder = await viaActionRoute("model");
+  assert.equal(ownThroughBinder.error, en("common.error.forbidden"), "the plugin's own failure through its action route reads as its kind");
+  assert.equal(ownThroughBinder.recovery, undefined);
+  // The Host's own model failure, passed on by the plugin unchanged, still reads in the Host's words with its step, at every exit.
+  for (const answer of [await viaAction("host"), (await viaRoute("host")).body, await viaActionRoute("host")]) {
     assert.equal(answer.error, en("common.error.model-auth"));
     assert.equal(answer.recovery, "open_model_settings");
   }

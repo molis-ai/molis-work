@@ -183,8 +183,11 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
       }
     };
     page.failure(error, uiText.text("workflows.error.request"), {
+      // The run moved on since (a check read it again): show it as it is now rather than hand it over a second time.
       retry: manual ? undefined : () => {
-        if (current() && ui.instance?.updated_at === run.updated_at) void resumeRun(page, index, manual, options);
+        if (!current() || ui.busy) return;
+        if (ui.instance?.updated_at === run.updated_at) void resumeRun(page, index, manual, options);
+        else void check().catch(page.failure);
       },
       check_result: () => {
         if (current() && !ui.busy) void check().catch(page.failure);

@@ -3,14 +3,18 @@ import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actio
 import { MIN_CALL_ID_PREFIX, type ActionCallLog, type ActionCallRecord } from "./action-call-log.js";
 import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { localizeCallRecords } from "./action-words.js";
+import { pluginRaised } from "@molis-ai/molis-work-plugin-runtime";
 
 const RECENT = 20;
 
-/** The kernel reports only a code and a developer diagnostic. A page reads the code in its own language. */
+/**
+ * The kernel reports only a code and a developer diagnostic. A page reads the code in its own language: a plugin's action failed in the
+ * plugin's code, so its row reads as its kind, never a sentence only the platform says for that code (an account or sync sentence).
+ */
 function callRowForPage<R extends ActionCallRecord>(row: R): R {
   if (row.ok || row.refused || row.operation !== "command") return row;
-  const kind = platformErrorKind(row.code ?? "") ?? "internal";
-  return { ...row, message: localizeWebErrorMessage({ ...row, kind }) };
+  const failure = { ...row, kind: platformErrorKind(row.code ?? "") ?? "internal" };
+  return { ...row, message: localizeWebErrorMessage(row.words?.provider.kind === "plugin" ? pluginRaised(failure) : failure) };
 }
 
 export type CallWordReaders = Parameters<typeof localizeCallRecords>[1];

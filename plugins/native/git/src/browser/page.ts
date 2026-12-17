@@ -2,6 +2,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { WorkspaceForm, ConflictDraft } from "./editing.js";
 import { sayUpstream } from "../say.js";
+import type { readChangeId } from "../changes.js";
 import { required } from "./dom.js";
 import type { GitHost, GitLifetime, HistoryPage, ListItem, ResultRow, Selected, SourceSummary, Translate, Upstream } from "./types.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -61,6 +62,7 @@ export interface GitPage {
   resultRows: ResultRow[];
   resultCursor: string | null;
   changeRows: ListItem[];
+  directoryItem?: ReturnType<typeof readChangeId>;
   changesCursor: string | null;
   operationsCursor: string | null;
   operationsTicket: number;
@@ -77,7 +79,7 @@ export interface GitPage {
 
 /** Finds Git's two panels in the root and mounts the client on them; null when the page has no Git panels. */
 export function createPage(host: GitHost): GitPage | null {
-  const scope = host.root ?? document;
+  const scope = host.root;
   const directory = scope.querySelector<HTMLElement>("[data-git-browser]"), result = scope.querySelector<HTMLElement>("[data-git-results]");
   if (!directory || !result) return null;
   const lifetime = host.mountPluginClient(directory);
@@ -181,5 +183,3 @@ export function reading(page: GitPage, on: boolean): void {
   if (spinner) spinner.hidden = !on;
   list.setAttribute("aria-busy", String(on));
 }
-
-export const rowOf = (item: ListItem, side: string): string => JSON.stringify([item.path, side]);

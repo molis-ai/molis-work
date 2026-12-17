@@ -56,7 +56,7 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   assert.deepEqual(listed.items.map(item => [item.reference.version_uuid, item.title]), [[secondId, "计划终稿"]]);
   const page = await (await fetchProject(`${origin}/api/goals/${encodeURIComponent(goalId)}/document`)).text();
   assert.match(page, /<h3>交付物<\/h3>/);
-  assert.match(page, /v2 · 交付物/);
+  assert.match(page, /第 2 版 · 交付物/);
 
   // An archived version cannot be handed in; removing keeps the 成果 and leaves no active deliverable.
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", version_uuid: firstId });
@@ -112,7 +112,7 @@ test("a Goal pins a bound document on the spot through Pages and hands in the ne
   const after = await (await fetchProject(deliverables)).json() as { items: Array<{ reference: { version_uuid: string } }> };
   assert.deepEqual(after.items.map(item => item.reference.version_uuid), [deliverable.reference.version_uuid]);
   const page = await (await fetchProject(`${origin}/api/goals/V1/document`)).text();
-  assert.match(page, /v1 · 交付物</);
+  assert.match(page, /第 1 版 · 交付物</);
 
   // Only an owner that declares a pin action can pin; nothing else is written.
   const unknown = await fetchProject(deliverables, { method: "POST", headers: headers(), body: JSON.stringify({ subject: { kind: "note", id: "n-1" }, delivered: true }) });

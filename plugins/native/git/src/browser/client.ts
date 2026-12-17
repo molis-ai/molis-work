@@ -1,7 +1,8 @@
 import { clearResultSelection } from "./result-selection.js";
+import { readChangeId } from "../changes.js";
 import { installFormDrafts, resetEditors } from "./form-drafts.js";
 import { installDiff } from "./diff.js";
-import { moreChanges, refresh } from "./list.js";
+import { moreChanges, openDirectoryItem, refresh } from "./list.js";
 import { createPage, reading } from "./page.js";
 import { installResults } from "./results.js";
 import { afterDecision, installSource, refreshPrepared } from "./source.js";
@@ -22,6 +23,13 @@ export function gitClient(host: GitHost): GitBrowser | null {
   installDiff(page);
   installFormDrafts(page);
   installSource(page);
+  lifetime.listen(host.root, "molis-work:select-item", event => {
+    const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId;
+    page.directoryItem = id ? readChangeId(id) : undefined;
+    if (!page.directoryItem) return;
+    event.preventDefault();
+    openDirectoryItem(page);
+  });
   lifetime.listen(page.changesMore, "click", () => void moreChanges(page));
   lifetime.listen(refreshButton, "click", () => void (host.refreshWorkspace ? host.refreshWorkspace() : refresh(page)));
   let pending = false;
@@ -48,6 +56,7 @@ export function gitClient(host: GitHost): GitBrowser | null {
     void changed();
     return () => {
       observer.disconnect();
+      page.directoryItem = undefined;
       page.generation++; page.resultsTicket++;
       if (!lifetime.alive || !currentReview()) clearResultSelection(page);
       reading(page, false);

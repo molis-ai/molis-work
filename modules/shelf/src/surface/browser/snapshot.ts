@@ -40,6 +40,7 @@ function keepSelection(page: ShelfPage): void {
 
 export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string): void {
   if (!page.lifetime.alive) return;
+  page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!.hidden = true;
   page.loadVersion++;
   page.textVersion++;
   page.textCache.clear();
@@ -49,12 +50,26 @@ export function applySnapshot(page: ShelfPage, next: Snapshot, selectId?: string
   if (page.multiMode && !items(page).length) setMultiMode(page, false);
   paintLists(page);
   paintPreview(page);
-  syncShelfStage(page);
+  if (selectId || page.bench.dataset.expanded === "true") syncShelfStage(page);
 }
 
 export async function load(page: ShelfPage, selectId?: string, signal?: AbortSignal): Promise<void> {
   const version = ++page.loadVersion;
-  const next = await read<Snapshot>(page, "/", uiText.text("shelf.directory.could-not-read-the-shelf"), signal);
-  page.lifetime.assertCurrent(signal);
-  if (version === page.loadVersion) applySnapshot(page, next, selectId || page.wantedId || undefined);
+  const message = uiText.text("shelf.directory.could-not-read-the-shelf");
+  try {
+    const next = await read<Snapshot>(page, "/", message, signal);
+    page.lifetime.assertCurrent(signal);
+    if (version === page.loadVersion) applySnapshot(page, next, selectId || page.wantedId || undefined);
+  } catch (error) {
+    if (!signal) throw error;
+    if (signal.aborted || version !== page.loadVersion || !page.lifetime.alive) return;
+    const box = page.directory.querySelector<HTMLElement>("[data-shelf-read-error]")!;
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
+    retry.textContent = uiText.text("common.control.retry");
+    retry.onclick = () => { retry.disabled = true; void load(page, selectId, signal); };
+    box.replaceChildren(message, " ", retry);
+    box.hidden = false;
+  }
 }

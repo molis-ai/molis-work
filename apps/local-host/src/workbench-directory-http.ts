@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionView, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { actionErrorResponse, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { hostLog } from "./host-log.js";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
@@ -15,6 +16,8 @@ export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sectio
 
 const ROOM = 200;
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
+/** A page the shell draws itself is named by its surface id; its rows come from the platform provider behind it. */
+const providerOf = (surface: string) => platformSurface(surface)?.provider_id ?? surface;
 
 /**
  * The rows of the plugins whose pages are in front (decision 104). The page names them; each is asked through the directory of
@@ -26,12 +29,12 @@ export async function handleWorkbenchDirectoryHttp(request: IncomingMessage, res
   if (request.method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
   try {
     const body = await readBody(request), signal = responseAbortSignal(response), client = actions(signal);
-    const asked = Array.isArray(body.plugins) ? body.plugins.filter((id): id is string => typeof id === "string") : [];
+    const asked = new Map((Array.isArray(body.plugins) ? body.plugins.filter((id): id is string => typeof id === "string") : []).map(id => [providerOf(id), id]));
     // The directory has room for a few screens of rows; whatever a plugin answers is kept to it, the rest counted.
     const limit = typeof body.limit === "number" && Number.isSafeInteger(body.limit) && body.limit > 0 ? Math.min(body.limit, ROOM) : ROOM;
-    const sources = (await client.discover()).filter(view => isDirectoryListSource(view.action) && view.availability.available && asked.includes(ownerOf(view)));
+    const sources = (await client.discover()).filter(view => isDirectoryListSource(view.action) && view.availability.available && asked.has(ownerOf(view)));
     const groups = await Promise.all(sources.map(async (view): Promise<WorkbenchDirectoryGroup> => {
-      const plugin = ownerOf(view);
+      const plugin = asked.get(ownerOf(view))!;
       try {
         const answer = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, { limit });
         const list = directoryList(answer.sections, limit);
@@ -43,7 +46,7 @@ export async function handleWorkbenchDirectoryHttp(request: IncomingMessage, res
         return { plugin, unreadable: true };
       }
     }));
-    sendJson(response, 200, { groups: asked.flatMap(id => groups.find(group => group.plugin === id) ?? []) });
+    sendJson(response, 200, { groups: [...asked.values()].flatMap(id => groups.find(group => group.plugin === id) ?? []) });
   } catch (error) {
     const failure = actionErrorResponse(error);
     if (!response.destroyed) sendJson(response, failure.status, failure.body);

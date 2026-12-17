@@ -376,6 +376,27 @@ for (const stage of ["displayed", "late-response"] as const) {
   });
 }
 
+test("A session opens behind the list, with its own transcript and no second list", async t => {
+  const ctx = await setupSessionsBrowser(t);
+  if (!ctx) return;
+  const { home, alpha, evaluate, waitFor, goto } = ctx;
+  await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] } });
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 600, 850, "en");
+  await waitFor("document.querySelector('[data-session-key]')?.checkVisibility()");
+  const row = "document.querySelector('[data-session-key]')";
+  const tab = "document.querySelector('[data-tab-kind=item][data-plugin=sessions]')";
+  await evaluate(`${row}.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))`);
+  await waitFor(`Boolean(${tab})`);
+  assert.equal(await evaluate(`${tab}.dataset.itemId === ${row}.dataset.sessionKey && ${row}.checkVisibility()`), true);
+  await evaluate(`${row}.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }))`);
+  assert.equal(await evaluate("document.querySelectorAll('[data-tab-kind=item][data-plugin=sessions]').length"), 1);
+  await evaluate(`${tab}.click()`);
+  await waitFor("document.querySelector('[data-sessions-detail]')?.innerText.includes('Updated contrast token cleanly')");
+  assert.equal(await evaluate(`${row}.checkVisibility()`), false);
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('.sessions-layout,.sessions-detail-head')).every(el => el.scrollWidth <= el.clientWidth)"), true);
+});
+
 for (const outcome of ["back", "failure"] as const) {
   test(`QEA-31: mobile history ${outcome} returns to a usable list without accepting a late transcript`, { timeout: 120_000 }, async t => {
     const ctx = await setupSessionsBrowser(t);
@@ -421,6 +442,7 @@ for (const outcome of ["back", "failure"] as const) {
     assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-detail] .mw-transcript'))"), false);
     assert.equal(await evaluate("Boolean(document.querySelector('[data-sessions-detail][data-assistant-context]'))"), false);
     assert.equal(await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').checkVisibility()"), true);
+    assert.equal(await evaluate("document.activeElement.matches('[data-session-key]')"), true);
     await evaluate("document.querySelector('[data-sessions-body] [data-session-key]').click()");
     await waitFor("document.querySelector('[data-sessions-detail]')?.textContent.includes('Updated contrast token cleanly')");
   });
@@ -621,6 +643,9 @@ test("SRB-06 SRB-12: cloud connection row and account_changed recovery (login_ex
     document.querySelector('[data-sessions-scope-save]').click();
   })()`);
   await waitFor("document.querySelector('[data-source-entry=\"copilot-coding-agent\"]')?.textContent.includes('gh auth refresh')");
+  assert.equal(await evaluate("document.querySelector('[data-sessions-sources]').open"), false);
+  await evaluate("document.querySelector('[data-sources-toggle]').click()");
+  await waitFor("document.querySelector('[data-sessions-sources][open] [data-source-retry]')?.checkVisibility()");
   // Retry after the terminal account changed: the source becomes account_changed and both exits are visible.
   mode = "account_changed";
   await evaluate("document.querySelector('[data-source-entry=\"copilot-coding-agent\"] [data-source-retry]').click()");

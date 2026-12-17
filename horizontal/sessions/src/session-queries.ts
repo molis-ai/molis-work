@@ -210,7 +210,7 @@ export async function runSessionList(
 
     if (isPerson) {
       return {
-        sessions: page, sources: personSources, unfiled_count: unfiledCount,
+        sessions: page, sources: personSources, unfiled_count: unfiledCount, total: result.total,
         next_cursor: nextCursor, scope_revision: store.scopeRevision(), trust: "untrusted",
       };
     }
@@ -223,7 +223,7 @@ export async function runSessionList(
         session_count: projectCountsBySource.get(`${src.entry_id}\0${src.location_key}`) ?? 0,
       }));
     return {
-      sessions: summaries, sources: projectSources, unfiled_count: null,
+      sessions: summaries, sources: projectSources, unfiled_count: null, total: result.total,
       next_cursor: nextCursor, scope_revision: store.scopeRevision(), trust: "untrusted",
     };
   });

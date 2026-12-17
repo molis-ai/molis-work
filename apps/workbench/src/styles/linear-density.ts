@@ -58,6 +58,8 @@ export const LINEAR_DENSITY_STYLES = `
     grid-template-columns: minmax(0, 1fr) minmax(7rem, 12rem) max-content max-content;
     grid-template-rows: 28px; column-gap: 12px; align-items: center; border-radius: 6px;
   }
+  /* A narrow pane: the name comes first, what follows it takes only its own width. */
+  @container plugin-stage (max-width: 560px) { body.immersive-workbench .mw-stage-entry { grid-template-columns: minmax(0, 1fr) max-content max-content max-content; } }
   body.immersive-workbench .mw-stage-leading { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
   body.immersive-workbench .mw-stage-leading strong { flex: 1; min-width: 0; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .mw-stage-item.is-open .mw-stage-entry { height: 28px; min-height: 28px; overflow: visible; }

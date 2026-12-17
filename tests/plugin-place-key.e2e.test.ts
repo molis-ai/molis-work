@@ -27,6 +27,7 @@ test("91B-0b a delayed record stays with the chosen copy, even if focus changes 
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals", "pages"] });
   if (!browser) return;
   await browser.setViewport(1680, 960);
+  browser.observePageClient(builtinPluginUuid("pages"), "window.pageHost = host;");
   await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, {
     set(target, key, factory) {
       target[key] = host => {
@@ -186,6 +187,7 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   await browser.setViewport(1680, 960);
   // Read the public host each real page receives, including pages whose mount is null.
   browser.observePageClient(issues, "window.pageHost = host;");
+  browser.observePageClient(builtinPluginUuid("pages"), "window.pageHost = host; window.openingUrl = [host.ownPathname(), host.ownHash()];");
   await pluginFrameInitScript(t, browser, observePageHost);
   const pane = (index: number) => pluginFrameBrowser(t, browser, plugin, undefined,
     `[data-tab-pane]:nth-of-type(${index}) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
@@ -315,6 +317,7 @@ test("91B-0b an embed waits for the target and drops a revoked, failed or closed
   let itemId: string;
   try { itemId = store.create({ title: "Embedded page", body: { type: "doc", content: [{ type: "paragraph" }] } }).id; }
   finally { store.close(); }
+  browser.observePageClient(builtinPluginUuid("pages"), "window.pageHost = host; window.openingUrl = [host.ownPathname(), host.ownHash()];");
   await pluginFrameInitScript(t, browser, observePageHost);
   await browser.navigate(() => browser.command("Page.navigate", {
     url: `${browser.origin}/projects/${projectId}/?openPlugin=${goals}`,

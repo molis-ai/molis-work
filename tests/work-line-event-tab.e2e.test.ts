@@ -598,9 +598,42 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-place-menu] [aria-checked=\"true\"]')].map(node => node.textContent.trim())"), ["给王总回电话"]);
   // Moved: the work goes on as it was (same work, nothing started again), and the row, the line and the panel say the new place.
   const before = await evaluate<Array<{ work_id: string }>>(works);
+  // Focus must not reread a streamed conversation. Hold a real view from the
+  // step switch instead, until the child has moved on the live subscription.
+  await evaluate(`(() => {
+    const inner = window.fetch, target = '/api/assistant/works/' + encodeURIComponent(${JSON.stringify(talk)});
+    window.__reads = 0;
+    window.fetch = async function (input, init) {
+      const path = new URL(typeof input === 'string' ? input : input.url, location.href).pathname;
+      if (path.endsWith(target) && (init?.method || 'GET') === 'GET') window.__reads++;
+      const response = await inner.apply(this, arguments);
+      if (path.endsWith(target + '/ask-each-step')) {
+        window.__oldTask = (await response.clone().json()).delegated?.find(task => task.work_id === ${JSON.stringify(task)});
+        await new Promise(resolve => { window.__releaseLate = resolve; });
+        window.__delivered = true;
+      }
+      return response;
+    };
+    window.dispatchEvent(new Event('focus'));
+    document.querySelector('[data-assistant-block="path"] input[role="switch"]').click();
+  })()`);
+  await waitFor("window.__releaseLate", 10_000);
+  assert.equal(await evaluate("window.__oldTask?.serves?.[0]?.id"), item.id, "the held reply really has the old place");
   await click('[data-place-menu] [data-place-to="new_event"]');
   await waitFor(`${WHERE} === '新事件「先问预算」'`, 25_000);
   await waitFor(`${current}?.checkVisibility() && ${current}.textContent === '新事件「先问预算」'`);
+  const said = await evaluate<string[]>(`new Promise(resolve => {
+    const seen = new Set(), end = performance.now() + 500;
+    window.__releaseLate();
+    const look = () => {
+      seen.add(${WHERE}); seen.add(${current}?.textContent);
+      if (performance.now() < end || !window.__delivered) requestAnimationFrame(look);
+      else resolve([...seen]);
+    };
+    look();
+  })`);
+  assert.deepEqual(said, ["新事件「先问预算」"], "neither the reply nor the open task shows the old place for even one frame");
+  assert.equal(await evaluate("window.__reads"), 0, "focus did not reread the streamed work");
   assert.equal(childCalls, 1, "changing the event never restarts the child");
   await waitFor("[...document.querySelectorAll('[data-work-lists] [data-work-event]')].some(node => node.textContent.includes('先问预算'))", 20_000);
   assert.match(String(await evaluate("document.querySelector('[data-work-task-float] .work-task-facts').textContent")), /为哪个事件先问预算/u);

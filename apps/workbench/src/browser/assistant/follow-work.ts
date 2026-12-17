@@ -1,9 +1,11 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createFollower } from "./follow.js";
-import { followPersonalWork, workRoute } from "./work-stream.js";
-import type { Problem, View } from "./types.js";
+import { followPersonalWork } from "./work-stream.js";
+import type { Api, Problem, View } from "./types.js";
 
 interface WorkReader extends Omit<Parameters<typeof followPersonalWork>[1], "handedOver"> {
+  api: Api;
+  adoptView(workId: string, view: View): boolean;
   get(): AssistantWork | null;
   live(state: string): boolean;
   failed(error: unknown): void;
@@ -12,19 +14,19 @@ interface WorkReader extends Omit<Parameters<typeof followPersonalWork>[1], "han
 /** A plugin executor owns its session. Only those works (or work with no session
  * yet) need the shell's change notification and a one-off read. */
 export function followWork(reader: WorkReader) {
-  const { session, route } = reader;
+  const { session } = reader;
   let personal: ReturnType<typeof followPersonalWork> | undefined, read: AbortController | undefined, disposed = false;
   const ongoing = (view: View) => reader.live(view.work.state)
     || ["starting", "running", "compacting"].includes(view.rounds.at(-1)?.phase ?? "")
     || view.delegated?.some(child => !child.taken_back && reader.live(child.state))
     || view.sdk_subtasks?.children?.some(child => child.state === "running") || false;
-  const address = (path: string) => {
-    const work = reader.get();
+  const readView = (id: string, signal: AbortSignal) => {
+    const path = "/works/" + encodeURIComponent(id);
     // Before the list resolves, Home can resolve a person's own work by id.
-    return work ? workRoute(work.scope.project_id, session, route, path) : path;
+    return reader.api<View>(path, "GET", undefined, reader.get() ? undefined : "/api/assistant" + path, signal);
   };
-  const shell = createFollower({ route: address, current: () => session.curId, followed: ongoing, onMissing: id => reader.removed(id),
-    show: view => { session.view = view; reader.snapshot(); sync(); } });
+  const shell = createFollower({ read: readView, current: () => session.curId, followed: ongoing, onMissing: id => reader.removed(id),
+    show: view => reader.adoptView(view.work.work_id, view) });
   const stop = () => {
     read?.abort(); read = undefined;
     personal?.stop(); personal = undefined;
@@ -57,11 +59,8 @@ export function followWork(reader: WorkReader) {
     stop();
     const { signal } = read = new AbortController();
     try {
-      const next = await molisWorkRequest<View>(address("/api/assistant/works/" + encodeURIComponent(id)), { signal });
-      if (signal.aborted || id !== session.curId) return;
-      session.view = next;
-      reader.snapshot();
-      sync();
+      const next = await readView(id, signal);
+      if (!signal.aborted && id === session.curId) reader.adoptView(id, next);
     } catch (error) {
       if (signal.aborted || id !== session.curId) return;
       if ((error as Problem).code === "assistant.not_found" || [401, 403, 404].includes((error as Problem).status ?? 0)) reader.removed(id);

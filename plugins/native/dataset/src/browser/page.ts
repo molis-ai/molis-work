@@ -10,6 +10,7 @@ const elementsOf = (bench: HTMLElement): Elements => {
     bench,
     list: required(bench, "[data-dataset=directory]"),
     rowsEl: required(bench, "[data-dataset-rows]"),
+    openError: required(bench, "[data-dataset-open-error]"),
     empty: required(bench, "[data-dataset-empty]"),
     workspace: required(bench, "[data-dataset-stage-workspace]"),
     titleEl: required(bench, "[data-dataset-editor-title]"),
@@ -48,7 +49,7 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
   const page: DatasetPage = {
     host, scope, readText, el, s: initialState(), request: datasetRequest(host, scope), api: "/datasets",
     showFailure(error, fallback = readText("dataset.error.request"), steps, reply) {
-      const { note } = el;
+      const note = el.workspace.hidden ? el.openError : el.note;
       if (!scope.alive || !note) return;
       note.hidden = false;
       molisWorkRequest.show(note, error, fallback, steps);

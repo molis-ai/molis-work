@@ -76,7 +76,7 @@ export { type SecretStore, type SecretStoreAccess, type SecretStoreBackendKind, 
 export { inspectSealedSecretsSnapshot, readSealedSecretSnapshotEntry, readExistingSecret, type SealedSecretsSnapshotInspection } from "./adapters/file-secret-store.js";
 
 export { createEvidenceContentStore, evidenceContentRef, type EvidenceContentKeyStatus, type EvidenceContentStore } from "./adapters/evidence-content.js";
-export { ASSET_BLOBS_DIRECTORY, ASSET_BLOBS_HOME_TABLES, assetBlobErrors, openAssetBlobStore,
+export { ASSET_BLOBS_DIRECTORY, ASSET_BLOBS_HOME_TABLES, ASSET_STAGING_DIRECTORY, assetBlobErrors, openAssetBlobStore,
   type AssetBlobInput, type AssetBlobRecord, type AssetBlobStore, type AssetBlobWrite } from "./asset-blobs.js";
 export { FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, fixedVersionOf, fixedVersionRows, type FixedVersionsDatabase } from "./fixed-versions.js";
 export { EVIDENCE_HOME_TABLES, EvidenceLedger, openEvidenceLedger, type EvidenceHolder, type EvidenceHoldRecord } from "./adapters/evidence-ledger.js";

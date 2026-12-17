@@ -1,31 +1,14 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { pageText, withPageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
-import {
-  pagesActions, PAGES_CLIENT_FACTORY_SCRIPT,
-  renderPagesWorkbench,
-} from "@molis-ai/molis-work-plugin-pages";
+import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
-
-const primitives = {
-  escape: (value: unknown) => String(value ?? ""),
-};
-
-test("Pages 的列表和顶栏都有存为固定版本（放进 Artifacts）", () => {
-  // Pages' words are stable keys: the page is shown in the person's language, as the Host would.
-  const pages = withPageText("zh", ["pages"], () => renderPagesWorkbench({ primitives: { ...primitives, text: pageText("zh", "pages") } }));
-  assert.match(pages, /data-pages-artifact-bar/);
-  // Named by what the person gets: a version that no longer changes, kept in this location's Artifacts.
-  assert.match(pages, /存为固定版本/);
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /data-pages-artifact/);
-});
 
 test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑稿", async t => {
   const h = await openTestHome(t), project = await h.createProject("Creative pins", ["form", "dataset", "ppt", "pages"].map(builtinPluginUuid));

@@ -94,8 +94,14 @@ export function createAssistant(host: Host) {
   const request: Api = (path,method,body,route=workAddress(path, body),signal)=>molisWorkRequest(route,{method:method||"GET", signal,
     ...(path==="/attachments" && body instanceof File ? { file:body, headers:{"x-molis-work-filename":encodeURIComponent(body.name)} } : { body }),
     fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
+  // The stream orders personal work. A plugin's view can also come from a read
+  // already on its way when an action returned a newer view at the same revision.
+  let count = 0, shownAt = 0;
+  const asOf = new WeakMap<object, number>();
   const api: Api = async <T>(...[path, method, body, route, signal]: Parameters<Api>) => {
+    const sent = !method || method === "GET" ? ++count : 0;
     const result = await request<T>(path, method, body, route, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal);
+    if (result && typeof result === "object") asOf.set(result, sent || ++count);
     if (path === "/send") requireSendReceipt(result, readText, (body as AssistantSendInput).submission_id);
     return result;
   };
@@ -164,8 +170,11 @@ export function createAssistant(host: Host) {
     // at the same work revision. Only the stream orders those projections.
     if (follower.streaming()) return true;
     if (session.view?.work.work_id === workId && session.view.work.revision > next.work.revision) return false;
+    const at = asOf.get(next) ?? ++count;
+    if (at < shownAt) return false;
+    shownAt = at;
     session.view = next;
-    renderer.render(); follower.sync();
+    snapshot(); follower.sync();
     return true;
   };
   const showWorkError = (workId: string, next: unknown) => { if (session.curId === workId) showError(next); };
@@ -230,12 +239,12 @@ export function createAssistant(host: Host) {
     release(id);
     showError(new Error(readText("workbench.assistant-stream.closed")));
   };
+  const snapshot = (reopened = false) => {
+    if (reopened) { reading.reopen(); renderer.resetPages(); }
+    void choices.ensureExecutors(); renderer.render(); records.render(); board.draw();
+  };
   const follower = followWork({
-    route: host.route, session, get: getWork, live: isLive, failed: showError,
-    snapshot(reopened) {
-      if (reopened) { reading.reopen(); renderer.resetPages(); }
-      void choices.ensureExecutors(); renderer.render(); records.render(); board.draw();
-    },
+    route: host.route, session, get: getWork, live: isLive, failed: showError, api, adoptView, snapshot,
     changed: (...args) => renderer.renderLive(...args),
     board: state => {
       session.board = state;

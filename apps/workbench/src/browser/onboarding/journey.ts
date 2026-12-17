@@ -136,6 +136,7 @@ export function createJourney(host: JourneyHost) {
       service_id: provider.service_id,
       display_name: provider.title,
       onboarding_id: selection.journey!.id,
+      onboarding_first_run: document.body.dataset.onboardingMode === "first_run",
     });
     if (globalThis.molisWorkOpenExternalUrl) {
       await globalThis.molisWorkOpenExternalUrl(result.authorization_url);

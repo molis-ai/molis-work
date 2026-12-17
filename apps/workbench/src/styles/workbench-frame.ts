@@ -181,6 +181,17 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .bar-panel .mw-menu__item>span{flex:1;min-width:0;${ELLIPSIS}}
 .bar-panel .mw-menu__item:is(:hover,:focus-visible,[aria-current]){background:var(--nav-hover)}
 .bar-panel .mw-menu__item>small{flex:none;color:var(--muted);font-size:12px;font-weight:400}
+/* Seen from a project, the personal space's row also takes a sentence; its panel stands where this one stood. */
+.project-panel-personal{position:relative;display:flex;align-items:center}
+.project-panel-jot{flex:none;display:inline-flex;align-items:center;gap:5px;min-height:30px;margin-inline-end:4px;padding:0 9px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
+.project-panel-jot>svg{width:13px;height:13px}
+.project-panel-jot:is(:hover,:focus-visible){background:var(--nav-hover);color:var(--ink)}
+.bar-panel--jot{width:330px;padding:12px 14px 13px;overflow:visible}
+.jot__head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px}
+.jot--panel .mw-select-picker{margin-inline-end:-8px}
+.jot--panel .jot__text{min-height:74px;margin-top:4px}
+.jot--panel .jot__note:empty{display:none}
+.jot__hint{display:block;margin-top:6px;color:var(--muted);font-size:12px;line-height:1.6}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
 .project-panel-matters{display:flex;flex-direction:column;padding-inline-start:18px}

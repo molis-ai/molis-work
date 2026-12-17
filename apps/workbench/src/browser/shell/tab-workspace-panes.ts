@@ -264,7 +264,7 @@ export function createPanes(
     if (tab) return tab.kind === "system" ? null : tab.id;
     return pane.id + ":view";
   };
-  const apply = () => {
+  const apply = (opening?: Pane) => {
     if (workspace.applying) {
       workspace.applyQueued = true;
       return;
@@ -474,7 +474,7 @@ export function createPanes(
           const isClone = node.hasAttribute("data-pane-clone");
           const shown = workspace.surfaceShows.get(shownPlugin!);
           const defaults = !tab && !isClone && shown !== "page" && viewPlugin !== "home";
-          const intent = !tab && workspace.plugins.openingPluginIntent === viewPlugin ? "open" : "restore";
+          const intent = pane === opening ? "open" : "restore";
           const itemId = tab?.kind === "item" ? tab.itemId : null;
           node.dataset.paneKey = paneKey;
           node.dataset.paneView = view || "";

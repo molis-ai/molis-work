@@ -54,7 +54,7 @@
   "batch-61-item-3": {"title": "交给 SDK 窗口二的缺口清单", "kind": "只读核查", "owner": "C2", "group": "C"},
   "batch-62-item-0": {"title": "`62-0` · Prologue 窗口 B 剩余能力补齐（含 Goal×TaskBoard 原语与通用化收口）与 SDK 增量换包（PR 1）", "owner": "C2", "also": ["C1"], "group": "C"},
   "batch-62-item-1": {"title": "`62-1A` · 四策略、正交能力组合与 Agent Host 核心接线（PR 2）", "owner": "C2", "also": ["A", "C1"], "group": "C"},
-  "batch-62-item-2": {"title": "`62-2/3` · 项目模型与出站外网边界与统一组合候选目录（与 `62-4A`/`62-4B-1` 物理正交并行，可拆 `62-2` ∥ `62-3` 两小 PR）", "also": ["C1", "C2", "D"], "group": "C"},
+  "batch-62-item-2": {"title": "`62-3` · 智能组合统一候选目录（与 `62-4A`/`62-4B-1` 物理正交并行的独立小 PR）", "also": ["C1", "C2", "D"], "group": "C"},
   "batch-62-item-4a": {"title": "`62-4A` · AI 运行时统一接入底座 A：Goal×TaskBoard、3+1 插话、共用 `/plan→任务板`、通用 `step_pause_mode` 与 Opt-In 合同（`agent-host` 单主人线，与 `62-2/3` 并行，决定 76、决定 78、决定 79、决定 86）", "owner": "C2", "group": "C"},
   "batch-62-item-4b": {"title": "`62-4B-1` · AI 运行时统一接入底座 B1：中性会话底座、`AgentReviewRow`、Tier-2 AI 函数口、单点项目指导注入与决定 79 L0/L1/软提醒（①–⑥，紧随 `62-4A` 在 `agent-host` 单主人线推进，决定 78、决定 79、决定 86）", "owner": "C2", "group": "C"},
   "batch-62-item-4b-2": {"title": "`62-4B-2` · 五包静默结构重构与底座卫生收口（原 `62-4B` ⑦–⑩，决定 86 独立 Mode C 静默泳道，按包拆 3 个清晰小 PR）", "owner": "C2", "group": "C"},

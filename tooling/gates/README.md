@@ -40,6 +40,22 @@ Exit codes of `check-health-gates.mjs`: 0 passed, 1 a guardrail failed, 2 the co
 failure names the guardrail, the file and line, and what to do; there is never a number to raise. Changing a guardrail or
 CI is a red line: ask the user first (`AGENTS.md`, "协作").
 
+<a id="g1-g5"></a>
+
+## G1–G5: what keeps the unified partitions from coming apart
+
+[Decision 66](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66) approved five gates against the retired plugin kinds, and
+decision 88 D13 keeps them merge-blocking. Each is held by a guardrail above or by a test on what the product really does, so there is no
+script of its own, no count and no baseline. Weakening one of these tests is weakening the gate: ask the user first.
+
+| Gate | What may not come back | Held by | CI job |
+| --- | --- | --- | --- |
+| G1 | Platform code or dictionaries that name a plugin | Health 3 (row 5) and the platform-to-plugin import rule of `pnpm boundary:check` (row 2) | `checks` |
+| G2 | A second kind of plugin: always on, personal, hidden, dual, cross-project, or a built-in that asks to run in the Home | `tests/security-invariants-plugin-installations.test.ts` (`UPP-19`, `RAC-386`, S-34): the Manifest parser refuses each retired field, and every shipped Manifest is checked | `security-invariants` |
+| G3 | A plugin table that tells projects apart by `project_id` | `tests/security-invariants-partition-isolation.test.ts` (`UPP-05`): makes the tables every shipped plugin declares and reads their columns. Platform loops over partitions walk `listPartitions()`, never `listProjects()`; that half is judged in review | `security-invariants` |
+| G4 | An overview or a publication that wakes or opens projects it does not concern | `tests/call-budget.test.ts` (S-partition-wake-scope): 20 projects, 19 asleep, the same number of databases opened, no project opened, no instance or process started | `product-subset` |
+| G5 | A sync round that carries the access token or a path of this machine; a package under the platform's own identity | `tests/security-invariants-sync-outbound-scan.test.ts` (S-sync-outbound-no-secrets), `tests/security-invariants-person-settings.test.ts` (`UPP-15`) and the tests of [S-reserved-host-prefix](../../docs/system/security-invariants/S-reserved-host-prefix.md) | `security-invariants` |
+
 ## CI
 
 `.github/workflows/ci.yml`; the required check is still `Verify`, which needs every job below that is not skipped by a

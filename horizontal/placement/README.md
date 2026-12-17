@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-用户在项目 Q4 里把个人空间的一篇文档“用于项目”：Host 的 `placement.link` 系统动作交给 `PlacementService.link`。服务按位置索引找到文档现在在哪个分区，用本机用户在那个分区的权限向 Pages 的对象读取器（`pages.subject.read`）确认它存在，再在自己的 Context Ledger 分区记一条 `placement.used_in` 关系。项目首页经 `placement.related` 列出它；读取时总是回到 Pages，文档删除后显示“原对象已删除”。
+本人把个人空间的一篇文档发布给项目 Q4：Host 的 `placement.publish` 交给 `PublishingService`。服务调 Pages 的固定动作得到一版，在个人空间的 `push_targets` 记下发给谁，给 Q4 读取这一版的授权，再在 Q4 登记一条引用。Q4 的目录经 `placement.references` 列出它，打开时只读取这一版；原件后来改了或删了，这一版照常能打开，直到本人撤回。
 
 ## 从哪里读代码
 

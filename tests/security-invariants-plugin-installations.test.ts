@@ -17,6 +17,9 @@ import m_always_on_assert from "node:assert/strict";
 import m_always_on_test from "node:test";
 import type { PluginDefinition as m_always_on_PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
+import { PLATFORM_PLUGIN_REGISTRATIONS as SHIPPED_PLUGINS } from "../apps/local-host/dist/plugin-registry.generated.js";
 import m_plugin_availability_assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join as m_plugin_availability_join } from "node:path";
@@ -148,6 +151,23 @@ m_always_on_test("RAC-386 S-34 a Manifest that writes always_on is refused befor
   m_always_on_assert.deepEqual(consents.consents(install.plugin_id), [], "nothing is agreed to on its behalf");
   await runtime.uninstall(install.install_id);
   m_always_on_assert.equal(runtime.list()[0]!.state, "uninstalled", "no declaration keeps a plugin from being removed");
+});
+
+// UPP-19, UPP-29, G2 (decisions 66 and 88 D13): one kind of plugin. Nothing a Manifest can write makes a personal, hidden, dual or
+// cross-project plugin again, and no plugin this build ships asks to run anywhere but in each partition that enables it.
+m_always_on_test("UPP-19 S-34 a Manifest cannot declare a plugin of another kind, and every shipped plugin runs once in each partition", () => {
+  const written = (extra: Record<string, unknown>) => definition(extra).manifest;
+  for (const field of ["always_on", "personal", "hidden", "dual_instance", "project_reach"]) {
+    m_always_on_assert.throws(() => parsePluginManifest(written({ [field]: true })),
+      { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field } }, field);
+  }
+  m_always_on_assert.throws(() => parsePluginManifest(written({ runtime: { scope: "home", dual_instance: true } })), declarationRefusal(/dual_instance/u, "plugin.manifest_invalid"));
+  for (const scope of ["home", "project"]) {
+    m_always_on_assert.throws(() => parsePluginManifest(written({ databases: { [scope]: { version: 1, schema: "CREATE TABLE notes (note_id TEXT PRIMARY KEY);" } } })),
+      declarationRefusal(new RegExp(`partition.*${scope}`, "u"), "plugin.manifest_invalid"), `databases.${scope}`);
+  }
+  m_always_on_assert.ok(SHIPPED_PLUGINS.length > 0);
+  for (const { package_name, manifest } of SHIPPED_PLUGINS) m_always_on_assert.equal(manifest.runtime, undefined, package_name);
 });
 }
 

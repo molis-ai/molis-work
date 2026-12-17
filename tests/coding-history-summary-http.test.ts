@@ -23,7 +23,7 @@ const run = (index: number, task: string, over: Record<string, unknown> = {}) =>
   original_input: { written_by: "person", text: task },
   turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: `第 ${index} 轮的结论`, at: null }],
   activity: [{ call_id: `edit-${index}`, name: "edit", target: `src/f${index}.ts`, state: "completed", summary: "", at: null, output: "工具原文不带入" }],
-  command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 70_000, coverage: "reported" } }, awaiting_input: [],
+  command_outputs: [], usage: { tokens: { input: 1000, output: 100 }, context: { tokens: 85_000, coverage: "reported" } }, awaiting_input: [],
   ...over,
 }) as unknown as AgentRunView;
 
@@ -70,7 +70,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     return { status: result.status, body: await result.json() };
   };
   try {
-    // The latest round ended with 70% of its window used: this round carries a digest, written by the round's own model.
+    // The latest round ended with 85% of its window used: this round carries a digest, written by the round's own model.
     const refused = await send("plain", { material_notice_offsets: [0] });
     assert.equal(refused.status, 400);
     assert.deepEqual([drafts.length, starts.length], [0, 0], "the invalid start must not pay for the pending summary");
@@ -170,7 +170,7 @@ test("a round whose digest the model is still writing runs beside the project's 
   const caller = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] };
   const pinged = () => Promise.race([localHost.actionClient(reference).invoke(caller, ping, {}).then(() => "answered"), new Promise<string>(resolve => setTimeout(resolve, 1_000, "stuck behind the digest"))]);
   try {
-    // The latest round ended with 70% of its window used, so this round first has the model write the digest.
+    // The latest round ended with 85% of its window used, so this round first has the model write the digest.
     const sending = send("把 unarchiveHabit 也补上");
     await asked.promise;
     assert.equal(await pinged(), "answered", "another command of the project is not kept waiting for the model");

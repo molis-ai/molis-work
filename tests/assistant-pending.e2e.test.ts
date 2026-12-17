@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -241,15 +241,52 @@ test("CUI-18: a page selection is retained only by its originating draft", { tim
   assert.doesNotMatch(await browser.evaluate<string>(context), /乙的材料/);
 });
 
-for (const accepted of ["earlier", "later"]) test(`CUI-18: two windows reuse a request key, reload settles only the ${accepted} submission`, { timeout: 120_000 }, async t => {
-  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
-  const { command, sessionId, waitFor, evaluate } = browser;
+async function otherWindow(t: TestContext, browser: SendBrowser) {
+  const { command } = browser;
   const { targetId } = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
   t.after(() => command("Target.closeTarget", { targetId }).catch(() => undefined));
   const first = await browser.openPage(targetId);
   await first.viewport(1280, 900);
   await first.command("Page.navigate", { url: browser.origin + "/" });
   await first.wait(`${field} && document.querySelector('.chooser')?.dataset.selected === ${JSON.stringify(browser.projectId)}`);
+  return first;
+}
+
+test("CUI-18: a late negative check cannot invite a repeat after the sending window received success", { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const first = await otherWindow(t, browser);
+  const original = await sendBarrier({ ...browser, sessionId: first.sessionId }, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  const notice = "[data-assistant-composer] [data-composer-notice]";
+  const read = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/requests/*", requestStage: "Response" }]);
+  try {
+    await first.evaluate(`(() => { const field = ${field}; field.value = ${JSON.stringify(a)}; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+    await first.click(send);
+    const held = await original.next();
+    await browser.command("Page.bringToFront", {}, browser.sessionId);
+    await browser.reloadPage();
+    await browser.waitFor(`document.querySelector('${notice}') && ${field}.value === ${JSON.stringify(a)}`);
+    await browser.click(notice);
+    const earlier = await read.next();
+    const response = await browser.command<{ body: string; base64Encoded: boolean }>("Fetch.getResponseBody", { requestId: earlier.requestId }, browser.sessionId);
+    assert.equal(JSON.parse(response.base64Encoded ? Buffer.from(response.body, "base64").toString() : response.body).state, "not-sent");
+    await original.release(held);
+    await first.wait(`${CURRENT_WORK} && ${idle}`);
+    const id = await first.evaluate<string>(CURRENT_WORK);
+    await read.release(earlier);
+    const later = await read.next();
+    assert.equal(later.request.url, earlier.request.url);
+    await read.release(later);
+    await browser.waitFor(`${CURRENT_WORK} === ${JSON.stringify(id)} && ${field}.value === ""`);
+    const view = await waitWork(browser, id, work => work.work.state === "completed");
+    assert.deepEqual(view.rounds.map(round => round.text), [a]);
+    assert.equal(browser.model!.requests.length, 1);
+  } finally { await read.close(); await original.close(); }
+});
+
+for (const accepted of ["earlier", "later"]) test(`CUI-18: two windows reuse a request key, reload settles only the ${accepted} submission`, { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const { command, sessionId, waitFor, evaluate } = browser;
+  const first = await otherWindow(t, browser);
   const urlPattern = "*/api/assistant/send";
   const original = await sendBarrier({ ...browser, sessionId: first.sessionId }, ["Request", "Response"].map(requestStage => ({ urlPattern, requestStage })));
   const next = await sendBarrier(browser, [{ urlPattern, requestStage: accepted === "earlier" ? "Request" : "Response" }]);

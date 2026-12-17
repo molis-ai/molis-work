@@ -185,26 +185,34 @@ export function createSend({
     return () => {
       const key = unsentSlot(), stored = unsent(key);
       if (!stored.id || stored.page === page || editorState.sending) return null;
+      const here = () => !session.signal.aborted && key === unsentSlot() && stored.work === (session.curId || null)
+        && stored.target === sendTarget() && stored.route === host.route("/api/assistant/send");
       const current = () => {
         const active = unsent(key);
-        return key === unsentSlot() && stored.work === (session.curId || null) && stored.target === sendTarget()
-          && stored.route === host.route("/api/assistant/send") && active.id === stored.id && active.submission_id === stored.submission_id && active.page === stored.page;
+        return here() && active.id === stored.id && active.submission_id === stored.submission_id && active.page === stored.page;
       };
       if (!current()) return null;
       const check = async () => {
         if (checking || !current()) return;
         checking = true; repaint();
         try {
-          const state = await recoverSend(stored as Stored, key);
-          if (state === "not-sent" && current()) {
+          let state = await recoverSend(stored as Stored, key);
+          if (state === "not-sent" && !current()) {
+            // The sending window may have received success and cleared this
+            // slot while our earlier negative response was still in flight.
+            if (!here() || unsent(key).id) return;
+            state = await recoverSend(stored as Stored, key);
+            if (state !== "sent" || unsent(key).id) return;
+          }
+          if (state === "not-sent") {
             if (stored.page) retryable.set(stored.id!, { work: stored.work ?? null });
             store.set(key, stored.page ? JSON.stringify({ ...stored, page }) : null);
           }
-          if (key === unsentSlot() && stored.target === sendTarget()) {
+          if (here()) {
             const sent = state === "sent";
             host.showToast?.(sent ? readText("workbench.assistant-send.received") : readText("workbench.composer.checked-it-did-not-arrive-your-text-is"));
             if (sent && stored.work) await reload().catch(showError);
-            if (sent && !stored.work && stored.edit && landed?.place === stored.target) received(stored.edit, landed.work_id);
+            if (sent && !stored.work && stored.edit && landed && landed.place === stored.target) received(stored.edit, landed.work_id);
           }
         } catch { if (current()) host.showToast?.(readText("workbench.assistant-send.check-first"), true); }
         finally { checking = false; repaint(); }

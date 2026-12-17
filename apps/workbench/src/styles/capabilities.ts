@@ -1,29 +1,33 @@
 export const CAPABILITIES_STYLES = `
-  :is(.settings-page, .settings-stage) .settings-content:has(.functions-system-editor) { padding: 0; overflow: hidden; }
-  .functions-system-editor { position: relative; height: 100%; min-height: 0; overflow: hidden; background: var(--paper); }
-  /* These two fill the column and scroll inside, unlike the centred settings documents, under their breadcrumb (能力包 › 全部能力).
-     What holds them is the page's content on their own page, and the one panel the workbench's stage wraps breadcrumb and page in. */
-  :is(.settings-page, .settings-stage) :is(.settings-content, .settings-content > [data-settings-panel]):has(> :is(.functions-system-editor, .capability-library)) { display: flex; flex-direction: column; min-height: 0; }
-  :is(.settings-page, .settings-stage) .settings-content > [data-settings-panel]:has(> :is(.functions-system-editor, .capability-library)) { width: 100%; max-width: none; height: 100%; margin: 0; overflow: hidden; }
-  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > :is(.functions-system-editor, .capability-library) { max-width: none; flex: 1; height: auto; min-height: 0; margin: 0; overflow: hidden; }
-  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > .settings-breadcrumb:has(+ :is(.functions-system-editor, .capability-library)) { margin: 0; padding: 16px 32px 0; }
-  .functions-system-editor .functions-stage-chrome { container-type: inline-size; }
-  .functions-system-editor .functions-stage-chrome h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The standalone section and the cover's current panel put scrolling inside the editor. */
+  .settings-page:is([data-settings-section="judgment-rules"], [data-settings-section="library"]) .settings-content,
+  .settings-stage .settings-content[data-capabilities] { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
+  .settings-stage .settings-content[data-capabilities] > [data-settings-panel] {
+    display: flex; flex-direction: column; flex: 1; width: 100%; max-width: none; min-height: 0; margin: 0; overflow: hidden;
+  }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > :is(.capabilities-system-editor, .capability-library) {
+    max-width: none; flex: 1; min-height: 0; margin: 0; overflow: hidden;
+  }
+  .settings-page:is([data-settings-section="judgment-rules"], [data-settings-section="library"]) .settings-content > .settings-breadcrumb,
+  .settings-stage .settings-content[data-capabilities] > [data-settings-panel] > .settings-breadcrumb { margin: 0; padding: 16px 32px 0; }
+  .capabilities-system-editor { position: relative; background: var(--paper); }
+  .capabilities-system-editor .capabilities-stage-chrome { container-type: inline-size; }
+  .capabilities-system-editor .capabilities-stage-chrome h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* On a narrow list the title keeps one line: Help keeps its icon and its name for screen readers, and the create button its natural width. */
   @container (max-width: 420px) {
-    .functions-system-editor .functions-stage-chrome .tree-create { flex: none; }
-    .functions-system-editor .functions-stage-chrome .mw-settings-help-btn [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .capabilities-system-editor .capabilities-stage-chrome .tree-create { flex: none; }
+    .capabilities-system-editor .capabilities-stage-chrome .mw-settings-help-btn [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   }
-  .functions-system-editor[data-expanded="true"] > .plugin-stage-list { display: none; }
-  .functions-system-editor > .plugin-stage-workspace { position: absolute; inset: 0; overflow: hidden; }
-  .functions-system-editor .plugin-stage-list .mw-stage-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 12px; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
-  .functions-system-editor .mw-stage-leading { flex: 1; min-width: 0; }
-  .functions-system-editor .mw-stage-entry:hover { background: var(--nav-hover); }
-  .functions-system-editor .mw-stage-entry strong { font-size: 15px; font-weight: 500; }
-  .functions-system-editor .mw-empty { padding: 32px; }
+  .capabilities-system-editor[data-expanded="true"] > .plugin-stage-list { display: none; }
+  .capabilities-system-editor > .plugin-stage-workspace { position: absolute; inset: 0; overflow: hidden; }
+  .capabilities-system-editor .plugin-stage-list .mw-stage-entry { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 12px; color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
+  .capabilities-system-editor .mw-stage-leading { flex: 1; min-width: 0; }
+  .capabilities-system-editor .mw-stage-entry:hover { background: var(--nav-hover); }
+  .capabilities-system-editor .mw-stage-entry strong { font-size: 15px; font-weight: 500; }
+  .capabilities-system-editor .mw-empty { padding: 32px; }
   .capability-rules-link { display: inline-block; margin: 12px 0 4px; color: var(--ink); text-underline-offset: 4px; }
-  :is(.settings-page, .settings-stage) .functions-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
-  :is(.settings-page, .settings-stage) .settings-content:has(.capability-library) { padding: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) .capabilities-settings-document { padding-bottom: 24px; margin-bottom: 32px; border-bottom: 1px solid var(--line); }
+
   .capability-library { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .capability-heading { padding: 32px 32px 16px; border-bottom: 1px solid var(--line); }
   .capability-heading h1 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
@@ -85,7 +89,7 @@ export const CAPABILITIES_STYLES = `
     :is(.settings-page, .settings-stage) .mcp-access :is(button,input) { min-height: 44px; }
     .mcp-access-row :is(summary,button) { min-height: 44px; }
 
-    .functions-system-editor .mw-stage-entry :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
+    .capabilities-system-editor .mw-stage-entry :is(.plugin-stage-fact, .plugin-stage-meta) { display: none; }
     .capability-heading { padding: 24px 16px 16px; }
     .capability-filters { gap: 12px; }
     .capability-filters label { flex: 1 1 40%; }

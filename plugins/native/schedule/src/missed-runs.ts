@@ -1,7 +1,9 @@
+import { bindDirectoryListHandler } from "@molis-ai/molis-work-plugin-sdk";
+import { isScheduleConversationJob } from "./wakeup.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ActionError, assertRunsWindow, bindActionHandler, runIsMissed, withinRunsWindow,
-  type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
+  type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupInput, ScheduleWakeupReply } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { OVERVIEW_TABLE, type OverviewScheduledRunRow, type PluginDatabaseTransaction, type PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -163,10 +165,19 @@ export function createScheduleRunsHandlers(projectId: string, ports: {
   db: ScheduleTaskDatabase; schedule: DecisionScheduler & { list(): readonly ScheduleJobRecord[] };
   write<T>(caller: ActionExecutionContext, operation: () => T): Promise<T>; now?(): Date;
 }): ActionHandlerBinding[] {
-  const here = (caller: ActionExecutionContext) => {
+  const here = (caller: ActionCallContext) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Scheduled run belongs to a different project", { text_key: "common.error.forbidden" });
   };
   return [
+    bindDirectoryListHandler(scheduleRunsActions.directoryList, caller => {
+      here(caller);
+      // The scheduler already lists jobs by next due time. Only tasks open on this page by task id.
+      const rows = ports.schedule.list().filter(job => job.enabled && isScheduleConversationJob(job)).flatMap(job => {
+        const task = target(ports.db, "task", job.job_id, job.object_ref);
+        return task ? [{ id: task.ref, title: task.title, ...(ports.schedule.isExecuting(job.job_id) ? { state: "running" as const } : {}) }] : [];
+      });
+      return [{ rows }];
+    }),
     bindActionHandler(scheduleRunsActions.overview, (input, caller) => { here(caller); return scheduleRunsOverview(ports.db, ports.schedule.list(), projectId, input); }),
     bindActionHandler(scheduleRunsActions.decide, (input, caller) => {
       here(caller);

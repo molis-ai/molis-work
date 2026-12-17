@@ -109,11 +109,11 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
   const other = await browser.openPage(targetId);
   await other.viewport(1360, 900);
   await other.command("Page.navigate", { url: browser.origin + prefix + "/" });
-  await other.wait("!!document.querySelector('.workbench-header[data-dock-drawn] [data-top-corner-toggle]')", { timeoutMs: 30_000 });
-  // The project settings entry is in the top-left project/page list: open it first, as a person does.
-  await other.click("[data-top-corner-toggle]");
-  await other.wait("!document.querySelector('[data-top-corner-list]')?.hidden");
-  await other.click("[data-top-corner-list] [data-directory-open=project-settings]");
+  await other.wait("document.readyState === 'complete' && !!document.querySelector('[data-tab-home]') && !!document.querySelector('[data-bar-menu=projects]')", { timeoutMs: 30_000 });
+  // Wait for the client to mount the workspace before pressing the projects circle.
+  await other.click("[data-bar-menu=projects]");
+  await other.wait("document.querySelector('[data-project-panel]')?.checkVisibility()");
+  await other.click("[data-project-panel] [data-directory-open=project-settings]");
   await other.wait("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
   await other.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await other.wait("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");

@@ -25,13 +25,9 @@ export function mount(root: HTMLElement) {
   const autoWrap = root.querySelector<HTMLElement>("[data-cross-space-auto-wrap]")!;
   const autoToggle = root.querySelector<HTMLInputElement>("[data-cross-space-all-projects]")!;
   const errorEl = root.querySelector<HTMLElement>("[data-cross-space-error]")!;
-  const toastEl = root.querySelector<HTMLElement>("[data-cross-space-toast]")!;
-  const toastText = root.querySelector<HTMLElement>("[data-cross-space-toast-text]")!;
-  const toastUndo = root.querySelector<HTMLElement>("[data-cross-space-toast-undo]")!;
   const API = "/api/settings/personal/cross-space";
   let state: CrossSpace = { enabled: false, all_projects: false, project_ids: [], projects: [] };
-  let busy = false,
-    undoAction: (() => Promise<void>) | null = null;
+  let busy = false;
 
   const showError = (failure: unknown) => {
     if (!failure) {
@@ -42,20 +38,6 @@ export function mount(root: HTMLElement) {
     molisWorkRequest.show(errorEl, failure);
     errorEl.hidden = false;
   };
-  const showToast = (message: string, onUndo: (() => Promise<void>) | null) => {
-    if (!toastEl) return;
-    undoAction = onUndo || null;
-    toastText.textContent = message;
-    toastUndo.hidden = !undoAction;
-    toastEl.hidden = false;
-  };
-  toastUndo?.addEventListener("click", () => {
-    const run = undoAction;
-    toastEl.hidden = true;
-    undoAction = null;
-    if (run) void run();
-  });
-
   const paint = () => {
     const on = Boolean(state.enabled);
     const projects = Array.isArray(state.projects) ? state.projects : [];
@@ -99,20 +81,20 @@ export function mount(root: HTMLElement) {
         box.addEventListener("change", () => {
           const nextChecked = box.checked;
           void save({ project_id: project.project_id, project_enabled: nextChecked }, () => {
-            if (nextChecked) {
-              toastEl.hidden = true;
-            } else {
-              const message = globalThis.t.text(
-                state.enabled && state.all_projects
-                  ? "workbench.cross-space.still-allowed-space"
-                  : "workbench.cross-space.revoked-space",
-                { name: project.display_name },
-              );
-              const undo = project.enabled
-                ? () => save({ project_id: project.project_id, project_enabled: true })
-                : null;
-              showToast(message, undo);
-            }
+            if (nextChecked) return;
+            const message = globalThis.t.text(
+              state.enabled && state.all_projects
+                ? "workbench.cross-space.still-allowed-space"
+                : "workbench.cross-space.revoked-space",
+              { name: project.display_name },
+            );
+            window.molisToast?.(message, project.enabled ? {
+              undoLabel: globalThis.t.text("workbench.cross-space.restore"),
+              undo: () => {
+                if (root.isConnected && state.enabled && state.projects.some(p => p.project_id === project.project_id && !p.enabled))
+                  void save({ project_id: project.project_id, project_enabled: true });
+              },
+            } : {});
           });
         });
         const tile = document.createElement("span");
@@ -153,10 +135,7 @@ export function mount(root: HTMLElement) {
   };
 
   master.addEventListener("change", () => {
-    const next = master.checked;
-    void save({ enabled: next }, () => {
-      if (!next) toastEl.hidden = true;
-    });
+    void save({ enabled: master.checked });
   });
   autoToggle.addEventListener("change", () => {
     void save({ all_projects: autoToggle.checked });

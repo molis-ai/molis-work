@@ -73,8 +73,8 @@ try{
   await page.command('Page.navigate',{url:url.href});await arrived;await ready();
  };
  await goTo(projectUrl);
- await page.click('[data-plugin-picker-toggle]');
- await page.click('[data-global-search-open]');
+ // Search opens from the workspace's own key, as a person does.
+ await page.evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',metaKey:true,bubbles:true,cancelable:true}))");
  await page.click('[data-global-search-scope-option="project"]');
  const scope="sessionStorage.getItem('molis-work:search-scope')";
  assert.equal(await page.evaluate(scope),'project','the project search control saved its selection');

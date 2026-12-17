@@ -96,7 +96,7 @@ export function createPlaces(
       : String(id).startsWith("cover:")
         ? null
         : pane.tabs.find((tab) => tab.id === id)?.plugin || null;
-  // A history keeps only the places still there (`kept`): a pane's, or the right side's tabs under "side".
+  // A history keeps only the places still there (`kept`).
   const prunePlaces = (key: string, kept: (id: string) => boolean) => {
     const entry = paneHistory(key);
     const next: string[] = [];
@@ -111,7 +111,6 @@ export function createPlaces(
     entry.index = index;
   };
   const pruneHistory = (pane: Pane) => prunePlaces(pane.id, (id: string) => keptPlace(pane, id));
-  const sideKept = (key: string) => workspace.state.side.tabs.some((tab) => tab.itemId === key);
   const sideColumn = () => workspace.column === "side" && !workspace.state.exclusive && Boolean(workspace.sidePane?.isOpen());
   const rememberTab = (pane: Pane) => {
     const id = historyId(pane);
@@ -141,16 +140,14 @@ export function createPlaces(
     const back = document.querySelector<HTMLButtonElement>("[data-workspace-history=back]");
     const forward = document.querySelector<HTMLButtonElement>("[data-workspace-history=forward]");
     if (!back || !forward) return;
-    const pane = workspace.ops.focused(workspace.state),
-      inSide = sideColumn();
+    const pane = workspace.ops.focused(workspace.state);
     if (!pane) {
       back.disabled = true;
       forward.disabled = true;
       return;
     }
-    if (inSide) prunePlaces("side", sideKept);
-    else pruneHistory(pane);
-    const entry = paneHistory(inSide ? "side" : pane.id);
+    pruneHistory(pane);
+    const entry = paneHistory(pane.id);
     // A cover can always be stepped out of, even when nothing was visited before it.
     back.disabled = entry.index <= 0 && !workspace.state.exclusive;
     forward.disabled = entry.index < 0 || entry.index >= entry.stack.length - 1;
@@ -220,22 +217,6 @@ export function createPlaces(
       return moved;
     };
     const pane = workspace.ops.focused(workspace.state);
-    if (sideColumn()) {
-      prunePlaces("side", sideKept);
-      const entry = paneHistory("side"),
-        i = entry.index + delta;
-      if (i < 0 || i >= entry.stack.length) return stepped(false);
-      entry.index = i;
-      workspace.historyLock = true;
-      try {
-        workspace.sidePane!.open(entry.stack[i]);
-      } finally {
-        workspace.historyLock = false;
-        workspace.persistHistory();
-        syncHistoryButtons();
-      }
-      return stepped(true);
-    }
     if (!pane) return stepped(false);
     pruneHistory(pane);
     const entry = paneHistory(pane.id);
@@ -354,7 +335,7 @@ export function createPlaces(
   // A settings trip follows the original tab even when another copy of its object is visible.
   const returnTab = (id: string, surface: string) => {
     const matches = (tab: Tab) => tab.id === id && tab.plugin === surface;
-    const side = workspace.state.side.tabs.find((tab) => tab.kind === "pane" && matches(tab));
+    const side = workspace.state.side.blocks.find((tab) => tab.kind === "pane" && matches(tab));
     if (side) return { side };
     const pane = workspace.state.panes.find((pane) => pane.tabs.some(matches));
     return pane && { pane };
@@ -445,7 +426,7 @@ export function createPlaces(
   const openLayer = () =>
     [
       ...document.querySelectorAll<HTMLDetailsElement>(
-        "dialog[open], :popover-open, details[open][data-layer-open], details[open][data-project-menu], details[open][data-global-menu], [data-plugin-picker-popover]:not([hidden]), [data-top-corner-list]:not([hidden]), #mw-account-menu:not([hidden]), [data-work-lists]:not([hidden]), [data-work-line][data-stack-open], [data-work-task-float]:not(:empty), [data-compose-menu]:not([hidden]), [data-assistant-notices]:not([hidden]), [data-assistant-works]:not([hidden]), [data-side-tabs][data-side-menu]:not([hidden]), [data-assistant-panel]:not([hidden]), [data-cover-layer]:not([hidden]), form[aria-busy=true]",
+        "dialog[open], :popover-open, details[open][data-layer-open], [data-bar-panel]:not([hidden]), #mw-account-menu:not([hidden]), [data-work-lists]:not([hidden]), [data-work-pop]:not([hidden]), [data-work-task-float]:not(:empty), [data-compose-menu]:not([hidden]), [data-assistant-notices]:not([hidden]), [data-assistant-works]:not([hidden]), [data-assistant-panel]:not([hidden]), [data-cover-layer]:not([hidden]), form[aria-busy=true]",
       ),
     ].some(
       (node) =>
@@ -466,7 +447,6 @@ export function createPlaces(
     historyCoverPlace,
     editable,
     rememberPlace,
-    sideKept,
     goHistory,
     historyStep,
     sideButton,

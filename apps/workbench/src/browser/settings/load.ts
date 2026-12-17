@@ -46,8 +46,7 @@ export function load<K extends SettingsEntry>(name: K, root: HTMLElement, mount:
     },
     (failure) => {
       if (!root.isConnected) return;
-      const toast = document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]");
-      if (toast) molisWorkRequest.toast(toast, failure);
+      window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
     },
   );
 }

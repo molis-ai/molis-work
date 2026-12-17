@@ -7,7 +7,6 @@ export const gitUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "Git",
   surfaces: [
-    { surface_id: "changes", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],

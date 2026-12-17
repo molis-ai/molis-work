@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ActionSubject,
   FileContent,
@@ -14,7 +14,7 @@ import type { CardStatus, FilesHost, FilesTarget, Selection, Entry, Preview } fr
 import { paintFileList, sizeText, type SearchResult } from "./list.js";
 import { bindCard } from "./card.js";
 import { fileTargetOf, paintFileHandlers } from "./handlers.js";
-import { renderPreview, safeUrl } from "./preview.js";
+import { renderPreview, type PreviewContent } from "./preview.js";
 
 export function mountFiles(host: FilesHost) {
   const root = document.querySelector<HTMLElement>("[data-side-files-root]");
@@ -47,22 +47,19 @@ export function mountFiles(host: FilesHost) {
   const post = <T>(path: string, body: unknown) =>
     molisWorkRequest<T>(host.route(path), { body, fallback: globalThis.t.text("workbench.side-panel-files.that-did-not-finish") });
   // How far each piece's card is organized (project knowledge): only what needs the person's eye is shown on a row.
-  const stateText = (item?: CardStatus) =>
-    !item
-      ? ""
-      : item.excluded
-        ? globalThis.t.text("workbench.side-panel-files.kept-agents")
-        : item.state === "pending"
-          ? modelReady
-            ? globalThis.t.text("workbench.side-panel-files.sorting")
-            : globalThis.t.text("workbench.side-panel-files.waiting")
-          : item.state === "failed"
-            ? globalThis.t.text("workbench.side-panel-files.failed")
-            : item.state === "over_quota"
-              ? globalThis.t.text("workbench.side-panel-files.over-allowance")
-              : item.changed
-                ? globalThis.t.text("workbench.side-panel-files.new-suggestion")
-                : "";
+  const cardStatus = (item?: CardStatus) => {
+    if (!item) return null;
+    if (item.excluded) return { tone: "muted", text: globalThis.t.text("workbench.side-panel-files.kept-agents") } as const;
+    if (item.state === "pending")
+      return {
+        tone: "muted",
+        text: modelReady ? globalThis.t.text("workbench.side-panel-files.sorting") : globalThis.t.text("workbench.side-panel-files.waiting"),
+      } as const;
+    if (item.state === "failed") return { tone: "problem", text: globalThis.t.text("workbench.side-panel-files.failed") } as const;
+    if (item.state === "over_quota") return { tone: "problem", text: globalThis.t.text("workbench.side-panel-files.over-allowance") } as const;
+    if (item.changed) return { tone: "attention", text: globalThis.t.text("workbench.side-panel-files.new-suggestion") } as const;
+    return null;
+  };
   const stateOf = (kind: string, id: string) => states.get(kind + "\u0000" + id);
   // Where the listed pieces stand, asked of project knowledge by their keys (materials-ui-contract §6): not every card of the project.
   const loadStates = async (items: FileEntry[], into: Map<string, CardStatus>) => {
@@ -75,6 +72,11 @@ export function mountFiles(host: FilesHost) {
       for (const item of result?.states || []) into.set(item.kind + "\u0000" + item.id, item);
     }
     return into;
+  };
+  const readFailure = (target: HTMLElement, error: unknown, retry: () => void) => {
+    target.innerHTML = '<p class="side-files-problem" role="alert"></p>' + renderButton({ label: globalThis.t.text("common.control.retry"), size: "sm", variant: "secondary" });
+    molisWorkRequest.show(target.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
+    target.querySelector("button")!.addEventListener("click", retry);
   };
   const load = async () => {
     if (loading) return loading;
@@ -91,8 +93,7 @@ export function mountFiles(host: FilesHost) {
         entries = read.pages;
       } catch (error) {
         sources = [];
-        list.innerHTML = '<p class="side-files-note"></p>';
-        molisWorkRequest.show(list.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
+        readFailure(list, error, load);
         return;
       } finally {
         list.setAttribute("aria-busy", "false");
@@ -132,7 +133,7 @@ export function mountFiles(host: FilesHost) {
       current,
       found,
       fileIcon,
-      status: (kind, id) => stateText(stateOf(kind, id)),
+      status: (kind, id) => cardStatus(stateOf(kind, id)),
     });
   const find = (source: string, kind: string, id: string) =>
     (entries.get(source)?.items || []).find((item) => item.subject.kind === kind && item.subject.id === id);
@@ -157,6 +158,15 @@ export function mountFiles(host: FilesHost) {
     currentFileTarget = target;
     paintFileHandlers(handlersBox, target);
   };
+  let rendered: ReturnType<typeof renderPreview>;
+  const disposePreview = () => {
+    rendered?.dispose();
+    rendered = undefined;
+  };
+  const paintPreview = (file: PreviewContent, note?: string) => {
+    disposePreview();
+    rendered = renderPreview(body, host, file, note);
+  };
   const { materialsReader } = host.kit;
   // A file of the project's folders opens in the platform's reader: quote, pin, read on, add to the task (materials-ui-contract §4).
   const reader = materialsReader({
@@ -168,10 +178,14 @@ export function mountFiles(host: FilesHost) {
     held: $("[data-side-materials-held]"),
     problem: $("[data-side-materials-problem]"),
     post,
-    renderFile: (file) => renderPreview(body, host, file),
+    renderFile: paintPreview,
   });
 
-  const showCard = bindCard(cardBox, { get, post, current: () => current, stateOf, stateText, paint });
+  const closePreview = () => {
+    disposePreview();
+    reader.close();
+  };
+  const showCard = bindCard(cardBox, { get, post, current: () => current, stateOf, stateText: (item) => cardStatus(item)?.text ?? "", paint });
   const wordsAt = (at: string) =>
     globalThis.t.text("common.generated.formatted", { value: { kind: "date", at, style: "datetime-with-seconds" } });
   const openFile = async (sourceId: string, kind: string, id: string, fallback?: Entry | null) => {
@@ -180,7 +194,7 @@ export function mountFiles(host: FilesHost) {
     const request = (current = { source: sourceId, kind, id });
     paint();
     show(true);
-    reader.close();
+    closePreview();
     // The file shown is the object a selection in it is about: what is in hand on the right (context-landing.ts); one it could not read is not.
     if (source?.plugin_id)
       body.dataset.assistantContext = JSON.stringify({ plugin_id: source.plugin_id, object: { kind, id, title: item?.title || "" } });
@@ -238,12 +252,11 @@ export function mountFiles(host: FilesHost) {
                 encodeURIComponent(id),
             )
           : "";
-      renderPreview(body, host, { ...result.content, url: "", raw });
+      paintPreview({ ...result.content, url: "", raw });
     } catch (error) {
       if (current === request) {
         delete body.dataset.assistantContext;
-        body.innerHTML = '<p class="side-files-problem"></p>';
-        molisWorkRequest.show(body.querySelector("p")!, error, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
+        readFailure(body, error, () => openFile(sourceId, kind, id, fallback));
       }
     }
   };
@@ -252,7 +265,7 @@ export function mountFiles(host: FilesHost) {
     current = { source: "", kind: "", id: given.id || given.title || "" };
     paint();
     show(true);
-    reader.close();
+    closePreview();
     delete body.dataset.assistantContext;
     cardBox.hidden = true;
     title.textContent = given.title || globalThis.t.text("workbench.side-panel-files.files");
@@ -261,15 +274,13 @@ export function mountFiles(host: FilesHost) {
     setOpen(given.open || null);
     body.scrollTop = 0;
     paintHandlers(fileTargetOf({ title: given.title, media_type: given.media_type }, null));
-    renderPreview(
-      body,
-      host,
+    paintPreview(
       {
         title: given.title || "",
         media_type: given.media_type || "text/plain",
         encoding: "utf8",
         data: given.text || "",
-        url: safeUrl(given.url),
+        url: given.url,
         truncated: !!given.truncated,
         source_url: given.source_url || "",
       },
@@ -328,7 +339,7 @@ export function mountFiles(host: FilesHost) {
       show(false);
       current = null;
       paintHandlers(null);
-      reader.close();
+      closePreview();
       paint();
       list.querySelector<HTMLElement>("[data-side-file]")?.focus();
       return;
@@ -360,7 +371,7 @@ export function mountFiles(host: FilesHost) {
       event.preventDefault();
       show(false);
       current = null;
-      reader.close();
+      closePreview();
       paint();
     }
   });

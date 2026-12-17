@@ -1,3 +1,4 @@
+import { copyTabBeside } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from "node:assert/strict";
@@ -176,14 +177,13 @@ test("Cognia in a pane beside the page: its settings link opens the settings ove
   t.after(() => standIn.close());
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, origin, projectId } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, origin, projectId } = browser;
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"), undefined, `[data-tab-pane]:nth-of-type(1) iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]`);
   const paneView = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"), undefined, `[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame="${builtinPluginUuid("cognia")}"]`);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, sessionId));
   await child.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden");
-  await click("[data-layout-open]");
-  await click("[data-layout-split=right]");
+  await copyTabBeside(browser);
   await paneView.waitFor("document.querySelector('[data-cognia-action=model-settings]') && !document.querySelector('[data-cognia-action=model-settings]').hidden",20_000);
   const hidden = async () => ({page:await child.evaluate<boolean>("document.querySelector('[data-cognia-action=model-settings]').hidden"),pane:await paneView.evaluate<boolean>("document.querySelector('[data-cognia-action=model-settings]').hidden")});
   assert.deepEqual(await hidden(), {page:false,pane:false});

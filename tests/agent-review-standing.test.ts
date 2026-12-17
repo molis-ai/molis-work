@@ -6,6 +6,7 @@ import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-wo
 import { AgentReviewQueue, commandPermission, folderWritePermission, type ReviewPermission } from "@molis-ai/molis-work-service-agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { commandRounds } from "./fixtures/command-round.js";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -156,6 +157,118 @@ test("105-1a: a write into the round's read-write folder is answered by the fold
   await permissions.setDirectoryAccess(PERSON, BOARD, "work", "read-write");
   const switched = await queue.matchRule(folderWritePermission(owner, "work", true), true);
   assert.notEqual(switched?.source.id, "dir:write:work", "the person's stored read-write switch is the source");
+});
+
+// C-09: switching a folder to read-only must immediately stop active runs holding agent.folder-write whether or not a prior read-write row existed.
+test("C-09: switching a default or explicit read-write folder to read-only immediately stops held runs without affecting other folders or partitions", async () => {
+  const { queue, permissions } = harness();
+  const editDoc: AgentReviewDocument = { kind: "text-edit", target_path: "a.ts", exists: true, before_text: "a", after_text: "b" };
+  const makeRequest = (review_id: string, project_id: string, plugin_id: string, run_id: string): AgentReviewRequest => ({
+    review_id,
+    reference: { owner: { kind: "agent-review", project_id, plugin_id, install_id: "install" }, id: review_id, version: "proposal-1" },
+    run: { run_id, session_id: `s-${run_id}` },
+    project_id, plugin_id, kind: "text-edit", document: editDoc, requested_at: AT,
+  });
+
+  // 1. Default read-write folders (no prior setDirectoryAccess(..., "read-write") row) across folders, partitions, and callers.
+  const workPerm = folderWritePermission({ project_id: BOARD, plugin_id: PLUGIN }, "work", true);
+  const assistantWorkPerm = folderWritePermission({ project_id: BOARD, plugin_id: ASSISTANT_PLUGIN_ID }, "work", true);
+  const docsPerm = folderWritePermission({ project_id: BOARD, plugin_id: PLUGIN }, "docs", true);
+  const otherBoardWorkPerm = folderWritePermission({ project_id: "board-elsewhere", plugin_id: PLUGIN }, "work", true);
+
+  const workRule = await queue.matchRule(workPerm, false);
+  const assistantWorkRule = await queue.matchRule(assistantWorkPerm, false);
+  const docsRule = await queue.matchRule(docsPerm, false);
+  const otherBoardWorkRule = await queue.matchRule(otherBoardWorkPerm, false);
+  assert.equal(workRule?.source.id, "dir:write:work");
+  assert.equal(assistantWorkRule?.source.id, "dir:write:work");
+  assert.equal(otherBoardWorkRule?.source.id, "dir:write:work");
+
+  let workStops = 0, assistantStops = 0, docsStops = 0, otherBoardStops = 0;
+  const heldWork = queue.holdForRun(workRule!.source, makeRequest("r-work", BOARD, PLUGIN, "run-work"), workPerm, async () => { workStops += 1; });
+  const heldAssistant = queue.holdForRun(assistantWorkRule!.source, makeRequest("r-asst", BOARD, ASSISTANT_PLUGIN_ID, "run-asst"), assistantWorkPerm, async () => { assistantStops += 1; });
+  const heldDocs = queue.holdForRun(docsRule!.source, makeRequest("r-docs", BOARD, PLUGIN, "run-docs"), docsPerm, async () => { docsStops += 1; });
+  const heldOtherBoard = queue.holdForRun(otherBoardWorkRule!.source, makeRequest("r-other", "board-elsewhere", PLUGIN, "run-other"), otherBoardWorkPerm, async () => { otherBoardStops += 1; });
+
+  // Switching a different folder in the same partition stops only that folder's hold.
+  await permissions.setDirectoryAccess(PERSON, BOARD, "docs", "read-only");
+  assert.equal(docsStops, 1, "switching docs to read-only stops the docs hold");
+  assert.throws(() => heldDocs.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-host.error.grant-revoked" });
+  assert.equal(workStops, 0, "switching docs must not stop the work hold");
+  assert.equal(assistantStops, 0);
+  assert.equal(otherBoardStops, 0);
+  assert.doesNotThrow(() => heldWork.assertCurrent());
+  assert.doesNotThrow(() => heldAssistant.assertCurrent());
+  assert.doesNotThrow(() => heldOtherBoard.assertCurrent());
+
+  // Switching the same folder name in an unrelated partition stops only that partition's hold (no #runHolds key collision).
+  await permissions.setDirectoryAccess({ ...PERSON, project_id: "board-elsewhere" }, "board-elsewhere", "work", "read-only");
+  assert.equal(otherBoardStops, 1, "switching board-elsewhere/work stops only board-elsewhere");
+  assert.throws(() => heldOtherBoard.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-host.error.grant-revoked" });
+  assert.equal(workStops, 0, "unrelated partition must not stop BOARD's work hold");
+  assert.equal(assistantStops, 0);
+  assert.doesNotThrow(() => heldWork.assertCurrent());
+  assert.doesNotThrow(() => heldAssistant.assertCurrent());
+
+  // Switching the default read-write folder in BOARD to read-only immediately stops both plugin and assistant holds.
+  await permissions.setDirectoryAccess(PERSON, BOARD, "work", "read-only");
+  assert.equal(workStops, 1, "default read-write folder switch to read-only must immediately invoke stop()");
+  assert.equal(assistantStops, 1, "assistant caller on the same default read-write folder must also stop");
+  assert.throws(() => heldWork.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-host.error.grant-revoked" });
+  assert.throws(() => heldAssistant.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-host.error.grant-revoked" });
+
+  // 2. Explicitly toggled read-write folder -> read-only stops identically, and re-enabling does not resurrect revoked holds.
+  await permissions.setDirectoryAccess(PERSON, BOARD, "work", "read-write");
+  assert.throws(() => heldWork.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-host.error.grant-revoked" }, "re-enabling does not resurrect a revoked hold");
+  const explicitRule = await queue.matchRule(workPerm, false);
+  assert.ok(explicitRule && explicitRule.source.id !== "dir:write:work");
+  let explicitStops = 0;
+  const heldExplicit = queue.holdForRun(explicitRule.source, makeRequest("r-explicit", BOARD, PLUGIN, "run-explicit"), workPerm, async () => { explicitStops += 1; });
+  await permissions.setDirectoryAccess(PERSON, BOARD, "work", "read-only");
+  assert.equal(explicitStops, 1, "explicit read-write folder switch to read-only must immediately invoke stop()");
+  assert.throws(() => heldExplicit.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-host.error.grant-revoked" });
+});
+
+// C-09: agent.workspace-tier holds track the space-level trust:workspace-auto grant, not the individual command subject/capability.
+test("C-09: agent.workspace-tier hold stops only when its partition's trust tier is revoked, not on unrelated command or partition revocations", async () => {
+  const { queue, permissions, command } = harness();
+  await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
+  await permissions.setProjectTrustTier({ ...PERSON, project_id: "board-elsewhere" }, "board-elsewhere", "workspace-auto");
+
+  const cmdDoc = command(["test"]);
+  const cmdPerm = permissionOf(cmdDoc)!;
+  const tierRule = await queue.matchRule(cmdPerm, true);
+  assert.equal(tierRule?.source.owner, "agent.workspace-tier");
+
+  let tierStops = 0;
+  const req: AgentReviewRequest = {
+    review_id: "r-tier",
+    reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: "r-tier", version: "proposal-1" },
+    run: { run_id: "run-tier", session_id: "s-tier" },
+    project_id: BOARD, plugin_id: PLUGIN, kind: "command", document: cmdDoc, requested_at: AT,
+  };
+  const heldTier = queue.holdForRun(tierRule!.source, req, cmdPerm, async () => { tierStops += 1; });
+
+  // Revoking a separate per-command allow for the same plugin/command must not falsely match the space-level workspace-tier hold.
+  const { grantId: cmdGrantId } = await permissions.recordGrant(PERSON, {
+    scope: cmdPerm.scope, subjectKey: subjectKeyOf(cmdPerm.subject), capability: cmdPerm.capability,
+    origin: "explicit_grant", source: "approval_card",
+  });
+  await permissions.revoke(PERSON, cmdGrantId);
+  assert.equal(tierStops, 0, "revoking a per-command grant while workspace-auto remains active must not stop the workspace-tier hold");
+  assert.doesNotThrow(() => heldTier.assertCurrent());
+
+  // Turning off workspace-auto in another partition must not stop BOARD's hold.
+  await permissions.setProjectTrustTier({ ...PERSON, project_id: "board-elsewhere" }, "board-elsewhere", "cautious");
+  assert.equal(tierStops, 0);
+  assert.doesNotThrow(() => heldTier.assertCurrent());
+
+  // Turning off workspace-auto in BOARD immediately stops the hold and invalidates assertCurrent even after re-enabling.
+  await permissions.setProjectTrustTier(PERSON, BOARD, "cautious");
+  assert.equal(tierStops, 1, "disabling workspace-auto immediately invokes stop()");
+  assert.throws(() => heldTier.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-host.error.grant-revoked" });
+  await permissions.setProjectTrustTier(PERSON, BOARD, "workspace-auto");
+  assert.throws(() => heldTier.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-host.error.grant-revoked" });
 });
 
 test("105-1a: a round with an explicit work selection gets no lasting rule and no tier answer", async () => {

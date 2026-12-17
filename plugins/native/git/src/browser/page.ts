@@ -2,6 +2,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { WorkspaceForm, ConflictDraft } from "./editing.js";
 import { sayUpstream } from "../say.js";
+import type { readChangeId } from "../changes.js";
 import { required } from "./dom.js";
 import type { GitHost, GitLifetime, HistoryPage, ListItem, ResultRow, Selected, SourceSummary, Translate, Upstream } from "./types.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -59,6 +60,7 @@ export interface GitPage {
   resultRows: ResultRow[];
   resultCursor: string | null;
   changeRows: ListItem[];
+  directoryItem?: ReturnType<typeof readChangeId>;
   changesCursor: string | null;
   operationsCursor: string | null;
   operationsTicket: number;
@@ -175,5 +177,3 @@ export function reading(page: GitPage, on: boolean): void {
   if (spinner) spinner.hidden = !on;
   list.setAttribute("aria-busy", String(on));
 }
-
-export const rowOf = (item: { readonly path: readonly string[] }, side: string): string => JSON.stringify([item.path, side]);

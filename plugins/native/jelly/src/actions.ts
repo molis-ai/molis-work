@@ -1,3 +1,4 @@
+import { excerpt } from "./note-name.js";
 import { createHash, randomUUID } from "node:crypto";
 import { bindActionHandler, type ActionDefinition, type ActionHandlerBinding, type ActionMetadata, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -84,7 +85,6 @@ export const JELLY_ACTIONS: readonly ActionDefinition[] = [...Object.values(jell
 export const JELLY_ACTION_PERMISSIONS = [...new Set(JELLY_ACTIONS.flatMap(definition => definition.action.permissions))];
 
 const homeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
-const excerpt = (body: string) => [...body.replace(/\s+/gu, " ").trim()].slice(0, 200).join("");
 /** Moving only the start of an entry moves its end with it. */
 function schedule(before: { start_date: string; end_date: string }, patch: { start_date?: string; end_date?: string }) {
   if (patch.start_date === undefined || patch.end_date !== undefined) return {};

@@ -80,11 +80,14 @@ export function readSessionPage(db: DatabaseSync, snapshot: SessionProjectSnapsh
     where.push("(matches_tool OR instr(session_lower(title), $needle) OR instr(session_lower(directory_path), $needle))");
     filters.$needle = options.needle;
   }
+  // How many the view holds with its filters, before the page is cut from it.
+  const { total } = db.prepare(`${visible} SELECT count(*) AS total FROM visible ${where.length ? "WHERE " + where.join(" AND ") : ""}`)
+    .get({ ...params, ...filters }) as { total: number };
   if (options.position) {
     where.push("last_activity_at <= $at AND (last_activity_at < $at OR session_key > $key)");
     [filters.$at, filters.$key] = options.position;
   }
   const rows = db.prepare(`${visible} SELECT * FROM visible ${where.length ? "WHERE " + where.join(" AND ") : ""}
     ORDER BY last_activity_at DESC, session_key ASC LIMIT $take`).all({ ...params, ...filters, $take: options.limit + 1 });
-  return { counts, more: rows.length > options.limit, sessions: rows.slice(0, options.limit).map(parseSessionRow) };
+  return { counts, total, more: rows.length > options.limit, sessions: rows.slice(0, options.limit).map(parseSessionRow) };
 }

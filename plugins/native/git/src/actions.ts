@@ -1,6 +1,6 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
+import { bindOwnerPluginAction, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitActions, type GitSelected } from "./action-definitions.js";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -8,7 +8,7 @@ import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform
 import type { GitResultsInput } from "./action-schema.js";
 import { parseFilePath, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { parsePorcelainStatus } from "./porcelain.js";
-import { pageGitChanges, projectGit } from "./projection.js";
+import { gitDirectorySections, pageGitChanges, projectGit } from "./projection.js";
 import { gitErrors, gitFailureText, gitRefusal } from "./errors.js";
 import { gitSays } from "./review-text.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
@@ -63,20 +63,35 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
    * The project folder a call names, or the project's default directory when it names none (SSC-17): the page keeps which folder it
    * shows and says so. With `fallback`, a folder that has left the project reads as the default directory instead of refusing.
    */
-  const workspace = async (asked?: string, fallback = false) => {
+  const findWorkspace = async (asked?: string, fallback = false) => {
     const all = await platform.directories();
     const named = asked ? all.directories.find(item => item.workspace_id === asked) : undefined;
     const selected = named ?? (!asked || fallback ? all.directories.find(item => item.default) : undefined);
     // A folder that has left the project is unavailable, in Git's words, as a review's folder is (`reviewed-actions.ts`).
     if (!selected && asked && !fallback) throw gitRefusal("Workspace is no longer in the project", { key: "git.error.workspace-revoked" }, gitErrors.workspace_unavailable);
-    if (!selected) throw gitRefusal("Project has no default folder", { key: "git.error.no-default-folder" });
-    return { workspace_id: selected.workspace_id, name: selected.display_name, handle: selected.workspace_id };
+    return selected && { workspace_id: selected.workspace_id, name: selected.display_name, handle: selected.workspace_id };
+  };
+  const workspace = async (asked?: string, fallback = false) => {
+    const current = await findWorkspace(asked, fallback);
+    if (!current) throw gitRefusal("Project has no default folder", { key: "git.error.no-default-folder" });
+    return current;
   };
   const read = async (query: WorkspaceGitQuery) => {
     const current = await workspace(query.workspace_id);
     const result = await inspectRepository(platform, query);
     if ((await workspace(query.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("Workspace changed during the read", { key: "git.error.workspace-revoked" });
     return { workspace: current, result };
+  };
+  const readStatus = async (workspace_id: string) => {
+    const { result } = await read({ workspace_id, kind: "status" });
+    if (result.outcome !== "status") {
+      return projectGit({ phase: result.outcome === "not-a-repository" ? "not-a-repository" : "error", status: null,
+        message: "message" in result ? result.message : gitSays("git.error.status-unreadable"),
+        ...(result.outcome === "not-a-repository" && result.reason ? { reason: result.reason } : {}) });
+    }
+    const status = parsePorcelainStatus({ stdout: result.porcelain });
+    if (status.head.kind !== "unborn" && result.head_commit) status.head = { ...status.head, commit: result.head_commit };
+    return projectGit({ phase: "ready", status });
   };
   const savedResults = () => {
     const saved = services.storage?.get("git-results");
@@ -159,20 +174,18 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       const current = await workspace(input.workspace_id);
       return prepareOperationReview(platform, { workspace_id: current.workspace_id, operation_id: input.operation_id, revision: input.revision, operation: gitOperation(input.operation) }, beforeWrite);
     }, reading),
+    bindOwnerPluginAction(context, gitActions.directoryList, async ({ limit }) => {
+      const current = await findWorkspace();
+      if (!current) return directoryList([], limit);
+      const view = await readStatus(current.workspace_id);
+      if (view.phase === "error") throw gitRefusal("Git status could not be read", { key: "git.error.status-unreadable" }, gitErrors.read_failed);
+      return directoryList(gitDirectorySections(view), limit);
+    }, browsing),
     bindOwnerPluginAction(context, gitActions.state, async input => {
-      const current = await workspace(input.workspace_id, true), value = await read({ workspace_id: current.workspace_id, kind: "status" });
+      const current = await workspace(input.workspace_id, true), view = await readStatus(current.workspace_id);
       const saved = services.storage?.get("git-selection");
       const selected = typeof saved === "string" ? JSON.parse(saved) as GitSelected : null;
-      if (value.result.outcome !== "status") {
-        const notRepository = value.result.outcome === "not-a-repository";
-        const view = projectGit({ phase: notRepository ? "not-a-repository" : "error", status: null,
-          message: "message" in value.result ? value.result.message : gitSays("git.error.status-unreadable"),
-          ...(value.result.outcome === "not-a-repository" && value.result.reason ? { reason: value.result.reason } : {}) });
-        return { workspace: current, ...pageGitChanges(view, input), selected: null };
-      }
-      const status = parsePorcelainStatus({ stdout: value.result.porcelain });
-      if (status.head.kind !== "unborn" && value.result.head_commit) status.head = { ...status.head, commit: value.result.head_commit };
-      return { workspace: current, ...pageGitChanges(projectGit({ phase: "ready", status }), input), selected: selected?.workspace_id === current.workspace_id ? selected : null };
+      return { workspace: current, ...pageGitChanges(view, input), selected: view.phase === "ready" && selected?.workspace_id === current.workspace_id ? selected : null };
     }, reading),
     bindOwnerPluginAction(context, gitActions.selectDiff, async (input, beforeWrite) => {
       const sequence = ++selectionSequence;

@@ -5,7 +5,7 @@ import type { GoalsDocumentView } from "./document-view.js";
 import type { GoalDisplayStatus, GoalPresentationState } from "./tree-order.js";
 import type { GoalsDocumentReadPorts } from "./document-read-ports.js";
 import type { createGoalDocumentIndex } from "./document-index.js";
-import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch } from "./event-document-model.js";
+import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWithoutEvents } from "./event-document-model.js";
 import { goalPresentationStatus, type CaptureGoalPresentationStatus } from "./presentation.js";
 import type { GoalCollectionStateRow } from "./module/presentation-read.js";
 
@@ -70,8 +70,7 @@ export function projectGoalDocument(goal: GoalRecord, input: {
   const current = archiveOrTrashPresentation(goal)
     ?? directoryPresentation
     ?? {
-      status: "execution_pending" as const,
-      display_status: "continue" as const,
+      ...goalWithoutEvents,
       status_label: uiText.text("goals.document-projection.history"),
       main_action_label: uiText.text("goals.document-projection.read-history"),
       action_summary: uiText.text("goals.document-projection.this-goal-has-no-current-event-context"),

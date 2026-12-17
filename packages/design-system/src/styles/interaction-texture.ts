@@ -8,11 +8,10 @@ import { HIDDEN_SCROLLBAR_STYLES } from "./scrollbars.js";
 /** Menus, popovers and compact dialogs that share one raised-surface recipe. */
 // `.tree-filter.tree-filter` matches what `.tree-filter` does; it keeps the list's weight at two classes, as it was while Feed's two-class filter row
 // selector was in it, so the rules that use it still win where they did (BL-b44-feed-home-dir-and-styles).
-const RAISED_SURFACE = ":is(.navigator-project-menu-popover, .tree-filter.tree-filter, .global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
+const RAISED_SURFACE = ":is(.tree-filter.tree-filter, .global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
 
 /** Modals that dim the app behind them. */
 const SCRIMMED = ":is(.global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
-
 
 export const INTERACTION_TEXTURE_STYLES = `
   /* Text texture: macOS-grade smoothing and fixed-width digits wherever counts are scanned. */
@@ -20,7 +19,7 @@ export const INTERACTION_TEXTURE_STYLES = `
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
-  body :is(small, time, kbd, .mw-object-status, .tab-item, .immersive-plugin-link, .tree-entry, .directory-row-state) {
+  body :is(small, time, kbd, .mw-object-status, .tab-item, .tree-entry, .directory-row-state) {
     font-variant-numeric: tabular-nums;
   }
   ::selection { background: color-mix(in srgb, var(--focus) 26%, transparent); color: var(--ink); }
@@ -29,7 +28,7 @@ export const INTERACTION_TEXTURE_STYLES = `
   body a:not([class]) { text-underline-offset: 2.5px; text-decoration-thickness: from-font; }
 
   /* One shared interaction curve. Rest → hover → press is a tone step, never a lift. */
-  :where(button, a, summary, [role="button"], .tree-entry, .tab-item, .desktop-module-item, .immersive-plugin-link) {
+  :where(button, a, summary, [role="button"], .tree-entry, .tab-item) {
     transition:
       background-color var(--dur-hover) var(--ease-quint),
       color var(--dur-hover) var(--ease-quint),
@@ -37,81 +36,37 @@ export const INTERACTION_TEXTURE_STYLES = `
       box-shadow var(--dur-hover) var(--ease-quint),
       opacity var(--dur-hover) var(--ease-quint);
   }
-  body :is(button, [role="button"], summary, a.top-action, a.tree-tool):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) {
+  body :is(button, [role="button"], summary):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) {
     filter: brightness(.96);
   }
   html[data-resolved-theme="dark"] body :is(button, [role="button"], summary):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) {
     filter: brightness(1.06);
   }
-  body.immersive-workbench :is(.tree-tool, .immersive-plugin-link, .tab-item-close, .workspace-history-button,
-        .navigator-project-settings, .navigator-project-search, .tab-add-button):active:not(:disabled) {
+  body.immersive-workbench :is(.tab-item-close, .tab-add-button):active:not(:disabled) {
     background: var(--nav-press);
   }
 
   /* Icons sit one step quieter than their label and resolve on interaction.
    * Lucide draws on a 24 grid, so 2 keeps a 16px glyph at a Linear-weight 1.33px stroke. */
   body:is(.immersive-workbench, .settings-page, .project-preferences-page) svg { stroke-width: 2; }
-  body.immersive-workbench :is(.immersive-plugin-link, .tree-tool, .tab-item-close, .workspace-history-button) svg {
+  body.immersive-workbench .tab-item-close svg {
     transition: color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
   }
-  body.immersive-workbench :is(.navigator-project-settings, .navigator-project-search, .navigator-project-notifications, .workspace-history-button, .tab-add-button) svg {
+  body.immersive-workbench .tab-add-button svg {
     width: var(--icon-md); height: var(--icon-md);
-  }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link svg { color: var(--plugin-tint, var(--faint)); }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link:hover {
-    background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 8%, transparent);
-  }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link:hover svg { color: var(--plugin-tint, var(--ink-soft)); }
-
-  /* The current plugin keeps its own identity colour instead of one anonymous grey box. */
-  body.immersive-workbench .plugin-rail .immersive-plugin-link[aria-current] {
-    background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 12%, transparent);
-  }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link[aria-current] svg { color: var(--plugin-tint, var(--ink)); }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link[aria-current]:hover {
-    background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 18%, transparent);
   }
   ${renderPluginTintBindings()}
 
   /* Ownership wash follows the current plugin onto its list and empty mark, not onto the paper. */
-  body.immersive-workbench :is(.plugin-stage-list, .tree-pane) :is(.mw-dir-row.is-selected, .mw-dir-row[aria-current="page"], .directory-list-row.is-selected, .mw-stage-entry:is(.is-selected, .is-open, [aria-selected="true"])) {
+  body.immersive-workbench .plugin-stage-list :is(.mw-dir-row.is-selected, .mw-dir-row[aria-current="page"], .directory-list-row.is-selected, .mw-stage-entry:is(.is-selected, .is-open, [aria-selected="true"])) {
     background: var(--nav-active);
   }
   body.immersive-workbench .plugin-stage-list .mw-dir-row-wrap:has(.is-selected),
-  body.immersive-workbench .plugin-stage-list .mw-dir-row-wrap:has([aria-current="page"]),
-  body.immersive-workbench .tree-pane .mw-dir-row-wrap:has(.is-selected),
-  body.immersive-workbench .tree-pane .mw-dir-row-wrap:has([aria-current="page"]) {
+  body.immersive-workbench .plugin-stage-list .mw-dir-row-wrap:has([aria-current="page"]){
     background: color-mix(in srgb, var(--plugin-tint, var(--ink)) 10%, transparent);
   }
   body.immersive-workbench .mw-empty > svg { color: var(--plugin-tint, var(--muted)); }
   body.immersive-workbench .plugin-stage-chrome .tree-create svg { color: var(--plugin-tint, var(--muted)); }
-
-  /* Directory rows: press feedback, and a current row that reads as selected, not merely hovered. */
-  body.immersive-workbench .tree-pane :is(.tree-entry, .desktop-module-item, .mw-dir-row):active {
-    background: var(--nav-press);
-  }
-  body.immersive-workbench .immersive-workspace .tree-pane .directory-list-row.is-selected {
-    position: relative;
-    background: var(--nav-active);
-    color: var(--ink);
-  }
-  body.immersive-workbench .immersive-workspace .tree-pane .mw-dir-row-wrap .directory-list-row.is-selected,
-  body.immersive-workbench .immersive-workspace .tree-pane .mw-dir-row-wrap .directory-list-row[aria-current="page"] {
-    background: transparent;
-  }
-  body.immersive-workbench .immersive-workspace .tree-pane .directory-list-row.is-selected:not(.mw-dir-row)::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 50%;
-    width: 2px;
-    height: 15px;
-    transform: translateY(-50%);
-    border-radius: 0 2px 2px 0;
-    background: var(--ink);
-    pointer-events: none;
-  }
-  body.immersive-workbench .tree-pane .directory-list-row.is-selected :is(.tree-title-line strong, > strong) { color: var(--ink); font-weight: var(--weight-control, 500); }
 
   /* Floating surfaces have no outline: the one floating lift separates them in Light, and in Dark that lift is a
    * light edge (see --shadow) with a top highlight, so they read as the third layer.
@@ -222,34 +177,9 @@ export const INTERACTION_TEXTURE_STYLES = `
     background: var(--paper);
     box-shadow: var(--shadow-soft), inset 0 1px 0 var(--edge-highlight);
   }
-  /* The directory keeps its own compact metrics; only the track and chip tones are shared. */
-  body.immersive-workbench .tree-pane .settings-segmented {
-    border-color: var(--hairline);
-    background: var(--control-fill);
-  }
-  body.immersive-workbench .tree-pane .settings-segmented > :is([aria-current="true"], [aria-current="page"], [aria-pressed="true"]) {
-    border-color: transparent;
-    color: var(--ink);
-    background: var(--nav-raised);
-    box-shadow: var(--surface-shadow), inset 0 0 0 1px var(--hairline), inset 0 1px 0 var(--edge-highlight);
-  }
-
-  /* Directory empty states share one calm block instead of six paddings and three alignments. */
-  body.immersive-workbench .tree-pane :is(.artifact-empty, .mw-collection-empty, .tree-filter-empty) {
-    margin: 0;
-    padding: 16px 12px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: 12px;
-    line-height: 1.6;
-    text-align: left;
-  }
-  body.immersive-workbench .tree-pane .tree-filter-empty p { margin: 0 0 8px; }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(button, a, summary, [role="button"], .tree-entry, .tab-item, .desktop-module-item, .immersive-plugin-link) { transition: none; }
+    :where(button, a, summary, [role="button"], .tree-entry, .tab-item) { transition: none; }
     body :is(button, [role="button"], summary):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) { filter: none; }
     body :is(input, select, textarea) { transition: none; }
   }

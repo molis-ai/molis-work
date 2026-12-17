@@ -29,7 +29,7 @@ export function isCatalogIndexPath(pathname: string): boolean {
     || pathname === "/__ui/catalog/bar"
     || pathname === "/__ui/catalog/conditions"
     || pathname === "/__ui/catalog/assistant"
-    || pathname === "/__ui/catalog/navigation"
+    || pathname === "/__ui/catalog/work-line"
     || pathname === "/settings"
     || pathname.startsWith("/settings/")
     || pathname.startsWith("/desktop/")

@@ -156,7 +156,7 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     if (data.composerControl) {
       const control = options.controls?.find((one) => one.id === data.composerControl);
       if (control?.kind === "toggle") { const on = target.getAttribute("aria-pressed") !== "true"; target.setAttribute("aria-pressed", String(on)); control.change?.(on); }
-      if (control?.kind === "button") control.run();
+      if (control?.kind === "button") { control.run(); shell.querySelector("[data-composer-more]")?.setAttribute("aria-expanded", "false"); }
     }
     if (data.composerNotice !== undefined) { const now = options.notice?.(); return (data.composerNotice === "also" ? now?.also : now?.action)?.run(); }
     if (data.composerReceiver !== undefined) c.ai?.receiver?.()?.open?.();

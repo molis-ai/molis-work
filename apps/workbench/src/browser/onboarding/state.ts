@@ -25,7 +25,6 @@ export class Selection {
 
 export class Progress {
   counting: { done: number; total: number; kept: number; bytes: number; nativeDir?: boolean; saving?: boolean } | null = null;
-  preparing = "";
   readingLocal = "";
   uploading: { k: number; n: number; done: number; total: number } | null = null;
   pausedScan: Scan | null = null;

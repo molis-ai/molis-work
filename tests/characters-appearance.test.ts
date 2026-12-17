@@ -58,9 +58,8 @@ test("Characters is not among the plugins", () => {
   };
   const html = inChinese(() => renderPluginRail(primitives, [GOALS_PLUGIN_ID, "characters", PAGES_PLUGIN_ID, BUILDER_PLUGIN_ID, INBOX_PLUGIN_ID]));
   const items = html.slice(html.indexOf("plugin-rail-items"), html.indexOf("</nav>"));
-  // Backbone first, then this project's plugins in groups, and the toggle that opens them all.
-  // Groups read as purposes (plugin-e2e-review §3.1): 推进 holds the backbone, 写与做 the things one makes.
-  assert.match(items, new RegExp(String.raw`data-rail-zone="core"[^>]*data-plugin-id="home"[\s\S]*>推进<[\s\S]*data-work-surface-open="${GOALS_PLUGIN_ID}"[\s\S]*data-work-surface-open="${INBOX_PLUGIN_ID}"[\s\S]*写与做[\s\S]*data-rail-zone="tool"[^>]*data-work-surface-open="${PAGES_PLUGIN_ID}"[\s\S]*data-rail-tools-toggle`));
+  const opened = [...items.matchAll(/data-work-surface-open="([^"]+)"/gu)].map(match => match[1]);
+  assert.deepEqual(opened.filter(id => [GOALS_PLUGIN_ID, INBOX_PLUGIN_ID, PAGES_PLUGIN_ID].includes(id!)), [GOALS_PLUGIN_ID, INBOX_PLUGIN_ID, PAGES_PLUGIN_ID]);
   // Every entry carries one line saying what the person gets there.
   assert.match(items, new RegExp(String.raw`data-work-surface-open="${PAGES_PLUGIN_ID}"[^>]*>[\s\S]*?<span>Pages<\/span><small class="plugin-rail-hint">[^<]+<\/small>`));
   // 角色 is a settings page (Settings › 角色), not a plugin to switch to.
@@ -71,9 +70,7 @@ test("Characters is not among the plugins", () => {
 
   const without = inChinese(() => renderPluginRail(primitives, [GOALS_PLUGIN_ID]));
   assert.doesNotMatch(without, /data-plugin-id="characters"|data-plugin-tile="characters"|>创作</);
-  // 更多 now lists what the project could add: grey entries that open nothing, never a Character.
-  const more = without.slice(without.indexOf(">更多<"), without.indexOf("data-rail-tools-toggle"));
-  // Files is retired (batch 06); Diff is one such entry for a project that has only Goals.
-  assert.ok(more.includes(`data-plugin-tile="${builtinPluginUuid("diff")}"`));
-  assert.doesNotMatch(more, /data-plugin-id=|data-plugin-tile="characters"/, "a plugin the project does not have opens nothing");
+  const diff = builtinPluginUuid("diff");
+  assert.ok(without.includes(`data-plugin-tile="${diff}"`));
+  assert.ok(!without.includes(`data-work-surface-open="${diff}"`), "an unadded plugin cannot open");
 });

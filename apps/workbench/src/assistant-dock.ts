@@ -21,7 +21,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
   // The conversation column's keys: 28px, a glyph each, named for a reader and on hover.
   const key = (attr: string, glyph: PluginIconName, label: string, more = "", inside = "") => `<button class="dock-window-action" type="button" ${attr} aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${more}>${icon(glyph)}${inside}</button>`;
   const add = uiText.text("workbench.composer.next-boundary");
-  return `<div class="bar-center" data-assistant-island>
+  return `<div class="bar-center mw-capsule" data-assistant-island>
       <section class="assistant-panel" id="assistant-panel" data-assistant-panel aria-label="${uiText("workbench.assistant-dock.assistant")}" hidden>
         <template data-assistant-glyphs>${ASSISTANT_GLYPHS.map((name) => `<span data-glyph="${name}">${icon(name)}</span>`).join("")}</template>
         <div class="assistant-body">
@@ -110,8 +110,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
       <div class="assistant-popover assistant-notices" id="assistant-notices" data-assistant-notices role="group" aria-label="${uiText("workbench.assistant-dock.needs-attention")}" hidden></div>
       <div class="assistant-composer" data-assistant-composer data-composer-next="${escapeHtml(add)}">
         <button class="assistant-answer" type="button" data-assistant-answer hidden></button>
-        ${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true), placeholder: uiText.text("workbench.assistant-dock.ask-assistant-do-something"), receiver: { label: uiText.text("workbench.assistant-dock.assistant"), icon: "sparkles", open: true } })}
-        <button class="assistant-attention" type="button" data-assistant-attention aria-haspopup="true" aria-expanded="false" aria-controls="assistant-notices" title="${uiText("workbench.assistant-dock.needs-attention")}" hidden>${icon("bell")}<span data-assistant-attention-count></span></button>
+        ${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true), placeholder: uiText.text("workbench.assistant-island.say") })}
       </div>
     </div>`;
 }

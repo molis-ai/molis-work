@@ -56,7 +56,7 @@ export const PLATFORM_SURFACES = [
     scope: "project", prefixes: ["/api/platform/characters"], access: "person-action",
   },
   {
-    id: "sessions", provider_id: SESSIONS_PROVIDER_ID, mount: "deferred", accepts_objects: false,
+    id: "sessions", provider_id: SESSIONS_PROVIDER_ID, mount: "deferred", accepts_objects: true,
     navigation: { glyph: "history", group: "make", order: 65, hue: "indigo",
       label: { owner: "workbench", key: "workbench.sessions.navigation-name" },
       hint: { owner: "workbench", key: "workbench.sessions.navigation-hint" } },

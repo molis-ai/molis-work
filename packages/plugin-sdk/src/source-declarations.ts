@@ -12,9 +12,10 @@ import {
   type FileSourceKind, type FragmentOfferChoice, type PlacementRelationRole, type SearchSourceKind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/composer";
+import { DIRECTORY_LIST_INPUT_SCHEMA, DIRECTORY_LIST_INPUT_TYPE, DIRECTORY_LIST_OUTPUT_SCHEMA, DIRECTORY_LIST_OUTPUT_TYPE, isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 
-// The checks a Manifest's action declarations get for the five protocols the system reads a plugin's actions through: search
-// sources, composer sources, fragment offers, file sources and placement. `inspectActionDeclarations` is the one caller, and each returns its
+// The checks a Manifest's action declarations get for the protocols the system reads a plugin's actions through: search
+// sources, the workbench directory, composer sources, fragment offers, file sources and placement. `inspectActionDeclarations` is the one caller, and each returns its
 // problems, never throws. The protocol definitions (types, schemas, `define…`, `bind…`, `is…`) stay in the contracts package; the
 // checks moved here from the same files (W3-03), and they are not part of the SDK's public exports.
 
@@ -42,6 +43,16 @@ export function searchSourceDeclarationProblems(key: string, action: Record<stri
     problems.push(`能力 ${key} 没有兑现搜索来源协议 v1：需要规范输入输出、查询类型、对本机用户开放与对应对象种类的打开位置（图标须取平台图标集）`);
   }
   return problems;
+}
+
+/** A plugin's rows in the workbench directory (`defineDirectoryListAction`): the person's own read, with the platform's types and schemas. */
+export function directoryListDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, fits: SchemaFits): string[] {
+  if (action.input_type !== DIRECTORY_LIST_INPUT_TYPE && action.output_type !== DIRECTORY_LIST_OUTPUT_TYPE) return [];
+  const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
+  return isDirectoryListSource(action as { input_type?: string; output_type?: string }) && operation === "query" && action.kind === "query" && action.effect === "read" && openToUser
+    && ["home", "project"].includes(String(action.scope))
+    && fits(action.input_schema, DIRECTORY_LIST_INPUT_SCHEMA as unknown as Record<string, unknown>, true) && fits(action.output_schema, DIRECTORY_LIST_OUTPUT_SCHEMA as Record<string, unknown>, false)
+    ? [] : [`能力 ${key} 没有兑现目录协议 v1：需要平台给的输入输出，并且是对本机用户开放的只读查询`];
 }
 
 const COMPOSER_LAYERS: readonly unknown[] = ["ai", "plain"];

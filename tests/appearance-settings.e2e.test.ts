@@ -1,3 +1,4 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -14,7 +15,7 @@ const candidate = '[data-look-card="folio"] .mw-look-card__pick';
 const proof = "document.querySelector('.mw-look-proof')";
 const pageSkin = "document.documentElement.dataset.uiSkin";
 const shown = "JSON.parse(document.getElementById('ui-environment')?.dataset.selection ?? 'null')?.skin.id";
-const toast = "document.querySelector('[data-toast], [data-settings-toast], [data-molis-host-toast]')";
+const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
 const folio = "folio@1";
 const standard = "pure-studio@1";
 
@@ -48,7 +49,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: "light" }] }, b.sessionId);
   await issue.go(`/projects/${b.projectId}/?settings=appearance`);
   await b.waitFor(`document.querySelector(${JSON.stringify(candidate)})?.getClientRects().length && typeof molisWorkRestoreAppearance === 'function'`);
-  await b.click(`[data-side-tab="plugin:${builtinPluginUuid("issues")}/capture"]`);
+  await pressSideTool(b, `plugin:${builtinPluginUuid("issues")}/capture`);
   await issue.composerFocused();
   const originalFrame = await issue.frame.frameId();
   await issue.type("保留这段 Issue 草稿");

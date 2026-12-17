@@ -54,7 +54,8 @@ export function childModal(port: MessagePort, scope: FrameScope): void {
  */
 export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: unknown) => void {
   let aside: HTMLElement[] = [], cover: HTMLElement | null = null;
-  const release = () => { for (const element of aside) element.inert = false; aside = []; cover?.remove(); cover = null; };
+  let dimmed: Element | null = null;
+  const release = () => { for (const element of aside) element.inert = false; aside = []; cover?.remove(); cover = null; dimmed?.removeAttribute("data-page-dialog"); dimmed = null; };
   scope.own(release);
   scope.whenVisible(() => release);
   /** A popover is in the top layer, so no stacking order of the workbench can put anything above it; it follows the frame's box. */
@@ -73,6 +74,9 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: u
   return (open) => {
     release();
     if (open !== true || !scope.visible) return;
+    // The page dims its whole frame: the sheet's rounding and its fade at the foot step aside meanwhile (styles/workbench-frame.ts).
+    dimmed = frame.closest("[data-work-surface]");
+    dimmed?.setAttribute("data-page-dialog", "");
     for (let node: HTMLElement | null = frame; node && node !== document.body; node = node.parentElement) {
       for (const sibling of node.parentElement?.children ?? []) {
         if (sibling !== node && sibling instanceof HTMLElement && !sibling.inert) { sibling.inert = true; aside.push(sibling); }

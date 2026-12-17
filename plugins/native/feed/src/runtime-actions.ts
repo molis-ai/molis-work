@@ -3,7 +3,7 @@ import { feedInformationPlanAction } from "./information-plan.js";
 import { feedRunsActions } from "./missed-pulls.js";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedArtifactPreview } from "./artifact-preview.js";
-import { feedContentActions, feedSearchEntriesAction, feedSourceSubjectAction, feedSubjectAction } from "./content-actions.js";
+import { feedContentActions, feedDirectoryListAction, feedSearchEntriesAction, feedSourceSubjectAction, feedSubjectAction } from "./content-actions.js";
 import { feedPresentationActions } from "./presentation.js";
 import { feedWorkEventsAction } from "./work-events.js";
 import { FEED_INBOX_ACTIONS, feedInboxActions } from "./inbox-actions.js";
@@ -96,7 +96,7 @@ export const GOAL_CONTRACT = { capability_id: "goals.contract.read" };
 /** What each project's half answers: the actions as the Plugin Runtime needs them declared, and the clock's wakeup. */
 export const FEED_PROJECT_ACTIONS: ActionDefinition[] = [
   ...[feedArtifactPreview, ...Object.values(feedContentActions), ...Object.values(feedQueryActions), ...Object.values(feedRuleActions), ...Object.values(feedItemActions),
-    ...Object.values(feedSourceActions), ...FEED_INBOX_ACTIONS, ...FEED_NOTIFICATION_ACTIONS, feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction,
+    ...Object.values(feedSourceActions), ...FEED_INBOX_ACTIONS, ...FEED_NOTIFICATION_ACTIONS, feedSubjectAction, feedSourceSubjectAction, feedSearchEntriesAction, feedDirectoryListAction,
     feedWorkEventsAction, ...Object.values(feedRunsActions), feedInformationPlanAction, ...feedPresentationActions].map(runtimeAction),
   WAKE,
 ];

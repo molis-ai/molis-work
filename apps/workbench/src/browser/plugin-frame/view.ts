@@ -192,7 +192,7 @@ export async function readFrameData(root: HTMLElement, route: (path: string) => 
   const language = document.documentElement.lang;
   const current = () => scope.assertCurrent(signal);
   const { pluginClient, pluginProducer, pluginSlot } = root.dataset;
-  if (!pluginClient || !pluginProducer || (pluginSlot !== "workbench.main" && pluginSlot !== "workbench.directory")) throw new Error("View unavailable");
+  if (!pluginClient || !pluginProducer || pluginSlot !== "workbench.main") throw new Error("View unavailable");
   const check = () => molisWorkRequest(route("/api/host/plugin-page-check"), { body: object ? { object_surface: object.surface } : {},
     scope, signal, headers: { "x-molis-plugin-page": pageId } });
   await check();

@@ -10,8 +10,6 @@ export const APPEARANCE_NOTICE_STYLES = `
 export const SETTINGS_STYLES = `
   html:has(> body.settings-page), body.settings-page { height: 100dvh; max-height: 100dvh; min-height: 0; overflow: hidden; overscroll-behavior: none; background: var(--page); }
   body.settings-page { display: grid; grid-template-rows: auto minmax(0, 1fr); }
-  .settings-page > .topbar { height: 58px; min-height: 58px; }
-  .settings-page .brand { color: inherit; text-decoration: none; }
   .settings-shell { min-width: 0; min-height: 0; height: 100%; overflow: hidden; display: grid; grid-template-columns: 228px minmax(0, 1fr); }
   .settings-shell--standalone { grid-template-columns: minmax(0, 1fr); }
   .settings-shell--standalone .settings-document { margin-inline: auto; }
@@ -224,22 +222,16 @@ export const SETTINGS_STYLES = `
   .runtime-plan-confirm input { width: 16px; height: 16px; margin: 4px 0 0; accent-color: var(--focus); }
   .runtime-plan-shell > footer { padding: 16px 24px; border-top: 1px solid var(--line); background: var(--rail); display: flex; justify-content: flex-end; gap: 8px; }
   .runtime-plan-shell > footer .runtime-plan-apply:disabled { opacity: .55; cursor: not-allowed; }
-  .settings-page .toast { position: fixed; left: auto; right: 22px; bottom: 22px; z-index: 30; }
   @media (max-width: 760px) {
     .settings-connection-section > header { align-items: stretch; flex-direction: column; }
     .settings-connection-section > header .mw-btn { align-self: flex-start; }
     .settings-connection-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
     .settings-connection-row > .mw-btn { grid-column: 2 / -1; justify-self: start; }
     .settings-connection-row__actions { grid-column: 1 / -1; }
-    .settings-page > .topbar { height: 52px; min-height: 52px; }
-    .settings-page .top-action { margin-right: 8px; padding-inline: 8px; }
-    .settings-page .top-action span { display: none; }
-    .settings-page .project-context small { display: none; }
     .settings-shell { min-height: 0; height: 100%; grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
     .settings-navigation { overflow-x: auto; overflow-y: hidden; padding: 8px 8px; border-right: 0; border-bottom: 1px solid var(--line-strong); flex-direction: row; }
     .settings-desktop-project,
-    .settings-desktop-heading,
-    .settings-navigation > .personal-sidebar-footer { display: none !important; }
+    .settings-desktop-heading{ display: none !important; }
     .settings-nav-body { display: contents; }
     .settings-nav-group { display: contents; }
     .settings-nav-label { display: none; }

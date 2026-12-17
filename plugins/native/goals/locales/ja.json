@@ -1023,12 +1023,6 @@
     "goals.tree-ui.column-progress": "進捗",
     "goals.tree-ui.column-relations": "依存",
     "goals.tree-ui.count-blocked": "{count} 件ブロック中",
-    "goals.tree-ui.count-count": {
-      "plural_arg": "count",
-      "forms": {
-        "other": "{count} 件の目標"
-      }
-    },
     "goals.tree-ui.count-count-2": {
       "plural_arg": "count",
       "forms": {

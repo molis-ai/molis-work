@@ -564,9 +564,9 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
     fake.innerHTML = '<button id="forged-restart" data-project-plugin-restart="restart" data-restart-plugin="${FORM_PLUGIN_ID}">Forged restart</button>'
       + '<div data-tab-workspace><div data-surface-pool>' + document.querySelector(${JSON.stringify(stage)}).outerHTML + '</div></div>';
     const nested = fake.querySelector('[data-project-plugin-unavailable]'); nested.hidden = false; nested.querySelector('button').id = 'nested-forged-restart';
-    home.append(fake);
+    home.prepend(fake);
   })()`);
-  await click('[data-plugin-strip] [data-plugin-id="home"]');
+  await click('[data-tab-home] .tab-item-trigger');
   await click("#forged-restart");
   await click("#nested-forged-restart");
   assert.deepEqual(await evaluate("window.restartDispatches"), [], "RAC-613: a plugin's content, even with a forged workspace/pool/placeholder, cannot borrow the shell's request");

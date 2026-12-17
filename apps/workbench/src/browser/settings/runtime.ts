@@ -24,20 +24,11 @@ export function install(escapeText: (value: unknown) => string) {
   const confirmLabel = dialog.querySelector<HTMLElement>("[data-runtime-confirm-label]")!;
   const applyButton = dialog.querySelector<HTMLButtonElement>("[data-runtime-plan-apply]")!;
   const errorBox = dialog.querySelector<HTMLElement>("[data-runtime-plan-error]")!;
-  const toast = document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]")!;
   let activePlan: Plan | null = null,
     previewGeneration = 0;
   // The settings page whose runtime a confirmed plan changed: it is read again when the preview closes.
   let changedPage: HTMLElement | null = null,
     planButton: HTMLElement | null = null;
-  const showToast = (text: string) => {
-    if (!toast) return;
-    toast.textContent = text;
-    toast.dataset.mwState = "done";
-    toast.classList.remove("is-error");
-    toast.classList.add("is-visible");
-    setTimeout(() => toast.classList.remove("is-visible"), 2600);
-  };
   const invalidatePlan = () => {
     previewGeneration++;
     activePlan = null;
@@ -155,7 +146,7 @@ export function install(escapeText: (value: unknown) => string) {
       confirmRow.hidden = true;
       applyButton.hidden = true;
       changedPage = planButton;
-      showToast(result.message);
+      window.molisToast?.(result.message, { tone: "success" });
     } catch (error) {
       if (!current()) return;
       molisWorkRequest.show(errorBox, error, globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"));

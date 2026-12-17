@@ -1,6 +1,6 @@
 import { catalogBoardSay } from "./board-text.js";
 import { escapeHtml, icon, renderButton, renderComposer, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assistantComposerLabels, type WebLocale, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView } from "@molis-ai/molis-work-app-workbench/board-parts";
 
 const KIND_WORD = {
   change: "workbench.work-line-specimens.kind-change",
@@ -27,7 +27,7 @@ const LIST_WORD = { now: "workbench.work-line.list-now", done: "workbench.work-l
 /**
  * The component board's 事项线 section (specs/work-line §16, specs/screen-polish §4「底栏第十三版」): the parts of the foot and of
  * the Assistant's conversation, each in its states, then the foot and the conversation composed from them, as they are and
- * when something is wrong. The frame is the 工作台导航 frame with `?sheet=work-line` (navigation-specimens.ts): a workbench page
+ * when something is wrong. The frame (work-line-page.ts) is a workbench page
  * with the product sheet and the product renderers. The board's work-line-gallery-styles.ts previews a lighter treatment
  * of those parts, only in this frame. The data is a sample; nothing is read from a Home.
  */
@@ -45,18 +45,18 @@ function events() {
   const event = (id: string, title: string, owner: LineOwnerView, kind: keyof typeof KIND_WORD, state: LineEventState, more: Partial<LineEventView> = {}): LineEventView =>
     ({ id, title, owner, kind: uiText.text(KIND_WORD[kind]), state, stateLabel: uiText.text(STATE_WORD[state || "not-started"]), ...more });
   return {
-    plan: event("plan", uiText.text("workbench.navigation-specimens.revamp-plan"), OWNER.notebook, "document", "done"),
-    weekly: event("weekly", uiText.text("workbench.navigation-specimens.design-weekly-11-03"), OWNER.digest, "digest", "gone"),
+    plan: event("plan", uiText.text("workbench.work-line-specimens.revamp-plan"), OWNER.notebook, "document", "done"),
+    weekly: event("weekly", uiText.text("workbench.work-line-specimens.design-weekly-11-03"), OWNER.digest, "digest", "gone"),
     exported: event("export", uiText.text("workbench.work-line-specimens.export-revamp-plan"), OWNER.notebook, "document", "stopped"),
     merge: event("merge", uiText.text("workbench.work-line-specimens.merge-first-screen-branch"), OWNER.workshop, "change", "verify"),
     upgrade: event("upgrade", uiText.text("workbench.work-line-specimens.upgrade-dependencies"), OWNER.workshop, "change", "queued", { tasks: { count: 1, lead: "queued" } }),
     hidden: event("hidden", "", OWNER.roadmap, "goal", "denied"),
-    goal: event("goal", uiText.text("workbench.navigation-specimens.homepage-revamp-new-first-screen"), OWNER.roadmap, "goal", "running", { tasks: { count: 2, lead: "running" } }),
-    fix: event("fix", uiText.text("workbench.navigation-specimens.fix-first-screen-layout"), OWNER.workshop, "change", "running", { note: uiText.text("workbench.work-line-specimens.running-tests"), tasks: { count: 1, lead: "running" } }),
+    goal: event("goal", uiText.text("workbench.work-line-specimens.homepage-revamp-new-first-screen"), OWNER.roadmap, "goal", "running", { tasks: { count: 2, lead: "running" } }),
+    fix: event("fix", uiText.text("workbench.work-line-specimens.fix-first-screen-layout"), OWNER.workshop, "change", "running", { note: uiText.text("workbench.work-line-specimens.running-tests"), tasks: { count: 1, lead: "running" } }),
     quote: event("quote", uiText.text("workbench.work-line-specimens.reply-vendor-quote"), OWNER.checklist, "todo", "wait", { note: uiText.text("workbench.work-line-specimens.which-vendor"), tasks: { count: 1, lead: "answer" } }),
     talk: event("talk", uiText.text("workbench.work-line-specimens.draft-review-talk"), OWNER.notebook, "document", "failed", { note: uiText.text("workbench.work-line-specimens.model-unreachable"), tasks: { count: 1, lead: "failed" } }),
     review: event("review", uiText.text("workbench.work-line-specimens.friday-review"), OWNER.agenda, "meeting", "", { note: uiText.text("workbench.work-line-specimens.fri-15") }),
-    brand: event("brand", uiText.text("workbench.navigation-specimens.roll-out-brand-guide"), OWNER.roadmap, "goal", ""),
+    brand: event("brand", uiText.text("workbench.work-line-specimens.roll-out-brand-guide"), OWNER.roadmap, "goal", ""),
   };
 }
 
@@ -71,27 +71,23 @@ function tasks() {
   };
 }
 
-/** The product's composer with its "send to" tag: the part of the bar the line stands around. */
-function composer(to: { readonly name: string; readonly character?: boolean }): string {
-  return `<div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true), placeholder: uiText.text("workbench.assistant-dock.ask-assistant-do-something"),
-    receiver: { label: to.name, icon: to.character ? "user" : "sparkles", open: true } })}</div>`;
+/** The product's one input (styles/capsule-composer.ts), with what stands over its words and who it goes to when that is not the Assistant's new conversation. */
+function input(options: { readonly over?: string; readonly to?: string } = {}): string {
+  return `<div class="bar-center mw-capsule" data-assistant-island>${options.over ?? ""}<div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true),
+    placeholder: uiText.text("workbench.assistant-island.say"), ...(options.to ? { receiver: { label: options.to, icon: "sparkles", open: true } } : {}) })}</div></div>`;
 }
 
 const assistant = () => ({ name: uiText.text("workbench.assistant-dock.assistant") });
 
-/** The foot as the page draws it before its script runs (specs/screen-polish §4「底栏第十三版」), with the counts and the stack a read would give it. */
+/** The input with the circle that says how things stand (decision 101), as a read leaves it; while something waits, with what the circle opens. */
 function line(kind: "ok" | "wait" | "empty"): string {
-  const e = events();
-  const foot = renderWorkLine({ slot: composer(assistant()) }).replaceAll('aria-controls="work-lists"', 'aria-controls="wl-dialog-1"').replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"');
-  if (kind === "empty") return foot.replaceAll(" data-zero ", " data-zero disabled ");
-  const filled = WORK_LIST_IDS.reduce((html, id) => {
-    const count = (n: number) => escapeHtml(uiText.text("workbench.work-line.list-count", { name: listName(id), n }));
-    return html.replace(`data-work-list="${id}" data-zero`, `data-work-list="${id}"`)
-      .replace(`aria-label="${count(0)}"`, `aria-label="${count(LIST_COUNTS[id])}"`)
-      .replace(new RegExp(`(data-work-list="${id}"[^>]*>.*?<span data-n>)0`), (_, start: string) => start + LIST_COUNTS[id]);
-  }, foot);
-  if (kind === "wait") return filled.replace(renderStackEmpty(), renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel }));
-  return filled;
+  const e = events(), now = workState(kind === "wait" ? 3 : 0, kind === "empty" ? 0 : 2);
+  const foot = `<div class="workbench-bar" data-work-bar${kind === "wait" ? " data-open" : ""}>${renderWorkLine({ slot: input() })}</div>`.replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
+    .replace('data-state="idle"', `data-state="${now.state}"`).replace(icon("clock"), icon(now.glyph))
+    .replaceAll(`"${escapeHtml(workState(0, 0).label)}"`, `"${escapeHtml(now.label)}"`);
+  if (kind !== "wait") return foot;
+  return foot.replace(/(data-work-pop[^>]*) hidden>/, "$1>").replace('aria-live="polite"></div>',
+    `aria-live="polite">${renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel })}</div>`);
 }
 const WORK_LIST_IDS = ["done", "now", "next"] as const;
 const LIST_COUNTS = { done: 3, now: 2, next: 4 } as const;
@@ -112,7 +108,7 @@ function replies(all = true): string {
     + renderReplyPlaced({ task: "t-fix", where: { kind: "new-event", name: e.fix.title } }) + renderReplyPlaced({ task: "t-notes", where: { kind: "none" } }));
   const more = round(uiText.text("workbench.work-line-specimens.user-ask-more"), p("workbench.work-line-specimens.assistant-ack-more")
     + renderReplyPlaced({ task: "t-quote", where: { kind: "supplement", name: e.quote.title } }) + renderReplyPlaced({ task: "t-links", where: { kind: "for-event", name: e.review.title } })
-    + renderReplyPlaced({ task: "t-list", where: { kind: "other-item", name: uiText.text("workbench.navigation-specimens.roll-out-brand-guide") } }));
+    + renderReplyPlaced({ task: "t-list", where: { kind: "other-item", name: uiText.text("workbench.work-line-specimens.roll-out-brand-guide") } }));
   const returned = round("", renderReplyReturned(e.fix.title) + p("workbench.work-line-specimens.returned-reply") + renderReplyCarried(1, 3));
   // A task that waits on the person: the platform's own row, no reply of the Assistant's (WLN-06); folded once it no longer waits.
   const waitingRow = (settled: boolean) => `<div class="assistant-waiting">${renderReplyWaiting({ key: "t-quote", task: uiText.text("workbench.work-line-specimens.compare-three-quotes"), event: e.quote.title, settled })}</div>`;
@@ -162,7 +158,7 @@ function acceptanceCard(): string {
 /** The page the platform draws for an event whose owner has no page: the owner's words and what is asked on the left, the three facts and the tasks on the right. */
 function eventPage(proposal: string): string {
   const e = events(), t = tasks();
-  return asking(renderEventPage({ id: "quote", place: uiText.text("workbench.navigation-specimens.website-revamp") }), decision(proposal, true))
+  return asking(renderEventPage({ id: "quote", place: uiText.text("workbench.work-line-specimens.website-revamp") }), decision(proposal, true))
     .replace("data-card-name></h2>", `data-card-name>${renderOwnerMark(e.quote.owner)}<strong>${escapeHtml(e.quote.title)}</strong></h2>`)
     .replace("data-card-own hidden></div>", `data-card-own>${renderCardOwn({ words: uiText.text("workbench.work-line-specimens.quote-three-vendors"), facts: [[uiText.text("workbench.work-line-specimens.fact-due"), uiText.text("workbench.work-line-specimens.fact-due-friday")]] })}</div>`)
     .replace("data-fact-owner></dd>", `data-fact-owner>${escapeHtml(OWNER.checklist.name)}</dd>`).replace("data-fact-state></dd>", `data-fact-state data-wing="next">${escapeHtml(uiText.text("workbench.work-line-specimens.state-wait"))}</dd>`)
@@ -206,7 +202,7 @@ function dialog(kind: "new" | "list" | "event" | "takes" | "offline", proposal: 
   const e = events(), onEvent = kind === "event", list = kind === "list" || kind === "offline" ? "now" : "";
   const key = (glyph: Parameters<typeof icon>[0], label: string) => `<button class="dock-window-action" type="button" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon(glyph)}</button>`;
   const head = `<header class="assistant-head"><span class="assistant-head-mark" aria-hidden="true">${onEvent ? renderOwnerMark(e.quote.owner) : icon("sparkles")}</span><h2 class="assistant-head-title">${escapeHtml(onEvent ? e.quote.title : uiText.text("workbench.assistant-tabs.new-work"))}</h2>`
-    + `<span class="assistant-head-note">${escapeHtml(onEvent ? OWNER.checklist.name : uiText.text("workbench.navigation-specimens.website-revamp"))}</span>`
+    + `<span class="assistant-head-note">${escapeHtml(onEvent ? OWNER.checklist.name : uiText.text("workbench.work-line-specimens.website-revamp"))}</span>`
     + `<span class="assistant-head-actions">${key("maximize", uiText.text("workbench.assistant-dock.maximize"))}${key("more", uiText.text("workbench.assistant-dock.more"))}${key("chevron-down", uiText.text("workbench.assistant-dock.minimize"))}</span></header>`;
   const takes = `<p class="assistant-page-takes"><span>${escapeHtml(uiText.text("workbench.assistant-dock.page-takes-words"))}</span>${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.assistant-dock.ask-assistant-instead") })}</p>`;
   const thread = `<div class="assistant-thread" role="log">${onEvent ? round(uiText.text("workbench.work-line-specimens.user-on-event"), p("workbench.work-line-specimens.assistant-on-event")) : replies(false)}</div>`;
@@ -238,9 +234,9 @@ function specimen(id: string, title: string, note: string, samples: string | rea
     + samples.map(([label], i) => `<button type="button" data-wl-choice="${i}" aria-pressed="${i === initial}" aria-controls="${id}-${i}">${escapeHtml(label)}</button>`).join("") + "</div>";
   const content = typeof samples === "string" ? samples : samples.map(([label, example], i) =>
     `<div id="${id}-${i}" data-wl-example="${i}"${i === initial ? "" : " hidden"}><h3>${escapeHtml(label)}</h3>${example}</div>`).join("");
-  return `<section class="mw-navs__item" data-nav-specimen="${id}" aria-labelledby="nav-${id}">`
+  return `<section class="mw-wls__item" data-wl-specimen="${id}" aria-labelledby="nav-${id}">`
     + `<header class="mw-wls__heading"><h2 id="nav-${id}">${escapeHtml(title)}</h2>${choices}</header>`
-    + `<p class="mw-navs__note">${escapeHtml(note)}</p><div class="mw-navs__stage">${content}</div></section>`;
+    + `<p class="mw-wls__note">${escapeHtml(note)}</p><div class="mw-wls__stage">${content}</div></section>`;
 }
 
 export function renderWorkLineSpecimens(htmlLang: string): string {
@@ -271,7 +267,6 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     [text("workbench.catalog-board.line.single"), pile(decisionCard)],
     [text("workbench.catalog-board.line.multiple"), pile(renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel }))],
     [text("workbench.catalog-board.line.review"), pile(renderStackLook({ n: 3, more: 0 }))],
-    [text("workbench.catalog-board.line.empty"), pile(renderStackEmpty())],
   ]);
   const lists = specimen("wl-lists", text("workbench.catalog-board.line.lists"), text("workbench.catalog-board.line.list-note"), WORK_LIST_IDS.map(id => [
     listName(id), `<section class="work-lists"><div class="work-lists-body"><div class="work-list" data-wl-list="${id}">${listRows(id)}</div></div></section>`,
@@ -285,7 +280,7 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
   ], 2);
   const page = specimen("wl-event-page", text("workbench.catalog-board.line.page"), uiText.text("workbench.work-line-specimens.event-page-note"), `<div class="work-event-page-slot">${eventPage(proposal)}</div>`);
   const hand = specimen("wl-hand", text("workbench.catalog-board.line.hand"), uiText.text("workbench.work-line-specimens.hand-note"),
-    `<div class="mw-wls__hand">${handStrip()}${composer(assistant())}</div><button type="button" data-wl-restore hidden>${escapeHtml(text("workbench.catalog-board.line.restore"))}</button>`);
+    `<div class="mw-wls__hand">${input({ over: handStrip(), to: assistant().name })}</div><button type="button" data-wl-restore hidden>${escapeHtml(text("workbench.catalog-board.line.restore"))}</button>`);
   const whole = specimen("wl-line", text("workbench.catalog-board.line.bar"), text("workbench.catalog-board.line.bar-note"), [
     [uiText.text("workbench.work-line-specimens.ok"), line("ok")], [text("workbench.catalog-board.line.inbox"), line("wait")], [text("workbench.catalog-board.line.quiet"), line("empty")],
   ], 1);
@@ -294,13 +289,4 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     [text("workbench.catalog-board.line.takes"), dialog("takes", proposal)], [text("workbench.catalog-board.line.offline"), dialog("offline", proposal)],
   ]);
   return controls + eventsOnLine + stack + `<div class="mw-wls__pair">${lists}${task}</div>` + reply + card + page + hand + whole + dialogs;
-}
-
-export const workLineSpecimenTitle = () => uiText.text("workbench.work-line-specimens.work-line");
-
-/** The board's section: the frame above, in the board's language, at a fixed height that scrolls inside. */
-export function renderWorkLineSection(lang: WebLocale): string {
-  return `<section class="mw-catalog__section" id="work-line" data-primitive="work-line"><h2>${escapeHtml(uiText.text("workbench.work-line-specimens.work-line"))}</h2>`
-    + `<p class="mw-nav-section__note">${escapeHtml(uiText.text("workbench.work-line-specimens.section-note"))}</p>`
-    + `<iframe class="mw-nav-frame" data-nav-frame src="/__ui/catalog/navigation?lang=${lang}&amp;sheet=work-line" title="${escapeHtml(uiText.text("workbench.work-line-specimens.work-line-specimen"))}" loading="lazy"></iframe></section>`;
 }

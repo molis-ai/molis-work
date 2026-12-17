@@ -75,7 +75,7 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
     request<T>(host.route(path), { method: "POST", body });
 
   const isContentsPaneOpen = (): boolean =>
-    document.body.dataset.sideOpen === "true" && Boolean(document.querySelector('[data-side-body="item-contents"]:not([hidden])'));
+    Boolean(document.querySelector('[data-side-block="item-contents"]:not([hidden], [data-folded])'));
 
   const renderBodyHtml = (itemId: string): string => {
     const isCurrent = itemId === currentItemId;
@@ -336,9 +336,8 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
 
   document.addEventListener("molis:side-shown", (event) => {
     const detail = (event as CustomEvent<{ tab?: string | null; open?: boolean }>).detail;
-    const contentsPaneOpen = detail && typeof detail.open === "boolean"
-      ? detail.open && detail.tab === "item-contents"
-      : isContentsPaneOpen();
+    if (detail?.tab !== "item-contents") return;
+    const contentsPaneOpen = detail.open === true;
     for (const { root } of openTabs.values()) {
       const strip = root.querySelector<HTMLElement>(".ml-item-contents-strip");
       if (strip) strip.hidden = contentsPaneOpen;

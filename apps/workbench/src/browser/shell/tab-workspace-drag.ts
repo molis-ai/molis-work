@@ -65,10 +65,8 @@ export function createDrag(
     }
     const key = [preview.paneId, preview.ids.join(","), preview.movingId, copy ? "copy" : "move"].join("|");
     if (key === workspace.reorderKey) return;
-    if (!copy && !sourceEl.classList.contains("is-tab-drag-source")) workspace.dragSlot.vacate(sourceEl);
-    sourceEl.classList.toggle("is-tab-drag-source", !copy);
     document.body.style.setProperty("--tab-reorder-width", workspace.dragTab.width + "px");
-    const previous = document.querySelector<HTMLElement>("[data-tab-reorder-slot]:not([data-tab-slot-leaving])")!;
+    const previous = document.querySelector<HTMLElement>("[data-tab-reorder-slot]");
     const slot = document.createElement("span");
     slot.dataset.tabReorderSlot = "";
     slot.setAttribute("aria-hidden", "true");
@@ -105,14 +103,18 @@ export function createDrag(
       !before && ids[next] && destStrip.querySelector<HTMLElement>('.tab-item[data-tab-id="' + ids[next] + '"]:not(.is-tab-drag-source)');
     if (after && !loose && after.closest<HTMLElement>("[data-plugin-group]")) after = after.closest<HTMLElement>("[data-plugin-group]");
     const pad = destStrip.querySelector<HTMLElement>("[data-tab-scroll-pad]");
-    if (before) before.after(slot);
-    else if (after) after.before(slot);
-    else if (pad) pad.before(slot);
-    else (destStrip.querySelector<HTMLElement>("[data-tab-scroll]") || destStrip).append(slot);
     workspace.reorderKey = key;
-    workspace.dragSlot.close(previous);
-    workspace.strip.shareTabStrip(destStrip.querySelector<HTMLElement>("[data-tab-scroll]")!);
-    workspace.dragSlot.open(slot);
+    // The dragged tab leaves its place, the old slot goes and the new one stands where the drop would land, in one move.
+    const sourceStrip = sourceEl.closest<HTMLElement>("[data-tab-strip], [data-titlebar-tabs]");
+    workspace.dragSlot.move([...new Set([destStrip, ...(sourceStrip ? [sourceStrip] : [])])], () => {
+      sourceEl.classList.toggle("is-tab-drag-source", !copy);
+      previous?.remove();
+      if (before) before.after(slot);
+      else if (after) after.before(slot);
+      else if (pad) pad.before(slot);
+      else (destStrip.querySelector<HTMLElement>("[data-tab-scroll]") || destStrip).append(slot);
+      workspace.strip.shareTabStrip(destStrip.querySelector<HTMLElement>("[data-tab-scroll]")!);
+    });
   };
   const paintDropPreview = (target: DropTarget | null, copy: boolean) => {
     if (target?.edge) {

@@ -1,3 +1,4 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
@@ -493,7 +494,7 @@ test("FSS-07 the first visible discussion uses the already selected appearance",
   assert.equal(await b.evaluate("!!document.querySelector('[data-side-body=discussion] iframe')"), false);
   await b.navigate(() => b.evaluate("[...document.querySelectorAll('a[data-ui-language=en]')].find(link => link.checkVisibility()).click()"));
   await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
-  await b.click("[data-side-tab=discussion]");
+  await pressSideTool(b, "discussion");
   await b.waitFor("document.querySelector('[data-discussion-dock]')?.checkVisibility()");
   assert.deepEqual(await b.evaluate("[document.documentElement.lang, document.documentElement.dataset.uiSkin, document.documentElement.dataset.uiFont]"), ["en", "folio@1", "folio-rounded@1"]);
   assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-dock]')).fontFamily"), /Nunito Variable/u);

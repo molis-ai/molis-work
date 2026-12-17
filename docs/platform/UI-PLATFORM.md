@@ -21,7 +21,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 项目首页是每人一份的块排法（第 113 批首页第一刀）：页面自己的块（开头几句、自你上次来、大纲、下一步）、每个插件一块（新装插件默认排到最后并显示，可在「调整」里隐藏）、本人写的文字块。顶部「调整」里排顺序、隐藏或显示、换行或卡片、定先显示几条、加文字，改了立即生效，有撤销与「恢复默认」；排法存在项目库、每人一行，经 `surfaces.home-layout.*` 读写，只同步到本人自己的设备。
 
-全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。左边唯一的目录只列眼前页面所属的插件，内容来自插件声明的[目录动作](PLUGIN-DEVELOPMENT.md#workbench-directory)，由工作台画成一列文字，主页面布局由插件选择。[发布与引用](../../specs/product-experience-polish/spec.md#workbench-directory)按 `111-3a` 接在右边那一列。底栏与输入归属见下节。
+全局导航与事项线布局见[工作台场景](../design/DESIGN.md#surfaces)。插件通过 Manifest 贡献 `navigator` 和 `island` 等视图，宿主按当前窗格和可用性装配。左边唯一的目录只列眼前页面所属的插件，内容来自插件声明的[目录动作](PLUGIN-DEVELOPMENT.md#workbench-directory)，由工作台画成一列文字，主页面布局由插件选择。[发布与引用](../../specs/product-experience-polish/spec.md#workbench-directory)不在右边那一列：个人空间在目录里挑，从输入框那一行的「待发布」发出去，项目的引用在目录里单独一组（[决定 105](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-105)）。底栏与输入归属见下节。
 
 ### 底栏与统一输入（页面全局）
 

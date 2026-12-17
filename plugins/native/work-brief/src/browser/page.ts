@@ -1,4 +1,5 @@
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { codeOf, createFailureToast, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BriefPage, BriefPageState, WorkBriefHost } from "./types.js";
 
@@ -19,11 +20,8 @@ const VERSIONS: Readonly<Record<string, number>> = {
   "work-brief.next.set": 1,
 };
 
-export const failureOf = (error: unknown) => error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };
-export const isAbort = (error: unknown) => error instanceof Error && error.name === "AbortError";
-
 function initialState(): BriefPageState {
-  return { loading: true, briefId: null, error: "", head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
+  return { loading: true, briefId: null, error: null, head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
     old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "" };
 }
 
@@ -46,6 +44,7 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
   toasts.setAttribute("aria-live", "polite");
   root.appendChild(toasts);
   scope.own(() => { style.remove(); toasts.remove(); });
+  const showFailureToast = createFailureToast(root, scope);
   let timer: ReturnType<typeof setTimeout> | undefined;
   let resumeRefresh: (() => void) | undefined;
   const page: BriefPage = {
@@ -68,13 +67,18 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
       if (version === undefined) throw new Error(`unknown action ${capability}`);
       try { return await host.invokeAction<O>({ capability_id: capability }, input); }
       catch (error) {
-        const failure = failureOf(error);
-        const answer = failure.body as { details?: Record<string, unknown> } | undefined;
-        if (answer?.details) Object.assign(failure, { details: answer.details });
-        // A refusal for who-may-read reasons is said as the platform says it; a missing answer is said plainly.
-        const refusal = host.readRefusal(failure.status ?? 0, failure.code);
-        if (refusal) failure.message = refusal;
-        else if (failure.status === 0) failure.message = uiText.text("work-brief.error.no-answer");
+        if (error && typeof error === "object" && !isAbort(error)) {
+          const failure = error as Partial<UiRequestFailure> & { details?: Record<string, unknown> };
+          const answer = failure.body as { details?: Record<string, unknown> } | undefined;
+          if (answer?.details) Object.assign(failure, { details: answer.details });
+          // A refusal for who-may-read reasons is said as the platform says it; an unreachable service is said plainly without hiding an unknown write outcome.
+          const status = statusOf(error), code = codeOf(error);
+          const refusal = host.readRefusal(status ?? 0, code);
+          if (refusal) failure.message = refusal;
+          else if (status === 0 && code !== "ui_host.outcome_unknown" && stepOf(error) !== "check_result") {
+            failure.message = uiText.text("work-brief.error.no-answer");
+          }
+        }
         throw error;
       }
     },
@@ -84,14 +88,9 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
       timer = setTimeout(() => { toasts.innerHTML = ""; }, failed ? 6000 : 2600);
     },
     failure(error: unknown, steps?: UiFailureSteps) {
-      toasts.innerHTML = renderToast({ message: "", tone: "danger" });
-      const words = toasts.querySelector<HTMLElement>("[data-slot=toast] > span");
-      if (words) molisWorkRequest.show(words, error, uiText.text("work-brief.error.failed"), steps);
-      // Held while pointed at or focused, as the platform's toast is, so its step never leaves from under the pointer.
-      const toast = toasts.firstElementChild;
-      const later = () => { timer = setTimeout(() => { if (toast?.matches(":hover, :focus-within")) later(); else toasts.innerHTML = ""; }, 8000); };
       clearTimeout(timer);
-      later();
+      toasts.innerHTML = "";
+      showFailureToast(error, uiText.text("work-brief.error.failed"), steps);
     },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {

@@ -46,7 +46,7 @@
     "workbench.assistant-send.received": "Delivered",
     "workbench.assistant-board.open-plugin": "Open in {plugin}",
     "workbench.assistant-board.tasks": "Tasks",
-    "workbench.assistant-board.talk": "Conversation",
+    "workbench.assistant-board.talk": "Chat",
     "workbench.assistant-board.tabs": "Conversation and tasks",
     "workbench.assistant-board.path": "Task path",
     "workbench.assistant-board.close": "Close “{task}”",

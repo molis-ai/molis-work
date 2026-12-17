@@ -50,6 +50,11 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   const layout = await evaluate<number[]>("size()");
   assert.equal(layout[2], 400);
   assert.ok(layout[4]! > layout[0]! + layout[3]!);
+  assert.equal(await evaluate(`(() => {
+    const first = one('.assistant-thread [data-round]').getBoundingClientRect();
+    const task = row('prep').getBoundingClientRect();
+    return first.width > 0 && task.width > 0 && first.top < task.bottom && first.bottom > task.top;
+  })()`), true, "a short conversation starts alongside the first task when the board gives the panel its height");
   assert.deepEqual(await evaluate("['prep','p1','build+','b1','final','q1'].map(id=>!!row(id))"), [true, false, true, false, true, false]);
   await evaluate("row('build+').focus()");
   await click('[data-task="build+"]');
@@ -118,6 +123,19 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
     await click(".mw-task-glance");
     await waitFor("one('.assistant-main .mw-tasks')?.offsetWidth");
     assert.equal(await evaluate("one('.assistant-main').scrollWidth <= one('.assistant-main').clientWidth && row('c').getBoundingClientRect().right <= innerWidth"), true);
+    assert.equal(await evaluate(`(() => {
+      const group = one('.assistant-records').getBoundingClientRect();
+      const active = one('.assistant-records [data-current]'), tab = active.querySelector('[role=tab]');
+      const bounds = active.getBoundingClientRect();
+      return tab.scrollWidth <= tab.clientWidth && bounds.left >= group.left && bounds.right <= group.right;
+    })()`), true, "the tasks label and close button stay visible at " + width);
+    // Earlier task records are still open. Reach both ends of the scrollable strip.
+    await evaluate("one('.assistant-records [data-current] [role=tab]').focus()");
+    await command("Input.dispatchKeyEvent", { type:"rawKeyDown", key:"Home", code:"Home", windowsVirtualKeyCode:36 }, sessionId);
+    await waitFor("document.activeElement === one('.assistant-records [role=tab]')");
+    assert.equal(await evaluate("one('.assistant-records [role=tab]').getBoundingClientRect().left >= one('.assistant-records').getBoundingClientRect().left"), true);
+    await command("Input.dispatchKeyEvent", { type:"rawKeyDown", key:"End", code:"End", windowsVirtualKeyCode:35 }, sessionId);
+    await waitFor("one('.assistant-main .mw-tasks')?.offsetWidth && document.activeElement === one('.assistant-records [data-current] [role=tab]')");
     await click(".assistant-records [data-current] [data-record-close]");
     await waitFor("one('.mw-task-glance')?.offsetWidth");
     assert.equal(await evaluate("document.activeElement === one('.mw-task-glance')"), true);
@@ -147,7 +165,7 @@ test("CUI-20: task states fit the project side column or open in place when spac
   assert.deepEqual(await evaluate(`[${where}.previousElementSibling.matches('.assistant-round'),
     ${where}.querySelector('.work-reply-placed-where').innerText, ${where}.querySelector('[data-place-change]').checkVisibility()]`),
     [true, "新事件「核对订单」", true]);
-  for (const width of [1440, 1280, 1024, 960]) {
+  for (const width of [1440, 1280, 1024, 960, 390, 320]) {
     await setViewport(width, 780);
     // Two sizes can both be split. Let this resize reach the layout before checking the new right edge.
     await evaluate("new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
@@ -166,6 +184,12 @@ test("CUI-20: task states fit the project side column or open in place when spac
     } else {
       await click(".mw-task-glance");
       await waitFor("one('.assistant-main .mw-tasks')?.offsetWidth");
+      assert.equal(await evaluate(`(() => {
+        const strip = one('.assistant-records');
+        const tabs = [...strip.querySelectorAll('[role=tab]')];
+        return tabs.length === 2 && one('.assistant-records [role=tab]').getBoundingClientRect().left >= strip.getBoundingClientRect().left
+          && tabs.every(tab => tab.offsetWidth && tab.scrollWidth <= tab.clientWidth) && strip.scrollWidth <= strip.clientWidth;
+      })()`), true, "the conversation and board fit together before opening more records at " + width);
     }
     assert.equal(await evaluate(`(() => {
       const note = row('c').querySelector('.mw-task-line__note'), tasks = note.closest('.mw-tasks');
@@ -176,6 +200,26 @@ test("CUI-20: task states fit the project side column or open in place when spac
       await waitFor("one('.mw-task-glance')?.offsetWidth && document.activeElement === one('.mw-task-glance')");
     }
   }
+});
+
+test("CUI-19: retiring a board keeps a sentence selected while the two columns were aligned", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t);
+  if (!browser) return;
+  const { evaluate, waitFor } = browser;
+  await evaluate(tasks);
+  await evaluate("board(2)");
+  await waitFor("row('c')?.offsetWidth && one('[data-assistant-thread]').dataset.follow === 'following'");
+  const start = await evaluate<number>(`(() => {
+    window.quote = one('[data-assistant-thread] .assistant-msg--user');
+    getSelection().selectAllChildren(quote);
+    return quote.getBoundingClientRect().top;
+  })()`);
+  await waitFor("one('[data-assistant-thread]').dataset.follow === 'detached'");
+  await evaluate("board(3,[])");
+  await waitFor("!one('[data-with-board]')");
+  assert.equal(await evaluate("getSelection().toString() === quote.textContent"), true);
+  const end = await evaluate<number>("new Promise(resolve => requestAnimationFrame(() => resolve(quote.getBoundingClientRect().top)))");
+  assert.ok(Math.abs(end - start) < 2, JSON.stringify({ start, end }));
 });
 
 test("A board arriving or clearing does not move a sentence being selected", { timeout: 90_000 }, async t => {

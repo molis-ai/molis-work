@@ -22,8 +22,8 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     const row = rows[start];
     return { top: thread.scrollTop, run: row?.dataset.round, offset: row && row.getBoundingClientRect().top - edge };
   };
-  // A short transcript is bottom-aligned. Merely releasing scrollTop still lets the spare space
-  // above the first sentence disappear when a reply arrives. Preserve it once, at hand-off.
+  // Capture the actual lead, including zero when reading beside a board.
+  // Otherwise opening or retiring the board can move a selected sentence.
   const align = (state: ScrollFollower["state"]) => {
     if (state === "following") {
       thread.style.removeProperty("--reading-lead");
@@ -35,9 +35,8 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     // Measure once against the actual containing block. The dock can change height while
     // the person is reading, and switches between absolute and fixed placement on resize.
     const height = panel.offsetHeight, extent = height + parseFloat(getComputedStyle(panel).bottom);
-    const lead = !thread.scrollTop && thread.scrollHeight <= thread.clientHeight
-      ? parseFloat(getComputedStyle(thread, "::before").marginTop) : 0;
-    if (lead > 0) {
+    if (!thread.scrollTop && thread.scrollHeight <= thread.clientHeight) {
+      const lead = parseFloat(getComputedStyle(thread, "::before").marginTop);
       thread.style.setProperty("--reading-lead", lead + "px");
       // Only the unused part can give way. A tall draft still has to leave a readable conversation.
       panel.style.setProperty("--reading-content", height - lead + "px");

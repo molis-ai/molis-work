@@ -174,11 +174,11 @@ const CRAFT_BAR_STYLES = `
   /* The body: the conversation, then the information. Where there is no room beside, the second lies over the first when asked for. */
   ${ASSIST} .assistant-body { position: relative; flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   ${ASSIST} .assistant-panel[data-layout="split"] .assistant-body { grid-template-columns: minmax(0, 1fr) var(--assistant-side-w, 304px); }
-  ${ASSIST} :is(.assistant-main, .assistant-side) { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 20px; background: var(--popover); box-shadow: var(--lift-3); }
+  ${ASSIST} :is(.assistant-main, .assistant-side) { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-dialog); background: var(--popover); box-shadow: var(--lift-3); }
   ${ASSIST} .assistant-main { position: relative; }
   /* It never sets the conversation's height (POLISH-17: the height follows what was said): its own content scrolls inside it. */
   ${ASSIST} .assistant-side { --sidebg: var(--popover); container: info-col / size; gap: 8px; padding: 12px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
-  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { position: absolute; z-index: 4; inset: 50px 0 0; display: none; box-shadow: inset 0 1px 0 var(--line); border-radius: 0 0 20px 20px; }
+  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { position: absolute; z-index: 4; inset: 50px 0 0; display: none; box-shadow: inset 0 1px 0 var(--line); border-radius: 0 0 var(--r-dialog) var(--r-dialog); }
   ${ASSIST} .assistant-panel[data-layout="drawer"]:is([data-side="open"]) .assistant-side, ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side:not([data-info="info"]) { display: flex; }
   /* The column's tabs (.zt): 信息, then the three lists with their counts, words on the column's own ground; the chosen one is a
      white pill. ← → move between them. */
@@ -542,8 +542,10 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
   ${ASSIST} .assistant-round-time::before, ${ASSIST} .assistant-round-time::after { content: ""; flex: 1; height: 1px; background: var(--line); }
   /* The conversation: the person's words on the right, the Host's in the middle, the answer as text, what it did as quiet lines. */
-  ${ASSIST} .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 24px 22px 16px; font-size: 13px; line-height: 1.7; overscroll-behavior: contain; }
-  /* What was said stands on the input (helm.html .pz .lv-b): a short conversation leaves its room above, not under. */
+  ${ASSIST} .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 22px 20px; font-size: var(--type-body-size); line-height: 1.7; overscroll-behavior: contain; }
+  /* A short conversation rests on the input. With a board, both columns start
+     under their own heading (whole-product .cv.tbd). A paused reader's lead wins. */
+  ${ASSIST} .assistant-panel[data-with-board] { --reading-lead: 0px; }
   ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
   ${ASSIST} .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
   ${ASSIST} .assistant-empty[hidden] { display: none; }
@@ -557,7 +559,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
   ${ASSIST} .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
   ${ASSIST} .assistant-msg { max-width: 100%; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-msg--user { justify-self: end; max-width: 76%; padding: 7px 12px; border-radius: 12px; background: var(--control-fill, var(--nav-active)); color: var(--ink); white-space: pre-wrap; }
+  ${ASSIST} .assistant-msg--user { justify-self: end; max-width: 84%; padding: 10px 16px; border-radius: 16px 16px 4px 16px; background: var(--control-fill); color: var(--ink); white-space: pre-wrap; }
   ${ASSIST} .assistant-msg--assistant { max-width: 94%; color: var(--ink); }
   ${ASSIST} .assistant-msg--note { font-size: 12px; color: var(--muted); }
   ${ASSIST} .assistant-msg--host { justify-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
@@ -763,9 +765,10 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   @keyframes craft-sheet-in { from { opacity: 0; transform: translateX(48px); } to { opacity: 1; transform: none; } }
   ${renderMenuMotion(PAGES)}
   ${PAGES} :is(.mw-menu, .plugin-market-project-popover) { border: 0; border-radius: var(--r-card); box-shadow: var(--lift-3); }
-  /* Dark reads as three layers: whatever floats (menus, popovers, dialogs, the Assistant panel) sits a step above the
-     work surface on --popover, edged by the light ring in its lift rather than by a darker shadow. */
-  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, ${CENTRED_DIALOG}, dialog.mw-sheet, .assistant-panel) { background-color: var(--popover); }
+  /* The Assistant's two floating surfaces each carry their own lift.
+     Leave the gap between them and their rounded corners transparent. */
+  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, ${CENTRED_DIALOG}, dialog.mw-sheet) { background-color: var(--popover); }
+  html[data-resolved-theme="dark"] ${ASSIST} .assistant-panel :is(.assistant-msg--user, .mw-record-tab[data-current]) { background: var(--nav-active); }
   ${PAGES} .mw-menu :is([role="menuitem"], [role="option"], button) { transition: background-color 130ms var(--ease-quint), color 130ms var(--ease-quint); }
 
   /* The Workbench's toast element is the one toast (.mw-toast, primitives) kept on the page: shown by is-visible, it rises in

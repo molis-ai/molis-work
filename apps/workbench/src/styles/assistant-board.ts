@@ -4,7 +4,6 @@ const PANEL = "html body [data-assistant-island] .assistant-panel";
 export const ASSISTANT_BOARD_STYLES = `
   ${PANEL}[data-personal-thread] :is(.work-lists,.work-place-card,.info-tabs [data-info-tab]:not([data-info-tab=info])) { display:none }
   ${PANEL}[data-personal-thread] .assistant-side:not([data-details], [data-task-list]) .info-pane { display:flex }
-  ${PANEL}[data-personal-thread] .assistant-side { background:var(--popover); border:none }
   ${PANEL}[data-personal-thread] .assistant-head { box-shadow:none }
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-body { grid-template-columns:minmax(0,1fr) }
   ${PANEL}[data-personal-thread][data-layout=drawer] .assistant-side:not([data-details]) .info-context { display:flex }
@@ -17,8 +16,9 @@ export const ASSISTANT_BOARD_STYLES = `
   ${PANEL}[data-with-board] .assistant-strip:not(:has(.assistant-strip-actions button:not([hidden]))),
   ${PANEL} .assistant-side[data-details] :is(.assistant-board-tabs,.assistant-board),
   ${PANEL} .assistant-side[data-task-list] .info-pane { display:none }
-  .assistant-board { flex:1; min-height:0; padding:0 12px 12px 16px; overflow:auto; overscroll-behavior:contain }
+  .assistant-board { flex:1; min-height:0; padding:4px 8px 8px 14px; overflow:auto; overscroll-behavior:contain }
   .assistant-board-tabs,.assistant-record-path { flex:none; min-width:0 }
+  .assistant-board-tabs { margin:-2px 4px 2px }
   .assistant-board-glance { min-width:0; max-width:100% }
   .assistant-board-glance .mw-task-glance { width:100% }
   /* Share a narrow line between the name and the exceptions. A long list
@@ -33,12 +33,11 @@ export const ASSISTANT_BOARD_STYLES = `
   /* The title gives its place to the local tabs. Keep the window controls in reach even at 320px. */
   ${PANEL} [data-record-tabs] :is(.assistant-head-title,.assistant-head-note,.assistant-head-mark),
   ${PANEL} :is(.assistant-records,.assistant-record-message,.assistant-record-path):empty { display:none }
-  ${PANEL} [data-record-tabs] { padding-inline-start:10px }
-  .assistant-records { flex:1; min-width:0; overflow:auto hidden; scrollbar-width:none; padding:4px }
-  .assistant-records .mw-record-tab { min-width:min(96px,88%); max-width:min(160px,100%) }
-  .assistant-records .mw-record-tab:first-child { min-width:auto }
-  .assistant-records .mw-record-tab .mw-record-tab__close { margin-inline-start:0 }
-  .assistant-records .mw-record-tab button[role=tab] { flex:1 }
+  ${PANEL} [data-record-tabs] { padding-inline:8px; gap:4px }
+  .assistant-records { flex:1; min-width:0; overflow:auto hidden; scrollbar-width:none; padding:4px 2px }
+  .assistant-records .mw-record-tab { flex:none; max-width:min(160px,100%) }
+  .assistant-records .mw-record-tab .mw-record-tab__close { margin-inline:0 }
+  .assistant-records .mw-record-tab[data-current] button[role=tab]:not(:only-child) { padding-inline-end:0 }
   .assistant-record-path,.assistant-record-message { margin:0 20px }
   .assistant-record-message { font-size:13px; color:var(--muted); padding-block:12px }
   ${PANEL}:is([data-record=board],[data-record=child],[data-record=missing]) .assistant-thread,
@@ -63,6 +62,7 @@ export const ASSISTANT_BOARD_STYLES = `
   .assistant-task-input .mw-subtask__composer .mw-composer { box-shadow:var(--lift-2) }
   @media(max-width:760px),(pointer:coarse) {
     .assistant-board .mw-task-line:is(button),.assistant-board-glance .mw-task-glance,.assistant-board-ring { min-height:44px }
+    .assistant-records .mw-record-tab > button[role=tab] { padding-inline:5px }
     .assistant-records .mw-record-tab > .mw-record-tab__close { width:32px; height:36px }
     .assistant-record-path,.assistant-record-message { margin-inline:12px }
   }

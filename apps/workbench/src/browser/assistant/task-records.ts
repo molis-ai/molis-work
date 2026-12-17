@@ -73,7 +73,8 @@ export function taskRecords({ session, host, workKind, island, panel, thread, sa
     head.toggleAttribute("data-record-tabs", !!html);
     const active = activeTab();
     if (focused) active?.focus({ preventScroll: true });
-    active?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // The close target belongs to this tab, including when the strip scrolls on a phone.
+    active?.closest(".mw-record-tab")?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
   const readEarlier = async (run: string) => {
     if (loading === run) return;

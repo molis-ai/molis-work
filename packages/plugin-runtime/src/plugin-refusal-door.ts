@@ -43,6 +43,17 @@ export function refusalFromAvailability(state: Extract<ActionAvailability, { ava
 }
 
 /**
+ * Copy the door's plugin ownership and attribution onto a rebuilt refusal (e.g. `assistantFailure`) so a non-`ActionError`
+ * coded object raised by a plugin never loses `isPluginRaised` or `refusingActivation`.
+ */
+export function copyPluginRefusalOrigin<E extends object>(source: unknown, target: E): E {
+  if (isPluginRaised(source)) fromPluginCode.add(target);
+  const activation = refusingActivation(source);
+  if (activation) refusedBy.set(target, activation);
+  return target;
+}
+
+/**
  * A failure the platform raised itself around a plugin's call — the extension host's "this plugin is not answering" — whose words are the
  * Host's own: it passes the plugin's door as it is. Only Host code holds this; a plugin's code in the extension process cannot reach it.
  */
@@ -64,7 +75,7 @@ export function isOwnedRefusal(failure: unknown): boolean {
  * words when the plugin lets it through. Only the Host wraps its own clients; a plugin cannot vouch for what it raises itself.
  */
 export function platformClient<T extends object>(client: T): T {
-  const vouch = (error: unknown): unknown => error instanceof ActionError ? platformRefusal(error) : error;
+  const vouch = (error: unknown): unknown => error instanceof ActionError && !isPluginRaised(error) ? platformRefusal(error) : error;
   const wrapped = Object.fromEntries(Object.entries(client).map(([name, value]) => [name, typeof value !== "function" ? value
     : (...args: unknown[]) => {
       try {

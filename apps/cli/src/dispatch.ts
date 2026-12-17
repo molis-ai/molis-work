@@ -1,4 +1,13 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import {
+  ACTION_ERROR_CODE,
+  ACTION_ERROR_TEXT_KEYS,
+  ActionError,
+  isActionErrorKind,
+  isPlatformTextKey,
+  platformErrorKind,
+  type ActionErrorKind,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { cliText, printV1Help } from "./protocol.js";
 
 export interface CliCommandPorts {
@@ -12,6 +21,38 @@ export interface CliCommandPorts {
 
 const HELP_COMMANDS = "molis-work install | molis-work service <operation> | molis-work uninstall | molis-work plugin <operation> | molis-work home snapshot | molis-work v1 <operation>";
 const AVAILABLE_COMMANDS = "install, service <operation>, uninstall, plugin <operation>, home snapshot, v1 <operation>";
+/** Shared with `@molis-ai/molis-work-plugin-sdk`'s `responseWords`: localized words already chosen by the Host exit for a forwarded failure. */
+const RESPONSE_WORDS = Symbol.for("molis.work.responseWords");
+
+function forwardedResponseWords(error: unknown): string | undefined {
+  const words = error && typeof error === "object" ? (error as Record<symbol, unknown>)[RESPONSE_WORDS] : undefined;
+  return typeof words === "string" && words.length > 0 ? words : undefined;
+}
+
+function cliErrorKind(error: unknown): ActionErrorKind {
+  if (typeof error !== "object" || error === null) return "internal";
+  const { code, message, kind } = error as { code?: unknown; message?: unknown; kind?: unknown };
+  const coded = code === TEAM_POLICY_DENIED || (typeof code === "string" && ACTION_ERROR_CODE.test(code));
+  if (!coded || typeof message !== "string") return "internal";
+  if (isActionErrorKind(kind)) return kind;
+  if (code === TEAM_POLICY_DENIED) return "forbidden";
+  return platformErrorKind(code) ?? "invalid";
+}
+
+/**
+ * Resolve CLI failure copy without leaking raw uncoded `Error.message` (C-02 / Decision 97):
+ * 1. Already-localized words forwarded from a running Host exit (`responseWords`, including plugin dictionary words).
+ * 2. Platform dictionary key (`isPlatformTextKey`), rendered via `cliText`.
+ * 3. Shared refusal sentence for the failure's kind (`common.error.internal` for uncoded errors).
+ */
+function cliErrorMessage(error: unknown): string {
+  const given = forwardedResponseWords(error);
+  if (given) return given;
+  if (error instanceof ActionError && error.text_key && isPlatformTextKey(error.text_key)) {
+    return cliText(error.text_key, error.text_args);
+  }
+  return cliText(ACTION_ERROR_TEXT_KEYS[cliErrorKind(error)]);
+}
 
 export async function dispatchCli(args: string[], ports: CliCommandPorts): Promise<number> {
   try {
@@ -32,9 +73,7 @@ export async function dispatchCli(args: string[], ports: CliCommandPorts): Promi
     }
     return await ports.v1(args.slice(1));
   } catch (error) {
-    const message = error instanceof ActionError && error.text_key ? cliText(error.text_key, error.text_args)
-      : error instanceof Error ? error.message : String(error);
-    console.error(cliText("workbench.cli.error-prefix", { message }));
+    console.error(cliText("workbench.cli.error-prefix", { message: cliErrorMessage(error) }));
     return 1;
   }
 }

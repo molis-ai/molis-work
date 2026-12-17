@@ -1,6 +1,6 @@
 {
   "revision": "79e7ff4b6f67834fda280625a954b8d05d5103e7",
-  "generatedAt": "2026-12-17T17:52:27Z",
+  "generatedAt": "2026-12-17T18:00:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10264,6 +10264,10 @@
     {
       "number": 3366,
       "title": "fix(plugins): align Group A native plugins and probe-plugin with 104-2 failure, abort, cleanup, and Decision 97 rules"
+    },
+    {
+      "number": 3367,
+      "title": "fix(decision-63): close window-inactive desaturation and single-slot NUX queue"
     }
   ]
 }

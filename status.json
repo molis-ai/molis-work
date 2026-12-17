@@ -1,6 +1,6 @@
 {
   "revision": "14419724f76a824299ed36e20f1f366f10aec4be",
-  "generatedAt": "2026-12-17T18:18:13Z",
+  "generatedAt": "2026-12-17T19:39:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6647,15 +6647,17 @@
         "3349",
         "3350",
         "3355",
-        "3365"
+        "3365",
+        "3370"
       ],
       "openPrs": [
         "3355",
-        "3365"
+        "3365",
+        "3370"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3355 codex/129-2-deliver-schedule、#3365 codex/129-2-deliver-reading-v2。此前Cognia 从目录直达资料并保留返回位置、筛选和勾选。余下插件主视图、设置页、弹层、清理和整体验收待完成。",
+      "note": "开放 PR：#3355 codex/129-2-deliver-schedule、#3365 codex/129-2-deliver-reading-v2、#3370 codex/129-2-deliver-surface-scale。此前Cognia 从目录直达资料并保留返回位置、筛选和勾选。余下插件主视图、设置页、弹层、清理和整体验收待完成。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

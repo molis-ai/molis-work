@@ -6,8 +6,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { artifactOriginalsDirectory } from "@molis-ai/molis-work-module-artifacts";
 import { partitionRoot, projectOutputDirectoryPath } from "@molis-ai/molis-work-module-projects";
-import { ASSET_BLOBS_DIRECTORY, openAssetBlobStore, OWNER_FILES_DIRECTORY, ownerFilesBase } from "@molis-ai/molis-work-storage";
+import { ASSET_BLOBS_DIRECTORY, ASSET_STAGING_DIRECTORY, openAssetBlobStore, OWNER_FILES_DIRECTORY, ownerFilesBase } from "@molis-ai/molis-work-storage";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
+import { attachmentFilesByOwner } from "./material-attachments.js";
 import { bytesIn } from "./path-bytes.js";
 import { isPersonalSpace } from "./personal-space.js";
 import { keptPluginDeclarations } from "./plugin-directory.js";
@@ -41,12 +42,12 @@ async function isThere(home: string, path: string, kind: "folder" | "file"): Pro
  * partition library is opened and no project wakes up. `home` is the Home's real path.
  */
 export async function measureStorageUse(home: string, partitions: ReturnType<typeof projectSyncCatalog>, signal?: AbortSignal): Promise<WebStorageUse> {
-  const fixed = openAssetBlobStore(home).bytesByOwner(), declarationOf = keptPluginDeclarations(home);
+  const fixed = openAssetBlobStore(home).bytesByOwner(), attached = attachmentFilesByOwner(home), declarationOf = keptPluginDeclarations(home);
   const fixedBytes = (rows: typeof fixed) => rows.reduce((total, row) => total + row.bytes, 0);
   // Fixed versions are counted from their rows, which say whose they are. A signed-out Home also holds the signed-in accounts' own Homes.
   const counted = new Set([ASSET_BLOBS_DIRECTORY, ACCOUNT_SPACES_DIRECTORY, TEAM_REPLICAS_DIRECTORY].map(name => join(home, name)));
   /** What the paths take without what was counted before; from here on they are counted, so every file is in exactly one number. */
-  const measure = async (kind: "folder" | "file", ...paths: string[]): Promise<number | null> => {
+  const measure = async (kind: "folder" | "file", paths: readonly string[]): Promise<number | null> => {
     try {
       let total = 0;
       for (const path of paths) if (await isThere(home, path, kind)) total += await bytesIn(path, { signal, except: counted });
@@ -58,36 +59,40 @@ export async function measureStorageUse(home: string, partitions: ReturnType<typ
       for (const path of paths) counted.add(path);
     }
   };
+  const sum = (one: number | null, other: number | null) => one === null || other === null ? null : one + other;
   const namesIn = async (folder: string): Promise<string[] | null> => {
     try { return await isThere(home, folder, "folder") ? await readdir(folder) : []; } catch { return null; }
   };
 
   const measured: WebPartitionStorageUse[] = [];
   for (const { project_id: id, display_name: title, recycled } of partitions) {
-    const root = partitionRoot(home, id), kept = fixed.filter(row => row.partition_id === id);
+    const root = partitionRoot(home, id), kept = fixed.filter(row => row.partition_id === id), brought = attached.filter(row => row.partition_id === id);
+    const broughtTo = (mine: (pluginId: string) => boolean) => measure("file", brought.filter(row => mine(row.plugin_id)).map(row => row.path));
     const libraries = await namesIn(join(root, PLUGIN_LIBRARIES_DIRECTORY)), files = await namesIn(join(root, OWNER_FILES_DIRECTORY));
     const pluginIds = new Set([...(libraries ?? []).filter(name => name.endsWith(".db")).map(name => name.slice(0, -".db".length)),
-      ...files ?? [], ...kept.map(row => row.owner)].filter(isPluginUuid));
+      ...files ?? [], ...kept.map(row => row.owner), ...brought.map(row => row.plugin_id)].filter(isPluginUuid));
     const plugins: WebPluginStorageUse[] = [];
     for (const pluginId of [...pluginIds].sort()) {
       const declaration = declarationOf(pluginId), library = join(root, pluginLibraryPath(pluginId));
       plugins.push({
         plugin_id: pluginId,
         title: declaration ? pluginDisplayName(declaration.manifest, declaration.text) : null,
-        data: await measure("file", ...LIBRARY_FILES.map(suffix => library + suffix)),
-        files: await measure("folder", ownerFilesBase(root, pluginId)),
+        data: await measure("file", LIBRARY_FILES.map(suffix => library + suffix)),
+        files: sum(await measure("folder", [ownerFilesBase(root, pluginId)]), await broughtTo(id => id === pluginId)),
         fixed: fixedBytes(kept.filter(row => row.owner === pluginId)),
       });
     }
-    const rest = await measure("folder", root, artifactOriginalsDirectory(home, id));
+    // The Assistant is no plugin and keeps what it was given, whichever project the work is in, under the personal space.
+    const rest = sum(await measure("folder", [root, artifactOriginalsDirectory(home, id)]), await broughtTo(pluginId => !isPluginUuid(pluginId)));
     measured.push({
       partition_id: id, title, personal: isPersonalSpace({ project_id: id }), recycled, plugins,
       // Where the plugins' folders cannot be listed, what is theirs and what is the platform's cannot be told apart.
       platform: libraries && files && rest !== null ? rest + fixedBytes(kept.filter(row => !isPluginUuid(row.owner))) : null,
-      outputs: await measure("folder", projectOutputDirectoryPath(join(home, "outputs"), id)),
+      outputs: await measure("folder", [projectOutputDirectoryPath(join(home, "outputs"), id)]),
     });
   }
-  const listed = new Set(partitions.map(partition => partition.project_id)), rest = await measure("folder", home);
+  // A version still being written is staged among the fixed ones, and no row names it yet.
+  const listed = new Set(partitions.map(partition => partition.project_id)), rest = await measure("folder", [home, join(home, ASSET_STAGING_DIRECTORY)]);
   return { partitions: measured, shared: rest === null ? null : rest + fixedBytes(fixed.filter(row => !listed.has(row.partition_id))) };
 }
 

@@ -19,6 +19,8 @@ import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-d
  */
 export const ASSET_BLOBS_DIRECTORY = "blobs";
 const STAGING = ".staging";
+/** Where a write puts its bytes first: until it is done no row names them. */
+export const ASSET_STAGING_DIRECTORY = join(ASSET_BLOBS_DIRECTORY, STAGING);
 /** A staged file this old belongs to a write that was cut short, not to one still running. */
 const STAGING_LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const READ_CHUNK_BYTES = 64 * 1024;

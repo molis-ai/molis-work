@@ -10,6 +10,11 @@ const DESCRIBE = `node => node ? node.tagName.toLowerCase() + (node.id ? '#' + n
  * (a line shown above the target, a row sliding in, a layout settling after a viewport change), so it checks the target is still
  * where it was measured and is what is under the point. It returns null when it is, with a recorder armed for `pressLanding`;
  * otherwise what is wrong, naming what is there instead, so the caller measures again.
+ *
+ * The page can move even after this check, before the press arrives (a reply ending shrinks the composer and the conversation above
+ * it drops 65px: WLN-32 on a loaded runner). A press that reaches another element is held back whole, its pointer and mouse events
+ * and its click alike, on the window's capture: the page's own listeners never see it (only one the page put there first would),
+ * focus stays where it was, and the caller measures again.
  */
 export function armPress(selector: string, box: PressBox): string {
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
@@ -25,19 +30,24 @@ export function armPress(selector: string, box: PressBox): string {
     const hit = document.elementFromPoint(${x}, ${y});
     if (!element.contains(hit)) return 'at (' + ${Math.round(x)} + ', ' + ${Math.round(y)} + ') is ' + describe(hit);
     const probe = { landed: undefined };
+    const hold = event => { if (event.isTrusted && probe.landed) { event.preventDefault(); event.stopImmediatePropagation(); } };
     const record = event => { if (event.isTrusted && probe.landed === undefined) probe.landed = element.contains(event.target)
       // The target re-rendered between the check and the press: what replaced it counts, another element matching the selector does not.
-      || (!element.isConnected && event.target.closest?.(${JSON.stringify(selector)})) ? null : describe(event.target); };
-    document.addEventListener('pointerdown', record, true);
-    globalThis.__testKitPress = { probe, stop: () => document.removeEventListener('pointerdown', record, true) };
+      || (!element.isConnected && event.target.closest?.(${JSON.stringify(selector)})) ? null : describe(event.target); hold(event); };
+    // Ahead of the page's capture listeners on the document (a menu that closes on a press outside it). A held pointerdown sends no
+    // mousedown, so nothing takes focus; the rest of the press is held as it comes.
+    const rest = ['mousedown', 'pointerup', 'mouseup', 'click'];
+    window.addEventListener('pointerdown', record, true);
+    for (const type of rest) window.addEventListener(type, hold, true);
+    globalThis.__testKitPress = { probe, stop: () => { window.removeEventListener('pointerdown', record, true); for (const type of rest) window.removeEventListener(type, hold, true); } };
     return null;
   })()`;
 }
 
 /**
  * A page expression run after the press: null when the press reached the target (or went into a frame inside it, or the page it
- * opened replaced this one), otherwise the element it reached instead. A press on the wrong element has already acted, so the caller
- * fails here, naming that element, rather than letting a later wait time out.
+ * opened replaced this one), otherwise the element it reached instead, where it was held back. The caller measures again, and names
+ * that element when the last try still misses, rather than letting a later wait time out.
  */
 export const pressLanding = `(() => { const press = globalThis.__testKitPress; delete globalThis.__testKitPress; press?.stop();
   return press?.probe.landed ?? null; })()`;
@@ -51,5 +61,5 @@ export function pressReadLost(error: unknown): boolean {
     .test(error instanceof Error ? error.message : String(error));
 }
 
-/** How many times a target that is not where it was measured is measured again before the click fails, naming what is there. */
+/** How many times a target that is not where it was measured, or a press held back elsewhere, is measured again before the click fails, naming what is there. */
 export const PRESS_ATTEMPTS = 5;

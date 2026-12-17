@@ -377,10 +377,11 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
       if (elsewhere === null) {
         await command("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 }, sessionId);
         await command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 }, sessionId);
-        // A press that reached another element has already acted on it: fail now, naming it, not at a later wait.
+        // A press that reached another element was held back there (`armPress`): measure again; the last try names what it reached.
         const landed = await evaluate<string | null>(pressLanding).catch((error: unknown) => { if (pressReadLost(error)) return null; throw error; });
-        if (landed !== null) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
-        return;
+        if (landed === null) return;
+        if (attempt === PRESS_ATTEMPTS) throw new Error(`Click on ${selector} at (${Math.round(point.x)}, ${Math.round(point.y)}) landed on ${landed}`);
+        continue;
       }
       if (attempt === PRESS_ATTEMPTS) throw new Error(`Click target ${selector} kept moving away from where it was measured: ${elsewhere}`);
     }

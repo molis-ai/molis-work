@@ -420,8 +420,11 @@ export function createStrip(
       const focused = document.activeElement;
       chip.remove();
       shareTabStrip(scrollArea);
-      if (focused === chip || (focused === all && all.hidden))
-        strip.querySelector<HTMLElement>('[data-cover-close], .tab-item-trigger[aria-selected="true"]')?.focus();
+      if (focused !== chip && !(focused === all && all.hidden)) return;
+      const cover = strip.querySelector<HTMLElement>("[data-cover-close]");
+      const selected = scrollArea.querySelector<HTMLElement>('.tab-item-trigger[aria-selected="true"]');
+      const group = selected?.closest(".tab-group")?.querySelector<HTMLElement>('.tab-group-label, [data-tab-kind="plugin"] .tab-item-trigger');
+      [cover, selected, group, all, add].find((button) => button?.checkVisibility())?.focus();
     });
     if (undo) fragment.append(undo);
     if (workspace.state.solo?.paneId === pane.id)

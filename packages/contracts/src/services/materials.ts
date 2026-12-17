@@ -1,8 +1,11 @@
 import { defineErrorCodes, type ActionError } from "../platform/action-errors.js";
 import type { PluginManifest } from "../platform/plugin-manifest.js";
 import catalog from "./material-catalog.json" with { type: "json" };
+import { materialFormats, type MaterialDocumentFormat, type MaterialFormat, type MaterialType } from "./material-formats.js";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus } from "./conversation-attachments.js";
 
+export { documentExtensions, materialFormats, type MaterialAttachmentClass, type MaterialFormat, type MaterialType } from "./material-formats.js";
+export { CONVERSATION_ATTACHMENT_LIMITS } from "./conversation-attachments.js";
 export { CONVERSATION_ATTACHMENT_IMAGE_TYPES, type ConversationAttachment, type ConversationAttachmentContent, type ConversationAttachmentImageType, type MaterialCoverageStatus };
 
 /** Host extraction consumes already-authorized bytes, never an arbitrary filesystem path. */
@@ -86,7 +89,7 @@ export type MaterialWebsiteReader = (url: string, options?: { signal?: AbortSign
 export interface MaterialUpload { file_name: string; data_base64: string }
 export interface MaterialDocument {
   name: string;
-  format: "markdown" | "html" | "text" | "csv";
+  format: MaterialDocumentFormat;
   content: string;
   /** Semantic content has no stable page number; do not invent one for DOCX or archive entries. */
   coverage: Pick<MaterialExtraction["coverage"], "status" | "issues" | "truncated">;
@@ -109,23 +112,6 @@ export interface MaterialSourceContent {
   segments?: MaterialExtraction["segments"];
 }
 
-export type MaterialType = "text" | "data" | "html" | "pdf" | "image";
-export type MaterialAttachmentClass = "document" | "unparsed_sheet" | "unparsed_office";
-export interface MaterialFormat {
-  readonly extensions: readonly string[];
-  readonly extractor?: MaterialType;
-  readonly mime?: string;
-  readonly office?: string;
-  readonly document?: MaterialDocument["format"] | "word" | "archive";
-  readonly attachment?: MaterialAttachmentClass;
-  readonly linked_media?: boolean;
-  readonly editable_source?: boolean;
-  readonly skip_onboarding?: boolean;
-}
-
-// R8 catalog data: suffixes, MIME types and reader capabilities describe supported file formats.
-// Desktop embeds the same catalog to filter entries before reading bytes from a granted folder.
-export const materialFormats = catalog.formats as readonly MaterialFormat[];
 const byExtension = new Map(materialFormats.flatMap(format => format.extensions.map(ext => [ext, format] as const)));
 export function materialFormatOf(fileName: string): MaterialFormat | undefined {
   const suffix = /(?<=[^/\\])\.[^./\\]+$/u.exec(fileName)?.[0]?.toLowerCase();
@@ -135,8 +121,6 @@ export function materialFormatOf(fileName: string): MaterialFormat | undefined {
 export function materialTypeOf(fileName: string): MaterialType | null {
   return materialFormatOf(fileName)?.extractor ?? null;
 }
-
-export const documentExtensions = materialFormats.filter(format => format.document).flatMap(format => format.extensions);
 
 export type MaterialWalk = "material" | "workspace" | "mentions" | "linked";
 
@@ -259,14 +243,6 @@ export function codeRootFile(path: string): boolean {
  * for that caller when a round shows it to the model. Nothing here is a 成果: an attachment never enters the 成果库.
  */
 export const CONVERSATION_ATTACHMENT_SUBJECT_KIND = "conversation_attachment";
-export const CONVERSATION_ATTACHMENT_LIMITS = {
-  /** A picture: what the model providers take in one image. */
-  image_bytes: 5 * 1024 * 1024,
-  /** A document read for its text (PDF, Office, text, a picture's words). */
-  document_bytes: 25 * 1024 * 1024,
-  /** A name as the person sees it. */
-  title_chars: 200,
-} as const;
 
 /** Pure JSON-serializable format tables derived from `material-catalog.json` for browser composer attachment preflight. */
 export interface ConversationAttachmentFormats {

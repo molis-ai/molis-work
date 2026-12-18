@@ -30,7 +30,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";
 import { codePackageServices, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // S-46 (PLIB-06, PLIB-08, 113-4 own partition libraries): a plugin given `services.database` reaches its own tables in its own partition
 // library and nothing else. Every statement runs under SQLite's native authorizer (`nativeSqliteOwnerBoundary`), which refuses schema

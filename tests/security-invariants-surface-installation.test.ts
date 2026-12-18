@@ -119,7 +119,7 @@ test("S-surface-composition SCS-16 moving onto the release's next package rechec
   const next = listedPackage<PluginDefinition>({ manifest: { ...manifest, name: `${manifest.name} (next)` }, start: async () => ({}) }, "b".repeat(64));
   const repository = new MemoryPluginRuntimeRepository();
   let sources = [dependency];
-  const assertPresentation = (candidate: typeof manifest) => {
+  const assertPresentation = (candidate: PluginManifest) => {
     const catalog = presentationCatalog([...(candidate.actions ?? []), ...sources], true);
     const problems = validatePresentationDeclaration(candidate, catalog);
     if (problems.length) throw new ActionError("plugin.declaration_invalid", problems.join(" "));

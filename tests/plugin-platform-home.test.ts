@@ -15,7 +15,7 @@ import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { uninstallConnectionServices } from "../apps/local-host/dist/connectors/oauth.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // W3-06 D0: the plumbing the Home-level services stand on. A plugin platform takes a position on its Home (the Home it can
 // reach in process, or `null`, which says it reaches none), and a Host can be given plugins that exist only for a test or a

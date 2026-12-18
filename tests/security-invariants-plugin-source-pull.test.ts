@@ -19,7 +19,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { libraryGit, publishLibrary, repositoryDns, RESEARCH_REVISION as REVISION } from "./fixtures/research-library.js";
 
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // FI-4 step 4c (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §10): a plugin's `services.sourcePull` pulls public
 // feeds through the platform's own transports, tells the plugin each evidence body's reference before the body is written, reads bodies back

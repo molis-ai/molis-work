@@ -27,7 +27,7 @@ import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home
 import { attentionEntryKey, attentionEntryOfKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // Batch 113 item 20: the partition's Attention is read from each owner — every installation that declares `attention.subjects` and holds
 // `attention:write` — and every row is checked again against what its owner declared; the person's Inbox is the kinds an owner declared

@@ -16,7 +16,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /**
  * Coding really starts under Plugin Runtime.

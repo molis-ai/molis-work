@@ -25,7 +25,7 @@ import { projectsProbe } from "./fixtures/plugin-projects.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 /** An offered action by the last part of its id (`notes.list` for `<plugin>.notes.list`): a code package's actions carry no `local_id`. */
 const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], name: string, input: unknown) => {

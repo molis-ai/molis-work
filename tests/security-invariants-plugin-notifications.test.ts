@@ -15,7 +15,7 @@ import type { PluginDefinition, PluginHostServices } from "@molis-ai/molis-work-
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 const notice = { key: "one", title: "A reminder", summary: "Read the result", body: "The result is ready." };
 

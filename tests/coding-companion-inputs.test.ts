@@ -16,7 +16,7 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "coding-companion-inputs-"));

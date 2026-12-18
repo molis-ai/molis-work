@@ -19,7 +19,7 @@ import { shownDiff } from "./diff-browser.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 // PG-062. Diff owns its words and its comparison. The page receives data and renders it in its own browser.
 
 const SOURCE = "ed2c566f-e8cf-4967-ab3d-74c8b30ce39b", ACTOR = "tester", HAN = /[一-鿿]/;

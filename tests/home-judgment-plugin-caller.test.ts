@@ -15,7 +15,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { runsOutsideSupervisors } from "./fixtures/outside-supervisors.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 type FunctionsHostOptions = NonNullable<NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"]>;
 const WRITE_RULE = { capability_id: "home.judgment.write" }, RECOMMENDATIONS = { capability_id: "home.recommendations.read" };

@@ -27,7 +27,7 @@ import { integrationPackage } from "./fixtures/home-upgrade-source.js";
 import { payloadOf } from "./fixtures/code-package.js";
 import { person } from "./fixtures/home-sandbox.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
-import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 
 // FI-4 step 4c-4 (S-97 provisional, specs/archive/repository-anti-corruption/slices/feed-inbox-runtime-plugins.md §12): `services.sourcePull.connector` lets a
 // plugin pull an account source through the Home's integration registry. The account is the one the person bound to the plugin's `per_record`

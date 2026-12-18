@@ -80,13 +80,13 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
   const { state } = page;
   const closed = item.status === "done" || item.status === "cancelled";
   const picked = state.picked.has(item.id);
-  const row = make("div", `mw-stage-item todo-row${state.selected && state.selected.id === item.id ? " is-selected" : ""}`);
+  // `is-current` marks the todo open beside the list. It is Todo's own class: the frame clears `.is-selected` rows' aria-selected
+  // when the shell returns to the list, and here aria-selected says which rows are picked.
+  const row = make("div", `mw-stage-item todo-row${state.selected && state.selected.id === item.id ? " is-current" : ""}`);
   row.dataset.todoRow = item.id;
-  row.dataset.todoId = item.id;
   row.dataset.todoStatus = item.status;
   row.setAttribute("role", "option");
   row.setAttribute("aria-selected", String(picked));
-  if (state.selected && state.selected.id === item.id) row.setAttribute("aria-current", "true");
   row.tabIndex = -1;
   // Done, cancelled and archived rows step back; their buttons keep full strength (DESIGN.md「Rows at rest」).
   if (closed || item.archived_at) row.setAttribute("data-dimmed", "");
@@ -103,12 +103,19 @@ export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElemen
   done.dataset.todoDone = item.id;
   done.setAttribute("aria-label", uiText.text(item.status === "done" ? "todo.row.reopen" : "todo.row.complete", { title: item.title }));
   done.innerHTML = iconSvg(item.status === "done" ? "check" : "circle");
+  // The workbench finds a todo by its entry (search_row): a middle click there opens it behind, one on the done button does not.
   const entry = make("span", "mw-stage-entry directory-list-row todo-entry");
+  entry.dataset.todoId = item.id;
   const title = make("strong", "todo-title", item.title);
   title.title = item.title;
+  title.id = `todo-title-${item.id}`;
   const line = make("span", "todo-meta");
+  line.id = `todo-meta-${item.id}`;
   for (const [kind, text] of metaFor(page, item)) line.append(make("span", `todo-meta-part todo-meta-part--${kind}`, text));
   const trail = make("span", "todo-trail");
+  trail.id = `todo-trail-${item.id}`;
+  // A row is read by its name, facts and marks; the done button inside it is reached with → and named on its own.
+  row.setAttribute("aria-labelledby", `${title.id} ${line.id} ${trail.id}`);
   // Marks are quiet words: red only for a missed due date; amber stays for what waits on the person (DESIGN.md「Palette」).
   if (item.important) trail.append(make("span", "mw-status mw-status--quiet todo-mark--important", uiText.text("todo.field.important")));
   const flagNames: Partial<Record<TodoFlag, string>> = {

@@ -85,7 +85,7 @@ export function installList(page: TodoPage): void {
       const box = make("div", "todo-group");
       box.setAttribute("role", "group");
       box.dataset.todoGroup = group.key;
-      const head = make("div", "mw-collection-fold-head todo-group-head");
+      const head = make("div", "todo-group-head");
       head.id = `todo-group-${group.key}`;
       head.append(make("strong", "", group.title), make("span", "mw-num", String(group.items.length)));
       box.setAttribute("aria-labelledby", head.id);

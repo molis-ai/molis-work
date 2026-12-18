@@ -56,9 +56,9 @@ export const TODO_STYLES = `
   .todo-row { display: grid; grid-template-columns: 22px 28px minmax(0, 1fr); align-items: center; column-gap: 2px; min-width: 0; border-radius: var(--r-row, 8px); cursor: pointer; }
   .todo-row:hover { background: var(--nav-hover); }
   .todo-row:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
-  .todo-row.is-selected { background: var(--nav-active); }
+  .todo-row.is-current { background: var(--nav-active); }
   .todo-pick { justify-self: center; opacity: .35; transition: opacity var(--dur-hover) var(--ease-swift); }
-  .todo-row:hover .todo-pick, .todo-pick:focus-visible, .todo-pick:checked, [data-todo-picking=true] .todo-pick { opacity: 1; }
+  .todo-row:is(:hover, :focus-visible) .todo-pick, .todo-pick:checked, [data-todo-picking=true] .todo-pick { opacity: 1; }
   .todo-done { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--faint); cursor: pointer; }
   .todo-done:hover, .todo-done:focus-visible { color: var(--ink); background: var(--nav-hover); }
   .todo-done svg { width: 16px; height: 16px; }

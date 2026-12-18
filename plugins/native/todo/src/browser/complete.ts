@@ -34,6 +34,10 @@ export function installComplete(page: TodoPage): void {
 
   /** The row goes; its neighbours close up; the keyboard stays in the list. */
   const stepOut = async (id: string, row: HTMLElement) => {
+    // The tick is seen before the row moves.
+    if (!still()) await pause(motionDuration("--dur-arrive", 320));
+    if (!row.isConnected) return;
+    // Read after the pause: another row may have left meanwhile.
     const all = [...el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]")];
     const at = all.indexOf(row);
     const following = all[at + 1] ?? all[at - 1];
@@ -43,16 +47,17 @@ export function installComplete(page: TodoPage): void {
     const group = row.closest<HTMLElement>(".todo-group");
     const lastInGroup = Boolean(group && group.querySelectorAll("[data-todo-row]").length === 1);
     const box = lastInGroup || !group ? el.rowsEl : group;
-    // The tick is seen before the row moves.
-    if (!still()) await pause(motionDuration("--dur-arrive", 320));
-    if (!row.isConnected) return;
     const change = () => {
       (lastInGroup && group ? group : row).remove();
       if (group && !lastInGroup) {
         const count = group.querySelector(".todo-group-head .mw-num");
         if (count) count.textContent = String(group.querySelectorAll("[data-todo-row]").length);
       }
-      if (hadFocus) (following && onDone ? following.querySelector<HTMLElement>("[data-todo-done]") : following)?.focus({ preventScroll: true });
+      if (!hadFocus) return;
+      // The keyboard stays where the person was working: the next row's same control, or the view itself once the list is empty.
+      const next = following ? (onDone ? following.querySelector<HTMLElement>("[data-todo-done]") : following)
+        : el.bench.querySelector<HTMLElement>('[data-todo-view][aria-pressed="true"]');
+      next?.focus({ preventScroll: true });
     };
     if (window.molisReflow && !still()) window.molisReflow(box, change); else change();
     // The counts say what the list now shows, before the list is read again.

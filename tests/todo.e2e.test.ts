@@ -238,6 +238,7 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   assert.deepEqual([...order].sort(), [...titles].sort());
 
   // One Tab stop on the list; Space picks, Shift+↓ picks a run, Esc lets go; nothing opens or changes on the way.
+  await waitFor("[...document.querySelectorAll('[data-todo-row]')].filter(row => row.tabIndex === 0).length === 1");
   await click("[data-todo-summary]");
   await evaluate("document.querySelector('[data-todo-row]').focus()");
   await press(" ", "Space", 32);
@@ -259,6 +260,14 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 1 件'");
   assert.equal(await evaluate("document.querySelector('[data-todo-stage-workspace]').hidden"), true);
   await press("Escape", "Escape", 27);
+  // Shift+click on a box picks the run from the last row picked, and every box shows what is picked.
+  await evaluate("document.querySelector('[data-todo-row]').focus()");
+  await press(" ", "Space", 32);
+  await evaluate(`document.querySelectorAll('[data-todo-row]')[2].querySelector('[data-todo-pick]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))`);
+  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 3 件'");
+  await waitFor("[...document.querySelectorAll('[data-todo-row]')].every(row => row.querySelector('[data-todo-pick]').checked === (row.getAttribute('aria-selected') === 'true'))");
+  await press("Escape", "Escape", 27);
+  await waitFor("document.querySelector('[data-todo-batch]').hidden");
   assert.equal(statusOf(order[0]), "open", "picking writes nothing");
 
   // Ticking in a row: → reaches the done button, Enter ticks it; the row leaves 今天 and the keyboard is on the next one's.

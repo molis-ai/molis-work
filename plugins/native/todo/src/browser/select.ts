@@ -11,7 +11,8 @@ const DONE = "[data-todo-done]";
  * Space picks a row, Shift with ↑ ↓ or a click picks a run from the last row picked, ⌘/Ctrl with a click picks one more,
  * ⌘/Ctrl+A picks every row shown, Esc lets go of them all. Enter or a plain click opens the todo; → reaches the row's done
  * button and ← comes back, and ↑ ↓ from a done button go to the next row's, so several can be ticked in a row.
- * A middle click still opens the todo in a tab behind (the frame's navigation does that).
+ * Esc lets go of the picked rows first; with nothing picked it is the workbench's (it closes a side view).
+ * A middle click on a todo's name still opens it in a tab behind (the frame's navigation does that).
  */
 export function installSelect(page: TodoPage): void {
   const { el, state, host } = page;
@@ -60,9 +61,11 @@ export function installSelect(page: TodoPage): void {
     if (!target || !row || target.closest(DONE)) return;
     const pickBox = target.closest("[data-todo-pick]");
     if (event.shiftKey) {
-      // The box would flip on its own; a run is chosen instead.
+      // The box would flip on its own; a run is chosen instead. A cancelled click puts the box back after this handler, so
+      // the boxes are painted again once the click is over.
       event.preventDefault();
       run(row);
+      if (pickBox) setTimeout(() => page.paintPicks(), 0);
       return;
     }
     if (pickBox) return;
@@ -93,6 +96,7 @@ export function installSelect(page: TodoPage): void {
     if (!target || !row) return;
     const key = event.key, mod = event.metaKey || event.ctrlKey;
     const all = rows(), at = all.indexOf(row);
+    if (key === "Escape" && state.picked.size) { event.preventDefault(); clear(); if (target !== row) row.focus(); return; }
     if (target.matches(DONE)) {
       if (key === "ArrowLeft") { event.preventDefault(); row.focus(); return; }
       if (key === "ArrowUp" || key === "ArrowDown") {
@@ -103,8 +107,10 @@ export function installSelect(page: TodoPage): void {
       return;
     }
     if (target !== row) return;
-    if (key === "Enter") { event.preventDefault(); if (!event.repeat) void open(row); return; }
-    if (key === " " || event.code === "Space") { event.preventDefault(); if (!event.repeat) toggle(row); return; }
+    // With ⌘, Ctrl or Shift, Enter and Space are the workbench's shortcuts (⌘⇧↵ shows only this pane), not the row's.
+    const plain = !mod && !event.shiftKey;
+    if (key === "Enter" && plain) { event.preventDefault(); if (!event.repeat) void open(row); return; }
+    if ((key === " " || event.code === "Space") && plain) { event.preventDefault(); if (!event.repeat) toggle(row); return; }
     if (key === "ArrowRight") { event.preventDefault(); row.querySelector<HTMLElement>(DONE)?.focus(); return; }
     if (event.shiftKey && (key === "ArrowUp" || key === "ArrowDown")) {
       const next = all[at + (key === "ArrowUp" ? -1 : 1)];
@@ -121,7 +127,5 @@ export function installSelect(page: TodoPage): void {
       page.paintPicks();
       return;
     }
-    // Esc lets go of the picked rows first; with nothing picked it is the workbench's (it closes a side view).
-    if (key === "Escape" && state.picked.size) { event.preventDefault(); clear(); }
   }, { signal });
 }

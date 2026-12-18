@@ -6,7 +6,7 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
 import { assistantErrors } from "./assistant-errors.js";
-import { reviewWordsText } from "./assistant-review-words.js";
+import { describeReview } from "./assistant-review-words.js";
 import type { AssistantService } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
@@ -94,7 +94,7 @@ function operationTitle(host: AgentHost, view: AssistantWorkView, write: AgentHa
   const review = write.review_id && host.reviews.get(write.review_id);
   if (review && review.run?.run_id === write.run_id) {
     const doc = review.document;
-    if (doc.kind === "tool-operation") return reviewWordsText(doc.summary_text);
+    if (doc.kind === "tool-operation") return describeReview(doc).summary;
     if (doc.kind === "mcp") return doc.server + " · " + doc.tool;
     if (doc.kind === "text-edit") return readWorkbenchText("workbench.assistant-process.file-change.bare") + " · " + doc.target_path;
     if (doc.kind === "command") return readWorkbenchText("workbench.assistant-process.command.bare") + " · " + doc.command;

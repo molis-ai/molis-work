@@ -10,6 +10,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { renderTextDiff } from "./agent-review-diff.js";
@@ -30,7 +31,7 @@ const fileMode = (value: unknown) => value === "100644" || value === "100755";
 /** The Host's words on its own card: pieces of data shown as they are, or its words read in the viewer's language. */
 const reviewWords = (value: unknown): value is AgentReviewWords => Array.isArray(value) && value.every(word => typeof word === "string" || ownedText(word));
 const wordsHtml = (words: AgentReviewWords, escape: (text: string) => string) => words.map(word => typeof word === "string" ? escape(word) : say(word)).join("");
-const wordsText = (words: AgentReviewWords) => words.map(word => typeof word === "string" ? word : say.text(word)).join("");
+const wordsText = (words: AgentReviewWords) => readReviewWords(words, text => say.text(text));
 const toolField = (field: unknown): field is AgentToolReviewField => typeof field === "object" && field !== null
   && typeof (field as { key?: unknown }).key === "string" && reviewWords((field as { label_text?: unknown }).label_text)
   && (typeof (field as { value?: unknown }).value === "string" ? (field as { value_text?: unknown }).value_text === undefined || reviewWords((field as { value_text?: unknown }).value_text)
@@ -291,7 +292,8 @@ export function isReviewDocumentReadable(document: AgentReviewDocument, change?:
         && (file.after_text === null ? file.after_mode === null : typeof file.after_text === "string" && fileMode(file.after_mode)));
     case "operation": return ownedText(document.title_text) && ownedText(document.action_text) && (document.boundary_text === undefined || ownedText(document.boundary_text))
       && Array.isArray(document.fields) && document.fields.every(reviewField);
-    case "text-edit": return (change === undefined ? reviewTextChange(document) : change) !== null;
+    case "text-edit": return (change === undefined ? reviewTextChange(document) : change) !== null
+      && (document.concurrent_text === undefined || Array.isArray(document.concurrent_text) && document.concurrent_text.every(reviewWords));
     case "command": return typeof document.command === "string" && Array.isArray(document.args)
       && (document.workspace_path === undefined || typeof document.workspace_path === "string")
       && document.args.every(arg => typeof arg === "string") && typeof document.cwd === "string" && Number.isFinite(document.timeout_ms)

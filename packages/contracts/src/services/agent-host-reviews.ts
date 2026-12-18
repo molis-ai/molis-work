@@ -91,6 +91,11 @@ export interface AgentCommandGrants {
  */
 export type AgentReviewWords = readonly (string | OwnedTextRef)[];
 
+/** Review words as text, each platform piece read by `read` in the reader's language and each data piece as it is. */
+export function readReviewWords(words: AgentReviewWords, read: (text: OwnedTextRef) => string): string {
+  return words.map(word => typeof word === "string" ? word : read(word)).join("");
+}
+
 /** One labelled value on a tool card: the value as data, in words, or both (the data then stays for code, the words for reading). */
 export type AgentToolReviewField = {
   /** What the field is, for code that reads it (the site a grant names, a warning); never shown. */

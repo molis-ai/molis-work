@@ -1,10 +1,10 @@
 import { listArg, say, t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { AgentReviewRequest, AgentReviewDecisions, AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readReviewWords, type AgentReviewRequest, type AgentReviewDecisions, type AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantPendingReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { reviewText } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantReviewDisplay, AssistantReviewField } from "@molis-ai/molis-work-ui-host";
-import { reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
+import { isReviewDocumentReadable, reviewDiffFields } from "@molis-ai/molis-work-app-workbench";
 import { reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -13,9 +13,13 @@ type RawReview = { summary: string; fields: AssistantPendingReview["fields"] };
 /** The shared quoting punctuation, in the page's language: it is part of the sentence, never a spliced code character. */
 const quoted = (value: string): OwnedTextRef => ({ owner: "workbench", key: "common.punctuation.quoted", args: [{ name: "value", kind: "text", text: value }] });
 /** The Host's words on a review, read in the current language: data pieces as they are. */
-export const reviewWordsText = (words: AgentReviewWords) => words.map(word => typeof word === "string" ? word : say.text(word)).join("");
+export const reviewWordsText = (words: AgentReviewWords) => readReviewWords(words, text => say.text(text));
+/** A tool card of a shape this version no longer reads (stored before its fields changed) is named unreadable, never read as it is. */
+const UNREADABLE: OwnedTextRef = { owner: "workbench", key: "workbench.agent-review.unreadable" };
+const unreadableTool = (document: Document) => document.kind === "tool-operation" && !isReviewDocumentReadable(document);
 /** The original review words and data, also carried by the work line's task decision. */
 export function describeReview(document: Document): RawReview {
+  if (unreadableTool(document)) return { summary: say.text(UNREADABLE), fields: [] };
   switch (document.kind) {
     case "tool-operation": return { summary: reviewWordsText(document.summary_text),
       fields: document.fields.map(field => ({ label: reviewWordsText(field.label_text), value: field.value ?? reviewWordsText(field.value_text) })) };
@@ -52,6 +56,7 @@ function grantWords(grants: NonNullable<Extract<Document, { kind: "command" }>["
 }
 
 function displayReview(document: Document, raw: RawReview, titleOf: (value: string) => string | null): AssistantReviewDisplay {
+  if (unreadableTool(document)) return { summary: [UNREADABLE], fields: [] };
   switch (document.kind) {
     case "tool-operation": {
       const registered = document.plugin_review;

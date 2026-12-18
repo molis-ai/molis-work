@@ -1,6 +1,6 @@
 {
   "revision": "6dbe7192e18593d6e4292c0fb6525df11aec341b",
-  "generatedAt": "2026-12-18T18:42:54Z",
+  "generatedAt": "2026-12-18T18:46:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10157,6 +10157,10 @@
     {
       "number": 3429,
       "title": "91-3 · 弹窗拒绝测试保留真实页面授权核对"
+    },
+    {
+      "number": 3430,
+      "title": "fix(plugin-sdk): align browser rich-text sanitizer with server rules"
     }
   ]
 }

@@ -219,7 +219,6 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.search-entries", method: "GET", path: "/search/entries" },
     { route_id: "coding.read-runs", method: "GET", path: "/sessions/:sessionId/runs" },
     { route_id: "coding.taskboard", method: "GET", path: "/sessions/:sessionId/taskboard" },
-    { route_id: "coding.live", method: "GET", path: "/sessions/:sessionId/runs/:runId/live" },
     { route_id: "coding.commit-draft", method: "POST", path: "/sessions/:sessionId/runs/:runId/commit-draft" },
     { route_id: "coding.files", method: "GET", path: "/sessions/:sessionId/files" },
     { route_id: "coding.symbols", method: "GET", path: "/sessions/:sessionId/symbols" },

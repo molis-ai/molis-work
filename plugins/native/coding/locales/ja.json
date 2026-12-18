@@ -663,7 +663,7 @@
     "coding.facts.actions": "このターンの機能",
     "coding.facts.character": "このターンのロール",
     "coding.facts.compaction": "コンテキスト整理",
-    "coding.facts.compaction-value": "自動 · 推定 {tokens} トークンを超えると作業スナップショットを更新 · v{version}",
+    "coding.facts.compaction-value": "自動 · 推定 {tokens} トークンを超えると作業スナップショットを更新",
     "coding.facts.configuration": "設定 {version}",
     "coding.facts.empty": "このターンの成果物、チェック、実行記録がここに表示されます。",
     "coding.facts.host-tools": "このターンの組み込みツール",

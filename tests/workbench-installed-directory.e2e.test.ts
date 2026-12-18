@@ -188,12 +188,12 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       call_id: "a3bb70df-d8df-48a4-8243-7b431fd529cb", details: { internal: true } };
     const paused = Promise.withResolvers<string>();
     const unlisten = browser.on("Fetch.requestPaused", event => paused.resolve(String(event.requestId)));
+    const result = "document.querySelector('[data-refresh-notes]').textContent";
     await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/stage/" + PACKAGE_PLUGIN_ID + "?tab=all" }] });
     try {
       await child.click("[data-refresh-notes]");
       await page.command("Fetch.fulfillRequest", { requestId: await paused.promise, responseCode: 503,
         responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(refusal)).toString("base64") });
-      const result = "document.querySelector('[data-refresh-notes]').textContent";
       await child.waitFor(result + " !== 'Refresh'");
       assert.deepEqual(JSON.parse(await child.evaluate<string>(result)), {
         message: refusal.error, code: refusal.code, status: 503, callId: refusal.call_id, recovery: refusal.recovery,
@@ -205,8 +205,22 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       unlisten();
       await page.command("Fetch.disable");
     }
+    // A background refresh during account preparation must settle even if the person stays.
+    const cancelled = await page.evaluate<string>("globalThis.t.text('common.error.cancelled')");
+    const reads = `performance.getEntriesByType('resource').filter(r => r.name.endsWith('/api/stage/${PACKAGE_PLUGIN_ID}?tab=all')).length`;
+    const before = await page.evaluate<number>(reads);
+    await page.evaluate("globalThis.molisWorkAccountTransition.prepare('reload')");
+    try {
+      await child.evaluate("document.querySelector('[data-refresh-notes]').click()");
+      await child.waitFor(`JSON.parse(${result}).message === ${JSON.stringify(cancelled)}`);
+      assert.equal(await page.evaluate(reads), before, "account preparation starts no page read");
+    } finally {
+      await page.evaluate("globalThis.molisWorkAccountTransition.resume()");
+    }
+    await child.waitFor("!document.body.inert");
     await child.click("[data-refresh-notes]");
     await child.waitFor("document.querySelector('[data-refresh-notes]').textContent === 'Coast </script><em>Bay</em>'");
+    assert.equal(await page.evaluate(reads), before + 1, "the same page can refresh after resuming");
     await child.click("[data-reload-notes]");
     await child.waitFor("document.querySelector('[data-reload-notes]').textContent === 'Cliff'");
     await page.click("[data-directory-toggle]");

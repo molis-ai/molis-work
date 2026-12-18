@@ -654,6 +654,19 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     // Preserve the last already-submitted unsaved declaration before the child's FIFO flush acknowledgement.
     if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
+    if (message.type === "page-data-cancel") { pageReads.get(message.id)?.abort(); pageReads.delete(message.id); return; }
+    if (message.type === "read-page-data") {
+      if (!Number.isSafeInteger(message.id) || message.id <= 0 || pageReads.has(message.id)) return;
+      // A cancelled account change leaves this page alive. Settle its refresh without starting a read.
+      if (transition.preparing) {
+        port.postMessage({ type: "page-data", id: message.id, error: { message: uiText.text("common.error.cancelled") } } satisfies FrameDown);
+        return;
+      }
+      const controller = new AbortController(); pageReads.set(message.id, controller);
+      void replyPageData(port, message.id, root, route, grant.page_id, scope, project, message.object, controller.signal, message.input)
+        .finally(() => { if (pageReads.get(message.id) === controller) pageReads.delete(message.id); });
+      return;
+    }
     // A cached form waits for the reply to re-enable Save, even if it just left the screen.
     if (message.type === "setting-submit") {
       if (!editor) return;
@@ -688,7 +701,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       if (pack.plugin_id === "system.shelf" && settingsSlot) window.dispatchEvent(new CustomEvent("molis:shelf-refresh"));
       return;
     }
-    if (message.type === "page-data-cancel") { pageReads.get(message.id)?.abort(); pageReads.delete(message.id); return; }
     if (message.type === "frame-assets-list" || message.type === "frame-assets-resolve" || message.type === "frame-assets-drag" || message.type === "frame-assets-read-block" || message.type === "frame-assets-cancel") {
       void frameAssetsConsumer(message);
       return;
@@ -812,13 +824,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       const dest = target.pathname + target.search + target.hash;
       if (message.push) history.pushState(history.state, "", dest);
       else history.replaceState(history.state, "", dest);
-      return;
-    }
-    if (message.type === "read-page-data") {
-      if (!Number.isSafeInteger(message.id) || message.id <= 0 || pageReads.has(message.id)) return;
-      const controller = new AbortController(); pageReads.set(message.id, controller);
-      void replyPageData(port, message.id, root, route, grant.page_id, scope, project, message.object, controller.signal, message.input)
-        .finally(() => { if (pageReads.get(message.id) === controller) pageReads.delete(message.id); });
       return;
     }
     if (message.type === "copy") { void copyFromPage(port, message, interactionGate.consume); return; }

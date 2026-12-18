@@ -153,6 +153,7 @@
     "images.result.caption": "图片说明",
     "images.result.save": "保存修改",
     "images.status.saved": "已保存",
+    "images.permission.artifact-read.reason": "读取从工作资产包还原进来的图片",
     "images.permission.artifact-write.reason": "把生图任务或单张图片保存为固定版本",
     "images.permission.images-write.reason": "另存和编辑当前分区里的生图任务或图片",
     "images.cap.jobs-edit-copy.title": "编辑副本",

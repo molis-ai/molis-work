@@ -153,6 +153,7 @@
     "images.result.caption": "画像の説明",
     "images.result.save": "変更を保存",
     "images.status.saved": "保存済み",
+    "images.permission.artifact-read.reason": "作業用の素材パッケージから復元した画像を読み取るため",
     "images.permission.artifact-write.reason": "画像生成タスクや画像を固定版として保存します",
     "images.permission.images-write.reason": "この場所にタスクや画像のコピーを保存し、編集します",
     "images.cap.jobs-edit-copy.title": "コピーを編集",

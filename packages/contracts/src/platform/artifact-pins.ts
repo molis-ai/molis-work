@@ -84,8 +84,9 @@ export function isArtifactCompareAction(action: { input_type?: string; output_ty
 }
 
 /**
- * Reads a version the owner keeps itself (batch 111): its own fixed version by UUID, e.g. `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)`. The 成果库 only
- * indexes such a version, so the record it hands over has no content of its own.
+ * Reads a version whose record carries no content (batch 111): the owner's own fixed version by UUID, e.g.
+ * `uuid => services.fixedVersions.readJson(uuid, artifactTypeId)`, and a body the 成果库 keeps as bytes (a version restored from a work-assets
+ * bundle), which the owner reads through `services.artifacts.content`. The 成果库 only indexes such a version, so its record has no content.
  */
 export type KeptVersionReader = (versionUuid: string) => Promise<unknown>;
 
@@ -93,9 +94,12 @@ export function isFixedArtifact(artifact: Pick<ArtifactVersionRecord, "content_k
   return artifact.content_kind === "reference" && artifact.content_ref === artifact.version_uuid && isUuid(artifact.version_uuid);
 }
 
-/** A version's content: the 成果库's own copy, or for a version the owner keeps itself, the owner's read of it. */
+/**
+ * A version's content: what its record carries, or, for a record that carries none (a version the owner keeps itself, or a body the 成果库 keeps
+ * as bytes), the owner's read of it.
+ */
 export async function artifactContentOf(artifact: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid" | "payload">, kept?: KeptVersionReader): Promise<unknown> {
-  if (isFixedArtifact(artifact)) {
+  if (isFixedArtifact(artifact) || artifact.content_kind === "reference" && artifact.payload === null) {
     if (!kept) throw new ActionError("actions.unavailable", "Pinned version is unavailable from its owner", { text_key: "workbench.artifacts.error.owner-unavailable" });
     return kept(artifact.version_uuid);
   }

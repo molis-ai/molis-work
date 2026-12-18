@@ -48,6 +48,8 @@ export const imagesManifest: PluginManifest = {
     ...IMAGES_ACTION_PERMISSIONS.map(permission => permission === IMAGES_FILES_WRITE
       ? { permission, reason: "保存和删除本机生成的图片文件" } : { permission, reason: "图片动作" }),
     { permission: "storage:private", reason: "保存生图配置、项目生成记录和本机图片" },
+    // A picture restored from a work-assets bundle is kept by the 成果库; Images previews and compares it by reading it there.
+    { permission: "artifact:read", reason: "读取从工作资产包还原进来的图片" },
     { permission: "actions:delegate", reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
   ], PERMISSION_REASONS),
   capabilities: { provides: [] },

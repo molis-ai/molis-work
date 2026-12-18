@@ -1,4 +1,4 @@
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalOrReconcilingAgentPhase, type AgentActivityKind } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { CodingText } from "./words.js";
 
@@ -6,7 +6,7 @@ import type { CodingText } from "./words.js";
 export interface CodingFollowUpRun {
   ref: { run_id: string };
   phase: string;
-  activity?: ReadonlyArray<{ name: string; state: string; target?: string | null }>;
+  activity?: ReadonlyArray<{ name: string; activity_kind?: AgentActivityKind; state: string; target?: string | null }>;
 }
 
 /**
@@ -25,7 +25,7 @@ export function codingFollowUps(run: CodingFollowUpRun, say: CodingText): Intera
   const steps: InteractionNextStep[] = [];
   if (run.phase === "reconcile-required") steps.push({ id: CODING_NEXT_STEP.recover(run.ref.run_id), label: say("coding.round.check-continue"), source: say("coding.round.reconcile") });
   // The card offers its changes when the round wrote a file, counted the way the card counts them.
-  if (run.activity?.some(item => (item.name === "edit" || item.name === "write") && item.state === "completed" && item.target))
+  if (run.activity?.some(item => item.activity_kind === "file-change" && item.state === "completed" && item.target))
     steps.push({ id: CODING_NEXT_STEP.changes(run.ref.run_id), label: say("coding.round.changes"), source: say("coding.round.changed-files") });
   return steps;
 }

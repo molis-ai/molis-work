@@ -2,14 +2,14 @@ import type { FailureFacts } from "../failure-words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActivityKind, AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el } from "./dom.js";
 import type { FailureExplanation, PagePorts } from "./types.js";
 import { subtaskDescription } from "./subtask-words.js";
 
 const text = uiText.text;
 
-interface Activity { readonly name: string; readonly state: string; readonly target?: string; readonly at?: string | null }
+interface Activity { readonly name: string; readonly activity_kind?: AgentActivityKind; readonly state: string; readonly target?: string; readonly at?: string | null }
 
 /** What a subagent used; `usageSummary` words it. */
 export type ChildUsage = AgentRunUsage;
@@ -69,10 +69,9 @@ interface Panel {
   readonly stale: () => void;
 }
 
-const WRITES = ["edit", "write"];
 const draftKey = (id: string) => "coding-subagent-feedback:" + location.pathname + ":" + id;
 
-const edits = (child: Child) => [...new Set((child.activity || []).filter(item => WRITES.includes(item.name) && item.state === "completed" && item.target).map(item => item.target as string))];
+const edits = (child: Child) => [...new Set((child.activity || []).filter(item => item.activity_kind === "file-change" && item.state === "completed" && item.target).map(item => item.target as string))];
 
 /** Subtasks of one role look alike; the directory each worked in tells them apart. */
 const heading = (panel: Panel, child: Child) => (panel.ports.roleName(child.role_id) || child.role_name) + (child.workspace_path ? text("common.punctuation.in-parens", { value: child.workspace_path.split("/").pop() ?? "" }) : "");
@@ -212,7 +211,7 @@ function offers(panel: Panel, row: HTMLElement, id: string, group: SubagentGroup
   if (child.state === "running") row.append(button(panel, text("coding.sub.stop"), () => act(panel, id, group, child, "stop"), busy));
   // Ended badly but wrote files in its own directory: the work may be whole or partial, so it is shown, never assumed.
   if (["failed", "cancelled"].includes(child.state)) {
-    if (child.integration_available && (child.activity || []).some(item => WRITES.includes(item.name) && item.state === "completed")) {
+    if (child.integration_available && (child.activity || []).some(item => item.activity_kind === "file-change" && item.state === "completed")) {
       row.append(el("p", text("coding.sub.partial")));
       row.append(button(panel, text("coding.sub.look"), () => ports.openIntegration(id, group.run_id, child), busy));
     }

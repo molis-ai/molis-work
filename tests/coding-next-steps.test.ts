@@ -15,7 +15,7 @@ import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/servic
 type Run = CodingFollowUpRun & { awaiting_input: AgentPendingQuestion[] };
 type Card = ActionCard & { run_id: string };
 type Drawn = { runs: Array<Run & { turns: unknown[]; cards: Array<Card & { view?: InteractionOperationView }>; next_steps?: InteractionStepRow }> };
-const wrote = (target: string, state = "completed") => ({ name: "edit", state, target });
+const wrote = (target: string, state = "completed") => ({ name: "edit", activity_kind: "file-change" as const, state, target });
 const run = (phase: string, extra: Partial<Run> = {}): Run => ({ ref: { run_id: "run-1" }, phase, awaiting_input: [], activity: [], ...extra });
 const question = (questions: AgentPendingQuestion["questions"]): AgentPendingQuestion =>
   ({ pending_id: "p1", pending_revision: 2, kind: "questionnaire", prompt: "先修哪一个？", options: [], allows_free_text: false, questions });
@@ -54,7 +54,7 @@ test("AC-25: an ended round offers what its card offers — check and continue, 
 
 test("AC-25: nothing to view, nothing to continue — no step; a live round has none of its follow-ups yet", async () => {
   assert.deepEqual(await codingNextSteps(run("completed")), []);
-  assert.deepEqual(await codingNextSteps(run("completed", { activity: [wrote("a", "failed"), { name: "read", state: "completed", target: "a" }, { name: "write", state: "completed", target: null }] })), [],
+  assert.deepEqual(await codingNextSteps(run("completed", { activity: [wrote("a", "failed"), { name: "read", activity_kind: "file-read" as const, state: "completed", target: "a" }, { name: "write", activity_kind: "file-change" as const, state: "completed", target: null }] })), [],
     "a file is counted as the card counts it: a completed edit or write with a target");
   assert.deepEqual(await codingNextSteps(run("running", { activity: [wrote("a")] })), []);
   assert.equal(await codingStepRow(run("running")), "", "no row at all");

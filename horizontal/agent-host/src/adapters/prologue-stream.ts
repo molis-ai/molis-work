@@ -24,6 +24,7 @@ import type {
   AgentTurnView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
+import { agentToolActivityKind } from "../tool-catalog.js";
 import { skillReadCapability, skillReadHandles, rememberSkillReads, type SkillReadPages } from "./prologue-skill-reads.js";
 import { updateUsage, USAGE_HANDLERS } from "./prologue-stream-usage.js";
 
@@ -395,9 +396,12 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   state.material_reads?.start(sequence, call.name, call.input);
   const capability = skillReadCapability(call.name, call.input);
   if (capability) state.skill_read_calls.set(sequence, { capability, handles: skillReadHandles(call.name, call.input) });
+  // The one place a step's kind is written: the catalog's, for a tool it lists.
+  const kind = agentToolActivityKind(call.name);
   state.activity.push({
     call_id: call.id,
     name: call.name,
+    ...(kind ? { activity_kind: kind } : {}),
     target: named,
     ...(call.input?.capability_id === named && typeof call.input?.provider_id === "string" && { provider_id: call.input.provider_id }),
     ...(desktopCall(state, call.name, call.input) ? { surface: "desktop" as const } : {}),

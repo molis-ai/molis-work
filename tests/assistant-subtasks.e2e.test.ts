@@ -408,7 +408,8 @@ for (const continued of [false, true]) test(`CUI-21/22: a child question reaches
     const other = await browser.openPage(targetId);
     await other.viewport(1280, 900);
     await other.command("Page.navigate", { url: browser.origin + "/" });
-    await other.wait("!!document.querySelector('[data-assistant-composer]')");
+    // The composer is in the server's markup; it hears a page request only once the page's own programs have run.
+    await other.wait("document.readyState === 'complete' && !!document.querySelector('[data-assistant-composer]')");
     await other.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: "${result.work.work_id}" } }))`);
     await other.wait(`document.querySelector("${row}")?.offsetWidth`);
     await other.click(row);

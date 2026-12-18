@@ -93,11 +93,14 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await waitFor(`!!document.querySelector('[data-side-panel] [data-side-block="plugin:system.shelf/side"]')?.getClientRects().length`);
   assert.match((await under((await send({ kind: "shelf" })).to)) ?? "", /data-side-block="plugin:system\.shelf|mw-side-block/, "an open Shelf catches at its block");
   await click('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]');
+  await waitFor(`!document.querySelector('[data-side-panel] [data-side-block="plugin:system.shelf/side"]')?.getClientRects().length`);
 
-  // A phone: every tool is folded into the bar's 更多, so the Shelf is caught there.
+  // A phone: every tool is folded into the bar's 更多, so the Shelf is caught there (once the bar has folded them, a frame after the resize).
   await setViewport(390, 844, true);
-  await waitFor("innerWidth === 390");
-  assert.match((await under((await send({ kind: "shelf" })).to)) ?? "", /data-side-more/, "on a phone the Shelf is its folded tool");
+  await waitFor(`innerWidth === 390 && !!document.querySelector('[data-side-tools] [data-side-tool="plugin:system.shelf/side"]')?.hasAttribute("data-tucked")
+    && !!document.querySelector("[data-side-tools] [data-side-more]")?.getClientRects().length`);
+  const folded = await under((await send({ kind: "shelf" })).to);
+  assert.match(folded ?? "", /data-side-more/, `on a phone the Shelf is its folded tool (${folded})`);
   await setViewport(1440, 900);
   await waitFor("innerWidth === 1440");
 
@@ -160,7 +163,13 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(await evaluate("window.__flights.length"), 0, "a refused description flies nowhere");
 
-  // registerAnchor: a precise place of the plugin's own, asked for by the shell; and caught there by the page.
+  // registerAnchor: a precise place of the plugin's own, asked for by the shell; and caught there by the page. The catch mark stays only
+  // as long as its animation, so the frame counts it as it comes.
+  await frame.evaluate(`(() => {
+    const drop = document.getElementById("probe-drop");
+    window.__caught = 0;
+    new MutationObserver(() => { if (drop.hasAttribute("data-craft-catch")) window.__caught += 1; }).observe(drop, { attributes: true, attributeFilter: ["data-craft-catch"] });
+  })()`);
   const precise = await (async () => {
     await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: { from: document.querySelector("[data-bar-you]"), to: { kind: "plugin", plugin_id: ${JSON.stringify(PLUGIN)}, anchor_id: "drop" } } }))`);
     await waitFor("window.__flights.length === 1");
@@ -168,7 +177,7 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   })();
   assert.ok(Math.abs(precise.to.x - (frameBox.x + 300 + 12)) < 2 && Math.abs(precise.to.y - (frameBox.y + 200 + 12)) < 2, `the registered place, offset: ${JSON.stringify(precise.to)}`);
   await evaluate("window.__land()");
-  await frame.waitFor(`document.getElementById("probe-drop").hasAttribute("data-craft-catch")`);
+  await frame.waitFor("window.__caught > 0");
 
   // pull: something comes into the page from the Shelf and the page's element catches it.
   const pulled = await fromFrame(`window.pageHost.transfer.pull({ from: { kind: "shelf" }, to: document.getElementById("probe-drop"), snapshot: { title: "拿进来" } })`);

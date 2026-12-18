@@ -291,8 +291,14 @@ function assistantStrip() {
   const files: Array<Record<string, unknown>> = [], begun: string[] = [];
   const noop = () => {};
   const readText = pageText("zh");
-  const document = { addEventListener(type: string, fn: (event: unknown) => Promise<void>) { listeners[type] = fn; } };
-  const globals = { document, window: { addEventListener: noop }, t: { text: readText }, crypto, TextEncoder };
+  // Flights the strip asks the shell for (spatial transfer): what was brought flies into it.
+  const flights: Array<{ type: string; detail: unknown }> = [];
+  const document = {
+    addEventListener(type: string, fn: (event: unknown) => Promise<void>) { listeners[type] = fn; },
+    dispatchEvent(event: { type: string; detail: unknown }) { flights.push({ type: event.type, detail: JSON.parse(JSON.stringify(event.detail)) }); return true; },
+  };
+  const CustomEvent = class { type: string; detail: unknown; constructor(type: string, init: { detail?: unknown }) { this.type = type; this.detail = init?.detail; } };
+  const globals = { document, window: { addEventListener: noop }, t: { text: readText }, crypto, TextEncoder, CustomEvent };
   const session = { works: [], eventTabs: [], curId: null, curEvent: null };
   const heading = assistantModule("head", globals).createHead({
     session, readText, display: {}, host: {}, targeting: {}, thread: { addEventListener: noop },
@@ -305,7 +311,7 @@ function assistantStrip() {
     session, heading, threadReply, info: {}, tray: { files, materialRevision: 0, delegatedMaterials: new WeakSet() },
     materials: { paintMats: noop }, setPanel: noop, input: { focus: noop },
   });
-  return { get files() { return structuredClone(files); }, begun,
+  return { get files() { return structuredClone(files); }, begun, flights,
     open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail) }),
     tidy: tidyMessage, request: pageRequestKey, bring };
 }
@@ -458,6 +464,8 @@ for (const { name, title } of TITLES) {
       const held = strip.files[0] as { title: string; text: string; object?: Record<string, unknown>; source?: Record<string, unknown> };
       checkMaterial(held, title);
       assert.deepEqual(held.object, { kind: "pages_document", id: "doc-1", title }, "the object the entry named stays");
+      assert.deepEqual(strip.flights, [{ type: "molis-work:transfer-animate", detail: { to: { kind: "assistant-composer" }, count: 1 } }],
+        "what was brought flies into the composer");
     });
   }
   test(`BL-976 the pane's 「交给助理」 brings the selection in with a readable title, ${name}`, async t => {

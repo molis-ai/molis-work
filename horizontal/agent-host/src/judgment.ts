@@ -19,10 +19,7 @@ export interface AgentJudgmentRequest {
   /** What is judged, sent as it is and fenced off from the questions as untrusted evidence (S-13). */
   readonly material: string;
   readonly signal?: AbortSignal;
-  /**
-   * The caller's own authority, checked before each send: a judgment reaches no further than whoever asks for it. A caller whose
-   * questions come from registered prompts records their use here.
-   */
+  /** The caller's own authority, checked before each send and again on the answer: a judgment reaches no further than whoever asks for it. */
   beforeDispatch?(): void | Promise<void>;
   /** The call's terminal receipt (run, attempts, usage), for the caller's work record; no question or answer crosses it. */
   onReceipt?(receipt: Readonly<PrologueExecutionReceipt>): void;
@@ -30,11 +27,11 @@ export interface AgentJudgmentRequest {
 
 /**
  * Each question's picked key; or, when the answer that came back does not pick one for every question, that answer as it is and why
- * (decision 70): it does not fit the structure, or it was cut off at the output limit.
+ * (decision 70): it does not fit the structure, it was cut off at the output limit, or the run stopped part way.
  */
 export type AgentJudgmentResult =
   | { readonly answers: Readonly<Record<string, string>> }
-  | { readonly answers: null; readonly kept: "structure_invalid" | "truncated"; readonly reply: string };
+  | { readonly answers: null; readonly kept: "structure_invalid" | "truncated" | "cancelled"; readonly reply: string };
 
 export type AgentJudgment = (request: AgentJudgmentRequest) => Promise<AgentJudgmentResult>;
 
@@ -57,8 +54,7 @@ export function judgmentStructure(questions: AgentJudgmentRequest["questions"]):
 /** The answers a reply gives, one per question asked: a `structured` value has already been checked against `judgmentStructure`. */
 export function judgmentResult(questions: AgentJudgmentRequest["questions"],
   reply: { readonly value: string; readonly structured?: unknown; readonly kept?: "structure_invalid" | "truncated" | "cancelled" }): AgentJudgmentResult {
-  // A cancelled call never returns: its caller kept no partial text (`keepPartialOnCancel` is not asked for).
-  if (reply.structured === undefined) return { answers: null, kept: reply.kept === "truncated" ? "truncated" : "structure_invalid", reply: reply.value };
+  if (reply.structured === undefined) return { answers: null, kept: reply.kept ?? "structure_invalid", reply: reply.value };
   const picked = reply.structured as Record<string, string>;
   return { answers: Object.fromEntries(Object.keys(questions).map(name => [name, picked[name]!])) };
 }

@@ -485,6 +485,8 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
 
 /** A consumer takes a value this long after it was published at most for the move to be shown (it may have had to start first). */
 const JUST_PUBLISHED_MS = 15_000;
+/** One plugin's values reaching another are shown at most this often; the moves between lose only the picture. */
+const HINT_EVERY_MS = 1_000;
 
 /**
  * The forwarders every instance has: its installations hear their settled reviews and continuations (X-6), and it joins the other instances
@@ -504,11 +506,14 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
     defaultsChanged: () => whenCommitted(() => bindDeclaredDefaults(platform, ports.projectId, ports.actorId)) });
   // One plugin's output reached another: the pages open now may show it going there (spatial transfer, T-25). Only a value given just
   // now; inputs handed over again when the instance starts moved nothing.
-  const home = ports.homeDirectory;
+  // Each value once: another input arriving hands the consumer all of them again.
+  const home = ports.homeDirectory, told = new Map<string, { published_at: string; at: number }>();
   const stopHints = home ? platform.wiring.observeDeliveries(({ plugin_id, sources }) => {
     if (closed) return;
     for (const source of sources) {
-      if (Date.now() - Date.parse(source.published_at) > JUST_PUBLISHED_MS) continue;
+      const now = Date.now(), pair = source.plugin_id + ">" + plugin_id, last = told.get(pair);
+      if (!(now - Date.parse(source.published_at) <= JUST_PUBLISHED_MS) || (last && (source.published_at <= last.published_at || now - last.at < HINT_EVERY_MS))) continue;
+      told.set(pair, { published_at: source.published_at, at: now });
       pluginPagesFor(home).events.transferHint(ports.projectId, { from: { kind: "plugin", plugin_id: source.plugin_id }, to: { kind: "plugin", plugin_id } });
     }
   }) : undefined;

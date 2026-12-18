@@ -2,7 +2,7 @@ import { pressLook, rememberPresses } from "@molis-ai/molis-work-design-system/b
 import { UI_TRANSFER_ANCHOR_KINDS, type UiTransferAnchor, type UiTransferBox, type UiTransferRequest, type UiTransferTone, type UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { TransferFrame } from "../plugin-frame/transfer.js";
 import { boxInFrame, checkAnchor, checkSource, countOf, keyOf, release, type CheckedSource } from "./transfer-check.js";
-import { hasPlace, inFront, placeOf, shown, type TransferPlace } from "./transfer-places.js";
+import { hasPlace, inFront, nameOf, placeOf, shown, type TransferPlace } from "./transfer-places.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 
 /** A press this long before the change was confirmed is still what started it (a write that took a while). */
@@ -141,7 +141,8 @@ export function installSpatialTransfer(): void {
       // Work going on by itself is never thrown across the screen (D-5): with neither plugin in front, the tab it reached answers.
       if (from.kind !== "plugin" || to.kind !== "plugin" || !hasPlace(to.plugin_id)) return;
       const seen = hasPlace(from.plugin_id) && (inFront(from.plugin_id) || inFront(to.plugin_id));
-      start({ from, to, ...(tone ? { tone } : {}), ...(seen ? {} : { still: true }), coalesceKey: from.plugin_id + ">" + to.plugin_id });
+      // The hint says only where: it flies under the name of the plugin it left.
+      start({ from, to, look: { layout: "chip", title: nameOf(from.plugin_id) } as CheckedSource, ...(tone ? { tone } : {}), ...(seen ? {} : { still: true }), coalesceKey: from.plugin_id + ">" + to.plugin_id });
     },
   });
 }

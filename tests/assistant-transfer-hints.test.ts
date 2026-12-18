@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
-import { presentActivity, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
+import { presentActivity } from "@molis-ai/molis-work-app-local-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
@@ -12,7 +12,7 @@ const TODO = builtinPluginUuid("todo"), PAGES = builtinPluginUuid("pages");
 const plugin = (plugin_id: string) => ({ kind: "plugin", plugin_id }), composer = { kind: "assistant-composer" };
 
 test("T-23 T-24 a read or write a plugin completed carries where it went; an unfinished, refused or platform step does not", () => {
-  const titles: CapabilityTitles = new Map([
+  const titles: NonNullable<Parameters<typeof presentActivity>[1]> = new Map([
     ["todo.create", { title: "新建待办", provider: "待办", plugin_id: TODO }],
     ["pages.read", { title: "读文档", provider: "文档", plugin_id: PAGES }],
     ["memory.read", { title: "读记忆", provider: "记忆" }],

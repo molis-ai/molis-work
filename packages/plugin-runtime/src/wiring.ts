@@ -135,19 +135,20 @@ export class PluginInputGraph implements PluginWiringApi {
 
   #delivered(pluginId: string, ports: readonly string[]): void {
     if (!this.#deliveryListeners.size) return;
-    const sources = new Map<string, string>();
-    for (const port of ports) {
-      if (this.#repository.getArtifactBinding(this.#projectId, pluginId, port)) continue;
-      const binding = this.#repository.getBinding(this.#projectId, pluginId, port);
-      const output = binding && this.#repository.getOutput(this.#projectId, binding.source_plugin_id, binding.source_port);
-      if (!output || binding.source_plugin_id === pluginId) continue;
-      const known = sources.get(output.plugin_id);
-      if (known === undefined || known < output.updated_at) sources.set(output.plugin_id, output.updated_at);
-    }
-    const delivery = { plugin_id: pluginId, sources: [...sources].map(([plugin_id, published_at]) => ({ plugin_id, published_at })) };
-    for (const listener of this.#deliveryListeners) {
-      try { listener(delivery); } catch { /* A watcher's trouble is not the consumer's. */ }
-    }
+    // The consumer is done: whatever goes wrong in telling of it is not the consumer's failure.
+    try {
+      const sources = new Map<string, string>();
+      for (const port of ports) {
+        if (this.#repository.getArtifactBinding(this.#projectId, pluginId, port)) continue;
+        const binding = this.#repository.getBinding(this.#projectId, pluginId, port);
+        const output = binding && this.#repository.getOutput(this.#projectId, binding.source_plugin_id, binding.source_port);
+        if (!output || binding.source_plugin_id === pluginId) continue;
+        const known = sources.get(output.plugin_id);
+        if (known === undefined || known < output.updated_at) sources.set(output.plugin_id, output.updated_at);
+      }
+      const delivery = { plugin_id: pluginId, sources: [...sources].map(([plugin_id, published_at]) => ({ plugin_id, published_at })) };
+      for (const listener of this.#deliveryListeners) listener(delivery);
+    } catch { /* Only a picture is lost. */ }
   }
 
   /** A source's Manifest: one of this graph's plugins, else a plugin enabled in another instance of the same partition. */

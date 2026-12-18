@@ -8,7 +8,7 @@ import { requestTransfer } from "../shell/spatial-transfer.js";
  * each plugin in a round: a round that looks ten things up in one place would otherwise keep the screen busy. A write always is.
  */
 export function conversationFlights({ thread, open }: { thread: HTMLElement; open: () => boolean }) {
-  const lookedIn = new Set<string>();
+  let lookedIn = { run: "", places: new Set<string>() };
   let handed: { work: string; seen: Set<string> } | null = null;
   return {
     step(run: string, item: AssistantActivity) {
@@ -16,8 +16,9 @@ export function conversationFlights({ thread, open }: { thread: HTMLElement; ope
       if (!hint) return;
       const key = JSON.stringify([run, hint.from, hint.to]);
       if (item.verb === "read") {
-        if (!open() || lookedIn.has(key)) return;
-        lookedIn.add(key);
+        if (lookedIn.run !== run) lookedIn = { run, places: new Set() };
+        if (!open() || lookedIn.places.has(key)) return;
+        lookedIn.places.add(key);
       }
       requestTransfer({ ...hint, snapshot: { title: item.target }, coalesceKey: key });
     },

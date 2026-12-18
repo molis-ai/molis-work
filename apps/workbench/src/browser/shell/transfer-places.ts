@@ -60,6 +60,10 @@ const surfaceOf = (plugin: string) => [...document.querySelectorAll<HTMLElement>
 export const inFront = (plugin: string) => Boolean(surfaceOf(plugin));
 export const hasPlace = (plugin: string) => inFront(plugin) || [...document.querySelectorAll<HTMLElement>(".tab-item[data-tab-id]")].some((ear) => ear.dataset.plugin === plugin && shown(ear));
 
+/** A plugin's name as its own page or tab says it here. */
+export const nameOf = (plugin: string) => surfaceOf(plugin)?.dataset.workSurfaceLabel
+  ?? document.querySelector<HTMLElement>(`[data-work-surface][data-plugin-owner=${quoted(plugin)}]`)?.dataset.workSurfaceLabel ?? "";
+
 /**
  * Where `anchor` is on screen now (specs/spatial-transfer §5.2), falling back through what is visible: an open list, its folded
  * tool, the tab, the `＋`. `origin` is the frame that asked, whose own registered places come first. Null when the page has

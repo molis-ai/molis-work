@@ -65,7 +65,7 @@ export const SKILL_PACK_STYLES = `
   .mw-item__pick > span:nth-child(2) > strong { overflow: visible; white-space: normal; overflow-wrap: break-word; line-height: 1.4; }
   .mw-item__pick > span:nth-child(2) > small { flex: none; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .mw-item__pick > .mw-item__end { color: inherit; }
-  .mw-list-detail__detail { display: grid; gap: 14px; align-content: start; min-width: 0; padding: 4px 4px 4px 20px; border-left: 1px solid var(--line); }
+  .mw-list-detail__detail { display: grid; gap: 14px; align-content: start; min-width: 0; padding: 4px 4px 4px 24px; }
   .mw-list-detail__detail[hidden] { display: none; }
   /* Only when another entry is chosen; the first view and a reload show the detail at once. */
   .mw-list-detail__detail.is-entering { animation: craft-rise var(--dur-move) var(--ease-quint); }

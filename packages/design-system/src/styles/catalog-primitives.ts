@@ -86,7 +86,7 @@ ${layoutShellStyles(".mw-catalog")}
   /* Catalog compositions: the primitives put together the way product pages put them together. */
   .mw-compose { width: min(100%, 780px); }
   .mw-compose--split { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 300px; overflow: hidden; border-radius: 14px; background: var(--paper); box-shadow: var(--surface-shadow); }
-  .mw-compose--split .mw-compose__list { min-height: 0; overflow: auto; padding: 12px 8px; background: var(--surface-soft); border-right: 1px solid var(--line); }
+  .mw-compose--split .mw-compose__list { min-height: 0; overflow: auto; padding: 12px 8px; background: var(--page); }
   .mw-compose--split .mw-compose__detail { min-width: 0; min-height: 0; }
   .mw-compose--split .mw-frame { height: 100%; background: transparent; }
   .mw-compose--split .mw-frame.is-rising { animation: craft-rise var(--dur-arrive) var(--ease-quint); }

@@ -6,8 +6,7 @@ export const WORKSPACE_PANES_STYLES = `
   .document-section { padding: 16px 0; border-bottom-color: var(--line); }
   .document-section h2, .document-subsection h3 { letter-spacing: -.015em; }
 
-  html[data-resolved-theme="dark"] .tree-chrome,
-  html[data-resolved-theme="dark"] .settings-navigation { background: var(--rail); }
+  html[data-resolved-theme="dark"] .tree-chrome { background: var(--rail); }
   html[data-resolved-theme="dark"] .document-pane,
   html[data-resolved-theme="dark"] .settings-document,
   html[data-resolved-theme="dark"] .dialog-shell { background: var(--paper); color: var(--ink); }

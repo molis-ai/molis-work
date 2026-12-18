@@ -21,7 +21,7 @@ export const githubIntegrationManifest = {
     publisher_id: "io.adeptify",
   },
   runtime: { scope: "home" },
-  entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "sources:read_repository", reason: "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库", reason_text: { key: "github.repository.read" } },
     { permission: "network:github.com", reason: "读取 GitHub 账号数据，并执行你确认的外部操作", reason_text: { key: "github.permission.network.reason" } },

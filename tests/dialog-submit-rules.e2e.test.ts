@@ -199,7 +199,7 @@ interface Submitted { lines: string[]; twice: string[]; lost: string[]; submitte
  * Chrome answers every request that changes something with an error, so nothing the walk presses (a delete button in a dialog it
  * opens again, say) changes anything. Between `hold()` and `refuse()` the requests are kept instead, to be counted first.
  */
-async function refusingChanges({ command, sessionId, on, origin }: Browser) {
+async function refusingChanges({ command, sessionId, on, origin, projectId }: Browser) {
   type Held = { requestId: string; line: string };
   const held: Held[] = [];
   let holding = false;
@@ -209,9 +209,11 @@ async function refusingChanges({ command, sessionId, on, origin }: Browser) {
     if (session !== sessionId) return;
     const request = event.request as { method: string; url: string };
     // Reads, and the page's own lifecycle (an isolated plugin page registers and leaves; the page subscribes to Home events),
-    // go through: they change nothing a dialog asks for.
-    if (/^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(new URL(request.url).pathname)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
-    if (holding) held.push({ requestId: String(event.requestId), line: `${request.method} ${new URL(request.url).pathname}` });
+    // go through. Stage reads also verify page authority before and after the read, even though the check uses POST.
+    const path = new URL(request.url).pathname;
+    const check = request.method === "POST" && path === `/projects/${projectId}/api/host/plugin-page-check`;
+    if (check || /^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(path)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
+    if (holding) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}` });
     else void answer(String(event.requestId));
   });
   await command("Fetch.enable", { patterns: [{ urlPattern: `${origin}/*`, requestStage: "Request" }] }, sessionId);

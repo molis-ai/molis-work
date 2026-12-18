@@ -137,12 +137,19 @@ export interface AgentHostComposition {
 export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
   const permissions = options.localHost.permissions?.service;
   if (!permissions) throw new ActionError("actions.unavailable", "Agent Host requires the permissions service", { text_key: "common.error.unavailable" });
-  const projectReference = options.projectReference;
+  // A round starts in its open project, so its reference is the open one; the catalog finds a project that is not open.
+  const roundProject = async (projectId: string): Promise<LocalHostProjectReference | undefined> => {
+    const open = options.localHost.projects().find(row => row.project_id === projectId && row.state !== "closing");
+    return open ? { project_id: open.project_id, storage_key: open.storage_key } : await options.projectReference?.(projectId);
+  };
   const agentHost = new AgentHost({
     prompts: options.prompts,
     permissions,
     // Every round's project layer, read for the round's own project whoever starts it.
-    ...(projectReference ? { projectGuidance: async (projectId: string) => projectGuidanceEntries(options.localHost, await projectReference(projectId)) } : {}),
+    projectGuidance: async projectId => {
+      const reference = await roundProject(projectId);
+      return reference ? projectGuidanceEntries(options.localHost, reference) : [];
+    },
   });
 
   const reviewChanged = (request: AgentReviewRequest) => {

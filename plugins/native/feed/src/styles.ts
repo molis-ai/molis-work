@@ -388,8 +388,9 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .feed-setup-panel .feed-source-form label, .feed-source-form label { display: grid; gap: 6px; margin: 0; font-size: 12px; color: var(--ink-soft); }
 .feed-source-form :is(input, textarea) { box-sizing: border-box; width: 100%; }
 .feed-source-form input[readonly] { color: var(--muted); background: var(--control-fill); }
-.feed-source-form [data-plugin-record-slot] { display: grid; gap: 8px; justify-items: start; }
-.feed-source-form [data-plugin-record-slot] > label { justify-self: stretch; }
+/* The account slot is the row's width: the connection card the workbench draws takes the place Feed leaves in it (its width is the card's). */
+.feed-source-form [data-plugin-record-slot] { display: grid; gap: 8px; }
+.feed-source-form [data-plugin-record-slot] > a { justify-self: start; }
 .feed-source-form [data-feed-connection-status] { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .feed-source-save { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 16px 0 0; }
 .feed-source-status { margin: 8px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.6; text-align: end; }

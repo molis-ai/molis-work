@@ -157,7 +157,7 @@
     "feed.stage-ui.every-count-count": {
       "plural_arg": "count",
       "forms": {
-        "one": "Every minute",
+        "one": "Every {count} minute",
         "other": "Every {count} minutes"
       }
     },
@@ -271,14 +271,14 @@
     "feed.ui.every-hours": {
       "plural_arg": "count",
       "forms": {
-        "one": "Every hour",
+        "one": "Every {count} hour",
         "other": "Every {count} hours"
       }
     },
     "feed.ui.every-days": {
       "plural_arg": "count",
       "forms": {
-        "one": "Every day",
+        "one": "Every {count} day",
         "other": "Every {count} days"
       }
     },

@@ -138,7 +138,7 @@ export {
   type ArtifactsServiceOptions,
   type VersionStoreKind,
 } from "./service.js";
-export {createArtifactSyncContent} from './sync-content.js';
+export {createArtifactSyncContent,type LibraryBodyStore} from './sync-content.js';
 
 export { ARTIFACTS_HOST_PRODUCER } from "./artifact-host-producer.js";
 export { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_PRODUCER } from "./artifact-provider.js";

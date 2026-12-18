@@ -1,16 +1,20 @@
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
+import { personalSyncFixture } from './fixtures/personal-sync-coordinator.js';
 import assert from 'node:assert/strict';
-import test from 'node:test';
-import {mkdtempSync,rmSync,statSync,existsSync,writeFileSync} from 'node:fs';
+import test, {type TestContext} from 'node:test';
+import {mkdtempSync,rmSync,statSync,existsSync,writeFileSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createArtifactSyncContent} from '@molis-ai/molis-work-module-artifacts';
+import {ARTIFACT_PRODUCER,ArtifactsModule,createArtifactReplication,createArtifactSyncContent,libraryBodyOf} from '@molis-ai/molis-work-module-artifacts';
+import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
-import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import {ensureStorageSpace,openAssetBlobStore,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {openBaselineHomeSqlite} from '@molis-ai/molis-work-storage';
 import {SYNC_STORE_BASELINE} from '@molis-ai/molis-work-module-sync-replication';
-import {createHash} from 'node:crypto';
+import {createPersonalArtifactRegistration,LocalProjectDatabase,openProjectVersionStores} from '@molis-ai/molis-work-app-local-host';
+import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
+import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
 const key=JSON.stringify(['project','artifact','file']);
@@ -328,4 +332,137 @@ test('an explicit retry resumes the already verified versions of a multi-file it
   assert.deepEqual(received,versions.map(bytes=>bytes.toString()));
   assert.deepEqual(downloads,attachments.map(ref=>ref.digest),'no verified version was requested twice');
   assert.deepEqual(client.status().collections[0]?.failures,[]);
+});
+
+// Batch 111-3b: a version the 成果库 keeps the body of itself syncs as its row, a reference, with the body as an attachment of the line's event.
+// Each case sends one such line from one Home to another through the Host's own 成果库 registration, step by step as the engine does: decode
+// (which keeps the body), then prepare and receive (which apply the row).
+const LIBRARY_DOCUMENT={title:'季度纪要',content:'# 季度纪要\n\n本季度完成迁移。',format:'markdown',source:'file',source_id:'notes-1',warnings:[]};
+const sha256=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
+type LibraryWire={artifact:{format:number;versions:Array<Record<string,unknown>&{payload:{body:{digest:string;size:number};file:null}}>}};
+
+async function libraryBodyLine(t:TestContext,{targetProject=true}={}){
+  const f=personalSyncFixture(t),[source,target]=f.homes as [string,string];
+  const project=await withMolisWorkProjectCatalog({homeDirectory:source},catalog=>catalog.createProject({display_name:'资料正文',actor_id:'alice'}));
+  const received=targetProject?await withMolisWorkProjectCatalog({homeDirectory:target},catalog=>
+    catalog.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},()=>{})):null;
+  // The source keeps the body first, then registers the reference to it, as a writer of library-kept versions does.
+  const version_uuid=randomUUID(),body=libraryBodyOf({project_id:project.project_id,version_uuid,artifact_id:'document-1'},LIBRARY_DOCUMENT);
+  await openAssetBlobStore(source).put(body.asset);
+  const db=new LocalProjectDatabase(project.database_path);
+  let artifact;
+  try{
+    const ports={db:db.db,appendEvent:(event:Parameters<typeof db.appendEvent>[0])=>db.appendEvent(event),eventCursor:(id:string)=>db.eventCursor(id)};
+    new ArtifactsModule(ports).commands.registerVersion({project_id:project.project_id,actor_id:'alice',artifact_id:'document-1',version:1,version_uuid,
+      artifact_type_id:IMPORTED_DOCUMENT_TYPE,schema_version:1,producer:ARTIFACT_PRODUCER,content:body.content,origin:{kind:'imported',file_name:'季度纪要.md'},
+      title:'季度纪要',media_type:'text/markdown'});
+    artifact=createArtifactReplication(db.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize(){}},ports).read('document-1')!;
+  }finally{db.close();}
+  let active=true,fence=false;
+  const check=()=>{if(!active)throw new Error('REVOKED');};
+  // The target's catalog is asked only at the body's write fence, once its bytes are staged: the place to revoke for that case.
+  const withCatalog:typeof withMolisWorkProjectCatalog=(options,run)=>{if(fence)active=false;return withMolisWorkProjectCatalog(options,run);};
+  const upload=createPersonalArtifactRegistration(source,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog).registration;
+  const download=createPersonalArtifactRegistration(target,f.space.spaceId,'alice',check,withCatalog).registration;
+  await download.refresh();
+  const key=JSON.stringify([project.project_id,'artifact','document-1']),value={project:{id:project.project_id,title:project.display_name},artifact};
+  const encoded=await upload.content!.encodeAsync!(key,value);
+  const store=openAssetBlobStore(target),asset=body.asset.asset_uuid;
+  const serve=(ref:{digest:string;size:number})=>{const blob=encoded.blobs.find(row=>row.digest===ref.digest&&row.size===ref.size);assert.ok(blob);return blob.bytes;};
+  const row=()=>{
+    if(!received)return null;
+    const library=new LocalProjectDatabase(received.database_path,{existingOnly:true});
+    try{return openProjectVersionStores(library).artifacts.query.getArtifactVersion(project.project_id,{version_uuid});}finally{library.close();}
+  };
+  /** Nothing of the line was kept: no body, no file, nothing staged, no row. */
+  const nothingKept=(what:string)=>{
+    assert.equal(store.record(asset),null,what);
+    assert.equal(existsSync(join(target,'blobs',asset.slice(0,2),asset)),false,what);
+    assert.deepEqual(existsSync(join(target,'blobs','.staging'))?readdirSync(join(target,'blobs','.staging')):[],[],what);
+    assert.equal(row(),null,what);
+  };
+  const apply=async(decoded:unknown)=>{
+    const event={key,operationId:'library-body',deviceId:'source',base:0,revision:1,value:decoded};
+    await download.prepare!(event);
+    download.withReplica(replica=>replica.receive(event));
+  };
+  return {key,value,encoded,body,asset,store,upload,download,serve,row,nothingKept,apply,
+    revoke:()=>{active=false;},restore:()=>{active=true;fence=false;},revokeAtFence:()=>{fence=true;}};
+}
+
+test('S-126 PCSYNC-15 a library-kept body travels only as an attachment of its line, and is kept before the row is applied',{timeout:60_000},async t=>{
+  const line=await libraryBodyLine(t),bytes=Buffer.from(line.body.asset.content);
+  const wire=line.encoded.value as LibraryWire;
+  assert.equal(wire.artifact.format,2,'the line goes out in the attached encoding');
+  assert.deepEqual(wire.artifact.versions.map(version=>[version.content_kind,version.content_ref,version.payload]),
+    [['reference',line.asset,{body:{digest:sha256(bytes),size:bytes.length},file:null}]],'the row stays a reference; the attachment is the body it records');
+  assert.deepEqual(line.encoded.blobs.map(blob=>Buffer.from(blob.bytes)),[bytes]);
+  assert.equal(JSON.stringify(wire).includes('本季度完成迁移'),false,'the body never rides inline');
+  assert.throws(()=>line.upload.content!.encode(line.key,line.value),{code:'artifacts.artifact.content_invalid',text_key:'workbench.artifacts.error.version-unavailable'},
+    'a synchronous projection cannot send the row without its body');
+  let reads=0;
+  const decoded=await line.download.content!.decode(line.key,line.encoded.value,async ref=>{
+    reads++;
+    line.nothingKept('nothing is kept while the body downloads');
+    return line.serve(ref);
+  });
+  assert.equal(reads,1);
+  assert.deepEqual(decoded,line.value,'the line arrives as the journal holds it: a reference, without its body');
+  const kept=line.store.record(line.asset);
+  assert.deepEqual(kept&&[kept.owner,kept.partition_id,kept.object_id,kept.media_type,kept.sha256,kept.size,kept.local],
+    ['system.artifacts',line.value.project.id,'document-1','application/json',sha256(bytes),bytes.length,true]);
+  assert.equal(line.row(),null,'the body is kept before the row');
+  await line.apply(decoded);
+  assert.equal(line.row()?.content_ref,line.asset);
+  assert.ok(Buffer.from(line.store.bytesSync(line.asset)).equals(bytes));
+  // The same line again (archived, or with a later version) does not ask for a body this Home already keeps.
+  assert.deepEqual(await line.download.content!.decode(line.key,line.encoded.value,async()=>assert.fail('a kept body is not downloaded again')),line.value);
+  // A held line the person chooses later is applied only while its body is still kept here.
+  await line.download.content!.prepare!(line.key,line.value);
+  line.store.release('system.artifacts',[line.asset]);
+  await assert.rejects(line.download.content!.prepare!(line.key,line.value),{code:'artifacts.artifact.content_invalid',text_key:'workbench.artifacts.error.version-unavailable'});
+});
+
+test('S-126 PCSYNC-16 a library-kept body whose digest or size does not match its row is refused, leaving no row and no body',{timeout:60_000},async t=>{
+  const line=await libraryBodyLine(t),bytes=Buffer.from(line.body.asset.content);
+  const wire=()=>structuredClone(line.encoded.value) as LibraryWire;
+  const refuse=async(what:string,value:unknown,serve:(ref:{digest:string;size:number})=>Uint8Array,refusal:{code:string})=>{
+    await assert.rejects(line.download.content!.decode(line.key,value,async ref=>serve(ref)),refusal,what);
+    line.nothingKept(what);
+  };
+  const damaged=Buffer.from(bytes);damaged[0]=damaged[0]!^1;
+  await refuse('damaged bytes',wire(),()=>damaged,{code:'artifacts.artifact.hash_mismatch'});
+  await refuse('short bytes',wire(),()=>bytes.subarray(1),{code:'artifacts.artifact.hash_mismatch'});
+  const other=Buffer.from('{"other":true}'),swapped=wire();
+  swapped.artifact.versions[0]!.payload.body={digest:sha256(other),size:other.length};
+  let reads=0;
+  await refuse('an attachment other than the body the row records',swapped,()=>{reads++;return other;},{code:'artifacts.artifact.hash_mismatch'});
+  assert.equal(reads,0,'refused before any byte is read');
+  const resized=wire();
+  resized.artifact.versions[0]!.size_bytes=bytes.length+1;resized.artifact.versions[0]!.payload.body.size=bytes.length+1;
+  await refuse('a row whose size the bytes do not have',resized,()=>bytes,{code:'artifacts.artifact.hash_mismatch'});
+  const loose=Buffer.from('{"b":1, "a":2}'),forged=wire();
+  Object.assign(forged.artifact.versions[0]!,{content_digest:`sha256:${sha256(loose)}`,size_bytes:loose.length,payload:{body:{digest:sha256(loose),size:loose.length},file:null}});
+  await refuse('bytes that match their row but are not a body the 成果库 writes',forged,()=>loose,{code:'artifacts.artifact.hash_mismatch'});
+  await refuse('the row without its body',line.value,()=>assert.fail('nothing to read'),{code:'artifacts.artifact.payload_invalid'});
+  const team=wire();team.artifact.versions[0]!.scope='team_project';
+  await refuse('a good body on a line refused afterwards',team,ref=>line.serve(ref),{code:'artifacts.sync_invalid'});
+});
+
+test('S-126 PCSYNC-17 a revoked or cancelled receive of a library-kept body keeps neither the body nor the row',{timeout:60_000},async t=>{
+  const line=await libraryBodyLine(t);
+  await assert.rejects(line.download.content!.decode(line.key,line.encoded.value,async ref=>{line.revoke();return line.serve(ref);}),{message:'REVOKED'});
+  line.nothingKept('revoked while the body downloads');
+  line.restore();line.revokeAtFence();
+  await assert.rejects(line.download.content!.decode(line.key,line.encoded.value,async ref=>line.serve(ref)),{message:'REVOKED'});
+  line.nothingKept('revoked at the write fence, with the bytes staged');
+  // A project this device does not have yet takes no body: the line waits for the catalog, as its row does.
+  const early=await libraryBodyLine(t,{targetProject:false});
+  await assert.rejects(early.download.content!.decode(early.key,early.encoded.value,async ref=>early.serve(ref)),
+    {code:'host.version_sync_unavailable',text_key:'workbench.personal.error.project-pending'});
+  early.nothingKept('a project not here yet');
+  // With the authority back, the same receive keeps the body and then the row.
+  line.restore();
+  await line.apply(await line.download.content!.decode(line.key,line.encoded.value,async ref=>line.serve(ref)));
+  assert.equal(line.row()?.content_ref,line.asset);
 });

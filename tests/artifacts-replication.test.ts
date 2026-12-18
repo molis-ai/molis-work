@@ -2,8 +2,16 @@ import type {PortableArtifact} from "@molis-ai/molis-work-module-artifacts";
 import type {TestContext} from "node:test";
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {randomUUID} from 'node:crypto';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import {ArtifactsModule,importArtifactDocument,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent,mergeFixedVersionExtras,splitFixedVersionBundle,type ArtifactsSqliteDatabase} from '@molis-ai/molis-work-module-artifacts';
+import {ASSET_BLOBS_HOME_TABLES,openAssetBlobStore,registerHomeTables} from '@molis-ai/molis-work-storage';
+import {ArtifactsModule,importArtifactDocument,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent,libraryBodyOf,libraryBodyUuid,mergeFixedVersionExtras,splitFixedVersionBundle,type ArtifactsSqliteDatabase} from '@molis-ai/molis-work-module-artifacts';
+
+// The asset store's table, as the Host's list registers it (`apps/local-host/src/home-stores.ts`), for the library-kept bodies below.
+registerHomeTables(ASSET_BLOBS_HOME_TABLES);
 
 function fixture(t:TestContext,board='project-shared',now=()=> '2026-09-30T00:00:00.000Z'){
   const db=openTestSqlite(':memory:');t.after(()=>db.close());db.pragma('foreign_keys=ON');
@@ -171,4 +179,74 @@ test('P1-09 data-11 & data-12: fixed-version artifacts accept extra unknown fiel
   conflictB.replication.replace(remoteBundle);
   assert.deepEqual(conflictB.replication.read('artifact'), remoteBundle);
   assert.equal(conflictB.owner.query.listArtifactVersions('project-shared', 'artifact').length, 2);
+});
+
+test('two devices that keep the same file in the 成果库 name the same body, converge through sync and download nothing; another file is held apart', async t => {
+  const projectId = 'project-shared', key = JSON.stringify([projectId, 'artifact', 'artifact']);
+  // One device: its library, its Home's asset store, and the 成果库's sync codec over that store.
+  const device = async (now: () => string) => {
+    const f = fixture(t, projectId, now), home = await mkdtemp(join(tmpdir(), 'molis-library-sync-'));
+    t.after(() => rm(home, { recursive: true, force: true }));
+    const store = openAssetBlobStore(home), codec = createArtifactSyncContent('space-alice', { home, authorize: () => {}, bodies: store });
+    // A writer of library-kept versions names the version by what it is, so the same file is the same version UUID on every device.
+    const keep = async (payload: unknown, version_uuid: string) => {
+      const body = libraryBodyOf({ project_id: projectId, version_uuid, artifact_id: 'artifact' }, payload);
+      await store.put(body.asset);
+      return f.owner.commands.registerVersion({ project_id: projectId, artifact_id: 'artifact', version: 1, version_uuid, actor_id: 'user-alice',
+        artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1, origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report',
+        media_type: 'application/json', producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'publisher-binding' }, content: body.content }).artifact;
+    };
+    return { ...f, store, codec, keep };
+  };
+  const a = await device(() => '2026-09-30T00:00:00.000Z'), b = await device(() => '2026-10-01T00:00:00.000Z'), c = await device(() => '2026-10-02T00:00:00.000Z');
+  const same = randomUUID(), file = { title: 'Shared', text: 'Identical bytes' };
+  const [onA, onB] = [await a.keep(file, same), await b.keep(file, same)];
+  assert.equal(onA.content_ref, libraryBodyUuid(projectId, same));
+  assert.equal(onB.content_ref, onA.content_ref, 'both devices derive the same body name');
+  const snapshot = a.replication.read('artifact')!;
+  const wire = await a.codec.encodeAsync!(key, { project: { id: projectId, title: 'P' }, artifact: snapshot });
+  assert.equal(wire.blobs.length, 1);
+  const served = async (ref: { digest: string }) => wire.blobs.find(blob => blob.digest === ref.digest)!.bytes;
+  const onArrival = await b.codec.decode(key, wire.value, async () => assert.fail('the body B already keeps is not downloaded')) as { artifact: PortableArtifact };
+  b.replication.apply(onArrival.artifact);
+  b.replication.apply(onArrival.artifact);
+  assert.deepEqual(b.replication.read('artifact'), snapshot, 'the same version kept on two dates is one version');
+
+  // Another file under the same version is a version of its own: its body is kept on arrival, ready for the person's choice, and the row
+  // conflicts until they choose the remote one.
+  const other = await c.keep({ title: 'Changed' }, randomUUID());
+  const arrived = await c.codec.decode(key, wire.value, served) as { artifact: PortableArtifact };
+  assert.equal(c.store.record(onA.content_ref!)?.local, true);
+  assert.throws(() => c.replication.apply(arrived.artifact), { code: 'artifacts.artifact.version_conflict' });
+  assert.deepEqual(c.replication.read('artifact')!.versions.map(version => version.content_ref), [other.content_ref]);
+  c.replication.replace(arrived.artifact);
+  assert.deepEqual(c.replication.read('artifact')!.versions.map(version => version.version_uuid), [same]);
+});
+
+test('the library journal carries a library-kept reference and still refuses every other reference', t => {
+  const a = fixture(t), b = fixture(t), version_uuid = randomUUID();
+  const body = libraryBodyOf({ project_id: 'project-shared', version_uuid, artifact_id: 'artifact' }, { title: 'Kept', text: 'Body' });
+  const register = (artifact_id: string, content: Parameters<typeof a.owner.commands.registerVersion>[0]['content'], uuid?: string) => a.owner.commands.registerVersion({
+    project_id: 'project-shared', artifact_id, version: 1, ...(uuid ? { version_uuid: uuid } : {}), actor_id: 'user-alice', artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2',
+    schema_version: 1, origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report', media_type: 'application/json',
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'publisher-binding' }, content });
+  register('artifact', body.content, version_uuid);
+  const snapshot = a.replication.read('artifact')!;
+  assert.deepEqual(snapshot.versions.map(version => [version.content_kind, version.content_ref, version.payload]), [['reference', body.content.content_ref, null]]);
+  b.replication.apply(snapshot);
+  assert.deepEqual(b.replication.read('artifact'), snapshot);
+  for (const [what, change] of [
+    ['an owner-kept reference', { content_ref: version_uuid }],
+    ['the body of the same version in another project', { content_ref: libraryBodyUuid('project-elsewhere', version_uuid) }],
+    ['the body carried inline as well', { payload: { title: 'Kept', text: 'Body' } }],
+    ['a digest not written as the 成果库 writes one', { content_digest: snapshot.versions[0]!.content_digest.toUpperCase() }],
+    ['no size', { size_bytes: 0 }],
+  ] as const) {
+    const candidate = structuredClone(snapshot);
+    Object.assign(candidate.versions[0]!, change);
+    assert.throws(() => splitFixedVersionBundle(candidate, b.context, true), { code: 'artifacts.sync_invalid' }, what);
+  }
+  // The placeholder a restored bundle registers for content it did not bring keeps its rule: its line does not travel.
+  register('restored', { kind: 'reference', content_ref: 'unavailable://restored', digest: body.content.digest, size_bytes: body.content.size_bytes, available: false });
+  assert.throws(() => a.replication.read('restored'), { code: 'artifacts.sync_invalid' });
 });

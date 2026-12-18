@@ -8,14 +8,14 @@ import {openDatasetStore,openFormStore,openLingguangStore,openPptStore,openTodoS
 import type {TestContext} from "node:test";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {createHash} from 'node:crypto';
+import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 
 import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import { initializeReplica, namespacedReplicaDatabase, replicaSchemaSql, withoutReplicaEcho, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
-import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, openAssetBlobStore, personalStorageSpace } from '@molis-ai/molis-work-storage';
 
 import {PersonalSync,PROJECT_SECTIONS_INLINE_ENCODING,receiveProjectSections,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import type { SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
@@ -25,8 +25,9 @@ import {bindPersonalSpaceAuthority,createPersonalSync,createWebCatalogAccess,dis
 import {pagesManifest} from '@molis-ai/molis-work-plugin-pages';
 
 import {artifactSyncSelection,createPersonalArtifactRegistration,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host';
-import {LocalProjectDatabase} from '@molis-ai/molis-work-app-local-host';
-import {ArtifactsModule,createArtifactReplication} from '@molis-ai/molis-work-module-artifacts';
+import {LocalProjectDatabase,openProjectVersionStores} from '@molis-ai/molis-work-app-local-host';
+import {ARTIFACT_PRODUCER,ArtifactsModule,createArtifactReplication,libraryBodyOf} from '@molis-ai/molis-work-module-artifacts';
+import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
 
 import {newStation} from '@molis-ai/molis-work-plugin-workflows';
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -289,6 +290,44 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the
   await target.prepare!(event);
   const projects = await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects());
   assert.deepEqual(projects.map(project => project.display_name),[title],'the catalog keeps the complete project name after fixed content is prepared');
+});
+
+test('Host sync: a version the 成果库 keeps the body of reaches the other device with that body, sent as an attachment of its line',{timeout:60000},async t=>{
+  const f=fixture(t),check=()=>{};
+  const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'资料正文',actor_id:'alice'}));
+  const target=await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.ensureSyncedProject({project_id:project.project_id,display_name:project.display_name,actor_id:'alice'},check));
+  const version_uuid=randomUUID(),document={title:'季度纪要',content:'本季度完成迁移。',format:'markdown',source:'file',source_id:'notes-1',warnings:[]};
+  const body=libraryBodyOf({project_id:project.project_id,version_uuid,artifact_id:'document-1'},document);
+  await openAssetBlobStore(f.homes[0]).put(body.asset);
+  const source=new LocalProjectDatabase(project.database_path);
+  try{
+    new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).commands.registerVersion({
+      project_id:project.project_id,artifact_id:'document-1',version:1,version_uuid,actor_id:'alice',artifact_type_id:IMPORTED_DOCUMENT_TYPE,schema_version:1,
+      origin:{kind:'imported',file_name:'季度纪要.md'},title:'季度纪要',media_type:'text/markdown',producer:ARTIFACT_PRODUCER,content:body.content});
+  }finally{source.close();}
+  const devices=f.homes.map(home=>{
+    const {registration}=createPersonalArtifactRegistration(home,f.space.spaceId,'alice',check,withMolisWorkProjectCatalog);
+    const sync=new PersonalSync({home,spaceId:f.space.spaceId,endpoint:'https://sync.example',fetch:f.transport,registrations:[registration],
+      authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'synthetic-only';}}});
+    t.after(()=>sync.close());
+    return {registration,sync};
+  });
+  for(const device of devices)await device.registration.refresh();
+  await devices[0]!.sync.save({spaceId:f.space.spaceId,revision:0,selections:[artifactSyncSelection]});
+  await devices[0]!.sync.run();
+  assert.equal(devices[0]!.sync.status().error,null);
+  const sent=f.events.find(event=>event.key===JSON.stringify([project.project_id,'artifact','document-1'])) as SyncEvent&{attachments?:unknown};
+  assert.deepEqual(sent?.attachments,[{digest:createHash('sha256').update(body.asset.content).digest('hex'),size:body.asset.content.byteLength}]);
+  assert.equal(JSON.stringify(sent.value).includes('本季度完成迁移'),false,'the body is not in the event itself');
+  await devices[1]!.sync.run();
+  assert.equal(devices[1]!.sync.status().error,null);
+  const kept=openAssetBlobStore(f.homes[1]).record(body.asset.asset_uuid);
+  assert.deepEqual(kept&&[kept.owner,kept.partition_id,kept.local],['system.artifacts',project.project_id,true]);
+  const library=new LocalProjectDatabase(target.database_path,{existingOnly:true});
+  try{
+    const row=openProjectVersionStores(library).artifacts.query.getArtifactVersion(project.project_id,{version_uuid});
+    assert.deepEqual(row&&[row.content_kind,row.content_ref,row.content_digest],['reference',body.asset.asset_uuid,body.content.digest]);
+  }finally{library.close();}
 });
 
 test('P1-09 data-11 & data-12: personal artifact replica preserves unknown fields via replica_extras and resolves conflicts via remote replace', async t => {

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { DEFAULT_HOME_DIRNAME, resetSecretStoreCache, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { EvaluationHomeRefused, refuseProductHome } from "@molis-ai/molis-work-service-evaluation/harness";
 
 export class EvaluationCliUsageError extends Error {
   constructor(message: string) {
@@ -19,19 +20,11 @@ export function resolveRealProductHome(): string {
   return resolveHomeDirectory(join(homedir(), DEFAULT_HOME_DIRNAME));
 }
 
+/** The shared refusal (`refuseProductHome`), as this command's usage error, and an empty directory only. */
 export function assertIsolatedScratchHome(candidate: string): string {
-  const resolved = resolveHomeDirectory(candidate);
-  const realHome = resolveRealProductHome();
-  if (isSameOrInside(realHome, resolved)) {
-    throw new EvaluationCliUsageError(
-      `REFUSED: 目标路径 ${candidate} 指向真实产品 Home 或其子目录（${realHome}）；评测命令只能在隔离临时目录运行。`,
-    );
-  }
-  if (isSameOrInside(resolved, realHome)) {
-    throw new EvaluationCliUsageError(
-      `REFUSED: 目标路径 ${candidate} 包含真实产品 Home（${realHome}）；请指定独立的空白临时目录。`,
-    );
-  }
+  let resolved: string;
+  try { resolved = refuseProductHome(candidate); }
+  catch (error) { throw error instanceof EvaluationHomeRefused ? new EvaluationCliUsageError(error.message) : error; }
   if (existsSync(resolved) && readdirSync(resolved).length > 0) {
     throw new EvaluationCliUsageError(
       `REFUSED: 指定的 --home 目录非空（${resolved}）；为防覆盖或误删数据，请传入尚未创建或空白的临时目录。`,

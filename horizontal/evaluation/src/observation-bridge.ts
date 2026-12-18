@@ -15,6 +15,7 @@ import {
   OBSERVATION_EVIDENCE_LIST_MAX_RECORDS,
   OBSERVATION_PROVIDER_ID,
   observationActions,
+  type ObservationCoverageGetInput,
   type ObservationCoverageGetOutput,
   type ObservationEvidenceItemView,
   type ObservationEvidenceListOutput,
@@ -162,6 +163,14 @@ export async function readRetryReceipts(clientFor: (caller: ActionCallContext) =
     receipts.set(record.record_id, { ...result.subject, revision: result.revision, previousRevision });
   }
   return receipts;
+}
+
+/**
+ * Refuses (`observation.use_disabled`) unless the person lets their work records be used for evaluation (S-evaluation-isolation ④). A question done in
+ * an environment of its own reads none of their records, but that switch is how they turn evaluation off, so it is asked all the same.
+ */
+export async function assertEvaluationUse(client: ActionClient, nestedCaller: ActionCallContext): Promise<void> {
+  await client.invoke(nestedCaller, obsRef(observationActions.coverageGet), { use: "evaluation", all_projects: true } satisfies ObservationCoverageGetInput);
 }
 
 export async function readObservationCoverage(

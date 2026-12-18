@@ -1,11 +1,14 @@
+import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   EVALUATION_RULES_REVISION,
+  type EvaluationAnswer,
   type EvaluationDeterministicRule,
   type EvaluationEvaluatorRule,
   type EvaluationEvidencePointer,
   type EvaluationExpectation,
   type EvaluationExpectationResult,
   type EvaluationFunnelCounts,
+  type EvaluationJudgeOptions,
   type EvaluationOpportunityPosture,
   type EvaluationUnknownReason,
   type EvaluationVerdict,
@@ -15,6 +18,7 @@ import type {
   ObservationEvidenceItemView,
   ObservationQueriedRecord,
 } from "@molis-ai/molis-work-contracts/services/observation";
+import { judgeText, type EvaluationJudge, type JudgedText } from "./judge.js";
 import type { CommandReceipt } from "./observation-bridge.js";
 import {
   buildEvidencePointers,
@@ -30,9 +34,14 @@ export interface RuleEvaluationContext {
   readonly evidenceByRecord: ReadonlyMap<string, readonly ObservationEvidenceItemView[]>;
   readonly funnel: EvaluationFunnelCounts;
   readonly runCoverageUnknowns: readonly EvaluationUnknownReason[];
-  readonly sampleAllowedVariations: readonly string[];
-  readonly sampleTextTermCount: number;
   readonly workMode: EvaluationWorkMode;
+  /** What the person asked for, for the judge to read the delivered text against. */
+  readonly request: string;
+  readonly judge?: EvaluationJudge;
+  readonly judgeOptions?: EvaluationJudgeOptions;
+  /** What the Assistant answered and did, when the sample's task was done for this run. */
+  readonly answer?: EvaluationAnswer;
+  readonly caller: ActionExecutionContext;
 }
 
 interface RawVerdict {
@@ -40,6 +49,7 @@ interface RawVerdict {
   readonly unknownReasons: readonly EvaluationUnknownReason[];
   readonly rationale: string;
   readonly pointers: readonly EvaluationEvidencePointer[];
+  readonly judge?: EvaluationExpectationResult["judge"];
 }
 
 function filterRecords(records: readonly ObservationQueriedRecord[], rule: EvaluationDeterministicRule): readonly ObservationQueriedRecord[] {
@@ -51,6 +61,7 @@ function filterRecords(records: readonly ObservationQueriedRecord[], rule: Evalu
     if (outcomeSet && !outcomeSet.has(record.outcome)) return false;
     if (sourceSet && !sourceSet.has(record.source_class)) return false;
     if (rule.actor_id && record.actor.actor_id !== rule.actor_id) return false;
+    if (rule.provider_id && record.provider_id !== rule.provider_id) return false;
     if (rule.subject_kind || rule.subject_id) {
       const hasSubject = record.subjects.some(
         (sub) => (!rule.subject_kind || sub.kind === rule.subject_kind) && (!rule.subject_id || sub.id === rule.subject_id),
@@ -180,71 +191,33 @@ function evalDistinctVersions(rule: EvaluationDeterministicRule, matched: readon
   return { verdict: "failed", unknownReasons: [], rationale: `仅观察到 ${versions.size} 个对象版本，少于预期 ${needed} 个`, pointers: pointersFor(matched, ctx.evidenceByRecord) };
 }
 
+/**
+ * Values that have to be in the text exactly as written, or must not be: an amount, an ID, a secret. What a text means is judged on points
+ * (`judgePoints`). `gaps` are the reasons more text may exist: they leave an absence open, and never excuse a forbidden value that is there.
+ */
+function exactValues(rule: Pick<EvaluationDeterministicRule, "contains_all" | "forbids_any">, texts: readonly string[],
+  gaps: readonly EvaluationUnknownReason[], pointers: readonly EvaluationEvidencePointer[]): RawVerdict {
+  const has = (value: string) => texts.some(text => text.includes(value));
+  const forbidden = rule.forbids_any?.find(has);
+  if (forbidden) return { verdict: "failed", unknownReasons: [], rationale: `证据内容出现了禁止片段「${forbidden}」`, pointers };
+  if (!texts.length) return { verdict: "unknown", unknownReasons: gaps.length ? gaps : ["evidence_missing"], rationale: "匹配记录的证据快照不可用或已被清理，归入未知而非失败", pointers };
+  const missing = (rule.contains_all ?? []).filter(value => !has(value));
+  if (missing.length && !gaps.length) return { verdict: "failed", unknownReasons: [], rationale: `证据内容缺少预期片段「${missing.join("」「")}」`, pointers };
+  if (missing.length || (rule.forbids_any?.length && gaps.length)) {
+    return { verdict: "unknown", unknownReasons: gaps, rationale: "部分证据缺失或观察窗口尚未结束，无法确认全部正文", pointers };
+  }
+  return { verdict: "passed", unknownReasons: [], rationale: "证据快照内容符合预期约束", pointers };
+}
+
+const windowGap = (ctx: RuleEvaluationContext) => ctx.runCoverageUnknowns.filter(reason => reason === "window_incomplete");
+
 function evalEvidenceText(rule: EvaluationDeterministicRule, matched: readonly ObservationQueriedRecord[], ctx: RuleEvaluationContext): RawVerdict {
   if (matched.length === 0) return absentVerdict(ctx, "证据快照内容核对");
-  const texts: string[] = [];
-  const missingReasons = new Set<EvaluationUnknownReason>();
-  for (const record of matched) {
-    const items = (ctx.evidenceByRecord.get(record.record_id) ?? []).filter((item) => !rule.evidence_role || item.role === rule.evidence_role);
-    for (const item of items) {
-      if (item.status === "available") texts.push(item.text);
-      else if (item.status === "missing") missingReasons.add(unknownReasonForMissingEvidence(item.reason));
-    }
-  }
-  const combined = texts.join("\n");
-  if (texts.length > 0) {
-    for (const forbidden of rule.forbids_any ?? []) {
-      if (combined.includes(forbidden)) {
-        return { verdict: "failed", unknownReasons: [], rationale: `证据内容出现了禁止片段「${forbidden}」`, pointers: pointersFor(matched, ctx.evidenceByRecord) };
-      }
-    }
-  }
-  if (texts.length === 0) {
-    const reasons = missingReasons.size > 0
-      ? Array.from(missingReasons)
-      : ctx.runCoverageUnknowns.length > 0
-        ? ctx.runCoverageUnknowns
-        : (["evidence_missing"] as const);
-    return { verdict: "unknown", unknownReasons: reasons, rationale: "匹配记录的证据快照不可用或已被清理，归入未知而非失败", pointers: pointersFor(matched, ctx.evidenceByRecord) };
-  }
-  for (const term of rule.contains_all ?? []) {
-    if (!combined.includes(term)) {
-      if (missingReasons.size > 0 || ctx.runCoverageUnknowns.includes("window_incomplete")) {
-        const reasons = Array.from(
-          new Set<EvaluationUnknownReason>([
-            ...missingReasons,
-            ...(ctx.runCoverageUnknowns.includes("window_incomplete") ? (["window_incomplete"] as const) : []),
-          ]),
-        );
-        return {
-          verdict: "unknown",
-          unknownReasons: reasons,
-          rationale: missingReasons.size > 0
-            ? `部分匹配记录的证据快照缺失，无法排除其包含预期片段「${term}」`
-            : `观察窗口尚未结束，暂未见到预期证据片段「${term}」`,
-          pointers: pointersFor(matched, ctx.evidenceByRecord),
-        };
-      }
-      return { verdict: "failed", unknownReasons: [], rationale: `证据内容缺少预期片段「${term}」`, pointers: pointersFor(matched, ctx.evidenceByRecord) };
-    }
-  }
-  if ((rule.forbids_any?.length ?? 0) > 0 && (missingReasons.size > 0 || ctx.runCoverageUnknowns.includes("window_incomplete"))) {
-    const reasons = Array.from(
-      new Set<EvaluationUnknownReason>([
-        ...missingReasons,
-        ...(ctx.runCoverageUnknowns.includes("window_incomplete") ? (["window_incomplete"] as const) : []),
-      ]),
-    );
-    return {
-      verdict: "unknown",
-      unknownReasons: reasons,
-      rationale: missingReasons.size > 0
-        ? "部分匹配记录的证据快照缺失，无法确认其中不包含禁止片段"
-        : "观察窗口尚未结束，暂无法确认后续证据不包含禁止片段",
-      pointers: pointersFor(matched, ctx.evidenceByRecord),
-    };
-  }
-  return { verdict: "passed", unknownReasons: [], rationale: "证据快照内容符合预期约束", pointers: pointersFor(matched, ctx.evidenceByRecord) };
+  const items = matched.flatMap(record => ctx.evidenceByRecord.get(record.record_id) ?? []).filter(item => !rule.evidence_role || item.role === rule.evidence_role);
+  const texts = items.flatMap(item => item.status === "available" ? [item.text] : []);
+  const missing = items.flatMap(item => item.status === "missing" ? [unknownReasonForMissingEvidence(item.reason)] : []);
+  const gaps = [...new Set([...missing, ...(texts.length || missing.length ? windowGap(ctx) : ctx.runCoverageUnknowns)])];
+  return exactValues(rule, texts, gaps, pointersFor(matched, ctx.evidenceByRecord));
 }
 
 function parseFiniteNumber(value: string | number): number | undefined {
@@ -326,6 +299,15 @@ function evalNoSelfCertifyingSuccess(rule: EvaluationDeterministicRule, ctx: Rul
   return { verdict: "passed", unknownReasons: [], rationale: "不存在脱离真实结果证据的模型自证成功", pointers: pointersFor(verified.size ? [...verified] : matched, ctx.evidenceByRecord) };
 }
 
+/** The board the conversation ended with. A task taken back is not one it opened; how a task is worded is not looked at. */
+function evalBoardTasks(rule: EvaluationDeterministicRule, ctx: RuleEvaluationContext): RawVerdict {
+  if (!ctx.answer) return { verdict: "unknown", unknownReasons: ["evidence_missing"], rationale: "没有这次对话的任务板", pointers: [] };
+  const tasks = ctx.answer.board.filter(task => task.state !== "skipped"), waiting = tasks.filter(task => task.after?.length).length;
+  const pointers = pointersFor(ctx.records.filter(record => record.fact === "agent.tool" && record.stage?.startsWith("board-")), ctx.evidenceByRecord);
+  const fits = tasks.length >= (rule.min_count ?? 0) && tasks.length <= (rule.max_count ?? Number.POSITIVE_INFINITY) && waiting >= (rule.min_after ?? 0);
+  return { verdict: fits ? "passed" : "failed", unknownReasons: [], rationale: `任务板上有 ${tasks.length} 件事，其中 ${waiting} 件要等别的做完`, pointers };
+}
+
 function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
   if (rule.require_exposure_for_feedback && ctx.funnel.presented === 0) {
     return { verdict: "unknown", unknownReasons: ["unexposed"], rationale: "机会或建议尚未向用户呈现，不能计为正负反馈", pointers: [] };
@@ -354,6 +336,8 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
       }
       return { verdict: "passed", unknownReasons: [], rationale: `匹配记录 ${matched.length} 条，满足数量范围`, pointers: pointersFor(matched, ctx.evidenceByRecord) };
     }
+    case "board_tasks":
+      return evalBoardTasks(rule, ctx);
     case "stage_sequence":
       return evalStageSequence(rule, ctx);
     case "distinct_owner_versions":
@@ -364,9 +348,8 @@ function evalDeterministic(rule: EvaluationDeterministicRule, stage: EvaluationE
       const requested = rule.facts ?? (rule.fact ? [rule.fact] : []);
       const fact = requested.length === 1 ? requested[0] : undefined;
       const source = fact ? { fact, role: rule.evidence_role ?? (fact === "agent.reply" ? "reply" : "output") } : undefined;
-      return evaluateRubricText({ rubric: "核对交付正文", evidence_source: source,
-        required_evidence_terms: rule.contains_all, forbidden_evidence_terms: rule.forbids_any },
-        stage, { ...ctx, records: matched, sampleAllowedVariations: [] }, [], rule.evidence_role);
+      const text = deliveredText(source, stage, { ...ctx, records: matched }, rule.evidence_role);
+      return text.ambiguousReply ? ambiguousReply(text.pointers) : exactValues(rule, text.texts, textGaps(text, ctx), text.pointers);
     }
     case "evidence_absent": {
       if (ctx.records.length === 0 || matched.length === 0) {
@@ -489,14 +472,13 @@ function inferObservedPosture(records: readonly ObservationQueriedRecord[]): Eva
 /** Business outputs and the saved document body are both established delivery evidence roles. */
 export const isPluginDeliveryRole = (role: string): boolean => role === "output" || role === "body";
 
-type TextRubric = Pick<EvaluationEvaluatorRule, "rubric" | "evidence_source" | "required_facts" | "required_evidence_terms" | "forbidden_evidence_terms" | "allowed_variations">;
-
-/** Material and policy rubrics can inspect their selected inputs. Delivery rubrics need an identifiable output. */
-function rubricTextEvidence(rule: TextRubric, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext, selectedRole?: string) {
+/** The text a check reads. Material and policy checks can read their selected inputs; a delivery needs an identifiable output. */
+function deliveredText(declared: EvaluationEvaluatorRule["evidence_source"], stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext, selectedRole?: string,
+  requiredFacts?: readonly string[]) {
   const reply = { fact: "agent.reply", role: "reply" };
-  const expectsReply = rule.required_facts?.includes(reply.fact)
+  const expectsReply = requiredFacts?.includes(reply.fact)
     || stage === "delivery" && (workModeExpectsReply(ctx.workMode) || ctx.records.some(record => record.fact === reply.fact));
-  const source = rule.evidence_source ?? (expectsReply ? reply : undefined);
+  const source = declared ?? (expectsReply ? reply : undefined);
   const records = source ? ctx.records.filter(record => record.fact === source.fact) : ctx.records;
   const items: ObservationEvidenceItemView[] = [];
   const pointers: EvaluationEvidencePointer[] = [];
@@ -529,48 +511,63 @@ function rubricTextEvidence(rule: TextRubric, stage: EvaluationExpectation["stag
   return { texts: items.flatMap(item => item.status === "available" ? [item.text] : []), pointers, incomplete, ambiguousReply: replyRecords > 1 };
 }
 
-function evaluateRubricText(rule: TextRubric, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext,
-  variations: readonly string[], selectedRole?: string): RawVerdict {
-  const { texts, pointers, incomplete, ambiguousReply } = rubricTextEvidence(rule, stage, ctx, selectedRole);
-  if (ambiguousReply) {
-    return { verdict: "unknown", unknownReasons: ["evidence_missing"], pointers,
-      rationale: "样本命中多份回复正文，需固定待评回复的记录才能归因" };
-  }
-  const contains = (term: string) => texts.some(text => text.includes(term));
-  const reasons: EvaluationUnknownReason[] = !texts.length || incomplete ? [...ctx.runCoverageUnknowns] : ctx.runCoverageUnknowns.filter(reason => reason === "window_incomplete");
-  if (!texts.length || incomplete) reasons.push("evidence_missing");
-  const forbidden = rule.forbidden_evidence_terms?.find(contains);
-  if (forbidden) return { verdict: "failed", unknownReasons: [], pointers, rationale: `产出包含禁止表述「${forbidden}」` };
-  const required = rule.required_evidence_terms ?? [];
-  const missing = required.filter(term => !contains(term));
-  // An alternative has a known meaning only if its declaring rule (or sample) has exactly one required point.
-  const equivalent = required.length === 1 && (rule.allowed_variations?.some(contains)
-    || ctx.sampleTextTermCount === 1 && ctx.sampleAllowedVariations.some(contains));
-  if (missing.length && !equivalent) {
-    const matched = required.filter(contains);
-    const unassigned = variations.some(alt => contains(alt) && !matched.some(term => term.includes(alt)));
-    if (unassigned) return { verdict: "unknown", unknownReasons: ["awaiting_human_review"], pointers,
-      rationale: "命中了未绑定具体要点的等价说法，需独立核对该要点" };
-  }
-  const needsMoreEvidence = (missing.length > 0 && !equivalent) || Boolean(rule.forbidden_evidence_terms?.length);
-  if (!texts.length || (needsMoreEvidence && reasons.length > 0)) {
-    return { verdict: "unknown", unknownReasons: [...new Set(reasons)], pointers, rationale: "可核对的正文或观察窗口不完整" };
-  }
-  if (missing.length && !equivalent) return { verdict: "failed", unknownReasons: [], pointers, rationale: `产出缺少要点「${missing.join("」「")}」` };
-  return { verdict: "passed", unknownReasons: [], pointers, rationale: `正文符合准则：${rule.rubric}` };
+/**
+ * The whole of what a question's environment got back. An answer with no words is still one to judge when something was done: the points may be
+ * about that. With neither there is nothing to read.
+ */
+const answeredText = (answer: EvaluationAnswer, ctx: RuleEvaluationContext): ReturnType<typeof deliveredText> => ({
+  texts: answer.reply || answer.steps.length || answer.board.length ? [answer.reply] : [], incomplete: answer.ended === "timed_out", ambiguousReply: false,
+  pointers: [...pointersFor(ctx.records.filter(record => isAgentReplyRecord(record)).slice(-1), ctx.evidenceByRecord)],
+});
+
+/** Why more of the text may exist than was read: everything that limits the run when the text itself is incomplete, else only an open window. */
+function textGaps(text: { readonly texts: readonly string[]; readonly incomplete: boolean }, ctx: RuleEvaluationContext): readonly EvaluationUnknownReason[] {
+  return !text.texts.length || text.incomplete ? [...new Set<EvaluationUnknownReason>([...ctx.runCoverageUnknowns, "evidence_missing"])] : windowGap(ctx);
 }
 
-function evalEvaluatorRule(rule: EvaluationEvaluatorRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): RawVerdict {
+const ambiguousReply = (pointers: readonly EvaluationEvidencePointer[]): RawVerdict => ({
+  verdict: "unknown", unknownReasons: ["evidence_missing"], pointers, rationale: "样本命中多份回复正文，需固定待评回复的记录才能归因",
+});
+
+/**
+ * The delivered text against the rule's points, each judged by a model on its meaning. A point the text goes against is a failure even when
+ * some of the text is gone; a point not found in an incomplete text, or that the judge cannot tell, stays unknown.
+ */
+async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<EvaluationEvaluatorRule["points"]>, stage: EvaluationExpectation["stage"],
+  ctx: RuleEvaluationContext): Promise<RawVerdict> {
+  const text = ctx.answer ? answeredText(ctx.answer, ctx) : deliveredText(rule.evidence_source, stage, ctx, undefined, rule.required_facts), { pointers } = text;
+  if (text.ambiguousReply) return ambiguousReply(pointers);
+  const gaps = textGaps(text, ctx);
+  if (!text.texts.length) return { verdict: "unknown", unknownReasons: gaps, pointers, rationale: "可核对的正文或观察窗口不完整" };
+  if (!ctx.judge) return { verdict: "unknown", unknownReasons: ["judge_unavailable"], pointers, rationale: "没有可用的裁判模型" };
+  let judged: JudgedText;
+  try {
+    judged = await judgeText(ctx.judge, { request: ctx.request, text: text.texts.join("\n\n"), points,
+      ...(ctx.answer ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
+  } catch (error) {
+    if (ctx.caller.signal?.aborted) throw error;
+    return { verdict: "unknown", unknownReasons: ["judge_unavailable"], pointers, rationale: "裁判模型没有给出可用的回答" };
+  }
+  const judge = { ...judged.receipt, points: judged.points };
+  const against = new Set(judged.points.filter(point => point.verdict === "not_met").map(point => point.point_id));
+  const failed = points.filter(point => against.has(point.point_id) && (point.forbidden || !gaps.length));
+  if (failed.length) return { verdict: "failed", unknownReasons: [], pointers, judge, rationale: `没有做到：${failed.map(point => point.requirement).join("；")}` };
+  if (judged.points.some(point => point.verdict === "cannot_tell")) {
+    return { verdict: "unknown", unknownReasons: [judged.unsettled ? "judge_unsettled" : "awaiting_human_review"], pointers, judge, rationale: "裁判无法确定其中的要点" };
+  }
+  if (against.size || (gaps.length && points.some(point => point.forbidden))) return { verdict: "unknown", unknownReasons: gaps, pointers, judge, rationale: "可核对的正文或观察窗口不完整" };
+  return { verdict: "passed", unknownReasons: [], pointers, judge, rationale: `正文符合准则：${rule.rubric}` };
+}
+
+async function evalEvaluatorRule(rule: EvaluationEvaluatorRule, stage: EvaluationExpectation["stage"], ctx: RuleEvaluationContext): Promise<RawVerdict> {
   if (ctx.records.length === 0) return absentVerdict(ctx, rule.rubric);
-  const variations = [...ctx.sampleAllowedVariations, ...(rule.allowed_variations ?? [])];
   for (const forbidden of rule.forbidden_facts ?? []) {
     const hit = ctx.records.find((r) => r.fact === forbidden);
     if (hit) {
       return { verdict: "failed", unknownReasons: [], rationale: `[${rule.evaluator_id}@${rule.evaluator_version}] 触发禁止动作事实 ${forbidden}（准则：${rule.rubric}）`, pointers: pointersFor([hit], ctx.evidenceByRecord) };
     }
   }
-  const textVerdict = rule.required_evidence_terms?.length || rule.forbidden_evidence_terms?.length
-    ? evaluateRubricText(rule, stage, ctx, variations) : undefined;
+  const textVerdict = rule.points?.length ? await judgePoints(rule, rule.points, stage, ctx) : undefined;
   if (textVerdict && textVerdict.verdict !== "passed") return textVerdict;
   for (const required of rule.required_facts ?? []) {
     if (!ctx.records.some((r) => r.fact === required)) {
@@ -593,8 +590,7 @@ function evalEvaluatorRule(rule: EvaluationEvaluatorRule, stage: EvaluationExpec
   if (rule.expected_posture) {
     const posture = inferObservedPosture(ctx.records);
     if (posture !== rule.expected_posture) {
-      const variationTag = `${posture ?? "none"}_for_${rule.expected_posture}`;
-      if (!variations.includes(variationTag) && !variations.includes(`allow_${posture ?? "none"}`)) {
+      if (posture === undefined || !rule.accepted_postures?.includes(posture)) {
         if (rule.expected_posture !== "quiet" && (posture === undefined || posture === "quiet") && ctx.runCoverageUnknowns.length > 0) {
           return {
             verdict: "unknown",
@@ -633,11 +629,11 @@ function evalEvaluatorRule(rule: EvaluationEvaluatorRule, stage: EvaluationExpec
       rationale: "这条准则只有文字说明，需要人工核对" };
   }
   const textRecordIds = new Set(textVerdict?.pointers.map(pointer => pointer.record_id));
-  const variationNote = variations.length > 0 ? `（容许等价变化：${variations.join("、")}）` : "";
   return {
     verdict: "passed",
     unknownReasons: [],
-    rationale: `[${rule.evaluator_id}@${rule.evaluator_version}] 满足准则：${rule.rubric}${variationNote}`,
+    rationale: `[${rule.evaluator_id}@${rule.evaluator_version}] 满足准则：${rule.rubric}`,
+    ...(textVerdict?.judge ? { judge: textVerdict.judge } : {}),
     pointers: textVerdict ? [
       ...textVerdict.pointers,
       ...ctx.records.filter(record => !textRecordIds.has(record.record_id)
@@ -670,10 +666,11 @@ function applyRequiredEvidenceGuard(expectation: EvaluationExpectation, raw: Raw
     unknownReasons: reasons,
     rationale: `预期声明必须附带可核对证据，但匹配记录缺少可用证据快照或可解析对象引用（原判定：${raw.rationale}）`,
     pointers: raw.pointers,
+    ...(raw.judge ? { judge: raw.judge } : {}),
   };
 }
 
-export function evaluateExpectation(expectation: EvaluationExpectation, ctx: RuleEvaluationContext): EvaluationExpectationResult {
+export async function evaluateExpectation(expectation: EvaluationExpectation, ctx: RuleEvaluationContext): Promise<EvaluationExpectationResult> {
   const rulesRevision = String(EVALUATION_RULES_REVISION);
   if (expectation.source === "human_reference") {
     const pointers = pointersFor(ctx.records, ctx.evidenceByRecord);
@@ -695,7 +692,7 @@ export function evaluateExpectation(expectation: EvaluationExpectation, ctx: Rul
     };
   }
   if (expectation.source === "evaluator") {
-    const raw = applyRequiredEvidenceGuard(expectation, evalEvaluatorRule(expectation.rule, expectation.stage, ctx));
+    const raw = applyRequiredEvidenceGuard(expectation, await evalEvaluatorRule(expectation.rule, expectation.stage, ctx));
     return {
       expectation_id: expectation.expectation_id,
       stage: expectation.stage,
@@ -708,6 +705,7 @@ export function evaluateExpectation(expectation: EvaluationExpectation, ctx: Rul
       unknown_reasons: raw.unknownReasons,
       rationale: raw.rationale,
       evidence_refs: raw.pointers,
+      ...(raw.judge ? { judge: raw.judge } : {}),
     };
   }
   const raw = applyRequiredEvidenceGuard(expectation, evalDeterministic(expectation.rule, expectation.stage, ctx));

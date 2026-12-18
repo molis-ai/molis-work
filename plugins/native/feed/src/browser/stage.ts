@@ -196,9 +196,10 @@ export function feedStage(page: FeedPage) {
     return { page_size: String(depth), filter: JSON.stringify(input) };
   };
   const reload = () => { focusedItem = ""; depth = FEED_PAGE_SIZE; page.change(); filter(); void page.refresh().catch(page.error); };
-  // Search reads the list once typing pauses, not on every key (UXP-21); a composition (Chinese input) counts once it ends.
+  // Search reads the list once typing pauses, not on every key (UXP-21); a composition (Chinese input) counts once it ends. What
+  // was typed is kept for this place at once, so leaving within the pause loses nothing.
   let composing = false, searchTimer = 0;
-  const searchSoon = () => { clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { searchTimer = 0; if (host.scope.alive) reload(); }, SEARCH_PAUSE_MS); };
+  const searchSoon = () => { filter(); clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { searchTimer = 0; if (host.scope.alive) reload(); }, SEARCH_PAUSE_MS); };
   host.scope.own(() => { clearTimeout(searchTimer); searchTimer = 0; });
   page.listen("compositionstart", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) composing = true; });
   page.listen("compositionend", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) { composing = false; searchSoon(); } });
@@ -238,7 +239,7 @@ export function feedStage(page: FeedPage) {
    */
   const ignore = async (action: HTMLButtonElement) => {
     const itemId = action.dataset.feedItemId!, detail = action.closest<HTMLElement>("[data-feed-detail]");
-    const title = rowOf(itemId)?.dataset.feedEntryTitle || detail?.querySelector("h1")?.textContent || "";
+    const title = action.dataset.feedItemTitle ?? "";
     const undoable = detail?.querySelector("[data-destination-state]")?.getAttribute("data-destination-state") === "feed";
     const check = page.guard(); action.disabled = true;
     const release = page.pending(() => { if (action.isConnected) action.disabled = false; });

@@ -400,7 +400,7 @@ function dispositionButton(
   }
   if (optionId !== FEED_ARCHIVE_OPTION_ID) return "";
   const cls = primary ? "mw-btn mw-btn--primary" : "mw-btn mw-btn--ghost";
-  return `<button class="${cls}" type="button" data-feed-action="archive" data-feed-item-id="${itemId}" data-feed-revision="${revision}">${uiText("feed.ui.ignore")}</button>`;
+  return `<button class="${cls}" type="button" data-feed-action="archive" data-feed-item-id="${itemId}" data-feed-item-title="${p.escape(feedDisplayTitle(item))}" data-feed-revision="${revision}">${uiText("feed.ui.ignore")}</button>`;
 }
 
 function dispositionLabel(value: string, _p: FeedUiPrimitives): string {

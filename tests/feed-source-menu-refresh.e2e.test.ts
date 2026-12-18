@@ -274,10 +274,13 @@ test('91B-0b Feed restores each tab’s filters through frame reuse, split and r
   const pane = (index: number) => pluginFrameBrowser(t, b, plugin, undefined,
     `[data-tab-pane]:nth-of-type(${index}) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
   const left = await pane(1), right = await pane(2);
+  // 91B-2: search reads the list once typing pauses, so the helper waits for that read rather than for the keystroke.
   const search = async (view: Child, text: string) => {
+    const reads = await view.evaluate<number>('t403Reads.total');
     await view.click('[data-feed-search]');
     await view.evaluate("document.querySelector('[data-feed-search]').select()");
     await b.command('Input.insertText', { text }, b.sessionId);
+    await view.waitFor(`t403Reads.total > ${reads} && t403Reads.pending === 0`);
   };
   const expectList = async (view: Child, text: string, item: string, quick: string) => {
     await view.waitFor(`document.querySelector('[data-feed-search]')?.value === '${text}' && t403Reads.pending === 0

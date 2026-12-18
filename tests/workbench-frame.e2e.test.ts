@@ -265,6 +265,25 @@ test("the project home opened beside the work comes back after a reload, with ev
   assert.deepEqual(await read(), beside);
 });
 
+test("a plugin's page opening the project home with an id leaves no home tab, so a reload keeps the tabs", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!b) return;
+  b.observePageClient(TODO, "window.uiForTest = host;");
+  const child = await pluginFrameBrowser(t, b, TODO);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${TODO}` }, b.sessionId));
+  await child.waitFor("window.uiForTest");
+  // At the home the title bar steps aside, so its tabs are read whether they show or not.
+  const tabs = () => b.evaluate<string[]>("[...document.querySelectorAll('[data-titlebar-tabs] [data-tab-id]')].map(tab => tab.dataset.tabId)");
+  const before = await tabs();
+  assert.equal(before.length, 1, "Todo's own tab");
+  await child.evaluate("uiForTest.openItem('home', 'any', 'Any')");
+  await b.waitFor("document.querySelector('[data-tab-home][aria-current]')");
+  assert.deepEqual(await tabs(), before, "the home shows without a tab of its own");
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-tab-pane]')");
+  assert.deepEqual(await tabs(), before);
+});
+
 test("the input is one row while the words fit, and the last line of a page is readable above the bar", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

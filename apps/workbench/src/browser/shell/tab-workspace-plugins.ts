@@ -397,6 +397,8 @@ export function createOpenings(
   };
   // `opened.from`: the plugin whose own frame asked (plugin-frame/parent), never read from the page's own words.
   const openItem = (plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string; focus?: boolean } | string) => {
+    // The project home has no items and is not a tab (口径 3): an id for it, from a plugin's frame too, opens the home itself.
+    if (plugin === "home") return openPlugin(plugin);
     const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
     if (workspace.openInSide(plugin, itemId, title) || workspace.openItemInSide(plugin, itemId, title, from)) return;
     const focus = typeof opened === "object" && opened?.focus;
@@ -422,7 +424,7 @@ export function createOpenings(
     // Into its side view: the column flies an item opened there (side-panel.ts).
     if (workspace.openInSide(plugin, itemId, title)) return;
     if (workspace.panes.narrow()) {
-      if (itemId && plugin !== "home") openItem(plugin, itemId, title!);
+      if (itemId) openItem(plugin, itemId, title!);
       else openPlugin(plugin);
       return;
     }

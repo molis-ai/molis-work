@@ -52,9 +52,13 @@ export const issuesManifest: PluginManifest = {
           { id: "advanced", heading: { key: "common.help.section-advanced" }, collapsible: true, summary: { key: "issues.help.advanced-summary" }, body: { key: "issues.help.advanced" } },
         ],
       }],
-    }, search_row: { selector: "[data-issue-id]", id_dataset: "issueId" }, contributions: [ISSUES_UI_CONTRIBUTION_ID], views: [
+    },
+    // A saved record's row: a search hit lands on it, and ⌘/Ctrl- or middle-click opens it as its own tab. A capture still on its way
+    // has a row too, but it is not a record yet and opens only in the page that holds it.
+    search_row: { selector: "[data-issue-id][data-issue-saved]", id_dataset: "issueId" }, contributions: [ISSUES_UI_CONTRIBUTION_ID], views: [
     { view_id: "directory", slot: "navigator", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, icon: "circle-alert", order: 56 },
-    { view_id: "issues", slot: "stage", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, refresh: { revalidate_on_visible: true } },
+    // One record opens in a tab of its own (`molis-work:select-item`, answered by the page's detail; PTG-06, UXP-17).
+    { view_id: "issues", slot: "stage", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, accepts_objects: true, refresh: { revalidate_on_visible: true } },
     { view_id: "capture", slot: "side", title: "Issue", contribution_id: ISSUES_UI_CONTRIBUTION_ID, icon: "circle-alert", keys: "Mod+Shift+I", refresh: { revalidate_on_visible: true } },
   ] },
 };

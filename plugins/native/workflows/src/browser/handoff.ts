@@ -167,7 +167,9 @@ export async function resumeRun(page: WorkflowsPage, index: number, manual?: { t
           ...(!pending ? manual : {}), ...(options.retry ? { retry_action: true } : {}) });
       if (!current()) return;
       ui.instance = answer.instance; ui.handoff = null; ui.step = answer.instance.current;
-      finished = run.status !== "done" && answer.instance.status === "done";
+      // Only when this call's own handoff took the run to its end: an answer kept aside because another call handed on first is not.
+      finished = run.status !== "done" && answer.instance.status === "done"
+        && (answer.instance.steps[index]?.kept_handoffs?.length ?? 0) === (run.steps[index]?.kept_handoffs?.length ?? 0);
       if (answer.instance.steps[index]?.handoff) {
         const target = run.chain.stations[index + 1]!;
         toast(page, target.action ? uiText.text("workflows.toast.action-ran", { action: target.action.title }) : uiText.text("workflows.toast.handed-to", { next: label(page, target) }));

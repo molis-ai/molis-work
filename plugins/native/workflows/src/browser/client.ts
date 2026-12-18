@@ -66,6 +66,7 @@ export function workflowsClient(host: WorkflowsHost) {
   host.scope.own(() => {
     observer.disconnect();
     page.autosave?.controller.dispose(); page.autosave = null;
+    for (const edit of page.pendingEdits.values()) clearTimeout(edit.timer);
     page.pendingEdits.clear();
   });
   root.addEventListener("molis-work:select-item", async (event) => {

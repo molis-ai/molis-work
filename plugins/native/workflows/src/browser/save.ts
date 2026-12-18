@@ -86,7 +86,8 @@ export function watchSave(page: WorkflowsPage) {
   const id = flow.workflow_id;
   page.autosave?.controller.dispose();
   page.autosave = null;
-  const controller = window.molisAutosave?.(el, async () => {
+  // The plugin frame always loads the platform's feedback helpers (plugin-document-shell).
+  const controller = window.molisAutosave!(el, async () => {
     flushSave(page);
     await page.queue;
     const error = page.edits.get(id)?.error;
@@ -96,7 +97,6 @@ export function watchSave(page: WorkflowsPage) {
     debounceMs: 1000,
     onStateChange: (state, error) => { if (el.isConnected) paintSave(page, el, id, state, error); },
   });
-  if (!controller) return;
   page.autosave = { id, controller };
   const edit = page.edits.get(id);
   if (edit?.error || edit?.pending || [...page.pendingEdits.values()].some(pending => pending.flow.workflow_id === id)) void controller.flush();
@@ -108,7 +108,6 @@ export function unwatchSave(page: WorkflowsPage) {
   page.autosave = null;
 }
 
-/** Sends the changes waiting out their delay now. */
 /** Sends the changes waiting out their delay now. */
 export function flushSave(page: WorkflowsPage) {
   const waiting = [...page.pendingEdits.values()]; page.pendingEdits.clear();

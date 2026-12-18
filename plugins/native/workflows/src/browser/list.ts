@@ -8,6 +8,12 @@ import { label } from "./state.js";
 
 const uiText = globalThis.t;
 
+/**
+ * The markup each row on screen was drawn from. The platform decorates rows after they are drawn (the state ring beside a name
+ * with a run under way, the overflow fade), so a reread compares what it would draw with what was drawn, not with the live node.
+ */
+const drawn = new WeakMap<Element, string>();
+
 /** A workflow's stations in order, joined by what hands each over. */
 export function chainText(page: WorkflowsPage, chain: WorkflowChain) {
   if (!chain.stations.length) return `<span class="wf-muted">${esc(uiText.text("workflows.chain.no-stations"))}</span>`;
@@ -78,9 +84,10 @@ export function drawList(page: WorkflowsPage) {
     const wanted = new Set(incoming.map(row => row.dataset.wfOpen));
     for (const [key, row] of existing) if (!wanted.has(key)) row.remove();
     for (const [index, row] of incoming.entries()) {
-      const prior = existing.get(row.dataset.wfOpen);
-      if (prior && !prior.isEqualNode(row)) prior.replaceWith(row);
+      const prior = existing.get(row.dataset.wfOpen), markup = row.outerHTML;
+      if (prior && drawn.get(prior) !== markup) prior.replaceWith(row);
       const keep = prior?.parentNode === rows ? prior : row;
+      drawn.set(keep, markup);
       const at = rows.children.item(index);
       if (keep !== at) rows.insertBefore(keep, at);
     }
@@ -90,7 +97,7 @@ export function drawList(page: WorkflowsPage) {
       rows.nextElementSibling?.remove();
       rows.after(more);
     }
-  } else setHtmlIfChanged(listEl, html);
+  } else if (setHtmlIfChanged(listEl, html)) for (const row of listEl.querySelectorAll("[data-wf-open]")) drawn.set(row, row.outerHTML);
   if (id && focus !== document.activeElement) listEl.querySelector<HTMLElement>('[data-wf-open="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
 }
 

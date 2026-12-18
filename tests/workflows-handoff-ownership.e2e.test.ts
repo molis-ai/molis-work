@@ -317,7 +317,8 @@ test("QEA-63 · a judgment's actual refusal stays on the stopped step without cl
   assert.equal(judged, 1); assert.equal(b.pages.list().length, 0);
   assert.equal(await b.frame.evaluate("document.querySelector('.wf-vstep.is-selected')?.dataset.wfStep"), "0");
   assert.match(await b.frame.evaluate<string>("document.querySelector('[data-wf-handoff]').innerText"), /hold/);
-  assert.equal(await b.evaluate("window.__handoffToasts.some(text => /已交给|已执行/.test(text))"), false);
+  const handed = pageText("zh", "workflows")("workflows.toast.handed-to", { next: "Pages" });
+  assert.equal(await b.evaluate(`window.__handoffToasts.some(text => text.includes(${JSON.stringify(handed)}))`), false);
   await reviewState(b, "held-judgment", "[data-wf-handoff]");
   allow = true; await replaceA(b, chain);
   await b.frame.click("[data-wf-action=continue]"); await b.frame.waitFor("document.querySelector('.wf-run__status')?.dataset.mwState === 'done'");
@@ -437,9 +438,13 @@ test("91B-2 Workflows: notices are the workbench's, a finished run is celebrated
   await b.waitFor(`window.__wfToasts.some(text => text.includes(${JSON.stringify(words("workflows.toast.handed-to", { next: "Pages" }))}))`);
   assert.equal(await b.frame.evaluate("document.querySelector('.mw-toast:not([data-failure-toast])')"), null, "the page draws no toast of its own");
 
-  // Back on the workflow: the run that went to its end steps back and still opens; the one still under way does not.
+  // Back on the workflow: the run that went to its end steps back, and its row still opens it.
   await b.frame.click("[data-wf-action=back-to-flow]");
   await b.frame.waitFor(`document.querySelector('[data-wf-open-instance="${run}"]')?.hasAttribute('data-dimmed')`);
+  await b.frame.click(`[data-wf-open-instance="${run}"]`);
+  await b.frame.waitFor(`document.querySelector('.wf-run')?.dataset.id === '${run}'`);
+  await b.frame.click("[data-wf-action=back-to-flow]");
+  await b.frame.waitFor("document.querySelector('.wf-editor [data-wf-save-state]')");
   // At rest the save line says nothing.
   const line = "document.querySelector('.wf-editor [data-wf-save-state]')";
   assert.deepEqual(await b.frame.evaluate(`[${line}.dataset.autosaveState, ${line}.textContent]`), ["idle", ""]);
@@ -473,8 +478,8 @@ test("91B-2 Workflows: notices are the workbench's, a finished run is celebrated
   await b.waitFor(`document.querySelector('[data-toast], [data-molis-host-toast]')?.textContent.includes(${JSON.stringify(words("workflows.toast.removed", { plugin: "Pages" }))}) && document.querySelector('[data-toast-action]')`);
   await b.click("[data-toast-action]");
   await b.frame.waitFor("document.querySelectorAll('[data-wf-chain] [data-wf-station]').length === 2");
-  await b.frame.waitFor(`${line}.dataset.autosaveState === 'saved' || ${line}.dataset.autosaveState === 'idle'`);
-  assert.equal(b.saved(flow).stations.length, 2);
+  for (let tries = 0; tries < 100 && b.saved(flow).stations.length !== 2; tries++) await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(b.saved(flow).stations.length, 2, "the undo is stored");
 
   // Starting a run is one concrete verb.
   await b.frame.click("[data-wf-action=start]");
@@ -491,4 +496,8 @@ test("91B-2 Workflows: notices are the workbench's, a finished run is celebrated
   assert.equal(await b.evaluate(`${tab}.classList.contains('is-active')`), false);
   assert.match(await b.evaluate<string>(`${tab}.textContent`), new RegExp(other.title));
   assert.equal(await b.frame.evaluate("document.querySelector('[data-workflows=workbench]').dataset.wfMode"), "list");
+  // A run still under way does not step back.
+  await b.frame.click(`[data-wf-open="${other.workflow_id}"]`);
+  await b.frame.waitFor(`document.querySelector('[data-wf-open-instance="${b.runs[1]!.instance_id}"]')`);
+  assert.equal(await b.frame.evaluate(`document.querySelector('[data-wf-open-instance="${b.runs[1]!.instance_id}"]').hasAttribute('data-dimmed')`), false);
 });

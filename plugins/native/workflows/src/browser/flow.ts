@@ -112,11 +112,8 @@ export function drawFlow(page: WorkflowsPage) {
   if (!flow) return;
   emitCtx(page);
   const current = view.querySelector<HTMLElement>(".wf-editor");
-  if (current && current.dataset.id === flow.workflow_id) {
-    patchFlowRow(page, current);
-    if (page.autosave?.id !== flow.workflow_id) watchSave(page);
-    return;
-  }
+  // The editor drawn for this workflow keeps its save line (and its controller); only its contents are brought up to date.
+  if (current && current.dataset.id === flow.workflow_id) { patchFlowRow(page, current); return; }
   view.innerHTML = `<article class="wf-editor" data-id="${esc(flow.workflow_id)}">`
     + `<header class="plugin-stage-detail-bar wf-editor__bar"><button class="plugin-stage-back" type="button" data-wf-action="back" aria-label="${esc(uiText.text("workflows.editor.back"))}" title="${esc(uiText.text("workflows.editor.back"))}">${ico("chevron-right")}</button>`
     + `<input class="mw-input wf-title-input" data-wf-title data-inline-title placeholder="${esc(uiText.text("workflows.flow.untitled"))}" value="${esc(flow.title)}" aria-label="${esc(uiText.text("workflows.editor.name"))}">`

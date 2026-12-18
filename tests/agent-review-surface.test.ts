@@ -20,6 +20,7 @@ const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, (
 import {
   assistantReviewHtml,
   isDecidable,
+  isReviewDocumentReadable,
   leakedMarkup,
   renderAgentReviewSurface,
   reviewPhase,
@@ -50,6 +51,16 @@ test("C6: the assistant review and its task card carry every page, including a l
     const full = card.slice(card.indexOf('data-review-detail="full-change"'));
     for (const page of pages) assert.ok(full.includes(p.escape(page.value)));
   }
+});
+
+test("a tool card stored in an older shape reads as unreadable on the card and in the Assistant, and the read does not fail", () => {
+  const stored = row();
+  stored.request.document = { kind: "tool-operation", tool: "act__note", summary: "旧摘要", fields: [{ key: "content", label: "内容", value: "x" }] } as never;
+  assert.equal(isReviewDocumentReadable(stored.request.document), false);
+  const pending = projectAssistantReview(stored.request, () => null, stored.decisions);
+  assert.deepEqual(pending.fields, []);
+  assert.notEqual(pending.summary, "旧摘要");
+  assert.deepEqual(assistantReviewDisplay(pending), { summary: [{ owner: "workbench", key: "workbench.agent-review.unreadable" }], fields: [] });
 });
 
 nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeout: 60_000 }, async t => {

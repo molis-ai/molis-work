@@ -27,7 +27,7 @@
 | 入口 | actor 与受众 | 权限从哪来 | 排队 | 错误怎样呈现 | 调用编号从哪来 |
 | --- | --- | --- | --- | --- | --- |
 | 页面（本机 HTTP） | `web-user`（`LOCAL_PERSON_ACTOR_ID`），`user` | 该页面的内置权限集，加上本项目运行中 Runtime 插件的已授 grant（`localWebActionContext`） | 项目串行队列 | JSON。Host 的分发器（`apps/local-host/src/native-plugin-http.ts`）按错误的 kind 给 HTTP 状态，响应体是 `{ error, code, details? }`（Todo、Pages、PPT、Dataset、Form、Lingguang、Workflows、Shelf、Jelly、Cognia、Functions、Assistant、Memory、AgentDefinitions 已是这样）；Runtime 插件的路由经 SDK 的 `bindPluginActionRoute`（`packages/plugin-sdk/src/routes.ts`）、Runtime 路由器自己的拒绝也是这样答；Feed、Inbox、Schedule、Images 的入口要自己写 HTML、图片字节或跳转响应，不走分发器，但出错同样由 SDK 的 `actionErrorResponse` 按 kind 答，请求体也在 `try` 里读（`readNativePluginJsonBody`）；读不出请求体的失败带码（`actions.input_invalid`、`actions.input_too_large`），由 SDK 回答 | 每个请求一个（`web-server.ts` 打开作用域）；答复只在留了行时带；分发器写出的每一份 JSON 答复（含按错误的 kind 推出的错误体）都经 `writeNativePluginJsonResponse`，带号规则一样 |
-| 外部 Runtime（MCP） | `runtime:<runtime_id>`（无 Runtime 标识时 `local-mcp`），`mcp`；会话作审计作者 | 统一权限服务：本人在这个空间为客户端打开的开关（`client:use`），开着时读与普通写按空间默认放行，对外发送与删除要本人对这一个动作的允许 | 同上，经常驻 Host | 文本是一个 JSON，`isError: true`：带词条编号的失败，`error` 是词典里的话（宿主上次用的界面语言，决定 97），没有编号的旧报错在 104-2 补完编号前仍是原文；另有 `code`、`text_key`；这次操作留了行时还有 `call_id` | 每条 MCP 消息一个（`handleMessage` 打开作用域）；经网关的由 MCP 进程在 `invoke` 的 `call_id` 里给，常驻宿主在同一个编号下运行；错误文本和留了行的命令的结果（`_meta`）带它，别的什么都不带 |
+| 外部 Runtime（MCP） | `runtime:<runtime_id>`（无 Runtime 标识时 `local-mcp`），`mcp`；会话作审计作者 | 统一权限服务：本人在这个空间为客户端打开的开关（`client:use`），开着时读与普通写按空间默认放行，对外发送与删除要本人对这一个动作的允许 | 同上，经常驻 Host | 文本是一个 JSON，`isError: true`：带词条编号的失败，`error` 是词典里的话（宿主上次用的界面语言，决定 97）；另有 `code`、`text_key`；这次操作留了行时还有 `call_id` | 每条 MCP 消息一个（`handleMessage` 打开作用域）；经网关的由 MCP 进程在 `invoke` 的 `call_id` 里给，常驻宿主在同一个编号下运行；错误文本和留了行的命令的结果（`_meta`）带它，别的什么都不带 |
 | 助理 | `web-user`，`agent`；`audit_actor_id` 为 `assistant:<work_id>` | 本工作范围内对 `agent` 开放、且人没关掉的动作 | 同上 | 工具结果里的文字；对界面是共同 `ActionError`，保留实际 owner 的 code/kind/details，失败 Send 的工作与修复入口放在 details | 一轮一个：`assistantRoundActions` 开头取，页面发消息开的一轮与那次请求同号，定时器和定时队列开的一轮是新号；工具调用显式带它 |
 | Agent（Coding、定时任务、Character） | `agent:<runtime_id>`，`agent`；`runtime_session_id` 为宿主核过的这一轮会话，`audit_actor_id` 为 `agent:<runtime_id>:<会话>`；人点这一轮的建议执行的动作同样带 | Manifest 角色的精确 `action_tools` 或能力网关 | 同上 | 工具结果 | 一轮一个：`startAuthority` 在 `agent.run.start` 那次调用的作用域里取，Coding 的一轮与点「开始」的那次请求同号；定时任务的一轮沿用那次 tick 的编号；工具调用显式带它，冻结记录也带 |
 | Runtime 内置插件（Coding、Git 等） | `web-user`（`LOCAL_PERSON_ACTOR_ID`），`user`（`apps/local-host/src/plugin-executor.ts` 的 `actionCaller`） | 安装时用户确认的 grant；`allowed_actions` 只含本插件 Manifest 声明的动作 | 同上 | 抛给插件代码 | 沿用调用它的那次操作的编号（嵌套调用共用） |
@@ -84,7 +84,7 @@
 
 | 用户操作 | 工作台怎样选定对象 |
 | --- | --- |
-| 在主区打开或分屏 | [窗格布局](../../apps/workbench/src/browser/shell/tab-workspace-panes.ts)在 CSS Grid 中为标签选根。双开可从模板创建独立副本，各有自己的位置、页面授权与端口。 |
+| 在主区打开或分屏 | [窗格布局](../../apps/workbench/src/browser/shell/tab-workspace-panes.ts)在 CSS Grid 中为标签选根。双开可从模板创建独立副本，各有自己的位置、页面授权与端口。分屏或合并时，同一窗格重画的[撤销按钮](../../apps/workbench/src/browser/shell/plugin-tab-groups.ts)沿用原到期时间。[标签栏](../../apps/workbench/src/browser/shell/tab-workspace-strip.ts)到期只移除按钮、重算宽度。原焦点所在的控件消失时，焦点回到当前可见的覆盖页、标签或组头。 |
 | 移到右栏，再移回 | [`moveToSide`、`showSideObject` 和 `moveToMain`](../../apps/workbench/src/browser/shell/tab-workspace-plugins.ts)沿用原标签 ID。已挂载的同一标签用 `moveBefore` 移动活节点，保留编辑与端口。刷新后按声明和保存的目标重新挂载。对象已删除或插件已移除时显示相应占位。 |
 | 在页内查看另一个对象 | `host.view.embed` → [`childEmbeds` 经调用页端口发给 `pageEmbeds`](../../apps/workbench/src/browser/plugin-frame/embed.ts) → 校验同项目目标和调用页授权 → 为该占位分配独立位置并直接 `mountObject`。目标插件用自己的授权，成果固定版本走自己的片段请求。就绪后复核页面授权、槽位与挂载仍有效再开放交互。失败、关闭或撤权释放对应挂载，旧结果不能关掉新目标。 |
 
@@ -575,7 +575,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 抛错 | 插件或宿主用 `defineErrorCodes` | `ActionError(code, 英文说明, { kind, details, text_key, text_args })` | `text_key` 只能是自己前缀或共用拒绝句（`pluginMayNameTextKey`） | — | — |
 | 2 | 转响应 | 开发包 `actionErrorResponse` | → `{ error, code, text_key?, text_args?, details }` | — | 没有自己话的失败写 `actions.execution_failed` + `common.error.internal` | — |
-| 3 | 出口 | `apps/local-host/src/ui-error-words.ts`（`localizeActionErrorResponse`、`localizeWebErrorBody`） | 词条编号 → 按错误码找 `common.error.*` → 通用句 | 插件词条只认宿主实际调用的那个插件，错误体自称的归属不算 | 过渡：没有词条的旧报错仍判断语言、可能原样显示，`104-2` 删 | 响应带诊断编号 `diagnostic_id` |
+| 3 | 出口 | `apps/local-host/src/ui-error-words.ts`（`localizeActionErrorResponse`、`localizeWebErrorBody`） | 词条编号 → 按错误码找 `common.error.*` → 通用句 | 插件词条只认宿主实际调用的那个插件，错误体自称的归属不算 | — | 响应带诊断编号 `diagnostic_id` |
 | 4 | 排错 | 宿主日志 `host-log.ts`、「设置 › 诊断」 | 错误码 + 诊断编号 → 对应日志行 | 日志只记键，不记原文 | — | `call_id` |
 
 **守住它的用例**：`tests/action-error-model.test.ts`、`tests/host-pages-error-model.test.ts`、`tests/security-invariants-plugin-install.test.ts`。

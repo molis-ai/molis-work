@@ -73,7 +73,8 @@ export function pluginOnDemandStylesheet(id: string, packs: readonly BuiltinPlug
 /**
  * Declarative specialized feature sheets opted in by any framed plugin via `manifest.ui.style_features` (PEQ, 102-1, 113-B1).
  * Core SDK UI primitives (`mw-label`, `mw-number`, `mw-severity-grid`, `mw-calendar`, `mw-sidebar`/`mw-frame`, `mw-diff`, `.tok-*`)
- * live in `molis-work-plugin-base.css` for all plugins; no plugin IDs are hardcoded here.
+ * and inactive-window `RESTING_STATE_STYLES` (decision 63 ①) live in `molis-work-plugin-base.css` for all plugin frames by default;
+ * `"resting-state"` also remains served as a feature sheet for standalone pages such as the design catalog. No plugin IDs are hardcoded here.
  */
 // R8, directory data: each contract feature names its platform stylesheet.
 const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = {

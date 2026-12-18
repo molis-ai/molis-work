@@ -159,7 +159,7 @@ export function createFeedPlugin(): PluginDefinition {
     // The Goal is read as the caller before its linked material is, so the material of a Goal the caller cannot read is not given.
     const linkedContext = async (input: LinkedContextInput, caller: ActionExecutionContext) => {
       const actions = services?.actions;
-      if (!actions) throw new ActionError("actions.connection_required", "Goal context requires the action service", { text_key: "feed.error.goals-unavailable" });
+      if (!actions) throw new ActionError("actions.unavailable", "Goal context requires the action service", { text_key: "feed.error.goals-unavailable" });
       await actions.invokeQuery(GOAL_CONTRACT, { goal_id: input.goal_id });
       await caller.beforeEffect();
       return readLinkedFeedContext(feed, projectId, input, hydrate);

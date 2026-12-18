@@ -1,4 +1,4 @@
-import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
+import { CONVERSATION_ATTACHMENT_IMAGE_TYPES, CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/conversation-attachments";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerAttachmentState, ComposerHandle, ComposerNotice } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { Page } from "./page.js";

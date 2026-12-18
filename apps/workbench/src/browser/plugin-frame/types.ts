@@ -266,7 +266,8 @@ export type FrameDown =
   | { type: "shelf-settings-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"]; placeKey: string }
+  /** `focus`: the shell handed this frame the focus with the selection; `focus-left`: that focus went elsewhere before it arrived. */
+  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"]; placeKey: string; focus?: true } | { type: "focus-left" }
   | { type: "open-record"; id: number; request: OpenRecordRequest }
   | { type: "open-record-cancel"; id: number }
   | { type: "locate-text"; id: number; text: string }

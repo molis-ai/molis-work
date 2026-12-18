@@ -52,28 +52,38 @@ export function childModal(port: MessagePort, scope: FrameScope): void {
  * looks as unavailable as it is. Only what it set inert and laid over is let go, when the dialog closes, the frame is hidden or
  * the page goes.
  */
-export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: unknown) => void {
+export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: () => boolean) {
+  let open = false;
   let aside: HTMLElement[] = [], cover: HTMLElement | null = null;
   let dimmed: Element | null = null;
   const release = () => { for (const element of aside) element.inert = false; aside = []; cover?.remove(); cover = null; dimmed?.removeAttribute("data-page-dialog"); dimmed = null; };
-  scope.own(release);
-  scope.whenVisible(() => release);
   /** A popover is in the top layer, so no stacking order of the workbench can put anything above it; it follows the frame's box. */
   const lay = () => {
     const shade = cover = Object.assign(document.createElement("div"), { className: "mw-modal-cover", popover: "manual" });
+    // A hole cut with clip-path still swallows wheel scrolling in a nested dialog. Only the four
+    // strips outside the frame may intercept input, including while the frame moves or resizes.
+    for (const area of ["above", "left", "right", "below"]) {
+      const strip = document.createElement("div");
+      strip.style.gridArea = area;
+      shade.append(strip);
+    }
     document.body.append(shade); shade.showPopover();
     let box = "";
     const follow = () => {
       if (cover !== shade) return;
-      const { left, top, right, bottom } = frame.getBoundingClientRect(), now = `M0 0h1e5v1e5H0zM${left} ${top}H${right}V${bottom}H${left}z`;
-      if (now !== box) shade.style.clipPath = `path(evenodd,"${box = now}")`;
+      const { left, top, right, bottom } = frame.getBoundingClientRect();
+      const x = Math.max(0, left), y = Math.max(0, top);
+      const now = `"above above above" ${y}px "left . right" ${Math.max(0, bottom - y)}px "below below below" auto / ${x}px ${Math.max(0, right - x)}px auto`;
+      if (now !== box) shade.style.gridTemplate = box = now;
       scope.frame(follow);
     };
     follow();
   };
-  return (open) => {
-    release();
-    if (open !== true || !scope.visible) return;
+  scope.own(release);
+  // The frame can be behind a preview while its surface stays visible. Use the same visibility as its page reads.
+  const sync = (shown: boolean) => {
+    if (!open || !shown) return release();
+    if (cover) return;
     // The page dims its whole frame: the sheet's rounding and its fade at the foot step aside meanwhile (styles/workbench-frame.ts).
     dimmed = frame.closest("[data-work-surface]");
     dimmed?.setAttribute("data-page-dialog", "");
@@ -83,5 +93,12 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: u
       }
     }
     lay();
+  };
+  return {
+    sync,
+    report(value: unknown) {
+      open = value === true;
+      sync(visible());
+    },
   };
 }

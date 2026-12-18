@@ -25,6 +25,7 @@
 | [src/store.ts](src/store.ts)、[src/database.ts](src/database.ts) | 分区库 `work-brief` 的表与读写 |
 | [src/ui.ts](src/ui.ts) | 声明工作台主视图和依据、待处理、变化、下一步这四处对象引用 |
 | [src/browser/](src/browser/) | `factory.ts` 导出页面入口，`page.ts` 在隔离框的 `host.root` 上创建阅读区，`client.ts` 接动作，`brief.ts` 画各版本正文 |
+| [src/styles.ts](src/styles.ts) | 页面布局。窄窗的版本、刷新与帮助操作在页头按可用宽度换行。 |
 
 ## 开发要求
 

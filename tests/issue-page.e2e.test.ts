@@ -54,6 +54,17 @@ test("closing a nested capture frame keeps the next Tab in the visible workbench
   await capture.press("[data-issue-composer] textarea");
   await capture.composerFocused();
 
+  // Folding just this block leaves its title in the panel, not its frame.
+  const fold = "[data-side-panel] [data-side-block] [data-side-fold]";
+  await browser.click(fold);
+  await browser.waitFor(`document.activeElement.matches('${fold}')`);
+  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  assert.equal(await browser.evaluate(`document.hasFocus() && document.activeElement.matches('${fold}') && document.activeElement.checkVisibility()`), true);
+  await browser.click(fold);
+  await capture.until("$('[data-issue-composer] textarea')?.checkVisibility()");
+  await capture.press("[data-issue-composer] textarea");
+  await capture.composerFocused();
+
   // The capture stands as a block on the right; its own tool puts it away and keeps the focus.
   const tool = `[data-side-tool="${await browser.evaluate<string>("document.querySelector('[data-side-tool][aria-pressed=\"true\"]').dataset.sideTool")}"]`;
   await browser.click(tool);

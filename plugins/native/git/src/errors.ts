@@ -22,7 +22,7 @@ export function gitRefusal(message: string, text: ActionErrorText, raise: typeof
 }
 export const gitChanged = (message: string, text: ActionErrorText) => gitRefusal(message, text, gitErrors.changed);
 
-export const vcsUnavailable = () => new ActionError("actions.connection_required", "Git execution service is unavailable",
+export const vcsUnavailable = () => new ActionError("actions.unavailable", "Git execution service is unavailable",
   { text_key: "common.error.unavailable", details: { text: "git.error.vcs-unconnected" } });
 
 /** A read can return a reason for display or a later refusal. Keep the original key and arguments until then. */

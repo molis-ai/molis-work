@@ -51,8 +51,14 @@ test("Feed reads and warm Web projections use each owner's current authority, re
       assert.equal(response.status, 200);
       return response.json();
     };
-    const scheduleTasks = async () => (await view()).stage_data[builtinPluginUuid("schedule")]?.tasks.length ?? 0;
+    const schedulePage = () => fetch(base + "/api/stage/" + builtinPluginUuid("schedule"));
+    const scheduleTasks = async () => {
+      const response = await schedulePage();
+      assert.equal(response.status, 200);
+      return (await response.json()).page.data.tasks.length;
+    };
     const first = await view();
+    assert.equal(first.stage_data[builtinPluginUuid("schedule")], undefined);
     assert.equal(first.stage_data[builtinPluginUuid("feed")].snapshot.items.find((row: { item_id: string }) => row.item_id === item.item_id)?.body, null);
     assert.equal(first.stage_data[builtinPluginUuid("inbox")].entries.length, 1); assert.equal(await scheduleTasks(), 1);
     const read = await actions.invoke(feedQueryActions.item, { item_id: item.item_id });
@@ -86,7 +92,7 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     const revoked = await view();
     assert.deepEqual(revoked.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")], "Goals retains its own authority");
     assert.equal(revoked.stage_data[builtinPluginUuid("feed")], undefined);
-    assert.equal("feed_connector_auth" in revoked, false); assert.equal(await scheduleTasks(), 0);
+    assert.equal("feed_connector_auth" in revoked, false); assert.equal((await schedulePage()).status, 403);
     assert.equal(revoked.stage_data[builtinPluginUuid("inbox")].entries.length, 1, "Inbox retains its own authority");
     for (const route of ["/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot", `/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(item.item_id)}?surface=persisted-detail`]) {
       const response = await fetch(base + route); assert.equal(response.status, 403);

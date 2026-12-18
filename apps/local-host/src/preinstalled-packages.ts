@@ -106,12 +106,14 @@ export function preinstalledDirectory(entry: PreinstalledDeclaration): string {
   return join(PREINSTALLED_PLUGINS_DIRECTORY, entry.plugin_uuid, entry.package_digest);
 }
 
-const formats = new WeakMap<PreinstalledDeclaration, ReadonlySet<string>>();
+// What is read from a listed package is kept per Manifest object: the list's own, frozen one in production; a test that lists another
+// Manifest for a UUID in its process (as a release that ships it would) gets what that Manifest declares.
+const formats = new WeakMap<PluginManifest, ReadonlySet<string>>();
 /** One file of a listed package, by its path in the package; a path the package format does not have is refused. */
 function packageFile(entry: PreinstalledDeclaration, path: string): Buffer | null {
   assertPluginPackagePath(path);
-  if (!formats.has(entry)) formats.set(entry, codePackageFiles(entry.manifest).paths);
-  if (!formats.get(entry)!.has(path)) throw pluginErrors.package_invalid('Not a file of the package format', { key: 'common.error.invalid' });
+  if (!formats.has(entry.manifest)) formats.set(entry.manifest, codePackageFiles(entry.manifest).paths);
+  if (!formats.get(entry.manifest)!.has(path)) throw pluginErrors.package_invalid('Not a file of the package format', { key: 'common.error.invalid' });
   try { return readFileSync(join(preinstalledDirectory(entry), path)); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
 }
@@ -131,20 +133,20 @@ function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<Instal
   return { agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies), ...(agentSkillBodies.length ? { agentSkillBodies } : {}), promptBodies: prompts.bodies };
 }
 
-const words = new WeakMap<PreinstalledDeclaration, PluginLocaleReader | null>();
+const words = new WeakMap<PluginManifest, PluginLocaleReader | null>();
 /**
  * A listed package's words, each language read the first time it is used. A language file that cannot be read shows the Manifest's
  * own words, as a missing one does, and is logged.
  */
 export function preinstalledLocalePacks(entry: PreinstalledDeclaration): PluginLocaleReader | null {
-  if (!words.has(entry)) words.set(entry, pluginLocaleReader(entry.manifest, path => {
+  if (!words.has(entry.manifest)) words.set(entry.manifest, pluginLocaleReader(entry.manifest, path => {
     try { return packageFile(entry, path)?.toString('utf8') ?? null; }
     catch (error) {
       hostLog.warn('plugins', 'preinstalled_words_unreadable', error, { plugin_id: entry.plugin_uuid, path });
       return null;
     }
   }));
-  return words.get(entry)!;
+  return words.get(entry.manifest)!;
 }
 
 /** A listed package's sanitized SVG icons (`C-05`), keyed by `svg_path`. */
@@ -160,13 +162,13 @@ export function preinstalledHasClient(entry: PreinstalledDeclaration): boolean {
 /** One file of a listed package by its path in the package (a declared skill resource), or null when the package has none there. */
 export const preinstalledFile = (entry: PreinstalledDeclaration, path: string): Buffer | null => packageFile(entry, path);
 
-const releases = new WeakMap<PreinstalledDeclaration, InstalledRelease>();
+const releases = new WeakMap<PluginManifest, InstalledRelease>();
 /**
  * A listed package as an installation's package (`InstalledRelease`), read from the application's folder with the readers above: its
  * Manifest from the list, its bodies, words and icons, and its code files' digests once something asks for them. Nothing is copied.
  */
 export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRelease {
-  const known = releases.get(entry);
+  const known = releases.get(entry.manifest);
   if (known) return known;
   const directory = preinstalledDirectory(entry), { manifest } = entry;
   const sha256 = (path: string) => createHash('sha256').update(readFileSync(join(directory, path))).digest('hex');
@@ -193,6 +195,6 @@ export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRe
     pluginId: entry.plugin_uuid, digest: entry.package_digest, directory, packaged,
     get publishedAt() { return publishedAt ??= statSync(directory).mtime.toISOString(); },
   };
-  releases.set(entry, release);
+  releases.set(entry.manifest, release);
   return release;
 }

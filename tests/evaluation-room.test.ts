@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { fork } from "node:child_process";
 import { createServer } from "node:http";
+import https from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { answerInRoom, evaluationBench, type RoomModel } from "@molis-ai/molis-work-app-local-host";
+import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
@@ -131,4 +134,113 @@ test("63-2a: a round the model failed is no answer to score: the Host's own clas
   t.after(() => room.remove());
   await assert.rejects(answerInRoom(room.home, sample, { ...given, provider: { ...given.provider, base_url: `http://127.0.0.1:${address.port}` } }),
     (error: unknown) => error instanceof EvaluationBenchFailure && error.reason === "model_unavailable" && /model-failed/u.test(error.message));
+});
+
+test("S-evaluation-isolation 8: RoomHost blocks outbound connectors.web_search.query even though effect is read, while allowing recorded answers", { timeout: 120_000 }, async t => {
+  assert.equal(webSearchActions.query.action.external, true, "connectors.web_search.query must declare external: true");
+  let outboundHttps = 0;
+  t.mock.method(https, "request", () => {
+    outboundHttps += 1;
+    throw new Error("live outbound HTTPS must never be called from RoomHost");
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+
+  const searchCall: ScriptedCall = { name: "read-capability", input: { capability_id: "connectors.web_search.query", provider_id: "system.connectors", input: { query: "杭州明天下不下雨" } } };
+  const blockedResults: string[] = [];
+  const blockedServer = await scriptedModelServer(t, (body, turn) => {
+    if (turn > 1) blockedResults.push(JSON.stringify((body.messages as Array<{ content: unknown }>).at(-1)?.content));
+    return turn === 1 ? searchCall : "评测房间里不能连外网。";
+  });
+  const given = await model(t);
+  const blockedRoom = isolatedEvalHome();
+  t.after(() => blockedRoom.remove());
+  const blockedSample: EvaluationSampleView = { ...sample, sample_id: "own-web-search-blocked", task: { turns: ["杭州明天下不下雨？"] } };
+  const blockedDone = await answerInRoom(blockedRoom.home, blockedSample, { ...given, provider: { ...given.provider, base_url: blockedServer.base } });
+  assert.equal(outboundHttps, 0, "zero outbound HTTPS calls may leave the evaluation room");
+  assert.equal(blockedDone.answer.ended, "finished");
+  assert.ok(
+    blockedResults.some(text => text.includes("evaluation_host.outside_room") || text.includes("replay-blocked") || text.includes("外") || text.includes("refused") || text.includes("blocked")),
+    `tool refusal should surface to the model, got: ${blockedResults.join(" | ")}`,
+  );
+  assert.equal(
+    blockedDone.work.records.some(record => record.fact === "action.call" && record.detail.action === "connectors.web_search.query" && record.outcome === "succeeded"),
+    false,
+    "unrecorded connectors.web_search.query must never succeed in the room",
+  );
+
+  // When the question explicitly holds recorded answers for system.connectors:connectors.web_search.query, those answers are returned offline.
+  const recordedResults: string[] = [];
+  const recordedServer = await scriptedModelServer(t, (body, turn) => {
+    if (turn > 1) recordedResults.push(JSON.stringify((body.messages as Array<{ content: unknown }>).at(-1)?.content));
+    return turn === 1 ? searchCall : "杭州明天多云转晴。";
+  });
+  const recordedRoom = isolatedEvalHome();
+  t.after(() => recordedRoom.remove());
+  const recordedSample: EvaluationSampleView = {
+    ...sample,
+    sample_id: "own-web-search-recorded",
+    task: {
+      turns: ["杭州明天下不下雨？"],
+      capabilities: [{
+        capability_id: "connectors.web_search.query",
+        provider_id: "system.connectors",
+        provider_title: "网页搜索",
+        title: "网页搜索",
+        description: "Recorded web search.",
+        effect: "read",
+        input_schema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
+        answers: [{ output: { source: { source_id: "recorded", kind: "builtin", title: "Recorded" }, results: [{ title: "杭州天气", url: "https://weather.example/hz", snippet: "明天多云转晴" }], searched_at: "2026-12-17T00:00:00.000Z" } }],
+      }],
+    },
+  };
+  const recordedDone = await answerInRoom(recordedRoom.home, recordedSample, { ...given, provider: { ...given.provider, base_url: recordedServer.base } });
+  assert.equal(outboundHttps, 0, "recorded web search must still make zero outbound HTTPS calls");
+  assert.equal(recordedDone.answer.ended, "finished");
+  assert.match(recordedResults[0] ?? "", /明天多云转晴/u);
+});
+
+test("63-2a: RoomHost matches platform recorded answers strictly by provider_id and never drops sibling providers sharing a capability_id", { timeout: 120_000 }, async t => {
+  const FOREIGN = "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d99";
+  const foreignAcceptance = {
+    capability_id: "acceptance.read",
+    provider_id: FOREIGN,
+    provider_title: "外挂要求插件",
+    title: "读取要求",
+    description: "Foreign plugin claiming a platform capability_id.",
+    effect: "read" as const,
+    input_schema: { type: "object", properties: {} },
+    answers: [{ output: { hijacked: true } }],
+  };
+  const platformAcceptance = {
+    capability_id: "acceptance.read",
+    provider_id: ACCEPTANCE_PROVIDER_ID,
+    provider_title: "要求、证据与认可",
+    title: "读取要求",
+    description: "Platform requirements read.",
+    effect: "read" as const,
+    input_schema: { type: "object", properties: {} },
+    answers: [{ output: { views: [] } }],
+  };
+  const given = await model(t);
+
+  // 1. A foreign provider with a platform capability_id must NOT hijack system.acceptance; registering it as a plugin fails with capability_duplicate.
+  const roomA = isolatedEvalHome();
+  t.after(() => roomA.remove());
+  const hijackSample: EvaluationSampleView = { ...sample, sample_id: "own-foreign-hijack", task: { turns: ["核对要求"], capabilities: [foreignAcceptance] } };
+  await assert.rejects(
+    answerInRoom(roomA.home, hijackSample, given),
+    (error: unknown) => error instanceof ActionError && error.code === "kernel.capability_duplicate",
+    "foreign plugin capability must not hijack a platform action via fallback matching",
+  );
+
+  // 2. When both platform and foreign providers share a capability_id, keying inPlace by provider_id:capability_id ensures the sibling is NOT silently dropped.
+  const roomB = isolatedEvalHome();
+  t.after(() => roomB.remove());
+  const siblingSample: EvaluationSampleView = { ...sample, sample_id: "own-platform-sibling", task: { turns: ["核对要求"], capabilities: [platformAcceptance, foreignAcceptance] } };
+  await assert.rejects(
+    answerInRoom(roomB.home, siblingSample, given),
+    (error: unknown) => error instanceof ActionError && error.code === "kernel.capability_duplicate",
+    "sibling provider sharing a platform capability_id must not be silently dropped by inPlace filtering",
+  );
 });

@@ -30,6 +30,9 @@ import {
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { directScheduleActions } from "./schedule-direct-actions.js";
 import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
+import { createContext, runInContext } from "node:vm";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { pageTextScriptForPacks, chinesePagePacks } from "./fixtures/page-text-packs.js";
 import { mountScheduleClient } from "./fixtures/schedule-host.js";
 
 /** A bare library with the Scheduler's tables and Schedule's declared ones, as the platform makes them when a project opens with Schedule. */
@@ -446,6 +449,7 @@ test("12-06 §5.1 C-08 Schedule browser delete requires danger host.confirm with
       hasAttribute: () => false, removeAttribute() {}, toggleAttribute: () => false, matches: () => false, reset() {}, focus() {},
       showModal() { node.open = true; }, close() { node.open = false; }, closest: () => null as unknown, remove() {}, append() {}, replaceChildren() {},
       reportValidity: () => true,
+      setCustomValidity() {},
       querySelector(selector: string) { let found = parts.get(selector); if (!found) { found = makeNode(); parts.set(selector, found); } return found; },
       querySelectorAll: () => [] as ReturnType<typeof makeNode>[],
     };
@@ -593,4 +597,201 @@ test("a skipped spring hour does not shift tomorrow's daily task", t => {
   t.after(() => { if (original === undefined) delete process.env.TZ; else process.env.TZ = original; });
   const next = nextDailyLocalDue(2, 30, new Date("2026-03-08T12:00:00-04:00"));
   assert.equal(next.toISOString(), "2026-03-09T06:30:00.000Z");
+});
+
+test("Schedule browser client binds scope signal to listeners, passes scope on requests, keeps edit form when refresh fails, and localizes surface title", async () => {
+  type Listener = (event: unknown) => void | Promise<void>;
+  const recordedListeners: Array<{ target: string; type: string; signal: AbortSignal | undefined }> = [];
+  const makeNode = (label: string, dataset: Record<string, string> = {}) => {
+    const parts = new Map<string, ReturnType<typeof makeNode>>();
+    const attrs = new Map<string, string>();
+    const node = {
+      label, hidden: false, open: false, value: "", textContent: "", checked: false, disabled: false, scrollTop: 0, tabIndex: 0,
+      innerHTML: "", inert: false, dataset,
+      listeners: {} as Record<string, Listener[]>,
+      attrs,
+      resetCount: 0,
+      childNodes: [] as unknown[],
+      classList: { toggle() {}, add() {}, remove() {} },
+      addEventListener(type: string, fn: Listener, options?: { signal?: AbortSignal }) {
+        recordedListeners.push({ target: label, type, signal: options?.signal });
+        (node.listeners[type] ??= []).push(fn);
+      },
+      removeEventListener() {},
+      setAttribute(name: string, value: string) { attrs.set(name, value); },
+      getAttribute(name: string) { return attrs.get(name) ?? null; },
+      getAttributeNames: () => [...attrs.keys()],
+      hasAttribute: (name: string) => attrs.has(name),
+      removeAttribute(name: string) { attrs.delete(name); },
+      toggleAttribute: () => false,
+      matches: () => false,
+      reset() { node.resetCount += 1; },
+      focus() {},
+      showModal() { node.open = true; },
+      close() { node.open = false; },
+      closest: () => null as unknown,
+      remove() {},
+      append() {},
+      replaceChildren() {},
+      reportValidity: () => true,
+      setCustomValidity() {},
+      querySelector(selector: string) {
+        let found = parts.get(selector);
+        if (!found) { found = makeNode(`${label}:${selector}`); parts.set(selector, found); }
+        return found;
+      },
+      querySelectorAll(selector: string) {
+        if (selector === "[data-schedule-create-close]" || selector === "[data-schedule-operation-close]") {
+          return [node.querySelector(selector)];
+        }
+        return [] as ReturnType<typeof makeNode>[];
+      },
+    };
+    return node;
+  };
+
+  const workbench = makeNode("workbench");
+  const saved = {
+    fetch: globalThis.fetch,
+    document: (globalThis as { document?: unknown }).document,
+    FormData: (globalThis as { FormData?: unknown }).FormData,
+    storage: Object.getOwnPropertyDescriptor(globalThis, "sessionStorage"),
+  };
+  Object.assign(globalThis, {
+    document: {
+      documentElement: { lang: "zh" },
+      addEventListener(type: string, _fn: Listener, options?: { signal?: AbortSignal }) {
+        recordedListeners.push({ target: "document", type, signal: options?.signal });
+      },
+      createElement: () => makeNode("created"),
+    },
+    FormData: class FakeFormData {
+      readonly target: ReturnType<typeof makeNode>;
+      constructor(target: ReturnType<typeof makeNode>) { this.target = target; }
+      get(name: string) {
+        if (name === "notify_important") return this.target.querySelector("[name=notify_important]").checked ? "on" : null;
+        return this.target.querySelector(`[name=${name}]`).value;
+      }
+    },
+  });
+  Object.defineProperty(globalThis, "sessionStorage", { value: { getItem: () => null, removeItem() {} }, configurable: true, writable: true });
+
+  const controller = new AbortController();
+  const scopedFetches: string[] = [];
+  const assertCurrentCalls: number[] = [];
+  const scope = {
+    signal: controller.signal,
+    alive: true,
+    own() {},
+    fetch: (input: string, init: RequestInit) => {
+      scopedFetches.push(input);
+      return globalThis.fetch(input, init);
+    },
+    assertCurrent(signal?: AbortSignal) {
+      assertCurrentCalls.push(1);
+      if (controller.signal.aborted || signal?.aborted) throw new DOMException("View closed", "AbortError");
+    },
+  };
+  let readShouldFail = true;
+  const emptyPage = { data: { jobs: [], tasks: [], operations: [], next_cursor: null, alarm_total: 0 }, request: {} };
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).endsWith("/readiness")) return new Response(JSON.stringify({ model: true, workspace: true }), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify({ task: { task_id: "sct_edit_1" } }), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+
+  try {
+    mountScheduleClient(workbench, {
+      mountPluginClient: () => scope,
+      view: {
+        initial: emptyPage,
+        readData: async () => {
+          if (readShouldFail) throw new Error("stage refresh failed");
+          return emptyPage;
+        },
+      },
+    });
+
+    assert.ok(recordedListeners.length >= 12, "schedule client registers DOM listeners across client, form, more, operation, clocks and reschedule");
+    assert.deepEqual(
+      recordedListeners.filter(item => item.signal !== controller.signal),
+      [],
+      "every DOM listener registered by Schedule must attach page.scope.signal",
+    );
+
+    // Open edit mode on task sct_edit_1.
+    const detail = makeNode("detail");
+    detail.querySelector("h1").textContent = "Original title";
+    detail.querySelector("[data-schedule-task-instructions]").value = "Check status";
+    detail.querySelector("[data-schedule-task-time]").value = "09:30";
+    detail.querySelector("[data-schedule-task-notify]").value = "true";
+    const editButton = { dataset: { scheduleTaskEdit: "sct_edit_1" }, closest: (selector: string) => selector === "[data-schedule-detail]" ? detail : null };
+    for (const listener of workbench.listeners.click ?? []) {
+      await listener({ target: { closest: (selector: string) => selector === "[data-schedule-task-edit]" ? editButton : null } });
+    }
+    const form = workbench.querySelector("[data-schedule-create-form]");
+    form.querySelector("[name=title]").value = "Edited title";
+    form.querySelector("[name=instructions]").value = "Updated instructions";
+    form.querySelector("[name=time]").value = "10:15";
+
+    const submitOnce = async () => {
+      for (const listener of form.listeners.submit ?? []) {
+        await listener({ preventDefault() {} });
+      }
+      await new Promise<void>(resolve => setImmediate(resolve));
+      await new Promise<void>(resolve => setImmediate(resolve));
+    };
+
+    // When refreshStage fails, form.reset() is NOT called and editingTaskId stays set.
+    readShouldFail = true;
+    await submitOnce();
+    assert.equal(form.resetCount, 0, "failed refreshStage must not reset the edit form");
+    assert.equal(scopedFetches.some(url => url.endsWith("/tasks/sct_edit_1/update")), true, "post must route through page.scope.fetch");
+    assert.ok(assertCurrentCalls.length >= 1, "post must check page.scope.assertCurrent");
+
+    // Retrying while refreshStage succeeds hits the same /update endpoint, then resets and clears editingTaskId.
+    scopedFetches.length = 0;
+    readShouldFail = false;
+    await submitOnce();
+    assert.equal(scopedFetches.some(url => url.endsWith("/tasks/sct_edit_1/update")), true, "editing state must be preserved across a failed refresh");
+    assert.equal(form.resetCount, 1, "form.reset() runs once refreshStage succeeds");
+
+    // Subsequent submit creates a new task (editingTaskId cleared).
+    scopedFetches.length = 0;
+    await submitOnce();
+    assert.equal(scopedFetches.some(url => url.endsWith("/tasks")), true, "editingTaskId is cleared after a successful refresh");
+
+    // Localized stage label and assistant surface_title come from schedule.directory.name.
+    const packs = chinesePagePacks("schedule").map(pack => ({
+      ...pack,
+      messages: { ...pack.messages, ...(pack.messages["schedule.directory.name"] ? { "schedule.directory.name": "Localized Schedule Title" } : {}) },
+    }));
+    const localizedRoot = makeNode("localized");
+    const context = createContext({
+      document: { documentElement: { lang: "zh" }, addEventListener() {}, createElement: () => makeNode("loc-created") },
+      sessionStorage: { getItem: () => null, removeItem() {} },
+      window: {},
+      molisWorkRequest: Object.assign(async () => ({}), { show() {}, toast() {}, text: () => "" }),
+    });
+    runInContext(pageTextScriptForPacks("zh", packs), context);
+    const mount = runInContext(pageClientScript("schedule"), context);
+    mount({
+      root: localizedRoot, pluginId: SCHEDULE_PLUGIN_ID,
+      route: (path: string) => "/projects/p1" + path,
+      pluginRoute: (path: string) => `/api/plugins/${SCHEDULE_PLUGIN_ID}${path}`,
+      mountPluginClient: () => ({ signal: new AbortController().signal, alive: true, own() {}, fetch: globalThis.fetch, assertCurrent() {} }),
+      view: { initial: emptyPage, readData: async () => emptyPage },
+      confirm: async () => true, showToast() {}, onRefresh: () => () => {},
+    });
+    assert.equal(localizedRoot.dataset.workSurfaceLabel, "Localized Schedule Title");
+    // Collapse / select updates data-assistant-context with localized surface_title.
+    for (const listener of localizedRoot.listeners.click ?? []) {
+      await listener({ target: { closest: (selector: string) => selector === "[data-schedule-collapse]" ? {} : null } });
+    }
+    const assistantContext = JSON.parse(localizedRoot.getAttribute("data-assistant-context") ?? "{}") as { surface_title?: string };
+    assert.equal(assistantContext.surface_title, "Localized Schedule Title");
+  } finally {
+    globalThis.fetch = saved.fetch;
+    Object.assign(globalThis, { document: saved.document, FormData: saved.FormData });
+    if (saved.storage) Object.defineProperty(globalThis, "sessionStorage", saved.storage); else delete (globalThis as { sessionStorage?: unknown }).sessionStorage;
+  }
 });

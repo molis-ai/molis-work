@@ -1,6 +1,7 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import { reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
 import assert from "node:assert/strict";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import nodeTest from "node:test";
 import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import type { BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -59,7 +60,7 @@ test("a tool card stored in an older shape reads as unreadable on the card and i
   assert.equal(isReviewDocumentReadable(stored.request.document), false);
   const pending = projectAssistantReview(stored.request, () => null, stored.decisions);
   assert.deepEqual(pending.fields, []);
-  assert.notEqual(pending.summary, "旧摘要");
+  assert.equal(pending.summary, say.text({ owner: "workbench", key: "workbench.agent-review.unreadable" }));
   assert.deepEqual(assistantReviewDisplay(pending), { summary: [{ owner: "workbench", key: "workbench.agent-review.unreadable" }], fields: [] });
 });
 

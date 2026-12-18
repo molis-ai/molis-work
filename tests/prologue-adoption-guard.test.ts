@@ -9,7 +9,6 @@ import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { readyWithin } from "./fixtures/continuation-ready.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -56,10 +55,7 @@ async function fixture(yieldIt: boolean, onFirst?: () => void, opens = false) {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
     const body = JSON.parse(raw) as { system: unknown; tools?: Array<{ name: string }> };
-    // A round that changed nothing has its ending reviewed (D1②): answered "nothing found", not counted as a run.
-    const review = endingReviewAnswer(body, () => []);
     response.writeHead(200, { "content-type": "text/event-stream" });
-    if (review) { response.end(reply(undefined, review)); return; }
     const who = body.tools?.some(tool => tool.name === "dispatch-subagent") ? "parent" : "child";
     requests.push({ who, body: raw });
     if (who === "child") { response.end(reply(undefined, "读过了：README 一共三节。")); return; }

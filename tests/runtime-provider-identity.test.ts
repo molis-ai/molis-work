@@ -202,7 +202,7 @@ test("plugin dev runs a developed plugin under its plugin_id and names its own i
     const sample = join(directory, "sample");
     mkdirSync(sample);
     // The sample declares ui.locales since batch 14 (T8), so its language files come along: dev refuses a declared file that is missing.
-    for (const name of ["index.mjs", "manifest.json", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", name), join(sample, name), { recursive: true });
+    for (const name of ["index.mjs", "manifest.json", "package.json", "locales", "prompts"]) cpSync(join(root, "examples/plugin-sample", name), join(sample, name), { recursive: true });
     mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }> };

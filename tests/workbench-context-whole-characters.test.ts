@@ -291,9 +291,15 @@ function assistantStrip() {
   const files: Array<Record<string, unknown>> = [], begun: string[] = [];
   const noop = () => {};
   const readText = pageText("zh");
-  const document = { addEventListener(type: string, fn: (event: unknown) => Promise<void>) { listeners[type] = fn; } };
-  const globals = { document, window: { addEventListener: noop }, t: { text: readText }, crypto, TextEncoder };
-  const session = { works: [], eventTabs: [], curId: null, curEvent: null };
+  // Flights the strip asks the shell for (spatial transfer): what was brought flies into it.
+  const flights: Array<{ type: string; detail: unknown }> = [];
+  const document = {
+    addEventListener(type: string, fn: (event: unknown) => Promise<void>) { listeners[type] = fn; },
+    dispatchEvent(event: { type: string; detail: unknown }) { flights.push({ type: event.type, detail: JSON.parse(JSON.stringify(event.detail)) }); return true; },
+  };
+  const CustomEvent = class { type: string; detail: unknown; constructor(type: string, init: { detail?: unknown }) { this.type = type; this.detail = init?.detail; } };
+  const globals = { document, window: { addEventListener: noop }, t: { text: readText }, crypto, TextEncoder, CustomEvent };
+  const session = { signal: new AbortController().signal, works: [], eventTabs: [], curId: null, curEvent: null };
   const heading = assistantModule("head", globals).createHead({
     session, readText, display: {}, host: {}, targeting: {}, thread: { addEventListener: noop },
     island: { dataset: {}, querySelector: () => null }, leaveDiscussion: noop, askAssistant: noop,
@@ -301,13 +307,13 @@ function assistantStrip() {
   });
   const threadReply = assistantModule("thread-reply", globals).createThreadReply({});
   const { createPageMessages, pageRequestKey } = assistantModule("page-messages", globals);
-  const { tidyMessage, bring } = createPageMessages({
+  const { tidyMessage, take } = createPageMessages({
     session, heading, threadReply, info: {}, tray: { files, materialRevision: 0, delegatedMaterials: new WeakSet() },
     materials: { paintMats: noop }, setPanel: noop, input: { focus: noop },
   });
-  return { get files() { return structuredClone(files); }, begun,
+  return { get files() { return structuredClone(files); }, begun, flights,
     open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail) }),
-    tidy: tidyMessage, request: pageRequestKey, bring };
+    tidy: tidyMessage, request: pageRequestKey, take };
 }
 
 /** Give the materials controller a page with a selection or an explicitly included document. */
@@ -322,8 +328,9 @@ function assistantMaterials(text: string, context?: { object: { kind: string; id
   const joined = new Set(context ? [context.object.kind + ":" + context.object.id] : []);
   const tray = { joined, removed: new Set(), files: [], sel: null as { text: string } | null };
   const readText = pageText("zh");
-  const materials = assistantModule("materials", { document, getSelection, t: { text: readText } }).createMaterials({
-    tray, readText, session: {}, api: async () => ({}), kit: { kindGlyphs: {} }, blocks: {},
+  const materials = assistantModule("materials", { document, getSelection, AbortController, t: { text: readText } }).createMaterials({
+    tray, readText, session: { signal: new AbortController().signal }, kit: { kindGlyphs: {} }, blocks: {},
+    api: async (path: string) => path === "/surface-kinds" ? { kinds: {}, glyphs: {} } : { works: [] },
     island: { contains: () => false, querySelector: () => null, addEventListener() {} },
     conversation: { sidePanelHere: () => false }, heading: { paintEmpty() {} }, externalMentions: () => [], stripPending: () => [],
   });
@@ -458,6 +465,8 @@ for (const { name, title } of TITLES) {
       const held = strip.files[0] as { title: string; text: string; object?: Record<string, unknown>; source?: Record<string, unknown> };
       checkMaterial(held, title);
       assert.deepEqual(held.object, { kind: "pages_document", id: "doc-1", title }, "the object the entry named stays");
+      assert.deepEqual(strip.flights, [{ type: "molis-work:transfer-animate", detail: { to: { kind: "assistant-composer" }, count: 1 } }],
+        "what was brought flies into the composer");
     });
   }
   test(`BL-976 the pane's 「交给助理」 brings the selection in with a readable title, ${name}`, async t => {
@@ -484,7 +493,9 @@ test("BL-976 two pages and objects with identical long prefixes keep their names
     const message_id = "page-message-".repeat(19) + (suffix === "甲" ? "a" : "b");
     const message = strip.tidy({ message_id, source, object, materials, purpose: "delegate", text: "send" });
     assert.ok(message);
-    strip.bring(message);
+    let filled: string | undefined;
+    await strip.take(message, (text: string) => { filled = text; });
+    assert.equal(filled, message.text);
     const file = strip.files.at(-1)!;
     assert.deepEqual(file.source, source);
     assert.deepEqual(file.object, object);
@@ -544,7 +555,8 @@ function composerUpload(host: (path: string, body: Record<string, unknown>) => u
   const { createAttachments } = assistantModule("attachments", { FileReader, crypto: { randomUUID: () => `u${++ids}` }, t: { text: pageText("zh") } });
   const readText = (key: string, params?: Record<string, { number?: number }>) => key + (params?.count ? `:${params.count.number}` : "");
   const api = async (path: string, _method: string, body: Record<string, unknown>) => { asked.push({ path, body }); return host(path, body); };
-  return { asked, upload: createAttachments({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
+  const client = createAttachments({ readText, api });
+  return { asked, upload: { upload: (file: File) => client.upload(file, new AbortController().signal), material: client.material } };
 }
 
 test("the composer validates file types and image byte capacity", async () => {
@@ -553,10 +565,11 @@ test("the composer validates file types and image byte capacity", async () => {
   // Seven pictures and more go with one Send: how many a round takes is the model runtime's to say.
   const pictures: string[] = [];
   for (let index = 0; index < 8; index += 1) {
-    const added = await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }), pictures.map(ref => ({ ref })));
+    const added = await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }));
     assert.equal(added.state, "attached", `picture ${index + 1} goes`);
     pictures.push(added.ref!);
   }
+  assert.equal(new Set(pictures).size, 8, "every attachment keeps its own reference");
   // BLIND-20: OOXML spreadsheets (.xlsx) and presentations (.pptx) go through the Host attachment reader; legacy binary sheets/slides and RTF still guide the user to export.
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "plan.xlsx", { type: "" }))).state, "attached");
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "deck.pptx", { type: "" }))).state, "attached");

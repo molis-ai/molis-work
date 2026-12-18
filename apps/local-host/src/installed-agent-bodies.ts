@@ -5,7 +5,7 @@ import type { InstalledRelease } from './installed-release.js';
  * The methods and Agent prompts an installed package ships, with the bodies its kept files hold: what its definition offers before it
  * starts, as a built-in plugin's definition carries its own.
  */
-export function packageAgentBodies(release: InstalledRelease): Pick<PluginDefinition, 'methods' | 'prompt_bodies' | 'agent_skills'> {
+export function packageAgentBodies(release: Pick<InstalledRelease, 'packaged'>): Pick<PluginDefinition, 'methods' | 'prompt_bodies' | 'agent_skills'> {
   const packaged = release.packaged, bodies = packaged.agentBodies, ownBodies = packaged.agentSkillBodies;
   return {
     ...(bodies ? {

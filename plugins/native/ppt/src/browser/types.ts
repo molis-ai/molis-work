@@ -27,7 +27,7 @@ export interface Draft {
   slides: Slide[];
 }
 
-/** The parts of the page the server drew. Those that may be missing are `null`: the page works without them. */
+/** Mounted elements. Optional controls are `null` when absent. */
 export interface Elements {
   readonly bench: HTMLElement;
   readonly list: HTMLElement;

@@ -13,7 +13,7 @@ import { SHELF_SURFACE } from "./host-surface-list.js";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
 import { homePluginArtifactsFor, type HomeProjectArtifactStores } from "./plugin-home-artifacts.js";
-import { pluginTextFor, pluginTextViews } from "./plugin-host-services.js";
+import { pluginTextFor } from "./plugin-host-services.js";
 import { registerPluginAgentDefinitions } from "./plugin-instructions.js";
 import { pluginInteraction } from "./plugin-interaction.js";
 import { pluginMaterialsFor } from "./plugin-materials-service.js";
@@ -178,7 +178,7 @@ export class ShelfPart {
         if (!active) return;
         const pages = pluginPagesFor(homeDirectory), live = pages.refreshOwner(manifest.plugin_uuid, null);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
-      }, active: () => active && !this.closed, draw: draw => runWithPluginText(context, draw) });
+      }, active: () => active && !this.closed });
       releases.push(() => ui.dispose());
       // Shelf's files are the Home's `plugin-files/system.shelf/` (S-64), its Manifest's `owner_files`.
       const ownerFiles = pluginOwnerFilesFor({ home: { directory: homeDirectory }, project_id: null }, definition, { install_id: record.install_id, installation_generation: record.installation_generation, requireGrant: authorize }, assertActive);
@@ -208,7 +208,7 @@ export class ShelfPart {
       const started = await runWithPluginText(context, () => definition.start(given));
       // What it starts with is exactly what its Manifest declares, as for any plugin's start (redemption).
       assertContributionMatchesManifest(manifest, started);
-      const contribution = pluginTextViews(refreshOnDelivery(started, manifest, given, null, pluginPagesFor(homeDirectory)), context);
+      const contribution = refreshOnDelivery(started, manifest, given, null, pluginPagesFor(homeDirectory));
       releases.push(this.options.registry.registerProvider(pluginActionProvider(offeredManifest(manifest, contribution), contribution, context, context.provider_id, undefined, {
         record: () => this.installation(record.install_id), live: () => active && this.live(), checkGrant: authorize, ownerActorId: actorId })));
       const source = Object.freeze({ manifest, activation: context });

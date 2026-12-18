@@ -79,7 +79,7 @@ export function responseAbortSignal(response: ServerResponse): AbortSignal {
 }
 
 /** `scope` names the door in the call's audit locator (`web:<scope>`); it grants nothing. */
-export function webEntryDoor<Entry>(scope: string, _refusal: () => string): WebEntryDoor<Entry> {
+export function webEntryDoor<Entry>(scope: string): WebEntryDoor<Entry> {
   const issued = new WeakMap<ActionUserAction, { readonly entry: Entry; readonly project_id: string | null }>();
   const entryOf = (caller: ActionCallContext): Entry => {
     const held = caller.user_action ? issued.get(caller.user_action) : undefined;

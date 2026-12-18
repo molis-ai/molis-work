@@ -1,3 +1,4 @@
+import { GOAL_INPUT_REVIEW_CHANGE } from "./goal-inputs.js";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { WORK_ITEM_PROMOTION_PROTOCOL, type ActionDefinition, type ActionIntake, type ActionResultView, type WorkItemPromotionRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -102,7 +103,7 @@ const inputReviewSchema = object({
   note: { type: "string" },
 }, ["goal_id", "binding_id", "decision", "expected_old_digest", "observed_new_digest"]);
 const inputReviewChange = goalAction<{ decision: "adopt_latest"; binding_id: string; snapshot_digest: string } | { decision: "remove"; binding_id: string }>()(
-  "goals.inputs.review_change", "复核来源变更",
+  GOAL_INPUT_REVIEW_CHANGE, "复核来源变更",
   "Adopts the latest version of a changed source or removes its link from the goal after re-checking versions.", "local_write", inputReviewSchema,
   { oneOf: [object({ decision: { const: "adopt_latest" }, binding_id: identifier, snapshot_digest: snapshotDigest }),
     object({ decision: { const: "remove" }, binding_id: identifier })] });

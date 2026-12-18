@@ -1,4 +1,7 @@
 import { WEB_LOCALES, type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead, assistantTextHtml } from "@molis-ai/molis-work-app-workbench/board-parts";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import { DEV_BOARD_PLUGINS, PLUGIN_ROWS_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-board";
 import { catalogInlinePageText } from "./board-text.js";
 import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
 import { readFileSync } from "node:fs";
@@ -26,7 +29,11 @@ export interface ConditionFrameOptions {
   /** `rows`: the plugins' own rows (board-plugin-rows.ts) instead of the reply, for the board's 插件行视图 section. */
   part: "reply" | "rows";
 }
-export interface ConditionFramePorts { readText(text: string, values?: Record<string, string | number>): string; htmlLang(): string; }
+export interface ConditionFramePorts {
+  readText(text: string, values?: Record<string, string | number>): string;
+  htmlLang(): string;
+  catalogTextPacks(manifest: PluginManifest): readonly UiLocalePack[];
+}
 
 const pick = <T extends string>(value: string | null, allowed: readonly T[]): T => (allowed as readonly string[]).includes(value ?? "") ? value as T : allowed[0]!;
 
@@ -91,12 +98,34 @@ function frameBody(options: ConditionFrameOptions, sample: { question: string; r
 /** The fallback faces are the product's own last entries (design-system typeface.ts), so nothing here names another font. */
 const FALLBACK_FONT = `--font:"Inter Variable","Noto Sans SC",sans-serif;--font-mono:monospace`;
 
+// Fixed developer fixtures use only the build's dictionaries. Switching width or sample text does not change them.
+const rowPlugins = Object.entries(DEV_BOARD_PLUGINS).map(([key, { manifest }]) => ({ key, id: manifest.plugin_uuid, name: manifest.name }));
+const rowText = new Map<WebLocale, string>();
+function frameText({ lang, part }: ConditionFrameOptions, ports: ConditionFramePorts): string {
+  if (part !== "rows") return renderInlinePageText([catalogInlinePageText(lang)]);
+  const cached = rowText.get(lang);
+  if (cached) return cached;
+  const pages = Object.values(DEV_BOARD_PLUGINS).map(({ manifest, words }) => {
+    const id = manifest.plugin_uuid;
+    const packs = ports.catalogTextPacks(manifest).map(pack => ({
+      ...pack, messages: Object.fromEntries(Object.entries(pack.messages).filter(([name]) => words.some(prefix => name.startsWith(prefix)))),
+    }));
+    return { slot: "catalog:" + id, producer: id, packs };
+  });
+  const rendered = renderInlinePageText(pages);
+  rowText.set(lang, rendered);
+  return rendered;
+}
+
 export function renderMolisWorkConditionsSpecimen(options: ConditionFrameOptions, ports: ConditionFramePorts, appearance?: WorkbenchAppearance): string {
   const { readText } = ports;
   const sample = conditionSample(options.kind, options.text);
   const rows = options.part === "rows";
   const steps = rows ? [] : conditionStream(sample.reply).map((text) => assistantTextHtml(text, [], readText));
-  const data = JSON.stringify({ steps, reply: sample.reply, copy: options.copy, pace: 220 }).replaceAll("<", "\\u003c");
+  const data = JSON.stringify(rows
+    ? { sample: options.text, plugins: rowPlugins, sampleLabel: uiText.text("workbench.board-plugin-rows.sample-data-simulated") }
+    : { steps, reply: sample.reply, copy: options.copy, pace: 220 })
+    .replaceAll("<", "\\u003c");
   return `<!doctype html>
 <html lang="${ports.htmlLang()}"${options.font === "fallback" ? ` style='${FALLBACK_FONT}'` : ""}>
 <head>
@@ -110,11 +139,11 @@ export function renderMolisWorkConditionsSpecimen(options: ConditionFrameOptions
 </head>
 <body class="immersive-workbench mw-cond-page">
   ${renderIconSprite()}
-  ${rows ? `<main class="mw-cond" data-cond-frame-page data-part="rows">${renderBoardPluginRows(readText, options.text)}</main>` : frameBody(options, sample)}
-  ${renderInlinePageText([catalogInlinePageText(options.lang)])}${renderLanguageHead(ports.htmlLang())}
+  ${rows ? `<main class="mw-cond" data-cond-frame-page data-part="rows">${renderBoardPluginRows()}</main>` : frameBody(options, sample)}
+  ${frameText(options, ports)}${renderLanguageHead(ports.htmlLang())}
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
-  ${rows ? "" : `<script type="application/json" id="mw-cond-data">${data}</script>
-  <script>${CONDITIONS_FRAME_SCRIPT}</script>`}
+  <script type="application/json" id="mw-cond-data">${data}</script>
+  <script>${rows ? PLUGIN_ROWS_CLIENT_SCRIPT : CONDITIONS_FRAME_SCRIPT}</script>
 </body>
 </html>`;
 }

@@ -8,7 +8,8 @@ import type { MemoryScope } from "@molis-ai/molis-work-contracts/services/memory
 import { characterOwner, consumerAccess, formationAllowed as memoryFormationAllowed, memoryErrors } from "@molis-ai/molis-work-service-memory";
 import { assistantMemorySourceWork } from "../assistant/assistant-memory-sources.js";
 import type { MemoryRuntimePolicyOwner } from "./memory-runtime-policy.js";
-import { personalInputText, readMemoryInputSource } from "./memory-source-identity.js";
+import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { readMemoryInputSource } from "./memory-source-identity.js";
 
 type SourcePort = NonNullable<NonNullable<PrologueNodeAdapterOptions["memory"]>["sources"]>;
 

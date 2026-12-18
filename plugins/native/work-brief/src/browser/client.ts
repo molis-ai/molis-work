@@ -1,7 +1,8 @@
+import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_SLOTS } from "../identity.js";
 import type { BriefRefreshed, BriefSaved } from "../actions.js";
 import { renderBrief } from "./brief.js";
-import { briefPage, failureOf, isAbort } from "./page.js";
+import { briefPage } from "./page.js";
 import { loadHead, loadVersions, refreshView } from "./reads.js";
 import type { BriefPage, BriefView, NextMark, WorkBriefHost } from "./types.js";
 
@@ -23,6 +24,13 @@ function draw(page: BriefPage, placed: ReferenceSlot[]): void {
   const historyScroll = body.querySelector(".wb-pop--end")?.scrollTop;
   for (const held of placed.splice(0)) held.dispose();
   body.innerHTML = renderBrief(page);
+  const failure = body.querySelector<HTMLElement>("[data-wb-failure]");
+  if (failure && state.error !== null) {
+    const words = document.createElement("p");
+    failure.append(words);
+    const retry = () => { if (!state.loading) page.run(() => loadHead(page)); };
+    molisWorkRequest.show(words, state.error, globalThis.t.text("work-brief.error.failed"), { retry, check_result: retry });
+  }
   for (const element of body.querySelectorAll<HTMLElement>("[data-wb-slot]")) {
     const slot = page.host.view.surfaceSlot(element, {
       slot_id: WORK_BRIEF_SLOTS[element.dataset.wbSlot as keyof typeof WORK_BRIEF_SLOTS], subjects: [{ kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" }] });
@@ -48,7 +56,7 @@ async function write<O>(page: BriefPage, capability: string, input: Record<strin
   page.render();
   try { return await page.call<O>(capability, input); }
   catch (error) {
-    if (failureOf(error).code !== "work_brief.conflict") throw error;
+    if (codeOf(error) !== "work_brief.conflict") throw error;
     page.toast(globalThis.t.text("work-brief.conflict.reread"), true);
     await loadHead(page, { quiet: true, finishWrite: true });
     return null;
@@ -83,7 +91,7 @@ async function openBrief(page: BriefPage, briefId: string | null, signal?: Abort
     state.picks = {};
     state.delta = null;
     state.history = null;
-    state.error = "";
+    state.error = null;
   }
   const loaded = await loadHead(page, { ...(signal ? { signal } : {}) });
   return Boolean(loaded && (!nextId || page.state.head?.brief?.brief_id === nextId));
@@ -164,6 +172,20 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
   await loadHead(page, { quiet: true, finishWrite: true });
 }
 
+/**
+ * Escape or Cancel puts a popover or the sentence editor away, and the control that opened it takes the focus back (DESIGN.md
+ * 「Focus and accessibility」): the version button, the footnote, the sentence's edit button or the button that adds one.
+ */
+function closeLayer(page: BriefPage): void {
+  const { state } = page;
+  const trigger = state.pop ? `pop:${state.pop}` : state.editing ? `edit:${state.editing}` : "";
+  if (!trigger) return;
+  state.pop = "";
+  state.editing = "";
+  page.render();
+  page.body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(trigger)}"]`)?.focus();
+}
+
 /** Opens the Assistant with the brief in hand; nothing is written for the person and nothing is sent. */
 function ask(page: BriefPage): void {
   const brief = briefOf(page);
@@ -183,12 +205,11 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
     case "versions-retry": await loadVersions(page); return;
     case "then-now": state.thenNow = value === "now" ? "now" : "then"; page.render(); return;
     case "back": state.old = null; state.pop = ""; page.render(); return;
-    case "reload": if (!state.loading) await loadHead(page); return;
     case "refresh": await refresh(page); return;
     case "version": await openVersion(page, Number(value)); return;
     case "fix": await fix(page, Number(value)); return;
     case "edit-claim": state.editing = value; state.pop = ""; page.render(); return;
-    case "cancel-edit": state.editing = ""; page.render(); return;
+    case "cancel-edit": closeLayer(page); return;
     case "remove-claim": await saveClaim(page, value, null); return;
     case "pick": { const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1); if (claimId && (take === "mine" || take === "theirs")) state.picks[claimId] = take; page.render(); return; }
     case "resolve": await resolve(page, false); return;
@@ -219,11 +240,12 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     // A click outside an open popover closes it.
     if (state.pop && !target.closest(".wb-anchor")) { state.pop = ""; page.render(); }
   });
-  scope.listen(body, "keydown", event => {
+  // On the frame's document: a click on a popover's text leaves the focus on the page's body, and Escape still puts the popover away.
+  scope.listen(document, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key !== "Escape") return;
-    if (state.pop) { key.preventDefault(); state.pop = ""; page.render(); }
-    else if (state.editing) { key.preventDefault(); state.editing = ""; page.render(); }
+    if (key.key !== "Escape" || key.isComposing || (!state.pop && !state.editing)) return;
+    key.preventDefault();
+    closeLayer(page);
   });
   scope.listen(body, "submit", event => {
     const form = (event.target as HTMLElement).closest<HTMLFormElement>('form[data-wb-form="claim"]');

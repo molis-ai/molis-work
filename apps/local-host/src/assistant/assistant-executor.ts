@@ -14,7 +14,7 @@ import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/m
 import { consentRevision } from "../consent-revision.js";
 import { onPlatformChange } from "../platform-changes.js";
 import { pluginManifestRevision } from "../plugin-manifest-changes.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { assistantErrors, originalDecisionRequired } from "./assistant-errors.js";
 
 /** The person's own action client in a project, as far as the Assistant's reads of other plugins need it. */
 export interface PersonActions {
@@ -35,7 +35,7 @@ export interface AssistantPersonDecision {
 
 export function assertPersonDecisionProject(projectId: string | null, decision?: AssistantPersonDecision): void {
   if (!projectId || projectId !== decision?.project_id || !decision.entry) {
-    throw assistantErrors.scope("Suggestion must be confirmed in its project by the person", { key: "workbench.assistant.error.confirm-in-project" });
+    throw originalDecisionRequired();
   }
   decision.assertCurrent();
 }
@@ -157,12 +157,17 @@ export class WorkExecutor {
   }
 
   async control(sessionId: string, runId: string, control: ExecutorRunControl): Promise<WorkExecutorCalls["run.control"]["output"]> {
-    return this.call("run.control", { session_id: sessionId, run_id: runId, ...control } as WorkExecutorRunControl);
+    const result = await this.call("run.control", { session_id: sessionId, run_id: runId, ...control } as WorkExecutorRunControl);
+    if (!result.accepted) throw assistantErrors.state("The executor declined the requested control.",
+      { key: control.kind === "answer" ? "workbench.assistant.error.answer-declined" : control.kind === "steer"
+        ? "workbench.assistant.error.supplement-declined" : "workbench.assistant-executor.control-refused" },
+      control.kind === "answer" ? { answer_accepted: false } : { control_accepted: false });
+    return result;
   }
 
   /** Takes back a supplement through the executor's own control, before its model saw it. */
   async withdraw(sessionId: string, runId: string, inputId: string): Promise<void> {
-    await this.call("run.control", { session_id: sessionId, run_id: runId, kind: "withdraw", input_id: inputId });
+    await this.control(sessionId, runId, { kind: "withdraw", input_id: inputId });
   }
 }
 

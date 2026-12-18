@@ -2,7 +2,7 @@ import type { PluginDefinition, PluginManifest } from "./plugin.js";
 import type { UiPageContribution } from "./ui.js";
 
 /**
- * What the workbench shell loads for one built-in plugin (its package's own workbench entry) or platform surface: its contributions, its own frame stylesheet
+ * What the workbench shell loads for one built-in plugin: its contributions, its own frame stylesheet
  * (served solely to its opaque `srcdoc` frame, never injected into the outer workbench sheet), and its browser client factory.
  * Declarative UI metadata (`search_row`, `record_row`, `style_features`) lives on `PluginManifest.ui` so
  * built-in, Plugin Studio, and installed plugins share one equal contract (Decision 70, 113-B1).
@@ -13,9 +13,7 @@ export interface PluginWorkbenchRegistration {
   readonly contributions: readonly UiPageContribution[];
   readonly stylesheet?: string;
   /** A bundled client.mjs default export. The asset is opened only for a browser request. */
-  readonly clientFactory?: string | URL;
-  /** This factory handles each declared interactive surface in its own root/frame using Host mount metadata. */
-  readonly clientMounts?: "surfaces";
+  readonly clientFactory?: URL;
 }
 
 /** One observation coverage fact a plugin declares for the platform's coverage register, in its Manifest's `observation.coverage`. */
@@ -61,7 +59,7 @@ export interface BuiltinPluginEntry extends PluginRegistration {
  */
 export interface HostSurfaceRegistration {
   readonly manifest: PluginManifest;
-  readonly workbench: PluginWorkbenchRegistration;
+  readonly workbench: PluginWorkbenchRegistration & { readonly platformClient?: string };
   /** The platform's own owner bindings for the collections its Manifest's `sync` declares (Shelf's copies). */
   readonly syncDocuments?: Readonly<Record<string, import('./plugin-sync-registration.js').HostSyncDocument>>;
 }

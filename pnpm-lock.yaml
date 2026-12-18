@@ -1792,7 +1792,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-Ny8KhoqwNBJcQ8qSAjF1zJ/VO4JNDoJIoJaPXwJBQosihXAVFK+hXyeh216Kcsi8oa6OyFlqv8HJIyieH20Gog==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-sgIvtg+3LWdkaSmgooIZCmF2vTLF3yRYAIDpuBwCLOnpSx0jTiZQBRzg4feVxHZDnvze9pYf/RnQEKuO0mvIIg==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'

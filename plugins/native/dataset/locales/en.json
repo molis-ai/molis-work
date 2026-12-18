@@ -102,7 +102,6 @@
         "other": "{count} rows"
       }
     },
-    "dataset.list.retry": "Retry",
     "dataset.list.size": "Columns: {columns} · Rows: {rows}",
     "dataset.more.aria": "More",
     "dataset.more.label": "More",

@@ -102,7 +102,7 @@ export function installDetail(page: IssuesPage): void {
       state.current = item;
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
-      page.flag(item.note, item.missingShots, item.failure);
+      page.flag(item.note, item.missingShots, item.failure, item.kind === "question" || item.kind === "pick");
       el.home.hidden = true;
       el.detail.hidden = false;
       page.mode();

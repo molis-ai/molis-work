@@ -11,7 +11,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_COMPOSER, CODING_READONLY_READY, CODING_SEND_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 
 /** One streamed Anthropic-format model turn: text, or one tool call. */
 function turn(text: string, tool?: { name: string; input: object }): string {
@@ -484,7 +484,7 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
     const above = [...node.querySelectorAll('[data-turn]')].find(turn => turn.getBoundingClientRect().bottom < top && turn.textContent.trim());
     const seen = [...node.querySelectorAll(':scope > [data-run] > *')].find(part => part.getBoundingClientRect().bottom > top);
     if (!above || !seen) return null; seen.dataset.probeSeen = ''; window.__grow = above.dataset.turn;
-    const original = window.fetch, longer = (value) => { if (Array.isArray(value)) value.forEach(longer); else if (value && typeof value === 'object') { if (value.turn_id === window.__grow && typeof value.text === 'string') { value.text += ' 更正：补上的一段。'.repeat(6); if (typeof value.html === 'string') value.html += '<p>更正：补上的一段。</p>'.repeat(6); window.__grown = true; } Object.values(value).forEach(longer); } };
+    const original = window.fetch, longer = (value) => { if (Array.isArray(value)) value.forEach(longer); else if (value && typeof value === 'object') { if (value.turn_id === window.__grow && typeof value.text === 'string') { value.text += ' 更正：补上的一段。'.repeat(6); if ('html' in value) throw new Error('A turn carried markup'); window.__grown = true; } Object.values(value).forEach(longer); } };
     // The read names the runs it already has; asking without that brings the whole run back, with the corrected turn in it.
     window.fetch = async (...args) => { const asked = String(args[0]), read = asked.includes('?window=') && window.__grow; if (read) args[0] = asked.replace(/&known=[^&]*/, '');
       const response = await original(...args); if (!read) return response; const data = await response.clone().json(); longer(data); return new Response(JSON.stringify(data), { status: response.status, headers: response.headers }); };

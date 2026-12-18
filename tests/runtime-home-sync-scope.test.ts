@@ -55,8 +55,13 @@ test('the Pages collection has stable scope across two project instances, stoppi
  f.withStore(0,store=>store.update(pages[0]!.id,{title:'Still reachable'}),projects[0]!.project_id);f.withStore(0,store=>store.update(pages[1]!.id,{title:'Hidden project change'}),projects[1]!.project_id);
  await source.sync.run();await target.sync.run();assert.equal(source.sync.status().error,null);assert.equal(f.events.length,5,'the other active instance cannot upload a hidden project');
  assert.equal(f.withStore(1,store=>store.get(pages[1]!.id).title,projects[1]!.project_id),'After Runtime replacement');
+ // These catalog writes skip the membership action's refresh. Finish stopping the hidden instance before enabling it again.
+ await reopen(projects[1]!);
+ assert.equal((await discover()).coversProject!(projects[1]!.project_id),false,'the hidden partition has no active Pages owner');
  await source.withCatalog({homeDirectory:f.homes[0]},catalog=>catalog.addProjectPlugin({project_id:projects[1]!.project_id,plugin_id:builtinPluginUuid('pages'),actor_id:'alice'}));
+ await reopen(projects[1]!);
  await source.sync.run();await target.sync.run();assert.equal(f.events.length,6,'explicitly restoring reach releases the existing local queue');
+ assert.equal(f.withStore(1,store=>store.get(pages[1]!.id).title,projects[1]!.project_id),'Hidden project change');
 
  const bind=async(runtime:typeof source,home:string)=>{
   const authority=personalRuntimeSyncAuthority({home,spaceId:f.space.spaceId,authorize(){},withCatalog:runtime.withCatalog,readCatalog:runtime.readCatalog,policy:()=>({revision:1,selections:[pagesSyncSelection]}),hasArtifact:()=>false,hasReference:()=>false});

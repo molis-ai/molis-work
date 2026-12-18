@@ -1,6 +1,6 @@
+import { renderInteractionOperation, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { InteractionOperationView, UiPageInteraction } from "@molis-ai/molis-work-contracts/platform/ui";
 import { showFailure } from "./dom.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiPageInteraction } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagePorts } from "./types.js";
 
 /** An action a round is offered, named by reference only: the Host rechecks authority and Character scope before dispatch. */
@@ -16,8 +16,8 @@ interface ActionView {
 
 interface ActionRow { readonly ref: ActionRef; readonly title: string; readonly source: string; readonly available: boolean; readonly reason: string }
 
-/** A card a run suggests, as the Host drew it. */
-export interface RunCard { readonly card_id: string; readonly revision: number; readonly html: string }
+/** A card a run suggests, with localized fields and actions. */
+export interface RunCard { readonly card_id: string; readonly revision: number; readonly view: InteractionOperationView }
 
 /** A run's cards, as the page draws them under its block. */
 export interface CardRun { readonly cards?: readonly RunCard[] }
@@ -40,7 +40,7 @@ export interface ActionPorts extends PagePorts {
 
 /**
  * The round's actions in the page: which the next run is given (references only; the Host rechecks authority and Character
- * scope before dispatch), and what a run suggests, as the operation cards the Host draws (specs/ai-interaction-experience
+ * scope before dispatch), and what a run suggests, as the operation cards the page draws (specs/ai-interaction-experience
  * D25), returned as `renderCards`. The page binds a card's buttons and sends what it holds; a step beside the composer
  * presses a card's run only while it holds no edits the person has not sent (FLOW-03), so `ixBase` keeps what it showed.
  */
@@ -101,6 +101,10 @@ export function actionsClient(ports: ActionPorts) {
     }
   };
   q('[data-coding-actions-close]').onclick = close;
+  lifetime.listen(q('[data-coding-actions-settings]'), 'click', event => {
+    if (busy) event.preventDefault();
+    else close();
+  });
   lifetime.listen(dialog, 'cancel', event => { event.preventDefault(); close(); });
   q('[data-coding-actions-form]').onsubmit = async (event) => {
     event.preventDefault();
@@ -159,21 +163,22 @@ function cardRenderer(ports: ActionPorts) {
       box.dataset.codingCards = '';
     }
     for (const card of run.cards) {
+      const html = renderInteractionOperation(card.view);
       let node = box.querySelector<CardNode>('[data-card="' + CSS.escape(card.card_id) + '"]');
-      if (node?.dataset.html === card.html) {
+      if (node?.dataset.html === html) {
         box.append(node);
         continue;
       }
       node?.ix?.destroy();
       node?.remove();
       const template = make('template');
-      template.innerHTML = card.html;
+      template.innerHTML = html;
       const first = template.content.firstElementChild;
       if (!(first instanceof HTMLElement))
         continue;
       node = first as CardNode;
       node.dataset.card = card.card_id;
-      node.dataset.html = card.html;
+      node.dataset.html = html;
       box.append(node);
       const id = current(), held = node, buttons = (on: boolean) => held.querySelectorAll('button').forEach(button => { button.disabled = !on; });
       const client = held.ix = interaction(held, { onAction: async (action) => {

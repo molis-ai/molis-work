@@ -1,4 +1,5 @@
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DEFAULT_PAGE_SIZE } from "../pagination.js";
 import { pagePath, type DirectoryEntry } from "./directory.js";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -213,6 +214,7 @@ export const paintModel = (page: FormPage, available: boolean, reasonText?: stri
 
 // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
 export const listFailed = (page: FormPage, error: unknown) => {
+  if (!page.host.scope.alive || isAbort(error)) return;
   if (page.empty) page.empty.hidden = true;
   const box = make("div", "mw-empty mw-empty--error");
   box.setAttribute("role", "alert");
@@ -221,10 +223,10 @@ export const listFailed = (page: FormPage, error: unknown) => {
   const text = box.querySelector("p")!;
   const show = (failure: unknown) => molisWorkRequest.show(text, failure, uiText.text("form.list.failed-hint"), { retry });
   const retry = () => {
-    if (!box.isConnected) return;
-    const button = text.querySelector("button");
+    if (!page.host.scope.alive || !box.isConnected) return;
+    const button = text.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
     if (button) button.disabled = true;
-    void loadList(page).then(() => box.remove(), next => { if (box.isConnected) show(next); });
+    void loadList(page).then(() => { if (page.host.scope.alive) box.remove(); }, next => { if (page.host.scope.alive && box.isConnected && !isAbort(next)) show(next); });
   };
   show(error);
   page.rowsEl.replaceChildren(box);

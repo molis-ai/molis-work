@@ -29,6 +29,7 @@ export interface Host {
   teamComposerDrafts?: boolean;
   showToast?(message: unknown, failed?: boolean): void;
   openItem?(surface: string, id: string, title: string): void;
+  openBeside?(surface: string, id: string, title: string): void;
   pluginTitle?(surface: string): string;
   placeholder?(project: Project | null): string;
   onExecutors?(id: string, offers: AssistantExecutorOffer[] | null): void;
@@ -54,6 +55,7 @@ export interface Host {
 export type Question = AssistantRound["awaiting_input"][number] & { html: string; from_composer?: boolean; draft_from_composer?: string };
 export type Review = AssistantPendingReview & { html: string };
 export type Card = AssistantCard & { html: string };
+export type StableReply = import("@molis-ai/molis-work-plugin-sdk/page-globals").StreamTextOptions["stable"];
 export type Round = Omit<AssistantRound, "turns" | "awaiting_input"> & {
   turns: (AssistantRound["turns"][number] & { html?: string })[];
   awaiting_input: Question[];
@@ -64,13 +66,15 @@ export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" |
   rounds: Round[]; cards: Card[]; reviews: Review[];
   next_html?: string; next_all_html?: string; has_waiting_step?: boolean; delivery_html?: string;
 };
-export type Api = <T = View>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown, route?: string) => Promise<T>;
+export type Api = <T = View>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown, route?: string, signal?: AbortSignal) => Promise<T>;
 export interface Store { get(key: string): string | null; set(key: string, value: string | null): void }
 export interface Problem extends Error {
   action?: string; recovery?: string; code?: string; status?: number;
   body?: { recovery?: string; details?: { errors?: Record<string, string>; action?: string; work?: AssistantWork; unreadable?: { material_id: string; reason: string }[] } };
 }
 export interface Session {
+  readonly signal: AbortSignal;
+  board?: import("@molis-ai/molis-work-plugin-sdk/ui").ConversationBoardState;
   project: Project | null;
   works: AssistantWork[];
   curId: string | null;
@@ -82,6 +86,7 @@ export interface Session {
   urgentWorks: Set<string>;
   unreadWorks: Set<string>;
   askedIn: string | null;
+  justSent?: { work: string; run?: string; request: string };
   unseen: boolean;
 }
 export interface Selection {

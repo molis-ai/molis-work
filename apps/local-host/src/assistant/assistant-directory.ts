@@ -1,5 +1,5 @@
 import type { KnowledgeDispatchControl, PreparedKnowledgeCatalog } from "../knowledge-dispatch.js";
-import { actionReasonForModel, isIrreversible, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReasonForModel, isIrreversible, isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { directEligible } from "./assistant-round-actions.js";
@@ -37,6 +37,14 @@ export function capabilityDirectory(offered: readonly ActionView[], unavailable:
     reason: view.availability.available ? undefined : actionReasonForModel(view.provider, view.availability),
   }));
   return JSON.stringify({ available: [...groups.values()], unavailable: blocked, omitted: unavailable.length - blocked.length });
+}
+
+/** A reference in prose is for the model to recognise. Give it a direct lookup by the declared kind
+ * without paging through every action schema. Two owners of the same kind must remain distinguishable. */
+export function subjectReaderDirectory(offered: readonly ActionView[]) {
+  const readers = offered.filter(view => view.action.effect === "read" && isSubjectReader(view.action))
+    .map(view => ({ kinds: view.action.subject_kinds, provider_id: view.provider.provider_id, capability_id: view.capability_id }));
+  if (readers.length) return JSON.stringify(readers);
 }
 
 /** What the Host reads for a round's situation besides the directory itself. */

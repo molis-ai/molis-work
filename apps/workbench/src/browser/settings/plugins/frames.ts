@@ -101,10 +101,9 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
                 id: frameRoot.dataset.settingsSurface || id,
                 plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "",
                 bundle: id,
-                assets: [],
                 projection: source,
               }
-            : packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id, assets: [] };
+            : packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id };
           const pack = frameRoot.dataset.pluginStatic === "true" ? { ...base, static: true } : base;
           const prefix = frameRoot.dataset.settingsRoutePrefix || "";
           let rootScope: FrameScope | null = null;
@@ -118,7 +117,7 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
                 s.own(() => {
                   if (mountedByRoot.get(frameRoot)?.dispose) mountedByRoot.delete(frameRoot);
                 });
-                if (frameRoot.closest("[data-work-surface]")) {
+                if (frameRoot.closest("[data-work-surface]") && !frameRoot.hasAttribute("data-settings-editor")) {
                   s.whenVisible(() => () => {
                     if (!disposed) disposeFrames(container);
                   });

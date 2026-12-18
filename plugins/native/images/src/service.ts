@@ -402,14 +402,17 @@ export class ImagesService {
   private assertOpen(): void { if (this.closed) throw imagesErrors.closed("Images service has stopped", { key: "common.error.unavailable" }); }
 }
 
-const FIELD_LABELS = {
-  size: "images.result.size", aspect_ratio: "images.result.ratio", description: "images.field.description", project: "images.field.project",
+const BLANK_FIELD_ERRORS = {
+  size: "images.error.size-blank",
+  aspect_ratio: "images.error.ratio-blank",
+  description: "images.error.description-blank",
+  project: "images.error.project-blank",
 } as const;
 
 /** A text field the person writes, taken whole with its edge whitespace trimmed. */
-function textField(value: unknown, field: keyof typeof FIELD_LABELS): string {
+function textField(value: unknown, field: keyof typeof BLANK_FIELD_ERRORS): string {
   const text = typeof value === "string" ? value.trim() : "";
-  if (!text) throw imagesErrors.invalid(`Blank image job field: ${field}`, { key: "images.error.field-blank", args: { field: uiText.text(FIELD_LABELS[field]) } });
+  if (!text) throw imagesErrors.invalid(`Blank image job field: ${field}`, { key: BLANK_FIELD_ERRORS[field] });
   return text;
 }
 function optionalText(value: string | undefined, field: "size" | "aspect_ratio"): string { return value === undefined || value === "" ? "" : textField(value, field); }

@@ -128,7 +128,8 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     return timer;
   }) as typeof setTimeout;
   const restoreText = installPageClientText("zh", chinesePagePacks("lingguang"));
-  const factory = Function(`return (${pageClientScript("lingguang")})`)() as (host: ReturnType<typeof lingguangHost>) => void;
+  const css = { escape: (value: string) => value.replace(/["\\]/gu, "\\$&") };
+  const factory = Function("CSS", `return (${pageClientScript("lingguang")})`)(css) as (host: ReturnType<typeof lingguangHost>) => void;
   const delivery = createRefreshHandlers(new AbortController().signal, () => {}, error => { throw error; });
   let handled = Promise.resolve();
   const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>

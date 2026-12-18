@@ -57,8 +57,12 @@ function tabGroups() {
   const listeners = new Map<string, (event: unknown) => void>();
   const ops = createTabWorkspaceOps({}), state = ops.create(), pane = state.panes[0]!;
   const window = { addEventListener: (type: string, listener: (event: unknown) => void, capture: boolean) => { assert.equal(capture, true); listeners.set(type, listener); } };
-  const document = { createElement: (tag: string) => new Node(tag), body: new Node("body"), addEventListener() {} };
-  const { createPluginGroups } = browserModule("shell/plugin-tab-groups", { window, document });
+  // A tab opened behind asks the page's spatial transfer to fly into it (molis-work:transfer-animate, 128-2): kept here as asked.
+  const flights: Array<{ type: string; detail: unknown }> = [];
+  const document = { createElement: (tag: string) => new Node(tag), body: new Node("body"), addEventListener() {},
+    dispatchEvent: (event: { type: string; detail: unknown }) => { flights.push(event); return true; } };
+  class CustomEvent { readonly type: string; readonly detail: unknown; constructor(type: string, init?: { detail?: unknown }) { this.type = type; this.detail = init?.detail; } }
+  const { createPluginGroups } = browserModule("shell/plugin-tab-groups", { window, document, CustomEvent });
   createPluginGroups({ getState: () => state, ops, apply() {}, persist() {}, rows: (plugin: string) => ROWS.find(row => row[0] === plugin) ?? null, editable: () => false, appendTab() {} });
   const press = (target: Node, init: { type: "click" | "auxclick"; metaKey?: boolean; ctrlKey?: boolean; button?: number }) => {
     const event = { button: 0, metaKey: false, ctrlKey: false, ...init, target, prevented: false, stopped: false,
@@ -67,7 +71,10 @@ function tabGroups() {
     listeners.get(init.type)!(event);
     assert.equal(pane.activeTabId, null);
     assert.equal(pane.viewPlugin, null);
-    const opened = pane.tabs.slice(before).map(({ plugin, itemId, title }) => ({ plugin, itemId, title }));
+    const made = pane.tabs.slice(before), opened = made.map(({ plugin, itemId, title }) => ({ plugin, itemId, title }));
+    const asked = flights.splice(0);
+    // Each tab opened behind is flown into by its own id; a click left to the list asks for nothing.
+    assert.deepEqual(JSON.parse(JSON.stringify(asked.map(({ type, detail }) => [type, detail]))), made.map(({ id }) => ["molis-work:transfer-animate", { to: { kind: "tab-strip", tab_id: id } }]));
     return { prevented: event.prevented, stopped: event.stopped, opened };
   };
   return { press };

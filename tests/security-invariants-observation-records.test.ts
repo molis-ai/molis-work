@@ -60,7 +60,7 @@ test("S-observation-records 2: a person's report without the shell route's crede
   }
   const request = { headers: { "x-molis-work-idempotency-key": "request-1" } };
   // Another page's door issues a real credential for its own request; it is still not the shell's.
-  const pluginPage = webEntryDoor<null>("plugin-page:notes", () => "notes page only");
+  const pluginPage = webEntryDoor<null>("plugin-page:notes");
   await assert.rejects(pluginPage.invoke({ host, request, entry: null }, observationActions.report, facts("ui.stage")),
     refused("actions.forbidden"), "another page's credential");
   assert.deepEqual(await observationShellDoor.invoke({ host, request, entry: null }, observationActions.report, facts("ui.stage", "notes.made_up")),

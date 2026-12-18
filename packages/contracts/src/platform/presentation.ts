@@ -20,8 +20,8 @@ export const PRESENTATION_VALUES_INPUT_TYPE = "molis.presentation.values.request
 export const PRESENTATION_VALUES_OUTPUT_TYPE = "molis.presentation.values.v1";
 
 /**
- * `forbidden`: the caller may not read it now; `deleted`: it is gone; `stale`: the owner cannot read it this moment and gives the last
- * values it read, with `read_at`, so the page writes 「x 分钟前的值」 and never shows them as current (IUI-10).
+ * `forbidden`: the caller may not read it now; `deleted`: the owner finds no current object (including IDs that never existed).
+ * `stale`: the owner cannot read it now and gives the last values with `read_at`, so the page writes 「x 分钟前的值」 and never shows them as current (IUI-10).
  */
 export const PRESENTATION_VALUE_STATES = ["ok", "forbidden", "deleted", "stale"] as const;
 export type PresentationValueState = (typeof PRESENTATION_VALUE_STATES)[number];
@@ -54,7 +54,7 @@ export const PRESENTATION_VALUES_AUDIENCES: readonly ActionAudience[] = ["user",
 export function definePresentationValuesAction(capabilityId: string, kinds: readonly string[], title: string, permissions: readonly string[],
   scope: "project" | "home" = "project", audiences: readonly ActionAudience[] = PRESENTATION_VALUES_AUDIENCES): ActionDefinition<PresentationValuesInput, PresentationValues> {
   return { capability_id: capabilityId, operation: "query", action: { title, kind: "query", scope, effect: "read", scheduling: "concurrent", audiences: [...audiences],
-    description: "Read display fields for the requested objects with current caller permissions. Report denied, deleted or temporarily unavailable items without changing data.",
+    description: "Read display fields with current permissions. Results can be forbidden, stale or deleted. Deleted means no matching object was found, even for an ID that never existed.",
     permissions: [...permissions], subject_kinds: [...kinds], input_type: PRESENTATION_VALUES_INPUT_TYPE, output_type: PRESENTATION_VALUES_OUTPUT_TYPE,
     execution: { cost: "none" }, input_schema: inputSchemaFor<PresentationValuesInput>()(PRESENTATION_VALUES_INPUT_SCHEMA), output_schema: PRESENTATION_VALUES_OUTPUT_SCHEMA } };
 }

@@ -6,7 +6,7 @@ import { STUDIO_STYLES } from "./catalog-studio-styles.js";
 import { renderCatalogExamples } from "./catalog-examples.js";
 import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CATALOG_PRIMITIVE_STYLES, TASK_BOARD_STYLES, WORKSPACE_FRAME_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, CAPSULE_COMPOSER_STYLES, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
-import { renderStateRingCatalog } from "./status-ring-catalog.js";
+import { renderStateRingCatalog, RING_STATE_KEY } from "./status-ring-catalog.js";
 import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
 import { CATALOG_CLIENT_SCRIPT } from "./board-clients.js";
 import { choiceSection, composeSection } from "./catalog-compose.js";
@@ -527,7 +527,7 @@ function platformFeedbackSection(say: CatalogSay): string {
       <label class="mw-check-row" style="min-height:44px;align-items:center"><span class="mw-switch"><input type="checkbox" data-fb-opt-fail><span class="mw-switch__track"></span></span><span>${escapeHtml(say("workbench.catalog-board.ds.pfb-opt-fail"))}</span></label>
     </div>`)}
     ${specimen(escapeHtml(say("workbench.catalog-board.ds.pfb-spec-ring-danger")), `<div class="mw-catalog__row">
-      <span class="mw-catalog__row" style="gap:6px"><svg class="mw-state-ring" data-mw-state="running" data-fb-ring-demo aria-hidden="true"></svg><span data-fb-ring-label>running</span></span>
+      <span class="mw-catalog__row" style="gap:6px"><svg class="mw-state-ring" data-mw-state="running" data-fb-ring-demo aria-hidden="true"></svg><span data-fb-ring-label>${escapeHtml(say(RING_STATE_KEY.running))}</span></span>
       ${renderButton({ label: say("workbench.catalog-board.ds.pfb-ring-next"), variant: "secondary", size: "sm", attrs: { "data-fb-ring-next": "" } })}
       ${renderButton({ label: say("workbench.catalog-board.ds.pfb-confirm-danger"), variant: "danger", size: "sm", attrs: { "data-fb-confirm-danger": "" } })}
       <input type="date" data-mw-date value="2026-11-21" style="width:156px" aria-label="${escapeHtml(say("workbench.catalog-board.ds.pfb-date-aria"))}">

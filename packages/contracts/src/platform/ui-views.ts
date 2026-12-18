@@ -1,8 +1,8 @@
 // A plugin's placement declarations in its Manifest (`ui.views`): where each view sits and what it says about itself.
-// Rendering stays with `UiContribution.render` in `ui.ts`, which re-exports this file.
+// The plugin's browser client renders each declared view inside its frame.
 import type { TextRef } from "./ui-text.js";
 import type { PluginRefreshPolicy } from "./refresh.js";
-import type { UiSettingsAddressParamsDeclaration, UiSettingsDataDeclaration, UiStageDataDeclaration, UiViewGroup, UiViewHue, UiViewRail, UiViewSlot } from "./ui.js";
+import type { UiSettingsOverview, UiSettingsAddressParamsDeclaration, UiSettingsDataDeclaration, UiStageDataDeclaration, UiViewGroup, UiViewHue, UiViewRail, UiViewSlot } from "./ui.js";
 
 /**
  * Icon declared on a plugin (`ui.icon`) or view (`ui.views[].icon`) (S11):
@@ -46,7 +46,7 @@ export interface UiViewIntakeEntries {
   readonly creates?: UiViewCreateEntry;
 }
 
-/** Placement declaration. Rendering stays with `UiContribution.render`. */
+/** Where the view opens and which data it can request. */
 export interface UiViewDeclaration {
   readonly view_id: string;
   readonly refresh?: PluginRefreshPolicy;
@@ -68,7 +68,7 @@ export interface UiViewDeclaration {
   readonly title: string;
   /** The view's own title, never filled from the Manifest name. Without usable words, show `title`. */
   readonly title_text?: TextRef;
-  /** Contribution that renders this view. Defaults to `<plugin_id>.<view_id>`. */
+  /** Contribution for this view. Defaults to `<plugin_uuid>.<view_id>`. */
   readonly contribution_id?: string;
   /**
    * Icon name from the platform's icon set (`PLUGIN_ICON_NAMES`), or a packaged SVG (`{ svg_path }`, S11).
@@ -110,7 +110,9 @@ export interface UiViewDeclaration {
   readonly settings_data?: UiSettingsDataDeclaration;
   /** `settings` views only: request the Host's Agent Runtime list in `SettingsPageContext.runtimes`. Omission skips the query. */
   readonly settings_runtimes?: true;
-  /** The bundled settings page that manages MCP accounts. External pages use their own data actions. */
+  /** A settings page can show these rows and a project chooser with no executable page or grant. */
+  readonly settings_overview?: UiSettingsOverview<TextRef>;
+  /** Request the public names of available MCP connections in a project's settings. */
   readonly settings_mcp_connections?: true;
   /** `settings` views only: the extra address parameters this page reads (BL-543). Omitted means the defaults only. */
   readonly settings_address?: UiSettingsAddressParamsDeclaration;

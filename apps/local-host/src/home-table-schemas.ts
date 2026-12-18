@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS assistant_requests (
   actor_id TEXT NOT NULL, request_id TEXT NOT NULL, work_id TEXT, state TEXT NOT NULL, result TEXT, created_at TEXT NOT NULL,
   PRIMARY KEY(actor_id, request_id)
 );
+CREATE INDEX IF NOT EXISTS assistant_requests_by_work ON assistant_requests(actor_id, work_id, created_at, request_id);
 `;
 
 export const ASSISTANT_HOME_TABLES: HomeTables = {

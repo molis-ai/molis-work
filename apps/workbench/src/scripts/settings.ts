@@ -8,6 +8,7 @@ import { pluginSurfaceClients } from "../plugin-workbench.js";
 import { SYNC_SETTINGS_CLIENT_SCRIPT } from "../settings-sync.js";
 import { MEMORY_SETTINGS_CLIENT_SCRIPT } from "../settings-memory.js";
 import { WORK_RECORDS_SETTINGS_LOADER_SCRIPT } from "../settings-work-records.js";
+import { EVALUATION_SETTINGS_LOADER_SCRIPT } from "../settings-evaluation.js";
 import { SETTINGS_UPDATE_CLIENT_SCRIPT } from "./settings-update.js";
 import { MCP_ACCESS_CLIENT_SCRIPT } from "./mcp-access.js";
 import { MODEL_SETTINGS_CLIENT_SCRIPT } from "./settings-models.js";
@@ -22,15 +23,10 @@ import { SETTINGS_REREAD_CLIENT_SCRIPT } from "./settings-reread.js";
 const runtime = readFileSync(new URL("../../dist/settings-runtime.js", import.meta.url), "utf8").trim();
 const frames = readFileSync(new URL("../../dist/settings-frames.js", import.meta.url), "utf8").trim();
 export const RUNTIME_PLAN_CLIENT_SCRIPT = `;${runtime}(${escapeHtml});`;
-export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `;${frames}(${JSON.stringify(pluginSurfaceClients().map(({ id, plugin_id, bundle, assets }) => [id, { id, plugin_id, bundle, assets }]))}, ${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});`;
-export const PLUGIN_SETTINGS_EDITOR = readFileSync(
-  new URL("../../dist/settings-editor.js", import.meta.url),
-  "utf8",
-).trim();
+export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `;${frames}(${JSON.stringify(pluginSurfaceClients().map(({ id, plugin_id, bundle }) => [id, { id, plugin_id, bundle }]))}, ${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});`;
 
 export const SETTINGS_CLIENT_SCRIPT =
   SETTINGS_REREAD_CLIENT_SCRIPT +
-  PLUGIN_SETTINGS_EDITOR +
   SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT +
   KIT_SETTINGS_LOADER_SCRIPT +
   CHARACTERS_SETTINGS_LOADER_SCRIPT +
@@ -45,6 +41,7 @@ export const SETTINGS_CLIENT_SCRIPT =
   MCP_ACCESS_CLIENT_SCRIPT +
   SYNC_SETTINGS_CLIENT_SCRIPT +
   WORK_RECORDS_SETTINGS_LOADER_SCRIPT +
+  EVALUATION_SETTINGS_LOADER_SCRIPT +
   SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT;
 
 const settingsClients = new Map(

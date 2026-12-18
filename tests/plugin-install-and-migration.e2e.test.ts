@@ -28,7 +28,7 @@ import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work
 import { codeBundle, packageAuthor } from "./fixtures/code-package.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 // One Chrome process for the entire file; each test still gets its own isolated Home and browser context.
@@ -257,7 +257,7 @@ async function openInstallHarness(t: TestContext) {
   assert.ok(projectId && browser.localHost);
   const web = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
   await web.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(web, projectId) });
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{window.pageHost=host;return value(host)}:value;return true}});`);
+  browser.observePageClient(builtinPluginUuid("feed"), "window.pageHost = host;");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("feed"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
   await child.waitFor("Boolean(window.pageHost)", WAIT_MS);

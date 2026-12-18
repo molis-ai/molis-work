@@ -178,7 +178,10 @@ function craftFinish(): void {
   const transfer: MolisCraft["transfer"] = (from, to, options) => {
     if (!to) return;
     const kernel = (globalThis as typeof globalThis & { __molisCraftTransferKernel?: typeof createTransfer }).__molisCraftTransferKernel;
-    if (!kernel) return catchAt(to, options?.tone);
+    if (!kernel) {
+      const arrive = (options as { arrive?: () => void } | undefined)?.arrive;
+      return arrive ? arrive() : catchAt(to, options?.tone);
+    }
     fly ??= kernel(() => reduced() || root.hasAttribute("data-craft-still"), catchAt);
     fly(from, to, options);
   };

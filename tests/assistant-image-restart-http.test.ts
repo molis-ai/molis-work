@@ -53,7 +53,9 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   };
   const readText = pageText("zh");
   const make = assistantModule("attachments", { listArg, crypto }).createAttachments;
-  const client = make({ readText, api: async (path: string, method: string, file: File) => {
+  const lifetime = new AbortController();
+  const client = make({ readText, api: async (path: string, method: string, file: File, _options: unknown, signal: AbortSignal) => {
+    assert.equal(signal, lifetime.signal);
     assert.deepEqual([path, method], ["/attachments", "POST"]);
     assert.ok(file instanceof File);
     const response = await upload(file);
@@ -62,7 +64,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
     return result;
   } });
   const large = new File([pdf(["Assistant route keeps the entire PDF"]), new Uint8Array(9 * 1024 * 1024).fill(32)], "周报.pdf", { type: "application/pdf" });
-  const read = await client.upload(large);
+  const read = await client.upload(large, lifetime.signal);
   assert.equal(read.state, "attached");
   const attached = client.material(read.ref);
   assert.match(attached.text, /keeps the entire PDF/);
@@ -72,7 +74,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
     name: large.name, notes: listArg([readText("workbench.assistant-attachments.pages", { count: 1 })]),
   }));
   const oversized = new File([new Uint8Array(CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1)], "too-big.pdf");
-  assert.equal((await client.upload(oversized)).state, "failed");
+  assert.equal((await client.upload(oversized, lifetime.signal)).state, "failed");
   assert.equal((await upload(oversized)).status, 413);
   const saved = await request("/api/settings/models/image-fixture", { display_name: "本机图片模型", base_url: model.baseUrl,
     api_format: "openai-chat-completions", prompt_cache: "off", enabled: true, api_key: "image-model-fixture-key", models: [{ model_id: "image-model", enabled: true, vision: true }] });

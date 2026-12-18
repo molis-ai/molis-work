@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { readyWithin } from "./fixtures/continuation-ready.js";
@@ -84,7 +84,7 @@ test("conversations in one project see each other on the project board: overlaps
       for (const review of queue.list("b", "pending")) {
         if (review.document.kind === "text-edit") {
           // The card names the other conversation working on the same file.
-          assert.deepEqual(review.document.concurrent, [`会话「${title}」（进行中）`]);
+          assert.deepEqual(review.document.concurrent_text, [[reviewText("workbench.assistant-review.overlap-running", { title })]]);
           reviewed = true;
         }
         await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });

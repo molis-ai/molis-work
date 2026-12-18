@@ -1,6 +1,5 @@
 import { selectMatter } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -168,9 +167,9 @@ test("W2-18-SEND-01: A to B to A before the receipt retains A's later draft on s
   } finally { await barrier.close(); }
 });
 
-// W3-10-4-01 and W2-18-SEND-02: even the chooser's trusted HTTP project route and an unknown result's retry stay fixed at the click.
-// PWA-129: a lost receipt retries the same order exactly once.
-test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope, materials and request_id exactly once", { timeout: 90_000 }, async t => {
+// W3-10-4-01, W2-18-SEND-02 and CUI-18: the selected receiver owns the next click.
+// The old click has its own read-only check, even if the two drafts have identical words.
+test("CUI-18: same words after a chooser change go only to B while A is checked without replay", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "等待草稿的旧工作");
   await openWork(browser, a);
@@ -195,22 +194,15 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
     const newId = created.find(work => work.work_id !== a)?.work_id; assert.ok(newId);
     await barrier.drop(first);
     await browser.waitFor("!document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
-    await browser.click("[data-assistant-composer] [data-composer-send]");
-    const retry = await barrier.next();
-    assert.equal(retry.request.url, first.request.url, "retry keeps the original trusted route");
-    assert.deepEqual(JSON.parse(retry.request.postData!), body, "including context, original materials and request_id");
-    await barrier.release(retry);
-    await browser.waitFor("!document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
     assert.equal(await browser.evaluate("document.querySelector('.chooser').dataset.selected"), "personal");
     assert.equal(await browser.evaluate(CURRENT_WORK), null);
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "项目 A 的新工作");
     assert.match(await browser.evaluate<string>("document.querySelector('[data-assistant-context-strip]:not([hidden])').textContent"), /后来选择的材料/);
     const persisted = await waitWork(browser, newId, view => view.work.state === "completed");
     assert.deepEqual(persisted.work.scope, { kind: "project", project_id: browser.projectId });
-    assert.equal(persisted.rounds.length, 1, "two HTTP attempts produce one stored round");
+    assert.equal(persisted.rounds.length, 1);
     assert.equal(persisted.rounds[0]?.text, "项目 A 的新工作");
-    assert.equal(browser.model!.requests.length, 2, "one seed round and one new round; retry does not run the model again");
-    // The retry never deposits A's request key into B's unsent cache. Sending B now starts B, with B's retained materials.
+    assert.equal(browser.model!.requests.length, 2, "one seed round and one new round");
     await browser.click("[data-assistant-composer] [data-composer-send]");
     const personal = await barrier.next(), personalBody = JSON.parse(personal.request.postData!);
     assert.notEqual(personalBody.request_id, body.request_id);
@@ -219,6 +211,23 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
     assert.deepEqual(personalBody.materials.map((item: { title: string }) => item.title), ["后来选择的材料"]);
     await barrier.release(personal);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
+    await browser.click("[data-assistant-panel-close]");
+    await browser.click(`#row-${browser.projectId}`);
+    await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
+    const reads: string[] = [];
+    const off = browser.on("Network.requestWillBeSent", event => {
+      const request = event.request as { method: string; url: string };
+      if (request.url.includes("/api/assistant/requests/")) reads.push(request.method + " " + new URL(request.url).pathname);
+    });
+    await browser.command("Network.enable", {}, browser.sessionId);
+    try {
+      await browser.click("[data-composer-status-action=check]");
+      await browser.waitFor(`${CURRENT_WORK} === '${newId}' && !document.querySelector('[data-composer-status-action=check]')`);
+      assert.deepEqual(reads, ["GET /projects/" + browser.projectId + "/api/assistant/requests/" + body.request_id]);
+      assert.equal((await readWork(browser, newId)).rounds.length, 1);
+      assert.deepEqual((await readWork(browser, newId)).rounds[0]!.materials.map(item => item.title), ["项目 A 的材料"]);
+      assert.equal(browser.model!.requests.length, 3, "checking A neither replays it nor submits anything for B");
+    } finally { off(); }
   } finally { await barrier.close(); }
 });
 
@@ -505,6 +514,8 @@ for (const changedMaterials of [false, true]) test(`B10-R3: same-page retry clai
     } else {
       assert.ok(retry.request.url.endsWith('/send')); const body = JSON.parse(retry.request.postData!);
       assert.equal(body.request_id, original.request_id); assert.equal(body.submission_id, original.submission_id);
+      assert.equal(retry.request.url, old.request.url);
+      assert.deepEqual(body, original, "the original context, complete materials and route stay fixed on retry");
       await barrier.release(retry); await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
       assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').disabled"), true, "the successful unchanged retry is consumed, so another click cannot repeat it");
     }
@@ -614,15 +625,46 @@ test("B10-R3: switching work before the shared composer script arrives saves onl
   try {
     const loading = browser.reloadPage(); const script = await barrier.next();
     await browser.waitFor("Boolean(window.molisComposer) && !window.molisComposerProgram");
+    const field = "document.querySelector('[data-assistant-composer] textarea')";
+    const paste = (name: string) => browser.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["original " + "${name}"], "${name}.txt", { type: "text/plain" }));
+      return ${field}.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    })()`);
+    const files = "[...document.querySelectorAll('[data-assistant-composer] .mw-upload:not(.is-reading)')]";
     await putInput(browser, "Typed before the program arrived");
+    await browser.evaluate(`${field}.setSelectionRange(2, 8, 'backward')`);
+    const acceptedA = await paste("alpha");
+    await browser.waitFor("document.querySelector('.assistant-drop')");
+    const droppedA = await browser.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["from the material panel"], "side.txt", { type: "text/plain" }));
+      return document.querySelector(".assistant-drop").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+    })()`);
+    assert.equal(droppedA, false, "the panel accepted the file");
     await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: '${b}' } }))`);
     await browser.waitFor(`${CURRENT_WORK} === '${b}'`);
     await waitWork(browser, a, view => view.work.draft === "Typed before the program arrived");
+    const acceptedB = await paste("bravo");
+    // Capture the WebKit event order without relying on a network load time.
+    await browser.evaluate(`(() => {
+      ${field}.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      window.candidateReturn = new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
+    })()`);
     await barrier.release(script); await loading;
     await browser.waitFor("Boolean(window.molisComposerProgram)");
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "");
+    assert.deepEqual([acceptedA, acceptedB], [false, false], "both pastes belong to the first screen");
+    assert.equal(await browser.evaluate(`${field}.dispatchEvent(window.candidateReturn)`), false,
+      "the same field still owns the candidate-confirming return after the program arrives");
+    await browser.waitFor(`${files}.some(row => row.textContent.includes('bravo.txt'))`);
+    assert.equal(await browser.evaluate(`${files}.length`), 1);
     await openWork(browser, a);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === 'Typed before the program arrived'");
+    await browser.waitFor(`${files}.some(row => row.textContent.includes('alpha.txt')) && !document.querySelector('[data-assistant-composer] .mw-upload.is-reading')`);
+    assert.deepEqual(await browser.evaluate(`[${files}.length,${field}.selectionStart,${field}.selectionEnd,${field}.selectionDirection]`),
+      [2, 2, 8, "backward"], "the first owner's selection and both of its files return together");
+    assert.equal(await browser.evaluate(`${files}[1].textContent.includes('side.txt')`), true);
   } finally { await barrier.close(); }
 });
 
@@ -709,16 +751,27 @@ test("PWA-130: viewing a background task's progress does not change where the co
     `fetch(${JSON.stringify(`/projects/${projectId}/api/attention`)}, { headers: molisWorkControlHeaders() }).then(r => r.json())`);
   const taskRow = attention.tasks.tasks.find(row => row.subject.id === task);
   assert.ok(taskRow, "the running task is in the task table");
+  // CUI-20: a conversation only reports its own tasks. Enter the project list
+  // through Home, without changing the conversation that owns the editor.
+  await browser.waitFor("document.querySelector('[data-assistant-panel][data-personal-thread]')");
+  assert.equal(await browser.evaluate("[...document.querySelectorAll('[data-assistant-side] [data-task-open]')].some(row => row.checkVisibility())"), false);
+  await browser.click("[data-assistant-panel-close]");
+  const list = await browser.evaluate<string>(`[...document.querySelectorAll('[data-assistant-side] [data-task-open]')].find(row => row.dataset.taskOpen === ${JSON.stringify(taskRow.id)})?.closest('[data-work-list-rows]')?.dataset.workListRows`);
+  assert.ok(list, "the project list contains the actual task");
   const CARD = "document.querySelector('[data-work-task-float] [data-task-card]')";
-  const REACH = `(() => {
-    if (${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)}) return true;
-    const rows = [...document.querySelectorAll('[data-assistant-side] [data-task-open]')].filter(row => row.dataset.taskOpen === ${JSON.stringify(taskRow.id)});
-    const seen = rows.find(row => row.getClientRects().length), list = rows[0]?.closest('[data-work-list-rows]');
-    if (seen) seen.click();
-    else if (list) document.querySelector('[data-info-tab="' + list.dataset.workListRows + '"]')?.click();
-    return false;
-  })()`;
-  await browser.waitFor(REACH, 20_000);
+  const viewTask = async () => {
+    if (await browser.evaluate(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`)) return;
+    if (await browser.evaluate("!document.querySelector('[data-assistant-panel]').hidden")) await browser.click("[data-assistant-panel-close]");
+    await browser.click("[data-work-state]");
+    if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
+      await browser.click("[data-work-overview-open]");
+    }
+    const row = `[data-work-overview] [data-task-open=${JSON.stringify(taskRow.id)}]`;
+    await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`, 20_000);
+    await browser.click(row);
+    await browser.waitFor(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`, 20_000);
+  };
+  await viewTask();
   assert.deepEqual(await receiver(), before, "viewing the task changes neither the conversation in front nor 「发给」");
   assert.equal(await browser.evaluate(`${FIELD}.value`), SAID, "the conversation's draft stays in the input");
 
@@ -737,7 +790,7 @@ test("PWA-130: viewing a background task's progress does not change where the co
     assert.doesNotMatch(JSON.stringify(await readWork(browser, task)), /PWA-130 对话的补充/u, "the viewed task did not receive the conversation's words");
 
     // The contrast: 「打开」 on the same card enters the task's conversation, and only then does the task receive what is sent.
-    await browser.waitFor(REACH, 20_000);
+    await viewTask();
     await browser.click("[data-work-task-float] [data-task-go]");
     await browser.waitFor(`${CURRENT_WORK} === ${JSON.stringify(task)} && Boolean(${TO}?.querySelector('[data-tag-remove]')) && ${TO}.textContent.includes(${JSON.stringify(TASK)})`, 15_000);
     const TOLD = "PWA-130 给任务的补充：只看第三季度";
@@ -746,4 +799,40 @@ test("PWA-130: viewing a background task's progress does not change where the co
     await waitWork(browser, task, view => JSON.stringify(view).includes(TOLD));
     assert.doesNotMatch(JSON.stringify(await readWork(browser, talk)), /PWA-130 给任务的补充/u, "and the conversation did not take the task's words");
   } finally { await barrier.close(); }
+});
+
+test("CUI-18: sending during the previous draft save writes the submitted generation once and leaves no phantom draft", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome);
+  if (!browser) return;
+  const id = await seedWork(browser, "草稿顺序");
+  await openWork(browser, id);
+  const path = "/api/assistant/works/" + id + "/draft";
+  const drafts: string[] = [];
+  const { command, sessionId, waitFor, evaluate } = browser;
+  await command("Network.enable", {}, sessionId);
+  const off = browser.on("Network.requestWillBeSent", (event, session) => {
+    const request = event.request as { url: string; postData?: string };
+    if (session === sessionId && new URL(request.url).pathname.endsWith(path) && request.postData) drafts.push(JSON.parse(request.postData).draft);
+  });
+  t.after(off);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*" + path, requestStage: "Request" }]);
+  try {
+    await putInput(browser, "上一版");
+    const older = await barrier.next();
+    await putInput(browser, "最后一版");
+    await browser.click("[data-assistant-composer] [data-composer-send]");
+    await waitFor(`document.querySelector("[data-pending] .assistant-msg--user")?.textContent === "最后一版"`);
+    await barrier.release(older);
+  } finally { await barrier.close(); }
+  const sent = await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
+  assert.equal(sent.rounds.at(-1)?.text, "最后一版");
+  await waitFor("!document.querySelector('[data-pending]')");
+  await evaluate(`(async () => {
+    const writes = [];
+    document.dispatchEvent(new CustomEvent("molis-work:draft-flush", {detail: {waitUntil: pending => writes.push(pending)}}));
+    await Promise.all(writes);
+  })()`);
+  assert.deepEqual(drafts, ["上一版", "最后一版"]);
+  assert.equal((await readWork(browser, id)).work.draft, "");
+  assert.equal(browser.model!.requests.length, 2);
 });

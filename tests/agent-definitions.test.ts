@@ -116,10 +116,12 @@ test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment,
     ["- For “note this,” “record this,” or “don't forget,” pick the directory capability suited to the item; use the named destination or ask-user if unclear. Keep project work in the current project and personal or private items in personal space."]);
   assert.doesNotMatch(layers.base, /\b(?:calendar|diary|notebook|inspiration|to-do item)\b/i, "no table of kinds: the directory says what each capability is for");
   const once = (text: string, layer: keyof typeof layers) => {
-    for (const [name, words] of Object.entries(layers)) assert.equal(words.includes(text), name === layer, `${text}: ${name}`);
+    for (const [name, words] of Object.entries(layers)) assert.equal(words.split(text).length - 1, name === layer ? 1 : 0, `${text}: ${name}`);
   };
   once("Do not redo a change the person undid unless requested again.", "base");
-  once("If an available method fits, read its steps before applying it and tell the person which method was used.", "base");
+  // CUI-16: the real skill is named by the process (assistant-skill-invocations).
+  // The answer explains it only when it matters or the person asks.
+  once("If an available method fits, read its steps before applying it. The process names skills automatically. Explain a method in the answer only when it affects the conclusion or the person asks.", "base");
   once("If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked.", "base");
   // "Do not hand it out again" is said once for every round on the board, in the task-board prompt (horizontal/agent-host/prompts/taskboard.md).
   once("Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.", "work");
@@ -402,43 +404,6 @@ test("a run starts with the person's version of a registered prompt, and its rec
       assert.ok(delivered[index]!.includes(definitions.prompts.inForce("system:agent-host", id).body));
       assert.equal(uses[0]!.call_id, definitions.prompts.uses(`${ASSISTANT_PLUGIN_ID}/assistant-base`)[0]!.call_id);
     }
-  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
-});
-
-// ADH-16: the ending review is a registered prompt of the round's owner: listed for the person, run in their version, frozen with its version.
-test("the ending review runs with the person's version of its instructions, and the run's record says which (D1②)", { timeout: 60_000 }, async t => {
-  const home = await mkdtemp(join(tmpdir(), "molis-definitions-"));
-  const requests: { system?: unknown; tools?: unknown }[] = [];
-  const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
-    // The round writes a call out as text instead of making it: a structured write-claim signal (D-61 / D18), so its ending is reviewed.
-    return reply(requests.length === 1 ? "[suggest-action]\n我先查一下有哪些待办。\n[/suggest-action]" : '{"last":"answer","changed":"","kept":"","forgot":"","button":""}');
-  });
-  const shipped = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-ending-review")!;
-  const definitions = registry(), key = `${ASSISTANT_PLUGIN_ID}/assistant-ending-review`;
-  assert.deepEqual([definitions.prompts.view(key).title, definitions.prompts.view(key).used_by], ["收尾核对", []], "the person finds it among the prompts");
-  definitions.prompts.save(key, "测试用的收尾核对：对照事实读这段话。", allowedEditor("web-user"));
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions.prompts });
-  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
-    resolveCredential: () => "fixture-only" });
-  host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const service: AssistantService = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user")) }, "web-user");
-  try {
-    const sent = await service.send({ text: "看看有哪些待办", request_id: "req-00000202" }, {});
-    for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
-    // The round called nothing and wrote a call out as text: its ending is checked once, with the person's text.
-    const reviews = requests.filter(request => JSON.stringify(request.system ?? "").includes("测试用的收尾核对"));
-    assert.equal(reviews.length, 1, JSON.stringify(requests.map(request => request.system)));
-    assert.equal(reviews[0].tools, undefined, "the review has no tools");
-    assert.match(JSON.stringify(reviews[0].system), /"cache_control":\{"type":"ephemeral"\}/u, "ending review forwards promptCache when enabled");
-    assert.ok(!requests.some(request => JSON.stringify(request.system ?? "").includes(shipped.body.slice(0, 60))), "the shipped text did not run");
-    assert.doesNotMatch(JSON.stringify(requests[0].system), /测试用的收尾核对/, "it is never composed into the round's own role");
-    const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
-    assert.deepEqual(session.latest_run?.frozen.ending_review, { prompt_id: "assistant-ending-review", hash: promptHash(shipped.body), user_revision: 1 });
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

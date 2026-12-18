@@ -11,7 +11,7 @@ import { withModelIdleWatchdog } from "./prologue-model-idle.js";
 import { createNodeHost, DEVELOPMENT_PACKAGE_HOSTS } from "@prologue/sdk/node";
 import { commandCaches } from "./command-caches.js";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { endedOnPromise, sanitizeRoundReply } from "./prologue-stop-guard.js";
+import { sanitizeRoundReply } from "./prologue-reply-ids.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
 import { createPrologueConditionCheckers } from "./prologue-checkers.js";
 import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
@@ -27,6 +27,8 @@ import { createPrologueMemoryAuthority } from "./prologue-memory-authority.js";
 import { readResource, readResourceText, createRoundState, type DispatchGuards, type PrologueNodeAdapterOptions } from "./prologue-node-kit.js";
 import { createNodeConversationBoards, createNodeCoordination, createNodeInference } from "./prologue-node-parts.js";
 import type { ConversationBoards } from "./prologue-conversation-board.js";
+import { goalVerifier } from "./prologue-goals.js";
+import { registerStepPause } from "./prologue-step-pause.js";
 import { createWorkGraphs } from "./prologue-work-graphs.js";
 import { createContinuationStarts } from "./prologue-collaboration.js";
 import { createRoundResourceExpiry } from "./prologue-round-resources.js";
@@ -44,6 +46,7 @@ import { createPrologueWriteCheckers } from "./prologue-write-checkers.js";
 import { acquirePrologueStorageOwner } from "./prologue-storage-owner.js";
 import { createPrologueSurfaces, type PrologueSurfaces } from "./prologue-surfaces.js";
 import { resolveModelHostname } from "./node-model-dns.js";
+import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { PrologueAgentAdapter } from "./prologue.js";
 import { agentErrors } from "../errors.js";
 import { sessionsReach } from "./prologue-messages.js";
@@ -203,6 +206,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // Who starts a continuation that may go on by itself: the starter the composition root serves, asked per session owner.
   const starts = createContinuationStarts(async id => (await index.read(id))?.owner);
   // The board rule needs the boards, and the boards need the runtime: the rule reads them once they exist, and refuses before.
+  let checkGoal: ReturnType<typeof goalVerifier> | undefined;
   let boardRule: ((who: { session: import("@prologue/sdk").ExactRef<"session"> }, board: string, action: "read" | "write") => boolean) | undefined;
   runtime = await createNodeRuntime(options, effects, (task, signal) => dispatchGuards.exit(() => schedule.run(task, signal)), () => surfaceHost, {
     selectPrompt,
@@ -215,7 +219,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
         if (attempt) (attempt.subagent_nodes ??= {})[childSessionId] = node;
       });
     },
-  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index));
+  }, checks.checkers, memoryAuthority, state.modelRequests, starts, (who, board, action) => boardRule?.(who, board, action) ?? false, sessionsReach(index), input => checkGoal!(input));
   starts.bind(runtime);
   runtime.hooks.register({ id: "molis-question-input", event: "tool-before", blocking: true, handler: unconstrainedTextQuestions });
   // Unified local-tool authority hook (`C-09`, `ai-05`): every local SDK tool (`session-send`, `board-report`, workspace tools, etc.)
@@ -286,6 +290,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   // From here on each conversation board's changes carry its project cell along.
   const stopFollowing = conversationBoards.follow((board, error) => { boardFailures.push({ board, error: error instanceof Error ? error.message : String(error) }); });
   const closeBoardFollowing = onFailureClose(async () => stopFollowing());
+  if (options.reviewQueue) registerStepPause({ runtime, index, conversationBoards, state, queue: options.reviewQueue });
   const workGraphs = createWorkGraphs(runtime, index, conversationBoards);
   // A part's round that ended while the Host stopped before its step's end was written: its step ends now (§6.0n).
   await workGraphs.reconcile();
@@ -321,6 +326,9 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
         closeReviews, closeCheckpoints, closePluginOperations, closeDelegations, closeRoundResources, closeRuntime]);
     } });
 
+  checkGoal = goalVerifier({ runtimeId: PROLOGUE_RUNTIME_ID, readBoard: session => conversationBoards.read(session), readView: session => port.conversationBoard!.read(session),
+    readGoal: async session_id => (await port.conversation!.read({ runtime_id: PROLOGUE_RUNTIME_ID, session_id })).goal, check: run => state.activeRuns.get(run)?.checkGoal, held: run => state.heldSteps.has(run) });
+
   return Object.assign(new PrologueAgentAdapter({
     runtime: { ...port, startAgentRun: input => effects.start(input, async () => {
       const started = await port.startAgentRun(input);
@@ -336,9 +344,6 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     modelConfiguration: options.modelConfiguration,
     ...(options.memoryUsage ? { memoryUsage: options.memoryUsage } : {}),
     ...(options.observeRun ? { observeRun: options.observeRun } : {}),
-    stopHeld: runId => { const queue = state.heldLabels.get(runId); const next = queue?.shift(); if (queue && !queue.length) state.heldLabels.delete(runId); return next; },
-    // Judged when the run ends, from its facts: held for only announcing, and nothing called after that.
-    endedOnPromise: (runId, sessionId) => endedOnPromise(state, runId, sessionId),
     sanitizeReply: (runId, sessionId, text) => sanitizeRoundReply(state, runId, sessionId, text),
     approvals,
     answerPending: answerPending({ runtime, host, state, readQuestion, index, options, effects }),

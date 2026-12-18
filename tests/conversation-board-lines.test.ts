@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiBoardFollower } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { conversationTaskLines, foldTaskLines, followConversationBoard, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, type ConversationBoardState } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const words = {
   states: { queued: "没轮到", running: "在办", waiting: "等你", held: "停着", checking: "在核对", failed: "没成", skipped: "跳过", done: "办完" },
@@ -25,6 +25,14 @@ const view: AgentConversationBoardView = { session_id: "talk", version: 9, tasks
   { id: "orphan", generation: 1, title: "上级已不在板上", title_from: "host", state: "failed", parent: "gone", attempt: { session_id: "talk", commands: [] } },
 ] };
 const worker = (holder: NonNullable<AgentConversationBoardView["tasks"][number]["holder"]>) => holder.kind === "session" ? { icon: holder.relation === "subtask" ? "users" as const : "sparkles" as const } : undefined;
+
+test("the circle and the list count each retained leaf once across attempts, stages and partial results", () => {
+  const { counts, total, leaves } = conversationTaskProgress(view.tasks);
+  assert.deepEqual(counts, { done: 1, skipped: 1, running: 1, waiting: 1, queued: 1, failed: 1, checking: 0, held: 0 });
+  assert.deepEqual(leaves.map(one => one.id), ["draft", "translate", "send", "phones", "later", "orphan"]);
+  assert.equal(total, 5);
+  assert.equal(conversationTaskProgress([]).total, 0);
+});
 
 test("a board the AI wrote nothing on still says who holds each task, where it stands, since when, and how far its stage has got", () => {
   const lines = conversationTaskLines(view, { words, worker, now: NOW, current: "send" });
@@ -88,7 +96,7 @@ test("following a board keeps loading, unreadable and offline apart, reconnects 
   following.readAgain();
   assert.equal(follows[1]!.stopped, true);
   const count = painted.length;
-  follows[1]!.done!();
+  follows[1]!.receive(view); follows[1]!.unreadable!(); follows[1]!.done!();
   assert.equal(painted.length, count);
 
   following.stop();

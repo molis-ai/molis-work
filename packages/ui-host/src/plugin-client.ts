@@ -1,7 +1,7 @@
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { uiHostErrors } from "./ui-errors.js";
 import type { PluginManifest, PluginStartContext, PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { declaresOwner, ownedContribution, type UiContribution, type UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
+import { declaresOwner, type UiPageContribution, type UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /** The Host's side of `PluginUiClient.invalidate` for one activation (PG-061). */
 export interface PluginUiViews {
@@ -9,8 +9,6 @@ export interface PluginUiViews {
   invalidate(target?: InvalidateTarget): void;
   /** False from the moment this activation stops, before its `stop` hook runs. */
   active(): boolean;
-  /** Runs the contribution with this exact activation's text context. */
-  draw?(render: () => string): string;
 }
 
 /** Host owns disposal; Plugin code receives only client. */
@@ -33,7 +31,7 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
   };
   return {
     client: {
-      register<TModel>(contribution: UiContribution<TModel>) {
+      register(contribution: UiPageContribution) {
         authorize();
         // Whose it is comes from the Manifest the Host trusts, never from the contribution: one that names an owner is refused.
         if (declaresOwner(contribution.descriptor)) throw uiHostErrors.plugin_denied("UI contribution cannot supply its own plugin identity", { key: "common.error.forbidden" });
@@ -41,11 +39,7 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
         if (!contributions.includes(descriptor.contribution_id)) {
           throw uiHostErrors.plugin_denied("Plugin can register only its own declared UI contributions", { key: "common.error.forbidden" });
         }
-        host.register<TModel>(ownedContribution({ descriptor, render(request) {
-          authorize();
-          const draw = () => contribution.render(request);
-          return views.draw ? views.draw(draw) : draw();
-        } }, context.plugin_id));
+        host.register({ descriptor: { ...descriptor, plugin_id: context.plugin_id } });
         registrations.add(descriptor.contribution_id);
       },
       unregister(contributionId) {

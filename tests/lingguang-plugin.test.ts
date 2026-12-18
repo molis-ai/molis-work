@@ -1,5 +1,5 @@
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { BUILTIN_PLUGIN_CATALOG, renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { readFileSync } from "node:fs";
@@ -107,16 +107,16 @@ test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光�
 });
 
 test("PRR-12 the Manifest fallback only renders stages no host path already rendered, and only for shown plugins", () => {
-  // A stage the host lists as already rendered (here Lingguang's own, standing in for the host's Coding panels) is kept once.
+  const pack = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === LINGGUANG_PLUGIN_ID)!;
+  const contribution = pack.workbench.contributions.find(item => item.descriptor.contribution_id === LINGGUANG_UI_CONTRIBUTION_ID)!;
+  const stage = renderStagePage(lingguangManifest, contribution, { hasClient: true, producer: "live-spark" });
   const view = {
     ...emptyView(),
     enabled_plugins: ["goals", "lingguang", "issues"].map(builtinPluginUuid),
-    plugin_stage_surfaces: [{ contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, surface: "workbench" }],
-    plugin_stages: [`<section data-work-surface="${LINGGUANG_PLUGIN_ID}" data-stage="host"></section>`],
+    plugin_stage_surfaces: stage.surfaces, plugin_stages: [stage.html],
   } as MolisWorkWebView;
   const html = renderMolisWorkWeb(hostFacts(view));
-  const documents = pluginDocuments(html);
-  assert.equal(documents.filter(content => content.includes('data-stage="host"')).length, 1, "the host's stage is kept once");
+  assert.equal(html.split('data-plugin-producer="live-spark"').length - 1, 1, "the running stage is kept once");
   const spark = `data-work-surface="${LINGGUANG_PLUGIN_ID}"`;
   assert.equal(html.split(spark).length - 1, 1, "the fallback did not create a second Lingguang stage");
   const issues = `data-work-surface="${builtinPluginUuid("issues")}"`;

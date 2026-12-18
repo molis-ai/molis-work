@@ -1,5 +1,6 @@
 import type { MembershipHost } from "./ports.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
+import { requestTransfer } from "./spatial-transfer.js";
 
 interface ProjectPlugins {
   revision: string;
@@ -281,6 +282,13 @@ export const createMembership = (host: MembershipHost) => {
         });
     });
   };
+  // The event sequence the page last followed is current to: the server settles its cursor before it reads the page
+  // (local-host web-project-pages.ts), so a directory frame at or below it, such as the echo of a change made here, is already in it.
+  const pageSeq = (page: Document) => {
+    const seq = Number(page.querySelector<HTMLMetaElement>('meta[name="molis-work-event-cursor"]')?.content.split(":")[1]);
+    return Number.isSafeInteger(seq) ? seq : -1;
+  };
+  let followedSeq = pageSeq(document);
   const fetchPage = async () => {
     const html = await molisWorkRequest<string>(route("/"), { as: "text", headers: { accept: "text/html" } });
     return new DOMParser().parseFromString(html, "text/html");
@@ -336,6 +344,9 @@ export const createMembership = (host: MembershipHost) => {
     // The plugins whose pages fill when the project has them fill them now (they are given the page the server renders).
     const detail = { came, gone, next, failed: false };
     document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail }));
+    // A plugin the person added here flies to where plugins are chosen (spatial transfer, T-30); one added in another window or
+    // by sync does not.
+    if (!quiet && pluginId && came.length) requestTransfer({ to: { kind: "plugin-launcher" }, count: came.length });
     rendered = owned();
     revision = next.body.dataset.projectPluginRevision;
     try {
@@ -343,6 +354,9 @@ export const createMembership = (host: MembershipHost) => {
     } catch {
       /* Best-effort UI snapshot after membership refresh. */
     }
+    // This page is applied whole now, unless a plugin could not fill its part (`restored` applies only part of one: it leaves the
+    // sequence alone).
+    if (!detail.failed) followedSeq = pageSeq(next);
     if (detail.failed) {
       if (!quiet) showToast?.(readText("workbench.plugin-membership.refresh-the-project-s-plugins-before-making-another"), true);
       return;
@@ -432,15 +446,21 @@ export const createMembership = (host: MembershipHost) => {
     chain = operation.catch(() => undefined);
     return operation;
   };
-  // The same queue handles an installation in another window and a membership edit made here.
-  let scheduled = false;
-  const refresh = () => {
+  // The same queue handles an installation in another window and a membership edit made here. A frame the page read since then
+  // already holds (a change made here reads the page after it) is not read again: that second read would redraw the market and
+  // the rail under the person's next press. A reset reads again whatever the sequence says.
+  let scheduled = false,
+    wanted = -1;
+  const refresh = (seq: number) => {
+    wanted = Math.max(wanted, seq);
     if (scheduled) return;
     scheduled = true;
     chain = chain
       .then(async () => {
         scheduled = false;
-        await follow(null, false, true);
+        const due = wanted > followedSeq;
+        wanted = -1;
+        if (due) await follow(null, false, true);
       })
       .catch((error) => showToast?.(error, true));
   };
@@ -448,8 +468,8 @@ export const createMembership = (host: MembershipHost) => {
     subscribeShellEvents(
       {
         frame(event) {
-          if (event.kind === "reset" || (event.kind === "directory" && (event.partition_id === null || event.partition_id === projectId)))
-            refresh();
+          if (event.kind === "reset") refresh(Number.POSITIVE_INFINITY);
+          else if (event.kind === "directory" && (event.partition_id === null || event.partition_id === projectId)) refresh(event.seq);
         },
       },
       true,

@@ -1,5 +1,5 @@
+export { activeLeafSteps } from "../active-steps.js";
 export {
-  activeLeafSteps,
   formatBoardProgressSummary,
   parseStepProgressPercent,
   planStepOf as stepOf,
@@ -7,4 +7,4 @@ export {
   settledStep as settled,
   skippedStep as skipped,
   stepPointsBadge,
-} from "../recovery-parts.js";
+} from "../page/recovery-parts.js";

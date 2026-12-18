@@ -12,7 +12,9 @@ import { FEED_PLUGIN_ID } from "./identity.js";
 import type { InboxPagesDocument, InboxPagesGeneration } from "./pages-shapes.js";
 import type { InboxBriefs } from "./content-actions.js";
 import type { InboxJudgmentState, InboxJudgmentSummary } from "./route-handlers.js";
-import type { InboxJudgment } from "./projection.js";
+import { inboxStageEntries, type InboxJudgment } from "./projection.js";
+import type { UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 export type { InboxJudgment } from "./projection.js";
 
 const empty = { type: "object", properties: {} } as const;
@@ -45,7 +47,7 @@ const judgmentSchema = { type: "object", properties: { ...judgmentProperties, ba
 /** An entry as Inbox gives it: the owner's record, the project, and Inbox's key for it (`attentionEntryKey`), which its actions take. */
 export type InboxActionEntry = AttentionEntryRecord & { project_id: string; entry_key: string; object_kind?: string };
 export interface InboxStageSubject { readonly entry_key: string; readonly title: string | null; readonly source_label: string | null; readonly open?: { surface: string; id: string } }
-export interface InboxStageData {
+export interface InboxStageData extends Pick<UiStageProjection, "frame_assets"> {
   readonly entries: readonly InboxActionEntry[];
   readonly partial?: boolean;
   readonly subjects: readonly InboxStageSubject[];
@@ -125,6 +127,7 @@ export function invalidateAfterCommit<Input, Output>(definition: ActionDefinitio
 const stage = define<InboxStageData>()("inbox.stage.read", "读取 Inbox 舞台", "Reads current items, source summaries, and valid next-step suggestions. Keeps the item record even if its original source is gone.", "query", { type: "object", properties: { entry_keys: strings } },
   { type: "object", properties: { entries: { type: "array", items: entrySchema },
     partial: { type: "boolean" },
+    frame_assets: { type: "object", required: ["items"] },
     subjects: { type: "array", items: { type: "object", properties: { entry_key: text, title: nullableText, source_label: nullableText,
       open: { type: "object", properties: { surface: text, id: text }, required: ["surface", "id"] } }, required: ["entry_key", "title", "source_label"] } },
     judgment: { type: "object", required: ["name", "enabled", "available", "reason"] }, judgments: { type: "array", items: judgmentSchema } },
@@ -201,7 +204,14 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       const entriesByKey = new Map(entries.map(entry => [entry.entry_key, entry]));
       const [state, { judgments }] = await Promise.all([entry_keys ? undefined : ports.readJudgment!(caller), ports.recommendations!(caller, available, entriesByKey)]);
       await caller.beforeEffect();
-      return { entries, subjects, ...(partial ? { partial: true } : {}), ...(state?.summary ? { judgment: state.summary } : {}), judgments };
+      const data = { entries, subjects, ...(partial ? { partial: true } : {}), ...(state?.summary ? { judgment: state.summary } : {}), judgments };
+      if (entry_keys) return data;
+      const items = inboxStageEntries(data, "", t.text).map(entry => ({
+        kind: "inbox", id: entry.entry_key, reference: { kind: "inbox_entry", id: entry.entry_key },
+        title: entry.title, caption: entry.reason_label, readingSurface: "", readingObject: "",
+        reading: { reason: entry.reason_label, relation: entry.relation_label, next: entry.next_action, status: entry.status_label },
+      }));
+      return { ...data, frame_assets: { items } };
     }, !!ports.stageSubjects && !!ports.readJudgment && !!ports.recommendations),
     bindActionHandler(inboxActions.offers, async (input, caller) => {
       if (input.subject.kind !== "inbox_entry") throw new ActionError("actions.subject_mismatch", "Inbox offers require an Inbox entry", { text_key: "common.error.invalid" });

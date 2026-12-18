@@ -1,4 +1,3 @@
-import { reviewAnswer } from "./fixtures/ending-review.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
@@ -50,7 +49,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
     const snapshot = compactionAnswer(body);
-    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
+    if (snapshot !== undefined) return response(snapshot);
     const ref = await run.promise;
     const board = (await adapter.read(ref)).step_board!;
     const [first, second] = board.nodes;

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BUILTIN_PLUGIN_CATALOG, stageOpeningView, stageDataAction, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { goalParts, goalStagePath, readGoalsStage } from "./fixtures/goals-stage.js";
 import { scheduleFirstPaint } from "./fixtures/schedule-host.js";
 import { scheduleActions, scheduleManifest, type ScheduleListPage } from "@molis-ai/molis-work-plugin-schedule";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -194,7 +195,7 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [contribution_id], views: [{ view_id: "notes", slot: "navigator", title: "Fragment notes", contribution_id,
     creates: { station: "fragment-notes", title: "Fragment note" } } as never] } };
   probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: { contribution_id, kind: "embedded", label: "Fragment notes", slots: [],
-    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] }, render: () => "<section>Fragment notes</section>" }] });
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } }] });
   const { host, scheduled, actions, base } = await servedHome(t, { pluginFixtures: { project: [probe.definition] } });
   // A Host fixture runs in every partition without being added to the project. A project offers a view's `creates` only for a plugin it
   // shows, and a fixture cannot be added to it, so the creation entry the Home fixture contributed is not asserted here any more (batch
@@ -218,15 +219,13 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   const reference = molisWorkHostProjectReference({ databasePath: scheduled.database_path, projectId: scheduled.project_id });
   await host.actionClient(reference).invoke({ actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["goals:read", "goals:write"] },
     goalsActions.create, { goal_id: "FRAGMENT", title: "Actual Goal owner", outcome: "Read current owner facts", idempotency_key: "fragment-goal" });
-  for (const path of ["/api/board/refresh?view=current&goal_id=FRAGMENT", "/api/goals/FRAGMENT/document", "/api/board/momentum?goal_id=FRAGMENT"]) {
+  for (const path of ["refresh", "document", "momentum"] as const) {
     calls.length = 0;
-    const fragment = await fetch(base(scheduled.project_id) + path);
-    assert.equal(fragment.status, 200, path);
-    const html = await fragment.text();
-    if (path.includes("refresh")) assert.match(html, /id="molis-work-data"/);
-    if (!path.includes("momentum")) {
-      assert.match(html, /Actual Goal owner/);
-    }
+    const page = await readGoalsStage(base(scheduled.project_id), { route_kind: path, view: "current", goal_id: "FRAGMENT" });
+    const html = goalParts(page, scheduled.project_id, scheduled.display_name)[path]();
+    assert.ok(html);
+    if (path === "refresh") assert.match(html, /id="molis-work-data"/);
+    if (path !== "momentum") assert.match(html, /Actual Goal owner/);
     assert.equal(calls.filter(id => id === "goals.stage.read").length, 1, `${path}: the Goal fragment retains its actual owner read`);
     assert.equal(calls.filter(id => id === scheduleActions.list.capability_id).length, 0, `${path}: a Goal fragment must not read the unrelated Schedule stage`);
   }
@@ -270,17 +269,22 @@ test("QEA-112 the Goal collection projection keeps navigation without reading or
       invoke(context: ActionCallContext, action: ActionReference, data: unknown) { reads.push(action.capability_id); return current.invoke(context, action, data); } };
   });
   timelines = 0;
-  const visible = await fetch(base(scheduled.project_id) + "/api/board/refresh?view=current&goal_id=COLLECTION");
-  assert.equal(visible.status, 200);
-  assert.match(await visible.text(), /data-goal-event-document/);
+  const board = await readGoalsStage(base(scheduled.project_id));
+  assert.deepEqual(board.data?.collection, full.collection);
+  assert.equal(board.data?.selected, null);
+  assert.equal(timelines, 0, "the board has no open document, so its first read needs no timeline");
+  assert.equal(reads.includes("artifacts.subject.embeds"), false, "the board does not read a hidden Goal's versions");
+  reads.length = 0;
+  const visible = await readGoalsStage(base(scheduled.project_id), { route_kind: "refresh", view: "current", goal_id: "COLLECTION" });
+  assert.match(goalParts(visible, scheduled.project_id, scheduled.display_name).refresh(), /data-goal-event-document/);
   assert.ok(reads.includes(goalsActions.stage.capability_id), "the normal fragment reads through the declared stage owner");
   assert.ok(timelines > 0, "the normal fragment reads the selected document timeline");
   assert.ok(reads.includes("artifacts.subject.embeds"), "the normal fragment reads current artifact ownership too");
   reads.length = 0;
   timelines = 0;
-  const response = await fetch(base(scheduled.project_id) + "/api/board/refresh?view=current&projection=collection");
-  assert.equal(response.status, 200);
-  const html = await response.text();
+  const response = await readGoalsStage(base(scheduled.project_id), { route_kind: "refresh", view: "current", projection: "collection" });
+  assert.equal(response.data?.selected, null);
+  const html = goalParts(response, scheduled.project_id, scheduled.display_name).refresh();
   assert.match(html, /Collection owner/);
   assert.match(html, /data-tree-scroll/);
   assert.match(html, /data-create-dialog/);
@@ -292,7 +296,7 @@ test("QEA-112 the Goal collection projection keeps navigation without reading or
   assert.equal(reads.filter(id => id === "artifacts.subject.embeds").length, 0, "a collection fragment does not decorate a hidden document's artifacts");
   await assert.rejects(client.invoke({ ...caller, permissions: [] }, goalsActions.stage, input), (cause: unknown) => cause instanceof ActionError && cause.code === "actions.forbidden");
   await assert.rejects(client.invoke(caller, goalsActions.stage, { projection: "unknown" }), { code: "actions.input_invalid" });
-  const invalid = await fetch(base(scheduled.project_id) + "/api/board/refresh?projection=unknown");
+  const invalid = await fetch(base(scheduled.project_id) + goalStagePath + "?route_kind=refresh&projection=unknown");
   assert.equal(invalid.status, 400);
 });
 
@@ -312,23 +316,17 @@ test("RAC-2510 object reads and finite stage surfaces obey the same owner/read/p
   assert.match(manifestProblems(withViews([navigator({ slot: "settings", stage_data: undefined, stage_surfaces: ["workbench"] })])), /stage_surfaces.*打开舞台/);
 });
 
-test("RAC-2508 finite automatic surfaces share one model, skip already drawn pairs and exclude object/fragment main surfaces", () => {
+test("RAC-2508 finite automatic surfaces use only descriptors, skip already drawn pairs and exclude object/fragment main surfaces", () => {
   const manifest = scheduleManifest;
-  const calls: string[] = [], data = { owner: "same result" }, model = { data };
   const contribution = { descriptor: { contribution_id: "surface-owner", kind: "embedded" as const, label: "Surface owner", slots: [], surfaces: [
     ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
     { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
-  ] }, render(request: { surface: string; model: unknown }) { assert.equal((request.model as typeof model).data, data); calls.push(request.surface); return `<div data-surface="${request.surface}"></div>`; } };
+  ] }, get render(): never { assert.fail("a surface must not be drawn on the host"); } } as const;
   const selected = { ...manifest, ui: { ...manifest.ui, views: [{ view_id: "stage", title: "Stage", slot: "stage" as const, stage_surfaces: ["workbench", "source-workbench"] }] } };
-  const result = renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected });
-  assert.deepEqual(calls, ["workbench", "source-workbench", "overlay"]);
-  assert.deepEqual(result.surfaces.map(row => row.surface), calls);
-  assert.match(result.overlays, /data-surface="overlay"/);
-  calls.length = 0;
-  renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected, rendered: [{ contribution_id: "surface-owner", surface: "workbench" }] });
-  assert.deepEqual(calls, ["source-workbench", "overlay"]);
-  calls.length = 0;
-  assert.throws(() => renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: { ...selected, ui: { ...selected.ui,
-    views: [{ ...selected.ui.views[0]!, stage_surfaces: ["workbench", "overlay"] }] } } }), /Stage main surface/);
-  assert.deepEqual(calls, [], "an invalid declaration renders nothing");
+  const result = renderStagePage(selected, contribution, { hasClient: true });
+  assert.deepEqual(result.surfaces.map(row => row.surface), ["workbench", "source-workbench"]);
+  const remaining = renderStagePage(selected, contribution, { hasClient: true, rendered: [{ contribution_id: "surface-owner", surface: "workbench" }] });
+  assert.deepEqual(remaining.surfaces.map(row => row.surface), ["source-workbench"]);
+  assert.throws(() => renderStagePage({ ...selected, ui: { ...selected.ui,
+    views: [{ ...selected.ui.views[0]!, stage_surfaces: ["workbench", "overlay"] }] } }, contribution, { hasClient: true }), /Stage main surface/);
 });

@@ -1,9 +1,8 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ARRIVAL_MOTION_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
+import { THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { CONTEXT_ONBOARDING_CLIENT } from "./scripts/context-onboarding.js";
 import { ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT } from "./scripts/onboarding-recovery-primitives.js";
-import { createArrivalShell } from "./arrival/shell.js";
+import { ARRIVAL_CLIENT_TAGS, createArrivalShell } from "./arrival/shell.js";
 import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives } from "./onboarding-renderer.js";
 
 /**
@@ -12,7 +11,7 @@ import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives } fro
  * every step into `#cx-app` and changes the bar's three blocks.
  */
 export function renderContextOnboarding(options: MolisWorkOnboardingRenderOptions, p: OnboardingRenderPrimitives): string {
-  const shell = createArrivalShell({ ...p, themeBootstrapScript: `${p.nativeDesktopBootstrapScript}${THEME_BOOTSTRAP_SCRIPT}`, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT });
+  const shell = createArrivalShell({ ...p, themeBootstrapScript: `${p.nativeDesktopBootstrapScript}${THEME_BOOTSTRAP_SCRIPT}` });
   // Leaving is not putting the first run off: its card in the personal space stays until the person says later there.
   const back = uiText(options.noProject ? "workbench.first-run.back" : "workbench.context-onboarding-renderer.return-project");
   const exit = `<button class="mw-btn mw-btn--ghost mw-btn--lg arrival-back" data-slot="button" type="button" id="cx-exit" aria-label="${back}">${p.icon("back")}<span data-slot="button-label">${back}</span></button>`;
@@ -21,7 +20,7 @@ export function renderContextOnboarding(options: MolisWorkOnboardingRenderOption
     title: `${uiText.text("workbench.context-onboarding-renderer.start-existing-work")} · Molis Work`, screen: "onboard", controlToken: options.controlToken ?? "",
     bodyAttrs: ` data-onboarding-mode="${options.mode}"${options.noProject ? " data-onboarding-no-project" : ""}`,
     titlebar: { theme: true }, stage, bar: shell.bar({ kind: "onboard", start: exit }),
-    after: `<template id="cx-caption">${shell.caption()}</template><template id="cx-wordmark">${shell.wordmark()}</template><dialog id="cx-dialog" class="cx-dialog" aria-labelledby="cx-dialog-title"></dialog>`,
-    scripts: `${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${ARRIVAL_MOTION_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}`,
+    after: `<template id="cx-caption">${shell.caption()}</template><template id="cx-wordmark">${shell.wordmark()}</template><dialog id="cx-dialog" class="cx-dialog" aria-labelledby="cx-dialog-title"></dialog>${ARRIVAL_CLIENT_TAGS}`,
+    scripts: `${ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}`,
   });
 }

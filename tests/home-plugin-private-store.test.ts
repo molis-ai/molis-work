@@ -1,5 +1,5 @@
 import { pageText } from "./fixtures/page-text.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -53,7 +53,8 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.equal(html.match(/<html[\s>]/giu)?.length, 1);
   assert.equal(html.match(/<body[\s>]/giu)?.length, 1);
   assert.match(html, /<body\b[^>]*\bdata-home-plugin-store-unavailable\b/iu);
-  assert.deepEqual(pluginDocuments(html), [], "the recovery Host must not carry a plugin's separate document");
+  assert.doesNotMatch(html, /data-plugin-initial|data-plugin-page-source|data-plugin-client/u);
+  assert.deepEqual(platformDocuments(html), [], "the recovery Host must not carry a plugin's separate document");
   assert.doesNotMatch(html, /<(?:iframe|object|embed)\b|\bsrcdoc\s*=/iu, "no plugin page is mounted inside the recovery document");
   assert.doesNotMatch(html, /<script\b[^>]*\bsrc\s*=/iu, "only the inline Host theme/desktop bootstrap may run");
   assert.doesNotMatch(html, /\btarget\s*=\s*["']?_blank\b|\bwindow\s*\.\s*open\s*\(/iu, "recovery stays in the current Host page");
@@ -66,7 +67,8 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.match(settings.headers.get("content-type") ?? "", /^text\/html\b/iu);
   const settingsHtml = await settings.text();
   assert.match(settingsHtml, /<body\b[^>]*\bdata-home-plugin-store-unavailable\b/iu);
-  assert.deepEqual(pluginDocuments(settingsHtml), [], "settings show recovery without mounting the plugin");
+  assert.doesNotMatch(settingsHtml, /data-plugin-initial|data-plugin-page-source|data-plugin-client/u);
+  assert.deepEqual(platformDocuments(settingsHtml), [], "settings show recovery without mounting the plugin");
   assert.deepEqual(readStore(runtimePath(home)), before, "no installs, grants, generations or schema were changed");
   assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rendering leaves the bad ledger bytes intact");
   assert.throws(() => openHomePluginStore(home), refusal);

@@ -21,7 +21,7 @@ import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
+import { titleReply } from "./fixtures/background-calls.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 
@@ -177,9 +177,9 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
     received.push(requestRecord);
     const body = JSON.parse(raw) as Record<string, unknown>;
     const card = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : undefined;
-    const reviewed = card ?? endingReviewAnswer(body, () => []);
-    requestRecord.purpose = card !== undefined ? "organize" : reviewed !== undefined ? "review" : "other";
-    let reply = reviewed;
+    const title = titleReply(raw);
+    requestRecord.purpose = card !== undefined ? "organize" : title !== undefined ? "title" : "other";
+    let reply = card ?? title;
     if (reply === undefined) {
       const serialized = JSON.stringify(body.messages);
       const isAgentTurn = Array.isArray(body.tools) && body.tools.some((tool: { name?: string }) => tool?.name === "remember");

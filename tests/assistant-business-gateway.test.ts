@@ -2754,9 +2754,10 @@ test("a change held for review names an object another work made by the title th
 });
 
 test("a review names common fields in words even when the plugin gave them no title (seen: “markdown” on a Pages edit)", () => {
-  const fields = readableInput({ type: "object", properties: { markdown: { type: "string", description: "正文的 Markdown 写法（标题、列表、表格、引用、代码块都可以），由 Pages 转换成文档" }, folder_id: { type: "string" } } },
+  const fields = inputFields({ type: "object", properties: { markdown: { type: "string", description: "正文的 Markdown 写法（标题、列表、表格、引用、代码块都可以），由 Pages 转换成文档" }, folder_id: { type: "string" } } },
     { markdown: "# 周报", folder_id: "f1" });
-  assert.deepEqual(fields.map(field => field.label), ["正文", "文件夹"]);
+  assert.deepEqual(fields.map(field => field.label_text), [[{ owner: "workbench", key: "workbench.assistant-review.field.markdown" }],
+    [{ owner: "workbench", key: "workbench.assistant-review.field.folder_id" }]]);
   assert.deepEqual(actionFieldLabelSource("markdown"), { label: "正文", defaultKey: "markdown" });
   assert.deepEqual(actionFieldLabelSource("markdown", { title: "正文" }), { label: "正文" }, "an author's matching wording remains the author's text");
   assert.deepEqual(actionFieldLabelSource("__proto__"), { label: "__proto__" });
@@ -3060,11 +3061,11 @@ test("capability inputs keep their declared shape, refusals explain bad input, a
   assert.match((await gatewayProblem({ client, operate: true } as never, "change-capability", { capability_id: "fixture.notes.write" }))?.why ?? "", /^actions\.reference_invalid: Invalid input, not a permission problem/);
   // The card: the retry key and the confirmation flag stay in 完整参数 only; every other field is on the card, an unnamed one under its own key,
   // so what the person approves is never hidden (user 2026-11-13, for every plugin's actions).
-  const card = readableInput({ type: "object", properties: { text: { type: "string", title: "内容" }, idempotency_key: { type: "string" }, user_confirmed: { type: "boolean" }, x_ref_9: { type: "string" } } },
+  const card = inputFields({ type: "object", properties: { text: { type: "string", title: "内容" }, idempotency_key: { type: "string" }, user_confirmed: { type: "boolean" }, x_ref_9: { type: "string" } } },
     { text: "会后发纪要", idempotency_key: "k-1", user_confirmed: true, x_ref_9: "abc", connection_id: null,
       note: "", metadata: {}, recipients: [], settings: { alias: "", user_confirmed: false } });
   assert.deepEqual(card.map(field => field.value), ["会后发纪要", "abc", "null", '""', "{}", "[]", '""']);
-  assert.equal(card[0]!.label, "内容");
+  assert.deepEqual(card[0]!.label_text, ["内容"], "the plugin's own title for the field");
   assert.equal(card.some(field => field.value === "k-1" || field.value === "是"), false);
 });
 

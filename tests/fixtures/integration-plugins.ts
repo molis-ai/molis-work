@@ -16,7 +16,10 @@ export type FixtureProvider = (id: string, binding: IntegrationBinding) => Integ
  * other as an ordinary installation. Use the Runtime for installation, redemption and live grants.
  */
 export async function startFixture(registry: IntegrationRegistry, given: PluginDefinition, partition: string = PERSONAL_SPACE_PROJECT_ID) {
-  const definition = preinstalled(given), { manifest } = definition, id = manifest.plugin_uuid;
+  const marked = preinstalled(given);
+  // A personal-space plugin runs in the extension process (C-10, S-80): a fixture's code still runs here, the Runtime only asks where.
+  const definition: PluginDefinition = marked.execution === undefined && marked.manifest.runtime?.scope === "home" ? { ...marked, execution: "sandbox" } : marked;
+  const { manifest } = definition, id = manifest.plugin_uuid;
   const entry = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id);
   const runtime = new PluginRuntime(undefined, undefined, { owners: ownersOf(entry ? [definition] : []), actions: { registry: new ActionService(), project_id: partition } });
   runtime.install({ definition, deployment: "local", grants: manifest.permissions.map(item => item.permission) });

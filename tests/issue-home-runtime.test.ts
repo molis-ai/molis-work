@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, readHomePluginInstallations, resolveWebControlToken, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, PREINSTALLED_PACKAGES, readHomePluginInstallations, resolveWebControlToken, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { issuesActions, ISSUES_PLUGIN_ID, type CreatedIssue, type Issue } from "@molis-ai/molis-work-plugin-issues";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -74,7 +74,9 @@ test("ISSUE-01 foreign-space home.db is refused intact and recovers once replace
     releaseHeldHomeSqlite(home);
     const recovered = await ordinary();
     assert.equal(recovered.status, 200, await recovered.clone().text()); await recovered.text();
-    assert.deepEqual(readHomePluginInstallations(home).map(record => record.manifest.plugin_uuid), [], "no Home plugin is installed in the clean table");
+    // 129-6 ②: the Home's first open installed the release's preinstalled packages; nothing else is in the clean table.
+    assert.deepEqual(readHomePluginInstallations(home).map(record => record.manifest.plugin_uuid).filter(id => !PREINSTALLED_PACKAGES.has(id)), [],
+      "no Home plugin but the release's preinstalled ones is installed in the clean table");
     await host.homeActionClient().discover(homeUser);
     assert.deepEqual(await readFile(join(directory, "rejected.db")), original);
     await host.close();

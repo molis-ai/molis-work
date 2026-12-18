@@ -77,11 +77,13 @@ test("RAC-399 S-75 S-reserved-host-prefix a UUID the release preinstalls refuses
     h.refused(() => h.runtime.install({ definition: { ...definition(manifest(shipped, signature)), execution: "sandbox" }, deployment: "local", grants: [] }));
     h.refused(() => h.runtime.install({ definition: { ...definition(manifest(shipped, signature)), execution: "sandbox", package_digest: "c".repeat(64) }, deployment: "local", grants: [] }));
   }
-  // 129-6 ②: the listed (UUID, digest), run in the extension process, holds it, whichever object carries it: the release's list decides,
-  // not which object the Host made (a copy equal in every field is the same package).
+  // 129-6 ②: the listed package (UUID, package digest, Manifest), run in the extension process, holds it, whichever object carries it: the
+  // release's list decides, not which object the Host made (a copy equal in every field is the same package, in another Runtime). One Runtime
+  // still keeps one implementation of the same content: a second object is refused there, as for any plugin.
   const first = listedPackage(definition(manifest(shipped, "host-label")));
   assert.equal(h.runtime.install({ definition: first, deployment: "local", grants: [] }).install.state, "installed");
-  assert.equal(h.runtime.install({ definition: { ...first }, deployment: "local", grants: [] }).replayed, true);
+  assert.equal(new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners }).install({ definition: { ...first }, deployment: "local", grants: [] }).install.state, "installed");
+  assert.throws(() => h.runtime.install({ definition: { ...first }, deployment: "local", grants: [] }), code("plugin.definition_conflict"));
   // Another UUID is another plugin: nothing about it is held for the release.
   assert.equal(install(h.runtime, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "someone").install.state, "installed");
 });

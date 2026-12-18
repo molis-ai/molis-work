@@ -1,6 +1,6 @@
 {
   "revision": "3b579113c12a6e85c3439b0679924ef4b5395ebc",
-  "generatedAt": "2026-12-18T05:38:23Z",
+  "generatedAt": "2026-12-18T05:43:53Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6664,14 +6664,16 @@
         "3378",
         "3380",
         "3381",
-        "3365"
+        "3365",
+        "3393"
       ],
       "openPrs": [
-        "3365"
+        "3365",
+        "3393"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2。此前目标画布在键盘切换和进出详情后保留可见的焦点与缩放。其余页面与旧渲染路径仍在交付。",
+      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2、#3393 codex/129-2-deliver-spark-view29。此前目标画布在键盘切换和进出详情后保留可见的焦点与缩放。其余页面与旧渲染路径仍在交付。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

@@ -1,4 +1,6 @@
 import type { EffectClass } from "../platform/effect-class.js";
+import type { ModelProviderCheckReason } from "../modules/model-providers.js";
+import type { AgentStopCategory } from "./agent-host-runtime.js";
 import type { OwnedTextRef } from "../platform/ui-text.js";
 import type { ObservationOutcome } from "./observation.js";
 import type {
@@ -116,6 +118,8 @@ export interface EvaluationAnswer {
   readonly steps: readonly EvaluationStep[];
   readonly board: readonly EvaluationBoardTask[];
   readonly ended: EvaluationAnswerEnd;
+  /** Why a round that ended `failed` stopped, as the Host classed it (`AgentRunView.stop_category`): out of turns, a guardrail, the runtime. */
+  readonly stopped?: { readonly category: AgentStopCategory; readonly model_failure?: ModelProviderCheckReason };
 }
 
 /** Which questions a round does. `failed`: those a past round did not get right. */

@@ -1,6 +1,6 @@
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  EvaluationBoardTask, EvaluationJudgeOptions, EvaluationJudgeReceipt, EvaluationPoint, EvaluationPointResult, EvaluationPointVerdict, EvaluationStep,
+  EvaluationBoardTask, EvaluationJudgeOptions, EvaluationJudgeReceipt, EvaluationModelChoice, EvaluationPoint, EvaluationPointResult, EvaluationPointVerdict, EvaluationStep,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 
 export interface EvaluationJudgeQuestion {
@@ -12,6 +12,8 @@ export interface EvaluationJudgeQuestion {
   readonly board?: readonly EvaluationBoardTask[];
   /** In the order this answer is asked for. */
   readonly points: readonly EvaluationPoint[];
+  /** The model that judges (`EvaluationJudgeOptions.model`). Absent: the Home's text model. */
+  readonly model?: EvaluationModelChoice;
 }
 
 export interface EvaluationJudgeAnswer {
@@ -44,7 +46,8 @@ export async function judgeText(judge: EvaluationJudge, question: EvaluationJudg
   const answers: EvaluationJudgeAnswer[] = [];
   for (let trial = 0; trial < trials; trial++) {
     caller.signal?.throwIfAborted();
-    answers.push(await judge({ ...question, points: swapped && trial % 2 === 1 ? [...question.points].reverse() : question.points }, caller));
+    answers.push(await judge({ ...question, ...(options.model ? { model: options.model } : {}),
+      points: swapped && trial % 2 === 1 ? [...question.points].reverse() : question.points }, caller));
   }
   let unsettled = false;
   const held = [question.text, ...(question.done ?? []).flatMap(step => [step.input ?? "", step.result ?? ""])];

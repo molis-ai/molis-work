@@ -1,13 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionView, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { actionErrorResponse, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 import { hostLog } from "./host-log.js";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
 
 /** One plugin's part of the directory as the page draws it: words resolved, or that it could not be read just now. */
@@ -26,7 +26,7 @@ const providerOf = (surface: string) => platformSurface(surface)?.provider_id ??
 export async function handleWorkbenchDirectoryHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: (signal: AbortSignal) => BoundActionClient,
   running: (release: RunningRelease) => Promise<RunningPluginText | null>): Promise<boolean> {
   if (url.pathname !== "/api/directory/list") return false;
-  if (request.method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+  if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
   try {
     const body = await readBody(request), signal = responseAbortSignal(response), client = actions(signal);
     const asked = new Map((Array.isArray(body.plugins) ? body.plugins.filter((id): id is string => typeof id === "string") : []).map(id => [providerOf(id), id]));
@@ -48,8 +48,7 @@ export async function handleWorkbenchDirectoryHttp(request: IncomingMessage, res
     }));
     sendJson(response, 200, { groups: [...asked.values()].flatMap(id => groups.find(group => group.plugin === id) ?? []) });
   } catch (error) {
-    const failure = actionErrorResponse(error);
-    if (!response.destroyed) sendJson(response, failure.status, failure.body);
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   }
   return true;
 }

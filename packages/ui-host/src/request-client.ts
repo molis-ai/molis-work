@@ -69,6 +69,39 @@ export interface UiFailureViewPorts {
 }
 
 /**
+ * Parse a non-2xx HTTP `Response` into the same structured `UiRequestFailure` that `createUiRequest` throws,
+ * preserving the server's localized copy, `code`, `callId` and `recovery` while falling back cleanly on non-JSON bodies.
+ */
+export async function readRefusedResponse(
+  response: Pick<Response, "status" | "text">,
+  fallback: string,
+): Promise<UiRequestFailure> {
+  let raw = "";
+  try {
+    raw = await response.text();
+  } catch (error) {
+    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+  }
+  let body: unknown = null;
+  if (raw !== "") {
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      body = raw;
+    }
+  }
+  const fields = body !== null && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const field = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+  return Object.assign(new Error(field(fields.error) ?? fallback), {
+    code: field(fields.code) ?? UI_HOST_CLIENT_CODES.uncoded,
+    status: response.status,
+    callId: field(fields.call_id),
+    body,
+    recovery: field(fields.recovery) as UiRequestFailure["recovery"],
+  });
+}
+
+/**
  * Requests to the Host. The page-session proof (the cookie-bound `x-molis-work-page-session` value, not the Host's
  * control credential) and one-time key go on every change and only to this page's origin; a request is sent once (a person
  * decides to try again); an answer is a value or a plain Error with `code`, `status`, `callId`, `body`. The address that is

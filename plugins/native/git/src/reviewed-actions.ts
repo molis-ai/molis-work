@@ -47,7 +47,7 @@ export function gitPlatform(context: PluginStartContext) {
   const vcs = (): PluginVcsClient | undefined => services.vcs;
   const readContext = (client: PluginVcsClient): GitReadContext => ({ vcs: client, files: query => services.actions!.invoke(workspaceReadActions.file, query) });
   const reviews = (): PluginReviewsClient => {
-    if (!services.reviews) throw new ActionError("actions.connection_required", "Git review service is unavailable",
+    if (!services.reviews) throw new ActionError("actions.unavailable", "Git review service is unavailable",
       { text_key: "common.error.unavailable", details: { text: "git.error.reviews-unconnected" } });
     return services.reviews;
   };

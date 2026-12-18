@@ -577,7 +577,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
-  const modal = pageModal(scope, frame);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, placeKey, host.mountObject);
   const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
   let childExpanded: string | null = null;
@@ -619,6 +618,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); }, error => {
       if (scope.alive) toastFailure(error);
     });
+  const modal = pageModal(scope, frame, visible);
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // The page's framed areas share one trusted layer and the same visibility and press checks.
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
@@ -632,7 +632,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const state = () => {
-    const shown = visible(); reviews.sync(shown);
+    const shown = visible();
+    reviews.sync(shown);
+    modal.sync(shown);
     environment.publishState(shown);
     refresh.setVisible(shown);
   };
@@ -755,7 +757,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     if (message.type === "context-intake") { makeIntake(message); return; }
     if (message.type === "presentation") { presentation(message); return; }
-    if (message.type === "modal") { modal(message.open); return; }
+    if (message.type === "modal") { modal.report(message.open); return; }
     if (message.type === "interaction") {
       if (scope.visible) {
         const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
@@ -967,6 +969,16 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     frame.contentWindow?.focus();
     port.postMessage({ type: "focus" } satisfies FrameDown);
   });
+  // A selection sent with the focus waits in the child until the focus reaches it (child.ts). The handoff ends when the focus here
+  // goes to anything else, as the interaction credential reads it: then the child gives the page its selection without the focus.
+  let handing = false;
+  const handoffEnded = () => {
+    if (!handing || document.activeElement === frame) return;
+    handing = false;
+    port.postMessage({ type: "focus-left" } satisfies FrameDown);
+  };
+  scope.listen(document, "focusin", handoffEnded);
+  scope.listen(window, "focus", handoffEnded);
   scope.listen(root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
     const active = document.activeElement;
@@ -975,13 +987,15 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
         && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], #shell-directory-pane, [data-work-bar], [data-side-panel]"));
     const ownPane = root.closest<HTMLElement>("[data-tab-pane]");
+    handing = false;
     if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
+      handing = document.activeElement === frame;
     }
     // A selection can unhide this frame and ask it to focus a row in the same turn.
     if (stateChanges.takeRecords().length) state();
-    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey() } satisfies FrameDown);
+    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey(), ...(handing ? { focus: true as const } : {}) } satisfies FrameDown);
   });
   scope.observe(new MutationObserver(() => {
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });

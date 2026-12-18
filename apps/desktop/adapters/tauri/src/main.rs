@@ -363,6 +363,20 @@ fn should_keep_window_on_close(label: &str) -> bool {
     label == "main"
 }
 
+const WINDOW_FOCUS_EVENT: &str = "molis:window-focus";
+
+/// Decision 63 ①: forward only the main window's real OS focus state through Tauri's
+/// capability-gated event channel (no inline script evaluation).
+fn window_focus_event_for(label: &str, event: &WindowEvent) -> Option<serde_json::Value> {
+    if label != "main" {
+        return None;
+    }
+    match event {
+        WindowEvent::Focused(focused) => Some(serde_json::json!({ "focused": focused })),
+        _ => None,
+    }
+}
+
 fn refresh_tray_quit_item(app: &tauri::AppHandle) {
     let state = app.state::<TrayState>();
     let locale = current_tray_locale(state.inner()).unwrap_or_default();
@@ -1627,6 +1641,9 @@ fn main() {
       }
     })
     .on_window_event(|window, event| {
+      if let Some(payload) = window_focus_event_for(window.label(), event) {
+        let _ = window.emit_to("main", WINDOW_FOCUS_EVENT, payload);
+      }
       if window.label() == "main"
         && matches!(
           event,
@@ -2228,6 +2245,26 @@ mod tests {
             assert_ne!(zh.0, ja.0);
             assert_ne!(en.0, ja.0);
         }
+    }
+
+    #[test]
+    fn decision_63_window_focus_event_forwards_only_main_window_focus_changes() {
+        assert_eq!(
+            super::window_focus_event_for("main", &tauri::WindowEvent::Focused(true)),
+            Some(serde_json::json!({ "focused": true }))
+        );
+        assert_eq!(
+            super::window_focus_event_for("main", &tauri::WindowEvent::Focused(false)),
+            Some(serde_json::json!({ "focused": false }))
+        );
+        assert_eq!(
+            super::window_focus_event_for("drop-wheel", &tauri::WindowEvent::Focused(false)),
+            None
+        );
+        assert_eq!(
+            super::window_focus_event_for("main", &tauri::WindowEvent::Destroyed),
+            None
+        );
     }
 
     #[test]

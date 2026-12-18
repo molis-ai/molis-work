@@ -29,17 +29,26 @@ export function fold(page: CogniaPage): void {
   const directory = q(page, "[data-cognia=directory]");
   directory.scrollTop = page.listScroll;
   const target = page.listFocus?.isConnected && directory.contains(page.listFocus)
-    ? page.listFocus : directory.querySelector<HTMLElement>(`[data-cognia-id="${id}"]`);
+    ? page.listFocus : directory.querySelector<HTMLElement>(`[data-cognia-id="${CSS.escape(id)}"]`);
   (target ?? q(page, "[data-cognia-search]")).focus({ preventScroll: true });
 }
 
 const linkNote = (page: CogniaPage, link: Link): string =>
   tx(page, link.status === "ambiguous" ? "cognia.link.ambiguous" : link.status === "unsafe" ? "cognia.link.unsafe" : "cognia.link.missing");
 
+// C-05: allow only http(s) and mailto external link schemes.
+const SAFE_EXTERNAL_LINK = /^(?:https?:|mailto:)/i;
+
 function outgoingLinks(page: CogniaPage, outgoing: readonly Link[]): string {
   return outgoing.map((link) => {
     if (link.status === "resolved") return button(link.label, "link", `data-id="${esc(link.material_id)}"`);
-    if (link.status === "external") return `<p>${esc(link.label)} · <a href="${esc(link.target)}" target="_blank" rel="noopener noreferrer">${esc(link.target)}</a></p>`;
+    if (link.status === "external") {
+      const target = link.target.trim();
+      if (SAFE_EXTERNAL_LINK.test(target)) {
+        return `<p>${esc(link.label)} · <a href="${esc(target)}" target="_blank" rel="noopener noreferrer">${esc(link.target)}</a></p>`;
+      }
+      return `<p>${esc(link.label)} · ${tx(page, "cognia.link.unsafe")}</p>`;
+    }
     return `<p>${esc(link.label)} · ${linkNote(page, link)}</p>`;
   }).join("");
 }

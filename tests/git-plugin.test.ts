@@ -16,6 +16,7 @@ import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import {
   GIT_PLUGIN_ID,
   createGitPlugin,
+  gitActions,
   gitManifest,
   headLabel,
   mayHaveChangedFiles,
@@ -373,4 +374,63 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
   );
   assert.equal(decided.receipt.effect_settled, true);
   assert.ok(await readFile(join(root, "one.txt"), "utf8") === largeResolution, "approval writes the entire reassembled resolution byte for byte");
+});
+
+test("Git missing local VCS or review services report actions.unavailable without connector reconnect recovery", async () => {
+  const defaultDir = {
+    workspace_id: "ws-default",
+    display_name: "repo",
+    default: true,
+    access: "read_write",
+    state: "ok",
+  };
+  const context: PluginStartContext = {
+    install_id: "git-unavailable-check",
+    installation_generation: "1",
+    provider_id: "git-unavailable-check",
+    plugin_id: gitManifest.plugin_uuid,
+    deployment: "local",
+    grants: gitManifest.permissions.map((item) => item.permission),
+    project_id: "project",
+    actor_id: "web-user",
+    requireGrant: () => {},
+    services: {
+      ui: { register: () => {}, unregister: () => {}, invalidate: () => {} },
+      actions: {
+        availability: () => ({ available: true }),
+        invoke: async () => ({ directories: [defaultDir] }),
+      } as never,
+      storage: { get: () => null, set: () => {}, delete: () => {} } as never,
+    },
+  };
+  const contribution = await createGitPlugin().start(context);
+  const caller = {
+    actor_id: "web-user", project_id: "project", audience: "plugin",
+    principal: { kind: "plugin", plugin_id: GIT_PLUGIN_ID, install_id: "caller" },
+    permissions: [], signal: new AbortController().signal, beforeEffect: async () => {},
+  } as never;
+
+  const opsHandler = contribution.actions?.find((binding) => binding.capability_id === gitActions.operations.capability_id);
+  assert.ok(opsHandler);
+  await assert.rejects(
+    () => opsHandler.handle(caller, { workspace_id: "ws-default" }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.unavailable");
+      assert.equal((error as { text_key?: string }).text_key, "common.error.unavailable");
+      assert.equal((error as { recovery?: string }).recovery, undefined, "missing local review service must not offer reconnect");
+      return true;
+    },
+  );
+
+  const integrationHandler = contribution.actions?.find((binding) => binding.capability_id === gitActions.integrationRead.capability_id);
+  assert.ok(integrationHandler);
+  await assert.rejects(
+    () => integrationHandler.handle(caller, { session_id: "s1", run_id: "r1" }),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.unavailable");
+      assert.equal((error as { text_key?: string }).text_key, "common.error.unavailable");
+      assert.equal((error as { recovery?: string }).recovery, undefined, "missing local VCS service must not offer reconnect");
+      return true;
+    },
+  );
 });

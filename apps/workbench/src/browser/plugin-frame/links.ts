@@ -1,4 +1,5 @@
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import type { FrameScope } from "./types.js";
 
 /** The most characters a file name saved from a plugin page may have. */
@@ -18,7 +19,11 @@ function savedFileName(name: string): string {
 export async function downloadFrameFile(url: URL, pageId: string, scope: FrameScope): Promise<void> {
   if (url.origin !== location.origin) throw new Error("Download refused");
   const response = await molisWorkRequest<Response>(url.href, { headers: { "x-molis-plugin-page": pageId }, as: "response", scope, signal: scope.signal });
-  if (!response.ok) throw new Error(molisWorkRequest.text(await response.json()));
+  if (!response.ok) {
+    const failure = await readRefusedResponse(response, molisWorkRequest.text(null));
+    scope.assertCurrent();
+    throw failure;
+  }
   const blob = await response.blob(); scope.assertCurrent();
   downloadPageBlob(blob, responseFileName(response), scope);
 }

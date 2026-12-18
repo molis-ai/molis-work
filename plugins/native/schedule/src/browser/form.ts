@@ -113,7 +113,7 @@ function leave(page: SchedulePage): void {
 export function wireForm(page: SchedulePage): void {
   const { form, pane, workbench } = page;
   // A model set up meanwhile (another pane or tab) takes its hint away from a new-task form that is open; the answer is numbered like an opening.
-  document.addEventListener("molis-work:model-ready", () => { if (!pane.hidden && !page.editingTaskId) void readHints(page, ++page.hinting); });
+  document.addEventListener("molis-work:model-ready", () => { if (!pane.hidden && !page.editingTaskId) void readHints(page, ++page.hinting); }, { signal: page.scope.signal });
   workbench.querySelector("[data-schedule-new]")?.addEventListener("click", () => openNew(page));
   workbench.querySelectorAll("[data-schedule-create-close]").forEach(button => button.addEventListener("click", () => leave(page)));
   form.addEventListener("keydown", event => { if (event.key === "Escape") { event.preventDefault(); leave(page); } });

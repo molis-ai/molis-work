@@ -95,7 +95,6 @@ const manifest = {
 const page = {
   descriptor: { contribution_id: pageId, kind: "primary-page", label: "Probe", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
-  render: () => '<section class="probe-notes">Probe</section>',
 };
 export default definePlugin({
   manifest,

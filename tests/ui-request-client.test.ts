@@ -10,6 +10,7 @@ import {
   UI_REQUEST_CLIENT_SCRIPT,
   createUiFailureView,
   createUiRequest,
+  readRefusedResponse,
   type UiFailureViewPorts,
   type UiFetchInit,
   type UiRequestPorts,
@@ -244,6 +245,38 @@ test("as: response returns any status untouched and never reads the body", async
   assert.equal(response.status, 500);
   assert.equal(response.bodyUsed, false);
   assert.equal(seen.length, 1);
+});
+
+test("readRefusedResponse preserves structured server JSON envelopes and falls back cleanly on non-JSON or empty error bodies", async () => {
+  const forbidden = await readRefusedResponse(
+    json(403, { error: "没有权限下载", code: "actions.forbidden", call_id: CALL_ID, recovery: "open_model_settings" }),
+    "兜底文案",
+  );
+  assert.equal(Object.getPrototypeOf(forbidden), Error.prototype);
+  assert.equal(forbidden.message, "没有权限下载");
+  assert.equal(forbidden.code, "actions.forbidden");
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.callId, CALL_ID);
+  assert.equal(forbidden.recovery, "open_model_settings");
+
+  const gateway = await readRefusedResponse(new Response("<html>502 Bad Gateway</html>", { status: 502 }), "兜底文案");
+  assert.equal(gateway.message, "兜底文案");
+  assert.equal(gateway.code, "ui_host.uncoded");
+  assert.equal(gateway.status, 502);
+  assert.equal(gateway.callId, null);
+  assert.equal(gateway.body, "<html>502 Bad Gateway</html>");
+  assert.equal(gateway.recovery, null);
+
+  const empty = await readRefusedResponse(new Response(null, { status: 500 }), "兜底文案");
+  assert.equal(empty.message, "兜底文案");
+  assert.equal(empty.code, "ui_host.uncoded");
+  assert.equal(empty.body, null);
+
+  const aborted = Object.assign(new Error("The operation was aborted."), { name: "AbortError" });
+  await assert.rejects(
+    readRefusedResponse({ status: 500, text: async () => { throw aborted; } }, "兜底文案"),
+    error => error === aborted,
+  );
 });
 
 test("a successful answer is read as JSON (empty is null), as text, or refused when it is not JSON", async () => {

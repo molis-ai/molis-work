@@ -82,7 +82,7 @@ test("Todo status history and notifications use the actor, title and status in t
       statusName: (value: string) => value === "doing" ? status : value, timeLabel: (value: string) => value,
     };
     const detail = runInNewContext(script + "\ndetail", {
-      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, clearTimeout,
+      t: { text: word }, window: { addEventListener() {}, setTimeout() {} }, document: { createElement: node }, CSS: { escape: (v: string) => v }, clearTimeout,
     });
     detail.installDetail(page);
     await page.setStatus("a", "doing");
@@ -315,4 +315,188 @@ test("publishing a todo leaves its local links, reminder and history behind", as
   assert.deepEqual(copy.links, []);
   assert.equal(copy.remind_at, null);
   assert.equal((await personal.invoke(actions.get, { id: item.id })).item.links[0]?.subject.id, peer.id);
+});
+
+test("Todo browser client guards AbortError, cleans up scope listeners/timers, escapes dynamic selectors, and blocks IME Enter in quick-add", async () => {
+  const script = buildSync({
+    stdin: {
+      resolveDir: join(process.cwd(), "plugins/native/todo/src/browser"),
+      contents: `
+        export { todoPage } from "./page.ts";
+        export { listen } from "./events.ts";
+        export { installDetail } from "./detail.ts";
+        export { installQuick } from "./quick.ts";
+        export { installReview } from "./review.ts";
+        export { runCommand } from "./commands.ts";
+      `,
+    },
+    bundle: true, platform: "browser", format: "iife", globalName: "todoBrowser", write: false,
+  }).outputFiles[0]!.text;
+
+  const word = pageText("zh", "todo");
+  const queried: string[] = [];
+  const winListeners: Array<{ type: string; signal?: AbortSignal }> = [];
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const fakeSetTimeout = (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; };
+  const fakeClearTimeout = (id?: number) => { if (id !== undefined) timers.delete(id); };
+  const shownFailures: unknown[] = [];
+
+  class NodeStub {
+    value = ""; textContent = ""; innerHTML = ""; className = ""; hidden = true; disabled = false; checked = false;
+    dataset: Record<string, string> = {};
+    attrs: Record<string, string> = {};
+    style: Record<string, string> = {};
+    readonly classes = new Set<string>();
+    readonly classList = {
+      add: (c: string) => this.classes.add(c),
+      remove: (c: string) => this.classes.delete(c),
+      toggle: (c: string, force?: boolean) => { const on = force ?? !this.classes.has(c); if (on) this.classes.add(c); else this.classes.delete(c); return on; },
+    };
+    readonly listeners = new Map<string, Array<(event: unknown) => void>>();
+    readonly nodes = new Map<string, NodeStub>();
+    firstElementChild: NodeStub | null = null;
+    setAttribute(k: string, v: string) { this.attrs[k] = v; }
+    removeAttribute(k: string) { delete this.attrs[k]; }
+    toggleAttribute() {}
+    append() {} replaceChildren() {} focus() {} blur() {} scrollIntoView() {}
+    getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
+    matches(sel: string) { return sel.split(",").some((part) => this.matchedSelectors.has(part.trim())); }
+    closest() { return null; }
+    contains() { return false; }
+    matchedSelectors = new Set<string>();
+    querySelector(sel: string): NodeStub {
+      queried.push(sel);
+      if (!this.nodes.has(sel)) this.nodes.set(sel, new NodeStub());
+      return this.nodes.get(sel)!;
+    }
+    querySelectorAll() { return []; }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      (this.listeners.get(type) ?? this.listeners.set(type, []).get(type)!).push(fn);
+    }
+  }
+
+  const bench = new NodeStub();
+  const controller = new AbortController();
+  const cleanups: Array<() => void> = [];
+  const cssEscape = (v: string) => v.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`);
+  const todoBrowser = runInNewContext(script + "\ntodoBrowser", {
+    t: { text: word },
+    format: { list: { text: (parts: string[]) => parts.join(", ") } },
+    CSS: { escape: cssEscape },
+    AbortController, CustomEvent, Event, crypto, URLSearchParams,
+    clearTimeout: fakeClearTimeout,
+    document: { createElement: () => new NodeStub() },
+    window: {
+      setTimeout: fakeSetTimeout,
+      clearTimeout: fakeClearTimeout,
+      dispatchEvent() {},
+      addEventListener(type: string, _fn: unknown, opts?: { signal?: AbortSignal }) {
+        winListeners.push({ type, signal: opts?.signal });
+      },
+    },
+    molisWorkRequest: {
+      show(_el: unknown, error: unknown) { shownFailures.push(error); },
+      toast(_el: unknown, error: unknown) { shownFailures.push(error); },
+    },
+  }) as {
+    todoPage: (host: unknown, bench: NodeStub) => Record<string, unknown>;
+    listen: (page: Record<string, unknown>) => void;
+    installDetail: (page: Record<string, unknown>) => void;
+    installQuick: (page: Record<string, unknown>) => void;
+    installReview: (page: Record<string, unknown>) => void;
+    runCommand: (page: Record<string, unknown>, button: NodeStub) => Promise<void>;
+  };
+
+  const host = {
+    root: bench, pluginId: "todo", projectId: () => "proj-1", projectTitle: () => "Proj",
+    route: (p: string) => p, pluginRoute: (p: string) => p, readRefusal: () => null,
+    confirmBox: async () => true, surfaceFor: () => null, invokeAction: async () => ({}),
+    scope: { signal: controller.signal, own: (fn: () => void) => cleanups.push(fn) },
+    onRefresh: () => () => {}, onOpenRecord: () => () => {},
+  };
+  const page = todoBrowser.todoPage(host, bench);
+  let loads = 0;
+  page.load = async () => { loads += 1; };
+  page.loadList = async () => {};
+  page.renderList = () => {};
+  page.renderBatch = () => {};
+  page.renderReminders = () => {};
+  page.loadReminders = async () => {};
+  page.loadWorks = async () => {};
+  todoBrowser.installReview(page);
+  todoBrowser.installDetail(page);
+  todoBrowser.installQuick(page);
+  todoBrowser.listen(page);
+
+  // 1. AbortError must never reveal note / detailNote or add .is-error.
+  const el = page.el as Record<string, NodeStub>;
+  const abortError = new DOMException("aborted", "AbortError");
+  (page.showFailure as (err: unknown) => void)(abortError);
+  (page.detailFailure as (err: unknown) => void)(abortError);
+  assert.equal(el.note.hidden, true, "AbortError must leave note bar hidden");
+  assert.equal(el.note.classes.has("is-error"), false, "AbortError must not add .is-error to note bar");
+  assert.equal(el.detailNote.hidden, true, "AbortError must leave detailNote hidden");
+  assert.equal(el.detailNote.classes.has("is-error"), false, "AbortError must not add .is-error to detailNote");
+  assert.equal(shownFailures.length, 0, "AbortError must not invoke molisWorkRequest.show");
+
+  // Non-abort error DOES show failure and adds .is-error.
+  const realError = new Error("network failed");
+  (page.showFailure as (err: unknown) => void)(realError);
+  assert.equal(el.note.hidden, false);
+  assert.equal(el.note.classes.has("is-error"), true);
+  assert.equal(shownFailures.length, 1);
+
+  // 2. Quick-add IME composition guard: Enter while composing (isComposing or WebKit keyCode 229) calls preventDefault; normal Enter does not.
+  const quickKeydown = el.quickInput.listeners.get("keydown") ?? [];
+  assert.ok(quickKeydown.length > 0, "quickInput listens for keydown");
+  const fireKey = (event: { key: string; isComposing?: boolean; keyCode?: number }) => {
+    let prevented = false;
+    for (const fn of quickKeydown) fn({ ...event, preventDefault: () => { prevented = true; } });
+    return prevented;
+  };
+  assert.equal(fireKey({ key: "Enter", isComposing: true, keyCode: 13 }), true, "Enter during IME composition must not submit");
+  assert.equal(fireKey({ key: "Enter", isComposing: false, keyCode: 229 }), true, "WebKit keyCode 229 Enter ending IME composition must not submit");
+  assert.equal(fireKey({ key: "Enter", isComposing: false, keyCode: 13 }), false, "plain Enter submits normally");
+
+  // 3. CSS.escape on dynamic selectors in commands.ts, detail.ts, quick.ts and review.ts.
+  const trickyId = 'item"1]';
+  const trickyBatch = 'batch"9]';
+  const state = page.state as Record<string, unknown>;
+  state.focusBatch = trickyBatch;
+  state.batches = [{ batch_id: trickyBatch, title: "Batch", notes: [], materials: [], candidates: [], created_at: "2026-01-01T00:00:00Z", status: "pending", reference_only: [] }];
+  queried.length = 0;
+  (page.renderReview as () => void)();
+  assert.equal(queried.includes(`[data-todo-batch-review="${cssEscape(trickyBatch)}"]`), true, "review.ts must CSS.escape focusBatch");
+
+  queried.length = 0;
+  page.request = async () => ({ item: { id: trickyId, title: "T", status: "done" }, change_id: null });
+  await (page.setStatus as (id: string, status: string) => Promise<void>)(trickyId, "done");
+  assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "detail.ts must CSS.escape row id");
+
+  queried.length = 0;
+  state.noteView = { key: "today", id: trickyId };
+  state.items = [{ id: trickyId }];
+  const viewBtn = new NodeStub();
+  viewBtn.matchedSelectors.add("[data-todo-note-view]");
+  await todoBrowser.runCommand(page, viewBtn);
+  assert.equal(queried.includes(`[data-todo-row="${cssEscape(trickyId)}"]`), true, "commands.ts must CSS.escape target.id");
+
+  // 4. Lifecycle cleanup: window resize (events + detail-pops) and beforeunload bind with scope.signal; scope.own clears noteTimer and searchTimer.
+  const resizeBound = winListeners.filter((l) => l.type === "resize");
+  assert.equal(resizeBound.length >= 2 && resizeBound.every((l) => l.signal === controller.signal), true,
+    "all window resize listeners must bind with host.scope.signal");
+  assert.equal(winListeners.some((l) => l.type === "beforeunload" && l.signal === controller.signal), true,
+    "window beforeunload listener must bind with host.scope.signal");
+
+  // Trigger noteTimer + searchTimer, then abort & run scope.own cleanups.
+  (page.showNote as (text: string) => void)("saved");
+  el.search.value = "find-me";
+  for (const fn of el.search.listeners.get("input") ?? []) fn({});
+  assert.ok(timers.size >= 2, "noteTimer and searchTimer were scheduled");
+  const loadsBefore = loads;
+  controller.abort();
+  for (const fn of cleanups) fn();
+  assert.equal(timers.size, 0, "scope.own cleanup must clear active noteTimer, toastTimer and searchTimer");
+  assert.equal(loads, loadsBefore);
 });

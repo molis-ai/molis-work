@@ -67,6 +67,22 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     assert.equal(await frame.evaluate("document.querySelector('.wb-claim__text').firstChild.textContent"), text);
     await frame.click("[data-wb-act=back]");
     await frame.waitFor("document.querySelector('.wb-claim__text')?.textContent.includes('Rescheduled for Friday')");
+    await page.viewport(390, 844);
+    const help = "header button[aria-controls]";
+    await frame.waitFor(`innerWidth <= 390 && document.querySelector('${help}')?.checkVisibility()`);
+    for (const selector of ["header button[aria-haspopup=dialog]", "header button:not([aria-expanded])", help]) {
+      assert.equal(await frame.evaluate(`(() => {
+        const button = document.querySelector('${selector}');
+        if (!button?.checkVisibility()) return false;
+        const r = button.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth
+          && button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      })()`), true, selector);
+    }
+    await frame.click(help);
+    await frame.waitFor("document.querySelector('[role=dialog]')?.checkVisibility()");
+    for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await frame.waitFor(`!document.querySelector('[role=dialog]') && document.activeElement.matches('${help}')`);
     assert.deepEqual(await frame.evaluate("window.rejections"), [], "repainting must release outstanding references cleanly");
   } finally { await browser.close(); }
 });

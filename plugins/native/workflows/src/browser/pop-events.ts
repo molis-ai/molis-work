@@ -12,7 +12,8 @@ import type { WorkflowLinkKind } from "../model.js";
 
 /** What happens inside the popover: picking, switching a link's kind, filling its fields, mapping an action's inputs. */
 export function wirePopover(page: WorkflowsPage) {
-  const { pop, ui, root } = page;
+  const { pop, ui, root, host } = page;
+  const { signal } = host.scope;
 
   pop.addEventListener("click", (event) => {
     const el = targetOf(event);
@@ -38,7 +39,7 @@ export function wirePopover(page: WorkflowsPage) {
       pop.hidePopover();
       openRun(page, back.instance, back.step).catch((error) => page.failure(error));
     }
-  });
+  }, { signal });
 
   pop.addEventListener("keydown", (event) => {
     const items = [...pop.querySelectorAll<HTMLElement>(".wf-pop__item")];
@@ -47,7 +48,7 @@ export function wirePopover(page: WorkflowsPage) {
     event.preventDefault();
     const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : (at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
     items[next]!.focus();
-  });
+  }, { signal });
 
   pop.addEventListener("toggle", (event) => {
     if ((event as Event & { newState?: string }).newState !== "closed") return;
@@ -56,7 +57,7 @@ export function wirePopover(page: WorkflowsPage) {
     ui.openLink = null; ui.openGap = null; page.popAt = null;
     markOpen(page);
     if (lostFocus && anchor) (anchor as HTMLElement).focus({ preventScroll: true });
-  });
+  }, { signal });
 
   pop.addEventListener("change", (event) => {
     const el = targetOf(event);
@@ -80,7 +81,8 @@ export function wirePopover(page: WorkflowsPage) {
         else mapping[name] = { from: origin.value.slice(5) as PayloadFieldName };
         ui.stepDraft = { ...draft, mapping };
         drawStep(page);
-        (pop.querySelector<HTMLElement>(`[data-wf-map-value="${name}"]`) || pop.querySelector<HTMLElement>(`[data-wf-map-source="${name}"]`))?.focus({ preventScroll: true });
+        const escaped = CSS.escape(name);
+        (pop.querySelector<HTMLElement>(`[data-wf-map-value="${escaped}"]`) || pop.querySelector<HTMLElement>(`[data-wf-map-source="${escaped}"]`))?.focus({ preventScroll: true });
         return;
       }
       const value = el?.closest<HTMLSelectElement>("select[data-wf-map-value]");
@@ -103,7 +105,7 @@ export function wirePopover(page: WorkflowsPage) {
       flow.links[index] = { ...flow.links[index]!, pass };
       checkReady(page, index); saveFlow(page, { chain: chainOf(page) });
     }
-  });
+  }, { signal });
 
   pop.addEventListener("input", (event) => {
     const el = targetOf(event);
@@ -131,8 +133,8 @@ export function wirePopover(page: WorkflowsPage) {
     flow.links[index] = changed;
     checkReady(page, index);
     debounce(page, flow, { chain: chainOf(page) }, "chain", 450);
-  });
+  }, { signal });
 
-  window.addEventListener("resize", () => movePop(page));
-  root.addEventListener("scroll", () => movePop(page), true);
+  window.addEventListener("resize", () => movePop(page), { signal });
+  root.addEventListener("scroll", () => movePop(page), { capture: true, signal });
 }

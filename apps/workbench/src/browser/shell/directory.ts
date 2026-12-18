@@ -73,8 +73,9 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     const back = at && [...Object.entries(at.dataset)].map(([key, value]) => `[data-${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}="${CSS.escape(value!)}"]`).join("");
     const scroll = list.scrollTop;
     // Where it floats over the page its lines come clear one after another, in this order (workbench-frame.ts); a redraw while
-    // it floats (the rows' read answering) stands still instead of playing that again.
-    list.toggleAttribute("data-redrawn", Boolean(drawn) && Boolean(list.closest('[data-directory="over"]')));
+    // it floats (the rows' read answering) stands still instead of playing that again, while the synchronous draw on opening keeps the stagger.
+    const opening = "directoryOpening" in list.dataset;
+    list.toggleAttribute("data-redrawn", !opening && Boolean(drawn) && Boolean(list.closest('[data-directory="over"]')));
     list.innerHTML = drawn = html;
     list.querySelectorAll<HTMLElement>(":is(button,p,a)").forEach((line, at) => line.style.setProperty("--n", String(at)));
     list.scrollTop = scroll;
@@ -86,6 +87,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     const { signal } = (reading = new AbortController());
     try {
       const { groups } = await molisWorkRequest<{ groups: Group[] }>(host.route("/api/directory/list"), { body: { plugins, limit: ROWS }, signal });
+      if (signal.aborted) return;
       for (const group of groups) known.set(group.plugin, group);
       // A plugin with no directory of its own is named in the list and has nothing under it.
       for (const plugin of plugins) if (!groups.some((group) => group.plugin === plugin)) known.delete(plugin);
@@ -136,6 +138,14 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     event.preventDefault();
     to?.focus();
   });
+  const invalidateClosed = (plugin?: string) => {
+    clearTimeout(stale);
+    reading?.abort();
+    reading = null;
+    asked = "";
+    if (plugin) known.delete(plugin);
+    else known.clear();
+  };
   // Something was written, here or by an agent: what shows is read again once things are quiet.
   const changed = () => {
     if (!host.open()) return;
@@ -144,10 +154,22 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
   };
   subscribeShellEvents({
     frame(frame) {
-      if (frame.kind === "reset" || (frame.kind === "invalidate" && asked.split(" ").includes(frame.plugin_uuid))) changed();
+      if (frame.kind === "reset") {
+        if (!host.open()) invalidateClosed();
+        else changed();
+      } else if (frame.kind === "invalidate") {
+        if (!host.open()) {
+          if (asked.split(" ").includes(frame.plugin_uuid) || known.has(frame.plugin_uuid)) invalidateClosed(frame.plugin_uuid);
+        } else if (asked.split(" ").includes(frame.plugin_uuid)) {
+          changed();
+        }
+      }
     },
   });
   document.addEventListener("molis-work:place-changed", () => refresh());
-  document.addEventListener("molis-work:plugins-changed", () => refresh(true));
+  document.addEventListener("molis-work:plugins-changed", () => {
+    if (!host.open()) invalidateClosed();
+    else refresh(true);
+  });
   return { refresh, draw: () => void (host.open() && draw()) };
 }

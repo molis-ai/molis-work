@@ -1,10 +1,11 @@
 import { RISK_PLUGIN_ID } from "../identity.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { blankDraft, changes, currentDraft, draftOf, readDraft, renderDraftForm, setDraft } from "./form.js";
+import { blankDraft, changes, draftOf, readDraft, renderDraftForm } from "./form.js";
 import { loadOverview, renderOverview } from "./overview.js";
-import { failureOf, failureWords, isPermission, riskPage } from "./page.js";
+import { failureWords, isPermission, riskPage } from "./page.js";
 import { statusLabel } from "./parts.js";
 import { renderRecord } from "./record.js";
 import { customAt, renderReview, reviewAt } from "./review.js";
@@ -19,10 +20,6 @@ type RecordAnswer = { risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] }
 type ReviewAnswer = { state: "ok" | "unavailable"; review: RiskReview | null };
 type Candidate = { kind: string; id: string; label: string; plugin_title: string; snippet: string };
 
-let linkSlots: { dispose(): void } | null = null;
-let searchTimer: ReturnType<typeof setTimeout> | undefined;
-let searchSeq = 0;
-
 function showReadFailure(page: RiskPage): void {
   const alert = page.body.querySelector<HTMLElement>("[data-rk-failure]");
   if (!alert) return;
@@ -32,7 +29,7 @@ function showReadFailure(page: RiskPage): void {
   const words = document.createElement("p");
   alert.append(words);
   const fallback = part === "overview" ? globalThis.t.text("risk.overview.failed-body")
-    : part === "record" && failureOf(failure.error).status === 404 ? globalThis.t.text("risk.record.missing") : globalThis.t.text("risk.error.failed");
+    : part === "record" && statusOf(failure.error) === 404 ? globalThis.t.text("risk.record.missing") : globalThis.t.text("risk.error.failed");
   molisWorkRequest.show(words, failure.error, failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
     if (!alert.isConnected) return;
     if (part === "overview") await loadOverview(page);
@@ -48,8 +45,8 @@ function draw(page: RiskPage): void {
   const focused = active?.dataset.rkFocus ?? null;
   const activeField = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
     ? { form: active.form?.dataset.rkForm ?? "", name: active.name, start: active.selectionStart, end: active.selectionEnd } : null;
-  linkSlots?.dispose();
-  linkSlots = null;
+  page.linkSlots?.dispose();
+  page.linkSlots = null;
   body.innerHTML = state.view === "overview" ? renderOverview(page) : state.view === "new" ? renderDraftForm(page, "new")
     : state.view === "idle" ? renderEmpty({ icon: "shield", title: globalThis.t.text("risk.side.idle"), body: globalThis.t.text("risk.side.idle-body") }) : renderRecord(page);
   showReadFailure(page);
@@ -80,7 +77,7 @@ function placeLinks(page: RiskPage): void {
     const subject = { kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" };
     return page.host.view.surfaceSlot(element, { slot_id: "risk.links", subjects: [subject] });
   });
-  linkSlots = { dispose: () => { for (const slot of held) slot.dispose(); } };
+  page.linkSlots = { dispose: () => { for (const slot of held) slot.dispose(); } };
 }
 
 async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boolean; refresh?: AbortSignal } = {}): Promise<void> {
@@ -98,11 +95,11 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
     state.record = answer;
   } catch (error) {
     if (!current()) return;
-    const failure = failureOf(error);
-    if (failure.status === 404 || failure.status === 403) {
+    const status = statusOf(error);
+    if (status === 404 || status === 403) {
       // The workbench is told so it neither names it nor carries it; a reopen nobody asked for forgets it without a word.
       page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: riskId } }));
-      if (options.quiet && failure.status === 404) { state.view = "overview"; void loadOverview(page); return; }
+      if (options.quiet && status === 404) { state.view = "overview"; void loadOverview(page); return; }
     }
     state.record = null;
     state.recordError = { error };
@@ -171,7 +168,7 @@ async function saveEdit(page: RiskPage, form: HTMLFormElement): Promise<void> {
   const record = page.state.record;
   if (!record) return;
   const epoch = page.state.recordEpoch;
-  const draft = readDraft(form);
+  const draft = readDraft(page, form);
   if (!draft.title.trim() || !draft.statement.trim()) { page.toast(globalThis.t.text("risk.form.required"), true); return; }
   const changed = changes(record.risk, draft);
   if (!Object.keys(changed).length) { page.state.editing = false; page.render(); return; }
@@ -184,13 +181,13 @@ async function saveEdit(page: RiskPage, form: HTMLFormElement): Promise<void> {
 }
 
 async function create(page: RiskPage, form: HTMLFormElement): Promise<void> {
-  const draft = readDraft(form);
+  const draft = readDraft(page, form);
   if (!draft.title.trim() || !draft.statement.trim()) { page.toast(globalThis.t.text("risk.form.required"), true); return; }
   const answer = await write<{ risk: RiskRecord }>(page, "risk.create", { title: draft.title, statement: draft.statement, impact: draft.impact,
     likelihood: draft.likelihood, ...(draft.treatment.trim() ? { treatment: draft.treatment } : {}), ...(draft.owner_name.trim() ? { owner_name: draft.owner_name } : {}) });
   if (!page.scope.alive) return;
   if (!answer) { page.render(); return; }
-  setDraft(blankDraft());
+  page.draft = blankDraft();
   page.toast(globalThis.t.text("risk.form.recorded"));
   await openRecord(page, answer.risk.risk_id);
 }
@@ -256,8 +253,9 @@ async function reviewCommand(page: RiskPage, capability: "risk.review.enabled" |
 }
 
 function searchLinks(page: RiskPage, search: string, filter = false): void {
-  clearTimeout(searchTimer);
-  const seq = ++searchSeq;
+  clearTimeout(page.searchTimer);
+  page.searchTimer = undefined;
+  const seq = ++page.searchSeq;
   const list = page.body.querySelector<HTMLElement>(filter ? '[data-rk-found="linked"]' : "[data-rk-found]");
   if (!list) return;
   const query = search.trim();
@@ -265,7 +263,7 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
   if (!query) return;
   const kinds = filter ? [...new Set(page.state.rows.flatMap(row => row.links.map(link => link.kind)))].filter(kind => page.host.surfaceFor(kind)) : undefined;
   if (kinds && !kinds.length) { list.textContent = globalThis.t.text("risk.filter.no-kind"); return; }
-  const current = () => page.scope.alive && seq === searchSeq && list.isConnected;
+  const current = () => page.scope.alive && seq === page.searchSeq && list.isConnected;
   const read = async (cursor: string | null, button?: HTMLButtonElement): Promise<void> => {
     if (!current()) return;
     if (button) button.disabled = true;
@@ -287,14 +285,14 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
         row.append(more); list.append(row);
       } else if (!list.childElementCount) list.textContent = globalThis.t.text(filter ? "risk.filter.no-object" : "risk.record.nothing-found");
     } catch (error) {
-      if (!current()) return;
+      if (!current() || isAbort(error)) return;
       if (button) { button.disabled = false; page.failure(error); }
       else molisWorkRequest.show(list, error, failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
         if (current()) { list.replaceChildren(); page.run(() => read(cursor)); }
       } });
     }
   };
-  searchTimer = setTimeout(() => page.run(() => read(null)), 200);
+  page.searchTimer = setTimeout(() => { page.searchTimer = undefined; page.run(() => read(null)); }, 200);
 }
 
 /**
@@ -328,7 +326,7 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       state.recordEpoch += 1;
       state.noteDraft = "";
       leaveNote(page);
-      setDraft(blankDraft());
+      page.draft = blankDraft();
       state.view = "new";
       page.render();
       page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus();
@@ -343,12 +341,12 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       state.pop = ""; await loadOverview(page); return;
     case "draft-impact": case "draft-likelihood": {
       const form = element.closest("form");
-      if (form) readDraft(form);
-      setDraft({ ...currentDraft(), [action === "draft-impact" ? "impact" : "likelihood"]: value as RiskLevel });
+      if (form) readDraft(page, form);
+      page.draft = { ...page.draft, [action === "draft-impact" ? "impact" : "likelihood"]: value as RiskLevel };
       page.render();
       return;
     }
-    case "edit": if (risk) { setDraft(draftOf(risk)); state.editing = true; page.render(); page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus(); } return;
+    case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; page.render(); page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus(); } return;
     case "cancel-edit": state.editing = false; page.render(); return;
     case "pop": state.pop = state.pop === value ? "" : value as typeof state.pop; page.render(); return;
     case "set-status": state.pop = ""; await setStatus(page, value as RiskStatus); return;
@@ -464,12 +462,18 @@ export function mountRisk(host: RiskHost): void {
     const kind = target.form?.dataset.rkForm;
     if (kind === "link-search") searchLinks(page, target.value);
     else if (kind === "linked-search") searchLinks(page, target.value, true);
-    else if ((kind === "new" || kind === "edit") && target.form) readDraft(target.form);
+    else if ((kind === "new" || kind === "edit") && target.form) readDraft(page, target.form);
     else if (kind === "note" && target.name === "note") page.state.noteDraft = target.value;
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
   scope.listen(root, "molis-work:select-item", event => onSelectItem(page, event));
-  scope.own(() => { linkSlots?.dispose(); leaveNote(page); clearTimeout(searchTimer); });
+  scope.own(() => {
+    page.linkSlots?.dispose();
+    page.linkSlots = null;
+    leaveNote(page);
+    clearTimeout(page.searchTimer);
+    page.searchTimer = undefined;
+  });
   if (page.side) { page.state.view = "idle"; page.render(); }
   else page.run(() => loadOverview(page));
   if (host.onRefresh) scope.own(host.onRefresh(async ({ target, signal }) => {

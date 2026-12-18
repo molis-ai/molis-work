@@ -142,20 +142,23 @@ test("Inbox lists Attention reason, related object, and next step without copyin
   });
   const open = entry();
   const workbench = renderInboxWorkbench(model({ entries: [open, done, goal, source] }));
-  assert.match(workbench, /data-inbox-stage-group="active"/);
-  assert.match(workbench, /data-inbox-stage-group="history"/);
-  assert.match(workbench, /href="#icon-alert"|data-icon="alert"/);
+  // One multi-select list of every entry (91B-2): a row is an option, its mark handles it (open) or opens it again (done).
+  assert.match(workbench, /data-inbox-rows role="listbox" aria-multiselectable="true"/);
+  assert.equal([...workbench.matchAll(/role="option"/g)].length, 4);
+  assert.doesNotMatch(workbench, /role="listitem"|data-inbox-stage-group/);
+  assert.match(workbench, /data-inbox-done aria-label="标记已处理：确认对象边界"[^>]*><i data-icon="circle">/);
   assert.match(workbench, /href="#icon-check"|data-icon="check"/);
   assert.match(workbench, /data-inbox-detail="entry-open"[^>]*hidden|data-inbox-detail="entry-open" hidden/);
-  assert.match(workbench, /data-inbox-row[^>]*data-inbox-entry-key="entry-open"/);
-  assert.doesNotMatch(workbench, /data-inbox-row[^>]*tabindex="-1"/);
-  assert.doesNotMatch(workbench, /role="option"/);
-  assert.match(workbench, /role="listitem"/);
+  assert.match(workbench, /data-inbox-row data-inbox-entry-key="entry-open"/);
   assert.doesNotMatch(workbench, /feed-list-item/);
   assert.match(workbench, /data-inbox-subject-type="goal_decision"[^>]*data-inbox-subject-id="goal-1"/);
   assert.match(workbench, /你手工加入/);
-  assert.match(workbench, /mw-status--done/);
-  assert.match(workbench, /data-inbox-status="done"/);
+  // A handled row steps back and waits under 「已处理」; the page opens on 「待处理」 with its three.
+  assert.match(workbench, /hidden aria-labelledby="[^"]*" data-dimmed data-inbox-row data-inbox-entry-key="entry-done" data-inbox-status="done"/);
+  assert.match(workbench, /data-inbox-view="open" aria-pressed="true"><span>待处理<\/span><small class="mw-num" data-inbox-view-count>3</);
+  assert.match(workbench, /data-inbox-view="done" aria-pressed="false"><span>已处理<\/span><small class="mw-num" data-inbox-view-count>1</);
+  // Only what waits on the person's own decision is amber.
+  assert.equal([...workbench.matchAll(/mw-status--attention/g)].length, 2, "the goal decision's row and its page");
   assert.doesNotMatch(workbench, /这条消息的完整正文不应该出现/);
   assert.match(workbench, /data-inbox-detail="entry-open"/);
   assert.match(workbench, /data-inbox-open-feed="item-1"/);
@@ -164,14 +167,19 @@ test("Inbox lists Attention reason, related object, and next step without copyin
   assert.match(workbench, /到 Goals 完成判断，Inbox 不内嵌决定表单。/);
   assert.match(workbench, /data-inbox-action="done"/);
   assert.match(workbench, /data-inbox-action="dismissed"/);
+  // The reading page: why it is here, the title, the original and the facts in one column; its handling under the text, at the foot.
+  const detail = workbench.slice(workbench.indexOf('data-inbox-detail="entry-open"'));
   assert.ok(
-    workbench.indexOf("plugin-stage-detail-bar") < workbench.indexOf("mw-detail-kicker")
-    && workbench.indexOf("mw-detail-kicker") < workbench.indexOf("mw-detail-header")
-    && workbench.indexOf("mw-detail-header") < workbench.indexOf("inbox-reference-footer")
-    && workbench.indexOf("inbox-reference-footer") < workbench.indexOf("inbox-reference-body"),
-    "Inbox kicker sits on the shared stage bar with back; title then actions then scrolling context",
+    detail.indexOf("inbox-kicker") < detail.indexOf("<h1")
+    && detail.indexOf("<h1") < detail.indexOf("data-inbox-origin-slot")
+    && detail.indexOf("data-inbox-origin-slot") < detail.indexOf("inbox-facts")
+    && detail.indexOf("inbox-facts") < detail.indexOf("inbox-foot")
+    && detail.indexOf("inbox-foot") < detail.indexOf('data-inbox-action="done"'),
+    "Inbox reads kicker, title, original and facts, then the actions at the foot",
   );
-  assert.match(workbench, /plugin-stage-detail-bar[\s\S]*mw-detail-kicker[\s\S]*mw-detail-header/);
+  assert.match(detail, /data-inbox-action="dismissed"[^>]*>忽略<\/button><button class="mw-btn mw-btn--primary" type="button" data-inbox-action="done"/,
+    "ignoring is a neutral secondary beside the one primary, handling, on the right");
+  assert.doesNotMatch(workbench, /当前状态|mw-presentation--chip/, "the status is not said again in the page, nor by a chip by the title");
   assert.doesNotMatch(workbench, /Inbox 只保存这条引用和进入原因/);
   assert.doesNotMatch(workbench, /data-feed-workbench|data-feed-detail=/);
 });
@@ -224,7 +232,7 @@ test("W6 the suggested-rule summary draws its reason itself and never the unavai
   const summary = { name: "收件箱下一步", enabled: true, available: false, reason: "此能力需要已配置的个人服务" };
   const render = (locale: "zh" | "en") => runWithLocale(locale, () => runWithRegisteredText(owner, () => renderInboxWorkbench(model({ judgment: summary }))));
   for (const locale of ["zh", "en"] as const) {
-    const html = render(locale), start = html.indexOf('class="inbox-next-config"');
+    const html = render(locale), start = html.indexOf('class="inbox-more"');
     assert.ok(start >= 0, `${locale}: the suggested-rule summary is drawn`);
     const block = html.slice(start, html.indexOf("</details>", start));
     assert.match(block, /此能力需要已配置的个人服务/u, `${locale}: an owner's reason is kept, not looked up as a key`);

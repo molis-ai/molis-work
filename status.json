@@ -1,6 +1,6 @@
 {
   "revision": "a65cc0d4285ce5cdd2f06c60572800747378bccf",
-  "generatedAt": "2026-12-18T14:00:54Z",
+  "generatedAt": "2026-12-18T14:10:26Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10203,6 +10203,10 @@
     {
       "number": 3418,
       "title": "91-3 · 复制与更多操作回到对应回复旁"
+    },
+    {
+      "number": 3419,
+      "title": "fix(assistant): 回复的复制与「…」回到回复旁边，main 余下的红用例回绿"
     }
   ]
 }

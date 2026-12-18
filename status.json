@@ -1,6 +1,6 @@
 {
   "revision": "bbd3a47eb50b2eb1a0cf43a9e45e611178b13193",
-  "generatedAt": "2026-12-18T00:01:41Z",
+  "generatedAt": "2026-12-18T00:15:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6656,15 +6656,17 @@
         "3377",
         "3379",
         "3365",
-        "3378"
+        "3378",
+        "3380"
       ],
       "openPrs": [
         "3365",
-        "3378"
+        "3378",
+        "3380"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2、#3378 codex/129-2-deliver-split-tab-v2。此前修复 Goals 在窄屏隔离框标题和状态重叠。Goals 主区的完整迁移、其他插件和宿主旧路径清理仍在交付。",
+      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2、#3378 codex/129-2-deliver-split-tab-v2、#3380 codex/129-2-deliver-goals-return。此前修复 Goals 在窄屏隔离框标题和状态重叠。Goals 主区的完整迁移、其他插件和宿主旧路径清理仍在交付。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

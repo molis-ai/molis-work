@@ -33,7 +33,7 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
   const text = "交付时先说明已经验证的结果";
   await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1
     ? { name: "suggest-memory", input: { text, scope: "personal", why: "交付习惯", applies: "交付时" } }
-    : "建议等待你决定。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+    : "建议等待你决定。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID() });
   await untilSetup(async () => {
     const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });

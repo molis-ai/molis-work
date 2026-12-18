@@ -15,7 +15,7 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryClassRestriction } from "@molis-ai/molis-work-contracts/services/memory";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 

@@ -5,7 +5,7 @@ import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { asideReply } from "./ending-review.js";
+import { asideReply } from "./background-calls.js";
 import { systemTextOf } from "./prompt-body.js";
 
 /** The request body an Anthropic-compatible model receives. */

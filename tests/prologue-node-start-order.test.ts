@@ -1,7 +1,7 @@
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
-import { attachStartedRound, createConversationBoards, createRoundState, createSessionMessages, endedOnPromise, watchRoundFacts, watchRoundLifecycle } from "@molis-ai/molis-work-service-agent-host/testing";
+import { attachStartedRound, createConversationBoards, createRoundState, createSessionMessages, watchReplyIds, watchRoundLifecycle } from "@molis-ai/molis-work-service-agent-host/testing";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -112,9 +112,8 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
       stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, event: string) => releases.push(["graph", event]) },
       conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; },
       ended: async () => { cellReleases++; } } } };
-    const guard = { reader: "person" as const, writing: true, actions: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
-    state.stopGuards.set("holder", guard);
-    watchRoundFacts(state, run, true);
+    state.heldSteps.add("round");
+    watchReplyIds(state, run);
     // A caller withdrawn by the time its round ends: the round's own releases still happen, its letters are left as they were.
     const input = { session_id: "holder", ...(registration === "withdrawn" ? { assertBeforeDispatch() { throw new Error("授权已撤回"); } } : {}) };
     // Stopping and aborting are linked as in the adapter: once the round is aborted (a cancel or a trip), it is stopping.
@@ -139,15 +138,14 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     lifecycle.markReady(); emit(); lifecycle.dispose("cancelled");
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(listeners.size, 0, "CORE-11: lifecycle and round-facts subscriptions detach after terminal event");
+    assert.equal(listeners.size, 0, "CORE-11: lifecycle and reply-id subscriptions detach after terminal event");
     assert.deepEqual(releases, ["lsp", ["reviews", runRef.id], "board", ...(registration === "withdrawn" ? [] : [["graph", type]]), ["surface", end]], `${type} ${registration}`);
     // Only the round's own large output gets the retention window; the stored receipt is never set to expire, so the
     // conversation reads it back after the window as before.
     assert.deepEqual(expired, [[output]], type);
     assert.equal(actionController.signal.aborted, true);
     assert.deepEqual([state.liveSessions.size, state.activeRuns.size, state.runRefs.size, state.actionControllers.size], [0, 0, 0, 0]);
-    if (type === "completed") assert.equal(endedOnPromise(state, "round", "holder"), true, "the completed view consumes its final guard facts");
-    assert.deepEqual([state.roundFacts.size, guard.runs.size], [0, 0]);
+    assert.deepEqual([state.replyIds.size, state.heldSteps.size], [0, 0]);
     assert.equal(letterEvent, projectDirectory && registration !== "withdrawn" ? letterEnd : "delivered", `${type} ${registration}`);
     // The round held its conversation's project cell. One that finished lets go of it once, so whoever queued behind can start;
     // one that was stopped leaves the cell as it was, so what it had in hand waits for the person's next step (S-18, C-09).

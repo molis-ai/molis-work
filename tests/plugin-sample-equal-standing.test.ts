@@ -34,6 +34,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
@@ -45,6 +46,10 @@ const SAMPLE = new URL("../examples/plugin-sample/", import.meta.url);
 const PLUGIN = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 /** The sample's action ids are its own words (`com.example.notes.*`); its identity is the UUID. */
 const id = (name: string) => "com.example.notes." + name;
+
+/** The sample as the loader hands it to the Host: its code with its one prompt body (`readPackagedPrompts`). */
+const loadSample = async (): Promise<PluginDefinition> => ({ ...(await import(new URL("index.mjs", SAMPLE).href)).default,
+  prompt_bodies: { "notes-helper": readFileSync(new URL("prompts/notes-helper.md", SAMPLE), "utf8") } });
 
 function settingsInstallation(html: string) {
   const section = html.match(/<section[^>]+data-dynamic-plugin-settings="[^"]+"[^>]*>/u)?.[0];
@@ -73,7 +78,7 @@ test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes
 });
 
 test("a settings refusal uses only the actual plugin's words or the shared words for its code", { timeout: 60_000 }, async t => {
-  const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
+  const sample = await loadSample();
   const own = "notes.error.result-missing";
   const diagnostic = "Only the project layer is kept";
   let key: string | undefined;
@@ -140,7 +145,7 @@ test("a settings refusal uses only the actual plugin's words or the shared words
 });
 
 test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, never the platform's sentence for its code, on settings writes, pages and fragments", { timeout: 60_000 }, async t => {
-  const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
+  const sample = await loadSample();
   const contribution_id = PLUGIN + ".notes";
   const manifest: PluginManifest = { ...sample.manifest, ui: { ...sample.manifest.ui,
     contributions: [...sample.manifest.ui.contributions, contribution_id],
@@ -148,7 +153,7 @@ test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, neve
     page_routes: [{ route_id: "notes", path: "/sample-notes" }, { route_id: "excerpt", kind: "fragment", path: "/sample-excerpt" }],
   } };
   let code = "actions.plugin_disabled";
-  const definition: PluginDefinition = { manifest, async start(context) {
+  const definition: PluginDefinition = { ...sample, manifest, async start(context) {
     const contribution = await sample.start(context);
     return { ...contribution, views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [],
       surfaces: ["workbench", "excerpt"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" as const })) },
@@ -183,7 +188,7 @@ test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, neve
 });
 
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {
-  const definition = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
+  const definition = await loadSample();
   const words = pluginLocaleReader(definition.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8"));
   const sample = { definition, localePacks: () => words };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [sample] } } });
@@ -488,6 +493,24 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
     });
   }, { pluginId: SIGNED_SANDBOX_ID });
 }
+
+// 62-4A: an ordinary package gives its Agent's run a goal and judges it itself, by declarations alone.
+test("the sample's helper goes on until the sample's own check finds the note, whatever the model says", { timeout: 60_000 }, async t => {
+  const definition = await loadSample();
+  const words = pluginLocaleReader(definition.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8"));
+  const home = await openTestHome(t, { host: { pluginFixtures: { project: [{ definition, localePacks: () => words }] } } });
+  const project = await home.createProject("Sample helper");
+  const model = await connectorAssistantModel(t, home.home, (body, turn) => {
+    if (turn === 1) return "已经写好了。";
+    const write = (body.tools as Array<{ name: string; description: string }>).find(tool => /Write one sample note/.test(tool.description));
+    return turn === 2 ? { name: write!.name, input: { title: "周五前交报名表" } } : "写好了：周五前交报名表。";
+  }, home.withCatalog);
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private", "agent:run"] };
+  const call = async <O>(name: string, input: unknown) => await home.host.actionClient(project.reference).invoke(caller, { capability_id: id(name), provider_id: PLUGIN }, input) as O;
+  assert.equal((await call<{ phase: string }>("helper.run", { request: "记一下周五前交报名表" })).phase, "completed");
+  assert.equal(model.requests.length, 3, "the reply that only claimed the note did not end the run");
+  assert.deepEqual((await call<{ items: Array<{ title: string }> }>("notes.list", {})).items.map(note => note.title), ["周五前交报名表"]);
+});
 
 test("Home dock judges with the joins enabled in each project, across install and disable", sandboxTimeout, async t => {
   const evaluations: { keys: string[]; hash: string }[] = [];

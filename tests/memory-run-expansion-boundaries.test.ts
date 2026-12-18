@@ -14,20 +14,17 @@ import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { CODING_SESSION_TITLE_ANSWER, isCodingSessionTitle } from "./fixtures/coding-session-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
-/** Selection, review and session naming run alongside the scripted conversation. */
+/** Selection and session naming run alongside the scripted conversation. */
 function asideResponse(request: Request): Response | undefined {
   const selection = memorySelectionAnswer(request);
   if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
-  const answer = endingReviewAnswer(request, () => [])
-    ?? (isCodingSessionTitle(JSON.stringify(request.system ?? "")) ? CODING_SESSION_TITLE_ANSWER : undefined);
-  return answer === undefined ? undefined : cogniaScriptedResponse(undefined, answer);
+  return isCodingSessionTitle(JSON.stringify(request.system ?? "")) ? cogniaScriptedResponse(undefined, CODING_SESSION_TITLE_ANSWER) : undefined;
 }
 const toolResults = (request: Request) => request.messages.flatMap(message => Array.isArray(message.content) ? message.content.filter(block => block.type === "tool_result") : []);
 function canonical(request: Request): Array<{ memory?: { id: string; scope: string }; text: string }> {

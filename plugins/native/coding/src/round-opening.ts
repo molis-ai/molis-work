@@ -1,4 +1,4 @@
-import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginActionClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
@@ -66,9 +66,7 @@ export async function roundOpening(context: PluginStartContext, actions: PluginA
       })
     : repeat ? stored?.replay?.opening ?? previous!
     : body.reask !== undefined ? { text: QUESTION_REASK.task }
-    : continued_from && previous && typeof body.nudge_reply === "string"
-      ? joinMaterialText(previous, "\n\n", codingData("resume_event", { event: "nudge", previous_reply: body.nudge_reply }))
-      : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
+    : { text: filled(body.task, "coding.field.task", body.command_prompt === true || body.material_notice_offsets !== undefined), ...noticeFields(body.material_notice_offsets) };
   // A reask is a single operation. A later answer or wake takes up the session, not the old reask event or its draft.
   const eventOnly = body.resumes !== undefined && body.origin_task === undefined;
   const origin = eventOnly || check || body.reask !== undefined ? opening : previous ?? (body.resumes && typeof body.origin_task === "string"

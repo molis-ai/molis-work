@@ -8,7 +8,7 @@ import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.j
 type Board = ReturnType<Runtime["boards"]["get"]>;
 type Node = Board["nodes"][number];
 
-/** One board per conversation, one per project, opened by key: the same key opens the same board, across restarts. */
+/** One board per conversation, one per project, opened by key: the same key opens the same board, across restarts. The session is the conversation's first. */
 export const conversationBoardKey = (session: string) => `molis-conversation:${session}`;
 export const projectBoardKey = (project: string) => `molis-project:${project}`;
 const CONVERSATION = "molis-conversation:", PROJECT = "molis-project:";
@@ -129,8 +129,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     if (!saved) throw agentErrors.session_unknown("Cannot load the session for its task board", { key: "workbench.agent-host.error.board-unavailable" });
     return saved;
   };
-  const conversation = async (session: string) => open(conversationBoardKey(session), CONVERSATION_KEEP_FINISHED,
-    { kind: "conversation", session, project: (await indexOf(session)).owner.project_id });
+  const conversation = async (session: string) => {
+    const saved = await indexOf(session);
+    return open(conversationBoardKey(saved.conversation ?? session), CONVERSATION_KEEP_FINISHED, { kind: "conversation", session, project: saved.owner.project_id });
+  };
   const projectBoard = (project: string) => open(projectBoardKey(project), 0, { kind: "project", project });
   const unfinished = (board: Board) => board.nodes.some(node => !ENDED_CELL.includes(node.state));
   /** Conversations being ended: what they had in hand is dropped, not done, whoever syncs their project cell meanwhile. */
@@ -336,6 +338,19 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       return handed ?? { board: ref.id };
     },
     async read(session: string): Promise<Board> { return runtime.boards.get(await conversation(session)); },
+    /** The conversation goes on in `to`: from now its board, what its rounds cover and who queued behind it are that session's. */
+    async moved(from: string, to: string): Promise<void> {
+      const saved = await indexOf(to), ref = await conversation(to), project = saved.owner.project_id;
+      owners.set(ref.id, { kind: "conversation", session: to, project });
+      await serial(project, async () => {
+        const held = await scopesOf(project), scope = held[from];
+        if (!scope) return;
+        held[to] = scope;
+        delete held[from];
+        for (const other of Object.values(held)) if (other.queue?.after === from) other.queue.after = to;
+        await persist(project, held);
+      });
+    },
     /** This conversation's board and its project's board, by id (opaque), for the round's dynamic context. */
     async ids(session: string): Promise<{ conversation: string; project: string }> {
       const saved = await indexOf(session);
@@ -372,7 +387,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
       const saved = await indexOf(session), ref = await conversation(session);
       await runtime.boards.remove(ref);
       owners.delete(ref.id);
-      opening.delete(conversationBoardKey(session));
+      opening.delete(conversationBoardKey(saved.conversation ?? session));
       await serial(saved.owner.project_id, async () => {
         const held = await scopesOf(saved.owner.project_id);
         if (held[session]) {
@@ -405,11 +420,12 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
           continue;
         }
         if (!key.startsWith(CONVERSATION)) continue;
-        const session = key.slice(CONVERSATION.length), saved = await index.read(session).catch(() => undefined);
+        let saved = await index.read(key.slice(CONVERSATION.length)).catch(() => undefined);
+        while (saved?.continued_by) saved = await index.read(saved.continued_by).catch(() => undefined);
         if (!saved) continue;
-        owners.set(ref.id, { kind: "conversation", session, project: saved.owner.project_id });
+        owners.set(ref.id, { kind: "conversation", session: saved.ref.id, project: saved.owner.project_id });
         opening.set(key, Promise.resolve(ref));
-        try { await project.sync(saved.owner.project_id, session); }
+        try { await project.sync(saved.owner.project_id, saved.ref.id); }
         catch (error) {
           const code = codeOf(error);
           resyncFailures.push({ board: ref.id, error: typeof code === "string" ? code : "Board resync failed" });

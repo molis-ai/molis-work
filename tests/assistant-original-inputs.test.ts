@@ -33,7 +33,7 @@ test("MEM-35: protected Assistant input is available to the first real remember 
     assert.equal(current.store.list(LOCAL_PERSON_ACTOR_ID).flatMap(work => current.store.rounds(work.work_id)).length, 0, "the App has not recorded a display round yet");
     assert.equal(typeof toolField(body.messages, "memory_id"), "string", "the actual tool obtained canonical words and saved memory");
     observed = true; release(); return "已按你的原话记住。";
-  }, undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const before = Date.now();
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text, request_id: inputId });
   await finished(home, sent.work.work_id); assert.equal(observed, true);
@@ -57,7 +57,7 @@ test("MEM-35: protected Assistant input is available to the first real remember 
 
 test("MEM-35: absent Host proof and page text still run without a personal original; business fields cannot forge the original", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), current = await owner(home);
-  await connectorAssistantModel(t, home.home, () => "已读。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  await connectorAssistantModel(t, home.home, () => "已读。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const unknown = await current.service.send({ text: "未证明作者的输入", request_id: randomUUID() }, {});
   await finished(home, unknown.work.work_id);
   assert.ok(unknown.run_id);
@@ -92,7 +92,7 @@ test("one-round folder writes require approval, read-only refuses the change and
     if (turn === 1 || turn === 4) return { name: "read", input: { path: "programme.txt" } };
     if (turn === 2 || turn === 5 || turn === 7) return { name: "write", input: { path: "programme.txt", text: turn === 2 ? "Sunday" : "Monday" } };
     return "Done.";
-  }, undefined, home.withCatalog);
+  }, home.withCatalog);
   const sent = await home.web.post<AssistantSendResult>(api + "/assistant/send", { text: "Move the screening", request_id: randomUUID(), workspace_id });
   const path = api + "/assistant/works/" + sent.work.work_id;
   const settled = () => untilSetup(async () => {

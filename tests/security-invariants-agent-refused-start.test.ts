@@ -290,7 +290,7 @@ test("S-18 C-09 on the Runtime's own write path (the adapter's own Runtime, over
   // The Runtime the adapter builds (`createNodeRuntime`, prologue-node.ts): given the effects, it runs on their `runtimeHost` and `storageGuard`.
   const none = () => undefined;
   const runtime: TestRuntime = await createNodeRuntime({ app } as never, effects, async () => {}, none, { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never,
-    new Set() as never, { current: none } as never, () => false, () => false) as never;
+    new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const })) as never;
   const stored = async () => {
     const records = (await nodeHost.storage.list({ kind: `${app.appId}~taskboards` })).records.filter((record: { tombstoned?: boolean; hasSecureBody?: boolean }) => !record.tombstoned && record.hasSecureBody);
     return (await Promise.all(records.map((record: { kind: string; id: string }) => nodeHost.storage.readSecure(record)))).map(bytes => new TextDecoder().decode(bytes));

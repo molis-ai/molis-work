@@ -4,7 +4,8 @@ import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF } from "../coordination-prompts.js";
+import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, GOAL_OPEN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF, hostNote } from "../coordination-prompts.js";
+import { goalOf } from "./prologue-goals.js";
 import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
@@ -62,8 +63,8 @@ import type { createPrologueWaits } from "./prologue-waits.js";
 import { prologuePhaseOf, type PrologueEvent, type PrologueUsageReceipt } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
 import { prologueToolName, sameRef, stageInstructions, stageTextResource, type DispatchGuards, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
-import { SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
-import { ensureStopGuard, guardRound, watchRoundFacts } from "./prologue-stop-guard.js";
+import { latestPlan, SESSION_INDEX_SCHEMA, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
+import { watchReplyIds } from "./prologue-reply-ids.js";
 import { roundMcp, type RoundMcp } from "./prologue-round-mcp.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { bindWorkDelegation, type PrologueWorkDelegation } from "./prologue-delegations.js";
@@ -76,7 +77,7 @@ import { dimensionTags } from "./prologue-memory-values.js";
 
 /**
  * Starting one round on the Prologue runtime (W4-06 moved `startAgentRun` here from the Node composition, in stages):
- * the round's folder is checked against the frozen grant, the round's gateway, stop check, child roles, materials, surface and
+ * the round's folder is checked against the frozen grant, the round's gateway, child roles, materials, surface and
  * Character are put together, its intent is saved before the SDK can dispatch anything, then the run is started and
  * handed back with its controls.
  */
@@ -184,7 +185,7 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
   // step a person inserted, skipped or reordered — rather than starting over.
   let stepBoard: PlanPlace | undefined;
   if (plan && continued) stepBoard = await stepBoards.resume({ session_id: input.session_id, run_id: continued });
-  else if (plan) stepBoard = await stepBoards.admit(plan, session.ref, index.attempts.reduce((top, attempt) => Math.max(top, attempt.plan_revision ?? 0), 0) + 1);
+  else if (plan) stepBoard = await stepBoards.admit(plan, session.ref, latestPlan(index) + 1);
   // A round without a plan of its own still starts knowing where the conversation's unfinished plan stands.
   const earlierAttempt = plan ? undefined : [...index.attempts].reverse().find(attempt => attempt.plan_revision !== undefined && attempt.frozen.execution_plan);
   const earlier = earlierAttempt ? placeOf(earlierAttempt, await conversationBoards.open(session.ref.id)) : undefined;
@@ -203,6 +204,12 @@ async function roundMaterials(deps: RunDeps, input: PrologueStartInput, index: S
     const ids = await conversationBoards.ids(session.ref.id);
     input.selectPrompt?.(BOARD_IDS);
     blocks.push({ text: fillPrompt(BOARD_IDS.body, { conversation: ids.conversation, project: ids.project }), label: "agent-boards" });
+  }
+  const goal = onBoard && !index.parent_run ? goalOf(await session.objective()) : undefined;
+  if (goal?.state === "open") {
+    input.selectPrompt?.(GOAL_OPEN);
+    input.selectPrompt?.(MATERIALS_NOTICE);
+    blocks.push({ text: hostNote(GOAL_OPEN, { source: "goal", goal: goal.description }), label: "agent-goal" });
   }
   const project = index.owner.project_id;
   const projectDirectory = !index.parent_run ? input.root_path : undefined;
@@ -434,9 +441,9 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     if (childController) {
       state.childActionControllers.delete(observed.childSession.ref.id);
       state.actionControllers.set(observed.run.ref.id, childController);
-      const guard = state.stopGuards.get(observed.childSession.ref.id);
-      if (guard) guard.task = caller;
-      watchRoundFacts(state, observed.run);
+      const scope = state.replyScopes.get(observed.childSession.ref.id);
+      if (scope) scope.task = caller;
+      watchReplyIds(state, observed.run);
       let controllerDone = false;
       let unsubController: (() => void) | undefined;
       unsubController = observed.run.subscribe(event => {
@@ -647,7 +654,7 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
         const ref = state.reviewEffects.get(`prologue:${id}`);
         if (!ref) throw agentErrors.review_not_permitted("Original authorized operation unavailable", { key: "workbench.agent-review.owner-unreadable" });
         at.exactPermissions.set(id, { ref, control });
-      } } : {}), mcp: at.mcp,
+      } } : {}), mcp: at.mcp, signal: at.actionController.signal, ...(input.goal_check ? { checkGoal: input.goal_check } : {}),
     assertAuthority, steer: steerNotice(deps.index, input.session_id, started.control, assertAuthority) });
   if (at.stepBoard) deps.stepBoards.follow(at.stepBoard, { session_id: session.ref.id, run_id: started.run.ref.id });
   // A main round is live in its conversation until it ends, and what it covers is its conversation's scope; a subtask's is its parent's.
@@ -677,7 +684,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   const current = end !== "stopped" && authorized;
   actionController.abort(); state.actionControllers.delete(started.run.ref.id); state.dispatchChecks.delete(started.run.ref.id); state.activeRuns.delete(started.run.ref.id);
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
-  state.childAdmissions.delete(started.run.ref.id);
+  state.childAdmissions.delete(started.run.ref.id); state.heldSteps.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
   // A step's end is reported, and the work that delegated it woken, only while the caller is still authorized (`C-09`, `ai-05`).
   // The one exception (S-subtask-stop-record, user 2026-12-09): a round that ended stopped because the person ended its work
@@ -1008,7 +1015,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       assertCurrent: () => { if (!accepted) requireSynchronous(input.assertBeforeStart?.(), "Final authorization check must be synchronous"); assertDispatchCurrent(); },
       beforeEffect: async () => { if (accepted) return dispatchGuard.beforeEffect(); await input.beforeStart?.(); surfaceControl.assertCurrent(); },
     };
-    ensureStopGuard(runtime, state, input.session_id);
     const resolveCheck = await roundChecks(deps, input, index);
     const bindActions = !reach.bare && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
     // The gateway also declares, on its capability tools, the capabilities this round has found (prologue-gateway-declared.ts).
@@ -1121,15 +1127,11 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const { attemptIndex, abandon, recordMaterials } = await recordAttempt(deps, input, { ...input.provenance, task: input.task, ...(root ? { root_ref: root.ref } : {}),
       ...(input.model_selection ? { model_selection: structuredClone(input.model_selection) } : {}),
       frozen_model: structuredClone(input.model),
-      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
+      ...(materials.stepBoard ? { plan_revision: materials.stepBoard.revision } : {}), ...(binding?.requestKey ? { by_itself: true as const } : {}), ...(childRoles.size ? { subagent_roles: [...childRoles], subagent_roots: childRoots } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) });
-    // The stop check follows this round; its ending review, when the round's owner gave one, runs with the owner's
-    // instructions on the round's own model, behind the same pre-dispatch check.
-    const dispatchSide = <T>(kind: "compaction" | "ending_review", send: () => Promise<T>) =>
-      deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen[kind]!.prompt_id) }, send);
-    const reviewCache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
-    guardRound(state, input, reach.actions, input.ending_review ? { instructions: input.ending_review.prompt, protocol: input.model.protocol, endpoint: input.model.endpoint,
-      model: input.model.model, credentialRef, ...reviewCache, dispatch: operation => dispatchSide("ending_review", operation) } : undefined, actionController.signal);
+    const dispatchCompaction = <T>(send: () => Promise<T>) =>
+      deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
+    state.replyScopes.set(input.session_id, { actions: reach.actions, reader: input.action_gateway?.client.reader ?? "person", task: input.task });
     const compactionConnection: CompactionConnection = { current: {
       protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef } };
     // A new Run owns its dispatch scope. A callback from a completed Run may have asked for this start.
@@ -1140,7 +1142,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         ...(resolveCheck ? { resolveCheck } : {}),
       });
       const compact = config.compactor;
-      return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchSide("compaction", () => compact(request)) } : config);
+      return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchCompaction(() => compact(request)) } : config);
     };
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
       deps.dispatchGuards.run(dispatchGuard, async () => {
@@ -1189,7 +1191,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         }
       });
     }
-    watchRoundFacts(state, started.run, true);
+    watchReplyIds(state, started.run);
     // Every child this round dispatches is let out only after the round's own check passes again (the Runtime asks).
     state.dispatchChecks.set(started.run.ref.id, prepareDispatch);
     if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {

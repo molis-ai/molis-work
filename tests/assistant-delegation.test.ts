@@ -23,7 +23,7 @@ import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai
 import { homePrompts, installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { roundParts, roundEvent } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -142,7 +142,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
       assert.ok(JSON.stringify(body.messages).includes(answer), "the parent receives the child's complete reply after compaction");
       return reply(undefined, "子任务已整理出三条要点。"); },
   ];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const selection = compactionAnswer(body, answer);
     if (selection !== undefined) return reply(undefined, selection);
@@ -233,7 +233,7 @@ test("a sub-task reports to the work that handed it over: its report keeps ident
     () => reply({ name: "check-delegated-work", input: { wait_seconds: 20 } }),
     () => reply(undefined, "我用 check-delegated-work 看过了。"),
   ];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests++; return reply(undefined, "用 find-capabilities 查过了：这里能新建待办。"); }
     return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
@@ -251,7 +251,6 @@ test("a sub-task reports to the work that handed it over: its report keeps ident
     const child = await service.read(done.delegated![0]!.work_id);
     assert.equal(child.work.state, "completed");
     assert.equal(childRequests, 1, "the sub-task's report went back as it was");
-    assert.deepEqual(child.rounds[0]!.activity.filter(item => item.verb === "auto-continue"), []);
     assert.equal(parentStep, 3, "D-61 / D18: parent reply is sanitized inline without denying or burning a rewrite turn");
     const parentReply = done.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)?.text ?? "";
     assert.doesNotMatch(parentReply, /check-delegated-work/, "leaked tool identifier is redacted inline");
@@ -264,7 +263,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const requests: Array<{ system: string; messages: string }> = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push({ system: JSON.stringify(body.system ?? ""), messages: JSON.stringify(body.messages) });
     return reply(undefined, "这一部分做完了。");
@@ -313,7 +312,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
   ];
   let releaseChild!: () => void;
   const childHeld = new Promise<void>(resolve => { releaseChild = resolve; });
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") {
       // A model request that takes its time, and gives up when the run is stopped (as a real one does).
@@ -358,7 +357,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
   ];
   let releaseChild!: () => void;
   const childHeld = new Promise<void>(resolve => { releaseChild = resolve; });
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const text = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(text);
     if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") {
@@ -432,7 +431,7 @@ async function delegationFixture(t: import("node:test").TestContext, parentScrip
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   let parentStep = 0, childRound = 0; const parentBodies: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (isChild ? isChild(body) : roundEvent(JSON.stringify(body.messages))?.source === "delegation") return child(childRound++, init.signal);
     parentBodies.push(JSON.stringify(body));

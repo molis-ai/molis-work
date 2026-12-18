@@ -41,11 +41,24 @@ export interface SessionIndex {
   ref: ExactRef<"session">;
   title: string;
   owner: PrologueRestoredSession["owner"];
+  /** A conversation that went on in a fresh session: the session it began in (its board's key names that one), and those before and after this one. */
+  conversation?: string;
+  continues?: string;
+  continued_by?: string;
+  /**
+   * The conversation this one branched off, the finished round it branched after (absent: after all of them), and the rounds the runtime
+   * carried over with it: those are its history, not rounds this session started.
+   */
+  forked_from?: { session: string; run?: string; inherited: string[] };
+  /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
+  earlier_plan?: number;
+  /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
+  step_pause_mode?: "ask_before_next_step";
   /** Exact effect identities from this successor's SDK receipt, including any inherited from earlier sessions. */
   handoff_effects?: string[];
   /** Frozen intent and display times only; streamed output stays in the SDK ledger. */
   attempts: Array<PrologueStartInput["provenance"] & { refused?: { code: string; at: string }; /** The revision of the confirmed plan this round admitted or continued: its cells' ids carry it (prologue-confirmed-plan.ts). */
-    plan_revision?: number; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
+    plan_revision?: number; /** A wait that ended started this round, not the person. */ by_itself?: true; task: string; subagent_errors?: Record<string, string>; subagent_roots?: PrologueSubagentRoot[]; subagent_roles?: Array<[string, NonNullable<PrologueStartInput["subagents"]>[number]]>; run_id?: string; stop_intent?: "stopped" | "cancelled"; stop_reason?: string; stop_category?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStopCategory; root_ref?: ExactRef<"authorized-root">; timing?: PrologueRunTiming; desktop_target?: string;
     /** The first occurrence owns text; later attempts refer to that immutable input in this same Session. */
     original_input?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInput;
     original_input_ref?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentOriginalInputRef;
@@ -95,6 +108,13 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
 }
+
+/** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
+export const claimsRun = (index: Pick<SessionIndex, "attempts" | "forked_from">, runId: string) =>
+  index.attempts.some(attempt => attempt.run_id === runId) || Boolean(index.forked_from?.inherited.includes(runId));
+
+export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan">) =>
+  index.attempts.reduce((top, attempt) => Math.max(top, attempt.plan_revision ?? 0), index.earlier_plan ?? 0);
 
 /** Two sessions have one owner: the same project, plugin, installation and person. */
 export function sameSessionOwner(a: SessionIndex["owner"], b: SessionIndex["owner"]): boolean {

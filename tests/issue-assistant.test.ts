@@ -13,7 +13,7 @@ import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-wor
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { ISSUES_PLUGIN_ID, issuesActions, issuesSkills, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import { compactionAnswer } from "./fixtures/compaction.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 

@@ -325,7 +325,7 @@ test("ACC-10 A plugin's background reader can query the project but cannot execu
     if (turn === 1) return { name: "read-capability", input: { provider_id, capability_id: lookup.capability_id, input: {} } };
     if (turn === 2) return { name: "change-capability", input: { provider_id, capability_id: save.capability_id, input: { text: "blocked" } } };
     return "Read the project note.";
-  }, undefined, home.withCatalog);
+  }, home.withCatalog);
   const result = await home.host.actionClient(project.reference).invoke(caller,
     { provider_id, capability_id: launch.capability_id }, {}) as PluginAgentRunResult;
   assert.partialDeepStrictEqual(result, { phase: "completed", text: "Read the project note." });

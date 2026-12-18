@@ -28,8 +28,7 @@ const goesOnOnce = async (t: TestContext, f: Checks, before: Awaited<ReturnType<
   assert.equal((await f.wake("继续", extra)).length, 1, "told once, one round goes on");
   const after = await f.spent(), asked = f.requests.slice(sent);
   assert.equal(after.runs, before.runs + 1, "the Session gained one Run");
-  // The round asks the model once. Its plain reply carries no structured write-claim signal, so no ending review is sent (D-61 / D18).
-  assert.equal(asked.length, 1, "one request for the round that went on, and no ending review");
+  assert.equal(asked.length, 1, "one request for the round that went on");
   const messages = JSON.parse(asked[0]!) as { content: unknown }[];
   const wake = messages.map(message => JSON.stringify(message.content)).findLast(text => text.includes(wait.wait_id));
   assert.ok(wake, "the resumed round receives the registered wait id");

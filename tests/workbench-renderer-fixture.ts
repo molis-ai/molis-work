@@ -26,7 +26,7 @@ export const { renderMolisWorkProjectIndex, renderMolisWorkSettings, renderMolis
 
 /** Legacy test fixtures supply facts directly; only the owners convert these into UI models or HTML. */
 type FixtureGoalListItem = { goal: { goal_id: string; title: string } };
-function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readonly FixtureGoalListItem[]; archived_goals: readonly FixtureGoalListItem[]; trashed_goals: readonly FixtureGoalListItem[] }> & { feed?: FeedSnapshot; feed_source_catalog?: FeedStageData["source_catalog"]; feed_connector_auth?: FeedStageData["connector_auth"] }): MolisWorkWebView {
+export function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readonly FixtureGoalListItem[]; archived_goals: readonly FixtureGoalListItem[]; trashed_goals: readonly FixtureGoalListItem[] }> & { feed?: FeedSnapshot; feed_source_catalog?: FeedStageData["source_catalog"]; feed_connector_auth?: FeedStageData["connector_auth"] }): MolisWorkWebView {
   const facts = view.feed ?? { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] };
   const { attention_entries, feed_items, ...snapshot } = facts;
   const gmail = gmailIntegrationManifest.integrations[0];

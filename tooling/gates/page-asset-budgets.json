@@ -15,6 +15,7 @@
       "maxBytes": 750000,
       "assets": [
         "/assets/molis-work-arrival.css",
+        "/assets/molis-work-arrival.js",
         "/assets/molis-work-chooser-search.js",
         "/assets/ui-skin/folio-1.css"
       ]
@@ -29,6 +30,7 @@
         "/assets/molis-work-kit.js",
         "/assets/molis-work-assistant-subtasks.js",
         "/assets/molis-work-work-records.js",
+        "/assets/molis-work-evaluation.js",
         "/assets/ui-skin/folio-1.css"
       ]
     },

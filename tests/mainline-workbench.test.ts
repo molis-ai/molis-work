@@ -17,7 +17,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { reply } from "./fixtures/fixture-replies.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -55,7 +55,7 @@ async function assistantFixture(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "molis-mainline-assistant-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews((text) => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles((text) => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply(undefined, "收到，按当前事项推进。");
   }));

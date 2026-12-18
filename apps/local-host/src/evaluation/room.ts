@@ -3,12 +3,13 @@ import {
   LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionProviderRegistration, type ActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantPendingReview, AssistantRound } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EvaluationAnswerEnd, EvaluationRecordedAnswer, EvaluationRecordedCapability, EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
-import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type CollectedWork, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, type EvaluationBenchResult } from "@molis-ai/molis-work-service-evaluation";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
 import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "../model-provider-store.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "../project-host.js";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, type MolisWorkLocalHostOptions } from "../project-host.js";
 import { projectActionAvailability } from "../project-action-availability.js";
 import { MolisWorkProjectCatalog } from "../project-catalog.js";
 import { ensureSystemAgentService } from "../system-agent-service.js";
@@ -33,8 +34,8 @@ const IN_THE_ROOM: ReadonlySet<string> = new Set(["tool-operation", "operation",
  * of) is refused when it is called, unless the question answers it from what it holds: whatever the Assistant was allowed, nothing leaves.
  */
 class RoomHost extends MolisWorkLocalHost {
-  /** `provider:capability` of each action the question answers itself. Another action of the same provider is checked like any other. */
-  readonly answered = new Set<string>();
+  /** `answered`: `provider:capability` of each action the question answers itself. Another action of the same provider is checked like any other. */
+  constructor(options: MolisWorkLocalHostOptions, readonly answered: Set<string>) { super(options); }
 
   override actionClient(...args: Parameters<MolisWorkLocalHost["actionClient"]>): ReturnType<MolisWorkLocalHost["actionClient"]> {
     const client = super.actionClient(...args), answered = this.answered;
@@ -79,6 +80,11 @@ function recordedAnswers(capability: EvaluationRecordedCapability): (input: unkn
   };
 }
 
+/**
+ * The providers that answered the question's calls then, one per provider, each answering from what the question holds. They stand in for
+ * plugins: registered as plugins, two of them may offer an action of the same name, as two plugins may (a system provider's name is the
+ * platform's alone).
+ */
 function recordedProviders(capabilities: readonly EvaluationRecordedCapability[], project_id: string): readonly ActionProviderRegistration[] {
   const byProvider = new Map<string, EvaluationRecordedCapability[]>();
   for (const capability of capabilities) byProvider.set(capability.provider_id, [...byProvider.get(capability.provider_id) ?? [], capability]);
@@ -93,18 +99,15 @@ function recordedProviders(capabilities: readonly EvaluationRecordedCapability[]
         return answer(input);
       }) };
     });
-    return { provider: { provider_id, title: group[0]!.provider_title, kind: "system" as const, project_id }, definitions: bound.map(item => item.definition), handlers: bound.map(item => item.handler) };
+    return { provider: { provider_id, title: group[0]!.provider_title, kind: "plugin" as const, project_id }, definitions: bound.map(item => item.definition), handlers: bound.map(item => item.handler) };
   });
 }
 
 /**
- * Whether a round that failed did so on the model: no request was made, or the last one got no answer. Anything else failed in the Assistant's own
- * work after the model had answered, and that is the answer to be scored.
+ * A round that stopped on the model, as the Host classed it: the provider failed the call, or gave nothing in time. Any other stop is the
+ * Assistant's own, and what it left is the answer to be scored.
  */
-function modelLetDown(work: CollectedWork): boolean {
-  const last = work.records.filter(record => record.fact === "agent.model_request").sort((a, b) => a.seq - b.seq).at(-1);
-  return !last || last.outcome === "failed" || last.outcome === "unknown";
-}
+const ON_THE_MODEL: ReadonlySet<AgentStopCategory> = new Set(["model-failed", "model-idle"]);
 
 const replyOf = (round: AssistantRound | undefined): string => round ? [
   ...round.turns.filter(turn => turn.kind === "assistant" && turn.text.trim()).map(turn => turn.text.trim()),
@@ -120,11 +123,26 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
   const task = sample.task!;
   installHostUiText();
   let withCatalog!: LocalWebCatalogRunner;
+  // A platform action the question holds answers of keeps its place: the platform's own, answering with them (`recordedAnswer`). It is known
+  // by its name, which is the platform's alone; a recording under the platform's own provider comes first.
+  const answered = new Set<string>(), inPlace = new Map<string, (input: unknown) => unknown>();
+  const recordedAnswer: MolisWorkLocalHostOptions["recordedAnswer"] = (provider, definition) => {
+    const held = (task.capabilities ?? []).filter(capability => capability.capability_id === definition.capability_id);
+    const capability = held.find(one => one.provider_id === provider.provider_id) ?? held[0];
+    if (!capability) return undefined;
+    const answer = inPlace.get(definition.capability_id) ?? recordedAnswers(capability);
+    inPlace.set(definition.capability_id, answer);
+    answered.add(`${provider.provider_id}:${definition.capability_id}`);
+    return async (input, caller) => {
+      if (definition.action.effect !== "read") await caller.beforeEffect();
+      return answer(input);
+    };
+  };
   const host = new RoomHost({
-    homeDirectory: home,
+    homeDirectory: home, recordedAnswer,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
-  });
+  }, answered);
   try {
     withCatalog = withModel(host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options => MolisWorkProjectCatalog.open(options)).withCatalog), oneModel(model));
     const system = ensureSystemAgentService(host, home, withCatalog);
@@ -138,8 +156,9 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     const reference = await referenceOf(project);
     await host.withProject(reference, () => undefined);
     const registry = host.actionRegistry(reference);
-    // A capability the room has already is refused here (`capability_duplicate`), and the question fails rather than answer with the real one.
-    for (const provider of recordedProviders(task.capabilities ?? [], project)) {
+    // The rest stand in for plugins. One the room has already is refused here (`capability_duplicate`), and the question fails rather than
+    // answer with the real one.
+    for (const provider of recordedProviders((task.capabilities ?? []).filter(capability => !inPlace.has(capability.capability_id)), project)) {
       registry.registerProvider(provider);
       for (const definition of provider.definitions) host.answered.add(`${provider.provider.provider_id}:${definition.capability_id}`);
     }
@@ -180,15 +199,19 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
       ended = await finish(work_id);
       if (ended === "timed_out" || ended === "failed") break;
     }
-    const view = await service.read(work_id!), session_id = view.work.session_id;
+    const view = await service.read(work_id!), session_id = view.work.session_id, last = view.rounds.at(-1);
     const board = session_id ? await system.agentHost.adapter("prologue").conversationBoard?.read({ runtime_id: "prologue", session_id }) : undefined;
+    // Why a round that failed stopped, as the Host classed it where it learned it: kept with the answer, never read from its words.
+    const run = ended === "failed" && session_id && last ? await system.agentHost.adapter("prologue").read({ run_id: last.run_id, session_id }) : undefined;
+    if (run?.stop_category && ON_THE_MODEL.has(run.stop_category)) throw new EvaluationBenchFailure("model_unavailable", `The round stopped on the model: ${run.stop_category}`);
     host.observation!.layer.flush();
     const homeCaller = await host.localPersonContext(undefined, signal);
     const work = await collectTaskWork(host.homeActionClient(), homeCaller, () => host.homeActionClient(), sample, project);
-    if (ended === "failed" && modelLetDown(work)) throw new EvaluationBenchFailure("model_unavailable", view.rounds.at(-1)?.stop_reason ?? "The model gave no answer");
+    const stopped = run?.stop_category ? { stopped: { category: run.stop_category, ...(run.model_failure ? { model_failure: run.model_failure } : {}) } } : {};
     return {
       work, model: { provider_id: model.provider.provider_id, model_id: model.model.model_id, api_format: model.provider.api_format },
-      answer: { reply: replyOf(view.rounds.at(-1)), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })) },
+      answer: { reply: replyOf(last), ended, board: (board?.tasks ?? []).map(({ id, title, state, parent, after }) => ({ id, title, state, ...(parent ? { parent } : {}), ...(after?.length ? { after } : {}) })),
+        ...stopped },
     };
   } finally {
     await host.close();

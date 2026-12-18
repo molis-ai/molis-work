@@ -22,7 +22,7 @@ import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -291,7 +291,7 @@ test("a picture the person brings is kept by the platform's attachments and show
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-images-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));

@@ -39,7 +39,6 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
     "file-change": ["workbench.assistant-process.file-change.bare", "workbench.assistant-process.file-change.started", "workbench.assistant-process.file-change.completed"],
     command: ["workbench.assistant-process.command.bare", "workbench.assistant-process.command.started", "workbench.assistant-process.command.completed"],
     "command-output": ["workbench.assistant-process.command-output.bare", "workbench.assistant-process.command-output.started", "workbench.assistant-process.command-output.completed"],
-    "auto-continue": ["workbench.assistant-process.auto-continue.bare", "workbench.assistant-process.auto-continue.started", "workbench.assistant-process.auto-continue.completed"],
     compact: ["workbench.assistant-process.compact.bare", "workbench.assistant-process.compact.started", "workbench.assistant-process.compact.completed"],
     "browser-list": ["workbench.assistant-process.browser-list.bare", "workbench.assistant-process.browser-list.started", "workbench.assistant-process.browser-list.completed"],
     "browser-look": ["workbench.assistant-process.browser-look.bare", "workbench.assistant-process.browser-look.started", "workbench.assistant-process.browser-look.completed"],
@@ -47,7 +46,6 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
     "computer-list": ["workbench.assistant-process.computer-list.bare", "workbench.assistant-process.computer-list.started", "workbench.assistant-process.computer-list.completed"],
     "computer-look": ["workbench.assistant-process.computer-look.bare", "workbench.assistant-process.computer-look.started", "workbench.assistant-process.computer-look.completed"],
     "computer-act": ["workbench.assistant-process.computer-act.bare", "workbench.assistant-process.computer-act.started", "workbench.assistant-process.computer-act.completed"],
-    "ended-on-promise": ["workbench.assistant-process.ended-on-promise.bare", "workbench.assistant-process.ended-on-promise.started", "workbench.assistant-process.ended-on-promise.completed"],
     approval: ["workbench.assistant-process.approval.bare", "workbench.assistant-process.approval.started", "workbench.assistant-process.approval.completed"],
   };
   const REASONS = { "not-authorized": "workbench.assistant-process.not-authorized-nothing-done", declined: "workbench.assistant-process.declined-nothing-done", interrupted: "workbench.assistant-process.turn-stopped-did-not-run", unavailable: "workbench.assistant-process.switched-off-no-longer-available-nothing-done" };
@@ -55,7 +53,7 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
   const VERB_GLYPH: Record<string, string> = { lookup: "search", "lookup-tools": "search", "file-search": "search", read: "note", "file-read": "file", "file-list": "list", change: "edit",
     "file-change": "code", command: "terminal", "command-output": "terminal", ask: "question", todo: "list", suggest: "zap", delegate: "workflow", "delegate-check": "workflow",
     "delegate-follow-up": "workflow", "delegate-stop": "workflow", deliver: "list", "memory-keep": "sparkles", "memory-list": "sparkles", "memory-forget": "sparkles", "memory-erase": "sparkles", "memory-suggest": "sparkles",
-    "auto-continue": "refresh", compact: "refresh", "browser-list": "globe", "browser-look": "globe", "browser-act": "globe", "computer-list": "system", "computer-look": "system", "computer-act": "system", "ended-on-promise": "alert", approval: "alert" };
+    compact: "refresh", "browser-list": "globe", "browser-look": "globe", "browser-act": "globe", "computer-list": "system", "computer-look": "system", "computer-act": "system", approval: "alert" };
   const verbGlyph = (item: AssistantActivity) => item.state === "started" ? spinner() : item.state === "failed" || item.state === "unknown" ? spinner(item.state === "failed" ? "failed" : "verify") : glyph(VERB_GLYPH[item.verb] || "circle");
   // form: 0 bare, 1 under way, 2 done. A line starts with its verb, so it starts with a capital where the language has them.
   // A step with no word of its own (a runtime tool, an MCP tool, a step the runtime adds) is said plainly, never by its internal name.

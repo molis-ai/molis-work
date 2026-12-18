@@ -317,14 +317,14 @@ const ROUTES: RouteMaker[] = [
         // Only the activation's own wake loop can supply a stored origin or a wait outcome.
         if (body.resumes !== undefined)
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
-        if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from || body.nudge_reply !== undefined
+        if (body.rerun_check !== undefined && (typeof body.rerun_check !== "string" || !body.rerun_check || !body.continued_from
           || body.reask !== undefined || body.plan_revision !== undefined || body.continue_plan_of !== undefined
           || body.task !== undefined || body.material_notice_offsets !== undefined || body.wait_for !== undefined
           || body.executor_material !== undefined || body.resume_answer !== undefined))
           throw codingErrors.invalid("Session has no run to verify", { key: "coding.server.no-run-record" });
         // A skill redo takes its request entirely from one existing round. Never combine it with a different operation.
         if (body.repeat_run_id !== undefined && ["wait_for", "continued_from", "continue_plan_of", "plan_revision", "plan_version_uuid",
-          "origin_task", "reask", "nudge_reply", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
+          "origin_task", "reask", "rerun_check", "resume_answer", "executor_material", "images"].some(key => body[key] !== undefined))
           throw codingErrors.invalid("Cannot replay the original round", { key: "coding.turn.redo-unavailable" });
         // A runtime without a task graph can still run a normal round. A saved wait always needs a live answer.
         const wait = await a.waits.openWaitOf(record).catch(error => {

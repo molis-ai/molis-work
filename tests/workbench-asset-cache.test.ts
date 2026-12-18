@@ -48,8 +48,8 @@ test("W2-18-ASSET-JS-02: Workbench asset cache preserves locale, body, ETag and 
   assert.equal((await fetch(url)).headers.get("etag"), etag); assert.equal(generated, 2);
 });
 
-test("FSS-20 FSS-34 FSS-35: Workbench language assets negotiate gzip and revalidate the selected representation", async t => {
-  const unexpected = () => assert.fail("a language asset never renders another Workbench asset");
+test("FSS-20 FSS-34 FSS-35: Workbench language and arrival scripts negotiate gzip and revalidate the selected representation", async t => {
+  const unexpected = () => assert.fail("a static script never renders another Workbench asset");
   const assets = createLocalWebAssets({ ptyClientFilePath: unexpected, renderer: {
     renderMolisWorkWorkbenchStylesheet: unexpected, renderMolisWorkWorkbenchClientScript: unexpected,
     renderMolisWorkArrivalStylesheet: unexpected, renderMolisWorkSettingsStylesheet: unexpected,
@@ -67,6 +67,21 @@ test("FSS-20 FSS-34 FSS-35: Workbench language assets negotiate gzip and revalid
     for await (const chunk of reply) chunks.push(chunk);
     return { status: reply.statusCode, headers: reply.headers, body: Buffer.concat(chunks) };
   };
+
+  // The arrival script is shared across languages, but its URL is stable across builds.
+  const arrival = "/assets/molis-work-arrival.js";
+  const plain = await read(arrival);
+  const compressed = await read(arrival, { headers: { "accept-encoding": "gzip" } });
+  assert.deepEqual([plain.status, compressed.status], [200, 200]);
+  assert.equal(compressed.headers["content-encoding"], "gzip");
+  assert.deepEqual(gunzipSync(compressed.body), plain.body);
+  assert.ok(compressed.body.length < plain.body.length);
+  assert.ok(plain.headers.etag && compressed.headers.etag);
+  assert.notEqual(plain.headers.etag, compressed.headers.etag);
+  assert.equal(plain.headers["cache-control"], "private, max-age=0, must-revalidate");
+  const cached = await read(arrival, { headers: { "accept-encoding": "gzip", "if-none-match": compressed.headers.etag } });
+  assert.deepEqual([cached.status, cached.headers.vary, cached.body.length], [304, "Accept-Encoding", 0]);
+  assert.equal((await read(arrival, { headers: { "if-none-match": compressed.headers.etag } })).status, 200);
 
   for (const lang of ["zh", "en"]) {
     const page = renderWorkbenchDocument({ lang, title: "Probe", body_html: "" });

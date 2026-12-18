@@ -3,6 +3,7 @@ import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
+import { inboxStageBody } from "./workbench.js";
 import { affectedEntryKeys, patchInboxEntries, replaceInboxStage } from "./refresh.js";
 
 const uiText = globalThis.t;
@@ -28,6 +29,10 @@ function draftRequirements(draft: ComposeDraft): string {
 /** Inbox draws only its own surface. Every late result is fenced by its mount and current selection. */
 export function inboxClient(host: InboxHost): void {
   const { root, scope } = host;
+  const routePrefix = host.route("/").replace(/\/$/u, "");
+  const draw = (page: typeof host.view.initial) => inboxStageBody(page, routePrefix, root.ownerDocument.documentElement.lang);
+  Object.assign(root.dataset, { inboxWorkbench: "", inboxDirectory: "", inboxStageShell: "", expanded: "false", inboxCurrentFilter: "active" });
+  root.innerHTML = draw(host.view.initial);
   const q = <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => within.querySelector<T>(selector);
   const all = <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => [...within.querySelectorAll<T>(selector)];
   const listen = (type: string, listener: EventListener) => { root.addEventListener(type, listener); scope.own(() => root.removeEventListener(type, listener)); };
@@ -154,16 +159,15 @@ export function inboxClient(host: InboxHost): void {
     const signal = event ? AbortSignal.any([event.signal, visibleSignal]) : visibleSignal;
     const load = async () => {
       signal.throwIfAborted();
-      const hasList = Boolean(q("[data-inbox-list]"));
-      const keys = hasList && event?.target?.subjects?.length ? affectedEntryKeys(root, event.target.subjects) : undefined;
+      const keys = event?.target?.subjects?.length ? affectedEntryKeys(root, event.target.subjects) : undefined;
       if (keys && !keys.length) return;
       let apply: () => void;
       try {
         if (keys) {
           const data = await host.invokeAction<InboxStageData>({ capability_id: "inbox.stage.read" }, { entry_keys: keys });
-          apply = () => patchInboxEntries(root, host.route("/").replace(/\/$/u, ""), keys, data);
+          apply = () => patchInboxEntries(root, routePrefix, keys, data);
         } else {
-          const html = await host.view.readDocument({ signal });
+          const html = draw(await host.view.readData({ signal }));
           apply = () => replaceInboxStage(root, html);
         }
       } catch (failure) {
@@ -328,7 +332,6 @@ export function inboxClient(host: InboxHost): void {
       }
     })();
   });
-  let firstRead = true;
   scope.whenVisible(signal => {
     visibleSignal = signal;
     if (composeBusy) {
@@ -337,9 +340,6 @@ export function inboxClient(host: InboxHost): void {
       const status = q("[data-inbox-compose-status]");
       if (status) status.textContent = uiText.text("inbox.client.draft-saved-can-keep-editing-retry");
     }
-    if (firstRead) scope.frame(() => {
-      if (scope.visible && firstRead) { firstRead = false; void refresh().catch(failure => error(failure)); }
-    });
     return () => { change(); releaseOrigin(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); };
   });
   scope.own(() => { reads.abort(); releaseOrigin(); });

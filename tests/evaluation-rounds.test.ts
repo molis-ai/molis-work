@@ -32,7 +32,7 @@ const literalJudge: EvaluationJudge = async ({ text, done, points }) => ({ promp
 
 type Answering = (sample: EvaluationSampleInput, room: string, signal?: AbortSignal) => Promise<{ reply: string; sent?: boolean }>;
 
-function rig(t: TestContext, answering: Answering) {
+function rig(t: TestContext, answering: Answering, judge: EvaluationJudge = literalJudge) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-rounds-"));
   const projects = new Set<string>();
   const env: ObservationEnvironment = { platformVersion: "0.63.0", now: () => new Date(), projectClass: id => projects.has(id) ? "user" : undefined,
@@ -46,7 +46,10 @@ function rig(t: TestContext, answering: Answering) {
   let rooms = 0, modelDown = 0;
   const asked: string[] = [];
   const bench: EvaluationBench = {
-    resolveModel: async choice => ({ provider_id: choice?.provider_id ?? "fixture", model_id: choice?.model_id ?? "fixture-model", provider_name: "Fixture" }),
+    resolveModel: async choice => {
+      if (choice?.provider_id === "gone") throw new ActionError("evaluation_host.model_required", "No such text model", { text_key: "common.error.model-required" });
+      return { provider_id: choice?.provider_id ?? "fixture", model_id: choice?.model_id ?? "fixture-model", provider_name: "Fixture" };
+    },
     do: async ({ sample, signal }) => {
       if (modelDown > 0) { modelDown--; throw new EvaluationBenchFailure("model_unavailable", "down"); }
       const room = `room-${++rooms}`;
@@ -65,7 +68,7 @@ function rig(t: TestContext, answering: Answering) {
       return { work, model: { provider_id: "fixture", model_id: "fixture-model" }, answer: { reply, ended: "finished", board: [] } };
     },
   };
-  const evaluation = new EvaluationService({ home, clientFor: () => service, judge: () => literalJudge, bench: () => bench, person: async signal => person({ signal }), platformVersion: "0.63.0" });
+  const evaluation = new EvaluationService({ home, clientFor: () => service, judge: () => judge, bench: () => bench, person: async signal => person({ signal }), platformVersion: "0.63.0" });
   service.registerProvider(evaluation.provider());
   t.after(async () => { await evaluation.close(); layer.close(); rmSync(home, { recursive: true, force: true }); });
   const call = <O = unknown>(action: Parameters<ActionService["invoke"]>[1], input: unknown) => service.invoke(person(), action, input) as Promise<O>;
@@ -152,6 +155,26 @@ test("63-2a: a model that gives no answer twice in a row stops the round; once i
   fx.failModel(2);
   const twice = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" } })).round_id);
   assert.deepEqual([twice.round.state, twice.round.stopped_by, twice.round.tally], ["stopped", "model_unavailable", { total: 2, passed: 0, failed: 0, unknown: 0 }]);
+});
+
+test("63-2a: a round names the model that judges, refused when it is not set up; a judge's call that fails says what it failed with", async t => {
+  const asked: unknown[] = [];
+  const judging: EvaluationJudge = async (question, caller) => {
+    asked.push(question.model);
+    if (question.text.includes("broken")) throw new Error("The judge's answer is not in the shape asked for");
+    return literalJudge(question, caller);
+  };
+  const fx = rig(t, async sample => ({ reply: sample.sample_id === "own-broken" ? "broken" : "206" }), judging);
+  for (const id of ["own-fine", "own-broken"]) await fx.call(evaluationActions.samplesPut, own(id, `question ${id}`, ["206"]));
+  await assert.rejects(fx.call(evaluationActions.roundsStart, { scope: { kind: "own" }, judge: { model: { provider_id: "gone", model_id: "j" } } }),
+    (error: unknown) => error instanceof ActionError && error.code === "evaluation_host.model_required");
+  const judge = { provider_id: "judge", model_id: "judge-model" };
+  const done = await fx.settled((await fx.call<EvaluationRoundView>(evaluationActions.roundsStart, { scope: { kind: "own" }, judge: { model: judge } })).round_id);
+  assert.deepEqual(asked, [judge, judge]);
+  const broken = done.questions.find(question => question.sample_id === "own-broken")!;
+  assert.deepEqual([broken.verdict, broken.unknown_reasons], ["unknown", ["judge_unavailable"]]);
+  const run = await fx.call<EvaluationRunView>(evaluationActions.runsGet, { run_id: broken.run_ids[0] });
+  assert.equal(run.expectation_results.find(result => result.expectation_id === "answer")?.judge_failure, "The judge's answer is not in the shape asked for");
 });
 
 test("63-2a: a new version of an own question keeps the old scores apart, and deleting it with its runs takes it out of past rounds", async t => {

@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { reply } from "./fixture-replies.js";
-import { answeringEndingReviews } from "./ending-review.js";
+import { answeringTitles } from "./background-calls.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./test-permissions.js";
@@ -31,7 +31,7 @@ export async function handbackFixture(t: TestContext, name: string, children: st
   let parentStep = 0;
   const parentScript = [...children.map(title => () => reply({ name: "delegate-work", input: { title, brief: `起草「${title}」。`, acceptance: "一段话" } })),
     () => reply(undefined, "已交给子任务，它们还在做，做完我再汇总。")];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw), said = JSON.stringify(body.messages);
     if (roundEvent(said)?.source === "delegation") {

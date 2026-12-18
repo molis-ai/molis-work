@@ -138,7 +138,7 @@ export function installDetail(page: TodoPage): void {
     renderWorks(page);
     page.detailHint("");
     page.paintSave();
-    el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach((row) => row.classList.toggle("is-selected", row.dataset.todoRow === item.id));
+    el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach((row) => row.classList.toggle("is-current", row.dataset.todoRow === item.id));
   };
 
   let opening = 0, historyDepth = 0;
@@ -306,7 +306,7 @@ export function installDetail(page: TodoPage): void {
     page.closePop();
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
-    el.rowsEl.querySelectorAll(".is-selected").forEach((row) => row.classList.remove("is-selected"));
+    el.rowsEl.querySelectorAll(".is-current").forEach((row) => row.classList.remove("is-current"));
     page.publishContext();
   };
   page.closeDetail = async () => {

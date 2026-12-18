@@ -1,3 +1,4 @@
+import { inboxFixture, readInboxFrame } from "./fixtures/inbox-frame.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -538,8 +539,8 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(directGoal, /data-goal-stage-chrome/);
     assert.match(desktop, /data-document-pane/);
     assert.match(desktop, /data-desktop-directory="root"/);
-    assert.match(ownerDocument(desktop, "data-inbox-workbench"), /data-inbox-directory/);
-    assert.match(ownerDocument(desktop, "data-inbox-workbench"), /data-inbox-workbench/);
+    assert.doesNotMatch(desktop, /data-inbox-workbench/);
+    assert.match(inboxFixture(view), /data-inbox-list/);
     assert.doesNotMatch(pluginDocuments(desktop).join("\n"), /data-feed-entry-id="decision:/);
     assert.doesNotMatch(pluginDocuments(desktop).join("\n"), /data-feed-detail="decision:/);
     assert.ok(browserMarkup.includes("data-directory-toggle"));
@@ -885,7 +886,7 @@ test("Feed Item actions create one bound Goal and expose its source context to t
     const pageAfterInbox = ownerDocument(htmlAfterInbox, "data-feed-workbench");
     assert.match(pageAfterInbox, /data-feed-entry-id="feed-item-test"[^>]*data-feed-entry-type="feed"/);
     assert.doesNotMatch(pageAfterInbox, /data-feed-entry-id="inbox:/);
-    assert.match(ownerDocument(htmlAfterInbox, "data-inbox-workbench"), /data-inbox-detail="/);
+    assert.match(await readInboxFrame(webFetch, origin, prefix), /data-inbox-detail="/);
 
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-test/promote`, {
       method: "POST",

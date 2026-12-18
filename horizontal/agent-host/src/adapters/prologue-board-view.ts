@@ -31,7 +31,7 @@ function stateOf(node: Node): AgentBoardTaskState {
 export const subtaskTitle = (child: { readonly key: string }) => child.key.slice(child.key.indexOf(".") + 1);
 
 /** The board as a person reads it: only what the board says, with each holder placed relative to this conversation. */
-export function conversationBoardView(runtime: Runtime, board: Board, session: string, plugins: ReadonlyMap<string, string | undefined>,
+export function conversationBoardView(runtime: Runtime, board: Board, session: string, others: ReadonlyMap<string, { readonly plugin?: string; readonly own: boolean }>,
   sessionOf: (board: string) => string | undefined): AgentConversationBoardView {
   const subtasks = runtime.subagents.list();
   const holderOf = (node: Node): AgentBoardHolder | undefined => {
@@ -39,11 +39,11 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
     if (!who) return undefined;
     if (who.kind === "human") return { kind: "person", actor_id: who.id };
     if (who.kind === "character") return { kind: "role", character_id: who.id };
-    if (who.id === session) return { kind: "session", relation: "self", session_id: who.id };
+    const other = others.get(who.id);
+    if (who.id === session || other?.own) return { kind: "session", relation: "self", session_id: who.id };
     const child = subtasks.find(one => one.session.id === who.id);
     if (child) return { kind: "session", relation: "subtask", session_id: who.id, subagent_id: child.ref.id, title: subtaskTitle(child) };
-    const plugin = plugins.get(who.id);
-    return { kind: "session", relation: "conversation", session_id: who.id, ...(plugin ? { plugin_id: plugin } : {}) };
+    return { kind: "session", relation: "conversation", session_id: who.id, ...(other?.plugin ? { plugin_id: other.plugin } : {}) };
   };
   const root = board.nodes.find(node => isWorkRoot(node, session));
   const tasks = board.nodes.filter(node => node !== root).map((node): AgentBoardTask => {
@@ -76,17 +76,23 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
  * with the board as it is now and then on every change to it; a board that cannot be read is reported to `failed`, not shown empty.
  */
 export function conversationBoardPort(runtime: Runtime, boards: ConversationBoards, index: SessionIndexStore) {
-  // The plugin of another conversation a task was handed to: kept once read from the index, it never changes. A failed read is tried again.
-  const plugins = new Map<string, string | undefined>();
+  // Whose another session holding a task is: kept once read from the index, it never changes. A failed read is tried again.
+  const known = new Map<string, { plugin?: string; conversation: string }>();
   const read = async (session: string): Promise<AgentConversationBoardView> => {
-    const board = await boards.read(session);
+    const board = await boards.read(session), conversation = (await index.read(session))?.conversation ?? session;
+    const others = new Map<string, { plugin?: string; own: boolean }>();
     for (const node of board.nodes) {
       const who = node.assignee;
-      if (who?.kind !== "session" || who.id === session || plugins.has(who.id)) continue;
-      const entry = await index.read(who.id).catch(() => null);
-      if (entry !== null) plugins.set(who.id, entry?.owner.plugin_id);
+      if (who?.kind !== "session" || who.id === session || others.has(who.id)) continue;
+      if (!known.has(who.id)) {
+        const entry = await index.read(who.id).catch(() => null);
+        if (entry === null) continue;
+        known.set(who.id, { ...(entry ? { plugin: entry.owner.plugin_id } : {}), conversation: entry?.conversation ?? who.id });
+      }
+      const { plugin, conversation: theirs } = known.get(who.id)!;
+      others.set(who.id, { ...(plugin ? { plugin } : {}), own: theirs === conversation });
     }
-    return conversationBoardView(runtime, board, session, plugins, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; });
+    return conversationBoardView(runtime, board, session, others, id => { const owner = boards.owner(id); return owner?.kind === "conversation" ? owner.session : undefined; });
   };
   return {
     read,

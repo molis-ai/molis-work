@@ -7,19 +7,19 @@ import { FEED_ACTION_PERMISSIONS, createFeedCaptureTrigger, feedCaptureScene, fe
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import vm from "node:vm";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, registeredBuiltinText, runWithLocale, runWithRegisteredText, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { reminderActions, SCHEDULE_PLUGIN_ID, getScheduleReminder } from "@molis-ai/molis-work-plugin-schedule";
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxManifest, inboxNextScene, inboxSceneBindingId, inboxUiContribution, renderInboxWorkbench, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID, inboxActions, inboxJudgmentTrigger, inboxNextScene, inboxSceneBindingId, type InboxStageData } from "@molis-ai/molis-work-plugin-inbox";
 import { definePlugin, type PluginDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -274,9 +274,9 @@ test("a plugin reminder gets the saved Inbox next step like every other arrival,
   }
 });
 
-// --- Non-Chrome harness for shipped inbox-client.js (BFP-01 / BL-131) ---
+// --- Non-Chrome harness for the shipped Inbox browser entry (BFP-01 / BL-131) ---
 
-const INBOX_CLIENT_SCRIPT = readFileSync(new URL("../plugins/native/inbox/dist/inbox-client.js", import.meta.url), "utf8");
+const INBOX_CLIENT_SCRIPT = pageClientScript("inbox");
 const INBOX_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const inboxKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
 const inboxDecode = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
@@ -398,6 +398,7 @@ class InboxDomNode {
       deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + inboxKebab(prop)); return true; },
     });
   }
+  set innerHTML(value: string) { this.replaceChildren(...parseInboxHtml(value, this.ownerDocument, this.onTextChange)); }
   get parentElement(): InboxDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
   get attributes() { return Array.from(this.attrs, ([name, value]) => ({ name, value })); }
   get children(): InboxDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
@@ -510,19 +511,18 @@ function parseInboxHtml(html: string, ownerDocument: { documentElement: { lang: 
 }
 
 test("Inbox keeps a press on an unchanged history row through a full stage read", async t => {
-  installHostUiText();
-  const words = registeredBuiltinText(inboxManifest)!;
   const packs = chinesePagePacks("inbox");
-  const stage = (status: "done" | "open", keys = ["one"]) => runWithLocale("zh", () => runWithRegisteredText(words, () => renderInboxWorkbench({
-    route_prefix: "/projects/press", filter: "active",
-    primitives: { escape: escapeHtml, icon, text: pageTextForPacks("zh", packs), formatDate: value => value },
+  const owner_plugin_uuid = builtinPluginUuid("feed");
+  const entryKey = (entry_id: string) => attentionEntryKey({ owner_plugin_uuid, entry_id });
+  const stage = (status: "done" | "open", keys = ["one"]): InboxStageData => ({
+    judgments: [],
+    subjects: keys.map(key => ({ entry_key: entryKey(key), title: key, source_label: "Feed" })),
     entries: keys.map(key => ({
-      entry_id: key, entry_key: key, revision: 1, subject_type: "feed_item", subject_id: key, reason: "manual",
-      status, kind_label: "Inbox", source_label: "Feed", title: key, reason_label: "Manual", relation_label: "Feed", next_action: "Read",
-      status_label: status, updated_at: "2026-09-22T00:00:00Z", available: true, open: null, attention_rank: 2, suggested_behavior_ids: [],
+      owner_plugin_uuid, entry_id: key, entry_key: entryKey(key), revision: 1, subject_type: "feed_item", subject_id: key, reason: "manual",
+      status, project_id: "press", incarnation: "1", detail: {}, created_at: "2026-09-22T00:00:00Z", updated_at: "2026-09-22T00:00:00Z", completed_at: null,
     })),
-  })));
-  let html = stage("done");
+  });
+  let data = stage("done");
   const document = { documentElement: { lang: "zh" } };
   class DOMParser {
     parseFromString(source: string) {
@@ -531,8 +531,7 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
       return body;
     }
   }
-  const root = new DOMParser().parseFromString(html).querySelector("[data-inbox-workbench]")!;
-  root.hidden = false;
+  const root = new InboxDomNode("body", document);
   const factory = vm.runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + INBOX_CLIENT_SCRIPT + ")", {
     document, Element: InboxDomNode, DOMParser, CSS: { escape: (v: string) => v }, AbortController, AbortSignal, DOMException,
     URLSearchParams, molisWorkRequest: async () => ({ items: [], next_cursor: null }),
@@ -544,13 +543,13 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
     root, route: String, pluginRoute: String, showToast: assert.fail,
     scope: { signal, visible: true, alive: true, own() {}, whenVisible() {}, assertCurrent() {} },
     onRefresh(handler: (event: { signal: AbortSignal }) => Promise<void>) { refresh = () => handler({ signal }); },
-    view: { async readDocument() { reading.resolve(); await release.promise; return html; },
+    view: { initial: { data }, async readData() { reading.resolve(); await release.promise; return { data }; },
       surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }) },
   });
 
   const updating = refresh();
   await reading.promise;
-  const row = '[data-inbox-row][data-inbox-entry-key="one"]';
+  const row = `[data-inbox-row][data-inbox-entry-key="${entryKey("one")}"]`;
   const down = root.querySelector(row)!;
   assert.equal(down.dataset.inboxStatus, "done");
   // Blink's MouseEventManager::HandleRemoveSubtree clears the mousedown target even on a temporary removal.
@@ -564,16 +563,16 @@ test("Inbox keeps a press on an unchanged history row through a full stage read"
   up.dispatchEvent({ type: "pointerup" });
   const detached = removals.some(remove => remove.mock.callCount() > 0);
   if (!detached) up.click();
-  const detail = () => root.querySelector('[data-inbox-detail="one"]')!;
+  const detail = () => root.querySelector(`[data-inbox-detail="${entryKey("one")}"]`)!;
   const workspace = root.querySelector("[data-inbox-stage-workspace]")!;
   assert.ok(detail().querySelector('[data-inbox-action="open"]'));
   assert.deepEqual({ detached, detailHidden: detail().hidden, workspaceHidden: workspace.hidden },
     { detached: false, detailHidden: false, workspaceHidden: false });
-  html = stage("done", ["before", "one", "two"]);
+  data = stage("done", ["before", "one", "two"]);
   await refresh();
-  assert.deepEqual(root.querySelectorAll("[data-inbox-row]").map(button => button.dataset.inboxEntryKey), ["before", "one", "two"]);
+  assert.deepEqual(root.querySelectorAll("[data-inbox-row]").map(button => button.dataset.inboxEntryKey), ["before", "one", "two"].map(entryKey));
   assert.ok(root.querySelector(row) === down && !detail().hidden && !workspace.hidden, "new neighbors keep the selection open");
-  html = stage("open");
+  data = stage("open");
   await refresh();
   assert.equal(root.querySelectorAll("[data-inbox-row]").length, 1);
   assert.equal(root.querySelector(row)?.closest("[data-inbox-stage-group]")?.dataset.inboxStageGroup, "active");
@@ -681,19 +680,6 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     assert.equal(initialStage.entries.length, TOTAL_ENTRIES);
     const packs = chinesePagePacks("inbox");
     const readText = pageTextForPacks("zh", packs);
-    installHostUiText();
-    const inboxWords = registeredBuiltinText(inboxManifest)!;
-    const stageHtml = runWithLocale("zh", () => runWithRegisteredText(inboxWords, () => inboxUiContribution.render({
-      contribution_id: inboxUiContribution.descriptor.contribution_id,
-      surface: "workbench",
-      model: {
-        data: initialStage,
-        route_prefix: `/projects/${project.project_id}`,
-        shown_plugins: [builtinPluginUuid("inbox")],
-        primitives: { escape: escapeHtml, icon, text: readText, formatDate: value => value },
-      },
-    })));
-
     const ownerDoc = { documentElement: { lang: "zh" } };
     const notice = Promise.withResolvers<number>();
     let body!: InboxDomNode;
@@ -704,11 +690,9 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
       }
     };
     body = new InboxDomNode("body", ownerDoc, onTextChange);
-    body.append(...parseInboxHtml(stageHtml, ownerDoc, onTextChange));
-    const root = body.querySelector("[data-inbox-list]")!.parentElement!;
-    assert.equal(root.querySelectorAll("[data-inbox-row]").length, TOTAL_ENTRIES);
-
-    const targetedReads: Array<{ capability_id: string; entry_keys?: readonly string[] }> = [];
+    const root = new InboxDomNode("section", ownerDoc, onTextChange);
+    body.append(root);
+    const targetedReads: { capability_id: string; entry_keys?: readonly string[] }[] = [];
     let fullDocumentReads = 0;
     const life = new AbortController();
     let alive = true;
@@ -766,7 +750,8 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
         return await host.actionClient(reference).invoke(caller, inboxActions.stage, input);
       },
       view: {
-        readDocument: async () => { fullDocumentReads++; return stageHtml; },
+        initial: { data: initialStage },
+        readData: async () => { fullDocumentReads++; return { data: initialStage }; },
         surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }),
       },
       scope: {
@@ -782,6 +767,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     });
 
     // Click the batch evaluate button: runs real POST /judgment/evaluate on first 20 open items, then targeted inbox.stage.read.
+    assert.equal(root.querySelectorAll("[data-inbox-row]").length, TOTAL_ENTRIES);
     const evalBtn = root.querySelector(".inbox-next-config [data-inbox-evaluate]")!;
     assert.equal(evalBtn.disabled, false);
     evalBtn.click();
@@ -791,7 +777,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     assert.equal(progress.error, undefined);
     assert.equal(progress.calls, JUDGED_BATCH, "evaluates only the first 20 open entries");
     assert.ok(progress.healthAt > 0 && progress.healthAt < JUDGED_BATCH, `Host answered /health after judgment ${progress.healthAt}/${JUDGED_BATCH}`);
-    assert.equal(fullDocumentReads, 0, "updating 20 Inbox suggestions must NEVER refetch the full page document");
+    assert.equal(fullDocumentReads, 0, "updating 20 Inbox suggestions must NEVER refetch the full page data");
     assert.equal(targetedReads.length, 1, "issues exactly one targeted stage read");
     assert.equal(targetedReads[0]!.entry_keys?.length, JUDGED_BATCH, "targeted read asks only for the 20 judged entries, not the remaining 5");
     assert.equal(noticeWrittenAtSuggestions, JUDGED_BATCH, "the updated notice appears only after all 20 suggestions are rendered");

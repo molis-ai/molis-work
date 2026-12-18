@@ -852,8 +852,11 @@
   },
   "GET <project>/api/stage/41df8c2c-f1c7-4cd6-8f20-e59848760bc1": {
     "status": 200,
-    "type": "text/html",
-    "title": ""
+    "type": "application/json",
+    "keys": [
+      "page",
+      "producer"
+    ]
   },
   "GET <project>/api/home/dock-judgment": {
     "status": 200,

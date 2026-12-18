@@ -116,7 +116,11 @@ export class LocalHost<Runtime> {
       }
       const bound = { ...registration.provider, ...(project ? { project_id: project.project_id } : {}) };
       this.options.admitActionProvider?.(bound, registration.scenes);
-      const remove = this.actionService.registerProvider({ ...withSceneConfigurationActions(registration, this.sceneClient(project)),
+      const answered = this.options.recordedAnswer, handlers = answered && bound.kind === "system" ? registration.handlers.map(handler => {
+        const definition = registration.definitions.find(item => item.capability_id === handler.capability_id), answer = definition && answered(bound, definition);
+        return answer ? { ...handler, handle: (caller: ActionExecutionContext, input: unknown) => answer(input, caller) } : handler;
+      }) : registration.handlers;
+      const remove = this.actionService.registerProvider({ ...withSceneConfigurationActions({ ...registration, handlers }, this.sceneClient(project)),
         provider: bound,
         availability: caller => this.state !== "running" || entry?.state === "closing"
           ? { available: false, code: "actions.host_closed", reason: "Action host closed", text_key: "common.error.unavailable" }

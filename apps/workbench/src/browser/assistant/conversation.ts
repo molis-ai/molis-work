@@ -26,7 +26,7 @@ interface Options {
   reaskQuestion: (work: AssistantWork, round: Round, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
-  adoptView: (id: string, view: View) => boolean;
+  adoptView: (id: string, view: View, surfaceProblem?: boolean) => boolean;
   poll: () => void;
   render: () => void;
   reload: () => Promise<void>;
@@ -353,7 +353,17 @@ export function createConversation({
           changed = drawReply(bubble, round, turn, live && work.state === "running");
           if (sourcesChanged) sources.markers(bubble, round, true);
         } else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
-        put(bubble); receipts.line(thread, node, put, turn, round, work.executor.kind);
+        put(bubble);
+        if (kind === "user") {
+          const sent = session.justSent;
+          const fresh = sent?.work === work.work_id && (turn.steer ? turn.steer.key === "send." + sent.request : round.run_id === sent.run);
+          if (fresh || live) bubble.dataset.fresh = "";
+          if (!bubble.hasAttribute("data-fresh")) folds.observe(bubble);
+          const foldKey = "fold:" + entry.key;
+          const more = [...node.children].find((child): child is HTMLElement => child instanceof HTMLElement && child.dataset.entry === foldKey);
+          if (more) put(more);
+        }
+        receipts.line(thread, node, put, turn, round, work.executor.kind);
         if (kind === "assistant") {
           // Keep this pair next to its reply even when a skill or a source list follows it.
           const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
@@ -380,14 +390,6 @@ export function createConversation({
             const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1), changed || sourcesChanged);
             if (list) put(list);
           }
-        }
-        if (kind === "user") {
-          const sent = session.justSent;
-          const fresh = sent?.work === work.work_id && (turn.steer ? turn.steer.key === "send." + sent.request : round.run_id === sent.run);
-          if (fresh || live) bubble.dataset.fresh = "";
-          if (!bubble.hasAttribute("data-fresh")) folds.observe(bubble);
-          const more = bubble.nextElementSibling;
-          if (more instanceof HTMLElement && more.dataset.entry === "fold:" + entry.key) put(more);
         }
         if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
       } else if (!process) {

@@ -1,6 +1,6 @@
 import type { AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
+import { renderRichText, type RichTextOptions } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { renderCodingReport } from "./cards.js";
 import { codingText } from "../words.js";
 
@@ -43,17 +43,17 @@ function openFrom(text: string, from: number): { readonly open: number; readonly
 /**
  * The rich text of a reply as it is being written: a paragraph that is closed is parsed once and kept, and each time only the open end is
  * parsed again, so a long reply costs no more per update than a short one. A finished reply is drawn whole (`renderRichText`). So is one
- * with raw HTML or a link's definition in it: what those say reaches across paragraphs.
+ * with raw HTML or a link's definition in it: what those say reaches across paragraphs. `options` say which links are citations.
  */
-export function writtenHtml(): (text: string) => string {
+export function writtenHtml(options: RichTextOptions = {}): (text: string) => string {
   let closed = "", html = "", whole = false;
   return text => {
     if (!text.startsWith(closed)) { closed = html = ""; whole = false; }
     const found = whole ? null : openFrom(text, closed.length);
-    if (!found || found.whole) { whole = true; return renderRichText(text); }
+    if (!found || found.whole) { whole = true; return renderRichText(text, options); }
     const { open } = found;
-    if (open > closed.length) { html += renderRichText(text.slice(closed.length, open)); closed = text.slice(0, open); }
-    return html + renderRichText(text.slice(open));
+    if (open > closed.length) { html += renderRichText(text.slice(closed.length, open), options); closed = text.slice(0, open); }
+    return html + renderRichText(text.slice(open), options);
   };
 }
 

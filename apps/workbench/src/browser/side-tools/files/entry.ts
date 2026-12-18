@@ -320,14 +320,13 @@ export function mountFiles(host: FilesHost) {
       },
       given.problem || "",
     );
-    if (origin) {
-      const from = origin;
-      requestAnimationFrame(() => {
-        if (origin !== from) return;
-        body.querySelector("mark[data-mw-highlight]")?.scrollIntoView({ block: "center", behavior: "instant" });
-        back.focus({ preventScroll: true });
-      });
-    }
+    // A marked line is located for any opener; only one in this document can take focus back (a plugin page keeps its own).
+    const from = origin, shown = current;
+    if (given.mark || from) requestAnimationFrame(() => {
+      if (origin !== from || current !== shown) return;
+      body.querySelector("mark[data-mw-highlight]")?.scrollIntoView({ block: "center", behavior: "instant" });
+      if (from) back.focus({ preventScroll: true });
+    });
   };
   root.addEventListener("click", (event) => {
     const target = event.target as Element | null;

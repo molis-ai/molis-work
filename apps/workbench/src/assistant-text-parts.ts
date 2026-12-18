@@ -1,5 +1,5 @@
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { citationHtml, citationOf, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
@@ -59,18 +59,10 @@ const link = (label: string, href: string): string => /^(https?:\/\/|mailto:)/i.
  * inferred from its label. Only a host-issued line address in this very
  * answer becomes a marker. It grants no read or navigation capability. */
 function inlineLink(label: string, href: string, ports: AssistantTextPorts) {
-  if (href.startsWith("#") && ports.materials) {
-    const sep = href.lastIndexOf("-L"), line = Number(href.slice(sep + 2));
-    if (sep > 0 && Number.isSafeInteger(line) && line >= 1 && href.slice(sep + 2) === String(line)) {
-      const index = ports.materials.findIndex(item => item.citation?.anchor === href.slice(0, sep) && line <= item.citation.lines);
-      if (index >= 0) {
-        const name = ports.materials[index]!.title;
-        const preview = ports.say("workbench.assistant-source.preview", { name });
-        return `<span data-mw-claim>${assistantInlineHtml(label, ports)}</span><button class="mw-citation" type="button" data-source-index="${index}" data-source-line="${line}" aria-label="${escapeHtml(preview)}">${index + 1}</button>`;
-      }
-    }
-  }
-  return link(label, href);
+  const cited = ports.materials && citationOf(href, ports.materials.map(item => item.citation));
+  if (!cited) return link(label, href);
+  const name = ports.materials![cited.index]!.title;
+  return citationHtml(assistantInlineHtml(label, ports), cited, ports.say("workbench.assistant-source.preview", { name }));
 }
 
 export function assistantInlineHtml(text: string, ports: AssistantTextPorts): string {

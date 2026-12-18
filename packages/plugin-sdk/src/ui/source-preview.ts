@@ -207,3 +207,31 @@ export function linkSource(listItem: HTMLElement, claims: readonly { marker: HTM
     claim.marker.addEventListener("blur", clear, { once: true });
   };
 }
+
+/** One source in the list at an answer's end; `preview` binds a source the answer only carries attached and says whether it can be read. */
+export interface ListedSource { readonly name: string; readonly preview: (item: HTMLElement) => boolean }
+
+/**
+ * The list at an answer's end (CUI-11), into `box`: each source the answer cites leads to its claims in turn (`linkSource`); one only
+ * attached is listed apart and previews when chosen. `markers` are the answer's bound markers; `sources` stand at their indexes, null for none.
+ */
+export function sourceList(box: HTMLElement, markers: readonly HTMLElement[], sources: readonly (ListedSource | null)[],
+  words: { cited: string; attached: string; jump: (name: string, count: number) => string }) {
+  const make = (tag: string, className = "", text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+  box.classList.add("mw-sources");
+  box.replaceChildren(make("summary", "", words.cited));
+  const attached = make("div", "mw-sources__attached");
+  for (const [index, source] of sources.entries()) {
+    if (!source) continue;
+    const claims = markers.flatMap(marker => Number(marker.dataset.sourceIndex) === index && marker.previousElementSibling
+      ? [{ marker, text: [marker.previousElementSibling as HTMLElement] }] : []);
+    const item = make("button", "mw-sources__item", source.name) as HTMLButtonElement;
+    item.type = "button";
+    if (claims.length) {
+      item.setAttribute("aria-label", words.jump(source.name, claims.length));
+      linkSource(item, claims);
+      box.append(item);
+    } else if (source.preview(item)) attached.append(item);
+  }
+  if (attached.childElementCount) { attached.prepend(words.attached); box.append(attached); }
+}

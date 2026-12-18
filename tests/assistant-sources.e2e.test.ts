@@ -63,7 +63,7 @@ test("CUI-11/19: two identically named originals remain distinct, return to the 
     window.selected = markers[2]; window.hits = () => markers.map(marker => marker.previousElementSibling.hasAttribute("data-mw-highlight"));`);
   assert.deepEqual(await evaluate(`markers.map(m => [m.dataset.sourceIndex, m.dataset.sourceLine])`), [["0", "58"], ["1", "1"], ["0", "57"]]);
   assert.equal(await evaluate(`${look(list)}.innerText.includes("退款暂未核实")`), false);
-  assert.equal(await evaluate(`${look(list + " .assistant-source-attachments")}.textContent.includes("已附材料")`), true);
+  assert.equal(await evaluate(`${look(list + " .mw-sources__attached")}.textContent.includes("已附材料")`), true);
   const copied = await evaluate<string>(`(async () => {
     const copy = window.molisCopy;
     let value;

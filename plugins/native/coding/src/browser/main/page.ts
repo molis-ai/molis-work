@@ -203,6 +203,8 @@ export interface Refs {
   turnChanges: ReturnType<typeof createCodingTurnChanges>;
   usageMeter: UsageMeter;
   writerDirectories: WriterDirectories;
+  /** The markers in answers and the list of sources after them (CUI-11). */
+  citations: import("./citations.js").Citations;
 }
 
 /** What every function of the page is given: the Host's side, the page's markup, its memory and its pieces. */

@@ -10,7 +10,7 @@ import { AGENT_TEXT_MATERIAL_ID_CHARS, planTextMaterial, type AgentMaterialCheck
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { codingData } from "./model-data.js";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { codingRefusalText, codingText } from "./words.js";
 
 const codingMaterialErrors = defineErrorCodes("coding", { material_unreadable: "invalid" });
@@ -79,6 +79,15 @@ export interface CodingFailedMaterial {
   version_uuid?: string;
 }
 
+/**
+ * A material this round's answer may cite (91-4 CUI-11): the address the round gave it, and how many lines of its text the model
+ * was given. The page turns a link to one of those lines into a marker; the address grants nothing.
+ */
+export interface CodingCitation { readonly material_id: string; readonly anchor: string; readonly lines: number }
+
+/** The lines of a text as a citation counts them: every line break ends one, a CRLF included. */
+const lineCount = (text: string) => 1 + (text.match(/\r\n?|\n/g)?.length ?? 0);
+
 function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" | "forbidden" | "unavailable"; error_code?: string; reason: string } {
   const rec = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown } : null;
   const code = typeof rec?.code === "string" ? rec.code : undefined;
@@ -100,7 +109,7 @@ function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" 
  *   pieces `31..N` travel as one structured on-demand directory resource with pinned `read_revision`s so mid-round `knowledge.read`
  *   still enforces single-revision consistency (`C13`, `C14`).
  */
-async function resolveMaterialEntries(context: PluginStartContext, materials: readonly CodingMaterial[], inlineCount: number, control?: Control) {
+async function resolveMaterialEntries(context: PluginStartContext, materials: readonly CodingMaterial[], inlineCount: number, control?: Control, cite?: string) {
   const actions = context.services?.actions;
   if (materials.length && !actions) {
     throw codingMaterialErrors.material_unreadable("Project material service is missing", { key: "coding.error.material-service" }, {
@@ -116,6 +125,7 @@ async function resolveMaterialEntries(context: PluginStartContext, materials: re
   const resolved: Array<{
     material: CodingMaterial;
     inline?: AgentTextMaterial;
+    citation?: CodingCitation;
     overflow?: DirectoryEntry;
   }> = [];
   const failed: CodingFailedMaterial[] = [];
@@ -126,13 +136,15 @@ async function resolveMaterialEntries(context: PluginStartContext, materials: re
       // `materials.read` head returns the current revision, and `knowledge.read` asks only for the first 200 characters. A body is
       // read when the model actually continues reading it through the pointer in the directory.
       if (index < inlineCount) {
+        // Its place in what the person chose names it in this answer; neither its title nor the page chooses the address.
+        const anchor = cite ? `#ref-${cite}-${index + 1}` : undefined;
         if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
           const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "text" }, control);
           assertMaterialUnchanged(read);
-          resolved.push({ material, inline: fromMaterials(material, read) });
+          resolved.push({ material, ...fromMaterials(material, read, anchor) });
         } else {
           const read = await actions!.invoke(knowledgeActions.read, { subject: subjectOf(material), max_chars: MATERIAL_TEXT_CHARS }, control);
-          resolved.push({ material, inline: fromKnowledge(material, read) });
+          resolved.push({ material, ...fromKnowledge(material, read, anchor) });
         }
       } else if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
         const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "head" }, control);
@@ -178,9 +190,20 @@ export async function resolveSupplementMaterials(context: PluginStartContext, ma
 }
 
 export async function resolveMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control): Promise<AgentTextMaterial[]> {
-  const resolved = await resolveMaterialEntries(context, materials, CODING_INLINE_MATERIALS_MAX, control);
+  return (await resolveRoundMaterials(context, materials, control)).materials;
+}
+
+/** The materials a round starts with, each one that travels with its text given an address its answer may cite. */
+export async function resolveCitedMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control) {
+  // One prefix a send keeps links in earlier answers apart from this one's.
+  return resolveRoundMaterials(context, materials, control, randomUUID().split("-")[0]);
+}
+
+async function resolveRoundMaterials(context: PluginStartContext, materials: readonly CodingMaterial[], control?: Control, cite?: string): Promise<{ materials: AgentTextMaterial[]; citations: CodingCitation[] }> {
+  const resolved = await resolveMaterialEntries(context, materials, CODING_INLINE_MATERIALS_MAX, control, cite);
+  const citations = resolved.flatMap(entry => entry.citation ? [entry.citation] : []);
   if (materials.length <= CODING_INLINE_MATERIALS_MAX) {
-    return resolved.map(entry => entry.inline!).filter(Boolean);
+    return { materials: resolved.map(entry => entry.inline!).filter(Boolean), citations };
   }
   const inlined = resolved.slice(0, CODING_INLINE_MATERIALS_MAX).map(entry => entry.inline!);
   const rest = resolved.slice(CODING_INLINE_MATERIALS_MAX).map(entry => entry.overflow!);
@@ -192,13 +215,34 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
     delivery: "on-demand",
     overflow_materials: rest.map(({ pointer: _pointer, ...item }) => item),
   });
-  return [...inlined, overflowResource];
+  return { materials: [...inlined, overflowResource], citations };
 }
 
 type DirectoryEntry = AgentMaterialChecklistItem & { pointer: {
   capability_id: string;
   input: { ref: MaterialRef; mode: "text" } | { subject: KnowledgeReadResponse["subject"] | string; expected_revision: string };
 } };
+
+/**
+ * A cited material read again when the person opens it (CUI-11): the revision the round read, with the permission held now. A changed
+ * original or a read refused today says why instead of showing text, so no excerpt outlives the access or the lines the answer named.
+ */
+export async function readCitedSource(context: PluginStartContext, ref: MaterialRef, revision: string, control?: Control): Promise<{ text: string } | { problem: string }> {
+  const actions = context.services?.actions;
+  if (!actions) return { problem: codingText("coding.error.material-service") };
+  try {
+    if (ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || ref.pin.mode === "snapshot") {
+      const read = await actions.invoke(materialsActions.read, { ref, mode: "text" }, control);
+      if (read.state === "changed") return { problem: codingText("coding.citation.changed") };
+      return read.text === undefined ? { problem: codingText("coding.material.status.unreadable") } : { text: read.text };
+    }
+    const read = await actions.invoke(knowledgeActions.read, { subject: ref.subject, max_chars: MATERIAL_TEXT_CHARS, expected_revision: revision }, control);
+    return { text: read.text };
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === "knowledge.revision_changed") return { problem: codingText("coding.citation.changed") };
+    return { problem: classifyMaterialReadError(error).reason };
+  }
+}
 
 /** A live reference read before the round must still be the revision the person chose; a changed file stops here (`C13`). */
 function assertMaterialUnchanged(read: MaterialsReadResult): void {
@@ -237,35 +281,44 @@ function overflowFromKnowledge(material: CodingMaterial, read: KnowledgeReadResp
 /** What this round read: a live reference names the revision it got; a fixed one stays as it was. */
 const readRef = (ref: MaterialRef, revision: string): MaterialRef => ref.pin.mode === "current" ? { ...ref, pin: { mode: "current", read_revision: revision } } : ref;
 
-function fromMaterials(material: CodingPickedMaterial, read: MaterialsReadResult): AgentTextMaterial {
+/** How a material's text is cited, as its header tells the model: the address of its first line, and how many lines there are. */
+const citeOf = (anchor: string | undefined, text: string) => anchor && text ? { anchor, lines: lineCount(text) } : undefined;
+
+function fromMaterials(material: CodingPickedMaterial, read: MaterialsReadResult, anchor?: string): { inline: AgentTextMaterial; citation?: CodingCitation } {
   const text = read.text ?? "";
   const clipped = Boolean(read.window?.next_cursor || read.window?.start || text.length > MATERIAL_TEXT_CHARS);
   const slice = cutHead(text, MATERIAL_TEXT_CHARS);
   const title = read.title || material.title;
   const pinnedRef = readRef(material.ref, read.read_revision);
+  const cite = citeOf(anchor, slice);
   const body = codingData(materialsActions.read.capability_id, { ref: pinnedRef, revision: read.read_revision, text: slice,
+    ...(cite ? { cite: { first_line: `${cite.anchor}-L1`, lines: cite.lines } } : {}),
     ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), clipped,
     ...(clipped ? { next: { ref: pinnedRef, mode: "text",
       ...(slice.length === text.length && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}) });
-  return envelope(material, title, read.read_revision, body, {
+  const inline = envelope(material, title, read.read_revision, body, {
     delivery: clipped ? "clipped" : "full",
     total_chars: text.length,
     delivered_chars: slice.length,
   });
+  return { inline, ...(cite ? { citation: { material_id: inline.material_id, ...cite } } : {}) };
 }
 
-function fromKnowledge(material: CodingMaterial, read: KnowledgeReadResponse): AgentTextMaterial {
+function fromKnowledge(material: CodingMaterial, read: KnowledgeReadResponse, anchor?: string): { inline: AgentTextMaterial; citation?: CodingCitation } {
   const clipped = read.remaining > 0 || Boolean(read.owner_truncated);
   const totalChars = read.text.length + Math.max(0, read.remaining);
   const title = read.title || material.title;
+  const cite = citeOf(anchor, read.text);
   const body = codingData(knowledgeActions.read.capability_id, { subject: read.ref ?? read.subject, revision: read.revision, text: read.text,
+    ...(cite ? { cite: { first_line: `${cite.anchor}-L1`, lines: cite.lines } } : {}),
     ...(clipped ? { remaining: read.remaining, owner_truncated: read.owner_truncated,
       next: { subject: read.ref ?? read.subject, expected_revision: read.revision, offset: read.end } } : {}) });
-  return envelope(material, title, read.revision, body, {
+  const inline = envelope(material, title, read.revision, body, {
     delivery: clipped ? "clipped" : "full",
     total_chars: totalChars,
     delivered_chars: read.text.length,
   });
+  return { inline, ...(cite ? { citation: { material_id: inline.material_id, ...cite } } : {}) };
 }
 
 function frozenMaterialId(material: CodingPickedMaterial | CodingMaterial, revision: string): string {

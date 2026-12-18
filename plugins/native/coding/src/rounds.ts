@@ -37,6 +37,8 @@ export interface CodingRound {
   readonly mentions?: { readonly files: number; readonly folders: number; readonly paths?: readonly string[] };
   /** A parallel-writers round: the split the person confirmed, one row per granted directory, in grant order. */
   readonly writers?: readonly { readonly directory: string; readonly task: string; readonly branch: string; readonly base_commit: string }[];
+  /** The materials this round's answer may cite, by the address the round gave each (materials.ts `CodingCitation`). */
+  readonly citations?: readonly import("./materials.js").CodingCitation[];
 }
 
 /** Use the same completed activity for the report card and the subsequent check. */

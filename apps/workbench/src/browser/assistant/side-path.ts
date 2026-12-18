@@ -6,6 +6,7 @@ import { el } from "./stage.js";
 import type { createStrip } from "./strip.js";
 import type { createSubtaskEntry } from "./subtask-entry.js";
 import type { ReadText, Host, Session, View, Api } from "./types.js";
+import { requestTransfer } from "../shell/spatial-transfer.js";
 
 interface Options {
   readText: ReadText;
@@ -56,7 +57,12 @@ export function createSidePath({
       if (suggestionsUnavailable) cards.push(kit.card({ icon: "alert", tone: "attention", title: readText("workbench.assistant-island.memory-candidates-unavailable"),
         actions: [kit.sideAct(readText("common.control.retry"), readText("workbench.assistant-island.memory-candidates-unavailable"), () => reload(), false, "secondary")] }));
       suggestions.forEach((candidate) => {
-        const settle = (path: string) => async () => { await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version }); await reload(); };
+        const settle = (path: string) => async () => {
+          await api("/memory-candidates/" + encodeURIComponent(candidate.candidate_id) + path, "POST", { expected_version: candidate.version });
+          // Kept: the card flies to where memory is looked after (spatial transfer, T-22).
+          if (path === "/accept") requestTransfer({ to: { kind: "settings-entry", section: "memory" } });
+          await reload();
+        };
         cards.push(kit.card({ icon: "sparkles", tone: "suggest", ask: true, title: readText(candidate.held ? "workbench.assistant-island.asked-me-remember-named" : "workbench.assistant-island.remember-named", { text: candidate.text }), detail: candidate.held,
           sub: (candidate.held ? "" : candidate.why + " · ") + kit.proc.memoryScope(candidate.scope),
           actions: [kit.sideAct(readText("workbench.assistant-island.keep"), candidate.text, settle("/accept"), false, "primary"), kit.sideAct(readText("workbench.assistant-island.no-thanks"), candidate.text, settle("/discard"), false, "secondary")] }));

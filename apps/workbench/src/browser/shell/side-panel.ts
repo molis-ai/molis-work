@@ -7,6 +7,7 @@ import { bindSideContext } from "./side-panel-context.js";
 import { foldForRoom, sideMax, sideWidth, SIDE_GAP, SIDE_MIN } from "./side-fit.js";
 import { bindSideMessages } from "./side-messages.js";
 import { createSideViews } from "./side-views.js";
+import { requestTransfer } from "./spatial-transfer.js";
 
 /** A block coming into the column rises in from the right, as in the prototype. */
 const RISE: Keyframe[] = [{ opacity: 0, transform: "translateX(18px)" }, { opacity: 1, transform: "none" }];
@@ -261,6 +262,9 @@ export const createSidePane = ({
     draw({ key, target, restore: target ? restore : undefined }, true);
     if (focus) focusBlock(key, focus === "content");
     save();
+    // Something to read in the column (an attachment, a result, a quoted source, another plugin's item) flies there from where it
+    // was pressed (spatial transfer, T-06/T-08); opening a block by its tool shows no flight.
+    if (target !== undefined && target !== null) requestTransfer({ to: { kind: "side-panel", tab: key } });
     return true;
   };
   const close = (key: string) => {

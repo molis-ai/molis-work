@@ -11,6 +11,7 @@ import type { createThreadReply } from "./thread-reply.js";
 import type { ReadText, Host, View, Session, Selection, Display, Editor, Tray, Api, Subject, Round } from "./types.js";
 import { typeableOrCap } from "./stage.js";
 import type { createWorks } from "./works.js";
+import { requestTransfer } from "../shell/spatial-transfer.js";
 
 // Assistant requests accept 8–80 [A-Za-z0-9-] key characters. Hash any key outside that shape into a separate namespace.
 export const pageRequestKey = async (id: string) => {
@@ -227,6 +228,9 @@ export function createPageMessages({
     });
     if (brought.length) tray.sel = null;
     materials.paintMats();
+    // What was brought flies into the strip from what the person pressed (spatial transfer, T-18). Pieces from the project materials
+    // picker (its surface, `knowledge`) fly from the picker instead, sent where it hands them over (knowledge/entry.ts).
+    if (brought.length && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count: brought.length });
     if (detail.open !== false) setPanel(true);
     if (detail.open !== false && (document.activeElement === before || document.activeElement === document.body)
       && (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement))) typeableOrCap(input, session.signal);

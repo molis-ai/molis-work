@@ -173,5 +173,5 @@ declare global {
     molisWorkbenchPositionFrom?: typeof molisWorkbenchPositionFrom;
   }
   var __molisSideLinks: boolean | undefined;
-  var molisCraft: { turn(node: HTMLElement, back: boolean): void } | undefined;
+  var molisCraft: import("@molis-ai/molis-work-plugin-sdk/page-globals").MolisCraft | undefined;
 }

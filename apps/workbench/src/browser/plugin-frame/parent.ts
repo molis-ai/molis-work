@@ -47,6 +47,7 @@ import { displayedLanguage, frameStageWords, openingFrameLanguage, pageLanguage 
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageComposerSourcePicker } from "./composer-source-picker.js";
 import { pageToolbarActions } from "./toolbar-actions.js";
+import { pageTransfer } from "./transfer.js";
 
 const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
 
@@ -657,6 +658,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
   const tasks = taskMessages(root, frame, host, pack, scope, port,
     grant.page_id, route, task);
+  const transfer = pageTransfer(port, scope, frame, pack.plugin_id);
   port.onmessage = (event: MessageEvent<FrameUp>) => {
     const message = event.data;
     if (!scope.alive || !message || typeof message.type !== "string") return;
@@ -757,6 +759,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     if (message.type === "context-intake") { makeIntake(message); return; }
     if (message.type === "presentation") { presentation(message); return; }
+    if (message.type.startsWith("transfer-")) { transfer(message); return; }
     if (message.type === "modal") { modal.report(message.open); return; }
     if (message.type === "interaction") {
       if (scope.visible) {

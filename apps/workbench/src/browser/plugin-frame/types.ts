@@ -226,7 +226,12 @@ export type FrameUp =
   | { type: "shelf-settings-invoke"; id: number; name: "shelf_hotkey_status" | "shelf_setup_status" }
   | { type: "shelf-settings-refresh-prefs"; id: number }
   | { type: "shelf-settings-notify" }
-  | { type: "storage"; area: "localStorage" | "sessionStorage"; key: string; value: string | null };
+  | { type: "storage"; area: "localStorage" | "sessionStorage"; key: string; value: string | null }
+  // Spatial transfer (transfer-child.ts / transfer.ts): what the page sends is a description the shell checks, never markup.
+  | { type: "transfer-send"; snapshot: unknown; to: unknown; count?: unknown; coalesceKey?: unknown; tone?: unknown }
+  | { type: "transfer-pull"; id: number; from: unknown; look: unknown; thumbnail?: ImageBitmap; to: unknown; count?: unknown }
+  | { type: "transfer-source-result"; id: number; snapshot: unknown }
+  | { type: "transfer-anchor-result"; id: number; box: unknown } | { type: "transfer-pressed" } | { type: "transfer-anchor-set"; anchor: string; on: boolean };
 export type FrameReadError = { message: string } & Partial<Pick<UiRequestFailure, "code" | "status" | "callId" | "recovery">>;
 
 export type FrameDown =
@@ -268,6 +273,8 @@ export type FrameDown =
   | { type: "page-message"; message: UiPageMessage }
   /** `focus`: the shell handed this frame the focus with the selection; `focus-left`: that focus went elsewhere before it arrived. */
   | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"]; placeKey: string; focus?: true } | { type: "focus-left" }
+  | { type: "transfer-source"; id: number } | { type: "transfer-anchor"; id: number; anchor: string } | { type: "transfer-arrived"; id: number }
+  | { type: "transfer-landed"; anchor: string }
   | { type: "open-record"; id: number; request: OpenRecordRequest }
   | { type: "open-record-cancel"; id: number }
   | { type: "locate-text"; id: number; text: string }

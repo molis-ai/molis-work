@@ -21,6 +21,7 @@ import { mountProjectReferences } from "../publishing/references.js";
 import { mountPluginPanel } from "./plugin-panel.js";
 import { trackWindowActive } from "./window-active.js";
 import { createBarTools } from "./bar-tools.js";
+import { installSpatialTransfer } from "./spatial-transfer.js";
 import { mountDirectory } from "./directory-entry.js";
 import { mount as mountContext } from "../contextual/entry.js";
 import { sideFrameFrom } from "./pane-messages.js";
@@ -284,6 +285,7 @@ export function mountShell(ui: ShellUi) {
   globalThis.molisWorkHomeView?.mountJotPanel(barMenus);
   createBarTools();
   trackWindowActive();
+  installSpatialTransfer();
   let references: DirectoryPublishing | null = null;
   const directory = mountDirectory(page, () => page.publishing?.directory ?? references);
   // An object named by reference (an address written by objectLink, a result named on a card): its owner's reader says where it opens (the object-open action).

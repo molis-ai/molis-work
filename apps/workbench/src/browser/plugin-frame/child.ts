@@ -45,6 +45,7 @@ import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { childComposer } from "./composer-child.js";
 import { childOpenRecords } from "./open-record.js";
 import { childToolbarActions } from "./toolbar-actions.js";
+import { childTransfer } from "./transfer-child.js";
 import { hardenFramePort, installChildInteractionWallet } from "./interaction-credential.js";
 
 function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStorage" | "sessionStorage", key: string, newValue: string | null) => void {
@@ -247,6 +248,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     ...(config.nativeFiles ? { nativeFiles: childNativeFiles(port, scope, credentials.take) } : {}),
     terminal,
     messages: childMessages(port),
+    transfer: childTransfer(port, scope),
     invokeAction: <Output = unknown>(reference: ActionReference, input: unknown) => call<Output>(route("/api/host/plugin-page-actions"), { body: { reference, input }, scope }),
     actionAvailability: (reference: ActionReference) => call<import("@molis-ai/molis-work-contracts/platform/actions").ActionAvailability>(route("/api/host/plugin-page-actions"), { body: { mode: "availability", reference }, scope }),
     surfaceFor: (kind: string) => config.subjectSurfaces[kind] ?? null,

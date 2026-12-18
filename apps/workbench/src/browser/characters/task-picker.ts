@@ -6,6 +6,7 @@ import { characterActionClient } from "./action-client.js";
 import { characterSkillClient } from "./skill-client.js";
 import { pageRequest, partsOf, taskRoles, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
+import { requestTransfer } from "../shell/spatial-transfer.js";
 
 const ROLE_REASON = {
   disabled: "workbench.assistant-choosers.role-reason-disabled",
@@ -172,6 +173,12 @@ class TaskRolePicker {
   }
 
   private emit(result?: { character: AssistantCharacter | null } | { reset: true }): void {
+    // A role chosen for the work flies from the picker to the input it will carry (spatial transfer, T-21), measured while it shows.
+    const chosen = result && "character" in result && result.character ? this.select() : null, box = chosen?.getBoundingClientRect();
+    if (chosen && box?.width) requestTransfer({
+      from: { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: chosen.selectedOptions[0]?.textContent ?? "" },
+      to: { kind: "assistant-composer" },
+    });
     this.island.dispatchEvent(new CustomEvent("molis-work:task-role-picked", { detail: {
       target: this.input.target, ...result,
     } }));

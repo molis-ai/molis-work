@@ -1,5 +1,6 @@
 import type { Pane, Tab } from "./tabs.js";
 import type { Workspace } from "./tab-workspace.js";
+import { requestTransfer } from "./spatial-transfer.js";
 
 type Selection = { surface?: string; id?: string; panel?: string; intent?: "open" | "select" | "restore"; file?: unknown };
 interface HomeDestination {
@@ -418,6 +419,7 @@ export function createOpenings(
   };
   // An item (or a plugin's own view) in the pane beside this one; a narrow window has no room, so it opens in place.
   const openBeside = (plugin: string, itemId?: string, title?: string) => {
+    // Into its side view: the column flies an item opened there (side-panel.ts).
     if (workspace.openInSide(plugin, itemId, title)) return;
     if (workspace.panes.narrow()) {
       if (itemId) openItem(plugin, itemId, title!);
@@ -428,6 +430,8 @@ export function createOpenings(
     workspace.ops.openBeside(workspace.state, plugin, (itemId || null)!, itemId ? titleForItem(plugin, itemId, title) : undefined);
     workspace.panes.apply();
     workspace.panes.persist();
+    // What was opened beside flies into the new pane (spatial transfer, T-29).
+    requestTransfer({ to: { kind: "plugin", plugin_id: plugin } });
   };
   // An object that moved to another place no longer opens here: its tabs close (the move card offers the new place).
   const closeItem = (plugin: string, itemId?: string) => {

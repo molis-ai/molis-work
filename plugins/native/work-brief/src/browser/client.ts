@@ -172,6 +172,20 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
   await loadHead(page, { quiet: true, finishWrite: true });
 }
 
+/**
+ * Escape or Cancel puts a popover or the sentence editor away, and the control that opened it takes the focus back (DESIGN.md
+ * 「Focus and accessibility」): the version button, the footnote, the sentence's edit button or the button that adds one.
+ */
+function closeLayer(page: BriefPage): void {
+  const { state } = page;
+  const trigger = state.pop ? `pop:${state.pop}` : state.editing ? `edit:${state.editing}` : "";
+  if (!trigger) return;
+  state.pop = "";
+  state.editing = "";
+  page.render();
+  page.body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(trigger)}"]`)?.focus();
+}
+
 /** Opens the Assistant with the brief in hand; nothing is written for the person and nothing is sent. */
 function ask(page: BriefPage): void {
   const brief = briefOf(page);
@@ -195,7 +209,7 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
     case "version": await openVersion(page, Number(value)); return;
     case "fix": await fix(page, Number(value)); return;
     case "edit-claim": state.editing = value; state.pop = ""; page.render(); return;
-    case "cancel-edit": state.editing = ""; page.render(); return;
+    case "cancel-edit": closeLayer(page); return;
     case "remove-claim": await saveClaim(page, value, null); return;
     case "pick": { const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1); if (claimId && (take === "mine" || take === "theirs")) state.picks[claimId] = take; page.render(); return; }
     case "resolve": await resolve(page, false); return;
@@ -226,11 +240,12 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     // A click outside an open popover closes it.
     if (state.pop && !target.closest(".wb-anchor")) { state.pop = ""; page.render(); }
   });
-  scope.listen(body, "keydown", event => {
+  // On the frame's document: a click on a popover's text leaves the focus on the page's body, and Escape still puts the popover away.
+  scope.listen(document, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key !== "Escape") return;
-    if (state.pop) { key.preventDefault(); state.pop = ""; page.render(); }
-    else if (state.editing) { key.preventDefault(); state.editing = ""; page.render(); }
+    if (key.key !== "Escape" || key.isComposing || (!state.pop && !state.editing)) return;
+    key.preventDefault();
+    closeLayer(page);
   });
   scope.listen(body, "submit", event => {
     const form = (event.target as HTMLElement).closest<HTMLFormElement>('form[data-wb-form="claim"]');

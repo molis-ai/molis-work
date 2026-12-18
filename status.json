@@ -1,11 +1,11 @@
 {
   "revision": "02571f63537e08b7ae0e87c557a3061b9916e4e9",
-  "generatedAt": "2026-12-18T15:32:41Z",
+  "generatedAt": "2026-12-18T15:40:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
+    "active": 4,
     "next": 2,
-    "ready": 4,
+    "ready": 3,
     "design": 12,
     "check": 0,
     "paused": 1
@@ -14,7 +14,8 @@
     "active": [
       "91-4",
       "91B-2",
-      "111-3b"
+      "111-3b",
+      "129-6"
     ],
     "next": [
       "75-A",
@@ -23,8 +24,7 @@
     "ready": [
       "62-4B-1",
       "91-3",
-      "91B-3",
-      "129-6"
+      "91B-3"
     ],
     "design": [
       "118-1",
@@ -6788,15 +6788,19 @@
       "batch": "129",
       "title": "内置插件也是标准插件包，随应用预装",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3424"
+      ],
+      "openPrs": [
+        "3424"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3424 lane/129-6",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10190,10 +10194,6 @@
     {
       "number": 3418,
       "title": "91-3 · 复制与更多操作回到对应回复旁"
-    },
-    {
-      "number": 3419,
-      "title": "fix(assistant): 回复的复制与「…」回到回复旁边，main 余下的红用例回绿"
     },
     {
       "number": 3420,

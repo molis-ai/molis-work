@@ -45,7 +45,7 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
   const { settingsContextHref, renderProjectPanel, renderSettingsNavigation, renderProjectSettingsNavigation } = createWorkbenchSettingsNavigation({ readText, escapeHtml, icon });
   const stages = createWorkbenchStageRenderers({ readText, dateTimeLocale, currentLocale, helpers, settingsContextHref });
 
-  const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT, dateTimeLocale, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
+  const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, dateTimeLocale, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
 
   const { renderMolisWorkProjectIndex, renderProjectBrief: renderMolisWorkProjectBrief } = projectChooserRenderer;
 

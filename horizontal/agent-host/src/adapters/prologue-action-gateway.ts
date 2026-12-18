@@ -291,21 +291,22 @@ async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: Act
 export type GatewayRefusalRecorder = (callId: string | undefined, refusal: ToolFailureRecords[string]) => Promise<void>;
 
 /**
- * For an input its contract refused, the fields the platform's validator recorded (`details.fields`, at most three). An owner may raise the
- * same code with details of its own, so only well-formed entries count.
+ * For an input the Host's own validator refused, the fields it recorded (`details.fields`, at most three). Read only where the Host
+ * checked the input itself (the gateway's pre-check and the hook): an owner's own error with the same code describes something else.
+ * The shape is bounded, since an owner can raise the same code with details of its own.
  */
-function refusedFields(error: ActionError): AgentToolActivity["error_fields"] {
+export function refusedFields(error: ActionError): AgentToolActivity["error_fields"] {
   const fields = error.code === "actions.input_invalid" ? error.details?.fields : undefined;
   return Array.isArray(fields) ? fields.flatMap((field: unknown) => {
     const { path, rule } = (field ?? {}) as { path?: unknown; rule?: unknown };
-    return typeof path === "string" && typeof rule === "string" ? [{ path, rule }] : [];
+    return typeof path === "string" && path.startsWith("/") && path.length <= 200 && typeof rule === "string" && /^[A-Za-z]{1,40}$/u.test(rule)
+      ? [{ path, rule }] : [];
   }).slice(0, 3) : undefined;
 }
 
-/** What the Host records of an error it refused a call with: the code and sort, and for a refused input which fields broke which rule. */
+/** What the Host records of an error it refused a call with: the code and its sort. */
 export function refusalOf(error: ActionError): ToolFailureRecords[string] {
-  const fields = refusedFields(error);
-  return { code: error.code, ...(error.kind ? { kind: error.kind } : {}), ...(fields?.length ? { fields } : {}) };
+  return { code: error.code, ...(error.kind ? { kind: error.kind } : {}) };
 }
 
 function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {

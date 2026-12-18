@@ -301,8 +301,11 @@ export function validateActionValue(validate: ActionValidator, value: unknown, s
   // kind's own sentence), and an exit reads those, never this sentence; a result that does not fit is ours.
   const inputError = side === "input" ? violations.find(row => !GATHERING_KEYWORDS.has(row.keyword)) ?? violations[0] : undefined;
   const words = side === "input" ? inputMismatchWords(inputError) ?? { text_key: "common.error.invalid" } : { text_key: "common.error.internal" };
-  // For an input, the fields that broke which rule as data (at most three, paths and keywords only), so no reader parses `detail`.
-  const fields = violations.slice(0, 3).map(row => ({ path: row.instancePath || "/", rule: row.keyword }));
+  // For an input, the fields that broke which rule as data (paths and keywords only, at most three, each once, a branch's own rule
+  // before the keywords that only gather branches), so no reader parses `detail`.
+  const fields = [...violations.filter(row => !GATHERING_KEYWORDS.has(row.keyword)), ...violations.filter(row => GATHERING_KEYWORDS.has(row.keyword))]
+    .map(row => ({ path: row.instancePath || "/", rule: row.keyword }))
+    .filter((field, index, all) => all.findIndex(other => other.path === field.path && other.rule === field.rule) === index).slice(0, 3);
   throw new ActionError(`actions.${side}_invalid`, `Action ${side} failed validation: ${detail}`, {
     ...words, ...(inputError ? { details: { instance_path: inputError.instancePath, fields } } : {}),
   });

@@ -5,7 +5,7 @@ import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
-import { gatewayProblem, prologueActionGateway, refusalOf } from "./prologue-action-gateway.js";
+import { gatewayProblem, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery } from "./prologue-gateway-declared.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { pinnedMaterialRevisions, prologueActionTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
@@ -122,7 +122,7 @@ export function roundGateway(
           return verdict ?? { kind: "allow" as const };
         } catch (error) {
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
-            ...(error instanceof ActionError ? refusalOf(error) : {}) });
+            ...(error instanceof ActionError ? { ...refusalOf(error), ...(refusedFields(error)?.length ? { fields: refusedFields(error) } : {}) } : {}) });
           // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
           return { kind: "deny" as const, why: error instanceof ActionError ? modelActionFailure(error) : feedback("reviewUnavailable") };
         }

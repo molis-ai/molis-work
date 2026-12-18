@@ -77,7 +77,8 @@ export interface AgentToolActivity {
   error_kind?: import("../platform/action-errors.js").ActionErrorKind;
   /**
    * For an input its contract refused, which fields broke which rule (at most three), as the platform's validator recorded them: `path` is
-   * the JSON pointer into the input (`/` is the whole input), `rule` the schema keyword. Never values, never read from the step's text.
+   * the JSON pointer into the input (`/` is the whole input; a path can name a key the person typed), `rule` the schema keyword. Never
+   * a value, never read from the step's text.
    */
   error_fields?: readonly { readonly path: string; readonly rule: string }[];
   /** Why a tool did not run, recorded by its owner or original approval receipt. */

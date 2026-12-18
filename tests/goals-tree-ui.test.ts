@@ -44,9 +44,11 @@ test("collection selection preserves requested/active precedence without default
   assert.equal(select("requested").selected, requested);
   assert.equal(select("missing").selected, active);
   assert.equal(select().selected, active);
-  assert.equal(select(undefined, true).selected, requested, "Archive does not use the current active Goal");
+  // 91B-2: the archive and trash pages open on their whole list; only an asked-for Goal of theirs is selected, never the current active one.
+  assert.equal(select(undefined, true).selected, undefined, "Archive does not use the current active Goal");
   assert.equal(select("active", true).selected, active);
-  assert.equal(select("active", false, true).selected, first);
+  assert.equal(select("first", false, true).selected, first);
+  assert.equal(select("active", false, true).selected, undefined, "Trash does not fall back to its first Goal");
   const noActive = { ...model, active_goal_id: null };
   const noDefault = buildGoalCollectionModel(noActive, undefined, false, false, t.text);
   assert.equal(noDefault.selected, undefined, "Current list does not open the first Goal by default");

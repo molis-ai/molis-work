@@ -5,9 +5,15 @@
  * `body.immersive-workbench` like the older document rules it replaces, so it wins over them.
  */
 export const GOALS_DETAIL_STYLES = `
-  .goal-collection-shell { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); container: goal-board / inline-size; }
+  .goal-collection-shell { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); container: goal-board / inline-size; }
   .goal-collection-shell [hidden] { display: none !important; }
-  .goal-collection-shell > .goal-stage-list { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; padding: 16px var(--goal-axis) 32px; }
+  .goal-collection-shell > .goal-stage-list { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 16px var(--goal-axis) 32px; }
+  /* An empty archive or trash says so above its list, and how a Goal gets there. */
+  .goal-collection-empty { flex: none; padding: 40px var(--goal-axis) 8px; }
+  .goal-collection-empty .archive-empty { display: grid; justify-items: start; place-content: start; gap: 6px; min-height: 0; max-width: 56ch; padding: 0; text-align: left; }
+  .goal-collection-empty .archive-empty > svg { width: 20px; height: 20px; color: var(--muted); }
+  .goal-collection-empty .archive-empty h1 { margin: 0; color: var(--ink); font-size: 15px; font-weight: var(--weight-title, 600); }
+  .goal-collection-empty .archive-empty p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .goal-collection-shell :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
 
   body.immersive-workbench .goal-node-workspace { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper); container: goal-workspace / inline-size; }

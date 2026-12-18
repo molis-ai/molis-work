@@ -126,3 +126,92 @@ test("the Goals canvas keeps the keyboard target in view when entering and leavi
     assert.ok(await goals.evaluate(`document.activeElement.dataset.goalId === "${node}" && ${onScreen}`), control);
   }
 });
+
+test("91B-2 every view opens the same Goal page, names the way back, and returns to where it was", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!b) return;
+  const { goals } = b;
+  await b.setViewport(1440, 900);
+  const url = b.origin + "/projects/" + b.projectId + "/?openPlugin=" + GOALS_PLUGIN_ID;
+  await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  await goals.clientReady();
+  const opened = (id: string) => goals.waitFor(`document.querySelector('[data-goal-node-workspace]')?.checkVisibility()
+    && document.querySelector('[data-goal-event-document][data-goal-view="${id}"]')?.checkVisibility()`);
+  const back = () => goals.evaluate<string>("document.querySelector('[data-goal-back-label]').textContent");
+  const word = (key: string) => goals.evaluate<string>(`t.text(${JSON.stringify(key)})`);
+  const view = async (name: string) => {
+    await goals.click(`[data-board-view-tab="${name}"]`);
+    await goals.waitFor(`document.querySelector('[data-goal-canvas-shell]').dataset.boardView === '${name}'`);
+  };
+
+  // The list stays a whole list: the open Goal covers it, the list keeps its width and scroll and takes no keys while covered.
+  await view("list");
+  const list = "document.querySelector('[data-goal-stage-list]')";
+  const width = await goals.evaluate<number>(`${list}.getBoundingClientRect().width`);
+  await goals.evaluate(`${list}.scrollTop = 80`);
+  const top = await goals.evaluate<number>(`${list}.scrollTop`);
+  await goals.click('.tree-node[data-select-goal="PLATFORM"]');
+  await opened("PLATFORM");
+  assert.equal(await back(), await word("goals.workbench-stage.list"));
+  assert.equal(await goals.evaluate<number>(`${list}.getBoundingClientRect().width`), width);
+  assert.equal(await goals.evaluate(`${list}.inert`), true);
+  // The Goal's own actions sit in the bar; its work frame is one of them.
+  assert.equal(await goals.evaluate("Boolean(document.querySelector('[data-goal-bar-end] [data-goal-more] [data-goal-open-frame=\"PLATFORM\"]'))"), true);
+  // Up and down the tree in place: a child, then its parent again; the way back stays the list.
+  await goals.click('.goal-doc-child[data-goal-open="CORE"]');
+  await opened("CORE");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-view=\"CORE\"] .goal-doc-crumb a').dataset.goalOpen"), "PLATFORM");
+  assert.equal(await back(), await word("goals.workbench-stage.list"));
+  await goals.click(".goal-doc-crumb > a");
+  await opened("PLATFORM");
+  await goals.click("[data-goal-collapse]");
+  await goals.waitFor(`document.activeElement.matches('.tree-node[data-select-goal="PLATFORM"]') && !${list}.inert`);
+  assert.equal(await goals.evaluate<number>(`${list}.scrollTop`), top);
+
+  // The board names itself, and the Goal looked at last takes the keyboard on the way back.
+  await view("kanban");
+  await goals.click('[data-kanban-card][data-goal-id="PLATFORM"]');
+  await opened("PLATFORM");
+  assert.equal(await back(), await word("goals.workbench-stage.board"));
+  await goals.click('.goal-doc-child[data-goal-open="INTERFACES"]');
+  await opened("INTERFACES");
+  await goals.click("[data-goal-collapse]");
+  await goals.waitFor("document.activeElement.matches('[data-kanban-card][data-goal-id=\"INTERFACES\"]')");
+
+  await view("canvas");
+  await goals.waitFor("document.querySelector('[data-graph-node][data-goal-id=\"PLATFORM\"]')?.checkVisibility()");
+  await goals.evaluate("document.querySelector('[data-graph-node][data-goal-id=\"PLATFORM\"]').focus()", undefined, "person");
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await goals.frameCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "rawKeyDown" ? { text: "\r" } : {}) });
+  }
+  await opened("PLATFORM");
+  assert.equal(await back(), await word("goals.workbench-stage.canvas"));
+  // 「···」 › 打开工作框 opens the Goal's frame.
+  await goals.click("[data-goal-bar-end] [data-goal-more] > summary");
+  await goals.click('[data-goal-open-frame="PLATFORM"]');
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface][data-frame-goal=\"PLATFORM\"]')?.checkVisibility()");
+});
+
+test("91B-2 the trash page is a whole list; restoring a Goal takes effect at once and can be undone", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!b) return;
+  const { goals } = b;
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/trash" }, b.sessionId));
+  const row = '[data-goal-stage-list] [data-goal-collection-fold="trash"] .tree-node[data-select-goal="AUTO-CONNECT"]';
+  await goals.waitFor(`document.body.dataset.boardView === 'trash' && document.querySelector('${row}')?.checkVisibility() && !document.querySelector('[data-goal-view]')`);
+  assert.equal(await goals.evaluate(`document.querySelector('${row}').closest('.tree-entry').hasAttribute('data-dimmed')`), true);
+  await goals.click(row);
+  await goals.waitFor("document.querySelector('.trash-goal-document[data-goal-view=\"AUTO-CONNECT\"]')?.checkVisibility()");
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-back-label]').textContent"), await goals.evaluate("t.text('goals.tree-ui.trash')"));
+  await goals.click("[data-open-goal-restore]");
+  // No dialog: the Goal is back in the current list, the trash shows its list again, and the host's toast offers 撤销.
+  const toast = "document.querySelector('[data-toast], [data-molis-host-toast]')";
+  await b.waitFor(`${toast}?.classList.contains('is-visible') && ${toast}.querySelector('[data-toast-action]')`, 15_000);
+  assert.equal(await goals.evaluate("Boolean(document.querySelector('dialog[open]'))"), false);
+  await goals.waitFor(`!document.querySelector('${row}') && !document.querySelector('[data-goal-node-workspace]').checkVisibility()`, 15_000);
+  const data = "JSON.parse(document.querySelector('#molis-work-data').textContent)";
+  assert.deepEqual(await goals.evaluate(`[${data}.trashed_goals.length, ${data}.goals.some(item => item.goal.goal_id === 'AUTO-CONNECT')]`), [0, true]);
+  await b.click("[data-toast-action]");
+  await goals.waitFor(`document.querySelector('${row}')?.checkVisibility()`, 15_000);
+});

@@ -73,7 +73,7 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
       <a class="mw-btn mw-btn--ghost goal-work-planning-toggle" href="__PROJECT_RULES_SETTINGS__" data-craft-tip="${uiText("goals.workbench-stage.work-rules")}">${icon("shield")}<span>${uiText("goals.workbench-stage.work-rules")}</span></a>${renderHelpButton({ topic: "page", label: uiText.text("common.help.title"), size: "sm", className: "goal-work-planning-toggle", attrs: { "data-craft-tip": uiText.text("common.help.title") } })}</div>
       ${goalWorkspace}
       ${renderHelpDeclarationScript(GOALS_UI_HELP)}
-    </div>` : `<div class="goal-collection-shell" data-goal-collection-shell data-surface-stage data-record-owner="${GOALS_PLUGIN_ID}">${stageList}${goalWorkspace}</div>`;
+    </div>` : `<div class="goal-collection-shell" data-goal-collection-shell data-surface-stage data-record-owner="${GOALS_PLUGIN_ID}">${collection.visibleGoals.length ? "" : `<div class="goal-collection-empty">${goalsDocumentRenderer.renderEmptyGoalCollection(trashView, true)}</div>`}${stageList}${goalWorkspace}</div>`;
     const frameStage = showCanvas ? renderGoalFrameStage({ readText, icon }) : "";
     return { selectedId, stage: goalStage, frame: frameStage };
   }

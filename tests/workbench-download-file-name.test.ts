@@ -111,3 +111,48 @@ test("PUB-2 UI-1 the actual owner download releases its Blob URL when the page s
   for (const release of owned) release();
   assert.deepEqual(revoked, ["blob:signed-package"]);
 });
+
+test("downloadFrameFile produces structured request failures on 403 JSON and 502 non-JSON responses", async () => {
+  const CALL_ID = "3f9a2c1d-8b47-4e0a-9c55-0d1f6a7b2e90";
+  let nextResponse: Response = new Response(null, { status: 200 });
+  const request = Object.assign(async () => nextResponse, { text: () => "暂时处理不了，请稍后重试" });
+  const context = vm.createContext({
+    URL, Blob, Response, location: { origin: "http://localhost" }, molisWorkRequest: request,
+    document: { createElement: () => ({ download: "", href: "", hidden: false, click() {}, remove() {} }), body: { append() {} } },
+  });
+  vm.runInContext(LINKS, context);
+  const links = vm.runInContext("Links", context) as Links;
+  const scope: Scope = { signal: undefined, assertCurrent() {}, own() {} };
+
+  nextResponse = new Response(
+    JSON.stringify({ error: "没有权限导出", code: "actions.forbidden", call_id: CALL_ID, recovery: "reconnect" }),
+    { status: 403, headers: { "content-type": "application/json" } },
+  );
+  await assert.rejects(
+    links.downloadFrameFile(new URL("http://localhost/api/plugins/x/file"), "page-1", scope),
+    (error: unknown) => {
+      const e = error as { message?: string; code?: string; status?: number; callId?: string | null; recovery?: string | null };
+      assert.equal(e.message, "没有权限导出");
+      assert.equal(e.code, "actions.forbidden");
+      assert.equal(e.status, 403);
+      assert.equal(e.callId, CALL_ID);
+      assert.equal(e.recovery, "reconnect");
+      return true;
+    },
+  );
+
+  nextResponse = new Response("<html>502 Bad Gateway</html>", { status: 502, headers: { "content-type": "text/html" } });
+  await assert.rejects(
+    links.downloadFrameFile(new URL("http://localhost/api/plugins/x/file"), "page-1", scope),
+    (error: unknown) => {
+      const e = error as { name?: string; message?: string; code?: string; status?: number; callId?: string | null; recovery?: string | null };
+      assert.equal(e.name, "Error");
+      assert.equal(e.message, "暂时处理不了，请稍后重试");
+      assert.equal(e.code, "ui_host.uncoded");
+      assert.equal(e.status, 502);
+      assert.equal(e.callId, null);
+      assert.equal(e.recovery, null);
+      return true;
+    },
+  );
+});

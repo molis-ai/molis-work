@@ -8,6 +8,7 @@ import { durationMs } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import test from "node:test";
+import { setMaxListeners } from "node:events";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
@@ -2285,4 +2286,266 @@ test("P2 team-space-switcher uses SDK locale number formatting, platform/loopbac
     ["https://auth.example.com/console", "http://[::1]:8787/billing"],
   );
   dialog3.close();
+});
+
+test("plugin-frame child marks failure toasts with data-mw-state=failed and preserves onRefresh callId and recovery", async () => {
+  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/child.ts", import.meta.url));
+  const bundled = buildSync({
+    entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "ChildMod",
+  }).outputFiles[0]!.text;
+
+  let docRef: EventTarget;
+  class FakeEl extends EventTarget {
+    tagName: string;
+    className = "";
+    hidden = false;
+    inert = false;
+    isConnected = true;
+    get ownerDocument() { return docRef; }
+    attrs: Record<string, string> = {};
+    dataset: Record<string, string> = {};
+    style: Record<string, string> & { setProperty(k: string, v: string): void } = Object.assign({} as Record<string, string>, {
+      setProperty(this: Record<string, string>, k: string, v: string) { this[k] = v; },
+    });
+    children: FakeEl[] = [];
+    parentElement: FakeEl | null = null;
+    own = "";
+    classList = {
+      classes: new Set<string>(),
+      add(...c: string[]) { c.forEach(x => this.classes.add(x)); },
+      remove(...c: string[]) { c.forEach(x => this.classes.delete(x)); },
+      contains(c: string) { return this.classes.has(c); },
+    };
+    constructor(tag = "div") { super(); this.tagName = tag.toUpperCase(); }
+    get textContent(): string { return this.own + this.children.map(c => c.textContent).join(""); }
+    set textContent(v: string | null) { this.own = v ?? ""; this.children = []; }
+    setAttribute(k: string, v: string) { this.attrs[k] = String(v); if (k.startsWith("data-")) this.dataset[k.slice(5).replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase())] = String(v); }
+    getAttribute(k: string) { return Object.hasOwn(this.attrs, k) ? this.attrs[k]! : null; }
+    hasAttribute(k: string) { return Object.hasOwn(this.attrs, k); }
+    removeAttribute(k: string) { delete this.attrs[k]; }
+    append(...nodes: Array<FakeEl | string>) {
+      for (const n of nodes) {
+        if (typeof n === "string") { const t = new FakeEl("span"); t.own = n; this.children.push(t); }
+        else { n.parentElement = this; this.children.push(n); }
+      }
+    }
+    remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter(c => c !== this); }
+    querySelector(sel: string): FakeEl | null {
+      for (const c of this.children) {
+        if (c.matches(sel)) return c;
+        const found = c.querySelector(sel);
+        if (found) return found;
+      }
+      return null;
+    }
+    querySelectorAll(sel: string): FakeEl[] {
+      const out: FakeEl[] = [];
+      for (const c of this.children) {
+        if (c.matches(sel)) out.push(c);
+        out.push(...c.querySelectorAll(sel));
+      }
+      return out;
+    }
+    matches(sel: string): boolean {
+      if (sel === "[data-failure-toast]") return "failureToast" in this.dataset || Object.hasOwn(this.attrs, "data-failure-toast");
+      if (sel === "[data-molis-call-id]") return Object.hasOwn(this.attrs, "data-molis-call-id");
+      if (sel === "[data-molis-failure-step]") return Object.hasOwn(this.attrs, "data-molis-failure-step");
+      if (sel === "[data-work-surface]") return "workSurface" in this.dataset;
+      return false;
+    }
+    closest(sel: string): FakeEl | null {
+      for (let cur: FakeEl | null = this; cur; cur = cur.parentElement) if (cur.matches(sel)) return cur;
+      return null;
+    }
+    contains(node: unknown): boolean {
+      if (node === this) return true;
+      return this.children.some(c => c.contains(node));
+    }
+    getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20 }; }
+    focus() {}
+  }
+
+  const root = new FakeEl("div");
+  root.dataset.workSurface = "probe";
+  const body = new FakeEl("body");
+  body.append(root);
+  const head = new FakeEl("head");
+  const docEl = new FakeEl("html");
+  const doc = docRef = Object.assign(new EventTarget(), {
+    body, head, documentElement: docEl,
+    createElement: (tag: string) => new FakeEl(tag),
+    querySelector: (sel: string) => sel === "[data-work-surface]" ? root : body.querySelector(sel),
+    querySelectorAll: (sel: string) => body.querySelectorAll(sel),
+  });
+  const posted: unknown[] = [];
+  const port = Object.assign(new EventTarget(), {
+    start() {},
+    postMessage(message: unknown) { posted.push(message); },
+  });
+  setMaxListeners(30, port);
+  const scopeController = new AbortController();
+  const scope = {
+    alive: true, visible: true, signal: scopeController.signal,
+    assertCurrent() {},
+    fetch: async () => new Response("{}"),
+    own(fn: () => void) { scopeController.signal.addEventListener("abort", fn, { once: true }); return () => {}; },
+    dispose() { scopeController.abort(); },
+    frame(cb: () => void) { cb(); return 1; },
+    whenVisible() { return () => {}; },
+    listen(target: EventTarget, name: string, cb: EventListener) { target.addEventListener(name, cb); return () => target.removeEventListener(name, cb); },
+    observe() { return { disconnect() {}, observe() {} }; },
+  };
+  let refreshCount = 0;
+  const CALL_ID = "3f9a2c1d-8b47-4e0a-9c55-0d1f6a7b2e90";
+  const localePack = shippedPagePack("workbench", "zh");
+  const winTarget = new EventTarget();
+  const realm: Record<string, unknown> = {
+    window: undefined, globalThis: undefined, document: doc, Element: FakeEl, HTMLElement: FakeEl,
+    HTMLInputElement: FakeEl, HTMLTextAreaElement: FakeEl, HTMLAnchorElement: FakeEl, HTMLButtonElement: FakeEl,
+    Node: FakeEl,
+    addEventListener: winTarget.addEventListener.bind(winTarget),
+    removeEventListener: winTarget.removeEventListener.bind(winTarget),
+    dispatchEvent: winTarget.dispatchEvent.bind(winTarget),
+    EventTarget, Event, CustomEvent, StorageEvent: class extends Event {}, MessageEvent: class extends Event { data: unknown; constructor(type: string, init: { data?: unknown } = {}) { super(type); this.data = init.data; } },
+    KeyboardEvent: class extends Event {}, PointerEvent: class extends Event {}, FocusEvent: class extends Event {},
+    DOMException, AbortController, AbortSignal, URL, URLSearchParams, Headers, Response, Request, Blob, FormData,
+    TextEncoder, TextDecoder, Intl, performance,
+    MutationObserver: class { observe() {} disconnect() {} },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    HTMLDialogElement: FakeEl, HTMLFormElement: FakeEl, HTMLSelectElement: FakeEl, HTMLImageElement: FakeEl, HTMLIFrameElement: FakeEl, SVGElement: FakeEl,
+    getComputedStyle: () => ({ getPropertyValue: () => "" }),
+    scrollTo() {},
+    history: { replaceState() {}, pushState() {} },
+    CSS: { escape: (s: string) => s },
+    matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+    requestAnimationFrame: (fn: () => void) => { fn(); return 1; },
+    cancelAnimationFrame() {},
+    navigator: {}, crypto, setTimeout, clearTimeout, queueMicrotask, console,
+    location: { origin: "http://127.0.0.1:4173", href: "http://127.0.0.1:4173/", pathname: "/" },
+    molisFrameUi: () => ({ mountPluginClient: () => scope, surfaceFocus() {}, interaction() {}, receipts: {} }),
+    molisWorkbenchPluginFactories: {
+      "probe-bundle": (host: { onRefresh(fn: () => Promise<void>): void }) => {
+        host.onRefresh(async () => {
+          refreshCount += 1;
+          if (refreshCount === 1) {
+            throw Object.assign(new Error("刷新被拒绝"), { code: "actions.unavailable", status: 503, callId: CALL_ID, recovery: "retry" });
+          }
+        });
+      },
+    },
+  };
+  realm.window = realm;
+  realm.globalThis = realm;
+  runInNewContext(bundled, realm);
+  const { startChild } = realm.ChildMod as { startChild(p: unknown, c: unknown): Promise<void> };
+  const startPromise = startChild(port, {
+    pluginId: "probe", bundle: "probe-bundle", assets: [], origin: "http://127.0.0.1:4173",
+    projectId: "proj-1", projectTitle: "Proj", routePrefix: "/projects/proj-1", side: false,
+    placeKey: "tab-1", itemTab: null, mount: null, subjectSurfaces: {}, pluginTitles: {},
+    bar: false, nativeFiles: false, shortcuts: [], stage: { title: "''", description: "''" },
+    storage: { localStorage: {}, sessionStorage: {} },
+    text: { language: { tag: "zh", html_lang: "zh-CN", direction: "ltr", intl: "zh-CN" }, owner: "probe", packs: [localePack] },
+  });
+  // Trigger script onload so bundle loads.
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const script = head.children[0] as FakeEl & { onload?: () => void };
+  assert.ok(script?.onload);
+  script.onload();
+  await startPromise;
+
+  // 1. Direct molisWorkRequest.toast sets data-mw-state="failed".
+  const directToast = new FakeEl("div");
+  const req = realm.molisWorkRequest as { toast(t: unknown, err: unknown): void };
+  req.toast(directToast, Object.assign(new Error("失败"), { callId: CALL_ID }));
+  assert.equal(directToast.getAttribute("data-mw-state"), "failed");
+
+  // 2. onRefresh error renders in-frame failure toast with callId, recovery="retry", and data-mw-state="failed" (not flattened to showToast string).
+  port.dispatchEvent(Object.assign(new Event("message"), { data: { type: "refresh", trigger: "manual" } }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(posted.some(m => (m as { type?: string; name?: string }).type === "ui" && (m as { name?: string }).name === "showToast"), false, "onRefresh errors are no longer flattened to string showToast");
+  const failureToast = root.querySelector("[data-failure-toast]");
+  assert.ok(failureToast, "createFailureToast mounted in root");
+  assert.equal(failureToast.getAttribute("data-mw-state"), "failed");
+  const callBtn = failureToast.querySelector("[data-molis-call-id]");
+  assert.equal(callBtn?.getAttribute("data-molis-call-id"), CALL_ID);
+  const stepBtn = failureToast.querySelector("[data-molis-failure-step]");
+  assert.equal(stepBtn?.getAttribute("data-molis-failure-step"), "retry");
+  // Clicking the retry button re-triggers refresh!
+  const clickEv = new Event("click");
+  Object.defineProperty(clickEv, "target", { value: stepBtn });
+  doc.dispatchEvent(clickEv);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(refreshCount, 2, "clicking retry recovery step re-runs refresh");
+  scope.dispose();
+});
+
+test("plugin-stage-fragment-http computes creatable_kinds from the refreshed shown() list", async () => {
+  const { handlePluginStageFragmentHttp } = await import("../apps/local-host/dist/plugin-stage-fragment-http.js");
+  const { createServer } = await import("node:http");
+  const { runWithLocale } = await import("@molis-ai/molis-work-app-local-host");
+  const pluginA = "11111111-1111-4111-8111-111111111111";
+  const pluginB = "22222222-2222-4222-8222-222222222222";
+  let shownCalls = 0;
+  // First shown() sees [pluginA, pluginB], second refreshed shown() after stage read sees only [pluginA].
+  const shown = async () => (++shownCalls === 1 ? [pluginA, pluginB] : [pluginA]);
+  const owner = {
+    producer: "prod-1",
+    install_id: "inst-1",
+    scope: "project",
+    assertCurrent() {},
+    entry: {
+      manifest: {
+        plugin_uuid: pluginA,
+        ui: {
+          views: [{
+            view_id: "main", slot: "stage",
+            stage_data: { action: "a.read", context: ["creatable_kinds"] },
+          }],
+        },
+        actions: [{
+          capability_id: "a.read", title: "Read", description: "Read", operation: "query",
+          action: { effect: "read", audiences: ["user"], scope: "project" },
+          permissions: [], input_schema: { type: "object" },
+        }],
+      },
+    },
+    view: {
+      descriptor: {
+        contribution_id: "c1",
+        surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+      },
+    },
+  };
+  const directory = [
+    { plugin_id: pluginA, name: "A", ui: { views: [{ view_id: "main", slot: "navigator", title: "A", creates: { station: "a", title: "Kind A" } }] } },
+    { plugin_id: pluginB, name: "B", ui: { views: [{ view_id: "main", slot: "navigator", title: "B", creates: { station: "b", title: "Kind B" } }] } },
+  ];
+  const server = createServer((req, res) => {
+    void runWithLocale("en", () => handlePluginStageFragmentHttp(req, res, new URL(req.url!, "http://127.0.0.1"), {
+      readArtifactDisplay: async () => null,
+      shown,
+      renderer: { stageFragmentModel: () => ({}) as never },
+      invalidateWebView() {},
+      context: { route_prefix: "", project: null, demo: false, plugin_directory: directory as never },
+      owner: async () => owner as never,
+      bind: () => ({
+        discover: async () => [{ capability_id: "a.read", provider: { provider_id: "prov-1", plugin_id: pluginA, plugin_install_id: "inst-1", project_id: "proj-1" } }],
+        invoke: async () => ({ ok: true }),
+      }) as never,
+    }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  try {
+    const addr = server.address() as { port: number };
+    const reply = await fetch(`http://127.0.0.1:${addr.port}/api/stage/${pluginA}`);
+    assert.equal(reply.status, 200);
+    const json = await reply.json() as { page: { context: { creatable_kinds: Array<{ plugin_id: string }> } } };
+    assert.equal(shownCalls, 2);
+    assert.deepEqual(json.page.context.creatable_kinds.map(k => k.plugin_id), [pluginA], "creatable_kinds uses refreshed shown() rather than stale pre-read list");
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
 });

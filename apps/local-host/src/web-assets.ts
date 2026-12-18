@@ -166,9 +166,10 @@ export function createLocalWebAssets(ports: {
     let asset = workbenchAssets.get(key);
     if (!asset) {
       const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!, packs) : null;
+      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory instanceof URL);
       const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!, packs) : null;
       const settingsClient = settingsClientAsset(pathname);
-      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8" } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
+      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8", ...(module ? { compact: true } : {}) } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
       ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-plugin-base.css"
         ? { body: renderMolisWorkPluginBaseStylesheet(), contentType: "text/css; charset=utf-8" }
@@ -210,7 +211,6 @@ export function createLocalWebAssets(ports: {
           ? { body: renderMolisWorkSettingsStylesheet(), contentType: "text/css; charset=utf-8" }
           : bundledAppearanceFile(pathname);
       if (!loaded) return false;
-      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory instanceof URL);
       const compacting = (async (): Promise<Asset> => {
         const body = "compact" in loaded && loaded.compact ? loaded.body
           : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())

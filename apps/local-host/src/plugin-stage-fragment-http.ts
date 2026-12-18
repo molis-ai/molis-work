@@ -91,18 +91,19 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     const artifacts = facts && facts.includes("artifacts") && typeof subjectId === "string" && subjectId
       ? await stageArtifacts(subjectId, bind(artifactsActions.subjectEmbeds, owner), ports.readArtifactDisplay, ports.context.project?.project_id, ports.homeDirectory)
       : undefined;
-    const context = facts ? { demo: ports.context.demo, artifacts,
-      creatable_kinds: facts.includes("creatable_kinds") ? creatableKinds(showing, sanitizePluginDirectory(ports.context.plugin_directory)) : [] } : undefined;
-    if (!(await ports.shown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "Plugin is no longer shown in this project", { text_key: "common.error.plugin-disabled" });
+    const refreshedShowing = await ports.shown();
+    if (!refreshedShowing.includes(pluginId)) throw new ActionError("actions.plugin_disabled", "Plugin is no longer shown in this project", { text_key: "common.error.plugin-disabled" });
     signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
     for (const check of checks) check();
+    const context = facts ? { demo: ports.context.demo, artifacts,
+      creatable_kinds: facts.includes("creatable_kinds") ? creatableKinds(refreshedShowing, sanitizePluginDirectory(ports.context.plugin_directory)) : [] } : undefined;
     if (!owner.view.render) {
       response.setHeader("x-content-type-options", "nosniff");
       response.setHeader("content-language", htmlLang());
       sendLocalWebJson(response, 200, { producer: owner.producer, page: { data, request: input, object: target.object, context } });
       return true;
     }
-    const model = ports.renderer.stageFragmentModel(pluginId, { ...ports.context, shown_plugins: showing }, data, target.object);
+    const model = ports.renderer.stageFragmentModel(pluginId, { ...ports.context, shown_plugins: refreshedShowing }, data, target.object);
     owner.assertCurrent(); assertPluginReadAllowed();
     const html = owner.view.render({ contribution_id: owner.view.descriptor.contribution_id, surface, model });
     assertPluginReadAllowed();

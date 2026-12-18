@@ -159,10 +159,14 @@ export function momentumViewport(host: ViewportHost) {
       const rect = target.getBoundingClientRect();
       const dx = rect.left < bounds.left || rect.right > bounds.right
         ? (bounds.left + bounds.right - rect.left - rect.right) / 2 : 0;
-      const tools = graphElement()?.querySelector(".goal-canvas-tools > div")?.getBoundingClientRect();
-      const bottom = tools && rect.right + dx > tools.left && rect.left + dx < tools.right ? tools.top : bounds.bottom;
-      const dy = rect.top < bounds.top || rect.bottom > bottom
-        ? (bounds.top + bottom - rect.top - rect.bottom) / 2 : 0;
+      const shell = view.closest("[data-goal-canvas-shell]");
+      const overlappingBar = (selector: string) => {
+        const bar = shell?.querySelector(selector)?.getBoundingClientRect();
+        return bar && rect.right + dx > bar.left && rect.left + dx < bar.right ? bar : null;
+      };
+      const top = overlappingBar("[data-goal-stage-chrome]")?.bottom ?? bounds.top;
+      const bottom = overlappingBar(".goal-canvas-tools > div")?.top ?? bounds.bottom;
+      const dy = rect.top < top || rect.bottom > bottom ? (top + bottom - rect.top - rect.bottom) / 2 : 0;
       if (!dx && !dy) return;
       camera.x += dx;
       camera.y += dy;

@@ -104,21 +104,25 @@ test("the Goals canvas keeps the keyboard target in view when entering and leavi
   await goals.waitFor(`document.activeElement.dataset.goalId === "${node}"`);
   assert.ok(await goals.evaluate(onScreen));
 
-  // At low zoom the floating controls can cover a node entirely inside the viewport.
-  await focusCanvas();
-  for (let i = 0; i < 8; i++) await press("-", 189);
-  const pan = await goals.evaluate<{ deltaX: number; deltaY: number }>(`(() => {
-    const node = document.querySelector('[data-graph-node]').getBoundingClientRect();
-    const tools = document.querySelector('.goal-canvas-tools > div').getBoundingClientRect();
-    return { deltaX: node.x + node.width / 2 - tools.x - tools.width / 2,
-             deltaY: node.y + node.height / 2 - tools.y - tools.height / 2 };
-  })()`);
-  const { x, y } = await goals.point("[data-graph-viewport]");
-  await b.command("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, ...pan }, b.sessionId);
-  await goals.waitFor(`(() => {
-    const rect = document.querySelector('[data-graph-node]').getBoundingClientRect();
-    return Boolean(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('.goal-canvas-tools'));
-  })()`);
-  await press("Tab", 9);
-  assert.ok(await goals.evaluate(`document.activeElement.dataset.goalId === "${node}" && ${onScreen}`));
+  // Each toolbar can completely cover a small node that is inside the viewport.
+  for (const [control, steps] of [['.goal-canvas-tools > div', 8], ['[data-board-view-tab="canvas"]', 5]] as const) {
+    await focusCanvas();
+    for (let i = 0; i < steps; i++) await press("-", 189);
+    const pan = await goals.evaluate<{ deltaX: number; deltaY: number }>(`(() => {
+      const node = document.querySelector('[data-graph-node]').getBoundingClientRect();
+      const tools = document.querySelector('${control}').getBoundingClientRect();
+      return {
+        deltaX: node.x + node.width / 2 - tools.x - tools.width / 2,
+        deltaY: node.y + node.height / 2 - tools.y - tools.height / 2,
+      };
+    })()`);
+    const { x, y } = await goals.point("[data-graph-viewport]");
+    await b.command("Input.dispatchMouseEvent", { type: "mouseWheel", x, y, ...pan }, b.sessionId);
+    await goals.waitFor(`(() => {
+      const rect = document.querySelector('[data-graph-node]').getBoundingClientRect();
+      return Boolean(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)?.closest('${control}'));
+    })()`);
+    await press("Tab", 9);
+    assert.ok(await goals.evaluate(`document.activeElement.dataset.goalId === "${node}" && ${onScreen}`), control);
+  }
 });

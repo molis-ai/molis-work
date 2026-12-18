@@ -68,6 +68,14 @@ test("Feed reads and warm Web projections use each owner's current authority, re
       assert.equal(response.status, 200);
       return (await response.json()).page.data as import("@molis-ai/molis-work-plugin-feed").FeedStageData;
     };
+    const visibleGoals = async () => {
+      const response = await fetch(base + "/api/stage/" + builtinPluginUuid("goals") + "?collection=current");
+      assert.equal(response.status, 200);
+      const collection = (await response.json()).page.data.collection;
+      assert.equal(collection.snapshot.board.project_id, projectId);
+      return collection.goals;
+    };
+    const originalGoals = await visibleGoals();
     const first = await view();
     assert.equal(first.stage_data[INBOX_PLUGIN_ID], undefined);
     assert.equal(first.stage_data[builtinPluginUuid("schedule")], undefined);
@@ -103,7 +111,8 @@ test("Feed reads and warm Web projections use each owner's current authority, re
 
     disabled.add("04e96c4f-993a-405f-8b01-d65d1b47ef51"); disabled.add("4bf2ba62-9fbf-4992-afb8-a439d8224336");
     const revoked = await view();
-    assert.deepEqual(revoked.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")], "Goals retains its own authority");
+    assert.deepEqual(revoked.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
+    assert.deepEqual(await visibleGoals(), originalGoals, "Goals retains its own authority");
     assert.equal(revoked.stage_data[builtinPluginUuid("feed")], undefined);
     assert.equal((await fetch(`${base}/api/stage/${builtinPluginUuid("feed")}`)).status, 403);
     assert.equal("feed_connector_auth" in revoked, false); assert.equal((await schedulePage()).status, 403);
@@ -117,10 +126,12 @@ test("Feed reads and warm Web projections use each owner's current authority, re
     disabled.clear();
     const recovered = await view();
     assert.deepEqual(recovered.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
+    assert.deepEqual(await visibleGoals(), originalGoals);
     assert.equal((await feedPage()).snapshot.items.length, 1);
     feed.ingestItem({ source, externalId: "two", title: "没有 Goals 事件的新材料", summary: "摘要", occurredAt: new Date().toISOString(), attention: false });
     const restored = await view();
     assert.deepEqual(restored.stage_data[builtinPluginUuid("goals")], first.stage_data[builtinPluginUuid("goals")]);
+    assert.deepEqual(await visibleGoals(), originalGoals);
     assert.equal((await feedPage()).snapshot.items.length, 2); assert.equal((await inboxEntries()).length, 1);
     assert.equal(await scheduleTasks(), 1);
     assert.equal((await fetch(`${base}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot`)).status, 200);

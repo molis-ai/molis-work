@@ -64,9 +64,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 `node dist/cli/main.js` 就是 Molis Work 本体的命令 `molis-work`，contracts、SDK 两个包里没有它。装过 Home 的（见[安装](../installation.md)）也可以写 `~/.molis-work/bin/molis-work plugin …`，参数一样。安装 npm 产品包的项目可用 `npx --no-install molis-work` 调同一个入口。仓库里的独立工具 `molis-work-plugin`（`tooling/plugin-cli`）能 `create`、`pack`，但今天装不到仓库外面（[BL-plugin-cli-standalone-install](../../specs/backlog/BL-plugin-cli-standalone-install.md)），也没有 Host：`dev`、`install` 在它上面报 `plugin.host_required`，要换成 `molis-work plugin …`。插件代码跑在 `molis-work` 的进程里，Node 版本跟它走（24.15.x，仓库的 `.nvmrc`）。
 
-`dev` 会在开发状态目录安装并启动插件，按清单授予权限，对声明的第一个来源做健康检查和一次轮询，最后卸载实例并撤销授权。JSON 输出包含健康状态、轮询结果、各个成果版本、核对的语言 `locale`、运行中登记的页面 `pages` 和最终安装记录。页面按贡献 ID 和表面 ID 列出。退出码 0 表示健康检查和轮询成功。
-
-要试用页面，先把生成的项目打包装入隔离 Home。打开工作台中的插件，浏览器加载 `client.mjs`，默认导出从 `host.view.initial.data` 读取真实结果并在 `host.root` 展示。切换语言后重开，检查复数、列表和原文。开发命令不启动浏览器，也不运行页面代码。
+`dev` 会真实安装、启动、对声明的第一个来源做健康检查和一次轮询、渲染已注册 UI（声明了 `ui.locales` 的，用 `--locale <语言>` 选语言，见下一节），最后卸载运行实例并撤销 UI/授权上下文。Manifest 声明的权限全部授予（装上即授权），不用手写权限表。输出 JSON 包含健康状态、poll 结果、各个 Artifact 版本、渲染 HTML 和最终安装记录；退出码 0 表示该次健康检查与 poll 成功。它不打开浏览器，也不把 HTML 渲染成功称为用户交互已验收。
 
 不写 `--state` 时每次用一个新的临时状态目录；写了同一个 `--state` 目录再跑，新进程会从开发数据库恢复私人计数并生成下一版本，已产生的 Artifact 保留。缺少显式源码执行选项不会执行插件。开发代码可以访问进程和文件系统，Host grant 只限制提供给插件的 API，不能阻止任意 JS 自行执行其他操作。
 
@@ -86,9 +84,9 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **清单与提供方展示字段本地化。** 现行合同统一支持 `name_text`、`summary_text`、视图 `title_text`、成果 `title_text`、创建入口与连接服务 `TextRef`，以及可选的 `permissions[].reason_text`、`read_groups[].title_text/description_text` 与 `actions[].action.title_text/description_text`（内置、创作台与第三方插件同等开放；静态无参短句与字数上限由 `packages/plugin-sdk` 统一校验）。动作提供方（`ActionProvider`）通过 `title_text`（`OwnedTextRef`）与可选 `title_args`（各参数各自绑定归属主人的 `OwnedTextRef`，如 `{ plugin }` 绑定插件的 `name_text`）在展示与能力包汇总时按读者语言解析，缺词时回退 `title`；插件提供方由 Plugin Runtime 自动将 Manifest 的 `name_text` 绑定到 `provider.title_text`。
 
-**开发和安装。** `molis-work plugin dev --locale <语言>` 选择检查语言，省略时用 Manifest 的 `default`。请求的语言不在 `available`，或插件未声明 `ui.locales`，会报 `actions.input_invalid`。工作台将当前语言和本插件的词包交给隔离框。随应用和外部安装的插件沿同一声明路径。打包自动带上声明的语言文件，整包摘要覆盖这些文件。安装会拒绝不一致、缺文件或夹带未声明语言文件的包。
+**开发和安装。** `molis-work plugin dev --locale <语言>` 选择预览语言；不传用 Manifest 的 `default`。请求的语言不在 `available`，或插件未声明 `ui.locales`，会报 `actions.input_invalid`。开发预览只在渲染时提供文字上下文。随应用和外部安装的插件沿同一声明路径。打包自动带上声明的语言文件，整包摘要覆盖这些文件。安装会拒绝不一致、缺文件或夹带未声明语言文件的包。
 
-**`dev` 和 `pack` 都检查源码与全部声明语言。** 选择 `--locale` 也会检查其他声明语言。检查器从 `@molis-ai/molis-work-plugin-sdk/ui` 导入的 `t` 出发，识别别名、转发函数和对照表。`dev` 在启动插件前检查，`pack` 在写包前检查，全程无需执行插件代码来找词。
+**`dev` 和 `pack` 都检查源码与全部声明语言。** 选择 `--locale` 只影响预览语言。检查器从 `@molis-ai/molis-work-plugin-sdk/ui` 导入的 `t` 出发，识别别名、转发函数和对照表。`dev` 在启动插件前检查，`pack` 在写包前检查，全程无需执行插件代码来找词。
 
 检查器递归读取插件目录中的 `.ts`、`.tsx`、`.mts`、`.cts`、`.js`、`.jsx`、`.mjs` 和 `.cjs`。跳过类型声明文件、`*.test.*`、`*.spec.*`、`*.story.*`、`*.stories.*`，以及隐藏目录、`test`、`tests`、`__tests__`、`spec`、`specs`、`story`、`stories`、`fixtures`、`dist` 和 `node_modules`。源码扫描不跟随符号链接，单独计算 64 MiB 上限，超出剩余额度的文件会跳过并在 `locale_notes` 中列出路径。
 
@@ -97,7 +95,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 - 代码只能读取自己在 `ui.locales.text_prefix` 声明的前缀和平台公开的 `common.*`。平台提供公共词，插件不用在自己的词包里重复写。
 - 能确定编号的本插件词条必须在默认语言中存在。`ui.locales.available` 声明的每种语言都要有同一组键，每个键的命名参数也要一致。缺词或参数不一致都会返回 `plugin.package_invalid`，退出码为 1。各语言还须通过 SDK 的文件检查，包括文件存在、`owner` 与 `plugin_uuid` 一致、`locale` 与文件名一致、键和占位符合法。代码插件的文字不能含 HTML 式标记（如 `<b>`），普通比较符、引号和 `&` 可以使用。没有代码入口的插件允许在正文中写标签示例。
 - 成功输出里的 `locale_notes` 列出源码中的无效编号、越界取词、未找到引用的词条（`ui.locale_unreferenced_key`）、运行时才确定编号的调用（`ui.locale_dynamic_key`），以及复数形式不全或未显示数字的提示。先检查引用，再从所有语言中删除确实不用的词条。动态调用建议改用写全编号的对照表。
-- 检查器比较各语言文件中的参数名。请在插件的浏览器页面核对传给 `t` 的实际参数和呈现结果。
+- 检查器比较各语言文件中的参数名。代码实际传给 `t` 的参数是否正确，还要看 `dev` 的 `rendered_ui`。
 
 清单顶层只能写 `PluginManifest` 定义的字段。打包或安装遇到其他字段时返回 `plugin.manifest_invalid`，`details.field` 指出字段名。
 
@@ -414,9 +412,11 @@ The person’s project page can collect a full `source_context` from each visibl
 
 打开舞台的视图（`stage` 或首个 `navigator`）可在 `stage_data.action` 指定本 Manifest 唯一、面向 `user` 的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区和目录从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。右栏按各自的入口读取所需内容。
 
+命中页面地址的舞台可在数据中返回 `presentation`，其中 `title` 是页签标题，`open_stage` 指定是否打开其主区，`address_item` 标识地址指向的记录。工作台只采纳当前地址归属方的声明，使用文本显示标题。需要分开记住当前、归档与回收站的目录宽度时，给 `presentation.collection` 传 `current`、`archive` 或 `trash`。
+
 在 `stage_data.context` 中声明 `"creatable_kinds"`、`"artifacts"` 后，页面可从 `host.view.initial.context` 和刷新结果的 `context` 读取当前项目支持的创建类型和关联成果。需要成果时，查询返回 `artifact_subject_id`，用 `renderSubjectArtifacts(context.artifacts)` 在框内展示固定版本。卡片显示正文和来源文字，点标题或查看版本进入工作台中的对应版本，文件预览和下载由成果库提供。每次读取都要有插件当前的成果读取授权，拒绝时 `unavailable` 提供提示。文件原件、存储路径和无关版本不随卡片下发。
 
-列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
+首页的表单起点由动作的 `intake.start.open` 声明。将 `view_id` 指向入口视图，`panel` 指向该贡献声明的 `workbench.overlay` 表面。工作台核对动作、视图、表面和安装实例，向主框发送面板选择。插件在自己的页面打开弹层、管理焦点和关闭后的恢复。
 
 从首页打开记录时，工作台核对当前安装和对象读取器返回的 `open.surface`。默认主区会收到 `molis-work:select-item` 的 `detail.itemId`，记录标题用作标签名。指向同一贡献声明的其他主区时，目标框从 `detail.view` 取得记录 ID。页面就绪后再聚焦对应记录。工作台把焦点交给框的那次选择，要等框真正拿到焦点才送到页面（浏览器不让没拿到焦点的隔离框用脚本移动焦点），页面在 `select-item` 里直接 `focus()` 即可；焦点在送到前去了别处，选择照常送到，只是不带焦点。
 
@@ -427,6 +427,8 @@ The person’s project page can collect a full `source_context` from each visibl
 使用 `host.frameAssets.readBlock(target, signal)` 读取跨页引用。对象查询在 `frame_reading` 提供 `body`、`source`、`time`、`empty` 和可选的 `original`（链接与标签）。授权的页面只收到这些展示字段。成果引用按指定的 `version_uuid` 返回译好的类型名称、版号和可见内容。导入文档只在来源为有效的 HTTP(S) 地址时返回 `source_url`。本地路径、原件和私有元数据不会随引用发送。
 
 用 `@molis-ai/molis-work-plugin-sdk/rich-text` 的 `renderFrameReading(block)` 在框内绘制，普通字段按文本展示。富正文只保留 SDK 允许的内容元素与链接。自行展示来源链接时，可用 `@molis-ai/molis-work-plugin-sdk/ui` 的 `safeExternalHref(value)` 取得 HTTP(S) 地址。返回 `null` 时只显示正文。打开链接仍需用户主动操作。
+
+列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
 
 用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 

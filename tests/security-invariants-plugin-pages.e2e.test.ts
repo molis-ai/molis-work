@@ -15,7 +15,7 @@ import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // SYS-15-V2: local media is allowed while independent network, socket and owner-credential access is refused.
 
@@ -490,12 +490,7 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
 // embedded document on the parent side — never the shell's live `molis-work-page-session` proof or sibling plugin surfaces.
 test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis-work-page-session nor sibling plugin surfaces", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  await pluginFrameInitScript(t, browser, `
-    const factories = {};
-    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
-      target[name] = host => { globalThis.__secHost = host; return factory(host); }; return true;
-    } });
-  `);
+  browser.observePageClient(builtinPluginUuid("goals"), "globalThis.__secHost = host;");
   const goals = await pluginFrameBrowser(t, browser, builtinPluginUuid("goals"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("goals")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("goals"));
@@ -510,11 +505,9 @@ test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis
   const root = `/projects/${browser.projectId}/`;
   const shared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(root)}).then(() => 'allowed', error => error.message)`);
   assert.equal(shared, "View unavailable");
-  const pageRoute = root + "archive";
-  const result = await goals.evaluate<{ ok: boolean; status: number; text: string }>(`globalThis.__secHost.readPageFragment(${JSON.stringify(pageRoute)})`);
-  assert.equal(result.ok, true);
-  assert.equal(result.status, 200);
-  assert.equal(result.text.includes('id="molis-work-data"'), true, "own plugin embedded document is returned");
+  const result = await goals.evaluate<{ selection: string; text: string }>(`globalThis.__secHost.view.readData({ input: { collection: "archive" } })
+    .then(page => ({ selection: page.data.selection, text: JSON.stringify(page) }))`);
+  assert.equal(result.selection, "archive", "a permitted read returns the owner's actual archive");
   assert.equal(result.text.includes("molis-work-page-session"), false, "shell session meta tag never enters child frame");
   assert.equal(result.text.includes(liveProof), false, "live parent session proof never enters child frame");
   for (const sibling of siblingSurfaces) {
@@ -547,12 +540,7 @@ test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, u
   };
   const ownAction = { capability_id: "goals.tree.decide", provider_id: goalsUuid };
 
-  await pluginFrameInitScript(t, browser, `
-    const factories = {};
-    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
-      target[name] = host => { globalThis.__reviewHost = host; return factory(host); }; return true;
-    } });
-  `);
+  browser.observePageClient(builtinPluginUuid("goals"), "globalThis.__reviewHost = host;");
   const goals = await pluginFrameBrowser(t, browser, builtinPluginUuid("goals"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("goals")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("goals"));
@@ -672,15 +660,9 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     summary: "Feed block summary", body: "Feed block private content", occurredAt: now, attention: false,
   }).item;
 
-  for (const owner of ["cognia", "inbox"] as const) {
+  for (const owner of ["cognia", "goals", "inbox"]) {
     browser.observePageClient(builtinPluginUuid(owner), "globalThis.__blockHost = host;");
   }
-  await pluginFrameInitScript(t, browser, `
-    const factories = {};
-    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
-      target[name] = host => { globalThis.__blockHost = host; return factory(host); }; return true;
-    } });
-  `);
 
   // 1. Cognia does NOT declare `artifacts:read`: reading an artifact block via frameAssets.readBlock is refused (403).
   const cognia = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));

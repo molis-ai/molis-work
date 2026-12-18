@@ -428,10 +428,11 @@ export interface UiPageRouteDeclaration {
   readonly params?: Readonly<Record<string, string>>;
 }
 
-/** The finite page presentation a matched route's actual stage owner can publish during its synchronous render. */
+/** The finite page presentation a matched route owner may include in its data. */
 export interface StagePagePresentation {
   readonly title?: string;
-  readonly body_attributes?: Readonly<Record<string, string | boolean | null | undefined>>;
+  /** Scope of the directory width preference on this route. */
+  readonly collection?: "current" | "archive" | "trash";
   readonly open_stage?: boolean;
   /** An item directly addressed by this matched page route (e.g. `/goals/:id`), opened in its owner's tab on initial load. */
   readonly address_item?: { readonly item_id: string; readonly title?: string; readonly view?: string };
@@ -675,6 +676,8 @@ export interface OpenRecordRequest {
 
 /** Optional display records returned by a stage read. Identity, grants and drag handles are supplied by the shell. */
 export interface UiStageProjection {
+  /** Read only on the matched route. The shell supplies the owner and escapes titles as text. */
+  readonly presentation?: Pick<StagePagePresentation, "title" | "open_stage" | "address_item" | "collection">;
   readonly frame_assets?: {
     readonly items: readonly Omit<UiSerializedFrameAsset, "sourceId">[];
     readonly next_input?: Readonly<Record<string, string>>;

@@ -1,3 +1,4 @@
+import { goalsFirstPaint, goalStagePath, readGoalsStage } from "./fixtures/goals-stage.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
@@ -192,11 +193,13 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   const withGoalsHtml = await fetch(prefix + "/").then(r => r.text());
   assert.doesNotMatch(withGoalsHtml, new RegExp(`data-plugin-shell-style="${builtinPluginUuid("goals")}"`), "SLIM-06: framed Goals never injects a shell stylesheet link");
   assert.match(withGoalsHtml, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("goals")}"[^>]*data-plugin-client="${builtinPluginUuid("goals")}"`), "PEQ-08: Goals mounts as a standard framed plugin surface when enabled");
-  assert.match(withGoalsHtml, /移除后保留的目标/);
+  const firstPaint = async () => goalsFirstPaint(await readGoalsStage(prefix), project.project_id, project.display_name).html;
+  assert.match(await firstPaint(), /移除后保留的目标/);
 
   // Remove Goals: succeeds (PEQ-01/PEQ-12), removes Goals framed surface and bootstrap, refuses Goals routes, keeps DB rows (PEQ-02).
   assert.equal((await changePlugin("DELETE", builtinPluginUuid("goals"))).status, 200, "PEQ-01: Goals can be removed from a project");
   const removedHtml = await fetch(prefix + "/").then(r => r.text());
+  assert.equal((await fetch(prefix + goalStagePath)).status, 403, "the removed plugin cannot read a stage");
   assert.doesNotMatch(removedHtml, new RegExp(String.raw`data-plugin-shell-style="${builtinPluginUuid("goals")}"|data-work-surface="${builtinPluginUuid("goals")}"|id="molis-work-data"`), "PEQ-08: Goals surface and bootstrap leave when Goals is removed");
   assert.equal((await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 403, "PEQ-01: Goals routes refused after removal");
 
@@ -237,10 +240,8 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.ok(restoredJson.goals.some(g => g.goal_id === "PEQ-KEEP-1" && g.title === "移除后保留的目标"), "PEQ-02: primary Goal preserved across remove and re-add");
   assert.ok(restoredJson.goals.some(g => g.goal_id === "PEQ-KEEP-2" && g.title === "被依赖的目标"), "PEQ-02: second Goal preserved across remove and re-add");
 
-  const boardJson = await fetch(`${prefix}/api/board`).then(r => r.json()) as {
-    stage_data?: { [plugin: string]: { collection?: { snapshot?: { relations?: Array<{ from_goal_id: string; to_goal_id: string; type: string; state: string }> } } } };
-  };
-  const relations = boardJson.stage_data?.[builtinPluginUuid("goals")]?.collection?.snapshot?.relations ?? [];
+  const restoredStage = await readGoalsStage(prefix);
+  const relations = restoredStage.data!.collection.snapshot.relations;
   assert.ok(relations.some(rel => rel.from_goal_id === "PEQ-KEEP-1" && rel.to_goal_id === "PEQ-KEEP-2" && rel.type === "depends_on" && rel.state === "active"),
     `PEQ-02: Goal relation preserved across remove and re-add (got ${JSON.stringify(relations)})`);
 
@@ -259,7 +260,9 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.equal(accRead.views[0]?.requirements[0]?.person, "accepted", "PEQ-02: platform acceptance decision preserved");
   assert.equal(accRead.views[0]?.requirements[0]?.satisfied, true, "PEQ-02: platform acceptance remains satisfied");
 
-  const restoredHtml = await fetch(prefix + "/").then(r => r.text());
+  const shellRestored = await fetch(prefix + "/").then(r => r.text());
+  assert.ok(shellRestored.includes(`data-plugin-client="${builtinPluginUuid("goals")}"`));
+  const restoredHtml = await firstPaint();
   assert.match(restoredHtml, /PEQ-KEEP-1/, "PEQ-02: Goal id restored after re-adding Goals");
   assert.match(restoredHtml, /移除后保留的目标/, "PEQ-02: Goal title restored after re-adding Goals");
 });

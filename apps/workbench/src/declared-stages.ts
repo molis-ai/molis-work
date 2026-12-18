@@ -1,7 +1,7 @@
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { stageOpeningView, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import type { StagePagePresentation, UiPageContribution, UiPageData, UiRenderRequest, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { StagePagePresentation, UiStageProjection, UiPageContribution, UiPageData, UiRenderRequest, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { renderWorkbenchContribution, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
@@ -40,7 +40,8 @@ export function stageSurfaceDescriptors(manifest: PluginManifest, contribution: 
     return found;
   });
   const seen = new Set(main.map(surface => surface.surface_id));
-  return [...main, ...declared.filter(surface => surface.target_slot_id === "workbench.overlay"
+  // A page module renders its own overlays. Only server-rendered overlays need a separate mount.
+  return [...main, ...declared.filter(surface => surface.target_slot_id === "workbench.overlay" && contribution.render
     && surface.format === "declarative-html" && !seen.has(surface.surface_id))];
 }
 
@@ -96,6 +97,24 @@ function withoutPagePublisher(model: unknown): unknown {
   return own;
 }
 
+/** A route owner may name its opened item. No plugin-supplied attribute names, scripts or shell controls are accepted. */
+function routePresentation(data: unknown): StagePagePresentation | undefined {
+  if (!data || typeof data !== "object" || !("presentation" in data)) return;
+  const { presentation } = data as UiStageProjection;
+  if (!presentation || typeof presentation !== "object") return;
+  const { address_item: item, collection } = presentation;
+  return {
+    title: typeof presentation.title === "string" ? presentation.title : undefined,
+    open_stage: presentation.open_stage === true,
+    ...(collection === "current" || collection === "archive" || collection === "trash" ? { collection } : {}),
+    ...(typeof item?.item_id === "string" && item.item_id ? { address_item: {
+      item_id: item.item_id,
+      ...(typeof item.title === "string" ? { title: item.title } : {}),
+      ...(typeof item.view === "string" ? { view: item.view } : {}),
+    } } : {}),
+  };
+}
+
 /** Draw once, then adopt a page publication only if the main surface and same-contribution overlays all succeeded. */
 export function renderStagePage(contribution: UiPageContribution, model: unknown, owner: string, pageOwner: boolean,
   draw: UiPageContribution["render"] = contribution.render,
@@ -113,7 +132,7 @@ export function renderStagePage(contribution: UiPageContribution, model: unknown
   const own = withoutPagePublisher(model);
   let active = false, parts: StagePagePresentation | undefined;
   const page = { publish(value: StagePagePresentation) {
-    if (active) parts = { ...value, body_attributes: value.body_attributes ? { ...value.body_attributes } : undefined,
+    if (active) parts = { ...value,
       address_item: value.address_item ? { ...value.address_item } : undefined,
       bootstrap: value.bootstrap ? { id: value.bootstrap.id, value: structuredClone(value.bootstrap.value) } : undefined,
       overlays: value.overlays ? { ...value.overlays } : undefined };
@@ -126,6 +145,7 @@ export function renderStagePage(contribution: UiPageContribution, model: unknown
       surfaces.push({ contribution_id, surface });
       const descriptor = contribution.descriptor.surfaces?.find(item => item.surface_id === surface);
       if (!draw) {
+        if (publishing) parts = routePresentation((own as UiPageData | null)?.data);
         const projection = options?.projection;
         if (!descriptor || !(client?.hasClient || projection)) throw new Error(`No browser client for ${contribution_id}`);
         const mount = { contribution_id, surface, target_slot_id: descriptor.target_slot_id };

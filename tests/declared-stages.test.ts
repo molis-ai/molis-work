@@ -41,6 +41,12 @@ test("RAC-2519 a registration outside the builtin catalog mounts its declared su
   const runtimeNoClient = renderStagePage(contribution, {}, id, false, undefined, { manifest, producer: "inst-1" });
   assert.match(runtimeNoClient.html, /data-plugin-document/, "runtime stage without clientMounts still renders framed instead of injecting direct DOM HTML");
   assert.match(runtimeNoClient.html, /data-plugin-producer="inst-1".*data-plugin-integrated/);
+  const fields = (collection: string, pageOwner: boolean) => renderStagePage({ descriptor: contribution.descriptor },
+    { data: { presentation: { collection, title: "Notes" } } }, id, pageOwner, undefined,
+    { manifest, client: { hasClient: true } }).page?.parts;
+  assert.equal(fields("archive", true)?.collection, "archive");
+  assert.equal(fields("another", true)?.collection, undefined);
+  assert.equal(fields("archive", false), undefined);
 });
 
 function emptyView(): MolisWorkWebView {
@@ -90,7 +96,7 @@ test("T405-FULL-15: the shell applies the same project's saved directory width b
     ["current", 820, { [key + ":current"]: 'unreadable' }, undefined],
     ["current", 820, {}, undefined],
   ] as const) {
-    const page = { owner: "home", html: "", parts: { body_attributes: { "data-board-view": collection } }, before_global_search: "", after_global_search: "" };
+    const page = { owner: "home", html: "", parts: { collection }, before_global_search: "", after_global_search: "" };
     const html = renderMolisWorkWeb({ ...emptyView(), shown_plugins: [], page_stage: page });
     // The pre-paint script receives the project and collection separately and builds its key at runtime.
     const stylesheet = html.indexOf('rel="stylesheet"');
@@ -119,16 +125,6 @@ test("T405-FULL-15: the shell applies the same project's saved directory width b
 
 /** Stage pages in the owner document (a framed stage's own document travels inert, so it is not counted). */
 const stages = (html: string, surface: string) => (html.match(new RegExp(`\\sdata-work-surface="${surface}"`, "g")) ?? []).length;
-
-/** One stage page's markup in the owner document, up to the next stage page. */
-function stage(html: string, surface: string): string {
-  const own = pluginDocuments(html).find(body => body.includes('data-work-surface="' + surface + '"'));
-  if (own) return own;
-  const start = html.indexOf(` data-work-surface="${surface}"`);
-  assert.ok(start >= 0, `${surface} has a stage`);
-  const next = html.indexOf(" data-work-surface=", start + 1);
-  return html.slice(start, next >= 0 ? next : html.length);
-}
 
 /** The plugins whose Manifest view opens a stage drawn by their own contribution's `workbench` surface in the main slot. */
 // The platform's own framed surface (the studio, 47-1 C) declares its stage the same way.

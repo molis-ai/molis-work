@@ -20,7 +20,7 @@ import {
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { surfaceRenderer, surfaceRenderers, type SurfaceCallModel } from "@molis-ai/molis-work-plugin-goals/page";
+
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 
 test("Workbench owns the document shell and escapes document metadata", () => {
@@ -128,7 +128,7 @@ test("UI Host mounts only declared Plugin surfaces into compatible Workbench slo
 });
 
 test("W5-06 UI Host mounts a surface in the slot its contribution declares, and only in a slot this host offers", () => {
-  const contribution: OwnedUiContribution<SurfaceCallModel<{ tag: string }>> = {
+  const contribution: OwnedUiContribution<{ kind: string; args: unknown[]; primitives: { tag: string } }> = {
     descriptor: {
       contribution_id: "io.molis.work.test.declared.v1",
       plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144",
@@ -165,13 +165,11 @@ test("W5-06 UI Host mounts a surface in the slot its contribution declares, and 
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_not_found",
   );
 
-  // A renderer built from a method→surface map hands each call to the declared surface as { kind, args, primitives }. The builder is the
-  // Goals page's (the one such builder); the mount it is given is the UiHost's `mountDeclared`, as the workbench gives it.
-  const mount = (contributionId: string, surface: string, model: unknown): string => host.mountDeclared({ contribution_id: contributionId, surface, model }).html;
-  const renderer = surfaceRenderers<{ renderPanel: (value: string, count: number) => string }, { tag: string }>(mount, id, { renderPanel: "panel" })({ tag: "em" });
-  assert.equal(renderer.renderPanel("x", 2), '<em data-surface="panel">panel:x,2</em>');
-  const render = surfaceRenderer<(value: string) => string, { tag: string }>(mount, id, "panel")({ tag: "b" });
-  assert.equal(render("y"), '<b data-surface="panel">panel:y</b>');
+  const mount = (tag: string, ...args: unknown[]) => host.mountDeclared({
+    contribution_id: id, surface: "panel", model: { kind: "panel", args, primitives: { tag } },
+  }).html;
+  assert.equal(mount("em", "x", 2), '<em data-surface="panel">panel:x,2</em>');
+  assert.equal(mount("b", "y"), '<b data-surface="panel">panel:y</b>');
 });
 
 /**
@@ -247,7 +245,10 @@ test("W5-06 C-10 every surface a Workbench contribution declares names a slot th
 
 test("Workbench registers Native Plugin surfaces against stable slots", () => {
   const descriptors = createWorkbenchUiHost().list();
-  assert.ok(descriptors.some(item => item.contribution_id === "io.molis.work.native.goals.proposal"), "the Goals proposal surface must be registered");
+  const goals = descriptors.find(item => item.contribution_id === "io.molis.work.goals.stage");
+  assert.deepEqual(goals?.surfaces?.map(surface => [surface.surface_id, surface.target_slot_id]), [
+    ["workbench", "workbench.main"], ["create-dialog", "workbench.overlay"],
+  ]);
   const feed = descriptors.find((item) => item.contribution_id === "io.molis.work.native.feed.ui.v1");
   assert.ok(feed);
   assert.deepEqual(

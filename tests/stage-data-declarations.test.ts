@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BUILTIN_PLUGIN_CATALOG, stageOpeningView, stageDataAction, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { goalParts, goalStagePath, readGoalsStage } from "./fixtures/goals-stage.js";
 import { scheduleFirstPaint } from "./fixtures/schedule-host.js";
 import { scheduleActions, scheduleManifest, type ScheduleListPage } from "@molis-ai/molis-work-plugin-schedule";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -218,15 +219,13 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   const reference = molisWorkHostProjectReference({ databasePath: scheduled.database_path, projectId: scheduled.project_id });
   await host.actionClient(reference).invoke({ actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["goals:read", "goals:write"] },
     goalsActions.create, { goal_id: "FRAGMENT", title: "Actual Goal owner", outcome: "Read current owner facts", idempotency_key: "fragment-goal" });
-  for (const path of ["/api/board/refresh?view=current&goal_id=FRAGMENT", "/api/goals/FRAGMENT/document", "/api/board/momentum?goal_id=FRAGMENT"]) {
+  for (const path of ["refresh", "document", "momentum"] as const) {
     calls.length = 0;
-    const fragment = await fetch(base(scheduled.project_id) + path);
-    assert.equal(fragment.status, 200, path);
-    const html = await fragment.text();
-    if (path.includes("refresh")) assert.match(html, /id="molis-work-data"/);
-    if (!path.includes("momentum")) {
-      assert.match(html, /Actual Goal owner/);
-    }
+    const page = await readGoalsStage(base(scheduled.project_id), { route_kind: path, view: "current", goal_id: "FRAGMENT" });
+    const html = goalParts(page, scheduled.project_id, scheduled.display_name)[path]();
+    assert.ok(html);
+    if (path === "refresh") assert.match(html, /id="molis-work-data"/);
+    if (path !== "momentum") assert.match(html, /Actual Goal owner/);
     assert.equal(calls.filter(id => id === "goals.stage.read").length, 1, `${path}: the Goal fragment retains its actual owner read`);
     assert.equal(calls.filter(id => id === scheduleActions.list.capability_id).length, 0, `${path}: a Goal fragment must not read the unrelated Schedule stage`);
   }
@@ -270,17 +269,22 @@ test("QEA-112 the Goal collection projection keeps navigation without reading or
       invoke(context: ActionCallContext, action: ActionReference, data: unknown) { reads.push(action.capability_id); return current.invoke(context, action, data); } };
   });
   timelines = 0;
-  const visible = await fetch(base(scheduled.project_id) + "/api/board/refresh?view=current&goal_id=COLLECTION");
-  assert.equal(visible.status, 200);
-  assert.match(await visible.text(), /data-goal-event-document/);
+  const board = await readGoalsStage(base(scheduled.project_id));
+  assert.deepEqual(board.data?.collection, full.collection);
+  assert.equal(board.data?.selected, null);
+  assert.equal(timelines, 0, "the board has no open document, so its first read needs no timeline");
+  assert.equal(reads.includes("artifacts.subject.embeds"), false, "the board does not read a hidden Goal's versions");
+  reads.length = 0;
+  const visible = await readGoalsStage(base(scheduled.project_id), { route_kind: "refresh", view: "current", goal_id: "COLLECTION" });
+  assert.match(goalParts(visible, scheduled.project_id, scheduled.display_name).refresh(), /data-goal-event-document/);
   assert.ok(reads.includes(goalsActions.stage.capability_id), "the normal fragment reads through the declared stage owner");
   assert.ok(timelines > 0, "the normal fragment reads the selected document timeline");
   assert.ok(reads.includes("artifacts.subject.embeds"), "the normal fragment reads current artifact ownership too");
   reads.length = 0;
   timelines = 0;
-  const response = await fetch(base(scheduled.project_id) + "/api/board/refresh?view=current&projection=collection");
-  assert.equal(response.status, 200);
-  const html = await response.text();
+  const response = await readGoalsStage(base(scheduled.project_id), { route_kind: "refresh", view: "current", projection: "collection" });
+  assert.equal(response.data?.selected, null);
+  const html = goalParts(response, scheduled.project_id, scheduled.display_name).refresh();
   assert.match(html, /Collection owner/);
   assert.match(html, /data-tree-scroll/);
   assert.match(html, /data-create-dialog/);
@@ -292,7 +296,7 @@ test("QEA-112 the Goal collection projection keeps navigation without reading or
   assert.equal(reads.filter(id => id === "artifacts.subject.embeds").length, 0, "a collection fragment does not decorate a hidden document's artifacts");
   await assert.rejects(client.invoke({ ...caller, permissions: [] }, goalsActions.stage, input), (cause: unknown) => cause instanceof ActionError && cause.code === "actions.forbidden");
   await assert.rejects(client.invoke(caller, goalsActions.stage, { projection: "unknown" }), { code: "actions.input_invalid" });
-  const invalid = await fetch(base(scheduled.project_id) + "/api/board/refresh?projection=unknown");
+  const invalid = await fetch(base(scheduled.project_id) + goalStagePath + "?route_kind=refresh&projection=unknown");
   assert.equal(invalid.status, 400);
 });
 

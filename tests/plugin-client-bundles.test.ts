@@ -1,4 +1,4 @@
-import { transformSync } from "esbuild";
+import { buildSync, transformSync } from "esbuild";
 import { runInNewContext } from "node:vm";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 // Consolidated parameterized client-bundle contract test for all 16 native plugin/module browser bundles
@@ -114,8 +114,9 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "PCL-09",
     owner: "goals",
     dir: "plugins/native/goals",
-    script: goalsWorkbench.clientFactory ?? "",
-    marks: ["molis-work-frame-container:", "molis-work-decision-receipt", "data-assistant-context", "goals.page-client.collapse-goal-return-canvas", "/api/board/refresh?view="],
+    script: readFileSync(goalsWorkbench.clientFactory as URL, "utf8"),
+    module: true,
+    marks: ["molis-work-frame-container:", "molis-work-decision-receipt", "data-assistant-context", "goals.page-client.collapse-goal-return-canvas", "readData"],
     forbiddenBundle: /molisWorkControlHeaders/u,
     checkTypecheckScript: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/u,
@@ -277,7 +278,11 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   checkScanOwner("diff", f => f.startsWith("plugins/native/diff/src/browser/"));
   checkScanOwner("form", f => f === "plugins/native/form/src/ui.ts" || f.startsWith("plugins/native/form/src/browser/"));
   checkScanOwner("git", f => f.startsWith("plugins/native/git/src/browser/"));
-  checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/browser/") || f === "plugins/native/goals/src/event-history-keys.ts");
+  const goalSources = new Set(Object.keys(buildSync({
+    entryPoints: ["plugins/native/goals/src/browser/factory.ts"], bundle: true, platform: "browser", format: "esm", metafile: true, write: false,
+  }).metafile.inputs));
+  checkScanOwner("goals", f => f.startsWith("plugins/native/goals/src/") && (goalSources.has(f) ||
+    f.startsWith("plugins/native/goals/src/browser/") || f === "plugins/native/goals/src/event-history-keys.ts"));
   checkScanOwner("images", f => f === "plugins/native/images/src/ui.ts" || f.startsWith("plugins/native/images/src/browser/"), {
     allowHan: key => SHARED_IMAGES_PHRASES.includes(key),
   });

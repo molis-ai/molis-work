@@ -451,7 +451,7 @@ export const GOAL_CANVAS_STYLES = `
   /* A phone-width stage fits one row by giving way on the secondary controls, not on New Goal's words: the view switch
      shows its state by the pressed fill alone, and the icon-only controls narrow to 38px (still 44px tall to touch). */
   @container plugin-stage (max-width: 440px) {
-    body.immersive-workbench [data-goal-stage-chrome] { gap: 4px; }
+    body.immersive-workbench [data-goal-stage-chrome] { inset-inline: 0; margin-inline: auto; max-width: 100%; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] .tree-create { padding: 0 10px 0 8px; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] :is(.tree-chrome, .tree-tools) { gap: 4px; }
     body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] > .goal-board-switch-label { display: none; }

@@ -335,10 +335,7 @@ test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps it
   await right.waitFor(board('list'));
   await right.click('[data-board-view-tab=kanban]');
   await right.waitFor(board('kanban'));
-  b.setFrameInitScript(`window.molisWorkbenchPluginFactories = new Proxy({}, {set(target, key, factory) {
-    target[key] = host => { window.pageHost = host; return factory(host); };
-    return true;
-  }});`);
+  b.observePageClient(plugin, 'window.pageHost = host;');
   await b.reloadPage();
   await left.waitFor(work('CORE'));
   await right.waitFor(board('kanban'));
@@ -347,10 +344,10 @@ test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps it
   const prior = await right.evaluate<string>("document.querySelector('[data-document-pane] [data-goal-view]')?.dataset.goalView");
   const delayed = prior === 'V1' ? 'WEB' : 'V1';
   await right.evaluate(`(() => {
-    const read = pageHost.readPageFragment;
-    pageHost.readPageFragment = async (path, options) => {
-      const reply = await read(path, options);
-      if (path.includes('/goals/${delayed}/document')) await new Promise(resolve => { window.finishSearch = resolve; });
+    const read = pageHost.view.readData;
+    pageHost.view.readData = async query => {
+      const reply = await read(query);
+      if (query.input?.route_kind === 'document' && query.input.goal_id === '${delayed}') await new Promise(resolve => { window.finishSearch = resolve; });
       return reply;
     };
   })()`);

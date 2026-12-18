@@ -296,11 +296,8 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
     const title = selection.parts?.title ?? "Molis Work";
     const projectOptions = view.projects.length ? view.projects : view.project ? [view.project] : [];
     const appearance = owners.appearance?.current();
-    const collection = selection.parts?.body_attributes?.["data-board-view"];
-    const widthPreference = directoryWidthPreferenceScript(
-      view.project?.project_id ?? "",
-      collection === "archive" || collection === "trash" ? collection : "current",
-    );
+    const collection = selection.parts?.collection;
+    const widthPreference = directoryWidthPreferenceScript(view.project?.project_id ?? "", collection ?? "current");
     const html = renderWorkbenchDocument({
       preamble_html: SHELL_DOCUMENT_PREAMBLE,
       lang: htmlLang(),
@@ -310,7 +307,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
   <link rel="stylesheet" href="__WORKBENCH_CSS__">${appearanceHead(appearance)}`,
       body_attributes: {
         class: "immersive-workbench",
-        ...Object.fromEntries(Object.entries(selection.parts?.body_attributes ?? {}).filter(([name]) => /^data-[a-z0-9-]+$/.test(name))),
+        "data-board-view": collection,
         "data-route-prefix": view.route_prefix,
         "data-project-id": view.project?.project_id || "",
         "data-project-title": view.project?.display_name || null,

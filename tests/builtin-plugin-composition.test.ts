@@ -62,7 +62,7 @@ test('RAC-635 a built-in contribution is registered under the plugin its Manifes
   owners.set("io.molis.work.native.artifacts.reference.v1", "system.artifacts");
   assert.ok(ui.length > 20, 'the catalog registers its contributions');
   for (const descriptor of ui) assert.equal(descriptor.plugin_id, owners.get(descriptor.contribution_id), descriptor.contribution_id);
-  assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.native.goals.proposal')?.plugin_id, '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891');
+  assert.equal(ui.find(entry => entry.contribution_id === 'io.molis.work.goals.stage')?.plugin_id, '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891');
   // A contribution that names an owner of its own is refused, naming the plugin and the contribution; it is not overwritten with the Manifest's.
   const withOwner = (plugin_id: string) => BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo") && entry.workbench
     ? { ...entry, workbench: { ...entry.workbench, contributions: entry.workbench.contributions.map(item => ({ ...item, descriptor: { ...item.descriptor, plugin_id } })) } } : entry);

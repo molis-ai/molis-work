@@ -1,3 +1,6 @@
+import { frozenGoalsStage, goalParts, goalsFirstPaint } from "./fixtures/goals-stage.js";
+import { withGoalLocale } from "./goals-page-mount.js";
+import { goalStagePresentation } from "@molis-ai/molis-work-plugin-goals";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
@@ -18,7 +21,8 @@ export {
   firstBlockedDescendant, unsatisfiedOutgoingDependencies, goalTreeReferenceLabel, goalTreeReferenceLabels,
 } from "@molis-ai/molis-work-plugin-goals";
 export type { GoalDocumentCollection } from "@molis-ai/molis-work-plugin-goals";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, pluginOnDemandStylesheet, renderWorkbenchRefreshDocument } from "@molis-ai/molis-work-app-workbench";
+import { creatableKinds } from "@molis-ai/molis-work-ui-host";
+import { pluginDirectoryFor, BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 export type { MolisWorkOnboardingRenderOptions } from "@molis-ai/molis-work-app-workbench";
 
 // The platform's words, as the Host installs them when it starts: pages say stable keys (`t`) as well as `L`.
@@ -81,17 +85,29 @@ export const renderMolisWorkWorkbenchWithPluginStylesheets = (): string => rende
 export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, archive = false, trash = false, token = "", cli: Record<string, boolean> = {}): string {
   view = ownerStageFacts(view);
   const selection = trash ? "trash" : archive ? "archive" : "current";
-  return renderer.renderMolisWorkWeb({ ...view, page_owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", cli_availability: cli,
+  const facts = view as Parameters<typeof ownerStageFacts>[0] & { active_goal_id?: string };
+  const visible = (trash ? facts.trashed_goals : archive ? facts.archived_goals : facts.goals) ?? [];
+  const item = visible.find(candidate => candidate.goal.goal_id === (goalId ?? (archive || trash ? visible[0]?.goal.goal_id : facts.active_goal_id)));
+  const presentation = withGoalLocale(currentLocale(), () => goalStagePresentation(item, selection, goalId));
+  return renderer.renderMolisWorkWeb({ ...view, page_owner: builtinPluginUuid("goals"), cli_availability: cli,
     stage_request: { ...view.stage_request, [builtinPluginUuid("goals")]: { collection: selection, ...(goalId ? { goal_id: goalId } : {}) } },
-    stage_data: { ...view.stage_data, [builtinPluginUuid("goals")]: { collection: view, selection, selected: null, presentation_states: [] } },
+    stage_data: { ...view.stage_data, [builtinPluginUuid("goals")]: { collection: view, selection, selected: null, presentation_states: [], presentation } },
   }, token);
 }
-function fragment(surface: string, view: MolisWorkWebView, goalId: string | undefined, selection: "current" | "archive" | "trash"): string {
-  return renderer.declaredPageSurface("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", surface, view, { collection: view, selection, selected: null, presentation_states: [] }, goalId ? { goal_id: goalId } : {});
+
+export function goalFixture(view: MolisWorkWebView, goalId?: string, archive = false, trash = false) {
+  const page = frozenGoalsStage(view, trash ? "trash" : archive ? "archive" : "current", goalId);
+  return goalsFirstPaint(page, view.project?.project_id ?? "", view.project?.display_name ?? "", currentLocale()).html;
 }
-export const renderMolisWorkRefreshFragment = (view: MolisWorkWebView, goalId?: string, archive = false, trash = false) => {
-  const selection = trash ? "trash" : archive ? "archive" : "current";
-  return renderWorkbenchRefreshDocument({ body_html: fragment("board-refresh", view, goalId, selection), body_attributes: { "data-board-view": selection } });
-};
-export const renderGoalDocumentFragment = (view: MolisWorkWebView, goalId: string, collection: "current" | "archive" | "trash" = "current") => fragment("goal-document", view, goalId, collection) || null;
-export const renderMolisWorkMomentumFragment = (view: MolisWorkWebView, goalId: string, collection: "current" | "archive" = "current") => fragment("board-momentum", view, goalId, collection) || null;
+
+function collectionParts(view: MolisWorkWebView, goalId: string | undefined, selection: "current" | "archive" | "trash") {
+  const page = frozenGoalsStage(view, selection, goalId);
+  page.context = { demo: view.demo === true, creatable_kinds: creatableKinds(view.shown_plugins ?? [], pluginDirectoryFor(view.plugin_directory)) };
+  return goalParts(page, view.project?.project_id ?? "", view.project?.display_name ?? "", currentLocale());
+}
+export const renderMolisWorkRefreshFragment = (view: MolisWorkWebView, goalId?: string, archive = false, trash = false) =>
+  collectionParts(view, goalId, trash ? "trash" : archive ? "archive" : "current").refresh();
+export const renderGoalDocumentFragment = (view: MolisWorkWebView, goalId: string, collection: "current" | "archive" | "trash" = "current") =>
+  collectionParts(view, goalId, collection).document();
+export const renderMolisWorkMomentumFragment = (view: MolisWorkWebView, goalId: string, collection: "current" | "archive" = "current") =>
+  collectionParts(view, goalId, collection).momentum();

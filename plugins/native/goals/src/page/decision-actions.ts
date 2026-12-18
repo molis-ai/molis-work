@@ -13,5 +13,5 @@ export const GOALS_DECISION_ACTIONS = {
 /** The reference the platform gave for one decision draft, kept while the draft is unchanged so a retry asks once. */
 export interface RetainedDecision {
   readonly encoded: string;
-  readonly reference: unknown;
+  readonly reference: string;
 }

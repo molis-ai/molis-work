@@ -4,10 +4,11 @@ import { pageTextScript } from "./page-text.js";
 import { pageClientScript } from "./page-client-script.js";
 import { renderSourceWorkbench } from "../../plugins/native/feed/dist/browser/workbench.js";
 import { readFeedFrame } from "../workbench-renderer-fixture.js";
+import { readGoalDocument, readGoalsStage, goalsFirstPaint } from "./goals-stage.js";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 
-/** The link crawl follows the same project and owner reads as these pages' first browser paint. */
-export async function projectFrameContent(origin: string, prefix: string, shell: string): Promise<string> {
+/** Follow the project pages' first paint and the active Goal's on-demand document. */
+export async function projectFrameContent(origin: string, prefix: string, shell: string, address = prefix + "/"): Promise<string> {
   const shown = (plugin: string) => shell.includes(`data-work-surface="${builtinPluginUuid(plugin)}"`);
   const route = (path: string) => prefix + path;
   const stage = async (plugin: string) => {
@@ -16,6 +17,18 @@ export async function projectFrameContent(origin: string, prefix: string, shell:
     return response;
   };
   const pages: string[] = [];
+  const project = decodeURIComponent(prefix.split("/").at(-1)!);
+  const documentPath = prefix + "/goals/";
+  if (shown("goals")) {
+    const path = new URL(address, origin).pathname;
+    const goal_id = path.startsWith(documentPath) ? decodeURIComponent(path.slice(documentPath.length)) : undefined;
+    const initial = await readGoalsStage(origin + prefix, { collection: "current", ...(goal_id ? { goal_id } : {}) });
+    pages.push(goalsFirstPaint(initial, project, project).html);
+    // The board loads a document only when opened. Its children link to further Goal pages.
+    const active = initial.data?.collection.active_goal_id;
+    if (!goal_id && active) pages.push(await readGoalDocument(origin + prefix, project, active));
+  }
+  if (address !== prefix + "/") return pages.join("\n");
   if (shown("feed")) {
     const response = await stage("feed");
     pages.push(await readFeedFrame(response.clone(), prefix), await readFeedFrame(response, prefix, renderSourceWorkbench));

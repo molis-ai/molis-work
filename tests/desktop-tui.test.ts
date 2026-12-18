@@ -1,5 +1,5 @@
 import { inboxFixture, readInboxFrame } from "./fixtures/inbox-frame.js";
-import { readFeedFrame } from "./workbench-renderer-fixture.js";
+import { feedFixture, goalFixture, readFeedFrame } from "./workbench-renderer-fixture.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -37,7 +37,7 @@ import { createSingleHomeTestWebServer as createBaseMolisWorkWebServer } from ".
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
-import { pluginDocument, pluginDocuments } from "./fixtures/plugin-documents.js";
+import { readGoalPage } from "./fixtures/goals-stage.js";
 
 const WEB_TEST_CONTROL_TOKEN = "molis-work-web-test-control-token-0123456789abcdef";
 
@@ -490,7 +490,7 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(browserMarkup, /data-directory-panel="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-directory-open="sessions"/);
     assert.doesNotMatch(browserMarkup, /data-plugin-section="sessions"/);
-    const goalsDoc = pluginDocument(browserMarkup, builtinPluginUuid("goals"));
+    const goalsDoc = goalFixture(view);
     assert.match(goalsDoc, /data-goal-stage-chrome[\s\S]*data-open-create[\s\S]*data-tree-filter-trigger[\s\S]*data-board-switch/);
     assert.match(goalsDoc, /data-tree-depth="4"/);
     assert.match(goalsDoc, /data-goal-id="WEB-SCAN-ROW"/);
@@ -533,13 +533,14 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(directGoal, /data-desktop-directory="root"/);
     assert.match(directGoal, new RegExp(String.raw`data-desktop-surface="${GOALS_PLUGIN_ID}"`));
     assert.doesNotMatch(directGoal, new RegExp(String.raw`data-directory-panel="${GOALS_PLUGIN_ID}"`));
-    assert.match(directGoal, /data-goal-stage-chrome/);
-    assert.match(desktop, /data-document-pane/);
+    const directDoc = goalFixture(view, view.goals[0]!.goal.goal_id);
+    assert.match(directDoc, /data-goal-stage-chrome/);
+    assert.match(goalsDoc, /data-document-pane/);
     assert.match(desktop, /data-desktop-directory="root"/);
     assert.doesNotMatch(desktop, /data-inbox-workbench/);
     assert.match(inboxFixture(view), /data-inbox-list/);
-    assert.doesNotMatch(pluginDocuments(desktop).join("\n"), /data-feed-entry-id="decision:/);
-    assert.doesNotMatch(pluginDocuments(desktop).join("\n"), /data-feed-detail="decision:/);
+    assert.doesNotMatch(feedFixture(view), /data-feed-entry-id="decision:/);
+    assert.doesNotMatch(feedFixture(view), /data-feed-detail="decision:/);
     assert.ok(browserMarkup.includes("data-directory-toggle"));
     assert.doesNotMatch(desktop, /data-navigator-heading>目标导航/);
     assert.match(desktop, /class="workbench-header immersive-titlebar"/);
@@ -628,9 +629,9 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.doesNotMatch(desktop, /pluginForSurface/, "a surface is its plugin's id; nothing turns one into the other (T-114)");
     assert.doesNotMatch(desktop, /class="desktop-project-context"/);
     assert.doesNotMatch(desktop, /class="project-decisions/);
-    assert.match(goalsDoc, /data-goal-event-document/);
-    assert.match(goalsDoc, /data-current-summary/);
-    assert.match(goalsDoc, /data-event-timeline/);
+    assert.match(directDoc, /data-goal-event-document/);
+    assert.match(directDoc, /data-current-summary/);
+    assert.match(directDoc, /data-event-timeline/);
     assert.match(desktop, /data-global-search-dialog/);
   } finally {
     store.close();
@@ -652,7 +653,7 @@ test("the project page works without a desktop shell marker, and the object work
     const noTerminalPane = /data-tui-|class="tui-pane"|pty-client\.js/;
 
     const browserPage = await (await webFetch(`${origin}${prefix}/goals/TUI-GOAL`)).text();
-    assert.match(pluginDocument(browserPage, builtinPluginUuid("goals")), /data-goal-id="TUI-GOAL"/);
+    assert.match(await readGoalPage(origin + prefix, fixture.project.project_id, "TUI-GOAL"), /data-goal-id="TUI-GOAL"/);
     assert.doesNotMatch(browserPage, noTerminalPane);
 
     const index = await webFetch(`${origin}/`);

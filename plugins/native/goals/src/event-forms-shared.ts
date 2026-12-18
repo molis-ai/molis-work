@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type { GoalsDocumentUiPrimitives } from "./document-ui-model.js";
 
 /** 各文书表单共用的两个小助手：字段错误占位与带前缀的新标识。 */
@@ -9,7 +8,7 @@ export function createEventFormShared(primitives: GoalsDocumentUiPrimitives) {
   }
 
   function newToken(prefix: string): string {
-    return `${prefix}-${randomUUID().slice(0, 8)}`;
+    return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
   }
 
   return { fieldError, newToken };

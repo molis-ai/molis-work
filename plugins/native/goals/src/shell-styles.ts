@@ -129,13 +129,6 @@ export const GOALS_BASE_STYLES = `
     body.immersive-workbench dialog:is([data-create-dialog], [data-frame-picker]) .dialog-body { padding: 8px 16px; }
   }
   .goal-document { width: min(100%, 1080px); min-height: 100%; margin: 0 auto; padding: 24px 32px 64px; container-type: inline-size; animation: craft-rise var(--dur-move) var(--ease-quint); }
-  .goal-header { padding: 0 0 16px; }
-  .goal-title-row { display: flex; align-items: flex-start; gap: 16px; }
-  .goal-title-actions { display: flex; align-items: center; gap: 8px; }
-  .goal-title-copy { min-width: 0; flex: 1; display: grid; gap: 4px; }
-  .goal-title-copy > small { color: var(--muted); font-size: 11px; font-weight: 400; letter-spacing: .04em; }
-  .goal-title-row h1 { margin: 0; font-size: 24px; line-height: 1.3; letter-spacing: -.03em; }
-  .goal-title-actions > .goal-status { padding: 0; border: 0; background: transparent; font-size: 13px; }
   .goal-more { position: relative; }
   .goal-more > summary { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 5px; background: var(--paper); display: grid; place-items: center; color: var(--muted); cursor: pointer; list-style: none; }
   .goal-more > summary::-webkit-details-marker { display: none; }
@@ -170,14 +163,6 @@ export const GOALS_BASE_STYLES = `
   [data-goal-view] .policy-scope-note > span { min-width: 0; display: grid; }
   [data-goal-view] .policy-scope-note small { color: var(--muted); }
   [data-goal-view] .policy-scope-note a { color: var(--blue-dark); font-weight: 400; text-decoration: none; }
-  .goal-workspace-panels { min-width: 0; }
-  .goal-situation { margin: 16px 0 0; border: 1px solid var(--line); border-radius: 5px; background: var(--nav-hover); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .goal-situation-cell { min-width: 0; padding: 12px 12px; border-right: 1px solid var(--line); color: inherit; text-decoration: none; display: grid; gap: 4px; }
-  .goal-situation-cell:last-child { border-right: 0; }
-  .goal-situation-cell:hover { background: var(--nav-hover); }
-  .goal-situation-cell span { color: var(--muted); font-size: 11px; font-weight: 400; }
-  .goal-situation-cell strong { min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
-  .goal-situation-cell small { color: var(--ink-soft); font-size: 11px; font-weight: 400; }
   .goal-situation-cell--static { cursor: default; }
   .goal-situation-cell--static:hover { background: transparent; }
   .goal-situation-cell--blocked strong { color: var(--red); }
@@ -377,12 +362,6 @@ export const GOALS_BASE_STYLES = `
   [data-goal-view] .policy-effective dd { min-width: 0; margin: 0; display: grid; overflow-wrap: anywhere; }
   [data-goal-view] .policy-effective dd strong { font-size: 13px; }
   [data-goal-view] .policy-effective dd small { color: var(--muted); font-size: 11px; }
-  .goal-meta { margin: 16px 0 0; display: flex; flex-wrap: wrap; gap: 12px 24px; color: var(--muted); }
-  .goal-meta div { display: flex; align-items: center; gap: 8px; }
-  .goal-meta svg { font-size: 13px; }
-  .goal-meta dt { font-size: 12px; }
-  .goal-meta dd { margin: 0; }
-  .goal-meta mark { padding: 1px 4px; border-radius: 3px; color: var(--amber); background: var(--amber-soft); }
   .goal-lifecycle-hint { display: flex; align-items: flex-start; gap: 8px; padding: 12px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--rail); }
   .goal-lifecycle-hint > svg { flex: 0 0 auto; margin-top: 4px; color: var(--muted); }
   .goal-lifecycle-hint span { display: grid; gap: 4px; }
@@ -398,12 +377,7 @@ export const GOALS_BASE_STYLES = `
   .goal-choice:hover { background: var(--nav-hover); }
   .goal-choice > span { min-width: 0; display: grid; }
   .goal-choice strong, .goal-choice small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .goal-title-kicker { display: none; }
   body[data-desktop-shell="true"] .goal-document { width: 100%; padding: 24px 32px 52px; }
-  body[data-desktop-shell="true"] .goal-header { padding-bottom: 16px; }
-  body[data-desktop-shell="true"] .goal-title-kicker { min-height: 20px; margin-bottom: 4px; display: flex; align-items: center; }
-  body[data-desktop-shell="true"] .goal-title-kicker .goal-status { background: transparent; padding-inline: 0; }
-  body[data-desktop-shell="true"] .goal-title-row h1 { font-size: 24px; }
   body[data-desktop-shell="true"] .goal-now { padding: 16px 0; }
   body[data-desktop-shell="true"] .goal-now-body { margin-top: 12px; }
   body[data-desktop-shell="true"] .goal-now-body > div > strong { font-size: 15px; }
@@ -414,9 +388,6 @@ export const GOALS_BASE_STYLES = `
     .goal-factor-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .goal-factor-nav button:nth-child(2) { border-right: 0; }
     .goal-factor-nav button:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
-    .goal-situation { grid-template-columns: 1fr 1fr; }
-    .goal-situation-cell:nth-child(2n) { border-right: 0; }
-    .goal-situation-cell:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
     .goal-now > header, .goal-now-body { grid-template-columns: 1fr; display: grid; }
     .goal-now > header { gap: 8px; }
     .goal-now > header .goal-status { justify-self: start; }
@@ -436,12 +407,6 @@ export const GOALS_BASE_STYLES = `
     .workspace[data-mobile-view="tree"] .goal-momentum { display: none; }
     .workspace[data-workspace-mode="graph"] > .goal-momentum { display: grid; height: 100%; min-height: 0; }
     .goal-document { padding: 24px 16px 64px; }
-    .goal-title-row { display: grid; gap: 12px; }
-    .goal-title-actions { justify-content: space-between; }
-    .goal-meta { gap: 8px 16px; }
-    .goal-situation { grid-template-columns: 1fr 1fr; }
-    .goal-situation-cell:nth-child(2n) { border-right: 0; }
-    .goal-situation-cell:nth-child(-n+2) { border-bottom: 1px solid var(--line); }
     .goal-choice-list { grid-template-columns: 1fr; }
     [data-goal-view] .policy-effective { padding-inline: 16px; }
     [data-goal-view] .policy-effective dl { grid-template-columns: 1fr 1fr; }
@@ -474,9 +439,6 @@ export const GOALS_OVERLAY_STYLES = `
     body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
   }
   body.immersive-workbench .goal-node-toolbar { min-height: 32px; padding: 4px 12px; gap: 8px; }
-  body.immersive-workbench .goal-event-document .goal-header { padding: 8px 16px 8px; }
-  body.immersive-workbench .goal-event-document .goal-title-heading h1 { font-size: 15px; line-height: 1.3; }
-  body.immersive-workbench .goal-event-document .goal-overview { padding: 8px 12px; margin: 0 16px 8px; }
   body.immersive-workbench .goal-event-document .goal-layout { margin: 0 16px 8px; }
   body.immersive-workbench .goal-event-document .stream-toolbar,
   body.immersive-workbench .goal-event-document .detail-toolbar { height: 32px; padding: 0 12px; }

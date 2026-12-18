@@ -36,5 +36,4 @@ export interface GoalsDocumentUiPrimitives {
   icon(name: "archive" | "user" | "waiting" | "blocked" | "clipboard" | "terminal" | "check" | "arrow" | "target" | "refresh" | "more" | "plus" | "activity" | "link" | "history" | "x" | "tune" | "trash" | "chevron-down" | "chevron-left" | "chevron-right"): string;
   renderVisibleGoalStatus(item: Pick<GoalsDocumentItem, "status" | "display_status">): string;
   renderStatus(status: "trashed"): string;
-  sectionHeading(iconName: "archive" | "book" | "refresh", title: string, description?: string): string;
 }

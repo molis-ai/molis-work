@@ -148,10 +148,12 @@ test("91B-2 every view opens the same Goal page, names the way back, and returns
   await view("list");
   const list = "document.querySelector('[data-goal-stage-list]')";
   const width = await goals.evaluate<number>(`${list}.getBoundingClientRect().width`);
-  await goals.evaluate(`${list}.scrollTop = 80`);
-  const top = await goals.evaluate<number>(`${list}.scrollTop`);
   await goals.click('.tree-node[data-select-goal="PLATFORM"]');
   await opened("PLATFORM");
+  // Where the list stood under the open Goal (the click itself scrolls its target into view first) is where it stands on the way back.
+  await goals.evaluate(`${list}.scrollTop = 60`);
+  const top = await goals.evaluate<number>(`${list}.scrollTop`);
+  assert.ok(top > 0);
   assert.equal(await back(), await word("goals.workbench-stage.list"));
   assert.equal(await goals.evaluate<number>(`${list}.getBoundingClientRect().width`), width);
   assert.equal(await goals.evaluate(`${list}.inert`), true);

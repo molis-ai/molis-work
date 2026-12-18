@@ -57,18 +57,6 @@ export const GOALS_MOMENTUM_STYLES = `
 
   .goal-document { width: min(100%, 940px); padding: 24px 32px 56px; }
   .document-pane.is-syncing .goal-document { animation: none; }
-  .goal-header { padding-bottom: 12px; }
-  .goal-title-row h1 { font-size: 24px; line-height: 1.18; letter-spacing: -.035em; }
-  .goal-title-copy { min-width: 0; }
-  .goal-title-outcome {
-    max-width: 66ch;
-    margin: 8px 0 0;
-    color: var(--muted);
-    font-size: 13px;
-    line-height: 1.55;
-    letter-spacing: -.005em;
-    white-space: pre-wrap;
-  }
   .goal-more > summary, .goal-more > div { border-color: var(--line); background: var(--paper); }
   .goal-focus-outcome {
     padding: 24px 0 24px;
@@ -130,7 +118,6 @@ export const GOALS_MOMENTUM_STYLES = `
   .goal-purpose > section { padding: 12px 0; border-color: var(--line); }
 
   @container plugin-stage (min-width: 1181px) and (max-width: 1320px) {
-    body[data-desktop-shell="true"] .goal-title-row h1 { font-size: 24px; }
     body[data-desktop-shell="true"] .goal-now-body { grid-template-columns: minmax(0, 1fr); align-items: start; }
   }
 
@@ -138,28 +125,7 @@ export const GOALS_MOMENTUM_STYLES = `
     .goal-now-body { grid-template-columns: minmax(0, 1fr); align-items: start; }
   }
 
-  .goal-title-heading { min-width: 0; display: flex; align-items: center; gap: 8px; }
-  .goal-title-status--narrow { display: none; }
 
-  @container plugin-stage (max-width: 760px) {
-    body[data-desktop-shell="true"] .goal-title-kicker,
-    .goal-title-kicker { display: none; }
-    body[data-desktop-shell="true"] .goal-title-heading,
-    .goal-title-heading { align-items: baseline; flex-wrap: wrap; column-gap: 8px; row-gap: 4px; }
-    .goal-title-status--narrow { display: inline-flex; }
-    body[data-desktop-shell="true"] .goal-title-status--narrow .goal-status,
-    .goal-title-status--narrow .goal-status {
-      min-height: 0;
-      padding: 0;
-      gap: 4px;
-      border: 0;
-      border-radius: 0;
-      color: var(--muted);
-      background: transparent;
-      font-size: 12px;
-      font-weight: 400;
-    }
-  }
 
   @media (prefers-reduced-motion: reduce) {
     .document-pane[aria-busy="true"] :is([data-goal-view], .goal-document-loading) { animation-duration: 0s; }
@@ -178,10 +144,6 @@ export const GOALS_MOMENTUM_STYLES = `
     .goal-momentum .graph-zoom button { width: 44px; height: 44px; }
     .goal-momentum .graph-zoom output { width: 44px; }
     body[data-desktop-shell="true"] .goal-document { padding: 16px 16px 32px; }
-    body[data-desktop-shell="true"] .goal-header { padding-bottom: 16px; }
-    body[data-desktop-shell="true"] .goal-title-row { display: flex; align-items: flex-start; gap: 12px; }
-    body[data-desktop-shell="true"] .goal-title-actions { flex: 0 0 auto; justify-content: flex-end; }
-    body[data-desktop-shell="true"] .goal-title-row h1 { font-size: 17px; line-height: 1.28; letter-spacing: -.025em; }
     body[data-desktop-shell="true"] .goal-focus-outcome { display: none; }
     body[data-desktop-shell="true"] .goal-now {
       margin: 0;
@@ -223,7 +185,6 @@ export const GOALS_MOMENTUM_STYLES = `
     .goal-momentum .graph-stage { min-width: 820px; padding-inline: 32px; }
     .goal-momentum .graph-legend small { display: none; }
     .goal-document { padding: 16px 16px 48px; animation: none; }
-    .goal-title-row h1 { font-size: 24px; }
     .goal-now { padding: 16px; }
   }
 
@@ -249,11 +210,6 @@ export const GOALS_MOMENTUM_STYLES = `
     html[data-density="compact"] body[data-board-view] .tree-dep { min-height: 21px; padding-block: 1px; }
     html[data-density="compact"] body[data-board-view] .tree-footer { min-height: 30px; padding-inline: 8px; font-size: 11px; }
     html[data-density="compact"] body[data-board-view] .goal-document { width: min(100%, 1120px); padding: 12px 16px 32px; font-size: 12px; line-height: 1.5; }
-    html[data-density="compact"] body[data-board-view] .goal-header { padding-bottom: 8px; }
-    html[data-density="compact"] body[data-board-view] .goal-title-kicker { min-height: 15px; margin-bottom: 1px; }
-    html[data-density="compact"] body[data-board-view] .goal-title-row { gap: 8px; }
-    html[data-density="compact"] body[data-board-view] .goal-title-row h1 { font-size: 20px; line-height: 1.2; letter-spacing: -.025em; }
-    html[data-density="compact"] body[data-board-view] .goal-title-outcome { margin-top: 4px; font-size: 12px; line-height: 1.4; }
     html[data-density="compact"] body[data-board-view] .goal-focus-outcome { padding: 12px 0; gap: 8px; }
     html[data-density="compact"] body[data-board-view] .goal-focus-outcome p { margin-top: 4px; font-size: 13px; line-height: 1.42; }
     html[data-density="compact"] body[data-board-view] .goal-now { padding: 8px 0; }
@@ -268,10 +224,7 @@ export const GOALS_MOMENTUM_STYLES = `
     html[data-density="compact"] body[data-board-view] .goal-focus-criteria li { min-height: 28px; padding: 4px 0; }
     html[data-density="compact"] body[data-board-view] .goal-focus-context dl > div { min-height: 27px; }
     html[data-density="compact"] body[data-board-view] .document-section { padding: 8px 0; }
-    html[data-density="compact"] body[data-board-view] .section-heading { margin-bottom: 4px; gap: 4px; }
-    html[data-density="compact"] body[data-board-view] .section-heading h2,
     html[data-density="compact"] body[data-board-view] .goal-technical > header strong { font-size: 15px; }
-    html[data-density="compact"] body[data-board-view] .section-heading p,
     html[data-density="compact"] body[data-board-view] .goal-technical > header small { font-size: 11px; }
     html[data-density="compact"] body[data-board-view] .document-subsection { margin-top: 8px; padding-top: 8px; }
     html[data-density="compact"] body[data-board-view] .goal-purpose > section { padding: 8px 0; gap: 8px; }

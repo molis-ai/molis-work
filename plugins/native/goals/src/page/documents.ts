@@ -20,7 +20,7 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
 ) {
   const { readText, formatDate, prefixLocalLinks, goals, creatableKinds } = ports;
   const {
-    sectionHeading, renderFocusSectionDeck, renderGoalTreeProposalDecision, renderReference,
+    renderFocusSectionDeck, renderGoalTreeProposalDecision, renderReference,
     renderStatus, renderVisibleGoalStatus, visibleGoalStatusIcon,
     renderGoalMomentum, renderGoalKanban, renderRelations, renderChildProgress, renderContractCoverage, renderPolicyEditor,
   } = goals;
@@ -54,7 +54,7 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
 
   const goalsDocumentRenderer = createDocumentRenderer({
     eventReviewVersion: ports.eventReviewVersion,
-    translate: readText, escapeHtml, icon, formatDate, renderVisibleGoalStatus, renderStatus, sectionHeading,
+    translate: readText, escapeHtml, icon, formatDate, renderVisibleGoalStatus, renderStatus,
   });
 
   const { renderTrashGoalDocument } = goalsDocumentRenderer;

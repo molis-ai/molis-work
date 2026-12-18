@@ -97,7 +97,7 @@ for (const collection of ["archive", "trash"]) test(`the directory opens a curre
   await b.setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: origin + project + "/" + collection }, sessionId));
   // 91B-2: the archive and trash pages open on their whole list; a Goal there opens only when asked for.
-  await goals.waitFor(`document.body.dataset.boardView === "${collection}" && document.querySelector('[data-goal-stage-list] .tree-node[data-select-goal]')?.checkVisibility()
+  await goals.waitFor(`document.body.dataset.boardView === "${collection}" && document.querySelector('[data-goal-collection-fold="${collection}"] .tree-node[data-select-goal]')?.checkVisibility()
     && !document.querySelector('[data-goal-view]')`);
   const row = `[data-directory-list] [data-directory-plugin="${GOALS_PLUGIN_ID}"][data-directory-row]`;
   await b.click("[data-directory-toggle]");
@@ -163,7 +163,12 @@ test("a title longer than a tab caption opens its Goal with the original text", 
   const row = "[data-goal-stage-list] .tree-node[data-select-goal=LONG]";
   await goals.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
   assert.equal(await goals.evaluate(`document.querySelector('${row}').textContent`), title);
-  await goals.click(row, 2);
+  // 91B-2: the row opens the Goal's page; its work frame opens from that page's 「···」 (a double click's second press would land on
+  // the page the first one opened, which the click helper rightly refuses as covered).
+  await goals.click(row);
+  await goals.waitFor("document.querySelector('[data-goal-event-document][data-goal-view=LONG]')?.checkVisibility()");
+  await goals.click("[data-goal-bar-end] [data-goal-more] > summary");
+  await goals.click("[data-goal-open-frame=LONG]");
   const heading = "[data-goal-frame-surface][data-frame-goal=LONG] [data-frame-goal-title]";
   await goals.waitFor(`document.querySelector('${heading}')?.checkVisibility()`);
   assert.equal(await goals.evaluate(`document.querySelector('${heading}').textContent`), title);

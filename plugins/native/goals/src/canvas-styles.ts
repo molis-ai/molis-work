@@ -436,8 +436,7 @@ export const GOAL_CANVAS_STYLES = `
   body.immersive-workbench .goal-frame-surface .frame-goal-heading h1 { font-size: 15px; line-height: 1.3; font-weight: var(--weight-title, 600); }
   body.immersive-workbench .goal-frame-surface .frame-goal-summary > p { margin: 4px 0 8px; font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
   body.immersive-workbench .goal-frame-surface .frame-goal-actions { gap: 8px; }
-  .goal-frame-surface [data-frame-goal-status],
-  .goal-canvas-shell [data-workspace-goal-status] { display:inline-flex; gap:4px; align-items:center; min-height: 18px; padding: 1px 8px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--mw-object-status-tone, var(--muted)) 11%, transparent); color: var(--mw-object-status-tone, var(--ink-soft)); font-size: 12px; font-weight: 400; }
+  .goal-frame-surface [data-frame-goal-status] { display:inline-flex; gap:4px; align-items:center; min-height: 18px; padding: 1px 8px; border: 0; border-radius: 6px; background: color-mix(in srgb, var(--mw-object-status-tone, var(--muted)) 11%, transparent); color: var(--mw-object-status-tone, var(--ink-soft)); font-size: 12px; font-weight: 400; }
   .goal-frame-surface .frame-goal-actions svg { width:14px; height:14px; }
   .goal-frame-surface > .goal-frame-canvas { position:relative; inset:auto; flex:1; min-height:0; }
   .goal-frame-surface .frame-empty { position:absolute; inset:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:12px; padding:32px; text-align:center; pointer-events:none; }
@@ -483,6 +482,5 @@ export const GOAL_CANVAS_STYLES = `
   } @media (pointer: coarse) {
     body.immersive-workbench .goal-frame-surface .frame-goal-actions button { min-height: 44px; }
   }
-  @container plugin-stage (max-width: 600px) {
-  }
+
 `;

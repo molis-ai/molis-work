@@ -147,7 +147,9 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     permissions,
     // Every round's project layer, read for the round's own project whoever starts it.
     projectGuidance: async projectId => {
-      const reference = await roundProject(projectId);
+      let reference: LocalHostProjectReference | undefined;
+      // A project the Host cannot place now starts its round without the layer, as a refused read does (`projectGuidanceEntries`).
+      try { reference = await roundProject(projectId); } catch { return []; }
       return reference ? projectGuidanceEntries(options.localHost, reference) : [];
     },
   });

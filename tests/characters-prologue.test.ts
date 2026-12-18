@@ -4,7 +4,7 @@ import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { declaredPrompts, agentPrompt, guidanceEntry } from "./fixtures/agent-prompts.js";
-import { projectGuidancePrompt, type ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
+import { PROJECT_GUIDANCE, projectGuidancePrompt, type ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -165,7 +165,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     requests.push(request);
     if (fetchProject) {
       fetchProject = false;
-      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: "project-guidance", offset: longLayer.indexOf(last), characters: 100 } });
+      return cogniaScriptedResponse({ name: "read-role-prompt", input: { prompt: `${PROJECT_GUIDANCE.owner_id}/${PROJECT_GUIDANCE.prompt_id}`, offset: longLayer.indexOf(last), characters: 100 } });
     }
     return completionResponse();
   }));

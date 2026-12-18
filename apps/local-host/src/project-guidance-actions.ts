@@ -35,11 +35,6 @@ export function projectGuidanceActionProvider(projectId: string, db: SqliteDatab
     definitions: PROJECT_GUIDANCE_DEFINITIONS, handlers };
 }
 
-/**
- * The project's confirmed guidance, read by the Host for the project layer of a Run or an Assistant turn: the platform's own read as the
- * person on this machine, pinned to the platform's provider so no installation that registered the same id answers it. A refusal
- * leaves the caller to start without the layer.
- */
 /** The platform's guidance read, pinned to its own provider: every Host reader uses this, never the bare definition (S-project-guidance). */
 export const pinnedProjectGuidanceRead = { ...a.read, provider_id: PROJECT_GUIDANCE_PROVIDER_ID };
 

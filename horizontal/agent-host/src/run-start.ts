@@ -117,8 +117,7 @@ export function composeRolePrompts(
     });
   const project = (authority.project_prompts ?? []).map((prompt) => ({
     ...prompt,
-    // Forced rather than trusted: whatever the Host called it, a prompt that
-    // arrives on the project channel is the project layer.
+    // What arrives on the project channel is the project layer (`projectLayer` is its one source).
     layer: "project" as const,
   }));
   // Last, after the layers: whatever language the texts before it are written in, this is what the reply follows.

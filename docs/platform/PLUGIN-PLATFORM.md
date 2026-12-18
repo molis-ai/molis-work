@@ -42,7 +42,7 @@ Manifest 内部的一致性由解析器保证，而不是留到运行时才炸�
 
 成果与过程项分开存（`specs/archive/artifact-positioning` A2）：成果是人要留存、引用的固定版本，进成果库；过程项是插件之间交换的数据
 （文件快照、变更集、运行回执），记在生产插件名下，不出现在成果库、侧栏文件和搜索里。端口发布（`outputs.publish`）一律记成过程项；
-插件直接记过程项用 `services.processItems.record`，固定成果用 `services.artifacts.publish`；按引用读取两边都能读到。下一次固定要用的版本号，用 `services.artifacts.head(artifact_id)` 读自己这条成果线的最新版本和它固定时的修订号（项目里还没有就是 `null`，交给 `nextPinnedVersion`）；别的插件开的成果线读不了。读回自己固定的某一版（恢复中断的固定、核对已写的版本）用 `services.artifacts.readOwn`，给版本编号 `{ version_uuid }`，或自己成果线的 `{ artifact_id, version }`：已归档的、不在自己 `consumes` 里的也读得到，别的生产者固定的拒绝；`read` 按版本编号读，只答插件消费且仍可用的版本；别的插件自己存的固定版本现在还不能作为输入，会说明原因后拒绝。
+插件直接记过程项用 `services.processItems.record`，固定成果用 `services.artifacts.publish`；按引用读取两边都能读到。主人自己存的版本（`services.fixedVersions`）在成果库里只有记录，正文用 `services.artifacts.content(引用)` 读：同一项目里、插件声明消费这个类型、持有 `artifact:read` 即可，读的是插件自己，撤权或停用后正在读的也会停（第 111 批）。下一次固定要用的版本号，用 `services.artifacts.head(artifact_id)` 读自己这条成果线的最新版本和它固定时的修订号（项目里还没有就是 `null`，交给 `nextPinnedVersion`）；别的插件开的成果线读不了。读回自己固定的某一版（恢复中断的固定、核对已写的版本）用 `services.artifacts.readOwn`，给版本编号 `{ version_uuid }`，或自己成果线的 `{ artifact_id, version }`：已归档的、不在自己 `consumes` 里的也读得到，别的生产者固定的拒绝；`read` 按版本编号读，只答插件消费且仍可用的版本；别的插件自己存的固定版本现在还不能作为输入，会说明原因后拒绝。
 
 ## 4. v2 的四条运行机制
 

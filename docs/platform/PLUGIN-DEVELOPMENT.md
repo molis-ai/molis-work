@@ -1100,7 +1100,7 @@ await caller.beforeEffect(); // 写业务记录之前
 
 删项目时插件不被通知，也不跑自己的代码：平台在同一轮里先停掉它经 `services.background` 在这个项目里受理的执行和登记的作业（control 的 signal 中止，结果与失败都不交付），再删它的这个项目的数据，中间不 await。
 
-每个分区一份的数据在 Manifest 声明 `databases.partition`（统一 WAL + `synchronous=NORMAL`）：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码。成果发布与固定统一经 `services.artifacts` 门控完成（原 `pinned_rows` 已随 `SLIM-05.1` 退役）。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
+每个分区一份的数据在 Manifest 声明 `databases.partition`（统一 WAL + `synchronous=NORMAL`）：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码。成果的固定经 `services.fixedVersions`，读取经 `services.artifacts`（`read` 给记录，`content` 给正文）；原 `pinned_rows` 已随 `SLIM-05.1` 退役。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
 
 非流式路由的 bytes 默认作为附件。PluginRouteResponse 可显式给 disposition 为 inline 或 attachment；Host 只保留 image/png、image/jpeg、image/webp，其他 MIME 强制 octet-stream 附件。nosniff、sandbox、no-store 始终由 Host 设置，插件不能覆盖。HTTP 项目来自已核对存在且显示该插件的路径，query/body 不授予身份。
 

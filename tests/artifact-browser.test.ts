@@ -502,7 +502,9 @@ test("Coding report Artifact reads its fixed body and source, rejects forged own
     assert.doesNotMatch(html, /<script>attack\(\)<\/script>|href="javascript:/);
   }
   assert.deepEqual(library.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, {version_uuid:original.version_uuid}), original);
-  const wrongSource = writeCoding(() => library.artifacts.commands.registerVersion({...input, artifact_id:"coding-report:session-forged:run-original"}).artifact);
+  // A record whose source names another session than the report inside is not that report: Coding does not preview it.
+  const wrongSource = writeCoding(() => library.artifacts.commands.registerVersion({...input, artifact_id:"coding-report:session-forged:run-original",
+    origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-forged" }, revision: "run-original" }}).artifact);
   const forged = await (await surface(`/artifacts/versions/${wrongSource.version_uuid}`)).text();
   assert.doesNotMatch(forged, /data-artifact-business-preview|在 Coding 打开原对象/);
   library.artifacts.commands.archiveVersion({project_id:DEMO_PROJECT_ID,version_uuid:original.version_uuid,actor_id:"report-owner"});

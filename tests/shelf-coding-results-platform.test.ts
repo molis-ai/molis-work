@@ -2,11 +2,11 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { existingPartitionPluginHost, openPartitionPluginDatabase, partitionPluginScope, PluginHostExecutor, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
-import { pluginFixedVersionsFor } from "../apps/local-host/dist/plugin-fixed-versions.js";
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { keepCodingReport } from "./fixtures/coding-kept-report.js";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
-import { PluginRuntime, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { PluginActionClient, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -28,29 +28,12 @@ const OWNER = "web-user";
 const shelfPermission = shelfManifest.permissions.filter(row => row.permission === "artifact:read").map(({ reason_text: _shelfWords, ...row }) => ({ ...row, reason: "读取成果" }));
 const refused = (code: string) => (error: unknown) => { assert.equal((error as { code?: string }).code, code); return true; };
 
-/** Coding keeps a fixed report as it does when the person saves one (batch 111): a version of its session, through its own `services.fixedVersions`. */
+/** Coding keeps a fixed report as it does when the person saves one; its first use starts it in the project. */
 async function seed(home: TestHome, project: TestProject) {
-  const partitionId = project.project_id, CODING = builtinPluginUuid("coding");
-  // Coding starts on its first use; a read of its report list is one.
   const list = codingManifest.actions!.find(action => action.capability_id === "coding.reports.list")!;
-  await home.host.actionClient(project.reference).invoke(person([...list.action.permissions], partitionId), list, {});
-  const record = pluginInstallRecords(existingPartitionPluginHost(home.home)!.installDb()).get(CODING);
-  assert.ok(record, "Coding is installed in the project");
-  const scope = partitionPluginScope(home.home, partitionId, CODING, record.install_id);
-  const requireGrant = (permission: string) => assert.ok(record.grants.includes(permission), permission);
-  const library = openPartitionPluginDatabase(scope, home.home, codingManifest, requireGrant, record);
-  try {
-    const fixed = pluginFixedVersionsFor({ homeDirectory: home.home, partitionId, manifest: codingManifest,
-      context: { ...record, project_id: partitionId, provider_id: CODING, requireGrant }, connections: library.fixedVersions!, database: library.client,
-      permissions: () => home.host.permissions?.service, assertActive() {}, record: () => ({ ...record, state: "running" }) })!;
-    const save = codingManifest.actions!.find(action => action.capability_id === "coding.reports.save")!;
-    const caller = { actor_id: OWNER, project_id: partitionId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
-      permissions: [...save.action.permissions], async beforeEffect() {} };
-    const { version } = await runInPluginAction({ ...record, caller, definition: save }, () => fixed.fix({ object_kind: "coding_session", object_id: "session-a",
-      source_revision: "run-1", artifact_type_id: "coding.report.v1", schema_version: 1, title: "已固定的原报告",
-      content: { json: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: BODY } } }));
-    return { version_uuid: version.version_uuid };
-  } finally { library.close(); }
+  await home.host.actionClient(project.reference).invoke(person([...list.action.permissions], project.project_id), list, {});
+  return keepCodingReport(home.home, project.project_id, () => home.host.permissions?.service,
+    { session_id: "session-a", run_id: "run-1", title: "已固定的原报告", body_markdown: BODY }, { owner: OWNER });
 }
 
 /** A plugin installed in the project through the real executor, with the declaration and grants given, and the action client the platform bound for it. */

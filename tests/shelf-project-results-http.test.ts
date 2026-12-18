@@ -8,8 +8,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { keepCodingReport } from "./fixtures/coding-kept-report.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { homePermissionServiceNow } from "../apps/local-host/dist/home-side.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
@@ -36,15 +38,24 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const request=async(path:string,body?:unknown,authorized=true)=>{const response=await fetch(origin+prefix+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{origin,'content-type':'application/json','x-molis-work-idempotency-key':randomUUID(),...(authorized?{'x-molis-work-control-token':token}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});return {status:response.status,body:await response.json()};};
   // A request the artifact and output services refuse is the caller's mistake: 400, and the body names the owner's code (the route answers by kind, not by message).
   const refused=(response:{status:number;body:{code?:string}},code:string)=>assert.deepEqual([response.status,response.body.code],[400,code],JSON.stringify(response.body));
+  const body='## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲';
+  // Coding starts on its first use (its report list), then keeps the report as it does when the person saves one.
+  assert.equal((await request('/api/plugins/'+builtinPluginUuid('coding')+'/reports')).status,200);
+  // The 成果库 indexes what Coding keeps, with Coding's declaration installed as the Host has it.
+  const indexed={commands:{registerVersion:(record:Parameters<typeof library.artifacts.commands.registerVersion>[0])=>{
+    const release=installProducers(store.db,{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',artifact_types:['coding.report.v1']});
+    try { return library.artifacts.commands.registerVersion(record); } finally { release(); }
+  }}};
+  const original=await keepCodingReport(home,projectId,()=>homePermissionServiceNow(home),{session_id:'session-original',run_id:'run-original',title:'已固定的原报告',body_markdown:body},{library:indexed});
+  // Inline rows of Coding's report type, as no current writer makes them: listed, but Coding reads only the reports it keeps itself.
   const line={artifact_id:'coding-report:session-original:run-original',version:1};
   const input={...pinnedArtifact('已固定的原报告'),project_id:projectId,actor_id:'web-user',...line,artifact_type_id:'coding.report.v1',schema_version:1,
-    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',plugin_version:'1.20.0',binding_signature:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},
-    content:{kind:'inline' as const,payload:{title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:'## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲'}}};
+    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',binding_signature:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},
+    content:{kind:'inline' as const,payload:{title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:body}}};
   const seedCoding = (record: typeof input) => {
     const release = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", artifact_types: ["coding.report.v1"] });
     try { return library.artifacts.commands.registerVersion(record).artifact; } finally { release(); }
   };
-  const original = seedCoding(input);
   const reference={version_uuid:original.version_uuid};
   const shelf=openTestShelfStore(home);
   const base='/api/platform/shelf',path=base+'/project-result';
@@ -52,7 +63,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const catalog=await request(base+'/project-results'); assert.equal(catalog.status,200,JSON.stringify(catalog.body)); assert.equal(catalog.body.results.length,1);
   // The first plugin request starts the Home instance, which places the first-run sample (D6): count the shelf after that.
   const before=(await shelf.snapshot()).materials.length;
-  const preview=await read(); assert.equal(preview.status,200); assert.ok(preview.body.text.endsWith(input.content.payload.body_markdown));
+  const preview=await read(); assert.equal(preview.status,200); assert.ok(preview.body.text.endsWith(body));
   // 113 BM-59..67: the copy is the producer's document as handed over; Shelf writes no heading or disclaimer of its own into it.
   assert.doesNotMatch(preview.body.text,/Shelf/u);
   assert.equal((await shelf.snapshot()).materials.length,before,'reading candidates does not admit copies');
@@ -92,7 +103,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const retried=await request(path,confirmation);assert.equal(retried.status,200,JSON.stringify(retried.body));
   assert.equal(retried.body.item.item_id,item.item_id,'host restart does not duplicate the import');
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),'只改 Shelf 副本，来源保持。');
-  assert.deepEqual(library.artifacts.query.getArtifactVersion(projectId,reference),original);
+  assert.equal(library.artifacts.query.getArtifactVersion(projectId,reference)?.version_uuid,original.version_uuid);
   const forged=seedCoding({...input,artifact_id:'coding-report:forged:run-original'});
   const second=seedCoding({...input,version:2});
   // The list opens no body: every consumable version of a producer that declares a document role is offered, and one that will not read is refused when it is previewed.
@@ -104,12 +115,14 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const foreign={...input,project_id:'foreign',artifact_id:'coding-report:foreign:run-original',content:{kind:'inline' as const,payload:{...input.content.payload,source:{session_id:'foreign'}}}};
   const foreignVersion=seedCoding(foreign);
   refused(await request(path+'?version_uuid='+foreignVersion.version_uuid),'shelf.unavailable');
+  // A version the 成果库 stores itself, which it marks unavailable on its own say (one Coding keeps is as available as Coding says it is).
   const unavailable={...input,artifact_id:'coding-report:unavailable:run-original',content:{kind:'inline' as const,payload:{...input.content.payload,source:{session_id:'unavailable'}}}};
   const unavailableVersion=seedCoding(unavailable);
-  const priorUnavailable=await request(path+'?version_uuid='+unavailableVersion.version_uuid);assert.equal(priorUnavailable.status,200);
+  refused(await request(path+'?version_uuid='+unavailableVersion.version_uuid),'coding.shelf_material_invalid');
   library.artifacts.commands.markUnavailable({project_id:projectId,actor_id:'web-user',version_uuid:unavailableVersion.version_uuid,reason:'原正文失效'});
-  // The artifact owner refuses an unavailable version with its own code (W3-02-I25), and Shelf passes it on as the owner's.
-  const unavailableRefusal=await request(path,{reference:{version_uuid:unavailableVersion.version_uuid},expected_fingerprint:priorUnavailable.body.fingerprint});
+  // The artifact owner refuses an unavailable version with its own code (W3-02-I25) before the producer is asked or the fingerprint compared,
+  // and Shelf passes it on as the owner's.
+  const unavailableRefusal=await request(path,{reference:{version_uuid:unavailableVersion.version_uuid},expected_fingerprint:preview.body.fingerprint});
   refused(unavailableRefusal,'artifacts.plugin_incompatible');
   assert.equal(unavailableRefusal.body.error,pageText('zh')('workbench.artifacts.error.version-unavailable'),'the person is told in the artifact owner\'s words, not the reason token');
   assert.equal((await shelf.snapshot()).materials.length,before+1);

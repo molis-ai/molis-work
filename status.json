@@ -1,11 +1,11 @@
 {
   "revision": "8bf48bfb490a3e7f45be4cd236cd7dbdb33a8a75",
-  "generatedAt": "2026-12-18T06:08:36Z",
+  "generatedAt": "2026-12-18T06:11:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
+    "active": 6,
     "next": 5,
-    "ready": 3,
+    "ready": 2,
     "design": 12,
     "check": 0,
     "paused": 1
@@ -14,6 +14,7 @@
     "active": [
       "62-4A",
       "91-4",
+      "91B-2",
       "111-3b",
       "128-2",
       "129-2"
@@ -27,7 +28,6 @@
     ],
     "ready": [
       "91-3",
-      "91B-2",
       "91B-3"
     ],
     "design": [
@@ -5086,15 +5086,19 @@
       "batch": "91B",
       "title": "工作类九个插件和集成目录逐个打磨",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "部分可做",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3388"
+      ],
+      "openPrs": [
+        "3388"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3388 lane/91b-2-todo",
       "waiting": [],
       "partial": [
         "129-2"
@@ -10239,10 +10243,6 @@
     {
       "number": 3383,
       "title": "fix(workbench): 项目主页在旁边打开后刷新，标签和分屏不再丢"
-    },
-    {
-      "number": 3388,
-      "title": "91B-2 · Todo 打磨（样板）"
     },
     {
       "number": 3390,

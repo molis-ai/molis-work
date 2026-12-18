@@ -1,11 +1,11 @@
 {
   "revision": "38c1a3e00fd5fe73a287a7c1ee40af096beb60b8",
-  "generatedAt": "2026-12-18T03:50:13Z",
+  "generatedAt": "2026-12-18T03:56:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
+    "active": 7,
     "next": 5,
-    "ready": 3,
+    "ready": 2,
     "design": 12,
     "check": 0,
     "paused": 1
@@ -13,6 +13,7 @@
   "groups": {
     "active": [
       "62-4A",
+      "63-2",
       "91-3",
       "91-4",
       "111-3b",
@@ -27,7 +28,6 @@
       "129-6"
     ],
     "ready": [
-      "63-2",
       "91B-2",
       "91B-3"
     ],
@@ -3818,15 +3818,19 @@
       "batch": "63",
       "title": "评测引擎、校准与设置里的评测页",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3387"
+      ],
+      "openPrs": [
+        "3387"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3387 lane/63-2a-engine",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

@@ -10,7 +10,6 @@ export {
 } from "./styles/settings.js";
 export {
   SETTINGS_CLIENT_SCRIPT,
-  PLUGIN_SETTINGS_EDITOR,
   SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
   RUNTIME_PLAN_CLIENT_SCRIPT,
 } from "./scripts/settings.js";

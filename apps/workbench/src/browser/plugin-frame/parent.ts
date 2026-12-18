@@ -44,6 +44,7 @@ import { createFrameInteractionGate, type FrameGestureCheck } from "./interactio
 import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 import { frameEnvironment } from "./appearance.js";
 import { displayedLanguage, frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
+import { saveSetting } from "./setting-parent.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageComposerSourcePicker } from "./composer-source-picker.js";
 import { pageToolbarActions } from "./toolbar-actions.js";
@@ -481,6 +482,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
   const pageRoutes = page?.pageRoutes ?? pack.pageRoutes;
   const content = framePage(root);
+  const editor = staticFrame && settingsSlot && content?.editor?.identity.plugin_id === pack.plugin_id ? content.editor : undefined;
   const clientModule = staticFrame ? undefined : content?.module
     ? new URL("/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js", location.origin).href
     : codeClientModule(page ?? host.page?.() ?? null);
@@ -654,6 +656,15 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
     if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
     if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret, message.claimId); return; }
+    if (message.type === "setting-submit") {
+      if (!editor || !root.isConnected || !visible()) return;
+      const reply = (result: Extract<FrameDown, { type: "setting-saved" }>["result"]) => {
+        if (scope.alive) port.postMessage({ type: "setting-saved", key: message.key, result } satisfies FrameDown);
+      };
+      if (!interactionGate.consume(message.credential)) reply({ error: editor.form.invalid });
+      else void saveSetting(editor, message, businessScope).then(reply);
+      return;
+    }
     if (message.type === "shelf-settings-invoke") {
       if (pack.plugin_id === "system.shelf" && settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
         const invoke = (globalThis as typeof globalThis & { __TAURI__?: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke;
@@ -920,14 +931,14 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
   bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content), channel.port2, async () => ({
     initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : content?.initial,
-    ...(staticFrame ? { static: true } : {}),
+    ...(staticFrame ? { static: true, settingsForm: editor?.form } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
     search: slot ? "" : location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow,
     nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
-      ? { language: displayedLanguage(), owner: pack.plugin_id, packs: [] }
+      ? { language: displayedLanguage(), owner: pack.plugin_id, packs: editor?.words ?? [] }
       : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),

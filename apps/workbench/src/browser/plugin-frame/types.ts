@@ -65,6 +65,7 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
+  settingsForm?: import("../../settings-editor.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];
   static?: boolean;
   teamDrafts?: boolean;
@@ -219,6 +220,7 @@ export type FrameUp =
   | { type: "project-review-request"; id: number; action: { capability_id: string; provider_id: string }; request_id: string; draft: Record<string, unknown>; credential?: string }
   | { type: "project-review-decide"; id: number; reference_token: string; choice_id: string; request_key: string; credential?: string }
   | { type: "link"; url: string; download: boolean; credential?: string } | { type: "context"; value: string | null; expanded: string | null }
+  | { type: "setting-submit"; key: string; value: unknown; revision: string; credential?: string }
   | { type: "shelf-settings-invoke"; id: number; name: "shelf_hotkey_status" | "shelf_setup_status" }
   | { type: "shelf-settings-refresh-prefs"; id: number }
   | { type: "shelf-settings-notify" }
@@ -258,6 +260,7 @@ export type FrameDown =
   | { type: "frame-assets-result"; id: number; assets?: UiSerializedFrameAsset[]; asset?: UiSerializedFrameAsset | null; block?: UiFrameBlock; error?: string }
   | { type: "project-review-result"; id: number; result?: UiProjectReviewResponse; error?: string; status?: number }
   | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
+  | { type: "setting-saved"; key: string; result: { value: unknown; revision: string; source: import("@molis-ai/molis-work-contracts/platform/settings").SettingSource } | { error: string; callId?: string } }
   | { type: "shelf-settings-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }

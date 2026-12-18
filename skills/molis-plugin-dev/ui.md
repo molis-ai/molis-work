@@ -8,15 +8,37 @@ Start with one real record and the task it supports. A reader can open an articl
 
 Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
 
+## Mount the page
+
+List the contribution ID in `ui.contributions` and reference it from `ui.views`. Return each `UiPageContribution` once in the `views` array from `start`. Its only field is `descriptor`. The host supplies `plugin_id`. This path needs no `ui:register` grant. For the main page use `kind: "primary-page"` and a `workbench` surface targeting `workbench.main`. The surface format `"declarative-html"` describes the mount. Keep page markup and event handlers in the browser module.
+
+The frame calls the default export of `client.mjs` with a `UiPluginClientHost`. Keep `host.root` in place. On the first `stage` view, or the first `navigator` if there is no `stage`, `stage_data.action` can name a single-version `query` with effect `read` and audience `user`. For example, if it returns a person's saved title as `{ title }`, the first paint can be this small.
+
+```js
+export default function mount(host) {
+  const heading = document.createElement("h1")
+  heading.textContent = host.view.initial.data.title
+  host.root.replaceChildren(heading)
+}
+```
+
+On the main surface and its directory, reuse the first result. Refresh with `host.view.readData({ signal })`. Add `input: { cursor }` for a later page if `stage_data.read_input` lists `cursor`. Declare route parameters in `stage_data.input`. For an object, declare `stage_data.object_action` and pass `object: { id, surface }`. Each read returns `UiPageData`. Check `host.scope.assertCurrent(signal)` and the current selection before applying results. See the [notes client](../../examples/plugin-sample/client.mjs) for pagination, errors and focus recovery.
+
+A side view uses `host.invokeAction` for its own authorized reads, as in the notes checklist. Settings receive their own initial data. Keep the frame's installation, project and permissions under host control.
+
+Studio’s [sandbox preview](../../horizontal/plugin-studio/src/sandbox-preview-html.ts) provides `host.root`, sandbox actions and limited refresh events. It lacks `host.view`, `host.mount` and `host.scope`. Check initial data, grants and lifecycle on an installed copy in an isolated Home.
+
 ## Settings pages
 
-Declare a `settings` view and a `settings-page` contribution with a surface targeting `workbench.settings`. The browser loads the same module as for other views, including for a plugin with no main view. Branch on `host.mount.target_slot_id` and draw into `host.root`. Read the current project from `host.view.initial.settings.project` and the result of the declared read-only `settings_data.action` from `host.view.initial.data`. Use the page scope for listeners. Check a direct link, a click in Settings, reopening, and disabling while open.
+Declare a `settings` view and a `settings-page` contribution with a surface targeting `workbench.settings`. The browser loads the same module as for other views, including for a plugin with no main view. Branch on `host.mount?.target_slot_id === "workbench.settings"` and draw into `host.root`. Read the current project from `host.view.initial.settings?.project`. The host calls `settings_data.action` with `{}` and supplies its result as `host.view.initial.data`. Use the same read-only query rules as for `stage_data.action`. Use the page scope for listeners. Check a direct link, a click in Settings, reopening, and disabling while open.
 
-Use `settings_overview` for rows that can be shown without running plugin code. Give titles, row names and hints as text references. The SDK draws the overview with no page grant before a project is chosen. The active page may reuse `renderSettingsOverview(settings)`. Request `settings_runtimes: true` only if the page needs the runtime list.
+Use `settings_overview` for rows that can be shown without running plugin code. Give titles, row names and hints as text references. Before project selection or while disabled, the SDK can draw the overview without a page grant or plugin code. The active page may reuse `renderSettingsOverview(settings)`. Request `settings_runtimes: true` only if the page needs the runtime list.
+
+For ordinary fields without a custom page, declare `settings_entries`. The workbench mounts the editor in an isolated frame and submits changes against the selected installation, layer and revision. This editor runs without plugin scripts, plugin styles or a page grant.
 
 ## Opening a dialog
 
-A start form names its action's `intake.start.open.view_id` and `panel`. Declare that panel as a `workbench.overlay` surface on the same contribution as the view. Handle `molis-work:select-item` on the mounted root and read `event.detail.panel`. Open the dialog in the existing frame and focus its first field. Escape closes it and returns focus. Only a confirmed submit calls the action.
+A start form names its action's `intake.start.open.view_id` and `panel`. Declare that panel as a `workbench.overlay` surface on the same contribution as the view. Handle `molis-work:select-item` on the mounted root and read `event.detail.panel`. Open the dialog in the existing main frame and focus its first field. The panel has no separate mount. Escape closes it and returns focus. Only a confirmed submit calls the action.
 
 Use `await host.view.openTask({ id })` to open another record of this view in the task float. The strings identify the record and confer no authority. In the separately authorized frame, read `host.view.task.input` on mount and use `host.scope.own(host.view.task.subscribe(show))` for subsequent opens. Call `host.view.task.close()` to return. Keep a stable `id` on the opening control for focus restoration.
 

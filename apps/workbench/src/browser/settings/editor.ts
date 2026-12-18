@@ -1,16 +1,64 @@
-import type { SettingsValues, SettingLayer } from "@molis-ai/molis-work-contracts/platform/settings";
+import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
+import { childCopy } from "../plugin-frame/clipboard.js";
+import { t, escapeHtml, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { SettingsEditor } from "../../settings-editor.js";
+import type { FrameDown, FrameScope, FrameUp } from "../plugin-frame/types.js";
+import type { TakeInteractionCredential } from "../plugin-frame/interaction-credential.js";
 
-document.addEventListener("submit", async (event) => {
-  const form = (event.target as Element).closest?.<HTMLFormElement>("[data-plugin-setting-editor]");
-  if (!form || event.defaultPrevented) return;
-  event.preventDefault();
-  const row = form.closest<HTMLElement>("[data-plugin-setting-key]")!,
-    section = form.closest<HTMLElement>("[data-dynamic-plugin-settings]")!;
+type Form = SettingsEditor["form"];
+type Entry = Form["rows"][number];
+type Change = Pick<Extract<FrameUp, { type: "setting-submit" }>, "key" | "value" | "revision">;
+type Saved = Extract<FrameDown, { type: "setting-saved" }>["result"];
+
+function settingRow({ title, key, hint, field }: Entry, form: Form) {
+  if (!field) return renderSettingRow({ name: title, hint, attrs: { "data-plugin-setting-key": key },
+    control: `<span data-plugin-setting-value>${escapeHtml(form.sources.unavailable)}</span>` });
+  const label = `aria-label="${escapeHtml(title)}"`;
+  const value = field.kind === "string" ? String(field.value) : JSON.stringify(field.value);
+  // HTML strips the first newline and normalizes CR. Keep the original for an unchanged submission.
+  const original = value.includes("\r") ? ` data-original="${escapeHtml(JSON.stringify(value))}"` : "";
+  const control = field.options?.length ? `<select name="value" ${label} data-format="json">${field.options.map(option => {
+    const encoded = JSON.stringify(option);
+    return `<option value="${escapeHtml(encoded)}"${JSON.stringify(field.value) === encoded ? " selected" : ""}>${escapeHtml(typeof option === "string" ? option : encoded)}</option>`;
+  }).join("")}</select>`
+    : field.kind === "boolean" ? `<input name="value" ${label} type="checkbox"${field.value === true ? " checked" : ""}>`
+    : `<textarea name="value" ${label} ${field.kind === "string" ? 'rows="2"' + original : 'data-format="json"'}>\n${escapeHtml(value)}</textarea>`;
+  return `<form data-plugin-setting-editor data-plugin-setting-key="${escapeHtml(key)}" data-plugin-setting-revision="${escapeHtml(field.revision)}" ${label}>${renderSettingRow({
+    name: title, hint,
+    detail: `<span data-plugin-setting-source>${escapeHtml(form.sources[field.source])}</span><output aria-live="polite"></output>`,
+    control: `${control}<button type="submit" class="mw-btn mw-btn--secondary">${escapeHtml(form.apply)}</button>`,
+  })}</form>`;
+}
+
+export function mountSettingsForm(root: HTMLElement, data: Form, port: MessagePort, scope: FrameScope, take: TakeInteractionCredential) {
+  root.innerHTML = renderSettingsSection({ title: data.title, body: data.rows.map(entry => settingRow(entry, data)).join(""), className: "settings-section" });
+  const failures = createUiFailureView({ createElement: tag => document.createElement(tag), readText: t.text,
+    copy: childCopy(port, scope, take), setTimeout, clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
+  failures.install(document);
+  const pending = new Map<string, (reply: Saved) => void>();
+  scope.listen(port, "message", event => {
+    const message = (event as MessageEvent<FrameDown>).data;
+    if (message.type !== "setting-saved") return;
+    pending.get(message.key)?.(message.result);
+    pending.delete(message.key);
+  });
+  scope.own(() => pending.clear());
+  scope.listen(root, "submit", event => {
+    event.preventDefault();
+    if (!(event.target instanceof HTMLFormElement)) return;
+    void submitSetting(event.target, data, failures.show, change => new Promise(resolve => {
+      pending.set(change.key, resolve);
+      port.postMessage({ type: "setting-submit", ...change, credential: take() } satisfies FrameUp);
+    }));
+  });
+}
+
+export async function submitSetting(form: HTMLFormElement, data: Pick<Form, "sources" | "saved" | "invalid">,
+  show: (output: HTMLElement, error: Error) => void, save: (change: Change) => Promise<Saved>) {
   const field = form.elements.namedItem("value") as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement,
     button = form.querySelector<HTMLButtonElement>("[type=submit]")!,
     output = form.querySelector("output")!;
   if (button.disabled) return;
-  const identity = section.dataset;
   button.disabled = true;
   try {
     const submitted = field.type === "checkbox" ? (field as HTMLInputElement).checked : field.value;
@@ -20,26 +68,10 @@ document.addEventListener("submit", async (event) => {
         : field.dataset.original && submitted === (field as HTMLInputElement | HTMLTextAreaElement).defaultValue
           ? JSON.parse(field.dataset.original)
           : submitted;
-    const result = await molisWorkRequest<SettingsValues>("/api/settings/plugin-entries/write", {
-      body: {
-        plugin_id: identity.dynamicPluginSettings,
-        project_id: identity.dynamicPluginProject || null,
-        scope: identity.pluginScope,
-        plugin_install_id: identity.pluginInstallId,
-        installation_generation: identity.installationGeneration,
-        manifest_digest: identity.manifestDigest,
-        key: row.dataset.pluginSettingKey,
-        layer: row.dataset.pluginSettingLayer,
-        expected_revision: row.dataset.pluginSettingRevision,
-        change: { set: value },
-        request_id: crypto.randomUUID(),
-      },
-    });
-    const saved = result.values.find((item) => item.key === row.dataset.pluginSettingKey);
-    if (!saved || saved.state !== "ok") throw Error(globalThis.t.text("workbench.settings.plugin-value-unavailable"));
-    row.dataset.pluginSettingRevision =
-      saved.layer_revisions?.[row.dataset.pluginSettingLayer as SettingLayer] || saved.revision;
-    row.querySelector("[data-plugin-setting-source]")!.textContent = JSON.parse(identity.settingSources!)[saved.source];
+    const saved = await save({ key: form.dataset.pluginSettingKey!, revision: form.dataset.pluginSettingRevision!, value });
+    if ("error" in saved) { show(output, Object.assign(new Error(saved.error), { callId: saved.callId })); return; }
+    form.dataset.pluginSettingRevision = saved.revision;
+    form.querySelector("[data-plugin-setting-source]")!.textContent = data.sources[saved.source];
     const unchanged = (field.type === "checkbox" ? (field as HTMLInputElement).checked : field.value) === submitted;
     if (field.type === "checkbox") {
       const checked = saved.value === true;
@@ -68,13 +100,11 @@ document.addEventListener("submit", async (event) => {
       }
       field.value = displayValue;
     }
-    output.textContent = globalThis.t.text("workbench.settings.plugin-value-saved");
+    output.textContent = data.saved;
   } catch (error) {
-    if (error instanceof SyntaxError) output.textContent = globalThis.t.text("workbench.settings.plugin-value-invalid");
-    else molisWorkRequest.show(output, error);
+    if (!(error instanceof SyntaxError)) throw error;
+    output.textContent = data.invalid;
   } finally {
     button.disabled = false;
   }
-});
-
-export {};
+}

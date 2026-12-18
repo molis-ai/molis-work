@@ -5,7 +5,7 @@ import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/p
 import { projectPluginJudge } from "./project-action-availability.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
-import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
+import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, SettingsEditor, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { manifestSettingsViews, platformSettingsAt, renderCharacters, renderPlatformFrameSurface, renderPluginFrameSurface, renderPlatformSettingsContribution } from "@molis-ai/molis-work-app-workbench";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { runtimePanelView } from "./project-plugin-stages.js";
@@ -27,7 +27,7 @@ import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./projec
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
-import { escapeHtml, pluginTextOwner, renderSettingRow, renderSettingsSection, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, pluginTextOwner, renderSettingsSection, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
 import { withConnectorConnections } from "./connectors/store.js";
@@ -43,7 +43,8 @@ import { callDiagnosticsView } from "./web-call-diagnostics.js";
 import { connectorSettingsView } from "./web-connector-settings.js";
 import { webSearchSettingsView } from "./web-search-http.js";
 import { readWorkbenchText } from "./ui-error-words.js";
-import { manifestWordResolver, registeredBuiltinText, registeredInstallationText } from "./ui-text-provider.js";
+import { pluginTextForOwner } from "@molis-ai/molis-work-ui-host";
+import { projectTextPacks, manifestWordResolver, registeredBuiltinText, registeredInstallationText } from "./ui-text-provider.js";
 import { activeLocale, currentLocale, inLanguagePreview, readText } from "./web-locale.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import type { LocalWebComposition } from "./web-composition.js";
@@ -317,11 +318,11 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
   return found;
 }
 
-function renderDynamicPluginSettingsHtml(
+function settingsEditor(
   plugin: DiscoveredDynamicSettingsEntries,
   values: SettingsValues,
   projectId: string | null,
-): string {
+): SettingsEditor {
   const locale = activeLocale() ?? currentLocale();
   const resolve = manifestWordResolver(plugin.localePacks, locale);
   const resolveEntryText = (ref: TextRef, fallback: string): string => {
@@ -333,7 +334,6 @@ function renderDynamicPluginSettingsHtml(
       ? resolve({ owner: plugin.plugin_id, key: ref.key, ...(ref.args ? { args: ref.args } : {}) }, ref.fallback ?? fallback)
       : (ref.fallback ?? fallback);
   };
-  const escapeValue = (value: unknown) => escapeHtml(String(value ?? ""));
   const sourceLabels = {
     project: readWorkbenchText("workbench.scene.project", locale),
     personal: readWorkbenchText("workbench.scene.personal", locale),
@@ -341,38 +341,32 @@ function renderDynamicPluginSettingsHtml(
     unavailable: readWorkbenchText("workbench.scene.unavailable", locale),
   } satisfies Record<SettingSource | "unavailable", string>;
   const byKey = new Map(values.values.map(item => [item.key, item]));
-  const rows = plugin.declaration.entries.map(entry => {
-    const current = byKey.get(entry.key);
-    const title = resolveEntryText(entry.title, entry.key);
-    const summary = entry.summary ? resolveEntryText(entry.summary, "") : "";
-    if (current?.state !== "ok") {
-      return renderSettingRow({ name: title, hint: summary || undefined, attrs: { "data-plugin-setting-key": entry.key },
-        control: `<span data-plugin-setting-value>${escapeValue(sourceLabels.unavailable)}</span>` });
-    }
-    const valueText = entry.schema.type === "string" ? String(current.value) : JSON.stringify(current.value);
-    const defaultLayer = entry.layers[0] ?? (plugin.scope === "project" ? "project" : "personal");
-    const revision = current.layer_revisions?.[defaultLayer] ?? current.revision;
-    const label = `aria-label="${escapeValue(title)}"`;
-    const options = entry.schema.enum;
-    // HTML removes a textarea's first newline and normalizes CR to LF. Supply the first newline ourselves, and
-    // retain the exact original for an unchanged value when HTML cannot represent it verbatim.
-    const original = valueText.includes("\r") ? ` data-original="${escapeValue(JSON.stringify(valueText))}"` : "";
-    const field = options?.length ? `<select name="value" ${label} data-format="json">${options.map(option => `<option value="${escapeValue(JSON.stringify(option))}"${JSON.stringify(current.value) === JSON.stringify(option) ? " selected" : ""}>${escapeValue(typeof option === "string" ? option : JSON.stringify(option))}</option>`).join("")}</select>`
-      : entry.schema.type === "boolean" ? `<input name="value" ${label} type="checkbox"${current.value === true ? " checked" : ""}>`
-      : entry.schema.type === "string" ? `<textarea name="value" ${label} rows="2"${original}>\n${escapeValue(valueText)}</textarea>`
-      : `<textarea name="value" ${label} data-format="json">${escapeValue(valueText)}</textarea>`;
-    return `<form data-plugin-setting-editor data-plugin-setting-key="${escapeValue(entry.key)}" data-plugin-setting-revision="${escapeValue(revision)}"
-      data-plugin-setting-layer="${escapeValue(defaultLayer)}" ${label}>${renderSettingRow({
-      name: title, hint: summary || undefined,
-      detail: `<span data-plugin-setting-source>${escapeValue(sourceLabels[current.source])}</span><output aria-live="polite"></output>`,
-      control: `${field}<button type="submit" class="mw-btn mw-btn--secondary">${escapeValue(readText("workbench.settings.apply"))}</button>`,
-    })}</form>`;
-  }).join("");
-  return renderSettingsSection({ title: plugin.label, body: rows, className: "settings-section", attrs: {
-    "data-dynamic-plugin-settings": plugin.plugin_id, "data-plugin-install-id": plugin.record.install_id,
-    "data-manifest-digest": plugin.record.manifest_digest, "data-installation-generation": plugin.record.installation_generation,
-    "data-plugin-scope": plugin.scope, "data-dynamic-plugin-project": projectId ?? "", "data-setting-sources": JSON.stringify(sourceLabels),
-  } });
+  const common = pluginTextForOwner("workbench");
+  if (!common) throw new ActionError("actions.unavailable", "Settings language unavailable", { text_key: "common.error.unavailable" });
+  return {
+    words: projectTextPacks(common, locale, true, true).map(pack => ({ ...pack,
+      messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => key.startsWith("common.request-client."))) })),
+    identity: {
+      plugin_id: plugin.plugin_id, scope: plugin.scope, project_id: projectId,
+      plugin_install_id: plugin.record.install_id, installation_generation: plugin.record.installation_generation,
+      manifest_digest: plugin.record.manifest_digest,
+    },
+    form: {
+      title: plugin.label, sources: sourceLabels, apply: readText("workbench.settings.apply"),
+      saved: readText("workbench.settings.plugin-value-saved"), invalid: readText("workbench.settings.plugin-value-invalid"),
+      rows: plugin.declaration.entries.map(entry => {
+        const current = byKey.get(entry.key);
+        const row = { key: entry.key, title: resolveEntryText(entry.title, entry.key),
+          hint: entry.summary && resolveEntryText(entry.summary, "") };
+        if (current?.state !== "ok") return row;
+        const layer = entry.layers[0] ?? (plugin.scope === "project" ? "project" : "personal");
+        const { type, enum: options } = entry.schema;
+        return { ...row, field: { layer, options, value: current.value, source: current.source,
+          kind: type === "string" || type === "boolean" ? type : "json",
+          revision: current.layer_revisions?.[layer] ?? current.revision } };
+      }),
+    },
+  };
 }
 
 /** Whether a project plugin is enabled in the project the settings were opened from (the same judge the project's actions use). */
@@ -780,7 +774,12 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       ? molisWorkHostProjectReference({ databasePath: effectiveContextProject.database_path, projectId: effectiveContextProject.project_id })
       : undefined;
     const values = await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: target.assertCurrent }).invoke(target.readAction, { keys: target.declaration.entries.map(entry => entry.key) }) as SettingsValues;
-    plugin_settings_html = renderDynamicPluginSettingsHtml(target, values, effectiveContextProject?.project_id ?? null);
+    target.assertCurrent();
+    plugin_settings_html = renderPluginFrameSurface({
+      id: target.section_id, title: target.label, hidden: false, pluginId: target.plugin_id,
+      mount: { contribution_id: target.section_id, surface: "entries", target_slot_id: "workbench.settings" },
+      settings: { routePrefix: "", static: true },
+    }, { editor: settingsEditor(target, values, effectiveContextProject?.project_id ?? null) });
     sectionId = target.section_id;
   }
   response.writeHead(200, {

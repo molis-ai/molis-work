@@ -31,7 +31,7 @@ const views = [
 ]
 ```
 
-Return the contribution once in `start().views`. Add a surface for each view to its descriptor, for example `{ surface_id: "checklist", target_slot_id: "workbench.side", format: "declarative-html" }`. In an installed package, mount the matching controls in `client.mjs` using `host.mount?.surface` and `host.root`. The workbench supplies the tabs.
+Return the shared contribution once in the `views` array from `start`. Add a surface for each side view to its descriptor. Match the `surface_id` to the `view_id`, for example `{ surface_id: "checklist", target_slot_id: "workbench.side", format: "declarative-html" }`. In `client.mjs`, use `host.mount?.surface` to draw the matching controls in `host.root`. The workbench supplies the tabs.
 
 | Field | Meaning and limits |
 | --- | --- |

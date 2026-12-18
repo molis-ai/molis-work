@@ -4,6 +4,7 @@ export type { SideViewDocumentInput } from "./side-view-document.js";
 export { renderHomePluginPage } from "./home-plugin-page.js";
 export { CLIENT_SCRIPT, STYLES } from "./browser-assets.js";
 export type { MolisWorkOnboardingRenderOptions } from "./onboarding-renderer.js";
+export type { SettingsEditor } from "./settings-editor.js";
 export type { WebProjectNavigation, WebSettingsSection } from "./settings-navigation.js";
 export { listPluginSettingsNavItems, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsNavItemsFrom, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
 export type { ChooserArrival } from "./arrival/chooser.js";

@@ -2,6 +2,7 @@ import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { mountSettingsForm } from "../settings/editor.js";
 import { renderSettingsOverview, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -92,6 +93,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
     if (!scope) throw new Error("Cannot mount plugin document");
     const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
+    if (settingsSlot && config.settingsForm) mountSettingsForm(root, config.settingsForm, port, scope, credentials.take);
     const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
     port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
       const message = event.data;

@@ -30,6 +30,8 @@ import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sa
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { settingsEditor } from "./fixtures/plugin-settings-frame.js";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
@@ -47,14 +49,14 @@ const PLUGIN = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9";
 const id = (name: string) => "com.example.notes." + name;
 
 function settingsInstallation(html: string) {
-  const section = html.match(/<section[^>]+data-dynamic-plugin-settings="[^"]+"[^>]*>/u)?.[0];
-  assert.ok(section);
-  const read = (attribute: string) => {
-    const value = section.match(new RegExp(attribute + '="([^"]+)"'))?.[1];
-    assert.ok(value, attribute);
-    return value;
-  };
-  return { manifest_digest: read("data-manifest-digest"), plugin_install_id: read("data-plugin-install-id"), installation_generation: read("data-installation-generation"), scope: read("data-plugin-scope") };
+  const { plugin_install_id, manifest_digest, installation_generation, scope } = settingsEditor(html).identity;
+  return { plugin_install_id, manifest_digest, installation_generation, scope };
+}
+
+async function settingsFrame(t: Parameters<typeof pluginFrameBrowser>[0], browser: ChromeHarness, page: Awaited<ReturnType<ChromeHarness["page"]>>) {
+  const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+    on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+  return pluginFrameBrowser(t, driver, undefined, undefined, "[data-settings-surface] iframe[data-plugin-frame]");
 }
 
 test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes the SDK's checks with every declaration", () => {
@@ -127,15 +129,17 @@ test("a settings refusal uses only the actual plugin's words or the shared words
   try {
     const page = await browser.page();
     await page.viewport(1280, 900);
+    const frame = await settingsFrame(t, browser, page);
     await page.command("Page.navigate", { url: f.origin + "/settings/" + PLUGIN + "?project=" + project.project_id });
-    await page.wait("document.querySelector('[data-plugin-setting-editor] [type=submit]')");
-    await page.click("[data-plugin-setting-editor] [type=submit]");
+    await frame.waitFor("document.querySelector('[data-plugin-setting-editor] [type=submit]')");
+    await frame.click("[data-plugin-setting-editor] [type=submit]");
     const output = "document.querySelector('[data-plugin-setting-editor] output')";
-    await page.wait(output + "?.querySelector('button[data-molis-call-id]')");
-    const callId = await page.evaluate(output + ".querySelector('button').getAttribute('data-molis-call-id')");
+    await frame.waitFor(output + "?.querySelector('button[data-molis-call-id]')");
+    const callId = await frame.evaluate(output + ".querySelector('button').getAttribute('data-molis-call-id')");
     assert.ok(typeof callId === "string" && callId);
     assert.equal(f.host.callLog!.find(callId).find(row => row.capability_id === id("settings.write"))?.message, diagnostic);
-    assert.ok(await page.evaluate(output + ".innerText.includes(globalThis.t.text('common.error.invalid'))"));
+    const expected = await page.evaluate<string>("globalThis.t.text('common.error.invalid')");
+    assert.ok((await frame.evaluate<string>(output + ".innerText")).includes(expected));
   } finally { await browser.close(); }
 });
 
@@ -733,10 +737,12 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   for (const locale of ["zh", "en", "ja"]) {
     const page = await fetch(settingUrl, { headers: { cookie: `molis_work_locale=${locale}` } });
     assert.equal(page.status, 200);
-    const row = (await page.text()).split("data-plugin-setting-key=")[1]?.split("</section>")[0];
+    const { form } = settingsEditor(await page.text());
+    const row = form.rows.find(row => row.key === "greeting");
     const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
-    assert.ok(row && row.includes(SANDBOX_SUMMARY), locale);
-    assert.ok(row.includes(messages["workbench.scene.project"]), locale);
+    assert.equal(row?.hint, SANDBOX_SUMMARY, locale);
+    assert.ok(row.field);
+    assert.equal(form.sources[row.field.source], messages["workbench.scene.project"], locale);
   }
   const settingsReader = byId("settings.read");
   const actual = await projectClient.invoke(person, { capability_id: settingsReader.capability_id, provider_id: settingsReader.provider.provider_id },
@@ -866,17 +872,25 @@ test("a project's settings directory opens and saves its installed form, without
       await page.wait("document.querySelector('[data-settings-directory-nav] [data-settings-section]')");
     };
     const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15";
+    const requests: string[] = [];
+    await page.command("Network.enable");
+    t.after(browser.on("Network.requestWillBeSent", (event, session) => {
+      if (session === page.sessionId) requests.push(new URL((event as { request: { url: string } }).request.url).pathname);
+    }));
     const menu = '[data-settings-form-owner="' + pluginId + '"]';
+    const frame = await settingsFrame(t, browser, page);
     const input = "document.querySelector('[data-plugin-setting-editor] [name=value]')";
     const open = async () => {
       await settings(project.project_id);
       await page.click(menu);
-      await page.wait(input);
-      return page.evaluate(input + ".value");
+      await frame.waitFor(input);
+      assert.equal(await page.evaluate(input), null, "the editor is only inside the isolated frame");
+      return frame.evaluate(input + ".value");
     };
     const save = async () => {
-      await page.click("[data-plugin-setting-editor] [type=submit]");
-      await page.wait("document.querySelector('[data-plugin-setting-editor] output')?.innerText === globalThis.t.text('workbench.settings.plugin-value-saved')");
+      const saved = await page.evaluate<string>("globalThis.t.text('workbench.settings.plugin-value-saved')");
+      await frame.click("[data-plugin-setting-editor] [type=submit]");
+      await frame.waitFor("document.querySelector('[data-plugin-setting-editor] output')?.innerText === " + JSON.stringify(saved));
     };
     assert.equal(await open(), "\nA\nB\nC");
     await save();
@@ -884,13 +898,19 @@ test("a project's settings directory opens and saves its installed form, without
     const persisted = await client.invoke(person, { capability_id: "fixture.settings.read" }, { keys: ["greeting"] }) as { values: { value: string }[] };
     assert.equal(persisted.values[0]?.value, original, "saving without editing preserves the original line breaks");
     assert.equal(await open(), "\nA\nB\nC");
-    const text = 'Q4 "样例"\n<b>& 50% 「計画」';
-    await page.evaluate(input + ".value = " + JSON.stringify(text));
+    const text = 'Q4 "样例"\n<b>& 50% 「計画」</textarea><a href="https://example.org">link</a>';
+    await frame.evaluate(input + ".value = " + JSON.stringify(text));
     await save();
     assert.equal(await open(), text);
     await settings(project.project_id, pluginId);
-    await page.wait(input);
-    assert.equal(await page.evaluate(input + ".value"), text, "opening the plugin's address reaches the same project form");
+    await frame.waitFor(input);
+    assert.equal(await frame.evaluate(input + ".value"), text, "opening the plugin's address reaches the same project form");
+    assert.equal(await frame.evaluate("document.querySelector('[data-plugin-setting-editor] a')"), null);
+    assert.equal(await frame.evaluate("(() => { try { return !!parent.document; } catch { return false; } })()"), false);
+    assert.ok(requests.includes("/api/settings/plugin-entries/write"));
+    assert.deepEqual(requests.filter(path => path.endsWith("/api/host/plugin-pages")), [], "an editor does not activate a plugin page");
+    const edited = await client.invoke(person, { capability_id: "fixture.settings.read" }, { keys: ["greeting"] }) as typeof persisted;
+    assert.equal(edited.values[0]?.value, text);
     await settings(other.project_id);
     assert.equal(await page.evaluate("Boolean(document.querySelector(" + JSON.stringify(menu) + "))"), false);
   } finally { await browser.close(); }

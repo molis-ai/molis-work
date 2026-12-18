@@ -96,7 +96,6 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/loader.ts"], outfile: "dist/settings-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/sync/entry-loader.ts"], outfile: "dist/settings-sync-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/sync/indicator.ts"], outfile: "dist/sync-indicator-client.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/editor.ts"], outfile: "dist/settings-editor.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/skills.ts"], globalName: "molisSkillUI", outfile: "dist/settings-skills-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/authorizations/entry.ts"], outfile: "dist/settings-authorizations-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/entry.ts"], outfile: "dist/capabilities-settings.js" },

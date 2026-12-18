@@ -23,14 +23,9 @@ const runtime = readFileSync(new URL("../../dist/settings-runtime.js", import.me
 const frames = readFileSync(new URL("../../dist/settings-frames.js", import.meta.url), "utf8").trim();
 export const RUNTIME_PLAN_CLIENT_SCRIPT = `;${runtime}(${escapeHtml});`;
 export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `;${frames}(${JSON.stringify(pluginSurfaceClients().map(({ id, plugin_id, bundle, assets }) => [id, { id, plugin_id, bundle, assets }]))}, ${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT});`;
-export const PLUGIN_SETTINGS_EDITOR = readFileSync(
-  new URL("../../dist/settings-editor.js", import.meta.url),
-  "utf8",
-).trim();
 
 export const SETTINGS_CLIENT_SCRIPT =
   SETTINGS_REREAD_CLIENT_SCRIPT +
-  PLUGIN_SETTINGS_EDITOR +
   SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT +
   KIT_SETTINGS_LOADER_SCRIPT +
   CHARACTERS_SETTINGS_LOADER_SCRIPT +

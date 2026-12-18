@@ -2,13 +2,25 @@ import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/pl
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { codeBundle, packageAuthor, withActionNamespace } from "./code-package.js";
 import assert from "node:assert/strict";
+import type { SettingsEditor } from "@molis-ai/molis-work-app-workbench";
 import type { UiPageData } from "@molis-ai/molis-work-plugin-sdk";
+
+function frameSource(page: string) {
+  const payload = /<script type="application\/json" data-plugin-initial>([\s\S]*?)<\/script>/u.exec(page);
+  assert.ok(payload?.[1], "settings page data");
+  return JSON.parse(payload[1]) as { initial?: UiPageData; editor?: SettingsEditor };
+}
+
+export function settingsEditor(page: string): SettingsEditor {
+  const { editor } = frameSource(page);
+  assert.ok(editor?.identity.plugin_install_id && editor.identity.manifest_digest && editor.identity.installation_generation && editor.identity.scope);
+  return editor;
+}
 
 /** The JSON delivered to an explicitly opened settings frame, before its first browser paint. */
 export function settingsFrameInitial(page: string): UiPageData {
-  const payload = /<script type="application\/json" data-plugin-initial>([\s\S]*?)<\/script>/u.exec(page);
-  assert.ok(payload?.[1], "settings page data");
-  const { initial } = JSON.parse(payload[1]) as { initial: UiPageData };
+  const { initial } = frameSource(page);
+  assert.ok(initial);
   assert.ok(initial.settings);
   return initial;
 }

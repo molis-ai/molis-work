@@ -10,6 +10,7 @@ export interface FramePageSource {
   readonly query?: boolean;
   /** Settings are requested explicitly by opening their URL and are scoped to its current installation. */
   readonly initial?: UiPageData;
+  readonly editor?: import("./settings-editor.js").SettingsEditor;
   readonly assets?: Readonly<Record<string, string>>;
 }
 
@@ -39,7 +40,7 @@ export function renderPlatformFrameSurface(surface: FrameSurface, markup: string
 function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ?? id, mount, producer, installed, help, settings }: FrameSurface,
   source: FramePageSource, platformMarkup?: string): string {
   const client = pluginSurfaceClients().find(client => client.id === bundle);
-  const styles = [...(settings?.styleFeatures ?? []).map(name => "feature-" + name), ...(client?.styles ?? [bundle])];
+  const styles = source.editor ? [] : [...(settings?.styleFeatures ?? []).map(name => "feature-" + name), ...(client?.styles ?? [bundle])];
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const metadata = mount
     ? ` data-plugin-client="${escapeHtml(bundle)}" data-plugin-owner="${escapeHtml(pluginId ?? "")}" data-plugin-contribution="${escapeHtml(mount.contribution_id)}" data-plugin-surface="${escapeHtml(mount.surface)}" data-plugin-slot="${escapeHtml(mount.target_slot_id)}"${producer ? ` data-plugin-producer="${escapeHtml(producer)}"` : ""}`

@@ -1,4 +1,4 @@
-import { settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
+import { settingsEditor, settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
 import { renderSettingsOverview } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -704,22 +704,6 @@ test("Shelf store keeps the wheel when only a hotkey is patched and repairs a ba
   }
 });
 
-function readDynamicSettingsIdentity(html: string) {
-  const section = html.match(/<section[^>]+data-dynamic-plugin-settings="[^"]+"[^>]*>/u)?.[0];
-  assert.ok(section, "settings page renders dynamic plugin settings section");
-  const read = (attribute: string) => {
-    const value = section.match(new RegExp(`${attribute}="([^"]+)"`, "u"))?.[1];
-    assert.ok(value, `missing ${attribute}`);
-    return value;
-  };
-  return {
-    manifest_digest: read("data-manifest-digest"),
-    plugin_install_id: read("data-plugin-install-id"),
-    installation_generation: read("data-installation-generation"),
-    scope: read("data-plugin-scope"),
-  };
-}
-
 function homeScopedSettingsBundle(pluginId: string, initialValue = "Personal Hello") {
   const key = "greeting";
   const example = { values: [{ key, value: initialValue, state: "ok", source: "personal", revision: "1", layers: { personal: initialValue } }] };
@@ -778,8 +762,8 @@ test("P1-09: running runtime.scope=home external plugin settings_entries appear 
   assert.equal(pageRes.status, 200);
   const pageHtml = await pageRes.text();
   assert.doesNotMatch(pageHtml, /data-settings-plugin-status=/u, "running home-scoped plugin must not fall back to inactive/disabled card");
-  assert.match(pageHtml, /Personal Hello/u);
-  const identity = readDynamicSettingsIdentity(pageHtml);
+  const { identity, form } = settingsEditor(pageHtml);
+  assert.equal(form.rows[0]?.field?.value, "Personal Hello");
   assert.equal(identity.scope, "home");
 
   // 3. Writes via POST /api/settings/plugin-entries/write WITHOUT project_id and persists across subsequent GET.
@@ -800,7 +784,7 @@ test("P1-09: running runtime.scope=home external plugin settings_entries appear 
   assert.equal(writeBody.values[0]?.value, "Saved Without Project");
 
   const rereadHtml = await (await f.request(`/settings/${pluginId}~home~${pluginId}`)).text();
-  assert.match(rereadHtml, /Saved Without Project/u, "persisted home setting renders on reopen");
+  assert.equal(settingsEditor(rereadHtml).form.rows[0]?.field?.value, "Saved Without Project", "persisted home setting on reopen");
 });
 
 test("P2-10: settings nav rows stamp generation/digest and patchRows invalidates cached settings panel on in-place upgrade", async () => {

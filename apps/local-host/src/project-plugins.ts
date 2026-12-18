@@ -31,6 +31,8 @@ import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime"
 import { resolveConfiguredHome } from "./product-home.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { isPreinstalledDefinition } from "./preinstalled-packages.js";
+import { ensurePreinstalled } from "./preinstall-reconcile.js";
+import type { SurfaceInstallRegistry } from "./surface-installation.js";
 
 export interface ProjectPluginPorts {
   /** Settled person-reviewed plugin operations, sent to the installation that asked as `host.review.settled@1` (X-6). */
@@ -267,8 +269,13 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts, reason: "o
   return project.ready;
 }
 
-/** Partition declarations used before the first partition opens, so a due entry can resolve its own plugin on cold start. */
-export function declarePartitionPlugins(home: string): void {
+/**
+ * The Home's plugins as the Host starts: the release's preinstalled packages are reconciled into its install table (`ensurePreinstalled`),
+ * and the partition declarations are made before the first partition opens, so a due entry can resolve its own plugin on cold start.
+ * `registry`: the Host's, for the system actions a preinstalled presentation may name.
+ */
+export function declarePartitionPlugins(home: string, registry?: SurfaceInstallRegistry): void {
+  partitionPluginHostFor(home, startPartitionPluginInstance).preinstall(registry);
   const builtins = projectPluginEntries(home);
   const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
   const fixtures = fixtureDeclarationsFor(home, "project").filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
@@ -304,6 +311,8 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   }
   const home = ports.homeDirectory, partitionId = ports.projectId;
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
+  // A partition opened with no Host (a test's) reconciles the Home first; with a Host this was done as it started.
+  host.preinstall();
   host.declare(all, fixtures);
   host.noteStore(ports.store, partitionId);
   const live = () => released.has(record) ? undefined : existingPartitionPluginHost(home);
@@ -351,6 +360,8 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
   const record: ProjectPluginState = { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid) };
   const rootDirectory = path.dirname(scopeKey);
   const installDb = homelessInstallDatabase(ports.store.db);
+  // A library without a Home installs the release's packages into its own table; no consents are recorded there.
+  ensurePreinstalled({ key: installDb, db: installDb });
   const peers = new PartitionPeers();
   const instances = new Map<string, PartitionPluginInstance>();
   const failures = new Map<string, { code: string | null; text_key: string; text_args?: ActionError["text_args"]; details?: Readonly<Record<string, number>> }>();

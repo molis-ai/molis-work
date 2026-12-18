@@ -40,6 +40,9 @@ import type { ProjectPluginPorts } from "./project-plugins.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
 import { dueWakeupRecord, partitionLifecycleRecords } from "./partition-observation.js";
 import type { DueEntryRecord } from "@molis-ai/molis-work-service-scheduler";
+import { HomeConsentLedger } from "./home-plugin-store.js";
+import { ensurePreinstalled, forgetPreinstalled } from "./preinstall-reconcile.js";
+import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
@@ -300,6 +303,16 @@ export class PartitionPluginHost {
       start: (scope, reason) => this.start(scope, reason),
       lifecycle: partitionLifecycleRecords(home),
     });
+  }
+
+  /**
+   * Installs the release's preinstalled packages into this Home's install table, once while this host is open (`ensurePreinstalled`):
+   * before any partition opens, so every partition starts each plugin from its installation row.
+   */
+  preinstall(registry?: SurfaceInstallRegistry): void {
+    if (this.closed) return;
+    ensurePreinstalled({ key: this.home, db: this.installDatabase(), home: this.home, consents: new HomeConsentLedger(this.home), ...(registry ? { registry } : {}) },
+      { marked: installId => installationMarked(this.home, installId), changed: installId => installationChanged(this.home, installId) });
   }
 
   /** The plugins this Host runs per partition, as the project's start reads them (scope and trust already applied). */
@@ -947,6 +960,7 @@ export class PartitionPluginHost {
     this.installs = undefined;
     this.peers.clear();
     forgetInstalledPackageEntry(this.home);
+    forgetPreinstalled(this.home);
     if (hosts.get(this.home) === this) hosts.delete(this.home);
     for (const [given, real] of realHomes) if (real === this.home) realHomes.delete(given);
     if (failures.length) throw new AggregateError(failures, "Partition plugin host close failed");

@@ -3819,6 +3819,7 @@
     "workbench.assistant-connection.denied": "服务连接「{name}」的密钥或权限连续被服务拒绝，打开连接看看。",
     "workbench.assistant-connection.not-connected-nothing-changed-here-can-try-again": "没有连上。这里什么都没改，可以再试一次。",
     "workbench.assistant-connection.reauth": "服务连接「{name}」的登录已失效，需要重新登录。",
+    "workbench.assistant-plugin.withdrawn": "「{name}」已不随应用提供，卸载前它的数据都会保留。",
     "workbench.assistant-connection.service-returned-invalid-authorization-address-please-retry": "服务返回的授权地址无效，请重试。",
     "workbench.assistant-connection.unavailable": "服务连接「{name}」连续几次没连上服务，打开连接看看。",
     "workbench.assistant-context-strip.add-title": "加入：{title}",

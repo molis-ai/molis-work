@@ -3937,6 +3937,7 @@
     "workbench.assistant-connection.denied": "The service keeps refusing the key or permission for “{name}”. Open the connection settings to check.",
     "workbench.assistant-connection.not-connected-nothing-changed-here-can-try-again": "Not connected. Nothing changed here; you can try again.",
     "workbench.assistant-connection.reauth": "The sign-in for the service connection “{name}” has expired. Sign in again.",
+    "workbench.assistant-plugin.withdrawn": "“{name}” is no longer included with the app. Its data is kept until you uninstall it.",
     "workbench.assistant-connection.service-returned-invalid-authorization-address-please-retry": "The service returned an invalid authorization address. Please retry.",
     "workbench.assistant-connection.unavailable": "“{name}” could not reach its service several times in a row. Open the connection settings to check.",
     "workbench.assistant-context-strip.add-title": "Add: {title}",

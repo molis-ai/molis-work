@@ -100,7 +100,7 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
     assert.equal(isPreinstalledDefinition({ manifest: entry!.manifest, package_digest: entry!.package_digest, execution: "sandbox" }), true);
     // Another digest of a listed UUID that the Home never kept: the release no longer ships it, and only that plugin fails.
     assert.throws(() => installedPackage(other, { home }), (error: { code?: string; text_key?: string }) =>
-      error.code === "plugin.package_missing" && error.text_key === "workbench.plugin-package.error.withdrawn");
+      error.code === "plugin.package_withdrawn" && error.text_key === "workbench.plugin-package.error.withdrawn");
     assert.throws(() => new PluginPackageStore(home).keptText(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string; text_key?: string }) =>
       error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.built-in");
     assert.throws(() => new PluginPackageStore(home).discard(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string }) => error.code === "plugin.package_invalid");

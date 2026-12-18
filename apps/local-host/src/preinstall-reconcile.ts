@@ -1,0 +1,114 @@
+/**
+ * The release's preinstalled packages in an install table (129-6 ②): a Home's, or a standalone library's own. The list
+ * (`preinstalled-packages.ts`) is read once per process and reconciled once per install table, synchronously, by the process that holds
+ * it, before any of its partitions opens; nothing reconciles again while it runs (an update is seen by the next launch). Every plugin then
+ * starts the one way: from its installation row and the package that row names (`installedPackage`).
+ *
+ * For each listed package: a UUID with no row is installed; a row the person uninstalled stays uninstalled; a row already running this
+ * package is left; a row with other content is moved onto this package in place (an older release's package), keeping its data and its
+ * installation; a row whose UUID the Home keeps another package of was someone else's before this release shipped the UUID, and is left
+ * alone (it fails to start, `plugin.id_namespace_conflict`). A row whose package the release no longer lists and the Home never kept is
+ * withdrawn: it does not run, its data stays, and the person is told once for the release (`plugin.package_withdrawn`). Each package is
+ * applied on its own, so one that fails leaves the others installed.
+ */
+import { createHash } from "node:crypto";
+import type { PluginDefinition, PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginManifestDigest, PluginRuntime, readInstalledManifest, type PluginConsentLedger, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { raisePluginWithdrawnNotices } from "./assistant/assistant-plugin-notices.js";
+import { HOST_CODE_OWNERS } from "./host-code-owners.js";
+import { hostLog } from "./host-log.js";
+import { pluginChanged } from "./plugin-manifest-changes.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
+import { keepsPackagesOf } from "./plugin-package-store.js";
+import { PREINSTALLED_LIST, type PreinstalledDeclaration } from "./preinstalled-packages.js";
+import { assertSurfacePresentation, type SurfaceInstallRegistry } from "./surface-installation.js";
+
+/** What reconciling one listed package (or one withdrawn row) does. */
+export type PreinstallStep =
+  | { readonly kind: "install"; readonly entry: PreinstalledDeclaration }
+  | { readonly kind: "replace" | "same" | "uninstalled" | "conflict"; readonly entry: PreinstalledDeclaration; readonly record: PluginInstanceRecord }
+  | { readonly kind: "withdrawn"; readonly record: PluginInstanceRecord };
+
+/**
+ * What reconciling `list` with an install table's `records` does, worked out from them alone. `keepsPackage` answers whether the table's
+ * Home keeps a package of a UUID (`plugin-packages/<uuid>/`): only an install from a package file writes one, so a row of a listed UUID
+ * there is another's package, and a row with a digest no list names is a withdrawn preinstalled package only when there is none.
+ */
+export function preinstallPlan(list: readonly PreinstalledDeclaration[], records: readonly PluginInstanceRecord[], keepsPackage: (pluginId: string) => boolean): PreinstallStep[] {
+  const rows = new Map(records.filter(record => record.install_id === record.plugin_id).map(record => [record.plugin_id, record]));
+  const steps: PreinstallStep[] = list.map(entry => {
+    const record = rows.get(entry.plugin_uuid);
+    if (!record) return { kind: "install", entry };
+    if (record.state === "uninstalled") return { kind: "uninstalled", entry, record };
+    if (record.package_digest === entry.package_digest && record.manifest_digest === pluginManifestDigest(entry.manifest)) return { kind: "same", entry, record };
+    return { kind: keepsPackage(entry.plugin_uuid) ? "conflict" : "replace", entry, record };
+  });
+  const listed = new Set(list.map(entry => entry.plugin_uuid));
+  for (const record of rows.values()) {
+    if (listed.has(record.plugin_id) || record.state === "uninstalled" || !record.package_digest || keepsPackage(record.plugin_id)) continue;
+    steps.push({ kind: "withdrawn", record });
+  }
+  return steps;
+}
+
+/** The install table to reconcile, and what its installs record and are checked against. */
+export interface PreinstallTarget {
+  /** One key per install table, so it is reconciled once per process: a Home's real path, or a standalone library's install store. */
+  readonly key: string | object;
+  readonly db: PluginRuntimeDatabase;
+  /** The Home the table is in; none for a standalone library, which keeps no packages and records no consents. */
+  readonly home?: string;
+  readonly consents?: PluginConsentLedger;
+  /** The Host's action registry, for the system actions a presentation may name (checked at Home scope, `assertSurfacePresentation`). */
+  readonly registry?: SurfaceInstallRegistry;
+}
+
+/** A listed package as the Runtime installs it: its Manifest, digest and boundary. Reconciling starts nothing. */
+const listedDefinition = (entry: PreinstalledDeclaration): PluginDefinition => ({
+  manifest: entry.manifest, execution: "sandbox", package_digest: entry.package_digest,
+  start: () => { throw pluginErrors.state_invalid("Reconciling a preinstalled package starts nothing", { key: "common.error.invalid" }); },
+});
+
+/** The release, as the list names its packages: a withdrawn plugin is told once for each release that leaves it out. */
+const RELEASE = createHash("sha256").update(PREINSTALLED_LIST.map(entry => `${entry.plugin_uuid}:${entry.package_digest}`).sort().join("\n")).digest("hex").slice(0, 16);
+
+const reconciled = new Set<string>(), reconciledStores = new WeakSet<object>();
+const done = (key: string | object) => typeof key === "string" ? reconciled.has(key) : reconciledStores.has(key);
+
+/**
+ * Reconciles the release's preinstalled packages into an install table, once per process for each table (`PreinstallTarget.key`). A
+ * replacement marks the installation's libraries in every partition first and has them read again afterwards, as any replacement does.
+ */
+export function ensurePreinstalled(target: PreinstallTarget, changed?: { marked(installId: string): void; changed(installId: string): void }): void {
+  if (done(target.key)) return;
+  const records = pluginInstallRecords(target.db), { home } = target;
+  const steps = preinstallPlan(PREINSTALLED_LIST, records.list(), pluginId => home !== undefined && keepsPackagesOf(home, pluginId));
+  if (typeof target.key === "string") reconciled.add(target.key); else reconciledStores.add(target.key);
+  const runtime = new PluginRuntime(records, undefined, {
+    owners: HOST_CODE_OWNERS, ...(target.consents ? { consents: target.consents } : {}),
+    assertPresentation: manifest => assertSurfacePresentation(manifest, { db: target.db, ...(home ? { home } : {}), projectId: null, ...(target.registry ? { registry: target.registry } : {}) }),
+    ...(home ? { installationChanged: () => pluginChanged(home) } : {}),
+  });
+  const withdrawn: { plugin_id: string; name: string }[] = [];
+  for (const step of steps) {
+    const pluginId = step.kind === "withdrawn" ? step.record.plugin_id : step.entry.plugin_uuid;
+    try {
+      if (step.kind === "install") runtime.installPreinstalled(listedDefinition(step.entry));
+      else if (step.kind === "replace") {
+        changed?.marked(step.record.install_id);
+        runtime.installPreinstalled(listedDefinition(step.entry));
+        changed?.changed(step.record.install_id);
+      } else if (step.kind === "conflict") hostLog.warn("plugins", "preinstalled_uuid_taken", undefined, { plugin_id: pluginId });
+      else if (step.kind === "withdrawn") withdrawn.push({ plugin_id: pluginId, name: readInstalledManifest(target.db, step.record)?.name ?? pluginId });
+    } catch (error) {
+      hostLog.warn("plugins", "preinstall_failed", error, { plugin_id: pluginId, step: step.kind });
+    }
+  }
+  if (home) raisePluginWithdrawnNotices(home, RELEASE, withdrawn);
+}
+
+/** Forgets that a Home's table was reconciled once its Host closes: a Home opened again (a test's, a restore's) is reconciled afresh. */
+export function forgetPreinstalled(key: string): void {
+  reconciled.delete(key);
+}

@@ -69,16 +69,16 @@ const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package
 
 /**
  * The package an installation runs, found the one way (129-6): a (UUID, digest) the release lists is read from the application's folder
- * (`preinstalledRelease`); any other is the Home's stored package. A row whose package is in neither fails its plugin alone
- * (`plugin.package_missing`); when the Home never kept a package of that UUID, the release that brought it no longer ships it, and its
- * data stays until the person uninstalls it. Without a Home (a standalone library) only the application's folder is read.
+ * (`preinstalledRelease`); any other is the Home's stored package. A row whose package is in neither fails its plugin alone: when the Home
+ * never kept a package of that UUID, the release that brought it no longer ships it (`plugin.package_withdrawn`), and its data stays until
+ * the person uninstalls it. Without a Home (a standalone library) only the application's folder is read.
  */
 export function installedPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'>, options: { readonly home?: string } = {}): InstalledRelease {
   const entry = preinstalledEntryOf(record);
   if (entry) return preinstalledRelease(entry);
   if (!record.package_digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
   if (options.home === undefined || !keepsPackagesOf(options.home, record.plugin_id)) {
-    throw pluginErrors.package_missing('The release no longer ships this package', { key: 'workbench.plugin-package.error.withdrawn' });
+    throw pluginErrors.package_withdrawn('The release no longer ships this package', { key: 'workbench.plugin-package.error.withdrawn' });
   }
   return new PluginPackageStore(options.home).load(record.plugin_id, record.package_digest);
 }

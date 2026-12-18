@@ -1,0 +1,28 @@
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostLog } from "../host-log.js";
+import { withAssistantNotices } from "./assistant-connection-notices.js";
+import { assistantWords } from "./assistant-saved-text.js";
+
+/** Where a `plugin` notice opens: the plugin settings, whose list shows the same reason on the plugin's row. */
+const PLUGIN_SETTINGS = "/settings/plugins";
+
+/**
+ * The Assistant's side of a preinstalled plugin the release no longer includes (129-6 ②): one notice for each such plugin and each release
+ * that left it out, raised when the Home's install table is reconciled with that release. Its dedupe key is
+ * `plugin-withdrawn:<release>:<plugin_id>`, so launching the same release again tells nothing new, and a later release that still leaves it
+ * out tells it once more. `name` is the plugin's own name from the Manifest it was installed with (its words left with the release). Never
+ * throws: a notice the Assistant cannot write leaves the plugin's row in the settings to say it.
+ */
+export function raisePluginWithdrawnNotices(home: string, release: string, plugins: readonly { readonly plugin_id: string; readonly name: string }[]): void {
+  if (!plugins.length) return;
+  try {
+    withAssistantNotices(home, true, store => {
+      for (const { plugin_id, name } of plugins) {
+        store.raiseNotice(LOCAL_PERSON_ACTOR_ID, { kind: "plugin", work_title: name, text: assistantWords("workbench.assistant-plugin.withdrawn", { name }),
+          settings_path: PLUGIN_SETTINGS }, `plugin-withdrawn:${release}:${plugin_id}`);
+      }
+    });
+  } catch (error) {
+    hostLog.warn("plugins", "withdrawn_notice_unwritten", error, { count: plugins.length });
+  }
+}

@@ -151,6 +151,21 @@ export function momentumViewport(host: ViewportHost) {
     const view = viewport();
     if (!view || view.dataset.bound) return;
     view.dataset.bound = "true";
+    // Keep keyboard navigation in the same camera that survives opening and closing a Goal.
+    view.addEventListener("focusin", (event) => {
+      const target = elementOf(event);
+      if (isExpanded() || !target?.matches(":focus-visible") || !target.closest("[data-graph-node]")) return;
+      const bounds = view.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      const panX = rect.left < bounds.left || rect.right > bounds.right;
+      const panY = rect.top < bounds.top || rect.bottom > bounds.bottom;
+      if (!panX && !panY) return;
+      if (panX) camera.x += (bounds.left + bounds.right - rect.left - rect.right) / 2;
+      if (panY) camera.y += (bounds.top + bounds.bottom - rect.top - rect.bottom) / 2;
+      autoFit = false;
+      drawGoalGraph();
+      queueSave();
+    });
     let drag: { id: number; x: number; y: number; node: HTMLElement | null; point: Point; moved: boolean } | null = null;
     view.addEventListener("pointerdown", (event) => {
       const target = elementOf(event);

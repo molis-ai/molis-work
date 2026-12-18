@@ -52,3 +52,39 @@ test("the narrow Goals list keeps nested titles clear of their status and opens 
   }
   await goals.waitFor(`document.activeElement.matches('[data-goal-stage-list] :focus-visible:not(${child})')`);
 });
+
+test("the Goals canvas keeps the keyboard target in view when entering and leaving a Goal", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!b) return;
+  const { goals } = b;
+  const url = b.origin + "/projects/" + b.projectId + "/?openPlugin=" + GOALS_PLUGIN_ID;
+  await b.setViewport(390, 900);
+  await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  await goals.clientReady();
+  await goals.click('[data-board-view-tab="canvas"]');
+  await goals.waitFor("document.querySelector('[data-graph-node]')?.checkVisibility()");
+  await goals.evaluate("document.querySelector('[data-graph-viewport]').focus()", undefined, "person");
+  const press = async (key: string, windowsVirtualKeyCode: number) => {
+    for (const type of ["rawKeyDown", "keyUp"]) {
+      await goals.frameCommand("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode });
+    }
+  };
+  // Pan past the first node so the browser cannot reveal it with a positive scroll offset.
+  for (let i = 0; i < 8; i++) await press("ArrowRight", 39);
+  assert.ok(await goals.evaluate("document.querySelector('[data-graph-node]').getBoundingClientRect().right < 0"));
+  await press("Tab", 9);
+  const node = await goals.evaluate<string>("document.activeElement.dataset.goalId");
+  assert.ok(node);
+  const onScreen = `(() => {
+    const target = document.activeElement;
+    const rect = target.getBoundingClientRect();
+    return document.hasFocus() && target.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  })()`;
+  assert.ok(await goals.evaluate(onScreen));
+  await press("Enter", 13);
+  await goals.waitFor(`document.querySelector('[data-goal-event-document][data-goal-view="${node}"]')?.checkVisibility()`);
+  await goals.click("[data-goal-collapse]");
+  await goals.waitFor(`document.activeElement.dataset.goalId === "${node}" && ${onScreen}`);
+  await press("Tab", 9);
+  assert.ok(await goals.evaluate(`document.activeElement.matches('[data-graph-node] button') && ${onScreen}`));
+});

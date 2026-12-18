@@ -279,7 +279,7 @@ test("FVR-01 FVR-02 a captured message is kept once for its words: two rules, a 
   assert.deepEqual([f.kept[0]!.object_kind, f.kept[0]!.object_id, f.kept[0]!.artifact_type_id, f.kept[0]!.title], ["feed_item", item.item_id, FEED_CAPTURE_ARTIFACT_TYPE_ID, "Launch notes"]);
   assert.equal((await f.receive("a", "Launch notes", 2)).updated, true);
   await f.commit(() => { void f.app.evaluateItems(PROJECT, [item.item_id]); });
-  assert.ok(f.kept.length >= 2, "the re-sent message was handed over again");
+  assert.equal(f.kept.length, 3, "the re-sent message and the replayed rules each handed it over again");
   for (const again of f.kept) assert.deepEqual(again, f.kept[0], "the same words are the same content, whatever revision the source gave them");
   await f.receive("a", "Launch notes revised", 3);
   assert.notDeepEqual(f.kept.at(-1)!.content, f.kept[0]!.content);

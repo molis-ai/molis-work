@@ -19,7 +19,7 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import type { PluginEvidenceClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { captureHostLog, closeHomeExtensionHost, connectorPluginSlotActions, createNotificationDelivery, createPluginPlatform, declaredNotificationReceivers, DEMO_PROJECT_ID, existingPartitionPluginHost, LocalProjectDatabase, openHomePluginStore, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard, withConnectorConnections, withFunctionsService, type HostLogEntry, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { installIdentity, PluginNotificationQueue } from "@molis-ai/molis-work-plugin-runtime";
-import { homeIntegrationRegistry, installHostUiText, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, installHostUiText, MolisWorkLocalHost, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalEntryActions, goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
@@ -136,9 +136,11 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   } };
 }
 
-async function platform(t: TestContext, options: { afterPlan?: () => Promise<void>; fetch?: (input: string | URL) => Promise<Response>; ledger?: boolean; git?: ReturnType<typeof libraryGit>; clock?: boolean; goals?: readonly string[]; provider?: (binding: IntegrationBinding) => IntegrationProviderPort } = {}) {
+async function platform(t: TestContext, options: { afterPlan?: () => Promise<void>; fetch?: (input: string | URL) => Promise<Response>; ledger?: boolean; git?: ReturnType<typeof libraryGit>; clock?: boolean; goals?: readonly string[]; provider?: (binding: IntegrationBinding) => IntegrationProviderPort; resident?: boolean } = {}) {
   installHostUiText();
   const home = mkdtempSync(join(tmpdir(), "feed-runtime-plugin-")), file = join(home, "projects", DEMO_PROJECT_ID, "molis-work.db");
+  // A Host on the Home, for a test that reads a kept body: that asks the Home's permission service, as every Host has one (S-asset-bytes).
+  const resident = options.resident ? new MolisWorkLocalHost({ homeDirectory: home, completeText: null, membersWithoutCatalog: "every shipped plugin" }) : null;
   mkdirSync(join(home, "projects", DEMO_PROJECT_ID), { recursive: true });
   ensureStorageSpace(home);
   seedDemoBoard(file);
@@ -182,6 +184,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
       if (goalsRunning) for (const instance of goalsRunning.runtime.list()) if (instance.state === "running") await goalsRunning.runtime.stop(instance.install_id);
     } finally {
       feedStorage?.close();
+      await resident?.close();
       await closeHomeExtensionHost(home);
       releaseHeldHomeSqlite(home);
       store.close();
@@ -1621,6 +1624,25 @@ test("FI-C-08 a hand-in a plain rule admits to the Inbox opens its entry with th
   const items = f.count("SELECT count(*) AS n FROM feed_items");
   await assert.rejects(f.client.invoke(caller(RECEIVE.filter(permission => permission !== "attention:write")).context, feedContentActions.receive, { request_id: "admit-2", title: "Also admit me", body: "b" }), { code: "actions.forbidden" });
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items"), items, "the refused hand-in wrote nothing");
+});
+
+// specs/artifact-positioning A4: the 成果库 opens a captured message through Feed's preview, which reads the version Feed keeps (batch 111),
+// not a body the library holds.
+test("A4 a captured message previews as Markdown from the version Feed keeps of it", async t => {
+  const f = await platform(t, { resident: true });
+  await f.client.invoke(caller(RULES).context, feedRuleActions.create, { name: "keep", match: { contains: "keep me" } });
+  const item = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "preview-1", title: "Please keep me", body: "The launch moved to Friday.", url: "https://example.com/launch" }).then(itemOf);
+  const { version_uuid } = f.store.db.prepare(`SELECT version_uuid FROM artifact_versions WHERE visibility = 'library' AND json_extract(origin_json, '$.subject.id') = ?`)
+    .get(item.item_id) as { version_uuid: string };
+  const library = new ArtifactsModule({ db: f.store.db, appendEvent: event => f.store.appendEvent(event), eventCursor: projectId => f.store.eventCursor(projectId) });
+  const artifact = library.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid })!;
+  assert.equal(artifact.payload, null, "the library holds no body of it");
+  const previewAction = feedManifest.actions!.find(definition => definition.capability_id === "feed.artifacts.preview")!;
+  const preview = await f.client.invoke(caller(READ).context, previewAction, { artifact }) as { media_type: string; data: string };
+  assert.equal(preview.media_type, "text/markdown");
+  assert.ok(preview.data.startsWith("# Please keep me\n"), preview.data);
+  // The words and the link are in the version Feed keeps, nowhere else the preview could take them from.
+  assert.ok(preview.data.includes("The launch moved to Friday.") && preview.data.includes("(https://example.com/launch)"), preview.data);
 });
 
 // RAC-510 (specs/.../feed-inbox-runtime-plugins.md §13): what a capture rule matches is kept as a fixed version of the message right after the hand-in's

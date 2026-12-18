@@ -433,7 +433,6 @@
     "feed.permission.attention-write.reason": "把消息加入或移出这个项目的 Inbox",
     "feed.permission.context-ledger-read.reason": "读取消息与目标之间的关联记录",
     "feed.permission.context-ledger-write.reason": "记下消息与目标之间的关联",
-    "feed.permission.artifact-read.reason": "查看自己先前为捕捉规则存下的成果版本",
     "feed.permission.artifact-write.reason": "把捕捉规则选中的消息存进成果库",
     "feed.permission.journal-project.reason": "把消息的处理变化记进项目历史",
     "feed.permission.evidence-read.reason": "读取本地留存的消息原始正文",

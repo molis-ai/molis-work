@@ -463,7 +463,6 @@
     "feed.permission.attention-write.reason": "このプロジェクトの Inbox へ記事を追加・除外するため",
     "feed.permission.context-ledger-read.reason": "記事と目標の関連付けを読み取るため",
     "feed.permission.context-ledger-write.reason": "記事と目標の関連付けを記録するため",
-    "feed.permission.artifact-read.reason": "振り分けルールで保存済みの成果物バージョンを確認するため",
     "feed.permission.artifact-write.reason": "振り分けルールで選んだ記事を成果物ライブラリへ保存するため",
     "feed.permission.journal-project.reason": "記事の処理履歴をプロジェクトの記録に残すため",
     "feed.permission.evidence-read.reason": "ローカルに保存された記事の原文を読み取るため",

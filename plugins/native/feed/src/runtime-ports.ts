@@ -34,7 +34,7 @@ export interface FeedRuntimePorts extends Pick<FeedAssemblyPorts, "sql" | "atten
   /**
    * Runs `body` with every port bound to the plugin's current write transaction, so rows, Attention entries (`molis_attention_entries`),
    * ledger edges (`context_edges`), overview rows (`overview_rows`), and journal events commit together in Feed's own WAL DB.
-   * Artifact capture rules matched during `body` are returned in `pendingCaptures` to be pinned after commit (`113-4`).
+   * Capture rules matched during `body` are returned in `pendingCaptures`, to be kept as fixed versions after commit (`113-4`, batch 111).
    */
   within<T>(transaction: PluginDatabaseTransaction, actorId: string, body: () => T, changed?: FeedChange, captures?: PendingFeedCapture[]): T;
   /**
@@ -90,7 +90,7 @@ function mapOwnedAttentionRow(projectId: string, row: Record<string, unknown>): 
 }
 
 /**
- * Feed's ports over `services.database` (own WAL partition library), `services.attention`, `services.contextLedger` and `services.artifacts`.
+ * Feed's ports over `services.database` (own WAL partition library), `services.attention` and `services.contextLedger`.
  */
 export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRuntimePorts {
   const reader = fromPluginReader(services.database);

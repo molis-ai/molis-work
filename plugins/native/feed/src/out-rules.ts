@@ -199,8 +199,8 @@ export function throwIfCallRefused(error: unknown): void {
 /**
  * The code Feed records as the item's `artifact_out_failed` for a capture that failed, as on main: the error's own code, or
  * `feed_artifact_register_failed` for one without (a TypeError of the content, a SQLite error), so an item that cannot be captured does not
- * hold back its batch on every retry. A refusal of the call itself is not a failed capture: it is thrown again (`throwIfCallRefused`),
- * and the whole commit is rolled back with the item.
+ * hold back its batch on every retry. A refusal of the call itself is not a failed capture: it is thrown again (`throwIfCallRefused`);
+ * the item, committed before the capture, stays, and no version is kept for it.
  */
 export function feedCaptureFailure(error: unknown): string {
   throwIfCallRefused(error);

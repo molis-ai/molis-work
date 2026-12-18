@@ -22,7 +22,7 @@ const CONNECTIONS = "connections:use", CONNECTOR_PULL = "sources:pull_connector"
  * what and when those pulls take, so it declares them all: another plugin that changes it must hold them itself (batch 113 P3, row 22).
  */
 const PULLS = [FEED_PULL, QUERY_PULL, REPOSITORY_READ, CONNECTOR_PULL];
-/** An action whose new or judged items the capture rules match pins what they capture in the 成果库, in its own commit (RAC-510). */
+/** An action whose new or judged items the capture rules match keeps what they capture as a fixed version, after Feed's own commit (RAC-510). */
 const CAPTURE = "artifact:write";
 /** What the capture scene declares beyond Feed's own: a caller is offered a judgment, or has one run, only if it holds the scene's permissions. */
 const SCENE = ["attention:write", "judgments:write"];

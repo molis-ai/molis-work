@@ -11,8 +11,8 @@ export const forkOrigin = (ref: AgentSessionRef, from: { session: string; run?: 
   ({ session: { ...ref, session_id: from.session }, ...(from.run ? { run: { session_id: from.session, run_id: from.run } } : {}) });
 
 /** A conversation's goal, its step pause and the sessions it runs in, on the records the runtime and the session index already keep. */
-export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "state" | "conversationBoards">): AgentConversationCapability {
-  const { runtime, index, state, conversationBoards: boards } = deps;
+export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "state" | "conversationBoards" | "effects">): AgentConversationCapability {
+  const { runtime, index, state, conversationBoards: boards, effects } = deps;
   const open = async ({ session_id }: AgentSessionRef) => {
     const saved = await index.read(session_id), session = saved && await runtime.sessions.open(saved.ref);
     if (!saved || !session || session.state === "purged") throw agentErrors.session_unknown("Session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
@@ -61,8 +61,16 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
         if (error?.code === "SESSION_NOT_ACTIVE") throw agentErrors.session_unknown("Conversation is not active", { key: "workbench.prologue.error.session-ended" });
         throw error;
       });
-      await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [],
-        forked_from: { session: saved.ref.id, ...(anchor ? { run: anchor.id } : {}), inherited: receipt.inherited.map(run => run.id) } });
+      try {
+        const after = receipt.inherited.at(-1);
+        await index.save({ schema: SESSION_INDEX_SCHEMA, ref: branch.ref, title: saved.title, owner: saved.owner, attempts: [],
+          forked_from: { session: saved.ref.id, ...(after ? { run: after.id } : {}), inherited: receipt.inherited.map(run => run.id) } });
+      } catch (error) {
+        // A branch no owner record names is no one's: it goes again with the conversation it copied, as a new session would.
+        try { if (!await index.read(branch.ref.id)) await effects.detach(async () => branch.purge(await branch.previewPurge())); }
+        catch (cleanup) { throw new AggregateError([error, cleanup], "Branch rejected and cleanup incomplete"); }
+        throw error;
+      }
       state.sessions.set(branch.ref.id, branch.ref);
       return { ...ref, session_id: branch.ref.id };
     },

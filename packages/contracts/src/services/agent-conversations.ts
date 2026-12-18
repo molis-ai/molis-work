@@ -31,7 +31,7 @@ export interface AgentConversationState {
   continues?: AgentSessionRef;
   /** The session that took the conversation over; new rounds start there. */
   continued_by?: AgentSessionRef;
-  /** The conversation this one branched off: its history up to `run`, or all of it when there is no `run`. */
+  /** The conversation this one branched off, and `run`, the last of its rounds this one carried over (none when it had no finished round). */
   forked_from?: AgentForkOrigin;
 }
 

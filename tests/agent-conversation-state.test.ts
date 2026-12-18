@@ -238,6 +238,14 @@ test("a conversation branches off after a finished round: the branch sees its hi
   assert.equal((await ended(c.at.adapter, await c.start("第三问"))).phase, "completed");
   assert.match(c.seen.at(-1)!, /第二问/, "the original goes on with its own history");
   assert.doesNotMatch(c.seen.at(-1)!, /接着第一问说/);
+  // Removing the branch leaves the original and the rounds it shared as they were; deleting the project takes every branch with it.
+  await c.at.adapter.sessionLifecycle!.remove(branch);
+  assert.equal((await c.at.adapter.readSession(c.session)).runs.length, 3);
+  assert.match(JSON.stringify(await c.at.adapter.read(one.ref)), /第一问/);
+  const another = await c.at.adapter.conversation!.fork(c.session);
+  assert.deepEqual((await c.at.adapter.conversation!.read(another)).forked_from?.run, (await c.at.adapter.readSession(c.session)).runs.at(-1), "without a round named, it branches after the last one");
+  await c.at.adapter.sessionLifecycle!.removeProject("project");
+  for (const gone of [c.session, another]) await assert.rejects(c.at.adapter.conversation!.read(gone), { code: "agent.session_unknown" });
 });
 
 test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {

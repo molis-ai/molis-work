@@ -41,6 +41,10 @@ test("a question beside a conversation is answered from its running round and le
   const done = await until(async () => { const view = await actions.invoke(agent.readRun, [session, started.ref]); return view.phase === "completed" ? view : undefined; });
   assert.equal(done.turns.some(turn => turn.text.includes("一共几位") || turn.text.includes("42 位志愿者。")), false, "the question and its answer are in no round");
   assert.equal((await actions.invoke(agent.readSession, [session])).runs.length, 1);
+  // A conversation branched off this one is asked about with the history it carries over.
+  const branch = await actions.invoke(conversation.fork, { session });
+  await actions.invoke(conversation.ask, { session: branch, question: "从哪说起？" });
+  assert.ok(asked[1]!.includes("整理志愿者名单，共 42 位"), "the branch's side question sees the rounds it carried over");
 
   // Another plugin's question about this conversation is refused before any model is asked.
   const other = callerPlugin("aside-other", { "model:invoke": true });
@@ -48,5 +52,5 @@ test("a question beside a conversation is answered from its running round and le
   t.after(() => otherStore.close());
   await startPlugin(f.host, reference, otherStore, other);
   await assert.rejects(other.actions(reference.project_id).invoke(conversation.ask, { session, question: "几位？" }), { code: "agent.session_unknown" });
-  assert.equal(asked.length, 1);
+  assert.equal(asked.length, 2);
 });

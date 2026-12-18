@@ -94,15 +94,45 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
   await click(header);
   await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
   const tools = await evaluate(`Array.from(fold.parentElement.querySelectorAll('.assistant-copy'), button => {
-    const action = button.getBoundingClientRect(), words = button.previousElementSibling.getBoundingClientRect();
-    return [button.checkVisibility({ opacityProperty: true }) && button.querySelector('svg')?.getBBox().width > 0 && !!button.ariaLabel,
-      action.width >= 44 && action.height >= 44, action.left >= words.right && action.right <= innerWidth,
-      action.top < words.bottom && action.bottom > words.top];
+    const reply = button.parentElement.previousElementSibling, more = button.nextElementSibling;
+    const action = button.getBoundingClientRect(), words = reply.getBoundingClientRect(), next = more.getBoundingClientRect();
+    const target = (key, box) => key.checkVisibility({ opacityProperty: true }) && key.querySelector('svg')?.getBBox().width > 0
+      && !!key.ariaLabel && box.width >= 44 && box.height >= 44;
+    return {
+      copy: target(button, action), more: target(more, next),
+      beside: reply.matches('.assistant-msg--assistant') && action.left >= words.right && action.right <= innerWidth
+        && action.top < words.bottom && action.bottom > words.top,
+      separate: next.left >= action.right && next.right <= innerWidth && next.top === action.top
+    };
   })`);
-  assert.deepEqual(tools, [[true, true, true, true], [true, true, true, true]], "both copy actions fit beside their own text without covering it");
+  const pair = { copy: true, more: true, beside: true, separate: true };
+  assert.deepEqual(tools, [pair, pair], "each reply has two separate touch targets beside its text");
   await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.copied = text; } })`);
   await click(".assistant-round .assistant-copy");
   await waitFor("window.copied === '本周只统计了新用户。' && document.querySelector('.assistant-copy').dataset.copy === 'done'");
+  const more = ".assistant-round .assistant-reply-more";
+  const item = ".assistant-reply-menu:popover-open [role=menuitem]";
+  await click(more);
+  await waitFor(`document.activeElement.matches('${item}')`);
+  assert.equal(await evaluate(`(() => {
+    const button = document.activeElement, box = button.getBoundingClientRect();
+    return box.left >= 0 && box.right <= innerWidth && box.top >= document.querySelector('${more}').getBoundingClientRect().bottom && box.bottom <= innerHeight
+      && button.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+  })()`), true);
+  for (const type of ["rawKeyDown", "keyUp"]) {
+    await browser.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, browser.sessionId);
+  }
+  await waitFor(`!document.querySelector('${item}') && document.activeElement === document.querySelector('${more}')`);
+  await evaluate(`window.addEventListener("molis-work:open-settings-path", event => {
+    event.preventDefault(); event.stopImmediatePropagation(); window.savedReply = new URL(event.detail.href);
+  }, { capture:true, once:true })`);
+  await click(more);
+  await waitFor(`document.activeElement.matches('${item}')`);
+  await click(item);
+  await waitFor(`window.savedReply && !document.querySelector('${item}')`);
+  assert.equal(await evaluate("savedReply.pathname"), "/settings/evaluation");
+  const round = await evaluate("[sample.work.scope.project_id, sample.work.work_id, sample.rounds.at(-1).run_id].join(':')");
+  assert.equal(await evaluate("savedReply.searchParams.get('draft')"), round);
 });
 
 test("CUI-01: a completed change invalidates its surfaces once per distinct attempt, including reused ids", { timeout: 90_000 }, async t => {

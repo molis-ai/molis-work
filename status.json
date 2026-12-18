@@ -1,6 +1,6 @@
 {
   "revision": "f773557ede0662aa18aa00a880b99c09610c5d72",
-  "generatedAt": "2026-12-18T11:52:07Z",
+  "generatedAt": "2026-12-18T12:10:52Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6630,8 +6630,8 @@
       "batch": "128",
       "title": "AI 跨插件协作也能看到物件去向",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

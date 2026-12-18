@@ -21,14 +21,9 @@ import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference
 import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 
 const TOKEN = "inbox-plugin-test-token-0123456789012345";
-const ownerDocument = (html: string, marker: string) => {
-  const documents = pluginDocuments(html).filter(document => document.includes(marker));
-  assert.equal(documents.length, 1, `one actual owner document carries ${marker}`);
-  return documents[0]!;
-};
+
 
 test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the attention fact", async () => {
   const entry = { entry_id: "decision-1", owner_plugin_uuid: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", subject_type: "goal_decision" as const, subject_id: "goal-1", reason: "goal_decision" as const,
@@ -166,7 +161,9 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
 
   const pageHtml = await (await webFetch(`${origin}${prefix}/`)).text();
   const page = await readInboxFrame(webFetch, origin, prefix);
-  const feedPage = ownerDocument(pageHtml, "data-feed-workbench");
+  const { readFeedFrame } = await import("./workbench-renderer-fixture.js");
+  const readFeed = async () => readFeedFrame(await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`), prefix);
+  const feedPage = await readFeed();
   assert.doesNotMatch(pageHtml, /<(?:button|article)\b[^>]*\bdata-(?:inbox-row|feed-entry-id)/, "business rows stay out of the Host document");
   const inboxDirectory = page.slice(0, page.indexOf("data-inbox-stage-workspace"));
   assert.match(inboxDirectory, /data-inbox-row/);
@@ -181,7 +178,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.doesNotMatch(inboxDirectory, /system_pick_inbox_next/);
   assert.doesNotMatch(inboxDirectory, /inbox-scene-bind/);
   assert.doesNotMatch(inboxDirectory, /system_admit_inbox/);
-  assert.doesNotMatch(pluginDocuments(pageHtml).join("\n"), /data-feed-entry-type="inbox_message"|data-feed-entry-id="inbox:/);
+  assert.doesNotMatch(feedPage, /data-feed-entry-type="inbox_message"|data-feed-entry-id="inbox:/);
 
   // The person moves the entry along while a 「做完了」 offer read before is still showing; the entry holds no text of its own, only its status.
   const started = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/${entryKey}/status`, {
@@ -217,12 +214,11 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   // write (RAC-808); a repeat that changes nothing therefore refreshes the same entry once more, and only that entry.
   assert.deepEqual(inboxChanges(), [changedEntry, changedEntry, changedEntry], "completing the entry a second time refreshes only that entry again");
 
-  const afterHtml = await (await webFetch(`${origin}${prefix}/`)).text();
   const afterInbox = await readInboxFrame(webFetch, origin, prefix);
   assert.match(afterInbox, /data-inbox-status="done"/);
   assert.match(afterInbox, /data-inbox-stage-group="history"/);
   assert.match(afterInbox, /现在没有需要你介入的事项/);
-  assert.match(ownerDocument(afterHtml, "data-feed-workbench"), /data-feed-entry-id="inbox-plugin-item"/);
+  assert.match(await readFeed(), /data-feed-entry-id="inbox-plugin-item"/);
 
   insertFeedItem(project, "inbox-plugin-item-2");
   const addedSecond = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/inbox-plugin-item-2/inbox`, {
@@ -254,11 +250,10 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const stillDismissedEntry = ((await stillDismissed.json()) as Page<InboxActionEntry>)
     .items.find(entry => entry.entry_id === secondEntry.entry_id);
   assert.deepEqual([stillDismissedEntry?.status, stillDismissedEntry?.revision], ["dismissed", dismissedBody.entry.revision]);
-  const afterDismissHtml = await (await webFetch(`${origin}${prefix}/`)).text();
   const afterDismissInbox = await readInboxFrame(webFetch, origin, prefix);
   assert.match(afterDismissInbox, /data-inbox-status="dismissed"/);
   assert.match(afterDismissInbox, /data-inbox-stage-group="history"/);
-  assert.match(ownerDocument(afterDismissHtml, "data-feed-workbench"), /data-feed-entry-id="inbox-plugin-item-2"/);
+  assert.match(await readFeed(), /data-feed-entry-id="inbox-plugin-item-2"/);
 
   const missing = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries/missing-entry/status`, {
     method: "POST",

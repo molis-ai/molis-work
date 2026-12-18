@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
-import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
 import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page-mount.js";
-import { GOALS_POLICY_UI_CONTRIBUTION_ID, type GoalsPolicyItem } from "@molis-ai/molis-work-plugin-goals";
+import { type GoalsPolicyItem } from "@molis-ai/molis-work-plugin-goals";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const base = { human_approval: true };
@@ -14,9 +13,7 @@ const item = {
   resolved_policy: base,
 } as GoalsPolicyItem;
 
-test("W1-18-GOAL-POLICY-01 Workbench mounts current rules and Goal requirements without a Goal override form", () => {
-  const host = createWorkbenchUiHost();
-  assert.ok(host.list().some(entry => entry.contribution_id === GOALS_POLICY_UI_CONTRIBUTION_ID));
+test("W1-18-GOAL-POLICY-01 Goals shows current rules and Goal requirements without a Goal override form", () => {
   const html = renderer.renderPolicyEditor(item);
   assert.match(html, /data-goal-policy-requirements/);
   assert.match(html, /data-event-reader="requirements"/);

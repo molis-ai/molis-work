@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
+import { renderCodingDirectory as drawCodingDirectory, renderCodingContent as drawCodingWorkbench, type CodingUiModel } from "../plugins/native/coding/dist/page/page-content.js";
 import test from "node:test";
 import {
   CODING_STYLES,
   codingRoundTally,
-  codingTimelineWords,
-  createCodingTimeline,
-  renderCodingDirectory as drawCodingDirectory,
-  renderCodingWorkbench as drawCodingWorkbench,
   sessionTitleFor,
   sessionTitleText,
   toolAvailability,
   type CodingSessionEntry,
-  type CodingUiModel,
-  type CodingUiPrimitives,
   codingRouteActions,
 } from "@molis-ai/molis-work-plugin-coding";
+import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
+import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
+import { type CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -22,7 +20,7 @@ import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
-// Screen polish, first round, P4 (specs/screen-polish/p4-coding.md; both halves): what the server draws and what an ended
+// Screen polish, first round, P4 (specs/screen-polish/p4-coding.md; both halves): the page content and what an ended
 // round's line says. What the page does with it in a browser is in coding-screen-polish.e2e.test.ts.
 
 const renderCodingDirectory: typeof drawCodingDirectory = (...args) => withPageText("zh", ["coding"], () => drawCodingDirectory(...args));
@@ -37,7 +35,7 @@ const primitives: CodingUiPrimitives = {
 
 function model(overrides: Partial<CodingUiModel> = {}): CodingUiModel {
   return {
-    route_prefix: "", face: "sessions", filter: "all", sessions: [],
+    project_id: "p-1", workspace_settings_href: "/projects/p-1/settings/workspaces", face: "sessions", filter: "all", sessions: [],
     tools: toolAvailability({ capabilities: emptyCapabilityMatrix(), embedded_browser: false }),
     workspace_path: "/Users/someone/code/goalboard", primitives, ...overrides,
   };

@@ -17,7 +17,7 @@ import { handlePluginPageHttp } from "./plugin-page-http.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { projectReachState } from "./project-action-availability.js";
 import { projectPluginPlatform } from "./project-plugins.js";
-import { runtimeSideView } from "./project-plugin-stages.js";
+import { runtimePanelView } from "./project-plugin-stages.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -84,16 +84,14 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
   const enabled = await shownPlugins(projectId), routePrefix = projectRoutePrefix(options);
   const html = workbenchRenderer.renderSideViewDocument({ projectPluginId: decodeURIComponent(sideView[1]!), viewId: decodeURIComponent(sideView[2]!),
     projectId, routePrefix, enabled, controlToken, directory,
-    resolve(view, model) {
+    resolve(view) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
-      const bound = manifest && runtimeSideView(platform, { manifest }, view.view_id);
+      const bound = manifest && runtimePanelView(platform, { manifest }, "side", view.view_id);
       if (!bound) return;
       const { owner, mount } = bound;
       owner.assertCurrent();
       if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, view.view_id) };
-      const html = owner.view.render?.({ contribution_id: mount.contribution_id, surface: mount.surface, model });
-      owner.assertCurrent();
-      return { mount, producer: owner.producer, html };
+      return { mount, producer: owner.producer };
     } });
   if (!html) {
     // Shown inside the panel's frame: a sentence in the panel's colours, not a JSON body.

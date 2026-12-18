@@ -316,7 +316,7 @@ test("RAC-2516 S-47 own object presentation checks exactly the selected declarat
   const start = probe.definition.start;
   probe.definition.start = async context => {
     const value = await start(context);
-    return { ...value, actions: [...value.actions ?? [], { ...reader, handle: () => { reads++; return {}; } }], views: [{ descriptor: { contribution_id, kind: "embedded", label: "Object presentation", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }, { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => "<section>Object presentation</section>" }] };
+    return { ...value, actions: [...value.actions ?? [], { ...reader, handle: () => { reads++; return {}; } }], views: [{ descriptor: { contribution_id, kind: "embedded", label: "Object presentation", surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }, { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] } }] };
   };
   const f = await servePartition(t, [probe.definition], {}, "Object presentation", [builtinPluginUuid("pages")]);
   const prefix = "", mount = { contribution_id, surface: "workbench", target_slot_id: "workbench.main" };

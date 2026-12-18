@@ -4,12 +4,12 @@ import { elementOf } from "./dom.js";
 import {
   blockArticle, containerTabs, type Frame, type FrameAsset, type FrameAssetService, type FrameBlock, fillBody, kindLabel, readAsset, readTransfer,
 } from "./frame-blocks.js";
-import type { GoalListItem, Route, SetWorkspaceMode, ShowToast } from "./types.js";
+import type { GoalListItem, SetWorkspaceMode, ShowToast } from "./types.js";
 
 export interface FrameContainerHost {
   readonly showToast: ShowToast;
   readonly frameAssets: () => Promise<FrameAssetService>;
-  readonly readBlock?: (target: UiFrameBlockTarget) => Promise<string>;
+  readonly readBlock: (target: UiFrameBlockTarget) => Promise<string>;
   readonly placeKey: string;
   readonly visible?: () => boolean;
   readonly visibleGoals: () => readonly (GoalListItem & { readonly display_status?: string; readonly goal: { readonly outcome?: string } })[];
@@ -20,7 +20,6 @@ export interface FrameContainerHost {
   readonly applySelection: (goalId: string) => void;
   readonly locateGraphNode: (goalId: string) => void;
   readonly getProjectId: () => string;
-  readonly route: Route;
   readonly pluginTitle?: (surface: string) => string | undefined;
   readonly openGoalTab?: (goalId: string) => void;
   readonly activateGoalsMother?: () => void;
@@ -36,7 +35,6 @@ interface Stored { openFrames?: unknown; lastBoardView?: unknown }
 
 interface SurfaceParts {
   readonly host: FrameContainerHost;
-  readonly route: Route;
   readonly goalOfSurface: (target: HTMLElement) => string;
   readonly frameOf: (goalId: string) => Frame;
   readonly setCamera: (target: HTMLElement, goalId: string) => void;
@@ -54,7 +52,7 @@ const noop = { releaseFrame: () => {}, isFrameTabActive: () => false, isKanbanTa
 
 /** The canvas, the board and the Goal frames. */
 export function frameContainerClient(host: FrameContainerHost) {
-  const { showToast, visibleGoals, getSurface, setWorkSurface, setWorkspaceMode, setMobileView, applySelection, locateGraphNode, getProjectId, route } = host;
+  const { showToast, visibleGoals, getSurface, setWorkSurface, setWorkspaceMode, setMobileView, applySelection, locateGraphNode, getProjectId } = host;
   const tabsEl = document.querySelector<HTMLElement>(".immersive-titlebar [data-container-tabs]") || document.querySelector<HTMLElement>("[data-container-tabs]");
   const surfaceEl = document.querySelector<HTMLElement>("[data-goal-frame-surface]");
   const canvasEl = document.querySelector<HTMLElement>("[data-frame-canvas]");
@@ -172,7 +170,7 @@ export function frameContainerClient(host: FrameContainerHost) {
     frame.blocks.forEach((block) => {
       const article = blockArticle(block, frame.expanded === block.id, host.pluginTitle);
       world.append(article);
-      if (frame.expanded === block.id) void fillBody(article, block, route, false, host.pluginTitle, host.readBlock);
+      if (frame.expanded === block.id) void fillBody(article, block, host.readBlock, false, host.pluginTitle);
     });
   };
   const drawGoalFrames = (goalId: string) => {
@@ -500,7 +498,7 @@ export function frameContainerClient(host: FrameContainerHost) {
   const bindFrameSurface = (target: HTMLElement) => {
     if (boundSurfaces.has(target)) return;
     boundSurfaces.add(target);
-    bindSurfaceGestures(target, { host, route, goalOfSurface, frameOf, setCamera, persist, drawGoalFrames, locateGoal, openPicker, captureAsset, rejectGoal, routeAsset, dragAsset: () => dragAsset });
+    bindSurfaceGestures(target, { host, goalOfSurface, frameOf, setCamera, persist, drawGoalFrames, locateGoal, openPicker, captureAsset, rejectGoal, routeAsset, dragAsset: () => dragAsset });
   };
   bindPageGestures();
   bindFrameSurface(surfaceEl);
@@ -537,7 +535,7 @@ export function frameContainerClient(host: FrameContainerHost) {
 
 /** Moving blocks and the camera, opening and closing blocks, on one frame surface (the page's or a pane copy). */
 function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
-  const { host, route, goalOfSurface, frameOf, setCamera, persist, drawGoalFrames, locateGoal, openPicker, captureAsset, rejectGoal, routeAsset, dragAsset } = parts;
+  const { host, goalOfSurface, frameOf, setCamera, persist, drawGoalFrames, locateGoal, openPicker, captureAsset, rejectGoal, routeAsset, dragAsset } = parts;
   let ignoreClick = false;
   const canvas = target.querySelector<HTMLElement>("[data-frame-canvas]");
   const world = target.querySelector<HTMLElement>("[data-frame-world]");
@@ -649,7 +647,7 @@ function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
       event.preventDefault();
       const article = retry.closest<HTMLElement>("[data-frame-block]");
       const block = frameOf(goalId).blocks.find((item) => item.id === article?.dataset.frameBlock);
-      if (article && block) void fillBody(article, block, route, true, host.pluginTitle, host.readBlock);
+      if (article && block) void fillBody(article, block, host.readBlock, true, host.pluginTitle);
       return;
     }
     if (el.closest('[data-frame-block-body] :is(a, button, summary, input, select, textarea, [role="button"])')) return;

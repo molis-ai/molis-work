@@ -1,6 +1,7 @@
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { readFileSync } from "node:fs";
 import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
@@ -16,9 +17,9 @@ export interface ProjectRuntimeDeclaration {
   readonly package_name: string;
   readonly localeDigests: Readonly<Record<string, string>>;
   readonly iconDataUris: Readonly<Record<string, string>>;
-  readonly workbench?: Pick<PluginWorkbenchRegistration, "clientMounts"> & {
+  readonly workbench?: {
     readonly hasClient: boolean;
-    readonly contributions: readonly Pick<PluginWorkbenchRegistration["contributions"][number], "descriptor">[];
+    readonly contributions: readonly UiPageContribution[];
   };
 }
 

@@ -423,21 +423,6 @@ export function mountShell(ui: ShellUi) {
     projectPositions?.invalidate();
     document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   };
-  globalThis.molisWorkbenchPositionFrom = (frame) => {
-    const owns = () =>
-      frame?.ownerDocument === document && frame.isConnected && frame.tagName === "IFRAME" && frame.parentElement?.dataset.installedPlugin;
-    if (!owns()) return null;
-    const shown = () => owns() && !frame.closest<HTMLElement>("[hidden]");
-    return {
-      navigationFrom() {
-        const navigate = page.tabWorkspace?.positionNavigationFrom!(frame as HTMLElement);
-        return (result) => Boolean(shown() && navigate?.(result));
-      },
-      changed() {
-        if (shown()) positionChanged();
-      },
-    };
-  };
   {
     projectPositions = globalThis.molisWorkHomeView?.createPositionViews({
       shown: () => pageLifetime.visible,

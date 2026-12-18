@@ -3,11 +3,53 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { settingsOnlyPlugin } from "./fixtures/plugin-settings-frame.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+
+test("an action-only installation serves its actions without mounting a workbench page", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const server = await serveTestHost(t, { home: h.home, host: h.host });
+  await h.install(codeBundle());
+  const add = await h.operation("notes.add"), list = await h.operation("notes.list");
+  assert.ok(add && list);
+  assert.equal(await h.client.invoke(h.person, add, { text: "Action only" }), true);
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  try {
+    const page = await browser.page();
+    await page.command("Page.navigate", { url: server.origin + "/projects/" + h.reference.project_id + "/" });
+    await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
+    assert.deepEqual(await h.client.invoke(h.person, list, {}), [{ id: "1", text: "Action only" }]);
+    assert.equal(await page.evaluate(`document.querySelectorAll('[data-work-surface="${PACKAGE_PLUGIN_ID}"]').length`), 0);
+  } finally { await browser.close(); }
+});
+
+test("an installed page missing a declared main surface explains why the page cannot open", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  const server = await serveTestHost(t, { home: h.home, host: h.host });
+  await h.install(codeBundle(undefined, (files, manifest) => {
+    withStage(files, manifest);
+    manifest.ui.views = [{ ...manifest.ui.views![0]!, stage_surfaces: ["workbench", "reader"] }];
+    files[PLUGIN_PACKAGE_FILES.client] = "export default host => { host.root.textContent = 'Incomplete page'; }";
+  }));
+  assert.ok(await h.operation("notes.list"), "the installation is running");
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  try {
+    const page = await browser.page();
+    await page.command("Page.navigate", { url: server.origin + "/projects/" + h.reference.project_id + "/?openPlugin=" + PACKAGE_PLUGIN_ID });
+    await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
+    const target = `[data-work-surface="${PACKAGE_PLUGIN_ID}"]`;
+    assert.equal(await page.evaluate(`document.querySelectorAll('${target}').length`), 1);
+    await page.wait(`document.querySelector('${target}[data-project-plugin-unavailable] [role=alert]')?.checkVisibility()`);
+    assert.ok(await page.evaluate(`document.querySelector('${target} p').innerText.trim()`));
+    assert.equal(await page.evaluate(`document.querySelector('${target} iframe, ${target} [data-project-plugin-restart]')`), null);
+  } finally { await browser.close(); }
+});
 
 test("an open workbench follows a non-bundled plugin's navigation, links, rows and frame styles", sandboxTimeout, async t => {
   const h = await installedPackageHost({ catalog: true });
@@ -110,6 +152,9 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
         };
         host.root.append(reload, open, refresh);
         host.root.querySelector('[data-note-key]').onclick = () => { host.root.dataset.opened = 'shore'; };
+        host.root.querySelector('[data-log-key]').onclick = event => {
+          if (!event.ctrlKey) host.root.dataset.opened = 'ridge';
+        };
       };`;
     }));
     await page.wait(tileExists);
@@ -143,12 +188,12 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       call_id: "a3bb70df-d8df-48a4-8243-7b431fd529cb", details: { internal: true } };
     const paused = Promise.withResolvers<string>();
     const unlisten = browser.on("Fetch.requestPaused", event => paused.resolve(String(event.requestId)));
+    const result = "document.querySelector('[data-refresh-notes]').textContent";
     await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/stage/" + PACKAGE_PLUGIN_ID + "?tab=all" }] });
     try {
       await child.click("[data-refresh-notes]");
       await page.command("Fetch.fulfillRequest", { requestId: await paused.promise, responseCode: 503,
         responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(refusal)).toString("base64") });
-      const result = "document.querySelector('[data-refresh-notes]').textContent";
       await child.waitFor(result + " !== 'Refresh'");
       assert.deepEqual(JSON.parse(await child.evaluate<string>(result)), {
         message: refusal.error, code: refusal.code, status: 503, callId: refusal.call_id, recovery: refusal.recovery,
@@ -160,8 +205,22 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       unlisten();
       await page.command("Fetch.disable");
     }
+    // A background refresh during account preparation must settle even if the person stays.
+    const cancelled = await page.evaluate<string>("globalThis.t.text('common.error.cancelled')");
+    const reads = `performance.getEntriesByType('resource').filter(r => r.name.endsWith('/api/stage/${PACKAGE_PLUGIN_ID}?tab=all')).length`;
+    const before = await page.evaluate<number>(reads);
+    await page.evaluate("globalThis.molisWorkAccountTransition.prepare('reload')");
+    try {
+      await child.evaluate("document.querySelector('[data-refresh-notes]').click()");
+      await child.waitFor(`JSON.parse(${result}).message === ${JSON.stringify(cancelled)}`);
+      assert.equal(await page.evaluate(reads), before, "account preparation starts no page read");
+    } finally {
+      await page.evaluate("globalThis.molisWorkAccountTransition.resume()");
+    }
+    await child.waitFor("!document.body.inert");
     await child.click("[data-refresh-notes]");
     await child.waitFor("document.querySelector('[data-refresh-notes]').textContent === 'Coast </script><em>Bay</em>'");
+    assert.equal(await page.evaluate(reads), before + 1, "the same page can refresh after resuming");
     await child.click("[data-reload-notes]");
     await child.waitFor("document.querySelector('[data-reload-notes]').textContent === 'Cliff'");
     await page.click("[data-directory-toggle]");
@@ -181,6 +240,9 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     assert.ok(await child.evaluate("!!document.querySelector('link[href$=\"/feature-companion-panels.css\"]')"));
     await child.evaluate("document.querySelector('[data-log-key]').dispatchEvent(new MouseEvent('click', { bubbles:true, ctrlKey:true }))");
     await page.wait("!!document.querySelector('[data-tab-id][title*=ridge i], [data-tab-id][aria-label*=ridge i]') || [...document.querySelectorAll('[data-tab-id]')].some(el => el.textContent.includes('ridge'))");
+
+    await page.command("Page.navigate", { url: project + "?openPlugin=" + alias + "&openItem=ridge" });
+    await child.waitFor("document.querySelector('[data-opened=ridge]')");
 
     // A detail query takes its object from the chosen row, even after opening a filtered list by a different object id.
     await page.command("Page.navigate", { url: project + "field-notebook/landing?tab=current" });
@@ -224,5 +286,41 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
 
     await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
     await page.wait("!(" + tileExists + ")");
+  } finally { await browser.close(); }
+});
+
+test("a settings-only package draws its own query in the frame and loses the open grant when disabled", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  await h.install(settingsOnlyPlugin(PACKAGE_PLUGIN_ID));
+  const server = await serveTestHost(t, { home: h.home, host: h.host });
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  try {
+    const page = await browser.page();
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const frame = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined,
+      `[data-settings-surface="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
+    const url = server.origin + "/settings/" + PACKAGE_PLUGIN_ID + "?project=" + encodeURIComponent(h.reference.project_id);
+    await page.command("Page.navigate", { url });
+    const button = "button[data-mode=strict]";
+    await frame.waitFor("document.querySelector('button[data-mode=strict]')?.textContent === 'external-live-ok'");
+    assert.equal(await page.evaluate("document.querySelector('button[data-mode=strict]')"), null);
+    await frame.click(button);
+    await frame.waitFor("document.querySelector('button[data-mode=strict]').textContent.endsWith(' external-live-ok')");
+    const selector = `[data-settings-surface="${PACKAGE_PLUGIN_ID}"][data-plugin-page]`;
+    const pageId = await page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).dataset.pluginPage`);
+    assert.ok(pageId);
+    const action = "/projects/" + encodeURIComponent(h.reference.project_id) + "/api/host/plugin-page-actions";
+    const request = {
+      method: "POST",
+      headers: { "x-molis-plugin-page": pageId },
+      body: { reference: { capability_id: "extlab.settings.snapshot", version: 1 }, input: {} },
+    };
+    const read = () => page.evaluate<string | number>(`window.molisWorkRequest(${JSON.stringify(action)}, ${JSON.stringify(request)}).then(data => data.badge, error => error.status)`);
+    assert.equal(await read(), "external-live-ok");
+    await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
+    assert.equal(await read(), 403);
+    await page.wait(`!document.querySelector(${JSON.stringify(selector)})`);
   } finally { await browser.close(); }
 });

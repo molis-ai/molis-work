@@ -521,7 +521,6 @@ test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
   const client = deferredSurfaceClients().find(row => row.id === builtinPluginUuid("pages"));
   assert.equal(client?.plugin_id, pagesManifest.plugin_uuid);
   assert.equal(client.bundle, pagesManifest.plugin_uuid);
-  assert.deepEqual(client.assets, []);
   assert.ok(pluginWorkbenchClientAsset(builtinPluginUuid("pages")));
 });
 

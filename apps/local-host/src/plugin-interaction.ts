@@ -3,11 +3,10 @@ import { EFFECT_CLASSES, defineErrorCodes } from "@molis-ai/molis-work-contracts
 import type { PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_QUESTION_UNAVAILABLE_CODES, AGENT_QUESTION_TYPES, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
-import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
-import { agentQuestionHtml } from "./agent-question-card.js";
+import { agentQuestionView } from "./agent-question-card.js";
 import { CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps } from "./agent-next-steps.js";
-import { assistantCardHtml } from "./assistant/assistant-card-view.js";
+import { assistantCardView } from "./assistant/assistant-card-view.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { isWebLocale, readText, pageLocale, runWithLocale } from "./web-locale.js";
 
@@ -49,10 +48,8 @@ const agentQuestionOf = (value: unknown) => { const item = fieldsOf(value); retu
   && (item.ref_kinds === undefined || Array.isArray(item.ref_kinds) && item.ref_kinds.every(text)); };
 
 /**
- * What a drawing reads before it draws: a value of another shape is refused, not drawn half (a card's status and effect pick
- * its markup, so only the declared ones pass). A card, a question and their nested fields are checked where the drawing reads
- * them: an object of the right top-level shape but a nested field of another type would otherwise draw nothing or throw.
- * Every string the drawings put on the page is escaped there.
+ * Validate fields and nested values before preparing the view. The status and effect of a card select its controls.
+ * The SDK escapes the display text when the plugin renders the view.
  */
 function question(value: unknown): AgentPendingQuestion {
   const given = fieldsOf(value);
@@ -83,30 +80,29 @@ function steps(value: unknown): PluginInteractionNextSteps {
 }
 
 /**
- * Drawn in the language of the plugin's call (its page's). A route runs in no action, so it draws in the language of the page
- * request it answers, which is also the one its execution carries; Chinese outside both (a call no page made).
+ * Resolve the labels in the caller's language or, for a route, in the requesting page's language.
  */
-function inCallLanguage<T>(draw: () => T): Promise<T> {
+function inCallLanguage<T>(prepare: () => T): Promise<T> {
   const scope = currentPluginInvocation(), locale = scope ? scope.caller.locale : pageLocale();
   return Promise.resolve().then(() => {
     installHostUiText();
-    return runWithLocale(locale !== undefined && isWebLocale(locale) ? locale : "zh", draw);
+    return runWithLocale(locale !== undefined && isWebLocale(locale) ? locale : "zh", prepare);
   });
 }
 
 /**
  * `services.interaction` (PG-062): the question card, the action card and the next-step row a plugin's own page shows for an
- * Agent's round, drawn as the Assistant draws them (specs/ai-interaction-experience A1, H2, AC-25). It reads only what the plugin
+ * Agent's round, using the same labels and controls as the Assistant (specs/ai-interaction-experience A1, H2, AC-25). It reads only what the plugin
  * passes and writes nothing, so every activation gets it without a permission (S-56). One frozen object, shared by every activation.
  */
 export const pluginInteraction = Object.freeze<PluginInteractionClient>({
-  questionHtml: (value, options) => inCallLanguage(() => agentQuestionHtml(question(value), readText, undefined, undefined, options?.reask === true)),
-  cardHtml: (value, options) => inCallLanguage(() => assistantCardHtml(card(value), readText, undefined, options?.redo === true)),
-  nextStepsHtml: value => inCallLanguage(() => {
+  question: (value, options) => inCallLanguage(() => agentQuestionView(question(value), readText, undefined, undefined, options?.reask === true)),
+  card: (value, options) => inCallLanguage(() => assistantCardView(card(value), readText, undefined, options?.redo === true)),
+  nextSteps: value => inCallLanguage(() => {
     const input = steps(value);
     // Once the round is over, the result of its card that ran last, pressed by the selector its page keeps the card under.
     const ran = input.finished ? cardOutcomeSteps(input.cards, "", readText, item => `[data-card=${JSON.stringify(item.card_id)}] [data-ix-press=${JSON.stringify(CARD_RESULT_OPEN)}]`) : [];
     const all = interactionNextSteps(input.questions, input.cards, [], [...ran, ...(input.follow_ups ?? [])], readText);
-    return all.length ? renderInteractionNextSteps(all, uiText.text("workbench.plugin-interaction.next"), { max: all.length }) : "";
+    return { steps: all, label: uiText.text("workbench.plugin-interaction.next") };
   }),
 });

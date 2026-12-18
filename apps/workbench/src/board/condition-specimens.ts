@@ -42,7 +42,6 @@ export function renderConditionsSection(say: Say, lang: WebLocale = DEFAULT_WEB_
   return `<section class="mw-catalog__section" id="conditions" data-primitive="conditions"><h2>${escapeHtml(say("workbench.primitive-catalog.conditions-states"))}</h2>
     <div class="mw-cond-params" data-cond-params>${params(say).map((one) => boardFrameParam(one, one[0] === "lang" ? lang : undefined)).join("")}${preferences}</div>
     <iframe class="mw-cond-frame" data-cond-frame src="/__ui/catalog/conditions?lang=${lang}&amp;text=zh&amp;kind=code&amp;font=system&amp;copy=ok" title="${escapeHtml(say("workbench.condition-frame.conditions-states-specimen"))}" style="width:760px" loading="lazy"></iframe>
-    <script>${CONDITIONS_SECTION_SCRIPT}</script>
   </section>`;
 }
 
@@ -51,4 +50,4 @@ export const CONDITIONS_SECTION_STYLES = `.mw-cond-params{display:flex;flex-wrap
   + `.mw-cond-frame{display:block;max-width:100%;height:1180px;border:0;border-radius:var(--r-sheet);box-shadow:var(--sheet-shadow)}`;
 
 /** The strip's program, written in `src/browser/board/conditions-section.ts` and bundled into `dist/` when the package builds. */
-const CONDITIONS_SECTION_SCRIPT = readFileSync(new URL("./board-conditions-section.js", import.meta.url), "utf8").trim();
+export const CONDITIONS_SECTION_SCRIPT = readFileSync(new URL("./board-conditions-section.js", import.meta.url), "utf8").trim();

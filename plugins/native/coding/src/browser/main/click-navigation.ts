@@ -47,7 +47,7 @@ function usePrompt(page: Page, target: HTMLButtonElement) {
   input.setSelectionRange(input.value.length, input.value.length);
 }
 
-/** The first list is drawn by the server, so a row can be clicked before the directory read has arrived. ⌘/Ctrl-click opens it beside this pane. */
+/** The projected links work before the full directory read arrives. ⌘/Ctrl-click opens the session beside this pane. */
 async function openSession(page: Page, target: HTMLButtonElement, event: MouseEvent) {
   const { host, s } = page;
   event.preventDefault();

@@ -15,7 +15,7 @@ import type {
   PluginInputDeliveryContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginWiringError } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   MemoryPluginWiringRepository,
   PluginInputGraph,
@@ -30,7 +30,7 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const PROJECT_TYPE = "projects.project";
 const FILES_TYPE = "files.selection";
 
-function view(pluginId: string): UiContribution {
+function view(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -38,7 +38,6 @@ function view(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 

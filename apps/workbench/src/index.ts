@@ -4,8 +4,9 @@ export type { SideViewDocumentInput } from "./side-view-document.js";
 export { renderHomePluginPage } from "./home-plugin-page.js";
 export { CLIENT_SCRIPT, STYLES } from "./browser-assets.js";
 export type { MolisWorkOnboardingRenderOptions } from "./onboarding-renderer.js";
+export type { SettingsEditor } from "./settings-editor.js";
 export type { WebProjectNavigation, WebSettingsSection } from "./settings-navigation.js";
-export { listPluginSettingsNavItems, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsDataAction, pluginSettingsNavItemsFrom, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
+export { listPluginSettingsNavItems, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsNavItemsFrom, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
 export type { ChooserArrival } from "./arrival/chooser.js";
 export { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "./arrival/project-brief.js";
 export type { DynamicPluginSettingsNavItem, WebSettingsProject, WebInstallationDiagnostics, WebPeriodicTask, WebPartitionStorageUse, WebPluginStorageUse, WebStorageUse, MolisWorkSettingsView } from "./settings-view.js";
@@ -20,14 +21,11 @@ export { workbenchLanguageResource } from "./language-resource.js";
 export { installCatalogTextScope } from "./plugin-text.js";
 export {
   artifactWorkbench,
-  renderArtifactReference,
   createWorkbenchUiHost,
-  mountContributionsOf,
-  renderPluginSettingsContribution,
+  renderPlatformSettingsContribution,
   renderWorkbenchDocument,
   WORKBENCH_UI_SLOTS,
 } from "./ui-composition.js";
-export { renderWorkbenchRefreshDocument } from "./document-shell.js";
 export type { ProjectSettingsFoldId } from "./project-settings-folds.js";
 export { createWorkbenchRenderer, type WorkbenchRendererPorts, type WorkbenchRenderer } from "./renderer.js";
 export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant-text-html.js";
@@ -59,7 +57,6 @@ export {
 } from "./settings-models.js";
 
 export { deferredSurfaceClients, pluginFrameServedStylesheet, pluginOnDemandStylesheet, pluginSurfaceClients, pluginWorkbenchClientAsset } from "./plugin-workbench.js";
-export { pluginSettingsStyleLinks } from "./plugin-workbench.js";
 // The return trips' checks and their one writer (specs/draft-and-return §2), for the unit tests of S-return-trip-*.
 export {
   RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,
@@ -87,20 +84,20 @@ export { renderMolisWorkChooserSearchClientScript } from "./arrival/chooser-sear
 export { renderMolisWorkPublishingClientScript } from "./publishing-client.js";
 export { renderCharacters } from "./characters/ui.js";
 export { platformSurfaceClientScript } from "./platform-surfaces.js";
-export { INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPluginBody, renderMolisWorkInstalledPluginStylesheet } from "./installed-plugin/client-asset.js";
+export { INSTALLED_PLUGIN_PAGE_CLASS, renderMolisWorkInstalledPluginStylesheet } from "./installed-plugin/client-asset.js";
 
 export { assistantTextHtml, assistantTextStream, assistantReviewHtml } from "./scripts/client/assistant-island.js";
 export { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "./connection-need-card.js";
 
 export {PERSONAL_ACCOUNT_CLIENT_SCRIPT} from './scripts/personal-account.js';
 export {renderPersonalAccountEntry,renderAccountSameOriginEntry} from './arrival/shell.js';
-export { renderPluginFrameClientScript, renderPluginFrameSurface } from "./plugin-frame.js";
+export { renderPluginFrameClientScript, renderPlatformFrameSurface, renderPluginFrameSurface } from "./plugin-frame.js";
 export { renderPluginDocumentShell } from "./plugin-document-shell.js";
 export { renderOwnerUnavailablePage } from "./owner-unavailable.js";
 export { renderOwnerUnavailableCard, type OwnerUnavailableCard, type OwnerUnavailableReason } from "./owner-unavailable-card.js";
 export { hostSettingsSectionLabel } from "./settings-sections.js";
 export { renderPickerExtend, renderPluginMarket, renderPluginRail } from "./immersive-shell.js";
-export { artifactReferenceUiContribution, isProjectReference, artifactBrowserUiContribution } from "./artifacts/index.js";
+export { artifactReferenceUiContribution, artifactBrowserUiContribution } from "./artifacts/index.js";
 
 export { accountCacheOwner, ACCOUNT_CACHE_SCOPE_MISSING } from './account-cache-owner.js';
 export { pageSessionScope } from './account-cache-key.js';

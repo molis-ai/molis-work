@@ -6,7 +6,7 @@ import { GOALS_ACTIONS } from "./actions.js";
 import { GOALS_DATABASE } from "./project-database.js";
 import { goalsPresentation, goalsPresentationActions } from "./presentation.js";
 import { GOALS_PAGE_ROUTES } from "./page-routes.js";
-import { GOALS_STAGE_CONTRIBUTION_ID, GOALS_UI_HELP } from "./page/workbench-stage.js";
+import { GOALS_STAGE_CONTRIBUTION_ID, GOALS_UI_HELP } from "./ui.js";
 
 import { GOALS_PLUGIN_ID, GOALS_TEXT_PREFIX } from "./identity.js";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -115,7 +115,8 @@ export const goalsManifest: PluginManifest = {
     views: [
       { view_id: "stage", refresh: { revalidate_on_visible: true }, slot: "stage", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID,
         record_kinds: ["goal"],
-        stage_data: { action: "goals.stage.read", input: ["collection", "view", "goal_id", "projection", "route_kind"] } },
+        stage_data: { action: "goals.stage.read", input: ["collection", "goal_id"],
+          read_input: ["view", "projection", "route_kind"], context: ["creatable_kinds", "artifacts"] } },
       { view_id: "tree", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "Goals", contribution_id: GOALS_STAGE_CONTRIBUTION_ID, icon: "target", hue: "blue", order: 10, group: "advance", rail: "core", pinned_default: true, accepts_objects: true },
     ],
   },

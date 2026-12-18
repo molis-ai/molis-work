@@ -16,7 +16,6 @@ import { createWorkbenchProjectSettingsPages, type ProjectSettingsPagePorts } fr
 import { controlTokenMeta, createRendererHelpers, type RendererLocale } from "./renderer-helpers.js";
 import { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { createWorkbenchSettingsRenderer } from "./settings-renderer.js";
-import { createWorkbenchStageRenderers } from "./stage-renderers.js";
 import { createWorkbenchDocumentRenderer } from "./document-shell.js";
 import { renderSideViewDocument as renderSideView, type SideViewDocumentInput } from "./side-view-document.js";
 import type { WorkbenchAppearancePorts } from "./appearance-document.js";
@@ -43,7 +42,6 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
   const accountRegistration = ports.accountRegistration ?? false;
 
   const { settingsContextHref, renderProjectPanel, renderSettingsNavigation, renderProjectSettingsNavigation } = createWorkbenchSettingsNavigation({ readText, escapeHtml, icon });
-  const stages = createWorkbenchStageRenderers({ readText, dateTimeLocale, currentLocale, helpers, settingsContextHref });
 
   const projectChooserRenderer = createWorkbenchProjectChooserRenderer({ readText, escapeHtml, icon, htmlLang, renderIconSprite, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, dateTimeLocale, accountRegistration, environmentName: ports.environmentName, appearance: ports.appearance });
 
@@ -75,14 +73,12 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
       readText, escapeHtml, icon, htmlLang, controlTokenMeta, themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT,
       renderIconSprite, prefixLocalLinks, renderWorkbenchDocument: createWorkbenchDocumentRenderer(accountRegistration, ports.environmentName),
       renderProjectPanel,
-      stageModel: stages.declaredStageModel, appearance: ports.appearance, projectDeletionLabels: ports.projectDeletionLabels,
+      appearance: ports.appearance, projectDeletionLabels: ports.projectDeletionLabels,
     });
   return {
     renderMolisWorkProjectIndex,
     renderMolisWorkProjectBrief,
     renderMolisWorkSettings,
-    stageFragmentModel: stages.stageFragmentModel,
-    declaredPageSurface: stages.declaredPageSurface,
     renderMolisWorkOnboarding,
     renderServiceUnavailablePage: (): string => renderServiceUnavailablePage(htmlLang()),
     renderMolisWorkProjectSettingsHub,
@@ -95,7 +91,6 @@ export function createWorkbenchRenderer(ports: WorkbenchRendererPorts) {
     renderMolisWorkSettingsStylesheet: (): string => renderSettingsCss(),
     renderMolisWorkWorkbenchClientScript: (): string => renderWorkbenchClient(),
     renderMolisWorkWeb,
-    declaredStageModel: stages.declaredStageModel,
     /** One plugin tab of the side panel, or null when that view is not declared by a plugin enabled here. */
     renderSideViewDocument: (input: Omit<SideViewDocumentInput, "lang" | "headHtml" | "themeBootstrapScript" | "translate"> & { controlToken: string }): string | null =>
       renderSideView({ ...input, accountRegistration, lang: htmlLang(), headHtml: controlTokenMeta(input.controlToken), themeBootstrapScript: THEME_BOOTSTRAP_SCRIPT, translate: readText, appearance: ports.appearance?.current() }),

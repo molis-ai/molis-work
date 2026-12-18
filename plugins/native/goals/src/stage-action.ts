@@ -1,4 +1,5 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPreparedGoalAction, goalAction } from "./action-contract.js";
 import { goalsCollectionAction } from "./collection-action.js";
@@ -6,33 +7,29 @@ import { goalDocumentAction, type GoalAcceptanceViews } from "./document-action.
 import { emptyGoalsDocumentCollection, type GoalsDocumentCollectionView, type GoalsMembership } from "./document-collection.js";
 import type { GoalEventDocumentView } from "./event-document-model.js";
 import { arraySchema as array, nullableSchema as nullable } from "@molis-ai/molis-work-plugin-sdk";
-import { identifier, object, enumeration } from "./contract/goal-actions.js";
+import { goalTreeProposalNeedsDecision } from "./decision-groups.js";
+import { treeDecisionVersion, eventDecisionVersion } from "./decision-offers.js";
+import { goalStagePresentation } from "./collection-model.js";
+import { identifier, object, enumeration, boolean, text } from "./contract/goal-actions.js";
 import { GOAL_NOT_FOUND, resolveGoalsPageCollection, type GoalDocumentCollection } from "./document-routes.js";
 import { goalAcceptanceStatus, goalPresentationStates, type CaptureGoalPresentationStatus, type GoalPresentationStatus } from "./presentation.js";
 
 const stageInput = object({
-  goal_id: { type: "string" },
+  goal_id: { type: "string", maxLength: 256 },
   collection: { type: "string", enum: ["current", "archive", "trash"] },
   view: { type: "string" },
   projection: enumeration(["collection"]),
   route_kind: enumeration(["refresh", "momentum", "document"]),
 }, []);
 
-export interface GoalsStageArtifactContext {
-  readonly subject_id: string;
-  readonly html?: string;
-  readonly outputs?: number;
-  readonly inputs?: Array<{ version_uuid: string; version: number | null; title: string; state: "available" | "unavailable" | "archived" | "missing"; reason: string | null }>;
-}
-export interface GoalsStageData {
+export interface GoalsStageData extends Pick<UiStageProjection, "presentation"> {
   collection: GoalsDocumentCollectionView;
   presentation_states: Array<{ goal_id: string; status: GoalPresentationStatus }>;
   selection: GoalDocumentCollection;
-  selected: { goal_id: string; document: GoalEventDocumentView } | null;
+  selected: { goal_id: string; document: GoalEventDocumentView; review_version: string } | null;
+  proposal_versions: Array<{ proposal_id: string; review_version: string }>;
   artifact_subject_id: string | null;
-  body_attributes: { readonly "data-board-view": GoalDocumentCollection };
   route_error?: { status: 400 | 404; error: string; code?: string };
-  artifact_context?: GoalsStageArtifactContext;
 }
 
 const stageRead = goalAction<GoalsStageData>()("goals.stage.read", "读取目标舞台",
@@ -42,11 +39,14 @@ const stageRead = goalAction<GoalsStageData>()("goals.stage.read", "读取目标
     collection: goalsCollectionAction.action.output_schema!,
     selection: { type: "string", enum: ["current", "archive", "trash"] },
     presentation_states: array(object({ goal_id: identifier, status: enumeration(goalPresentationStates) })),
-    selected: nullable(object({ goal_id: identifier, document: goalDocumentAction.action.output_schema! })),
+    selected: nullable(object({ goal_id: identifier, document: goalDocumentAction.action.output_schema!, review_version: text })),
+    proposal_versions: array(object({ proposal_id: identifier, review_version: text })),
     artifact_subject_id: nullable(identifier),
-    body_attributes: object({ "data-board-view": { type: "string", enum: ["current", "archive", "trash"] } }),
+    presentation: object({ title: text, open_stage: boolean, collection: enumeration(["current", "archive", "trash"]),
+      address_item: object({ item_id: identifier, title: text, view: text }, ["item_id", "title"]),
+    }, ["title", "open_stage", "collection"]),
     route_error: object({ status: { type: "number" }, error: { type: "string" }, code: { type: "string" } }, ["status", "error"]),
-  }, ["collection", "selection", "presentation_states", "selected", "artifact_subject_id", "body_attributes"]));
+  }, ["collection", "selection", "presentation_states", "selected", "proposal_versions", "artifact_subject_id"]));
 
 /** The stage read is for the person opening the page; identity is the existing action context, never request input. */
 export const goalsStageAction = { ...stageRead, action: { ...stageRead.action, audiences: ["user" as const] } };
@@ -57,8 +57,8 @@ function stageError(projectId: string, error: { status: 400 | 404; error: string
     presentation_states: [],
     selection,
     selected: null,
+    proposal_versions: [],
     artifact_subject_id: null,
-    body_attributes: { "data-board-view": selection },
     route_error: error,
   };
 }
@@ -116,13 +116,16 @@ export function createGoalsStageActionHandler(ports: {
         loadDocument = false;
       } else {
         selection = resolved.route.collection;
+        // The current board highlights its active Goal, but opens a document only when one was requested.
+        if (selection === "current" && !input.goal_id) loadDocument = false;
         const visible = visibleList(membership, selection);
         goalId = input.goal_id ?? (selection === "current" ? membership.active_goal_id ?? undefined : visible[0]?.goal.goal_id);
       }
     }
     const visible = visibleList(membership, selection);
-    const selected = loadDocument && goalId && visible.some(item => item.goal.goal_id === goalId)
-      ? { goal_id: goalId, document: ports.document(goalId, acceptance) } : null;
+    const item = goalId ? visible.find(candidate => candidate.goal.goal_id === goalId) : undefined;
+    const document = loadDocument && item ? ports.document(item.goal.goal_id, acceptance) : null;
+    const selected = document && item ? { goal_id: item.goal.goal_id, document, review_version: eventDecisionVersion(document.state) } : null;
     const presentation_states: GoalsStageData["presentation_states"] = [];
     const collection = ports.collection(membership, (id, status) => presentation_states.push({ goal_id: id, status: goalAcceptanceStatus(status, acceptance?.get(id)) }));
     return {
@@ -130,9 +133,11 @@ export function createGoalsStageActionHandler(ports: {
       presentation_states,
       selection,
       selected,
+      proposal_versions: collection.snapshot.goal_tree_proposals.filter(goalTreeProposalNeedsDecision)
+        .map(proposal => ({ proposal_id: proposal.proposal_id, review_version: treeDecisionVersion(proposal) })),
       artifact_subject_id: selection !== "trash" ? (selected?.goal_id ?? null) : null,
-      body_attributes: { "data-board-view": selection },
       ...(routeError ? { route_error: routeError } : {}),
+      ...(!routeError && !input.route_kind ? { presentation: goalStagePresentation(item, selection, input.goal_id) } : {}),
     };
   });
 }

@@ -36,7 +36,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 ### 插件页面隔离与公共服务
 
-插件客户端在不透明来源的 `sandbox="allow-scripts allow-forms"` iframe 中运行。表单由页面 JavaScript 处理，CSP 的 `form-action 'none'` 拒绝原生表单导航，`connect-src 'none'` 拒绝直接网络连接。可信外壳持有控制令牌、页面授权和 MessageChannel，子页面不能读父 DOM、原生 IPC 或其他插件页面。页面授权绑定实际激活、安装、项目与 actor，生命周期由 Host 撤销。页面 HTML 的生成与客户端隔离分属两步，部分内置贡献仍由宿主调用渲染函数生成初始 HTML。
+插件客户端在不透明来源的 `sandbox="allow-scripts allow-forms"` iframe 中运行。表单由页面 JavaScript 处理，CSP 的 `form-action 'none'` 拒绝原生表单导航，`connect-src 'none'` 拒绝直接网络连接。可信外壳使用与会话 cookie 绑定的页面证明，持有页面授权并管理 MessageChannel。授权绑定实际激活、安装、项目与 actor，由 Host 撤销。子页面只通过端口使用公开能力，无法读取父 DOM、原生 IPC 或其他插件页面。
 
 客户端的 `host` 提供同一组受限服务（类型在 contracts 的 `platform/ui`，SDK 重导出）：`invokeAction(reference,input)` 调用自身或别家的动作，服务端使用实际定义、统一权限服务的判断与 audience；`messages.send/listen` 承接已登记的主区与侧栏上下文消息；`download`、`printDocument`、`loadMedia` 负责导出、无脚本打印与经授权读取的图片/PDF；`terminal.send/listen` 只连接本安装、本项目在服务端创建的终端，返回事件确认结果，不能提交启动命令。直接读父窗口、拼接控制头、任意 URL 代理与从页面传入可信身份都不属于公共服务。
 
@@ -92,35 +92,29 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 （情境浮条的三个事件，主人是 `context-toolbar`（设计系统的页面程序）：`molis:context-tools` 与 `molis:context-panel-open` 是 `request`，发的是拥有内容的插件，听的是浮条；`molis:context-tool-invoke` 是公告，浮条在插件发布工具的那个元素上发，插件自己执行。工作台已经采用它，Pages 是第一个真实的发送方；组件板的示范是另一个。`molis:context-panel-open` 带 `cancelable`：浮条接住了（有这个情境的浮条在）就 `preventDefault()`，没接住时插件自己把表单放在原处。）
 
-## 4. 迁移
+## 4. 页面装配
 
-Goals 的结构提案（新建 Goal 与关系）与最近结果是 Goals 插件的正式 Contribution，Workbench 经 UiHost 挂载。`decision-groups.ts` / `decision-results.ts` 归 Goals Plugin（Workbench 里曾经把它们拼成独立「决定中心」页的 `decision-center.ts` 与 `/decisions` 页已随 2026-10-08 的死代码批删除；「最近处理结果」贡献仍在 Goals 注册，暂时没有挂载点）。客户端确认/退回归 `proposal-client.ts`，Workbench 保留跨 Feed/Goal 的刷新、receipt 和共享状态。提案 CSS 在原层叠位置与 media query 内插入，多语言文案按现行每主人 `locales/{zh,en,ja}.json` 词包提供（见第 5 节）。调用清单与 209 项验收见 `specs/molis-work-architecture-reorganization/dd2-caller-audit.md` 和 `dd2-validation.md`（当时的验收记录）。
+主视图、侧栏和设置页由同一套声明定位。Local Host 用当前安装的只读查询提供可序列化数据。浏览器按需装载插件自己的模块和样式，在每个位置的隔离框内完成首屏和更新。分工与实例见[插件页面调用链](../system/CALL-CHAINS.md#插件页面)。
 
-旧 `src/web/render.ts` 已删除，职责归 Workbench Shell、Design System、UI Host 和插件 UI；各产品内容由各插件提供。GW5 的 Goals 页面、交互、route descriptor 和就近文案已完成工程验收；Workbench 仅装配，GW4 的写入口边界保持不变。Cutover 已将跨 Decision/Feed 的具名 UI 组合归 Workbench，Native Goals 持有对应 Contribution，旧 renderer caller 清零。
+### 位置与贡献
 
 ### AP3 当前实现
 
-- `apps/workbench` 提供 HTML 文档 Shell 和 `workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side` 四个命名 Slot。插件视图按 Manifest 的 `navigator`、`stage`、`settings`、`island`、`side` 声明位置。`settings-page` contribution 只能挂到 `workbench.settings`，由全局设置目录列出。
+- `apps/workbench` 提供外壳和 `workbench.main`、`workbench.overlay`、`workbench.settings`、`workbench.side` 四个命名 Slot。插件视图按 Manifest 的 `navigator`、`stage`、`settings`、`island`、`side` 声明位置。`settings-page` contribution 只能挂到 `workbench.settings`，由全局设置目录列出。弹层由所属页面在框内打开。
   - 平台自己的视图和[插件右栏视图](PLUGIN-DEVELOPMENT.md#右栏视图)共用宿主内部的 `SideTab`：底栏右边一个工具，右边一列里一块。工作台用 `state.side` 保存开着哪几块、顺序、折叠、宽度和开合状态。插件只管理自己的内容。停用或卸载会撤下实际视图，工作台可以保留那一块的「已移除」占位。见[右栏视图调用链](../system/CALL-CHAINS.md#右栏视图)。
   - 设置分类只有一张表（`apps/workbench/src/settings-sections.ts`）：宿主分类有固定 order（10–90），插件设置页按 Manifest 里 `settings` view 的 `order` 插入，并跟随它前面那个宿主分类的分组；不写 order（默认 100）的进「插件」组。宿主不按插件名排位置。
   - 一个插件在插件切换列表里归哪一组、在目标材料里能新建什么、在项目首页给什么起点、设置页用什么图标，由它的声明决定（W5-06 第 2b 片，2026-10-23；第 44 批起新建与起点改读动作的创建入口）：`navigator`/`island` 视图的 `group`，`settings` 视图的 `icon`，动作上 `accepts: []` 的内容站空白入口与带 `start` 的创建入口，都可选。宿主只管组名与组的顺序（`immersive-shell.ts` 的 `RAIL_GROUP_LABELS`，顺序是合同的 `UI_VIEW_GROUPS`）；没写分组的在「更多」，没写图标的设置页用 `settings`，没有空白入口或起点的插件不出现在新建和首页起点里。工作台经 `plugin-catalog.ts` 的 `creatableKinds` 读新建入口，项目首页起点由组合服务（`horizontal/surfaces/src/home.ts` 的 `startsFor`）从创建入口的 `start` 拼出，校验与拒绝在插件 SDK（`view-placement-declarations.ts`）。写法见 `skills/molis-plugin-dev/ui.md`。
-  - 页面由项目里运行的插件渲染、又要作为设置页出现时，插件把工作台页面声明为 `stage` view（不进导航），在渲染出的根元素上标 `data-settings-page="<设置分类 id>"`，再另外声明一个 `settings` view；工作台的设置覆盖层会直接挂载这块已绑定的页面，独立设置页则由宿主转回带项目的工作台（`/projects/<id>/?settings=<id>`）。目前没有插件这样用：「角色」原来是这个例子，现在是宿主自己的一节设置（`settings-sections.ts` 的 `HOST_SECTIONS`，`order: 35`），页面由 `apps/workbench/src/characters/ui.ts` 渲染，根元素同样标 `data-settings-page="characters"`；Characters 不再是插件（CHR-1，2026-10-22）。
+  - [插件设置页](PLUGIN-DEVELOPMENT.md)按 `settings-page` 贡献挂到 `workbench.settings`。选择项目并启用后，插件在自己的框里用 `host.view.initial` 绘制内容。静态概览与 `settings_entries` 的通用表单由平台在隔离框内绘制，均不执行插件代码。角色等平台设置由工作台自己提供。
 - `packages/ui-host` 在 mount 时校验 contribution、surface、目标 Slot 与 format；Plugin 不能向未声明或不兼容的 Slot 插入内容。
-- Feed 插件已按 surface 显式声明可装载位置，Workbench 通过 UI Host mount，不直接调用 Plugin renderer。
 - `packages/design-system` 已接管主题、密度、browser bootstrap 和分层视觉样式；旧 `src/web/visual-foundation.ts` 已删除。
 - Workbench 浏览器 CSS/JS 按样式层和客户端职责拆分；旧的英文 compatibility catalog 与 `src/en.ts` 已随第 16 批三语/N 语种词包架构彻底移除，现行平台与各插件均由各自 `locales/<语言>.json` 词包提供文字（见第 5 节）。
-- AP3 只迁 Shell/UI 平台职责，不替 AR3、EX4、WK3、AP4 或已接受的 GW5 搬产品页面。Cutover 已完成其余 owner 迁移，旧 `src/web/render.ts` 已 retired。
 
-GW5 已提供全部 Goals contribution、专属客户端、集合/导航投影与 route descriptor，包括项目工作规则页面。Workbench 接管 full/refresh page、read/page/fragment 与 Planning 请求装配，共享刷新和跨 owner 状态仍在 Host。Module 保有事实和权限规则，Artifact/Companion/Decision HTML 由各自 owner 显式输入。175 项串行回归及边界/caller 对账见 `specs/molis-work-architecture-reorganization/gw5-validation.md`；不替代最终全产品 E2E。
+插件的 `ui.page_routes` 只声明项目内的深链。宿主在当前项目解析地址，按声明提取参数，检查当前安装实例和授权，返回工作台外壳。插件在自己可见的隔离框内接收数据并完成首屏、分页和刷新。读取插件自己的舞台或对象走同一个 JSON 接口，不再传递带有外壳内容的文档或 HTML 片段。项目工作规则仍由工作台承载。
 
-### FD4 参考实现
+### 页面实例
 
-- `packages/ui-host` 已有真实 Contribution registry 和 surface render，不再只是目录占位。
-- `apps/workbench` 是 composition root，注册 `io.molis.work.native.feed.ui.v1`；它不读取 Feed Store。
-- `plugins/native/feed` 声明 Feed 页面、Source 页面、overlays 和 detail Slot。Goal 决定仍由 Goals owner 生成，再通过 `detail_slot_html` 挂入 Feed 声明的详情位置。
-- 旧 `src/web/feed-native-plugin-ui.ts` 已随根 `src/` 删除；Feed UI model 由 Feed 自己的 `plugins/native/feed/src/stage-ui.ts` 从 stage 读取结果建（`buildFeedStageUiModel` / `buildFeedReaderUiModel`），图标、i18n、安全链接和富文本仍由 Host primitives 提供。
-
-Planning contribution 通过显式 renderPage 原语使用原设置页外框，不复制全局导航。根 HTTP host 经 Workbench 调用 Plugin 的页面 matcher，仍自己负责 GET/控制权限、项目解析、读取与响应。Plugin 不导入根 Web view 或 Store；方法组合由公开 Goals Module 产出。
+- Feed 的时间线、来源和条目详情由[页面模块](../../plugins/native/feed/src/browser/stage.ts)根据当前选择读取和刷新。来源的账号选择通过 `host.connectionSlot` 发起。宿主用查询结果中的记录和槽位核对请求。
+- 从首页新建 Goal 时，[创建动作](../../plugins/native/goals/src/contract/goal-entry-actions.ts)声明打开的视图和面板。工作台定位该贡献，Goals 在隔离框里打开对话框并处理提交和取消。
 
 ### 原生客户端生命周期
 
@@ -140,18 +134,18 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 
 ### 浏览器请求
 
-页面向宿主发请求只有一个助手：ui-host 的 `UI_REQUEST_CLIENT_SCRIPT`（`packages/ui-host/src/request-client.ts`），每页装一次，挂成 `globalThis.molisWorkRequest`；类型在合同 `@molis-ai/molis-work-contracts/platform/ui`（`UiRequest`）。插件客户端从 W5-04 起经宿主给的 `host.request` 用同一个，不再各写 `fetch` 包装。规则：
+工作台用 `UI_REQUEST_CLIENT_SCRIPT` 安装同源请求助手 [`molisWorkRequest`](../../packages/ui-host/src/request-client.ts)。隔离页通过端口调用 `host.request`，由父页按授权检查并发出请求。读取当前页面数据用 `host.view`。
 
 - **只发本页同源。** 地址先按页面的 origin 解析再检查，发出去的就是检查过的那一个；别的源、别的端口、协议相对地址、`data:` 和 `javascript:` 一律以 `ui_host.cross_origin` 拒绝，一次请求也不发（安全不变量 S-03 的浏览器一侧）。
-- **头由助手定。** 变更带控制令牌、一次性键和 JSON 类型，读取什么都不带；调用方的 `headers` 盖不掉这三个。同一件事要重发时给同一个 `key`（宿主据此不重复执行：已做成的再发会被拒为已提交，没做成的照常再做），不给就每次新生成；SDK `pluginRequest(...)` 返回的请求函数第五个参数就是这把键，同样的内容（同一段话、同一个选择）沿用同一把，做成后再换新的。每个请求都是 `cache: "no-store"`。
+- **请求头由助手管理。** 页面证明放在 `x-molis-work-page-session`。写入另带幂等键和内容类型。助手过滤调用方传入的保留头，所有请求使用 `cache: "no-store"`。控制令牌只留在宿主侧。重发同一操作必须复用 `key`，省略时每次生成新键。SDK 的 `pluginRequest(...)` 返回的请求函数用第五个参数传这把键。同一段话或同一个选择沿用同一把，成功后再换新的。
 - **不自动重试。** 失败、没有回答都只发一次，要不要再试由人决定。
-- **失败是带字段的 `Error`**（不是子类）：`message`、`code`（服务端的码；浏览器自己判定的以 `ui_host.` 开头）、`status`（没有回答是 0）、`callId`、`body`（原始回答）。错误体只认 `{ error, code?, call_id? }` 这一种形状。
+- **失败是带字段的 `Error`。** 助手提供 `message`、`code`、`status`、`callId`、`body` 和 `recovery`。浏览器判定的错误码以 `ui_host.` 开头，没有回答时状态码为 0。需要核对响应头并自行处理所有状态时用 `as: "response"`。跨框的 `host.view.readData` 只传公开错误字段，省去原始响应 `body`。
 - **没有回答时不显示浏览器英文原话。** 读取报 `ui_host.unreachable`「连不上 Molis Work 服务，请稍后重试」；写入报 `ui_host.outcome_unknown`「不知道这次操作有没有完成，请刷新后核对」，页面保留已填内容、不替人重发。已有自己重发设计的界面（助理输入框用同一 `request_id`、Goal 表单复用键）保持原样。
 - **诊断编号只在查得到时出现。** 助手只读错误体里的 `call_id`，不读响应头；宿主只在这次调用在调用记录里留下了行时才往错误体写它，所以界面上出现的编号，在「设置 › 诊断」里一定查得到。管理类写入和入口的安全拒绝不进调用记录，没有编号。`show(目标, 错误, 兜底, 步骤)` 把消息写进错误区域，错误点名了下一步（`recovery`）时接着给出它：模型设置和外部连接是平台的，给链接；再试一次、只重新保存、先核对结果、调整材料由页面来做，只有页面在 `步骤`（`UiFailureSteps`）里给了做法才出按钮，没点名的、页面做不了的一律不给，所以结果未知时不会出现「再试」。有编号时再加一个「诊断编号 xxxxxxxx」按钮（点一下复制完整编号）；`toast(...)` 是同样的错误吐司（步骤放在 `{ steps }` 里），带编号或步骤的停约 8 秒，消失时连同里面的按钮一起拿掉，指着或聚焦时不消失；吐司上换了新消息，旧按钮连同它的焦点就算没了，不等浏览器报「失去焦点」（有的浏览器引擎在聚焦的节点被删时不报）。
 - **谁拥有什么。** 请求助手传递错误码、响应体、可用的诊断编号和错误点名的下一步 `recovery`：服务端给的原样带上，浏览器自己判定的也给（读请求没有回答是 `retry`，写请求没有回答是 `check_result`）。宿主按[错误归属](PLUGIN-DEVELOPMENT.md#action-errors)取词。页面负责保留草稿、附件、引用和后续编辑，按[交互指南](../design/DESIGN.md#interaction)在原操作旁提供恢复入口。能否再写取决于执行方的提交结果与当前授权，不能从译文或网络超时推断。
-- **插件的页面代码不自己发请求。** `plugins/native/*/src` 里的 TypeScript 不调 `fetch`、`XMLHttpRequest`、`EventSource`、`sendBeacon`（代码里或送进页面的字符串里都不行），只用助手；只有插件创作台（平台能力，页面代码在 `horizontal/plugin-studio`）绕过。`tests/plugin-client-request.test.ts` 静态扫这些写法，绕过名单 `BYPASSED` 里的插件一旦不再自己发请求就必须从名单删掉；它不覆盖 `.js`、别名调用（`const f = fetch`）、`WebSocket` 和动态 `import()`，是所列写法的回归检查，不是网络路径的安全边界。
+- **插件页面通过公开能力读写。** 业务动作使用 `host.invokeAction`，自己声明的路由走 `host.request`。隔离框不持有工作台的页面会话证明。
 
-`molisWorkControlHeaders()` 留着，是同一助手只给头的入口，供还没迁的调用方使用（删除条件见 [UI Host README](../../packages/ui-host/README.md#浏览器请求)）。进度：W3-10-1a 把助手装到不进 `/assets/` 的内联页面（设置、项目设置、引导、新建项目旅程、选择页、侧栏独立页、创作台页）；W3-10-1b 让工作台主程序（`/assets/molis-work-workbench.js`）以助手开头，所以挂进工作台的页面（设置里的各页、侧栏）不用自带，并先迁了设置一组（模型、提示词、助理、记忆、诊断、常驻服务、项目与项目说明、Runtime 接入预览）、侧栏（含浏览器与文件）、设置目录、后台任务和插件通知；工作台的其余请求（导航、Feed、插件挂载、助理底栏、放置、搜索，W3-10-2～4）和插件客户端（W5-04）还在用各自的包装。挂进工作台的页面里的「诊断编号」按钮只有一个复制入口（`data-molis-call-id`，助手的点击处理），不再另挂 `data-copy-value`。
+`molisWorkControlHeaders()` 是同一个助手提供请求头的入口，返回页面会话证明和幂等键等写请求头。诊断编号使用助手统一提供的复制按钮（`data-molis-call-id`）。
 
 隔离视图另可调用 `host.confirm(message)`、`host.prompt(message, initial)` 和 `host.copyText(text)`：前两者是当前视图内可取消的异步组件对话框，后者只在真实用户操作后复制文字，不提供系统剪贴板读取。
 
@@ -161,7 +155,7 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 
 隔离页面的 `host.terminal.mount(element, { panelId, onEvent })` 按需加载平台已有终端资源。返回的视图提供 `focus()`、`fit()` 和 `dispose()`；卸载视图不停止已接受的进程，停止须显式发送 `kill`。共享滚动、流式文字与复制反馈在子页面中初始化；`navigator.clipboard.writeText` 也接到同一受限复制通道，宿主仍检查真实用户激活，不提供剪贴板读取。
 
-服务端投影的页面使用 `host.view.readDocument(): Promise<string>` 获取自己当前贡献的 HTML。宿主固定读取页面来源，提取该贡献的惰性内容，并在读取前后验证页面授权；页面不能请求其他贡献或宿主整页。普通业务变更仍走自身声明的动作或路由。`readDocument({ input })` 可传当前贡献 Manifest 的 `stage_data.input` / `page_routes` 声明的字符串参数，供 owner 分页和筛选；未声明、重复、过长参数或身份覆盖均拒绝。对象读取可以同时传 `object` 和 `input`，对象身份固定取路径；前后仍复核同一个页面与运行 owner，取消或失效后不交回结果。
+插件的浏览器模块从 `host.view.initial` 读取当前挂载的数据，使用 `host.view.readData({ input, object, signal })` 重新查询。分页和筛选接收 `stage_data.input` 声明的参数，另可用 `read_input` 指定仅供框内读取的参数。深链输入取自 `page_routes` 并按 `stage_data.input` 筛选。对象身份取自已声明的对象入口。宿主固定当前项目、插件实例、贡献和语言，读取前后检查授权。取消、撤权和实例更换后不交回旧结果。页面在隔离框里绘制，普通业务操作仍走插件声明的动作或路由。
 
 `host.workspaces.add(path)` 在宿主显示插件、项目与路径，真实确认后关联到当前项目（默认可读写）；`host.workspaces.setReadWrite(id)` 在宿主显示插件、项目与这个文件夹的名字（宿主自己读，不用页面给的），真实确认后把当前项目已有的这个文件夹改成可读写，用在「这个目录设为只读」（`projects.directory_read_only`）拒绝旁的「改成可读写」按钮上。宿主按确认框读到的目录版本提交（`setReadWrite` 与 `readInstructions` 都是）：人点确认前目录在别处改过，就以 409 和一句提示拒绝、什么都不改，页面再调一次即按最新目录重新问。页面看哪个目录是页面自己的状态，项目不再记浏览目录，没有 `select`（[shared-sources-and-surfaces](../../specs/shared-sources-and-surfaces/spec.md) §3）。页面须有 `workspace:read`，不能通过普通请求伪造确认、项目或通用设置权限；隐藏取消尚未完成的关联或设置。
 

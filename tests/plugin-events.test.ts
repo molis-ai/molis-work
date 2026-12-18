@@ -18,7 +18,7 @@ import type {
   PluginStartContext,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PluginEventError } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { buildEventContract, MemoryPluginEventsRepository, PluginEventBus, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
@@ -36,7 +36,7 @@ interface SubscribeSpec {
   from: string[];
 }
 
-function view(pluginId: string): UiContribution {
+function view(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -44,7 +44,6 @@ function view(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 

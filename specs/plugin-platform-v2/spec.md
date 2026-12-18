@@ -60,7 +60,7 @@ Goal 事件协议、Artifact 版本语义、Module 事实所有权、MCP 工具�
 - 不做工作流图编辑器、插件间自动编排。
 - 不改 Goal 事件协议、MCP 工具 schema、Artifact 版本与 scope 语义。
 - 不把 Review/审批权交给插件：副作用审批始终归宿主。
-- 不引入 React 到 Workbench；Coding UI 用现有服务端渲染 + 客户端脚本体系。
+- 不引入 React 到 Workbench。Coding UI 的首屏与更新随 [129-2](../post-anticorruption-roadmap/reference/batches/129.md) 统一放在浏览器隔离框。
 - 不做 Team Server 上的 Plugin Host（`apps/server` 仍是 `absent`）。
 
 ## 使用场景
@@ -108,8 +108,7 @@ FlyLeaf 投递的是内存快照，重启只能靠 retain/restore 手工恢复�
 
 ### D4 视图 / 命令 / 路由全部声明化
 
-- **视图**：`slot` 取 `navigator | stage | settings`，对应 Workbench 现有的三处真实区域：240px 目录栏、带标签页的主工作区、全局设置目录。渲染机制仍是现有 `UiContribution.render(request) => string`，v2 只增加**位置声明**，不改渲染契约。
-  初稿还写了 `inspector`，但工作台当前是 `48px 图标栏 + 240px 目录栏 + 主工作区` 三栏，没有右侧检视区。先不声明一个无处安放的位置；将来真加右栏时，manifest 补一个 slot 即可。
+- **视图**。v2 引入位置声明。后续增加了个人区入口和侧栏，现有 `slot` 为 `navigator`、`stage`、`settings`、`island`、`side`。插件页面按 [129-2](../post-anticorruption-roadmap/reference/batches/129.md) 使用描述与浏览器模块。
 - **命令**：进全局命令菜单与内容动作，`input_kinds` 沿用 FlyLeaf 的 `current | object | agent-session | artifacts`。
 - **路由**：manifest 声明 `{route_id, method, path, permission}`，宿主统一挂到 `/api/plugins/<plugin_id>/<path>`。迁移期为七个内置插件保留旧路径别名，别名表随迁移逐个删除。
 

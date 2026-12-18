@@ -40,7 +40,7 @@ const initialState = (): PptState => ({
 
 const notInstalled = (name: string) => () => { throw new Error(`PPT page: ${name} is not installed`); };
 
-/** The page the parts share: what the server drew, the state, the requests. The parts install their operations on it. */
+/** Page modules share the mounted elements, state and requests. */
 export function createPage(host: PptHost, bench: HTMLElement): PptPage {
   const readText = uiText.text, el = elementsOf(bench), s = initialState();
   const page: PptPage = {

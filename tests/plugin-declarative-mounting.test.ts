@@ -9,7 +9,7 @@ import type {
   PluginManifest,
   PluginRouteResponse,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   PLUGIN_ROUTE_PREFIX,
   PluginRouteRouter,
@@ -23,7 +23,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const GOALS = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
-function view(pluginId: string, viewId: string): UiContribution {
+function view(pluginId: string, viewId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.${viewId}`,
@@ -31,7 +31,6 @@ function view(pluginId: string, viewId: string): UiContribution {
       label: viewId,
       slots: [],
     },
-    render: () => `<section data-view="${viewId}"></section>`,
   };
 }
 

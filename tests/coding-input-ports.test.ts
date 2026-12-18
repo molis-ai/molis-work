@@ -8,7 +8,7 @@ import test from "node:test";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { CODING_PLUGIN_ID, CODING_UI_CONTRIBUTION_ID, codingManifest, type CodingCharacterChoice, type CodingUiHostModel } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, codingManifest, type CodingCharacterChoice } from "@molis-ai/molis-work-plugin-coding";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
@@ -16,6 +16,7 @@ import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { PluginDefinition, PluginManifest, PluginModelClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { codingFirstPaint } from "./coding-page.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 import { noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
@@ -49,13 +50,14 @@ function modelReader() {
   return { definition, model: () => client ?? assert.fail("the plugin was given no services.model") };
 }
 
-type DirectoryView = { descriptor: { contribution_id: string }; render(request: { surface: string; model: CodingUiHostModel }): string };
-/** The session list Coding draws at once in its page's left column, as the Host asks for the page (apps/local-host coding-surface.ts). */
-function directoryHtml(platform: { supervisor: { contribution(pluginId: string): unknown } }): string {
-  const views = (platform.supervisor.contribution(CODING_PLUGIN_ID) as { views?: DirectoryView[] } | null)?.views ?? [];
-  const view = views.find(entry => entry.descriptor.contribution_id === CODING_UI_CONTRIBUTION_ID) ?? assert.fail("Coding registers its page");
-  return view.render({ surface: "workbench", model: { route_prefix: "",
-    primitives: { escape: value => String(value), icon: () => "", text: value => value, formatDate: value => value.slice(0, 10) } } });
+/** Ask the running instance for its directory and paint it with the shipped page module. */
+async function directoryHtml({ service }: Awaited<ReturnType<typeof codingSdkRuntime>>): Promise<string> {
+  const stage = codingManifest.ui.views!.find(view => view.stage_data)!.stage_data!;
+  const data = await service.invoke({
+    actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: ["artifact:read"],
+  }, { capability_id: stage.action }, {});
+  return codingFirstPaint(DEMO_PROJECT_ID, data);
 }
 const until = async (done: () => boolean, ms = 5_000) => { for (const end = Date.now() + ms; !done() && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50)); assert.ok(done(), "the awaited step happened"); };
 
@@ -114,15 +116,15 @@ test("W5-01-CODING-26 SYS-15-Q1 SYS-15-Q2 a Goal title is read without persisten
   } }) }), titles: Record<string, string> = { g1: "让首次使用不再卡住" }, seen: ActionCallContext[] = [];
   fakeGoalDirectory({ registry: s.service }, () => titles, 100, seen);
   await s.sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: "with-goal", title: "带目标的会话", runtime_id: "prologue", goal_id: "g1", at });
-  // The directory is drawn at once and cannot wait for an action: before any read it shows the Goal's id.
-  assert.doesNotMatch(directoryHtml(s.platform), /让首次使用不再卡住/);
-  assert.match(directoryHtml(s.platform), /g1/);
+  // The first directory snapshot only knows the Goal id until Coding reads its title.
+  assert.doesNotMatch(await directoryHtml(s), /让首次使用不再卡住/);
+  assert.match(await directoryHtml(s), /g1/);
   // The page asks coding.state as it opens; that reads the title from Goals as the plugin audience, with Coding's own grants.
   const state = await callOf(s.call)("/state");
   assert.equal(state.status, 200, JSON.stringify(state.body));
   assert.equal(state.body.sessions.find(session => session.session_id === "with-goal")?.goal_title, "让首次使用不再卡住");
   assert.ok(seen.length >= 1 && seen.every(caller => caller.audience === "plugin" && caller.host_plugin?.plugin_id === CODING_PLUGIN_ID), "Goals answered Coding as a plugin");
-  assert.match(directoryHtml(s.platform), /让首次使用不再卡住/);
+  assert.match(await directoryHtml(s), /让首次使用不再卡住/);
   assert.equal(services!.storage!.get("goal-title:g1"), null, "the query changes no persistent title while observation is held");
   release.resolve();
   await until(() => services!.storage!.get("goal-title:g1") === titles.g1, 10_000);
@@ -130,7 +132,7 @@ test("W5-01-CODING-26 SYS-15-Q1 SYS-15-Q2 a Goal title is read without persisten
   delete titles.g1;
   assert.equal((await callOf(s.call)("/state")).body.sessions.find(session => session.session_id === "with-goal")?.goal_title, "让首次使用不再卡住");
   await s.platform.supervisor.restart(CODING_PLUGIN_ID);
-  assert.match(directoryHtml(s.platform), /让首次使用不再卡住/);
+  assert.match(await directoryHtml(s), /让首次使用不再卡住/);
 });
 
 test("W5-01-CODING-27 a Goal the directory does not list (archived or discarded) is read by its id through Goals' contract action, once", { timeout: 60_000 }, async t => {

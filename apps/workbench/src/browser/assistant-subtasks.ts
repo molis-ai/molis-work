@@ -1,5 +1,5 @@
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { answerablePhase, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions, type SubtaskConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -73,6 +73,7 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     const drafts = pageDraftStore("molis-plugin-page:native-assistant:" + base + ":drafts", assert);
     const reviews = assistantSubtaskReviews({ ...factories, api, sdkPath, work: input.reviews, refresh: () => { void handle.refresh(); } });
     const questions = createSubtaskQuestions({ drafts, text: subtaskText,
+      render: (question: AgentPendingQuestion & { html?: string }) => question.html,
       refresh: target => { if (current === target) page.handle?.refresh(); },
       draft: (target, binding, question) => kind(target) === "work" ? assistantWorkQuestionDraft(api, target, binding, question) : undefined,
       interaction: (root, options) => input.interaction(root, { references: async (source, query) => {

@@ -174,7 +174,6 @@ export { readKeptPackage } from "./plugin-package.js";
 
 export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
-export { installedStageSection } from "./workbench-renderer.js";
 export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
 export { sourceAccountClientFor } from "./connectors/access.js";
 export { createConnectorSourcePort } from "./plugin-source-pull-service.js";
@@ -292,7 +291,7 @@ export { QUESTION_CARD_TYPES, hostReferenceKinds, pluginReferenceKinds, projectR
 export { referenceKindsPort } from "./agent-reference-kinds.js";
 export { agentReviewActions, agentReviewProvider, handleAgentReviewHttp, handleUnscopedAgentReviews, type AgentReviewHttpPorts } from "./agent-review-http.js";
 export { commandTierActions, type CommandTierState } from "./command-tier-entry.js";
-export { captureRuntimeStageOwner, renderProjectRuntimeStages, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
+export { captureRuntimeStageOwner, renderProjectRuntimeStages } from "./project-plugin-stages.js";
 export { rereadSurfaceFallback } from "./surface-home-open.js";
 export { handleProjectPluginHttp, type ProjectPluginHttpPorts } from "./project-plugin-http.js";
 export { handlePluginTrustHttp } from "./plugin-trust-http.js";
@@ -506,7 +505,7 @@ export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptio
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
 // A project's installed packages as pages and calls (47-1: the platform's).
-export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, installedPluginStages, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
+export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";

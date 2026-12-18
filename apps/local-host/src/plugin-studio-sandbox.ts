@@ -33,7 +33,6 @@ import { homeExtensionHost } from "./extension-host/home-extension-host.js";
 import { codePackageDefinition, installedLocalePacks } from "./installed-code-definition.js";
 import type { InstalledRelease } from "./installed-release.js";
 import { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
-import { runWithPluginText } from "./web-locale.js";
 import { pluginRefusalWords, readWorkbenchText } from "./ui-error-words.js";
 import { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 
@@ -466,7 +465,7 @@ class StudioSandbox implements StudioSandboxPort {
       const services: Record<string, unknown> = {};
       if (grants.includes("ui:register")) {
         const ui = createPluginUiClient(new UiHost(), context, manifest, { invalidate: target => { if (current.active) current.invalidated.push(target ?? null); },
-          active: () => current.active, draw: draw => runWithPluginText(context, draw) });
+          active: () => current.active });
         services.ui = ui.client;
         releases.push(() => ui.dispose());
       }

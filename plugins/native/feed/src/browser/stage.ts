@@ -2,6 +2,7 @@ import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
 import type { FeedPage } from "./factory.js";
+import { feedDetail } from "./refresh.js";
 import { feedFocusReplacement } from "./focus.js";
 
 const uiText = globalThis.t;
@@ -106,10 +107,10 @@ export function feedStage(page: FeedPage) {
         const lifetime = AbortSignal.any([controller.signal, signal, page.signal()]);
         const input: Record<string, string> = { page_size: String(more ? FEED_PAGE_SIZE : materialDepth) };
         if (more) input.cursor = more;
-        const html = await host.view.readDocument({ object: { id: itemId, surface: "persisted-detail" }, input, signal: lifetime });
+        const reply = await host.view.readData({ object: { id: itemId, surface: "persisted-detail" }, input, signal: lifetime });
         lifetime.throwIfAborted(); check();
         if (selected !== id || detailRequest !== controller) return;
-        detail = new DOMParser().parseFromString(html, "text/html").querySelector<HTMLElement>(detailOf(id));
+        detail = new DOMParser().parseFromString(feedDetail(host, reply), "text/html").querySelector<HTMLElement>(detailOf(id));
         if (!detail) throw new Error(uiText.text("feed.stage.item-detail-response-incomplete"));
         if (more && kept?.detail) {
           const loaded = [...kept.detail.querySelectorAll(".feed-materials > ul > li")];

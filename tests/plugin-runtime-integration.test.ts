@@ -22,7 +22,7 @@ import type {
   PluginStartContext,
   PluginUpstreamReadyInputs,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { SourcesModule } from "@molis-ai/molis-work-plugin-feed/store";
 import { ListenerHost } from "@molis-ai/molis-work-plugin-feed/store";
@@ -279,7 +279,7 @@ test("installation generations survive restart but change on same-millisecond re
 
 const PROBE_PERMISSION = "network:probe";
 
-function probeView(pluginId: string): UiContribution {
+function probeView(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -287,7 +287,6 @@ function probeView(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 

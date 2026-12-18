@@ -16,7 +16,7 @@ import type { Chain, InstanceAnswer, SaveAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** Everything the person presses on the page, by the `data-wf-*` attribute the server drew on it. */
+/** Dispatch controls by their `data-wf-*` attributes. */
 export function wireClicks(page: WorkflowsPage) {
   const { root, pop, ui, view, dlg } = page;
   root.addEventListener("click", async (event) => {

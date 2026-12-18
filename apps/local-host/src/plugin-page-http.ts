@@ -1,8 +1,5 @@
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { buildRegistration } from "./plugin-registry.js";
-import { hasStoredPackage } from "./installed-release.js";
-import { runningInstallationMatches, sameInstalledRelease } from "./installed-stage-identity.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { pageMountSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
@@ -12,7 +9,7 @@ import type { WebRequestContext } from "./web-route-table.js";
 import { followPluginRun } from "./plugin-run-stream.js";
 import { followPluginBoard } from "./plugin-board-stream.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
-import { runtimeSideView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
+import { runtimePanelView, runtimeStageOwner, stageEntryFor } from "./project-plugin-stages.js";
 import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
@@ -63,45 +60,23 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
     }
     const state = project && await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id));
     const platform = state && projectPluginPlatform(state, pluginId);
-    const active = platform?.supervisor.activeInstance(pluginId);
-    const source = active?.source?.();
-    const record = active && platform?.runtime.get(active.install_id);
-    if (!project || !platform || !source || !record || source.manifest.plugin_uuid !== pluginId || !runningInstallationMatches(record, source)) throw new ActionError("actions.forbidden", "Settings installation is unavailable", { text_key: "workbench.plugin-page.error.settings-unavailable" });
-    const manifest = source.manifest;
-    const entry = !hasStoredPackage(record) && buildRegistration(manifest);
-    const settingsView = (manifest.ui.views ?? []).find(view => view.slot === "settings"
-      && (view.contribution_id ?? manifest.plugin_uuid + "." + view.view_id) === contribution_id);
-    if (entry) {
-      const contribution = entry.workbench?.contributions.find(item => item.descriptor.contribution_id === contribution_id
-        && item.descriptor.kind === "settings-page"
-        && item.descriptor.surfaces?.some(candidate => candidate.surface_id === surface && candidate.target_slot_id === "workbench.settings"));
-      if (!contribution) throw new ActionError("actions.forbidden", "Settings contribution is unavailable", { text_key: "workbench.plugin-page.error.settings-unavailable" });
-    } else {
-      const liveContribution = active.contribution;
-      const liveMatch = liveContribution?.views?.some(item =>
-        item.descriptor.contribution_id === contribution_id
-        && item.descriptor.surfaces?.some(candidate => candidate.surface_id === surface && candidate.target_slot_id === "workbench.settings"));
-      const manifestMatch = Boolean(settingsView && typeof surface === "string" && (surface === settingsView.view_id || surface === "settings"));
-      if (!liveMatch && !manifestMatch) throw new ActionError("actions.forbidden", "Settings contribution is unavailable", { text_key: "workbench.plugin-page.error.settings-unavailable" });
-    }
-    return {
-      view_id: settingsView?.view_id,
-      install_id: record.install_id,
-      installation_generation: record.installation_generation,
-      project_id: project.project_id,
-      assertCurrent: () => {
-        const current = platform.runtime.get(record.install_id), producer = active.source?.();
-        if (!active.active() || !producer || !sameInstalledRelease(record, current) || !runningInstallationMatches(current, producer)) {
-          throw new ActionError("actions.provider_changed", "Settings provider changed", { text_key: "workbench.plugin-page.error.changed" });
-        }
-      },
-    };
+    const manifest = platform?.supervisor.manifest(pluginId);
+    const settings = manifest?.ui.views?.find(view => view.slot === "settings"
+      && (view.contribution_id ?? pluginId + "." + view.view_id) === contribution_id);
+    const selection = manifest && settings && runtimePanelView(platform, { manifest }, "settings", settings.view_id);
+    if (!selection || !project || !settings || selection.mount.surface !== surface)
+      throw new ActionError("actions.forbidden", "Settings installation is unavailable", { text_key: "workbench.plugin-page.error.settings-unavailable" });
+    const { owner } = selection;
+    if (body.producer !== undefined && body.producer !== owner.producer)
+      throw new ActionError("actions.provider_changed", "Settings provider changed", { text_key: "workbench.plugin-page.error.changed" });
+    return { view_id: settings.view_id, install_id: owner.install_id, installation_generation: owner.installation_generation,
+      project_id: project.project_id, assertCurrent: owner.assertCurrent };
   }
   const state = project ? await localHost.withProject(project, runtime => runningProjectPluginState(runtime.store, project.project_id)) : null;
   const platform = state && projectPluginPlatform(state, pluginId);
   const stage = state && stageEntryFor(state, pluginId);
   const side = stage && target_slot_id === "workbench.side" && typeof body.view_id === "string"
-    ? runtimeSideView(platform, stage, body.view_id) : undefined;
+    ? runtimePanelView(platform, stage, "side", body.view_id) : undefined;
   const owner = target_slot_id === "workbench.side" ? side?.owner : state && stage && runtimeStageOwner(state, stage).owner;
   if (side && side.mount.surface !== surface) throw new ActionError("actions.forbidden", "Stage mount no longer matches the active view", { text_key: "workbench.plugin-page.error.unavailable" });
   const mounted = owner?.view.descriptor.surfaces?.find(item => item.surface_id === surface && item.target_slot_id === target_slot_id);

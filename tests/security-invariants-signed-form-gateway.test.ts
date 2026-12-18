@@ -20,7 +20,7 @@ export default {
     const { storage, actions } = context.services;
     const read = () => JSON.parse(storage.get("notes") ?? "[]");
     return { views: [{ descriptor: { contribution_id: ${JSON.stringify(PACKAGE_PLUGIN_ID + ".notes")}, kind: "embedded", label: "Notes",
-      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => "<section>Notes</section>" }], actions: [
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] } }], actions: [
       { capability_id: LIST, version: 1, handle: () => read() },
       { capability_id: ADD, version: 1, handle: async (_caller, input) => {
         if (input.text === "unconsumed") await actions.invoke(${JSON.stringify(unconsumed)}, null);

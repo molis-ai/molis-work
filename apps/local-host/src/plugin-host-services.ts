@@ -31,7 +31,7 @@ import {
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { commandFromPluginPage, isRoutedControl, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, outsidePluginAction, platformClient, platformRefusal, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
 import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
@@ -57,9 +57,7 @@ import { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
-import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
-import type { PluginContribution } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { runWithPluginText } from "./web-locale.js";
+import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { installedLocalePacks } from "./installed-code-definition.js";
 
 /** What the executor keeps of one started Plugin until it stops. */
@@ -101,7 +99,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
       }
-    }, active: () => active, draw: draw => runWithPluginText(context, draw) });
+    }, active: () => active });
   let disposeArtifacts = () => {};
   let library: OpenedPluginDatabase | undefined;
   let background: ReturnType<typeof pluginBackgroundFor>, agents: ReturnType<typeof pluginAgentsFor>;
@@ -251,28 +249,6 @@ export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePa
   installHostUiText();
   if (reader.owner !== definition.manifest.plugin_uuid) throw new Error("Locale owner does not match the running plugin");
   return registerPluginText(reader, { activation, t: !declaresOnly(definition.manifest) });
-}
-
-const producingView = new WeakMap<import("@molis-ai/molis-work-contracts/platform/ui").UiPageContribution, PluginInstance>();
-
-/** A platform page drawing one of these views uses the very same activation as render. */
-export function pluginViewText(view: import("@molis-ai/molis-work-contracts/platform/ui").UiPageContribution) {
-  const activation = producingView.get(view);
-  return activation && pluginActivationOpen(activation) ? pluginTextReader(activation) : null;
-}
-
-/** Views returned by start() have the same activation boundary as those registered through services.ui. */
-export function pluginTextViews(contribution: PluginContribution, activation: PluginInstance): PluginContribution {
-  if (!contribution.views?.length) return contribution;
-  return { ...contribution, views: contribution.views.map(view => {
-    const render = view.render;
-    const bound = !render ? { descriptor: view.descriptor } : { ...view, render(request: Parameters<typeof render>[0]) {
-      if (!pluginActivationOpen(activation)) throw platformRefusal(new ActionError("actions.forbidden", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
-      return runWithPluginText(activation, () => render.call(view, request));
-    } };
-    producingView.set(bound, activation);
-    return bound;
-  }) };
 }
 
 /**

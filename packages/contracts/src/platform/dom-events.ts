@@ -333,7 +333,7 @@ export const DOM_EVENTS = [
   {
     name: "molis-work:record-selected", kind: "request", owner: "tab-workspace", on: "document",
     detail: "{ plugin, itemId, title? }",
-    summary: "The selected record inside a shell-rendered plugin surface changed; the active item tab follows the selection.",
+    summary: "The plugin frame reported a selection change. The active item tab follows it.",
   },
   {
     name: "molis-work:refresh-artifact-pane", kind: "request", owner: "tab-workspace", on: "element", bubbles: true,

@@ -5,7 +5,7 @@ import { HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD } from "./continuation.
 import { personalSupplement, roundTaskText, type CodingRunView } from "./rounds.js";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingRefusalText } from "./words.js";
-import { activeLeafSteps } from "./recovery-parts.js";
+import { activeLeafSteps } from "./active-steps.js";
 
 /**
  * Carrying a long session forward once its history no longer fits.

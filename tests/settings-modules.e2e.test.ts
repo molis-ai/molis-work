@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
+import { pageText } from "./fixtures/page-text.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 test("settings modules bind once, retry sync and history reads, and reopen capabilities after a failed download", async (t) => {
@@ -161,4 +164,121 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
   } finally {
     await browser.close();
   }
+});
+
+test("an idle settings overview needs neither a plugin module nor a grant, then a project opens a real editor", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const owner = builtinPluginUuid("coding");
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const surface = `[data-settings-surface="${owner}"]`;
+    const frame = await pluginFrameBrowser(t, driver, owner, undefined, surface + " iframe[data-plugin-frame]");
+    const loaded: string[] = [];
+    await page.command("Network.enable");
+    browser.on("Network.requestWillBeSent", event => {
+      const path = new URL((event.request as { url: string }).url).pathname;
+      if (path.endsWith("/api/host/plugin-pages") || path.endsWith(".mjs")) loaded.push(path);
+    });
+    const url = home.origin + "/settings/" + owner;
+    await page.command("Page.navigate", { url });
+    await frame.waitFor("document.querySelector('h1')?.textContent.includes('Coding') && !document.body.hidden");
+    assert.ok(await frame.evaluate("document.querySelectorAll('.mw-settings-section').length >= 2"));
+    const words = pageText("zh", "coding");
+    const hints = await frame.evaluate<Record<string, string>>(`Object.fromEntries(Array.from(
+      document.querySelectorAll('.mw-setting-row__copy'), row => [row.querySelector('strong').textContent, row.querySelector('span')?.textContent]))`);
+    assert.equal(hints[words("coding.role.builder")], words("coding.settings.execution.command"));
+    assert.equal(hints[words("coding.role.writer")], words("coding.settings.execution.text-edit"));
+    assert.equal(hints[words("coding.role.reader")], words("coding.settings.execution.read-only"));
+    assert.equal(await frame.evaluate("!!document.querySelector('form, [data-coding-mcp-settings]')"), false);
+    const grant = `document.querySelector('${surface}')?.dataset.pluginPage`;
+    assert.equal(await page.evaluate(`!!${grant}`), false);
+    assert.deepEqual(loaded, []);
+    const project = await home.createProject("A <em>literal</em> project", [owner]);
+    await page.command("Page.navigate", { url: url + "?project=" + encodeURIComponent(project.project_id) });
+    await frame.waitFor("document.querySelector('[data-coding-mcp-settings] input[name=label]')?.checkVisibility()");
+    assert.ok(await page.evaluate(grant));
+    const ownSheet = `[...document.styleSheets].some(sheet => sheet.href?.endsWith('/assets/molis-work-plugins/${owner}.css'))`;
+    assert.equal(await frame.evaluate(ownSheet), true);
+    assert.equal(await page.evaluate(ownSheet), false);
+    assert.equal(await frame.evaluate("!!document.querySelector('[data-coding-project-line] em')"), false);
+    assert.ok(await frame.evaluate("document.querySelector('[data-coding-project-line]').textContent.includes('<em>literal</em>')"));
+    assert.equal(await frame.evaluate("getComputedStyle(document.querySelector('[data-ui-client-root]')).backgroundColor"), "rgba(0, 0, 0, 0)");
+    await frame.click("[data-coding-mcp-settings] input[name=label]");
+    await page.command("Input.insertText", { text: "Example" });
+    assert.equal(await frame.evaluate("document.activeElement.value"), "Example");
+  } finally { await browser.close(); }
+});
+
+test("a plugin page can change the selected settings project inside the workbench", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const owner = builtinPluginUuid("coding");
+  const first = await home.createProject("Violet", [owner]);
+  const other = await home.createProject("Marigold", [owner]);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const surface = `[data-settings-surface="${owner}"]`;
+    const frame = await pluginFrameBrowser(t, driver, owner, undefined, surface + " iframe[data-plugin-frame]");
+    const projectLine = "document.querySelector('[data-coding-project-line]')?.innerText";
+    // The link replaces its own frame. Wait for the destination, since the source document is gone after release.
+    const follow = async (selector: string) => {
+      const point = { ...await frame.point(selector), button: "left", clickCount: 1 };
+      await page.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point });
+      await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point });
+    };
+    const settings = "/settings/" + owner;
+    const prefix = "/projects/" + first.project_id + "/";
+    await page.command("Page.navigate", { url: home.origin + prefix + "?settingsPath=" + encodeURIComponent(settings) });
+    await frame.waitFor(`${projectLine}?.includes("Violet")`);
+    await follow(`[data-coding-mcp-settings] a[href="${settings}"]`);
+    const choice = `a[href="${settings}?project=${encodeURIComponent(other.project_id)}"]`;
+    await frame.waitFor(`document.querySelector('${choice}')?.checkVisibility()`);
+    await follow(choice);
+    await frame.waitFor(`${projectLine}?.includes("Marigold")`);
+    assert.equal(await page.evaluate("location.pathname"), prefix);
+  } finally { await browser.close(); }
+});
+
+test("RAC-763 RAC-768 Shelf settings load their sheet only in their frame, directly and in a project", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const project = await home.createProject("Shelf settings");
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    await page.command("Page.enable");
+    const surface = `[data-settings-surface="${SHELF_PLUGIN_ID}"]`;
+    const frame = await pluginFrameBrowser(t, driver, SHELF_PLUGIN_ID, undefined, surface + " iframe[data-plugin-frame]");
+    const sheet = `[...document.styleSheets].some(sheet => sheet.href?.endsWith('/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css'))`;
+    const wheel = "document.querySelector('[data-shelf-drop-wheel]')";
+    const visit = async (prefix: string) => {
+      const loaded = browser.event("Page.loadEventFired");
+      await page.command("Page.navigate", { url: home.origin + prefix + "/settings/" + SHELF_PLUGIN_ID });
+      await loaded;
+      await frame.waitFor(wheel + " && !document.body.hidden");
+      await frame.clientReady();
+      assert.equal(await frame.evaluate(sheet), true);
+      const scripts = await frame.evaluate<string[]>("performance.getEntriesByType('resource').map(r => new URL(r.name).pathname)");
+      assert.ok(scripts.includes(`/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.js`));
+      assert.ok(!scripts.includes("/desktop/pty-client.js"), "RAC-716 Shelf does not preload the terminal renderer");
+      assert.equal(await page.evaluate(sheet), false);
+      return frame.evaluate<boolean>(wheel + ".checked");
+    };
+    const before = await visit("");
+    await frame.click("[data-shelf-drop-wheel]");
+    await frame.waitFor(wheel + ".checked !== " + before + " && !" + wheel + ".disabled");
+    assert.equal(await visit("/projects/" + project.project_id), !before);
+  } finally { await browser.close(); }
 });

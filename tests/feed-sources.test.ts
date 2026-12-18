@@ -22,7 +22,8 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedSourceScheduler } from "./fixtures/feed-library.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { readFeedFrame } from "./workbench-renderer-fixture.js";
+import { renderSourceWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { decideMissedPull, feedRunsOverview } from "@molis-ai/molis-work-plugin-feed";
 
 test("public Feed sources register offline, replay terminal sync, and roll back failed commits", async () => {
@@ -640,17 +641,15 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
         body: body == null ? undefined : JSON.stringify(body),
       });
     };
-    const ownerDocument = (html: string, marker = "data-feed-workbench") => {
-      const documents = pluginDocuments(html).filter(document => document.includes(marker));
-      assert.equal(documents.length, 1, `the page carries one actual ${marker} owner document`);
-      return documents[0]!;
-    };
-    const hostPage = await (await fetch(`${origin}${prefix}/`)).text();
-    const page = ownerDocument(hostPage);
+    const homePage = await fetch(`${origin}${prefix}/`);
+    assert.equal(homePage.status, 200);
+    assert.ok((await homePage.text()).includes(`data-work-surface="${builtinPluginUuid("feed")}"`));
+    const stage = () => fetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`);
+    const page = await readFeedFrame(await stage(), prefix);
     assert.match(page, /data-feed-sources-dialog/);
     assert.match(page, /id="feed-source-dialog-title">添加来源/);
     assert.match(page, /<select data-source-config-field="scope">[\s\S]*value="in:inbox is:unread" selected[\s\S]*value="is:starred"/);
-    assert.match(ownerDocument(hostPage, "data-source-workbench"), /首次同步和增量同步都会执行同一范围；不做完整邮箱回填。/);
+    assert.match(await readFeedFrame(await stage(), prefix, renderSourceWorkbench), /首次同步和增量同步都会执行同一范围；不做完整邮箱回填。/);
     assert.match(page, /打开外部连接/);
     assert.match(page, /在「设置 › 外部连接」授权 Gmail 后创建来源，再在来源设置里为它选邮箱账号。/);
     // RAC-2667 (T-121): an account source's settings name the plugin, the slot and the record, never an account or an installation; the
@@ -672,7 +671,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
 
     const definition = listTestFeedSourceCatalog()[0]!;
     const registered = await mutate("/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/sources", "POST", { kind: "configured", integration_id: "custom-rss", preset_id: definition.id, values: {} });
-    assert.equal(registered.status, 201);
+    assert.equal(registered.status, 201, registered.ok ? undefined : await registered.text());
     const registeredBody = await registered.json() as { source: { source_id: string; sync_kind: string } };
     assert.equal(registeredBody.source.sync_kind, "public_source");
 
@@ -703,12 +702,11 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.equal(scheduledSource.enabled, false, "saving a schedule does not resume the paused source");
     assert.equal(scheduledSource.status, "paused");
 
-    const updatedHostPage = await (await fetch(`${origin}${prefix}/`)).text();
-    const feedPage = ownerDocument(updatedHostPage);
+    const feedPage = await readFeedFrame(await stage(), prefix);
     assert.match(feedPage, new RegExp(`data-feed-task="${registeredBody.source.source_id}"`));
     assert.match(feedPage, new RegExp(`data-feed-task-config="${registeredBody.source.source_id}"`));
     assert.match(feedPage, new RegExp(`data-feed-source-toggle="${registeredBody.source.source_id}" data-feed-source-enabled="false"`));
-    const realPage = ownerDocument(updatedHostPage, "data-source-workbench");
+    const realPage = await readFeedFrame(await stage(), prefix, renderSourceWorkbench);
     assert.match(realPage, new RegExp(`data-real-source-id="${registeredBody.source.source_id}"`));
     assert.match(realPage, /data-source-config-save/);
     assert.match(realPage, /首次拉取后验证 Feed 并记录条件请求/);
@@ -724,8 +722,10 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
       connector_auth: { github: { bound: boolean } };
     };
     assert.equal(feed.connector_auth.github.bound, true);
-    // Feed's own stage reads the instance vocabulary (S-97); the page carries that owner result.
-    assert.ok(((await (await fetch(`${origin}${prefix}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0);
+    // Feed's declared stage returns the current instance vocabulary (S-97).
+    const pageReply = await stage();
+    assert.equal(pageReply.status, 200);
+    assert.ok((await pageReply.json()).page.data.source_catalog.length > 0);
     assert.equal(feed.sources.some((source) => source.kind === "github"), false, "a connection alone adds no Feed source");
     assert.equal(JSON.stringify(feed).includes("github-test-token-12345"), false);
 

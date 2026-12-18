@@ -573,11 +573,10 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
   ${ASSIST} .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
   /* Copy and 「…」 under a reply, side by side; the menu opens under its key (63-2b: 存成一道题). */
-  ${ASSIST} .assistant-reply-keys { display: flex; gap: 4px; align-self: flex-start; margin: -6px 0 0 -6px; }
-  ${ASSIST} .assistant-reply-keys .assistant-copy { margin: 0; }
+  ${ASSIST} .assistant-reply-keys { display: flex; gap: 4px; }
   ${ASSIST} .assistant-reply-more { position: relative; display: inline-flex; }
   ${ASSIST} .assistant-reply-more:has([aria-expanded=true]) .assistant-copy { opacity: 1; }
-  ${ASSIST} .assistant-reply-menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; display: grid; min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper); box-shadow: var(--shadow-pop, 0 8px 24px rgb(0 0 0 / .14)); }
+  ${ASSIST} .assistant-reply-menu { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; display: grid; min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper); box-shadow: var(--shadow-pop, 0 8px 24px rgb(0 0 0 / .14)); }
   ${ASSIST} .assistant-reply-menu[hidden] { display: none; }
   ${ASSIST} .assistant-reply-menu button { min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-row); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
   ${ASSIST} .assistant-reply-menu button:is(:hover, :focus-visible) { background: var(--nav-hover); }
@@ -593,12 +592,12 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
   ${ASSIST} .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
   ${ASSIST} .assistant-empty[hidden] { display: none; }
-  /* Keep each copy control beside its reply or source list. It retains a
-     full touch target without a separate row between short explanations. */
+  /* Keep the copy and 「…」 controls beside their reply or source list. They retain
+     full touch targets without a separate row between short explanations. */
   ${ASSIST} .assistant-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   ${ASSIST} .assistant-round > * { grid-column: 1 / -1; min-width: 0; }
-  ${ASSIST} .assistant-round > .assistant-copy { grid-column: 2; align-self: end; }
-  ${ASSIST} .assistant-round > :has(+ .assistant-copy) { grid-column: 1; align-self: center; max-width: 100%; }
+  ${ASSIST} .assistant-round > :is(.assistant-copy, .assistant-reply-keys) { grid-column: 2; align-self: end; }
+  ${ASSIST} .assistant-round > :has(+ :is(.assistant-copy, .assistant-reply-keys)) { grid-column: 1; align-self: center; max-width: 100%; }
   ${ASSIST} .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
   ${ASSIST} .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
   ${ASSIST} .assistant-round > .assistant-msg--user[data-fresh] { animation:none }

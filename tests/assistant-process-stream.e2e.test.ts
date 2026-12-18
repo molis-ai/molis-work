@@ -94,12 +94,13 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
   await click(header);
   await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
   const tools = await evaluate(`Array.from(fold.parentElement.querySelectorAll('.assistant-copy'), button => {
-    const action = button.getBoundingClientRect(), words = button.previousElementSibling.getBoundingClientRect();
+    const action = button.getBoundingClientRect(), words = button.closest('.assistant-reply-keys').previousElementSibling.getBoundingClientRect();
     return [button.checkVisibility({ opacityProperty: true }) && button.querySelector('svg')?.getBBox().width > 0 && !!button.ariaLabel,
       action.width >= 44 && action.height >= 44, action.left >= words.right && action.right <= innerWidth,
       action.top < words.bottom && action.bottom > words.top];
   })`);
-  assert.deepEqual(tools, [[true, true, true, true], [true, true, true, true]], "both copy actions fit beside their own text without covering it");
+  // Copy and 「…」 (63-2b) under each of the two replies.
+  assert.deepEqual(tools, Array(4).fill([true, true, true, true]), "both replies' copy and more actions fit beside their own text without covering it");
   await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.copied = text; } })`);
   await click(".assistant-round .assistant-copy");
   await waitFor("window.copied === '本周只统计了新用户。' && document.querySelector('.assistant-copy').dataset.copy === 'done'");

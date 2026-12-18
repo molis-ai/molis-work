@@ -654,17 +654,19 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     // Preserve the last already-submitted unsaved declaration before the child's FIFO flush acknowledgement.
     if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
-    if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
-    if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret, message.claimId); return; }
+    // A cached form waits for the reply to re-enable Save, even if it just left the screen.
     if (message.type === "setting-submit") {
-      if (!editor || !root.isConnected || !visible()) return;
+      if (!editor) return;
       const reply = (result: Extract<FrameDown, { type: "setting-saved" }>["result"]) => {
         if (scope.alive) port.postMessage({ type: "setting-saved", key: message.key, result } satisfies FrameDown);
       };
-      if (!interactionGate.consume(message.credential)) reply({ error: editor.form.invalid });
+      if (transition.preparing || !root.isConnected || !visible()) reply({ error: uiText.text("common.error.cancelled") });
+      else if (!interactionGate.consume(message.credential)) reply({ error: editor.form.invalid });
       else void saveSetting(editor, message, businessScope).then(reply);
       return;
     }
+    if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
+    if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret, message.claimId); return; }
     if (message.type === "shelf-settings-invoke") {
       if (pack.plugin_id === "system.shelf" && settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
         const invoke = (globalThis as typeof globalThis & { __TAURI__?: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke;

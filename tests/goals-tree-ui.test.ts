@@ -187,9 +187,9 @@ test("stage list keeps current, archive and trash collection folds", () => {
   };
   const emptyCollection = buildGoalCollectionModel(emptyModel, undefined, false, false, t.text);
   const empty = renderer.renderGoalStageList(view([]), emptyCollection);
+  assert.doesNotMatch(empty, /data-directory-panel|data-select-goal|data-tree-root/);
   assert.match(empty, /data-goal-collection-fold="current"[^>]*\sopen/);
   assert.match(empty, /还没有目标/);
-  assert.doesNotMatch(empty, /data-directory-panel|data-select-goal/);
   assert.match(empty, /data-goal-collection-fold="archive"/);
   assert.match(empty, /data-goal-collection-fold="trash"/);
   assert.match(empty, /还没有已归档的目标/);

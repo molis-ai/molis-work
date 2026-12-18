@@ -973,8 +973,31 @@ test("a local settings form keeps typed changes across the directory and reports
     })()`);
     assert.equal(await flush(), true);
     await frame.waitFor("!document.body.inert");
+    const apply = "[data-plugin-setting-editor] [type=submit]";
+    const cancelled = await page.evaluate<string>("globalThis.t.text('common.error.cancelled')");
+    let writes = 0;
+    await page.command("Network.enable");
+    t.after(browser.on("Network.requestWillBeSent", (event, session) => {
+      const url = (event as { request: { url: string } }).request.url;
+      if (session === page.sessionId && new URL(url).pathname.endsWith("/api/settings/plugin-entries/write")) writes++;
+    }));
+    // A submit can reach the shell after the form was hidden or an account change started.
+    const expectCancelled = async () => {
+      assert.equal(await frame.evaluate(`(() => {
+        const button = document.querySelector('${apply}');
+        button.form.requestSubmit();
+        return button.disabled;
+      })()`), true);
+      await frame.waitFor(`!document.querySelector('${apply}').disabled`);
+      assert.equal(await frame.evaluate("document.querySelector('[data-plugin-setting-editor] output').textContent"), cancelled);
+      assert.equal(await frame.evaluate(value), draft);
+      assert.equal(writes, 0);
+    };
     await page.click(appearance);
     await page.wait("document.querySelector('[data-ui-language-options]')?.checkVisibility()");
+    await expectCancelled();
+    // The WebView may lack state-preserving DOM moves. The draft still belongs to this frame.
+    await page.evaluate("delete Element.prototype.moveBefore");
     await page.click("[data-cover-close]");
     await page.wait("document.body.dataset.desktopSurface !== 'settings'");
     await page.click("[data-bar-you]");
@@ -982,7 +1005,12 @@ test("a local settings form keeps typed changes across the directory and reports
     await page.wait(`document.querySelector('${menu}')?.checkVisibility()`);
     await page.click(menu);
     await frame.waitFor(value);
+    assert.equal(await frame.frameId(), opened);
     assert.equal(await frame.evaluate(value), draft, "closing and reopening settings retains unsaved input");
+    await page.evaluate("globalThis.molisWorkAccountTransition.prepare('reload')");
+    try { await expectCancelled(); }
+    finally { await page.evaluate("globalThis.molisWorkAccountTransition.resume()"); }
+    await frame.waitFor("!document.body.inert");
     await page.click(appearance);
     await page.wait("document.querySelector('[data-ui-language-options]')?.checkVisibility()");
     const language = await page.evaluate<string>("document.documentElement.lang");
@@ -1010,7 +1038,6 @@ test("a local settings form keeps typed changes across the directory and reports
     };
     const post = Promise.withResolvers<string>();
     const stop = browser.on("Fetch.requestPaused", event => post.resolve(String(event.requestId)));
-    const apply = "[data-plugin-setting-editor] [type=submit]";
     await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/settings/plugin-entries/write" }] });
     try {
       await frame.click(apply);
@@ -1034,6 +1061,7 @@ test("a local settings form keeps typed changes across the directory and reports
     await frame.click(apply);
     const saved = await page.evaluate<string>("globalThis.t.text('workbench.settings.plugin-value-saved')");
     await frame.waitFor("document.querySelector('[data-plugin-setting-editor] output')?.innerText === " + JSON.stringify(saved));
+    assert.equal(writes, 2, "only the failed save and the person's retry reached the write route");
     assert.equal(await flush(), false);
     await frame.click(field);
     await press("Escape");

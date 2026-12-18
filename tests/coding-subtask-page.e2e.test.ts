@@ -8,18 +8,19 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { CODING_BOX, CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 
 // Only the local model's replies are scripted. The SDK creates a child of the actual project session.
 test("129-2 Coding reopens a saved session and returns from its child conversation with the draft intact", { timeout: 150_000 }, async t => {
   const childAnswer = "The release checklist has three steps.";
+  const childResult = childAnswer + "\n\n**Reviewed**<img src=x onerror=bad()>";
   const snippet = 'const  tag = "<review>";';
   let dispatched = false;
   const home = await codingProductHost(t, request => {
     const aside = asideReply(JSON.stringify(request));
     if (aside) return cogniaModelResponse(aside);
     const coordinator = request.tools?.some(tool => tool.name === "dispatch-subagent");
-    if (!coordinator) return cogniaModelResponse(childAnswer);
+    if (!coordinator) return cogniaModelResponse(childResult);
     if (dispatched) return cogniaModelResponse("Build, test and publish.\n\n".repeat(55) + "The checklist was reviewed.\n\n```ts\n" + snippet + "\n```");
     const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
     assert.ok(character);
@@ -67,12 +68,15 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
       "the first full directory refresh must preserve the row the person clicked");
     const open = "[data-coding-subagents-of] [data-coding-child-conversation]";
     await frame.waitFor(`document.querySelector('${open}')?.checkVisibility() && document.querySelector('[data-coding-subagents-of]').textContent.includes(${JSON.stringify(childAnswer)})`, 30_000);
+    const result = "[data-coding-subagents-of] .coding-child-result .coding-turn";
+    assert.equal(await frame.evaluate(`document.querySelector('${result} strong')?.textContent`), "Reviewed");
+    assert.equal(await frame.evaluate(`document.querySelector('${result} img, ${result} [onerror]') === null`), true);
     const id = await frame.evaluate<string>(`document.querySelector('${open}').dataset.codingChildConversation`);
     const child = await home.call<AgentSubagentConversation>(project, sessionPath + "/runs/" + ref.run_id + "/subagents/" + encodeURIComponent(id) + "/conversation");
     assert.equal(child.status, 200, JSON.stringify(child.body));
     assert.equal(child.body.child.subagent_id, id);
     assert.equal(child.body.child.state, "completed");
-    assert.equal(child.body.child.result, childAnswer);
+    assert.equal(child.body.child.result, childResult);
     const block = ".coding-turn pre[data-enriched] code.language-ts";
     await frame.waitFor(`document.querySelector('${block} [class^=tok-]')?.checkVisibility()`);
     assert.equal(await frame.evaluate(`document.querySelector('${block}').textContent`), snippet);

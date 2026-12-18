@@ -514,8 +514,14 @@ test("SEC: C-01 C-02 C-10 S-47 a page read returns neither molis-work-page-sessi
     assert.equal(refused, true, path);
   }
   assert.deepEqual(refusals, [[root, 400], [root + "settings", 400]], "the owner rejects each undeclared input");
-  const result = await goals.evaluate<{ selection: string; text: string }>(`globalThis.__secHost.view.readData({ input: { collection: "archive" } })
-    .then(page => ({ selection: page.data.selection, text: JSON.stringify(page) }))`);
+  const page = await goals.evaluate<{ data: { selection: string } }>(`globalThis.__secHost.view.readData({ input: { collection: "archive" } })`);
+  // Check the original keys and values. JSON serialization escapes the quotes in surface attributes.
+  const pageText = (value: unknown): string => value && typeof value === "object"
+    ? Object.entries(value).map(([key, item]) => key + "\n" + pageText(item)).join("\n")
+    : String(value);
+  const marker = `data-work-surface="${siblingSurfaces[0]}"`;
+  assert.ok(pageText({ data: [{ body: `<section ${marker}></section>` }] }).includes(marker));
+  const result = { selection: page.data.selection, text: pageText(page) };
   assert.equal(result.selection, "archive", "a permitted read returns the owner's actual archive");
   assert.equal(result.text.includes("molis-work-page-session"), false, "shell session meta tag never enters child frame");
   assert.equal(result.text.includes(liveProof), false, "live parent session proof never enters child frame");

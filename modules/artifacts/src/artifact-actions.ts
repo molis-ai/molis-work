@@ -6,10 +6,11 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ARTIFACT_FILE_IMPORT_ACTION, ARTIFACT_SUBJECT_KIND, artifactSubjectId, importedDocumentFile, parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { readArtifactBrowser, readArtifactSelection, exportArtifactVersion, requireArtifactAnalysisRecord, artifactAnalysisContext, artifactVersionPath, importedFileOf, type ArtifactBrowserView } from "./artifact-browser.js";
-import { isOwnerKeptVersion } from "./owner-versions.js";
+import { contentAssetOf, isOwnerKeptVersion } from "./owner-versions.js";
 import { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
 import { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
+import { isLibraryKeptVersion } from "./library-bodies.js";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
@@ -146,7 +147,10 @@ export interface ArtifactActionPorts {
   searchableFields?(artifactTypeId: string, record: ArtifactVersionRecord): readonly string[] | undefined;
   /** A version's text as its type's owner previews it, for a workflow run that starts from it; null when there is none. */
   previewText?(artifact: ArtifactVersionRecord, caller: ActionExecutionContext): Promise<string | null>;
-  /** The JSON content of a version its owner keeps itself (batch 111), read for this caller; refused as any read of it is. */
+  /**
+   * The JSON content of a version whose body is an asset (`contentAssetOf`): one its owner keeps itself (batch 111), or one the 成果库 keeps itself
+   * (111-3b), read for this caller; refused as any read of it is.
+   */
   keptContent?(artifact: ArtifactVersionRecord, caller: ActionCallContext): Promise<unknown>;
   /** Plugin input ports that take the version's type, read from the host's plugin wiring; absent where no plugins run. */
   pluginInputs?(artifact: ArtifactVersionRecord): Promise<ArtifactPluginInput[]>;
@@ -227,10 +231,10 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     bindActionHandler(artifactsActions.subject, async (input, caller) => {
       const reference = parseArtifactSubjectId(input.subject_id);
       if (!reference) throw new ActionError("actions.input_invalid", "Artifact subject lacks a valid version UUID", { text_key: "common.error.invalid" });
-      const artifact = requireArtifactAnalysisRecord(ports.artifacts.query.getArtifactVersion(ports.projectId, reference),
-        { project_id: ports.projectId, reference });
+      const artifact = await withLibraryBody(ports, requireArtifactAnalysisRecord(ports.artifacts.query.getArtifactVersion(ports.projectId, reference),
+        { project_id: ports.projectId, reference }), caller);
       // A version its owner keeps is read as the owner shows it (a document as Markdown), else as its content.
-      const kept = isOwnerKeptVersion(artifact) ? await ports.previewText?.(artifact, caller) ?? JSON.stringify(await keptContentOf(ports, artifact, caller)) : undefined;
+      const kept = isOwnerKeptVersion(artifact) ? await ports.previewText?.(artifact, caller) ?? JSON.stringify(await bodyOf(ports, artifact, caller)) : undefined;
       const scope = { kind: "personal" as const, id: ports.projectId };
       // Edges in this project's ledger name this project or no project (Goals' input bindings name none).
       const currentProject = (project: string | null | undefined) => project == null || project === ports.projectId;
@@ -243,8 +247,8 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     }),
     bindSearchEntriesHandler(artifactsActions.searchEntries, async caller => {
       return Promise.all(newestReadable(ports).map(async (record): Promise<SearchEntry> => {
-        // A version whose owner cannot hand over its content now is still found by its title.
-        const content = isOwnerKeptVersion(record) ? await keptContentOf(ports, record, caller).catch(() => null) : record.payload;
+        // A version whose body cannot be handed over now (its owner's, or the 成果库's own in the store) is still found by its title.
+        const content = contentAssetOf(record) ? await bodyOf(ports, record, caller).catch(() => null) : record.payload;
         const summary = cutHead(payloadText(content, searchText(record.title), searchableFields(ports.searchableFields?.(record.artifact_type_id, record))).join("\n"), 4000);
         // The summary is searched text read out of the payload by rules this build owns, so the revision covers it: an index made by an
         // earlier build, with other rules, reads the entry again instead of keeping its old summary until the next version.
@@ -261,13 +265,15 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     }),
     // The workbench directory: the newest readable version of each 成果, in the project's order; the page itself groups them by type.
     bindDirectoryListHandler(artifactsActions.directory, () => [{ rows: newestReadable(ports).map(record => ({ id: artifactVersionPath(record), title: record.title })) }]),
-    bindActionHandler(artifactsActions.browser, input => {
+    // The one version asked for comes with its body when the 成果库 keeps it in the store, as an inline one does; the list never does.
+    bindActionHandler(artifactsActions.browser, async (input, caller) => {
       ports.refreshKeptVersions?.();
-      return readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types);
+      const view = readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types);
+      return { ...view, selected: await withLibraryBody(ports, view.selected, caller) };
     }),
     bindActionHandler(artifactsActions.read, async (input, caller) => {
       const selection = readArtifactSelection(ports.artifacts.query, ports.projectId, input.reference, input.supported_types);
-      return input.with_content && selection.selected ? { ...selection, selected: await withKeptContent(ports, selection.selected, caller) } : selection;
+      return { ...selection, selected: await (input.with_content ? withKeptContent : withLibraryBody)(ports, selection.selected, caller) };
     }),
     bindActionHandler(artifactsActions.export, async (input, caller) => ({ filename: `artifact-v${exportedVersionNumber(ports.artifacts.query, ports.projectId, input.reference)}.json`, mime: "application/json", content: exportArtifactVersion(await withKeptContent(ports, ports.artifacts.query.getArtifactVersion(ports.projectId, input.reference), caller)) })),
     bindActionHandler(artifactsActions.importFile, (input, caller) => ports.importDocument(input, caller)),
@@ -297,7 +303,8 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         const reference = parseArtifactSubjectId(item_id);
         const record = reference ? ports.artifacts.query.getArtifactVersion(ports.projectId, reference) : null;
         if (!record || record.availability !== "available") throw new ActionError("actions.subject_unavailable", "Artifact version missing or unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
-        const text = await ports.previewText?.(record, caller) ?? importedDocumentFile(record)?.text ?? null;
+        const version = await withLibraryBody(ports, record, caller);
+        const text = await ports.previewText?.(version, caller) ?? importedDocumentFile(version)?.text ?? null;
         return { title: record.title, body: text ?? record.title, url: artifactVersionPath(record), source: "成果库" };
       },
     }),
@@ -309,13 +316,25 @@ function exportedVersionNumber(query: ArtifactsQueryApi, projectId: string, refe
   return query.getArtifactVersion(projectId, reference)?.version ?? reference.version_uuid;
 }
 
-async function keptContentOf(ports: ArtifactActionPorts, record: ArtifactVersionRecord, caller: ActionCallContext): Promise<unknown> {
-  if (!ports.keptContent || record.availability !== "available") throw new ActionError("actions.subject_unavailable", "Owner-kept artifact content unavailable", { text_key: "workbench.artifacts.error.owner-unavailable" });
+/** The body of a version that keeps it as an asset, read for this caller. A body that cannot be read is an error, never empty content. */
+async function bodyOf(ports: ArtifactActionPorts, record: ArtifactVersionRecord, caller: ActionCallContext): Promise<unknown> {
+  if (!ports.keptContent || record.availability !== "available") {
+    throw new ActionError("actions.subject_unavailable", "Artifact body unavailable", { text_key: isOwnerKeptVersion(record) ? "workbench.artifacts.error.owner-unavailable" : "workbench.artifacts.error.version-unavailable" });
+  }
   return ports.keptContent(record, caller);
 }
 
-/** The record with its content, for a version its owner keeps itself; any other already has it. One that is unavailable is answered as it is. */
+/**
+ * The record with its body, for a version the 成果库 keeps in the store itself (batch 111-3b): it reads as an inline one does. Bodies are read
+ * here, at the one version asked for, never by the repository or a list. Any other version, and one that is unavailable, is answered as it is.
+ */
+async function withLibraryBody<R extends ArtifactVersionRecord | null>(ports: ArtifactActionPorts, record: R, caller: ActionCallContext): Promise<R> {
+  if (!record || record.availability !== "available" || !isLibraryKeptVersion(record)) return record;
+  return { ...record, payload: await bodyOf(ports, record, caller) as ArtifactVersionRecord["payload"] };
+}
+
+/** The same, and for a version its owner keeps itself, its JSON content as well; one of another media type is answered as it is. */
 async function withKeptContent<R extends ArtifactVersionRecord | null>(ports: ArtifactActionPorts, record: R, caller: ActionCallContext): Promise<R> {
-  if (!record || !isOwnerKeptVersion(record) || record.availability !== "available" || record.media_type !== "application/json") return record;
-  return { ...record, payload: await keptContentOf(ports, record, caller) as ArtifactVersionRecord["payload"] };
+  if (!record || !isOwnerKeptVersion(record) || record.availability !== "available" || record.media_type !== "application/json") return withLibraryBody(ports, record, caller);
+  return { ...record, payload: await bodyOf(ports, record, caller) as ArtifactVersionRecord["payload"] };
 }

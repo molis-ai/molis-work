@@ -10,7 +10,7 @@ import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactsActions, createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
 import { artifactLinkKinds } from "@molis-ai/molis-work-app-local-host";
-import { requireArtifactAnalysisRecord } from "@molis-ai/molis-work-module-artifacts";
+import { libraryBodyUuid, requireArtifactAnalysisRecord } from "@molis-ai/molis-work-module-artifacts";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -91,7 +91,7 @@ test("resolveActionSubject discovers the original provider and reads an exact in
   assert.deepEqual(f.artifacts.query.listArtifacts(projectId), before, "context reads must not register or rewrite artifacts");
 });
 
-test("Artifact analysis rejects a project mismatch, withdrawn versions and file references, and reads a personal version for any actor of the Home", async t => {
+test("Artifact analysis rejects a project mismatch, withdrawn versions and a body it cannot read, and reads a personal version for any actor of the Home", async t => {
   const f = fixture(t), first = f.publish();
   // A personal 成果 belongs to the Home's person whoever produced it: another actor of the Home (a workflow, an MCP client)
   // is held to the Action gate's permissions, not to being the actor that registered the version.
@@ -104,7 +104,9 @@ test("Artifact analysis rejects a project mismatch, withdrawn versions and file 
   f.artifacts.commands.archiveVersion({ ...archived, actor_id: caller.actor_id });
   const withdrawn = f.publish({ artifact_id: "withdrawn" });
   f.artifacts.commands.markUnavailable({ ...withdrawn, actor_id: caller.actor_id, reason: "原来源已撤回" });
-  const file = f.publish({ artifact_id: "file", content: { kind: "reference", content_ref: "https://example.invalid/private", digest: "sha256:" + "a".repeat(64), size_bytes: 5 } });
+  // A body the 成果库 keeps in the store, with no reader of it here: refused, never read as empty (batch 111-3b).
+  const kept = crypto.randomUUID();
+  const file = f.publish({ artifact_id: "file", version_uuid: kept, content: { kind: "reference", content_ref: libraryBodyUuid(projectId, kept), digest: "sha256:" + "a".repeat(64), size_bytes: 5 } });
   const empty = f.publish({ artifact_id: "empty", content: { kind: "inline", payload: null } });
   for (const unavailable of [archived, withdrawn, file, empty]) {
     await assert.rejects(resolveActionSubject(f.actions, caller, subject(unavailable)), { code: "actions.subject_unavailable" });

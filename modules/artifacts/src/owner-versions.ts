@@ -3,6 +3,7 @@ import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { ArtifactVersionRecord, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactErrors } from "./errors.js";
 import { normalizeRegistration } from "./registration.js";
+import { isLibraryKeptVersion } from "./library-bodies.js";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 
 /**
@@ -52,4 +53,14 @@ export function assertOwnerVersionListable(version: PluginFixedVersion, owner: s
 /** Whether a 成果库 version is an owner-kept one, read by its UUID from the owner rather than from the row. */
 export function isOwnerKeptVersion(record: Pick<ArtifactVersionRecord, "content_kind" | "content_ref" | "version_uuid">): boolean {
   return record.content_kind === "reference" && record.content_ref === record.version_uuid;
+}
+
+/**
+ * Which asset holds a 成果库 version's body: the owner's own version for an owner-kept one, the 成果库's body for a library-kept one (batch
+ * 111-3b); null when the row holds its body itself (inline) or names none (the `unavailable://` placeholder of a restored bundle).
+ */
+export function contentAssetOf(record: Pick<ArtifactVersionRecord, "project_id" | "content_kind" | "content_ref" | "version_uuid">): string | null {
+  if (isOwnerKeptVersion(record)) return record.version_uuid;
+  if (isLibraryKeptVersion(record)) return record.content_ref;
+  return null;
 }

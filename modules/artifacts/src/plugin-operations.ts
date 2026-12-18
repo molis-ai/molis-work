@@ -1,5 +1,5 @@
 import { versionConsumptionCompatibility } from "./compatibility.js";
-import { isOwnerKeptVersion } from "./owner-versions.js";
+import { contentAssetOf, isOwnerKeptVersion } from "./owner-versions.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi, ProcessItemRecord, ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactLineHeadOf, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginArtifactWriter, PluginProcessItemClient, PluginManifest, PluginConsumableVersion } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -17,7 +17,10 @@ export interface PluginArtifactOperationsInput {
   /** Throws once the original caller of the action this runs for is cancelled or no longer authorized; asked right before a write. */
   assertCallerCurrent(): void;
   assertInput(schema: ActionSchema, value: unknown): void;
-  /** Reads a version its owner keeps itself, as this plugin. Without it such a version has a record and no content to give. */
+  /**
+   * Reads the body of a version that keeps it as an asset (its owner's, or the 成果库's own, `contentAssetOf`), as this plugin. Without it such a
+   * version has a record and no content to give.
+   */
   keptContent?(version: ArtifactVersionRecord): Promise<unknown>;
 }
 
@@ -118,9 +121,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     async content(value) {
       const record = this.read(value);
       if (!record) return null;
-      // Only a 成果 is kept by its owner; a process item always has its content in the record.
-      if (!("origin" in record) || !isOwnerKeptVersion(record)) return record.payload;
-      if (!input.keptContent) throw pluginArtifactErrors.plugin_incompatible("Owner-kept content is unavailable", { key: "workbench.artifacts.error.owner-unavailable" });
+      // Only a 成果 keeps its body as an asset (its owner's, or the 成果库's own); a process item always has its content in the record.
+      if (!("origin" in record) || contentAssetOf(record) === null) return record.payload;
+      if (!input.keptContent) {
+        throw pluginArtifactErrors.plugin_incompatible("Artifact body is unavailable", { key: isOwnerKeptVersion(record) ? "workbench.artifacts.error.owner-unavailable" : "workbench.artifacts.error.version-unavailable" });
+      }
       return await input.keptContent(record);
     },
     head(artifactId) {

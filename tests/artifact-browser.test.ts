@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
-import { readArtifactBrowser } from "@molis-ai/molis-work-module-artifacts";
+import { libraryBodyUuid, readArtifactBrowser } from "@molis-ai/molis-work-module-artifacts";
 import { pinnedArtifact, titleOf } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import type { ArtifactJsonValue, RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -221,8 +221,12 @@ test("Artifact empty, unavailable, archived and embedded views reflect Module st
     const selected = { ...artifact, content_kind: "reference" as const, content_ref, payload: null };
     return artifactWorkbench.fragments({ view: { ...view, selected, versions: [selected] }, routePrefix: "/projects/current", primitives });
   };
-  assert.doesNotMatch(referenceDetail(artifact.version_uuid), /artifact-content-reference|data-artifact-file-path|data-artifact-file-handlers/);
-  assert.match(referenceDetail("project://result.txt"), /data-artifact-file-path="project:\/\/result\.txt"/);
+  // A reference names an asset by its UUID (the owner's version, or the body the 成果库 keeps itself), never a file to show or open (batch 111-3b).
+  const body = libraryBodyUuid(DEMO_PROJECT_ID, artifact.version_uuid);
+  for (const contentRef of [artifact.version_uuid, body]) {
+    const html = referenceDetail(contentRef);
+    for (const shown of ["artifact-content-reference", "data-artifact-file-path", "data-artifact-file-handlers", body]) assert.equal(html.includes(shown), false, shown);
+  }
   assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "io.example.report", schema_version: 1 }]).compatibility?.consumable, true);
   assert.equal(readArtifactBrowser(query, DEMO_PROJECT_ID, reference, [{ artifact_type_id: "io.example.report", schema_version: 2 }]).compatibility?.consumable, false);
   library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, ...reference, actor_id: "report-owner", reason: "Source disconnected" });

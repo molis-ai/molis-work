@@ -45,8 +45,12 @@ export function isImportedDocumentVersion(artifact: Pick<FixedVersionRecord, "ar
  * that continues from text. Both are current shapes, chosen by the original's size (onboarding limits, 2026-10-22).
  */
 export interface ImportedDocumentFile { filename: string; mime: string; data_base64?: string; stored?: { sha256: string; size_bytes: number }; text?: string }
-export function importedDocumentFile(artifact: Pick<FixedVersionRecord, "artifact_type_id" | "schema_version" | "availability" | "content_kind" | "payload"> & { title: string } | null): ImportedDocumentFile | null {
-  if (!artifact || !isImportedDocumentVersion(artifact) || artifact.availability !== "available" || artifact.content_kind !== "inline") return null;
+/**
+ * Read off the version's payload: an inline one, or one whose body the 成果库 keeps in the store and read for the one version asked for (batch
+ * 111-3b). A version whose body was not read has no payload, and so no file.
+ */
+export function importedDocumentFile(artifact: Pick<FixedVersionRecord, "artifact_type_id" | "schema_version" | "availability" | "payload"> & { title: string } | null): ImportedDocumentFile | null {
+  if (!artifact || !isImportedDocumentVersion(artifact) || artifact.availability !== "available" || artifact.payload === null) return null;
   const payload = artifact.payload as { content?: unknown; format?: unknown; original_file?: { filename?: unknown; mime?: unknown; data_base64?: unknown; sha256?: unknown; size_bytes?: unknown } } | null;
   const original = payload?.original_file;
   if (original && typeof original.filename === "string" && typeof original.mime === "string" && typeof original.data_base64 === "string") {

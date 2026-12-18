@@ -1,5 +1,5 @@
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { isOwnerKeptVersion } from "./owner-versions.js";
+import { contentAssetOf } from "./owner-versions.js";
 import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import type {
   ArtifactConsumptionCompatibility, ArtifactConsumerType, ArtifactReference,
@@ -52,7 +52,8 @@ export function requireArtifactAnalysisRecord(
   if (record.lifecycle_state !== "active" || record.availability !== "available") {
     throw new ActionError("actions.subject_unavailable", "Artifact version archived or unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
   }
-  if (!isOwnerKeptVersion(record) && (record.content_kind !== "inline" || record.payload === null)) {
+  // A body kept as an asset (its owner's, or the 成果库's own) is read by the caller; any other has to be in the record.
+  if (contentAssetOf(record) === null && (record.content_kind !== "inline" || record.payload === null)) {
     throw new ActionError("actions.subject_unavailable", "Artifact has no inline content for analysis", { text_key: "workbench.artifacts.error.text-required" });
   }
   return record;

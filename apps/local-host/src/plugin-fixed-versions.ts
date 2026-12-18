@@ -10,6 +10,7 @@ import { recordedPublishing } from "./publishing-record.js";
 import { portableContent, relatedLineages } from "./fixed-local-refs.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { openAssetBlob } from "./asset-reader.js";
+import { openVersionBody, type VersionBodyRecord } from "./version-bodies.js";
 import { gateFor } from "./plugin-attention-service.js";
 import { joinPluginTransaction } from "./plugin-transaction.js";
 
@@ -165,16 +166,17 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
 }
 
 /**
- * What another owner in this project keeps itself, for a plugin that consumes its type (`services.artifacts.content`). Whether the type is
- * consumed was settled on the record; here the bytes are asked for as the plugin, never as whoever pressed, and only during one of its calls.
+ * What another owner in this project keeps itself, or the 成果库 keeps itself (batch 111-3b), for a plugin that consumes its type
+ * (`services.artifacts.content`). Whether the type is consumed was settled on the record; here the bytes are asked for as the plugin, never as
+ * whoever pressed, and only during one of its calls.
  */
 export function pluginKeptContentFor(ports: Pick<PluginFixedVersionsPorts, "homeDirectory" | "partitionId" | "manifest" | "context" | "permissions" | "assertActive" | "record">) {
   const gate = gateFor(ports.context, ports.partitionId, ports.assertActive, ports.record);
-  return async (version: { readonly version_uuid: string }): Promise<unknown> => {
+  return async (version: VersionBodyRecord): Promise<unknown> => {
     const scope = gate.read("artifact:read");
     if (!scope) throw new ActionError("actions.forbidden", "Reading fixed content requires a plugin call in the project", { text_key: "common.error.forbidden" });
-    const handle = openAssetBlob({ homeDirectory: ports.homeDirectory, permissions: ports.permissions },
-      { ...scope.caller, principal: { kind: "plugin", plugin_uuid: ports.manifest.plugin_uuid }, audience: "plugin" }, version.version_uuid as AssetUuid);
+    const handle = openVersionBody({ homeDirectory: ports.homeDirectory, permissions: ports.permissions },
+      { ...scope.caller, principal: { kind: "plugin", plugin_uuid: ports.manifest.plugin_uuid }, audience: "plugin" }, version);
     const bytes = await handle.bytes();
     return handle.info.media_type === JSON_MEDIA_TYPE ? JSON.parse(new TextDecoder().decode(bytes)) : bytes;
   };

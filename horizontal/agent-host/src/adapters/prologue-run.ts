@@ -1,4 +1,5 @@
 import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
+import { stopNotSubmitted } from "./prologue-control-errors.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
@@ -397,7 +398,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     const observeSupplement = appliedSupplements(deps.index, input.session_id, dispatch?.select, () => observed.control.stop("cancelled"), [], dispatch?.replay);
     unsubSubagent = observed.run.subscribe(event => {
       observeSupplement(event);
-      for (const changed of state.subagentListeners) changed(observed.parentRun.id);
+      for (const changed of state.subagentListeners) changed(observed.parentRun.id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
       if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
       if (isTerminalEventType(event.type) && !subagentDone) {
         subagentDone = true;
@@ -849,7 +850,8 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
         // Persist user intent before cancellation; the SDK still owns when
         // the run actually ends. Repeated clicks reuse the first request.
         return at.stopping.current ??= (async () => {
-          await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.stop_intent = reason; });
+          try { await deps.index.update(input.session_id, index => { index.attempts[at.attemptIndex]!.stop_intent = reason; }); }
+          catch (error) { throw stopNotSubmitted(error); }
           // The accepted Run owns its terminal settlement after this control invocation returns.
           deps.effects.detach(() => { actionController.abort(); void at.surface.release("stopped").catch(() => undefined); control.stop(reason); });
         })().catch(error => { at.stopping.current = undefined; throw error; });
@@ -1029,7 +1031,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(input.provenance.frozen.execution === "read-only" || input.provenance.frozen.directory?.read_only ? { posture: "read-only" as const } : {}) });
     const resolveHostTool = (tool: string) => toolOverrides.get(tool) ?? prologueToolName(tool);
     const methods = inlineMethods(runtime, state.registeredMethods, input.skills ?? [],
-      hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool);
+      hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool, input.provenance.frozen.skills);
     // Admission binds the reader before the SDK starts the child. Its observer must use the same
     // selection, even if several children were given the same role and frozen documents.
     const { childRoots, childRoles, childInstructions, childMaterials, roleless } = await childSetup(deps, input, actionTools?.names ?? [], work);
@@ -1077,8 +1079,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       runDone.signal.throwIfAborted();
       fence();
       if (page) return page;
-      if (readObservationText) return { ...await readObservationText(id, offset, length), source: "untrusted-browser-observation" };
-      return undefined;
+      const observation = await readObservationText?.(id, offset, length);
+      return observation && { ...observation, source: "untrusted-browser-observation" };
     }, index.ref.id, input.selectPrompt) : undefined;
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or

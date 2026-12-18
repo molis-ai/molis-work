@@ -197,6 +197,8 @@ export function agentTextMaterialContent(material: AgentTextMaterial, maxChars =
 
 /** A Skill a round was frozen with (`AgentRunView.frozen.skills`), without its body (specs/capability-pack/contract-design.md §2.5). */
 export interface AgentFrozenSkill {
+  /** Exact method registered in this runtime, for matching invocation receipts on replay. No body or arguments. */
+  runtime_ref?: { id: string; revision: number };
   ref: SkillSelection;
   /** `own`: the starting plugin's own `agent.skills`; `catalog`: another plugin's Manifest `methods`, read from `system.skills`. */
   origin: "own" | "catalog";

@@ -60,6 +60,9 @@ export const ARRIVAL_STYLES = String.raw`
   /* ───────── The bar: three blocks whose contents change, level with the input's foot ───────── */
   .arrival-bar { position: relative; z-index: 30; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(200px, 680px) minmax(max-content, 1fr); align-items: end; gap: 24px; min-width: 0; padding: 10px var(--sheet-inset, 14px); }
   .arrival-bar :is(.bar-start, .bar-end) { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 56px; }
+  /* Match the project dock. Empty gutters pass through to the work behind it. */
+  .arrival-bar[data-bar="chooser"] { pointer-events: none; }
+  .arrival-bar[data-bar="chooser"] > :is(.bar-start, .bar-center, .bar-end) { pointer-events: auto; }
   .arrival-bar .bar-start { grid-column: 1; }
   .arrival-bar .bar-center { grid-column: 2; position: relative; min-width: 0; }
   .arrival-bar .bar-end { grid-column: 3; justify-content: flex-end; }

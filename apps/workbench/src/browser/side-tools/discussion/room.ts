@@ -103,7 +103,7 @@ export function createRoom(state: DiscussionState, { draftKey, readDraft }: Draf
       state.sourceMessage = threadState?.context?.at(-1) || null;
       paintAll();
       if (locate && !missing) highlight(locate);
-      const visible = state.bottomActive || (state.dockedRight && document.body?.dataset.sideOpen === "true");
+      const visible = state.bottomActive || view.visibleInSide();
       if (visible && state.before === null && state.messages.length) void markRead();
     } catch (error) {
       if (current()) throw error;

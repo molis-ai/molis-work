@@ -14,6 +14,18 @@ export type ConversationBoardWords = {
 
 const SPOKEN: ReadonlySet<AgentBoardTaskState> = new Set(["waiting", "failed", "held", "checking", "skipped"]);
 
+/** Count only the leaves still present in this snapshot. A new attempt replaces
+ * its predecessor. Neither a holder nor a receipt is another task. */
+export function conversationTaskProgress(tasks: readonly AgentBoardTask[]) {
+  const parents = new Set(tasks.map(task => task.parent));
+  const leaves = tasks.filter(task => !parents.has(task.id));
+  const counts: Record<AgentBoardTaskState, number> = {
+    queued: 0, running: 0, waiting: 0, held: 0, checking: 0, failed: 0, skipped: 0, done: 0,
+  };
+  for (const task of leaves) counts[task.state]++;
+  return { counts, leaves, total: leaves.length - counts.skipped };
+}
+
 /**
  * The board's lines, in the board's order with each task under its parent. A part that nobody but this conversation holds is a
  * stage: while something in it is under way it says how many of its tasks are done out of those still to be done (a skipped
@@ -33,22 +45,22 @@ export function conversationTaskLines(view: AgentConversationBoardView, options:
     const parent = task.parent !== undefined && known.has(task.parent) ? task.parent : undefined;
     below.set(parent, [...below.get(parent) ?? [], task]);
   }
-  const leaves = (id: string): AgentBoardTask[] => (below.get(id) ?? []).flatMap(child => below.has(child.id) ? leaves(child.id) : [child]);
+  const descendants = (id: string): AgentBoardTask[] => (below.get(id) ?? []).flatMap(child => [child, ...descendants(child.id)]);
   const lineOf = (task: AgentBoardTask): TaskLine => {
     const children = (below.get(task.id) ?? []).map(lineOf);
     const stage = children.length > 0 && (!task.holder || (task.holder.kind === "session" && task.holder.relation === "self"));
     const worker = task.holder ? options.worker(task.holder) : undefined;
     let note: string | undefined;
     if (stage) {
-      const counted = leaves(task.id).filter(leaf => leaf.state !== "skipped");
-      if (counted.length && children.some(taskIsLive)) note = `${counted.filter(leaf => leaf.state === "done").length}/${counted.length}`;
+      const { counts, total } = conversationTaskProgress(descendants(task.id));
+      if (total && children.some(taskIsLive)) note = `${counts.done}/${total}`;
     } else if (task.state === "running" && task.started_at_ms !== undefined) note = options.words.elapsed(Math.max(0, options.now - task.started_at_ms));
     else if (SPOKEN.has(task.state)) note = options.words.states[task.state];
     return {
       id: task.id, name: task.title, state: task.state, stateLabel: options.words.states[task.state],
       ...(worker ? { worker } : {}), ...(note ? { note } : {}), ...(stage ? { phase: true } : {}),
       ...(task.id === options.current ? { current: true } : {}),
-      opens: !stage && (task.attempt !== undefined || task.state === "waiting"),
+      opens: !stage && (task.attempt !== undefined || task.returned_by !== undefined || task.state === "waiting"),
       ...(children.length ? { children } : {}),
     };
   };
@@ -75,18 +87,22 @@ export function followConversationBoard(boards: UiBoardFollower, session: { read
   let last: { view: AgentConversationBoardView; at: number } | undefined, attempt = 0, stopped = false;
   let unfollow: (() => void) | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   const show = (state: ConversationBoardState) => { if (!stopped) paint(state); };
+  // Retire a connection before disposing it. Some transports can still deliver
+  // a queued read or a final close synchronously while unsubscribing.
+  let generation = 0;
   const follow = () => {
+    const mine = ++generation, active = () => !stopped && generation === mine;
     unfollow?.();
     clearTimeout(timer);
-    const mine = boards.follow(session,
-      view => { attempt = 0; last = { view, at: now() }; show({ kind: "board", ...last }); },
-      () => show({ kind: "unreadable", ...last }),
+    unfollow = boards.follow(session,
+      view => { if (active()) { attempt = 0; last = { view, at: now() }; show({ kind: "board", ...last }); } },
+      () => { if (active()) show({ kind: "unreadable", ...last }); },
       () => {
-        if (stopped || unfollow !== mine) return;
+        if (!active()) return;
+        generation++;
         show(last ? { kind: "board", ...last, offline: true } : { kind: "loading" });
-        timer = setTimeout(follow, retryMs(attempt++));
+        if (!stopped && generation === mine + 1) timer = setTimeout(follow, retryMs(attempt++));
       });
-    unfollow = mine;
   };
   show({ kind: "loading" });
   follow();

@@ -116,10 +116,12 @@ test("ADH-12 ADH-13 the base decides where 「记一下」 goes by one judgment,
     ["- For “note this,” “record this,” or “don't forget,” pick the directory capability suited to the item; use the named destination or ask-user if unclear. Keep project work in the current project and personal or private items in personal space."]);
   assert.doesNotMatch(layers.base, /\b(?:calendar|diary|notebook|inspiration|to-do item)\b/i, "no table of kinds: the directory says what each capability is for");
   const once = (text: string, layer: keyof typeof layers) => {
-    for (const [name, words] of Object.entries(layers)) assert.equal(words.includes(text), name === layer, `${text}: ${name}`);
+    for (const [name, words] of Object.entries(layers)) assert.equal(words.split(text).length - 1, name === layer ? 1 : 0, `${text}: ${name}`);
   };
   once("Do not redo a change the person undid unless requested again.", "base");
-  once("If an available method fits, read its steps before applying it and tell the person which method was used.", "base");
+  // CUI-16: the real skill is named by the process (assistant-skill-invocations).
+  // The answer explains it only when it matters or the person asks.
+  once("If an available method fits, read its steps before applying it. The process names skills automatically. Explain a method in the answer only when it affects the conclusion or the person asks.", "base");
   once("If the work's object was deleted or moved, report its state first; do not recreate it or write back old content unless explicitly asked.", "base");
   // "Do not hand it out again" is said once for every round on the board, in the task-board prompt (horizontal/agent-host/prompts/taskboard.md).
   once("Finish work the person withdrew from delegation yourself, using outputs already produced when appropriate, and send former delegates no further instructions.", "work");

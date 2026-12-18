@@ -1,5 +1,5 @@
 import { questionDraftMaterial } from "@molis-ai/molis-work-plugin-sdk";
-import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredWork } from "./assistant-store.js";
@@ -20,6 +20,7 @@ export async function reaskMaterial(work: StoredWork, reask: unknown, rounds: re
   const question = (await runtime.read({ session_id: work.session_id, run_id: runId })).awaiting_input.find(item => item.pending_id === pendingId);
   if (!question) throw assistantErrors.stale("Question no longer exists", { key: "workbench.assistant.error.question-gone" });
   if (question.answerable !== false) throw assistantErrors.state("Question is still open", { key: "workbench.assistant.error.question-open" });
+  if (question.unavailable_code !== "closed") throw assistantErrors.state("The original question is not confirmed closed", { key: AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code ?? "unreadable"] });
   const { title, text } = questionDraftMaterial(question, work.question_drafts?.[pendingId]);
   return { material_id: `reask-${pendingId}`.slice(0, 80), kind: "text", title, explicit: true, text, draft: true };
 }

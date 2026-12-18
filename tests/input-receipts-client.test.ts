@@ -62,7 +62,7 @@ function receipts(locale = "zh") {
   const window = { molisAnnounce: (text: string) => { announcements.push(text); } };
   const program = vm.runInNewContext(`(${INPUT_RECEIPTS_CLIENT_SCRIPT})`, {
     document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } }, window, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
-  }) as (read: Translate) => { line(owner: object, turn: Turn, round?: object, act?: Actions): Node | null; tray(owner: object, queued: object[] | undefined, round?: object, act?: Pick<Actions, "withdraw">): Node | null;
+  }) as (read: Translate) => { release(owner: object): void; line(owner: object, turn: Turn, round?: object, act?: Actions): Node | null; tray(owner: object, queued: object[] | undefined, round?: object, act?: Pick<Actions, "withdraw">): Node | null;
     link(owner: object, inputId: string, first?: () => void, kind?: "about" | "origin"): Node | null; step(state: string): string };
   const ui = program(pageText(locale));
   const said = () => new Promise<string[]>(resolve => setTimeout(() => resolve(announcements.splice(0)), 0));
@@ -205,6 +205,74 @@ test("RCPT-324: a correction is the person's own words, filled from a few phrase
   again.fire("submit");
   await settled();
   assert.equal(calls.at(-1)![3], "key-2", "RCPT-324 new words are a new correction");
+});
+
+test("CUI-18: a correction with a lost receipt only checks its key, preserves later edits and releases the old surface", async () => {
+  const { ui, said } = receipts();
+  const checks: string[] = [], posted: string[][] = [];
+  let state = "unknown";
+  const act: Actions = { withdraw: async () => {}, async correct(about, text, key) {
+    posted.push([about, text, key]);
+    throw Object.assign(new Error("outcome pending"), { checkSend: async () => { checks.push(key); return state; } });
+  } };
+  const root = ui.line(here, supplement({ state: "read" }), { run_id: "one" }, act)!;
+  const other = ui.line(beside, supplement({ state: "read" }), { run_id: "one" }, act)!;
+  root.button("更正…").click();
+  const form = root.find(node => node.tag === "form")!, area = form.find(node => node.tag === "textarea")!;
+  area.value = "把日期改为周五";
+  form.fire("submit"); form.fire("submit");
+  await settled();
+  assert.equal(posted.length, 1);
+  assert.ok(form.button("核对送达"));
+  form.fire("submit"); await settled();
+  assert.deepEqual(checks, ["key-1"]);
+  assert.equal(posted.length, 1);
+  state = "not-sent";
+  form.fire("submit"); await settled();
+  assert.ok(form.button("发送更正"));
+  assert.equal(area.value, "把日期改为周五");
+  assert.equal(posted.length, 1);
+  form.fire("submit"); await settled();
+  assert.deepEqual(posted[1], posted[0], "only a confirmed non-delivery can be retried with its original key");
+  state = "sent";
+  form.fire("submit");
+  area.value = "另一处的日期也要保留";
+  area.fire("input");
+  await settled();
+  assert.equal(posted.length, 2);
+  assert.deepEqual(checks, ["key-1", "key-1", "key-1"]);
+  assert.equal(root.find(node => node.tag === "form"), form);
+  assert.equal(area.value, "另一处的日期也要保留");
+  assert.ok((await said()).includes("更正已发出"));
+  const tray = ui.tray(here, [{ input_id: "steer-1", text: "原文" }], { run_id: "one" }, act)!;
+  ui.release(here);
+  assert.equal(ui.link(here, "steer-1"), null);
+  assert.notEqual(ui.tray(here, [{ input_id: "steer-1", text: "原文" }], { run_id: "one" }, act), tray);
+  assert.notEqual(ui.line(here, supplement({ state: "read" }), { run_id: "one" }, act), root);
+  assert.equal(ui.line(beside, supplement({ state: "read" }), { run_id: "one" }, act), other);
+});
+
+test("CUI-18: an accepted correction never takes focus back from the main input or clears newly typed identical words", async () => {
+  const { ui } = receipts();
+  const gate = Promise.withResolvers<void>();
+  const act: Actions = { withdraw: async () => {}, correct: () => gate.promise };
+  const root = ui.line(here, supplement({ state: "read" }), { run_id: "one" }, act)!;
+  root.button("更正…").click();
+  const form = root.find(node => node.tag === "form")!, area = form.find(node => node.tag === "textarea")!;
+  area.value = "只发周五"; form.fire("submit");
+  const next = new Node("textarea");
+  next.focus();
+  gate.resolve(); await settled();
+  assert.equal(focus.on, next);
+  assert.equal(root.find(node => node.tag === "form"), null);
+  root.button("更正…").click();
+  const second = root.find(node => node.tag === "form")!, draft = second.find(node => node.tag === "textarea")!;
+  draft.value = "只发周五"; second.fire("submit");
+  draft.value = ""; draft.fire("input");
+  draft.value = "只发周五"; draft.fire("input");
+  await settled();
+  assert.equal(root.find(node => node.tag === "form"), second);
+  assert.equal(draft.value, "只发周五");
 });
 
 test("RCPT-324: a correction being written survives every repaint, and Esc or 取消 closes it", async () => {

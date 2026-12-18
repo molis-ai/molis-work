@@ -4,7 +4,7 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { capabilityDirectory } from "../apps/local-host/dist/assistant/assistant-directory.js";
+import { agentActions, capabilityDirectory, subjectReaderDirectory } from "../apps/local-host/dist/assistant/assistant-directory.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
@@ -30,7 +30,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AGENT_TOOLS, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -45,7 +46,7 @@ import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gat
 import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
-import { observeRoundCatalog, roundEvent, roundMaterial, roundParts } from "./fixtures/round-parts.js";
+import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
@@ -426,6 +427,11 @@ test("a project work finds, reads and — after the person approves the exact in
     assert.equal(sent.outcome, "started");
     assert.deepEqual(sent.work.scope, { kind: "project", project_id: "project" });
     await until(() => f.requests[0], "first model request");
+    const opening = f.requests[0].messages.find((message: { role: string }) => message.role === "user");
+    assert.equal(opening.content, sent.work.title, "the person's request remains intact");
+    const situation = roundMaterial(JSON.stringify(f.requests[0]), "situation");
+    assert.equal(situation.work, undefined, "the temporary title must not repeat the entire request as current facts");
+    assert.equal(situation.page, "Pages");
     // The gateway and root-free tools include the board and the reader for this round's on-demand supplements.
     const offered = f.requests[0].tools.map((tool: any) => tool.name).sort();
     assert.deepEqual(offered, ["ask-user", "await-subagents", "board-open", "board-plan", "board-revise", "board-wait", "change-capability", "change-reversible", "context-remaining", "dispatch-subagent", "find-capabilities", "read-capability", "read-round-text", "steer-subagent", "suggest-action", "update-todo"]);
@@ -622,7 +628,7 @@ test("activity and review read in the person's terms", () => {
     { call_id: "a", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", error_code: "EFFECT_NOT_AUTHORIZED", at: null },
     { call_id: "b", name: "find-capabilities", target: "Notes", state: "completed", summary: "find-capabilities", at: null },
   ], titles), [
-    { call_id: "a", verb: "change", target: "Notes · Save a note", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
+    { call_id: "a", verb: "change", target: "Notes · Save a note", provider: "Notes", state: "failed", capability_id: "fixture.notes.write", reason: "not-authorized", error_code: "EFFECT_NOT_AUTHORIZED" },
     { call_id: "b", verb: "lookup", target: "Notes", state: "completed" },
   ]);
   // The person's “拒绝”, and an input refused before anyone was asked, read as what they were (as the stream recorded them).
@@ -1060,6 +1066,8 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
     const stopped = await f.service.control(sent.work.work_id, { kind: "stop" });
     assert.equal(stopped.work.state, "stopped");
+    const listed = async () => (await f.service.list()).find(item => item.work_id === sent.work.work_id)?.state;
+    assert.equal(await listed(), "stopped", "the work list agrees with the conversation while the effect is unresolved");
     const originalRun = { session_id: f.store.get("web-user", sent.work.work_id).session_id!, run_id: sent.run_id! };
     const originalView = await f.adapter.read(originalRun);
     assert.equal(originalView.phase, "reconcile-required");
@@ -1167,6 +1175,13 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     }
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");
     assert.ok(settled.unsettled![0]!.settled_at);
+    assert.equal(settled.work.state, "stopped", "the owner's late receipt does not restart this work");
+    assert.equal(settled.work.archived, carry, "a late receipt preserves the original conversation's archive state");
+    if (successor) {
+      const active = (await f.service.list()).map(item => item.work_id);
+      assert.ok(active.includes(successor), "the successor remains active");
+      assert.ok(!active.includes(source), "the archived original must not reappear in the active list");
+    } else assert.equal(await listed(), "stopped");
     assert.equal(settled.objects.some(object => object.relation === "result"), false, "the old grant cannot publish a result relation");
     const receipt = await until(async () => {
       await f.queue.refresh(f.project.project_id);
@@ -2103,6 +2118,19 @@ test("an availability change during final authorization keeps the diagnosis in t
   }
 });
 
+test("a referenced original can be read by kind using this round's exact readers, preserving ownership and grants", () => {
+  const definition = defineSubjectContextAction("notes.original", "note", "Note", ["notes:read"]);
+  const reader = (provider_id: string): ActionView => ({ ...definition, provider: { provider_id, title: "Notes", kind: "plugin" },
+    availability: { available: true } } as ActionView);
+  const blocked = { ...reader("blocked"), availability: { available: false, reason: "not-installed" } } as ActionView;
+  const hidden = { ...reader("hidden"), action: { ...definition.action, audiences: ["workflow"] } } as ActionView;
+  const other = { ...reader("similar"), action: { ...count.action, subject_kinds: ["note"] } };
+  const { offered } = agentActions([blocked, hidden, other, reader("one"), reader("two"), reader("past-budget")], 3);
+  assert.deepEqual(JSON.parse(subjectReaderDirectory(offered)!), ["one", "two"].map(provider_id =>
+    ({ kinds: ["note"], provider_id, capability_id: definition.capability_id })));
+  assert.equal(subjectReaderDirectory([other]), undefined);
+});
+
 test("the initial directory groups only equal providers, effects and confirmation outcomes", () => {
   const offer = (provider_id: string, def: ActionDefinition, id: string): ActionView => ({
     ...def, capability_id: id, provider: { provider_id, title: "Notes", kind: "plugin" }, availability: { available: true },
@@ -2466,13 +2494,20 @@ test("RAC-2921 Assistant.send keeps ordinary attachments and internal directorie
     assert.equal(attachment.source, "source-hit");
     assert.deepEqual(JSON.parse(attachment.text.split("\n")[0]!), { title: "网页 · Example Domain", material_id: "material-web-1" });
     assert.ok(attachment.text.endsWith(page), "the complete original body and its real URL are retained");
-    assert.deepEqual(JSON.parse(attachment.text.split("\n\n")[1]!), { source: "person", kind: "text", surface: "browser", source_title: "Example Domain" });
+    const cite = done.rounds[0]!.materials[0]!.citation;
+    assert.ok(cite?.anchor && cite.lines === 4);
+    assert.deepEqual(JSON.parse(attachment.text.split("\n\n")[1]!), { source: "person", kind: "text", surface: "browser", source_title: "Example Domain",
+      content: "provided", cite: { first_line: cite.anchor + "-L1", lines: 4 } });
     for (const resource of resources) {
       const header = JSON.parse(resource.text.split("\n")[0]!);
       assert.equal(Object.hasOwn(header, "artifact_id"), false);
       assert.equal(Object.hasOwn(header, "version"), false);
     }
-    await assert.rejects(f.service.materialAccess.material(sent.work.work_id, "missing"), { code: "assistant.not_found", text_key: "workbench.assistant.error.material-missing" });
+    await assert.rejects(f.service.materialAccess.material(sent.work.work_id, "missing"), (error: unknown) =>
+      error instanceof ActionError && error.code === "assistant.not_found" && error.text_key === "workbench.assistant.error.material-missing"
+      && /没有这份材料/.test(localizeActionErrorResponse(error, "zh").body.error)
+      && /material/i.test(localizeActionErrorResponse(error, "en").body.error)
+      && /資料/.test(localizeActionErrorResponse(error, "ja").body.error));
   } finally { await f.close(); }
 });
 
@@ -2546,11 +2581,19 @@ test("BL-1002 a large read goes through the actual SDK without a missing middle 
 });
 
 test("BL-974 a range ending inside a surrogate pair returns whole characters and a usable next offset", { timeout: 60_000 }, async t => {
-  const id = "material-long-1", title = "长文", prefix = title + '\n\n{"source":"person","kind":"text"}\n\n';
+  const id = "material-long-1", title = "长文";
   const body = "a".repeat(24_000);
-  const text = body + "🟢终", at = prefix.length + body.length;
+  const text = body + "🟢终";
+  let at: number;
   const f = await fixture(t, [
-    () => reply({ name: "read-round-text", input: { id, offset: prefix.length, length: body.length + 1 } }),
+    request => {
+      const size = roundPointers(JSON.stringify(request.messages)).get(id);
+      assert.ok(size && size > text.length);
+      // Address the same surrogate boundary through the actual on-demand handle, including this send's source header.
+      const offset = size - text.length;
+      at = offset + body.length;
+      return reply({ name: "read-round-text", input: { id, offset, length: body.length + 1 } });
+    },
     request => {
       assert.equal(toolField(request.messages, "text"), body);
       assert.equal(toolField(request.messages, "next"), at);

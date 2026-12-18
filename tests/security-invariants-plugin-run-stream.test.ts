@@ -292,10 +292,15 @@ test("CUI-02: only SDK publication advances a page past a control or tool bounda
   assert.equal(current().command_preview, undefined);
   assert.deepEqual(current().command_outputs, [{ call_id: "c", run_id: run.run_id }]);
   const child = { kind: "subagent", id: "child", revision: 1 };
-  for (const event of [{ type: "subagent-started", ref: child, key: "check" }, { type: "subagent-ended", ref: child, state: "completed" }]) {
+  const links = { ref: child, session: { kind: "session", id: "worker", revision: 1 }, run: { kind: "run", id: "first", revision: 1 },
+    parentSession: { kind: "session", id: run.session_id, revision: 1 }, parentRun: { kind: "run", id: run.run_id, revision: 1 } } as const;
+  for (const event of [{ type: "subagent-started", ...links, key: "check" }, { type: "subagent-ended", ...links, state: "completed" }]) {
     const waiting = waitForRunChange(adapter, run, runViewVersion(current()), 5000, AbortSignal.timeout(2000));
     emit!(event);
-    assert.equal((await waiting).view.activity.at(-1)?.state, event.type === "subagent-started" ? "started" : "completed");
+    const step = (await waiting).view.activity.at(-1);
+    assert.equal(step?.state, event.type === "subagent-started" ? "started" : "completed");
+    assert.deepEqual(step?.child_run, { session_id: "worker", run_id: "first" });
+    assert.deepEqual(current().activity.at(-1)?.child_run, step.child_run, "the public stream carries the same attempt as a scoped read");
   }
   control.state = "completed"; changed!();
   await setImmediate();

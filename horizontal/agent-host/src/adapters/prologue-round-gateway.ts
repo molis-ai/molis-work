@@ -1,3 +1,4 @@
+import type { ToolFailureRecords } from "./prologue-stream.js";
 import { feedbackFor } from "../gateway-feedback.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -31,20 +32,21 @@ export function roundGateway(
   const { state, runtime } = deps;
   const feedback = feedbackFor(input.selectPrompt);
   // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
-  const recordRefusal = async (origin: EffectOrigin | undefined, refusal: { reason?: AgentToolActivity["failure_reason"] | null; code?: string }) => {
+  const recordRefusal = async (origin: EffectOrigin | undefined, refusal: ToolFailureRecords[string]) => {
     if (origin?.session !== input.session_id || !origin.run || !origin.toolCall || !await deps.index.read(input.session_id)) return;
     await deps.index.update(input.session_id, saved => {
       const attempt = saved.attempts.find(item => item.run_id === origin.run);
       if (!attempt) return;
-      if (refusal.reason !== undefined) (attempt.tool_refusals ??= {})[origin.toolCall!] = refusal.reason;
-      if (refusal.code) (attempt.tool_refusal_codes ??= {})[origin.toolCall!] = refusal.code;
+      const id = origin.toolCall!;
+      const previous = attempt.tool_refusals && Object.hasOwn(attempt.tool_refusals, id) ? attempt.tool_refusals[id] : undefined;
+      attempt.tool_refusals = { ...attempt.tool_refusals, [id]: { ...previous, ...refusal } };
     });
   };
   // The run each gateway call came from, as its hook saw it, so a refusal the tool itself raises later is stored on the same attempt.
   const callOrigins = new Map<string, EffectOrigin>();
-  const refusedInTool = async (callId: string | undefined, code: string) => {
+  const refusedInTool = async (callId: string | undefined, code: string, kind?: ActionError["kind"]) => {
     const origin = callId ? callOrigins.get(callId) : undefined;
-    if (origin) await recordRefusal(origin, { code });
+    if (origin) await recordRefusal(origin, { code, kind });
   };
   const actionController = new AbortController();
   const reviews = new PrologueActionReviews(input.session_id, () => {
@@ -120,7 +122,7 @@ export function roundGateway(
           return verdict ?? { kind: "allow" as const };
         } catch (error) {
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
-            ...(error instanceof ActionError ? { code: error.code } : {}) });
+            ...(error instanceof ActionError ? { code: error.code, kind: error.kind } : {}) });
           // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
           return { kind: "deny" as const, why: error instanceof ActionError ? modelActionFailure(error) : feedback("reviewUnavailable") };
         }

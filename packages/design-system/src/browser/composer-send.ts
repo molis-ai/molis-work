@@ -4,7 +4,7 @@ import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/age
 import { composerDeliveries, pickComposerDelivery } from "../composer-rules.js";
 import type { ComposerDrafts } from "./composer-drafts.js";
 import type { ComposerRetained } from "./composer-retained.js";
-import { attached, blocked, busy, itemKey, letGo, sendable, type Composer, type Item } from "./composer-state.js";
+import { attached, blocked, busy, itemKey, letGo, sendable, type Composer, type EditorSnapshot, type Item } from "./composer-state.js";
 
 /**
  * Sending (§3.2, §3.5): one send per request. It locks the button until it settles and carries one `request_id`, kept for a retry
@@ -15,6 +15,7 @@ import { attached, blocked, busy, itemKey, letGo, sendable, type Composer, type 
  */
 
 export interface ComposerSender {
+  restore(): void;
   send(mode?: AgentSteerMode): Promise<void>; confirm(): Promise<void>; upload(files: Iterable<File>): Promise<void>;
   /** Reads a row that failed in a way trying again may mend, in the same row. */
   retry(key: string): Promise<void>;
@@ -29,17 +30,22 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
     return [];
   }));
   // What the last Send carried: words and files added while it was on its way are not its, and stay.
-  let went = retained.submitted();
-  function settle(outcome: ComposerOutcome, submitted = went) {
+  const snapshot = (): EditorSnapshot => ({
+    text: field.value, items: c.items.slice(), selection: [field.selectionStart, field.selectionEnd, field.selectionDirection],
+    delivery: c.delivery, requestId: c.requestId, restoreTarget: options.captureTarget?.(),
+  });
+  function settle(outcome: ComposerOutcome, submitted: NonNullable<ReturnType<typeof retained.submitted>>) {
     if (retained.submitted() !== submitted) return;
+    if (outcome.state !== "unknown") retained.remember();
     const current = retained.current();
     c.phase = ""; c.check = null;
-    if (outcome.state !== "sent" && current && !current.field.value && retained.revision() === submitted.revision) {
+    if (!options.newDraftOnSend && outcome.state !== "sent" && current && !current.field.value && retained.revision() === submitted.revision) {
       current.field.value = submitted.text; window.molisFit?.(current.field);
     }
     if (outcome.state === "sent") {
-      letGo(c.items.filter((item) => submitted.items.includes(item)));
-      c.items = c.items.filter((item) => !submitted.items.includes(item)); c.requestId = ""; c.delivery = "next-boundary";
+      letGo(options.newDraftOnSend ? submitted.items : c.items.filter((item) => submitted.items.includes(item)));
+      c.items = c.items.filter((item) => !submitted.items.includes(item));
+      if (retained.revision() === submitted.revision) { c.requestId = ""; c.delivery = "next-boundary"; }
       const cleared = drafts.sent(submitted.revision);
       if (cleared && current?.field.value === submitted.text) { current.field.value = ""; window.molisFit?.(current.field); }
       const receipt = outcome.receipt, ai = c.ai;
@@ -49,13 +55,25 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       c.phase = "failed"; c.failure = outcome.message; c.recovery = outcome.recovery;
       for (const { index, reason } of outcome.unreadable ?? []) {
         const item = submitted.items[index];
-        if (item && c.items.includes(item)) Object.assign(item, { state: "failed", reason });
+        if (item && (options.newDraftOnSend || c.items.includes(item))) Object.assign(item, { state: "failed", reason });
+      }
+      if (options.newDraftOnSend) {
+        if (retained.revision() === submitted.revision && !c.items.length) retained.recover(submitted);
+        else { c.heldDrafts.push({ ...submitted, failure: outcome.feedback === "page" ? labels.notSent : outcome.message || labels.notSent }); c.phase = ""; }
       }
       if (outcome.feedback === "page" || outcome.unreadable?.length) c.phase = "";
     } else { c.phase = "unknown"; c.check = outcome.check; }
     current?.paint();
   }
   return {
+    restore() {
+      if (busy(c) || !c.heldDrafts.length || signal.aborted) return;
+      const previous = c.heldDrafts.pop()!;
+      if (field.value || c.items.length) c.heldDrafts.unshift(snapshot());
+      retained.recover(previous);
+      c.phase = ""; c.note = undefined;
+      drafts.save(); c.paint(); field.focus({ preventScroll: true });
+    },
     async send(mode) {
       if (signal.aborted || busy(c) || mode && !c.ai) return;
       c.note = undefined;
@@ -70,15 +88,24 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
         delivery = chosen.mode;
       }
       c.requestId ||= crypto.randomUUID();
-      const text = field.value, materials = attached(c);
-      went = { text, items: c.items.slice(), revision: retained.revision() }; retained.remember(went);
-      const submitted = went;
+      const submitted = { ...snapshot(), delivery: delivery ?? c.delivery, revision: retained.revision() };
+      retained.remember(submitted);
+      const payload = { text: submitted.text, materials: attached(c), ...(delivery ? { delivery } : {}), controls: values(), request_id: submitted.requestId };
       let acknowledged = false;
       const acknowledge = () => { if (!acknowledged) { acknowledged = true; settle({ state: "sent" }, submitted); } };
       drafts.stop(); // Flush the submitted edit before subsequent edits acquire their own draft generation.
-      c.phase = "sending"; c.close(); c.paint();
+      c.phase = "sending"; c.close();
+      // Disabling a focused Send drops keyboard focus to the page body.
+      if (c.shell.contains(document.activeElement)) field.focus({ preventScroll: true });
+      if (options.newDraftOnSend) {
+        field.value = ""; c.items = []; c.delivery = "next-boundary"; c.requestId = ""; c.restored = "";
+      } else c.paint();
       let outcome: ComposerOutcome;
-      try { outcome = await options.submit({ text, materials, ...(delivery ? { delivery } : {}), controls: values(), request_id: c.requestId }, signal, acknowledge); }
+      try {
+        const sending = options.submit(payload, signal, acknowledge);
+        if (options.newDraftOnSend && !acknowledged && !signal.aborted) { window.molisFit?.(field); c.paint(); }
+        outcome = await sending;
+      }
       catch (error) {
         const recovery = (error as { recovery?: unknown } | null)?.recovery;
         outcome = { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}) };
@@ -86,13 +113,21 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       if (!acknowledged) { if (outcome.state === "sent") acknowledged = true; settle(outcome, submitted); }
     },
     async confirm() {
-      if (!c.check) return;
-      const asked = c.check, submitted = went; c.phase = "sending"; c.paint();
+      const submitted = retained.submitted();
+      if (!c.check || !submitted || c.phase === "sending") return;
+      const asked = c.check; c.phase = "sending"; c.paint();
       let answer: "sent" | "not-sent" | "unknown";
       try { answer = await asked(); } catch { answer = "unknown"; }
       if (retained.submitted() !== submitted || c.check !== asked) return;
       if (answer === "sent") settle({ state: "sent" }, submitted);
-      else if (answer === "not-sent") { c.phase = ""; c.check = null; c.requestId = ""; const current = retained.current(); if (current) { current.note = { caption: labels.notice, text: labels.notSent }; current.paint(); } }
+      else if (answer === "not-sent") {
+        if (options.newDraftOnSend) settle({ state: "failed", message: labels.notSent }, submitted);
+        else {
+          retained.remember(); c.phase = ""; c.check = null; c.requestId = "";
+          const current = retained.current();
+          if (current) { current.note = { caption: labels.notice, text: labels.notSent }; current.paint(); }
+        }
+      }
       else { c.phase = "unknown"; c.check = asked; retained.current()?.paint(); }
     },
     async upload(files) {
@@ -118,17 +153,28 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
   async function read(item: Item) {
     const take = options.attachments!, file = item.file!;
     let done: Awaited<ReturnType<typeof take.upload>>, retry = false;
-    try { done = await take.upload(file, signal); }
+    const reading = item.reading = new AbortController();
+    try { done = await take.upload(file, AbortSignal.any([signal, reading.signal])); }
     catch (error) { done = { state: "failed", reason: error instanceof Error ? error.message : String(error) }; retry = true; }
-    if (signal.aborted || !c.items.includes(item) || item.state !== "reading") return;
+    finally { if (item.reading === reading) delete item.reading; }
+    // Reading continues while the person checks a previous unsent message.
+    // A temporarily parked draft still owns its upload.
+    const visible = c.items.includes(item);
+    if (signal.aborted || reading.signal.aborted || item.state !== "reading" ||
+        (!visible && !c.heldDrafts.some(saved => saved.items.includes(item)))) {
+      if (done.state === "attached") take.release?.(done.ref);
+      return;
+    }
     if (done.state === "attached") {
-      Object.assign(item, { state: "attached", title: done.title, material: { kind: "attachment", ref: done.ref, title: done.title }, ...(done.meta ? { meta: done.meta } : {}) });
+      const { ref } = done;
+      if (take.release) item.release = () => take.release!(ref);
+      Object.assign(item, { state: "attached", title: done.title, excerpt: done.excerpt, material: { kind: "attachment", ref: done.ref, title: done.title }, ...(done.meta ? { meta: done.meta } : {}) });
       if (file.type.startsWith("image/")) item.thumb ??= URL.createObjectURL(file);
     } else {
       Object.assign(item, { state: "failed", reason: done.reason, retry });
       // A row of pictures shows a refused one too, so the person sees which picture it is (scheme A's 「超过 5 MB」 row).
       if (take.pictures && file.type.startsWith("image/")) item.thumb ??= URL.createObjectURL(file);
     }
-    c.paint();
+    if (visible) c.paint();
   }
 }

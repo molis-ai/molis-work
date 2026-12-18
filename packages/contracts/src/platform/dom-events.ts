@@ -391,7 +391,7 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:task-role-picker", kind: "request", owner: "character-picker", on: "document",
-    detail: "{ target, project_id: string | null, selection?: CharacterTaskSelection | null, required?: boolean, new_work?: boolean }",
+    detail: "{ target, project_id: string | null, work_id?: string, selection?: CharacterTaskSelection | null, required?: boolean, new_work?: boolean, signal: AbortSignal }",
     summary: "Open the role picker over the requesting Assistant island in the task's own scope.",
   },
   {

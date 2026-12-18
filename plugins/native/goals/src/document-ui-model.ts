@@ -23,13 +23,17 @@ export interface GoalsDocumentContext {
   coverageHtml: string;
   decisionHtml?: string;
   eventDocument?: GoalEventDocumentView | null;
+  /** The Goal this one is part of (its active `part_of`), linked at the top of the document. */
+  parent?: { goal_id: string; title: string } | null;
+  /** The Goals that are part of this one, in tree order, each with its status already drawn. */
+  children?: ReadonlyArray<{ goal_id: string; title: string; status_html: string; done: boolean }>;
 }
 export interface GoalsDocumentUiPrimitives {
   eventReviewVersion(goalId: string): string;
   translate(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;
   formatDate(value: string | null | undefined): string;
-  icon(name: "archive" | "user" | "waiting" | "blocked" | "clipboard" | "terminal" | "check" | "arrow" | "target" | "refresh" | "more" | "plus" | "activity" | "link" | "history" | "x" | "tune" | "chevron-down" | "chevron-right"): string;
+  icon(name: "archive" | "user" | "waiting" | "blocked" | "clipboard" | "terminal" | "check" | "arrow" | "target" | "refresh" | "more" | "plus" | "activity" | "link" | "history" | "x" | "tune" | "trash" | "chevron-down" | "chevron-left" | "chevron-right"): string;
   renderVisibleGoalStatus(item: Pick<GoalsDocumentItem, "status" | "display_status">): string;
   renderStatus(status: "trashed"): string;
   sectionHeading(iconName: "archive" | "book" | "refresh", title: string, description?: string): string;

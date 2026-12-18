@@ -456,9 +456,6 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench .goals-stage-root > .goal-frame-surface, body.immersive-workbench .immersive-plugin-stage > .goal-frame-surface { overflow: hidden; background: var(--canvas); padding: 0; }
   body.immersive-workbench .goals-stage-root > .goal-canvas-shell, body.immersive-workbench .immersive-plugin-stage > .goal-canvas-shell, body.immersive-workbench .tab-pane-body > .goal-canvas-shell { overflow: hidden; background: var(--canvas); }
   body.immersive-workbench .goals-stage-root > .goal-canvas-shell[data-board-view="list"], body.immersive-workbench .immersive-plugin-stage > .goal-canvas-shell[data-board-view="list"], body.immersive-workbench .tab-pane-body > .goal-canvas-shell[data-board-view="list"] { background: var(--paper); }
-  .goal-node-toolbar .goal-node-back { flex: none; margin-left: -8px; }
-  .goal-node-back svg { transform: rotate(180deg); }
-  .goal-node-toolbar { gap: 12px; }
   body.immersive-workbench .goal-details-aside { background: var(--paper); box-shadow: none; }
   body.immersive-workbench .goal-event-document .event-form button[type=submit] { border-color: var(--action); }
   body.immersive-workbench .goal-event-document .event-form { width: min(100%, 880px); }
@@ -475,10 +472,6 @@ export const GOALS_OVERLAY_STYLES = `
     body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
   }
   body.immersive-workbench .goal-node-toolbar { min-height: 32px; padding: 4px 12px; gap: 8px; }
-  body.immersive-workbench .goal-node-heading h1 { font-size: 13px; line-height: 1.3; }
-  body.immersive-workbench .goal-node-toolbar button { height: 26px; width: 26px; }
-  body.immersive-workbench .goal-workspace-hero { padding: 8px 12px; }
-  body.immersive-workbench .goal-info-popover > summary { min-height: 28px; padding: 4px 12px; }
   body.immersive-workbench .goal-event-document .goal-header { padding: 8px 16px 8px; }
   body.immersive-workbench .goal-event-document .goal-title-heading h1 { font-size: 15px; line-height: 1.3; }
   body.immersive-workbench .goal-event-document .goal-overview { padding: 8px 12px; margin: 0 16px 8px; }
@@ -492,7 +485,6 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench .goal-event-document .event p { line-height: 1.6; }
   body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 32px; }
   @media (max-width: 760px), (pointer: coarse) {
-    body.immersive-workbench .goal-node-toolbar button { width: 44px; height: 44px; min-height: 44px; }
     body.immersive-workbench .goal-event-document .event-form button[type=submit] { min-height: 44px; }
   }
   body.immersive-workbench .goal-kanban-empty { border: 1px dashed var(--line-strong); color: var(--ink-soft); background: transparent; }
@@ -561,6 +553,4 @@ export const GOALS_OVERLAY_STYLES = `
   body.immersive-workbench :is(.goal-canvas-tools, .goal-frame-tools) > div { border-radius: 11px; background: var(--paper); box-shadow: var(--lift-2); }
   body.immersive-workbench :is(.goal-canvas-tools, .goal-frame-tools) button { border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-spring); }
   body.immersive-workbench :is(.goal-canvas-tools, .goal-frame-tools) button:hover { background: var(--nav-hover); }
-  body.immersive-workbench .goal-node-toolbar .goal-node-back { border-radius: 8px; transition: background-color var(--dur-hover) var(--ease-quint), transform var(--dur-move) var(--ease-quint); }
-  body.immersive-workbench .goal-details-aside { background: var(--paper); box-shadow: inset 1px 0 0 var(--line); }
 `;

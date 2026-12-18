@@ -99,8 +99,12 @@ test("62-4B-1d: every tool in the set declares what sort of step it makes, and a
     call(`${tool.name}:${name}`, name);
     assert.equal(state.activity.at(-1)!.activity_kind, tool.activity, name);
   }
+  // The symbol tool runs under one scoped name per code-intelligence scope; its steps carry that name.
+  const symbols = AGENT_TOOLS.find(tool => tool.name === "find-symbol")!;
+  call("symbol", `${symbols.runtime_name}-project-1`);
+  assert.equal(state.activity.at(-1)!.activity_kind, symbols.activity, "a scoped symbol step has the symbol tool's kind");
   call("panel", "surface-act");
-  assert.equal(state.activity.at(-1)!.activity_kind, "browser", "the side panel's interface tools are browser steps");
+  assert.equal(state.activity.at(-1)!.activity_kind, "surface", "the side panel's interface tools are surface steps");
   call("own", "act__notes_write");
   assert.equal(state.activity.at(-1)!.activity_kind, undefined, "a tool the set does not list carries no kind and is read by its name");
 });

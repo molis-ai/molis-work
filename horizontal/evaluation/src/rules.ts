@@ -50,6 +50,7 @@ interface RawVerdict {
   readonly rationale: string;
   readonly pointers: readonly EvaluationEvidencePointer[];
   readonly judge?: EvaluationExpectationResult["judge"];
+  readonly judgeFailure?: string;
 }
 
 function filterRecords(records: readonly ObservationQueriedRecord[], rule: EvaluationDeterministicRule): readonly ObservationQueriedRecord[] {
@@ -533,6 +534,9 @@ const ambiguousReply = (pointers: readonly EvaluationEvidencePointer[]): RawVerd
  * The delivered text against the rule's points, each judged by a model on its meaning. A point the text goes against is a failure even when
  * some of the text is gone; a point not found in an incomplete text, or that the judge cannot tell, stays unknown.
  */
+/** How much of a judge's failure is kept: its message, for whoever looks into it; a person is shown the dictionary's sentence. */
+const JUDGE_FAILURE_CHARS = 500;
+
 async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<EvaluationEvaluatorRule["points"]>, stage: EvaluationExpectation["stage"],
   ctx: RuleEvaluationContext): Promise<RawVerdict> {
   const text = ctx.answer ? answeredText(ctx.answer, ctx) : deliveredText(rule.evidence_source, stage, ctx, undefined, rule.required_facts), { pointers } = text;
@@ -546,7 +550,8 @@ async function judgePoints(rule: EvaluationEvaluatorRule, points: NonNullable<Ev
       ...(ctx.answer ? { done: ctx.answer.steps, board: ctx.answer.board } : {}) }, ctx.judgeOptions ?? {}, ctx.caller);
   } catch (error) {
     if (ctx.caller.signal?.aborted) throw error;
-    return { verdict: "unknown", unknownReasons: ["judge_unavailable"], pointers, rationale: "裁判模型没有给出可用的回答" };
+    return { verdict: "unknown", unknownReasons: ["judge_unavailable"], pointers, rationale: "裁判模型没有给出可用的回答",
+      judgeFailure: (error instanceof Error ? error.message : String(error)).slice(0, JUDGE_FAILURE_CHARS) };
   }
   const judge = { ...judged.receipt, points: judged.points };
   const against = new Set(judged.points.filter(point => point.verdict === "not_met").map(point => point.point_id));
@@ -706,6 +711,7 @@ export async function evaluateExpectation(expectation: EvaluationExpectation, ct
       rationale: raw.rationale,
       evidence_refs: raw.pointers,
       ...(raw.judge ? { judge: raw.judge } : {}),
+      ...(raw.judgeFailure ? { judge_failure: raw.judgeFailure } : {}),
     };
   }
   const raw = applyRequiredEvidenceGuard(expectation, evalDeterministic(expectation.rule, expectation.stage, ctx));

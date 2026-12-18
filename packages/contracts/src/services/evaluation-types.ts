@@ -149,6 +149,8 @@ export interface EvaluationJudgeReceipt {
 export interface EvaluationJudgeOptions {
   readonly trials?: number;
   readonly swap_order?: boolean;
+  /** The model that judges, one of the person's text models. Absent: the Home's text model, which may be the one that answered. */
+  readonly model?: EvaluationModelChoice;
 }
 
 export interface EvaluationEvaluatorRule {
@@ -309,6 +311,8 @@ export interface EvaluationExpectationResult {
   readonly evidence_refs: readonly EvaluationEvidencePointer[];
   /** Present when a model judged the text. */
   readonly judge?: EvaluationJudgeReceipt & { readonly points: readonly EvaluationPointResult[] };
+  /** The judge's call failed (`judge_unavailable`): what it failed with, in the developer's words, cut to 500 characters. A person sees the dictionary's. */
+  readonly judge_failure?: string;
 }
 
 /**

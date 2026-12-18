@@ -18,8 +18,8 @@ import type { EvaluationUnreadable } from "./evaluation-types.js";
 const token = { type: "string", minLength: 1 } as const;
 const count = { type: "integer", minimum: 1 } as const;
 
-export const EVALUATION_JUDGE_OPTIONS_SCHEMA = objectSchema({ trials: count, swap_order: { type: "boolean" } }, []);
 export const EVALUATION_MODEL_CHOICE_SCHEMA = objectSchema({ provider_id: token, model_id: token });
+export const EVALUATION_JUDGE_OPTIONS_SCHEMA = objectSchema({ trials: count, swap_order: { type: "boolean" }, model: EVALUATION_MODEL_CHOICE_SCHEMA }, []);
 
 const SCOPE_SCHEMA = { oneOf: [
   objectSchema({ kind: { const: "all" } }),

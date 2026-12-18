@@ -104,6 +104,7 @@ async function setUp(t: TestContext) {
   };
   const content = async (path: string) => {
     const child = viewFor(path); if (!child) return null;
+    await child.clientReady();
     await child.waitFor("document.querySelector('[data-work-surface]')"); return child;
   };
   await browser.setViewport(1280, 900);

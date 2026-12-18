@@ -18,8 +18,8 @@ export interface PluginArtifactOperationsInput {
   assertCallerCurrent(): void;
   assertInput(schema: ActionSchema, value: unknown): void;
   /**
-   * Reads the body of a version that keeps it as an asset (its owner's, or the 成果库's own, `contentAssetOf`), as this plugin. Without it such a
-   * version has a record and no content to give.
+   * Reads the body of a version that keeps it as an asset (its owner's, or the 成果库's own, `contentAssetOf`), as this plugin: JSON when the asset
+   * is JSON, its bytes otherwise. Without it such a version has a record and no content to give.
    */
   keptContent?(version: ArtifactVersionRecord): Promise<unknown>;
 }
@@ -37,7 +37,9 @@ const UNCONSUMABLE = {
  * records as written by once `permit` passed.
  */
 export function createPluginArtifactOperations(input: PluginArtifactOperationsInput): {
-  client: Omit<PluginArtifactClient, "publish"> & { publish(value: PluginArtifactActionInput<"publish">): ReturnType<PluginArtifactClient["publish"]> };
+  client: Omit<PluginArtifactClient, "publish"> & { publish(value: PluginArtifactActionInput<"publish">): ReturnType<PluginArtifactClient["publish"]>;
+    /** Whether the 成果 this UUID names in this project was produced by this plugin (what `readOwn` reads); asked without a read of its own. */
+    produced(value: PluginArtifactActionInput<"read">): boolean };
   process: Omit<PluginProcessItemClient, "record"> & { record(value: PluginArtifactActionInput<"record">): ReturnType<PluginProcessItemClient["record"]> };
   writer(permit: () => void, author: () => string): PluginArtifactWriter;
 } {
@@ -84,6 +86,14 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     if (latest && !ownsRecord(latest, manifest, null)) throw pluginArtifactErrors.plugin_denied("Artifact line belongs to another plugin", { key: "common.error.forbidden" });
     return latest;
   };
+  /** A 成果's body: in its record, or kept as an asset and read as this plugin; never handed over empty. */
+  const bodyOf = async (record: ArtifactVersionRecord): Promise<unknown> => {
+    if (contentAssetOf(record) === null) return record.payload;
+    if (!input.keptContent) {
+      throw pluginArtifactErrors.plugin_incompatible("Artifact body is unavailable", { key: isOwnerKeptVersion(record) ? "workbench.artifacts.error.owner-unavailable" : "workbench.artifacts.error.version-unavailable" });
+    }
+    return await input.keptContent(record);
+  };
   const writer = (permit: () => void, author: () => string): PluginArtifactWriter => Object.freeze<PluginArtifactWriter>({
     head(artifactId) {
       declaresPermission("artifact:write");
@@ -118,15 +128,27 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       }
       return artifact;
     },
+    produced(value) {
+      // As `read` does, the process items are asked first: the 成果库 asks its owners about a UUID it does not know.
+      const reference = referenceInput(value);
+      if (process.query.getArtifactVersion(project_id, reference)) return false;
+      const pinned = api.query.getArtifactVersion(project_id, reference);
+      return pinned !== null && ownsRecord(pinned, manifest, null);
+    },
+    // The content of a version the plugin may read (`read`: a type it consumes), or of one it produced itself in this project, which `readOwn`
+    // already gives it (a version restored from a bundle is kept by the 成果库, no longer by its producer). Not of anyone else's version.
     async content(value) {
+      // `readOwn` reads the 成果库 (never the process items), so what it answers is a 成果's record.
+      const own = this.produced(value) ? this.readOwn(referenceInput(value)) as ArtifactVersionRecord | null : null;
+      if (own && own.availability !== "available") {
+        throw pluginArtifactErrors.plugin_incompatible(UNCONSUMABLE.artifact_unavailable.message, { key: UNCONSUMABLE.artifact_unavailable.text_key }, { reason: "artifact_unavailable" });
+      }
+      if (own) return bodyOf(own);
       const record = this.read(value);
       if (!record) return null;
       // Only a 成果 keeps its body as an asset (its owner's, or the 成果库's own); a process item always has its content in the record.
-      if (!("origin" in record) || contentAssetOf(record) === null) return record.payload;
-      if (!input.keptContent) {
-        throw pluginArtifactErrors.plugin_incompatible("Artifact body is unavailable", { key: isOwnerKeptVersion(record) ? "workbench.artifacts.error.owner-unavailable" : "workbench.artifacts.error.version-unavailable" });
-      }
-      return await input.keptContent(record);
+      if (!("origin" in record)) return record.payload;
+      return bodyOf(record);
     },
     head(artifactId) {
       requirePermission("artifact:read");

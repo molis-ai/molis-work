@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { PAGES_SUBJECT_KIND, pagesManifest } from '@molis-ai/molis-work-plugin-pages';
 import { PAGES_ARTIFACT_TYPE_ID } from '@molis-ai/molis-work-plugin-pages/contract';
 import { openServerDatabase, Identity, ServerEvents, ContinuityService, memberClientId } from '@molis-ai/molis-work-module-local-collab';
+import { artifactContentDigest, canonicalArtifactJson, libraryBodyUuid } from '@molis-ai/molis-work-module-artifacts';
 
 const launcher=new URL('../dist/cli/main.js',import.meta.url).pathname;
 function launch(args:string[],entry=launcher,nodeArgs:string[]=[]){
@@ -84,10 +85,12 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     assert.equal((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:ownerCookie}})).json()).projects.length,1);
     assert.deepEqual((await (await fetch(origin+'/continuity/api/session',{headers:{cookie:memberCookie}})).json()).projects,[]);
     server.child.kill('SIGTERM');assert.equal(await server.exited,0,server.errors());server=undefined;
-    const bundle={format:'molis-work-assets',version:1,source_project_id:'headless-source',title:'Headless import',sections:[],notes:[],dependencies:[],artifacts:[{
+    const payload={content:'CLI restored body'},canonical=canonicalArtifactJson(payload);
+    const bundle={format:'molis-work-assets',version:2,source_project_id:'headless-source',title:'Headless import',sections:[],dependencies:[],artifacts:[{
       version_uuid:randomUUID(),artifact_id:'headless-artifact',version:1,artifact_type_id:'io.test.document',schema_version:1,owner_actor_id:'source-owner',
-      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'CLI restored body'}},metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
-      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',supersedes_version:null,
+      producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'json',payload},content_digest:artifactContentDigest(canonical),size_bytes:Buffer.byteLength(canonical),
+      metadata:{title:'CLI artifact'},scope:'team_project',availability:'available',lifecycle_state:'active',
+      origin:{kind:'pinned',subject:{kind:'document',id:'headless-artifact'},revision:'1'},title:'CLI artifact',media_type:'application/json',trace:[],supersedes_version:null,
     }]};
     const bundleFile=join(directory,'bundle.json');await writeFile(bundleFile,JSON.stringify(bundle));
     // D0002-05: the compiled CLI must not turn a bundle's team scope into sharing authority either.
@@ -99,9 +102,15 @@ test('compiled standalone launcher starts headless, restores a real Catalog proj
     const personalBundle={...bundle,artifacts:bundle.artifacts.map(asset=>({...asset,scope:'personal'}))};
     await writeFile(bundleFile,JSON.stringify(personalBundle));
     const destination=join(directory,'new-home');
-    const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);assert.ok(restored.warnings.some((warning:string)=>warning.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
+    const restored=await command(['restore','--bundle',bundleFile,'--destination',destination]);assert.equal(restored.restored,1);assert.match(restored.project_id,/^project-onboarding-/);
+    // The command line says the warnings in words, the version named by its title; the plugin that is not here is not named.
+    assert.ok(restored.warnings.some((warning:string)=>warning.includes('CLI artifact')));
+    assert.ok(restored.warnings.every((warning:string)=>!warning.includes('workbench.work-assets')&&!warning.includes('3fcbfd13-5353-4ea8-8119-111e4bff3529')));
     const read=await command(['read-assets','--destination',destination,'--project','headless-source']);
-    assert.equal(read.artifacts[0].version_uuid,bundle.artifacts[0]!.version_uuid);assert.equal(read.artifacts[0].project_id,restored.project_id);assert.equal(read.artifacts[0].payload.content,'CLI restored body');
+    assert.equal(read.artifacts[0].version_uuid,bundle.artifacts[0]!.version_uuid);assert.equal(read.artifacts[0].project_id,restored.project_id);
+    // The body is the 成果库's own in the new project; the listing carries the row, and the Host reads the body.
+    assert.deepEqual([read.artifacts[0].content_kind,read.artifacts[0].content_ref,read.artifacts[0].content_digest],['reference',libraryBodyUuid(restored.project_id,bundle.artifacts[0]!.version_uuid),bundle.artifacts[0]!.content_digest]);
+    assert.deepEqual(read.warnings,restored.warnings);
   } finally {
     if(server){server.child.kill('SIGKILL');await server.exited;}
     await rm(directory,{recursive:true,force:true});

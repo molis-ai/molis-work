@@ -6,7 +6,7 @@ import test, {type TestContext} from 'node:test';
 import {mkdtempSync,rmSync,statSync,existsSync,writeFileSync,readdirSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {ARTIFACT_PRODUCER,ArtifactsModule,createArtifactReplication,createArtifactSyncContent,libraryBodyOf,libraryOriginalAsset} from '@molis-ai/molis-work-module-artifacts';
+import {ARTIFACT_PRODUCER,ArtifactsModule,createArtifactReplication,createArtifactSyncContent,libraryBodyOf,libraryBytesBodyOf,libraryOriginalAsset} from '@molis-ai/molis-work-module-artifacts';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
 import {PersonalSync,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,openAssetBlobStore,personalStorageSpace} from '@molis-ai/molis-work-storage';
@@ -329,8 +329,12 @@ const LIBRARY_DOCUMENT={title:'季度纪要',content:'# 季度纪要\n\n本季�
 const sha256=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 type LibraryWire={artifact:{format:number;versions:Array<Record<string,unknown>&{payload:{body:{digest:string;size:number};file:{digest:string;size:number}|null}}>}};
 
-/** `original`: the line's document is a file over 6 MB, whose body names it and whose bytes the source keeps beside it as their own asset. */
-async function libraryBodyLine(t:TestContext,{targetProject=true,original}:{targetProject?:boolean;original?:Buffer}={}){
+/**
+ * `original`: the line's document is a file over 6 MB, whose body names it and whose bytes the source keeps beside it as their own asset.
+ * `picture`: the line's version keeps its body as bytes of the row's media type, as a restore from a bundle keeps a picture; the row keeps the
+ * 成果库's own type, so the target takes it without a producer installed (what this covers is the body, not the producer).
+ */
+async function libraryBodyLine(t:TestContext,{targetProject=true,original,picture}:{targetProject?:boolean;original?:Buffer;picture?:Buffer}={}){
   const f=personalSyncFixture(t),[source,target]=f.homes as [string,string];
   const project=await withMolisWorkProjectCatalog({homeDirectory:source},catalog=>catalog.createProject({display_name:'资料正文',actor_id:'alice'}));
   const received=targetProject?await withMolisWorkProjectCatalog({homeDirectory:target},catalog=>
@@ -339,7 +343,7 @@ async function libraryBodyLine(t:TestContext,{targetProject=true,original}:{targ
   const version_uuid=randomUUID(),version={project_id:project.project_id,version_uuid,artifact_id:'document-1'};
   const file=original&&{asset:libraryOriginalAsset(version,'application/octet-stream'),bytes:original};
   const document=file?{...LIBRARY_DOCUMENT,format:'file',original_file:{filename:'scan.bin',mime:'application/octet-stream',sha256:sha256(file.bytes),size_bytes:file.bytes.length}}:LIBRARY_DOCUMENT;
-  const body=libraryBodyOf(version,document);
+  const body=picture?libraryBytesBodyOf({...version,media_type:'image/png'},picture):libraryBodyOf(version,document);
   if(file)await openAssetBlobStore(source).put({...file.asset,content:file.bytes});
   await openAssetBlobStore(source).put(body.asset);
   const db=new LocalProjectDatabase(project.database_path);
@@ -347,8 +351,8 @@ async function libraryBodyLine(t:TestContext,{targetProject=true,original}:{targ
   try{
     const ports={db:db.db,appendEvent:(event:Parameters<typeof db.appendEvent>[0])=>db.appendEvent(event),eventCursor:(id:string)=>db.eventCursor(id)};
     new ArtifactsModule(ports).commands.registerVersion({project_id:project.project_id,actor_id:'alice',artifact_id:'document-1',version:1,version_uuid,
-      artifact_type_id:IMPORTED_DOCUMENT_TYPE,schema_version:1,producer:ARTIFACT_PRODUCER,content:body.content,origin:{kind:'imported',file_name:'季度纪要.md'},
-      title:'季度纪要',media_type:'text/markdown'});
+      artifact_type_id:IMPORTED_DOCUMENT_TYPE,schema_version:1,producer:ARTIFACT_PRODUCER,content:body.content,origin:{kind:'imported',file_name:picture?'封面.png':'季度纪要.md'},
+      title:'季度纪要',media_type:picture?'image/png':'text/markdown'});
     artifact=createArtifactReplication(db.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize(){}},ports).read('document-1')!;
   }finally{db.close();}
   let active=true,fence=-1;
@@ -461,6 +465,34 @@ test('S-126 PCSYNC-17 a revoked or cancelled receive of a library-kept body keep
   line.restore();
   await line.apply(await line.download.content!.decode(line.key,line.encoded.value,async ref=>line.serve(ref)));
   assert.equal(line.row()?.content_ref,line.asset);
+});
+
+test('S-126 PCSYNC-19 a body restored as bytes travels as its line\'s attachment with the row\'s media type, is kept as those bytes before the row, and another media type is refused',{timeout:60_000},async t=>{
+  const picture=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,3,1,4]);
+  const line=await libraryBodyLine(t,{picture}),ref={digest:sha256(picture),size:picture.length};
+  type PictureWire={artifact:{versions:Array<Record<string,unknown>&{payload:Record<string,unknown>}>}};
+  const wire=()=>structuredClone(line.encoded.value) as PictureWire;
+  assert.deepEqual(wire().artifact.versions.map(version=>version.payload),[{body:ref,file:null,media_type:'image/png'}],'the attachment says it is the row\'s bytes, not JSON');
+  assert.deepEqual(line.encoded.blobs.map(blob=>Buffer.from(blob.bytes)),[picture]);
+  // Said to be of another type than the row's, or as JSON, the same bytes are refused before a byte is read.
+  for(const [what,mediaType] of [['another type','image/jpeg'],['JSON said out loud','application/json']] as const){
+    const other=wire();other.artifact.versions[0]!.payload.media_type=mediaType;
+    await assert.rejects(line.download.content!.decode(line.key,other,async()=>assert.fail('nothing is read')),{code:'artifacts.artifact.hash_mismatch'},what);
+    line.nothingKept(what);
+  }
+  // Said to be JSON by saying nothing, the bytes are not a body the 成果库 writes.
+  const unsaid=wire();delete unsaid.artifact.versions[0]!.payload.media_type;
+  await assert.rejects(line.download.content!.decode(line.key,unsaid,async ref=>line.serve(ref)),{code:'artifacts.artifact.hash_mismatch'});
+  line.nothingKept('bytes said to be JSON');
+  const decoded=await line.download.content!.decode(line.key,line.encoded.value,async ref=>line.serve(ref));
+  const kept=line.store.record(line.asset);
+  assert.deepEqual(kept&&[kept.owner,kept.partition_id,kept.object_id,kept.media_type,kept.sha256,kept.size],
+    ['system.artifacts',line.value.project.id,'document-1','image/png',ref.digest,ref.size]);
+  assert.equal(line.row(),null,'the body is kept before the row');
+  await line.apply(decoded);
+  assert.equal(line.row()?.content_ref,line.asset);
+  // A held line is applied only while its body is still kept here, as bytes.
+  await line.download.content!.prepare!(line.key,line.value);
 });
 
 test('S-126 PCSYNC-18 an original over 6 MB travels beside its body, checked against what the body records, and is kept before the row',{timeout:60_000},async t=>{

@@ -80,10 +80,11 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
   };
   return { dispose, writer: operations.writer, client: {
     read: value => invoke(read, referenceInput(value)) as ReturnType<PluginArtifactClient["read"]>,
-    // The record is asked for through the same recorded call as `read`; only then is the content opened, under its own checks.
+    // The record is asked for through the same recorded call as `read`, or as `readOwn` for a version this plugin produced; only then is the
+    // content opened, under its own checks.
     async content(value) {
       const reference = referenceInput(value);
-      return invoke(read, reference) === null ? null : await operations.client.content(reference);
+      return invoke(operations.client.produced(reference) ? own : read, reference) === null ? null : await operations.client.content(reference);
     },
     head: artifactId => invoke(head, { artifact_id: artifactId }) as ReturnType<PluginArtifactClient["head"]>,
     readOwn: value => invoke(own, ownInput(value)) as ReturnType<PluginArtifactClient["readOwn"]>,

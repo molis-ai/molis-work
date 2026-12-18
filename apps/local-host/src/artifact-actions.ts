@@ -15,7 +15,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument } from "./artifact-document-import.js";
 import { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 import { refreshKeptVersionIndex } from "./kept-version-index.js";
-import { versionBodyJson } from "./version-bodies.js";
+import { openLibraryOriginal, versionBodyContent } from "./version-bodies.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host.js";
@@ -117,8 +117,10 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
           return content.encoding === "utf8" ? content.data : null;
         } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
       },
-      // A body kept as an asset, its owner's or the 成果库's own, read for the caller through the one asset reader (C-11).
-      keptContent: (artifact, caller) => versionBodyJson({ homeDirectory: home, permissions: () => homePermissionServiceNow(home) }, caller, artifact),
+      // A body kept as an asset, its owner's or the 成果库's own, and the original an imported file keeps beside its body, read for the caller
+      // through the one asset reader (C-11).
+      keptContent: (artifact, caller, read) => versionBodyContent({ homeDirectory: home, permissions: () => homePermissionServiceNow(home) }, caller, artifact, read),
+      keptOriginal: async (artifact, original, caller) => openLibraryOriginal({ homeDirectory: home, permissions: () => homePermissionServiceNow(home) }, caller, artifact, original).bytes(),
       // Plugin input ports that take a version's type (artifact-positioning, 2026-10-04); only a project whose plugins run has them.
       pluginInputs: async artifact => artifactPluginInputs(await runningProjectPluginPlatforms(runtime.store, runtime.project_id), artifact),
       bindPluginInput: async (artifact, input, caller) => {

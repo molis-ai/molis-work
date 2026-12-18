@@ -107,7 +107,7 @@ export function restoreVersionStores(options: ArtifactsModuleOptions): ProjectVe
 
 export { createPluginArtifactClient } from "./plugin-client.js";
 export { assertOwnerVersionListable, contentAssetOf, isOwnerKeptVersion, ownerLineId, ownerVersionRegistration, type OwnerVersionIndexInput } from "./owner-versions.js";
-export { isLibraryKeptVersion, keptOriginalOf, LIBRARY_BODY_MEDIA_TYPE, libraryBodyAsset, libraryBodyOf, libraryBodyUuid, libraryOriginalAsset, libraryOriginalUuid, withLibraryLine, type KeptOriginal, type LibraryAsset } from "./library-bodies.js";
+export { isLibraryBodyMediaType, isLibraryKeptVersion, keptOriginalOf, LIBRARY_BODY_MEDIA_TYPE, libraryBodyAsset, libraryBodyOf, libraryBodyUuid, libraryBytesBodyOf, libraryOriginalAsset, libraryOriginalUuid, withLibraryLine, withLibraryLines, type KeptOriginal, type LibraryAsset } from "./library-bodies.js";
 export { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "./plugin-operations.js";
 export { pluginArtifactErrors } from "./plugin-errors.js";
 
@@ -143,7 +143,7 @@ export {createArtifactSyncContent,type LibraryBodyStore} from './sync-content.js
 export { ARTIFACTS_HOST_PRODUCER } from "./artifact-host-producer.js";
 export { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_PRODUCER } from "./artifact-provider.js";
 export { artifactsActions, ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, createArtifactActionHandlers } from "./artifact-actions.js";
-export type { ArtifactActionPorts, ArtifactDocumentSourceOffer, ArtifactLinkSubjectView, ArtifactReferences, ArtifactFileImport, ArtifactExternalImport, ArtifactImportResult, ArtifactPluginInput } from "./artifact-actions.js";
+export type { ArtifactActionPorts, ArtifactReadView, KeptContent, ArtifactDocumentSourceOffer, ArtifactLinkSubjectView, ArtifactReferences, ArtifactFileImport, ArtifactExternalImport, ArtifactImportResult, ArtifactPluginInput } from "./artifact-actions.js";
 export { artifactsErrors } from "./artifact-errors.js";
 export { openArtifactProjectReference } from "./artifact-project-reference.js";
 export type { ArtifactProjectReferencePorts } from "./artifact-project-reference.js";

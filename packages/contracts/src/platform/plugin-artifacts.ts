@@ -61,9 +61,11 @@ export interface PluginArtifactClient {
   /** Read one fixed version by reference, whether it is a 成果 or a process item (only a 成果 has an `origin`). */
   read(reference: ArtifactReference): ArtifactVersionRecord | ProcessItemRecord | null;
   /**
-   * The content of a version `read` answers, wherever it is kept: JSON as its value, anything else as its bytes; null when `read` answers
-   * null. The record of a version its owner keeps itself (`services.fixedVersions`) holds no content, so a plugin that takes another's
-   * version as its input asks here. It is read as this plugin, for this one call, and stops when the right to read is lost.
+   * The content of a version `read` answers, or of a 成果 this plugin produced in the project (what `readOwn` answers), wherever it is kept:
+   * JSON as its value, anything else as its bytes; null when there is no such version. The record of a version its owner keeps itself
+   * (`services.fixedVersions`) holds no content, so a plugin that takes another's version as its input asks here, and so does a plugin for its
+   * own version restored from a work-assets bundle, which the 成果库 keeps. It is read as this plugin, for this one call, and stops when the
+   * right to read is lost.
    */
   content(reference: ArtifactReference): Promise<unknown>;
   /**

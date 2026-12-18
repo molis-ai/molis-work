@@ -1,6 +1,7 @@
 import type { ArtifactReference } from "./artifact-reference.js";
 import { isUuid } from "../platform/uuid.js";
 import type { TextRef } from "../platform/ui-text.js";
+import type { PluginDataSectionSnapshot } from "../platform/plugin-data-sections.js";
 
 /** Above this size a document names its original in the per-project store. */
 export const ARTIFACT_ORIGINAL_INLINE_MAX_BYTES = 6_000_000;
@@ -301,4 +302,63 @@ export interface ArtifactsApplicationApi {
 export interface ProcessItemsApplicationApi {
   query: FixedVersionQueryApi<ProcessItemRecord>;
   commands: FixedVersionCommandApi<ProcessItemRecord, RecordProcessItemInput>;
+}
+
+/**
+ * The work-assets bundle (`molis-work-assets`): the versions of a shared project one person explicitly selected, exported by the collaboration
+ * server and restored into a new project by the Host (batch 111-3b). Each version carries its body itself, or says why it does not. There is one
+ * version of the format; a restore refuses any other (pre-1.0, no older bundles).
+ */
+export const WORK_ASSET_BUNDLE_FORMAT = "molis-work-assets";
+export const WORK_ASSET_BUNDLE_VERSION = 2;
+/** The most bytes one version may bring (its body, and an imported file's original beside it): what one sync attachment may hold. */
+export const WORK_ASSET_VERSION_MAX_BYTES = 96 * 1024 * 1024;
+/** The most bytes a bundle may bring in all, so the bundle stays well inside one JavaScript string. */
+export const WORK_ASSET_BUNDLE_MAX_BYTES = 256 * 1024 * 1024;
+
+/** Why a version came without its body: over the per-version limit, past the bundle's limit, or not readable when it was exported. */
+export type WorkAssetLeftOut = "too_large" | "bundle_full" | "unavailable";
+
+/**
+ * A version's body in the bundle. `json`: the body as JSON, and for an imported file whose original is kept beside its body, that original's
+ * bytes; `bytes`: a body that is not JSON (an owner's picture), of the entry's media type; `unavailable`: no body, and why.
+ */
+export type WorkAssetContent =
+  | { readonly kind: "json"; readonly payload: ArtifactJsonValue; readonly original?: { readonly data_base64: string } }
+  | { readonly kind: "bytes"; readonly data_base64: string }
+  | { readonly kind: "unavailable"; readonly reason: WorkAssetLeftOut };
+
+/** One version as the bundle records it: its identity, producer and presentation, and its body with the digest and size it was fixed with. */
+export interface WorkAssetVersion {
+  readonly version_uuid: string;
+  readonly artifact_id: string;
+  readonly version: number;
+  readonly artifact_type_id: string;
+  readonly schema_version: number;
+  readonly owner_actor_id: string;
+  readonly producer: ArtifactProducerIdentity;
+  readonly content: WorkAssetContent;
+  readonly content_digest: string;
+  readonly size_bytes: number;
+  readonly metadata: ArtifactMetadata;
+  readonly scope: ArtifactScope;
+  readonly origin: ArtifactOrigin;
+  readonly title: string;
+  readonly media_type: string;
+  readonly trace: readonly ArtifactReference[];
+  readonly availability: ArtifactAvailability;
+  readonly lifecycle_state: ArtifactLifecycleState;
+  readonly supersedes_version: null;
+}
+
+/** A whole bundle: the project it came from, its plugins' data sections, and the versions. */
+export interface WorkAssetBundle {
+  readonly format: typeof WORK_ASSET_BUNDLE_FORMAT;
+  readonly version: typeof WORK_ASSET_BUNDLE_VERSION;
+  readonly source_project_id: string;
+  readonly title: string;
+  readonly sections: readonly PluginDataSectionSnapshot[];
+  readonly artifacts: readonly WorkAssetVersion[];
+  /** Each version's producer, and whether its body has to be brought back from its source (it came without one). */
+  readonly dependencies: ReadonlyArray<{ readonly plugin_id: string; readonly credential_required: boolean }>;
 }

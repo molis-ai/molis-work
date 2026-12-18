@@ -4,12 +4,15 @@ import type { AssetOwner } from "@molis-ai/molis-work-contracts/platform/asset-r
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type ArtifactVersionRecord, type ReferencedArtifactContent } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ARTIFACTS_PLUGIN_ID } from "./artifact-provider.js";
 import { artifactContentDigest, artifactContentSize, canonicalArtifactJson, normalizeArtifactPayload } from "./content.js";
+import { artifactErrors } from "./errors.js";
 
 /**
  * Versions the 成果库 keeps itself (batch 111-3b, publish-and-reference 第 5、6 步 item 4: a person's imported files, versions restored from a
  * work-asset bundle) keep their body in the Home's asset store, owned by the 成果库 (`system.artifacts`). The row stays the fact: a reference whose
  * `content_ref` is the body's asset UUID, with the digest and size of the body. The row is not owner-kept (`isOwnerKeptVersion`), so it is
- * replicated with the library and the kept-version rebuild never touches it.
+ * replicated with the library and the kept-version rebuild never touches it. A body is JSON (what would have been the inline payload), or, for
+ * a version restored from a bundle that brought it as bytes (an owner's picture), the bytes themselves, of the row's own media type: readers
+ * tell the two apart by the asset's media type, as they do an owner's.
  */
 export const LIBRARY_BODY_MEDIA_TYPE = "application/json";
 
@@ -32,10 +35,18 @@ export interface LibraryAsset {
   readonly asset_uuid: string; readonly owner: AssetOwner; readonly partition_id: string; readonly object_id: string; readonly media_type: string;
 }
 
-/** What the asset holding a library-kept body must say of itself: the 成果库's, in the row's project, for the row's line. */
-export function libraryBodyAsset(record: Pick<ArtifactVersionRecord, "project_id" | "version_uuid" | "artifact_id">): LibraryAsset {
+/**
+ * What the asset holding a library-kept body must say of itself: the 成果库's, in the row's project, for the row's line, as JSON, or, for a body
+ * kept as bytes, of the media type given (the row's own, `isLibraryBodyMediaType`).
+ */
+export function libraryBodyAsset(record: Pick<ArtifactVersionRecord, "project_id" | "version_uuid" | "artifact_id">, mediaType = LIBRARY_BODY_MEDIA_TYPE): LibraryAsset {
   return { asset_uuid: libraryBodyUuid(record.project_id, record.version_uuid), owner: ARTIFACTS_PLUGIN_ID, partition_id: record.project_id,
-    object_id: record.artifact_id, media_type: LIBRARY_BODY_MEDIA_TYPE };
+    object_id: record.artifact_id, media_type: mediaType };
+}
+
+/** Whether a library-kept body's asset may be of this media type: JSON, or the row's own media type for a body kept as bytes. */
+export function isLibraryBodyMediaType(record: Pick<ArtifactVersionRecord, "media_type">, mediaType: string): boolean {
+  return mediaType === LIBRARY_BODY_MEDIA_TYPE || mediaType === record.media_type;
 }
 
 /**
@@ -83,6 +94,21 @@ export function libraryBodyOf(record: Pick<ArtifactVersionRecord, "project_id" |
     content: { kind: "reference", content_ref: asset.asset_uuid, digest: artifactContentDigest(serialized), size_bytes: artifactContentSize(serialized) } };
 }
 
+/**
+ * A body the 成果库 keeps itself as bytes (a version restored from a bundle that brought it so): the asset to put, of the row's media type, and the
+ * content to register the row with. The digest and size are the bytes' own, which an owner that kept the same bytes recorded too. A JSON body is
+ * kept from its payload (`libraryBodyOf`), never as bytes.
+ */
+export function libraryBytesBodyOf(record: Pick<ArtifactVersionRecord, "project_id" | "version_uuid" | "artifact_id" | "media_type">, bytes: Uint8Array): {
+  readonly asset: LibraryAsset & { readonly content: Uint8Array };
+  readonly content: ReferencedArtifactContent;
+} {
+  if (record.media_type === LIBRARY_BODY_MEDIA_TYPE || bytes.byteLength < 1) throw artifactErrors.content_invalid("A JSON or empty body is not kept as bytes", { key: "common.error.invalid" });
+  const asset = libraryBodyAsset(record, record.media_type);
+  return { asset: { ...asset, content: bytes },
+    content: { kind: "reference", content_ref: asset.asset_uuid, digest: `sha256:${createHash("sha256").update(bytes).digest("hex")}`, size_bytes: bytes.byteLength } };
+}
+
 /** The writes of each 成果库 line under way in this process, by project and line. */
 const lineWrites = new Map<string, Promise<void>>();
 
@@ -104,4 +130,14 @@ export async function withLibraryLine<T>(projectId: string, artifactId: string, 
     finish();
     if (lineWrites.get(key) === turn) lineWrites.delete(key);
   }
+}
+
+/**
+ * Runs one write that spans several lines of a project (a restore puts and registers every version of a bundle at once) after each line's
+ * earlier writes in this process, taking the lines' turns one by one in a fixed order, so two such writes never wait on each other.
+ */
+export async function withLibraryLines<T>(projectId: string, artifactIds: Iterable<string>, run: () => Promise<T>): Promise<T> {
+  const lines = [...new Set(artifactIds)].sort();
+  const take = (index: number): Promise<T> => index === lines.length ? run() : withLibraryLine(projectId, lines[index]!, () => take(index + 1));
+  return take(0);
 }

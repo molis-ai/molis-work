@@ -11,7 +11,7 @@ import test, { type TestContext } from "node:test";
 import { forgetHomeProject, openAssetBlobStore, releaseHeldHomeSqlite, ASSET_BLOBS_HOME_TABLES, type AssetBlobInput } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createHomeSnapshot, createMolisWorkLocalHost, openAssetBlob, openLibraryOriginal, openVersionBody, restoreHomeSnapshot, type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
-import { ARTIFACT_PRODUCER, ArtifactsModule, createArtifactsSchema, libraryBodyOf, libraryOriginalAsset, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_PRODUCER, ArtifactsModule, createArtifactsSchema, libraryBodyOf, libraryBytesBodyOf, libraryOriginalAsset, type ArtifactsSqliteDatabase } from "@molis-ai/molis-work-module-artifacts";
 import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -265,7 +265,7 @@ test("S-asset-bytes AST-11 a library-kept body is handed out only from the 成�
   const person = inSpace("project-a", HUMAN);
   const row = (version_uuid: string, payload: unknown) => {
     const body = libraryBodyOf({ project_id: "project-a", version_uuid, artifact_id: "imported" }, payload);
-    return { body, record: { project_id: "project-a", artifact_id: "imported", version_uuid, content_kind: "reference" as const, content_ref: body.content.content_ref, content_digest: body.content.digest } };
+    return { body, record: { project_id: "project-a", artifact_id: "imported", version_uuid, content_kind: "reference" as const, content_ref: body.content.content_ref, content_digest: body.content.digest, media_type: "text/markdown" } };
   };
   const cases: Array<[string, Partial<AssetBlobInput>]> = [["another owner", { owner: PAGES }], ["another object", { object_id: "another-line" }],
     ["another partition", { partition_id: "project-b" }], ["another type", { media_type: "text/plain" }], ["other content", { content: text("{\"content\":\"改过的\"}") }]];
@@ -279,6 +279,30 @@ test("S-asset-bytes AST-11 a library-kept body is handed out only from the 成�
   const { body, record } = row(randomUUID(), { content: "成果库自己的正文" });
   await blobs.put(body.asset);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(await openVersionBody(ports, person, record).bytes())), { content: "成果库自己的正文" });
+  assert.throws(() => openVersionBody(ports, inSpace("project-b", ASSISTANT), record), REFUSED, "and only to a caller the permission service lets read it (C-11)");
+});
+
+test("S-asset-bytes AST-14 a body restored as bytes is handed out only from the 成果库's own asset of that row, of the row's own media type: another owner, object, partition, type or content reads as unavailable", async t => {
+  const { home, store: blobs, permissions } = await rig(t), ports = { homeDirectory: home, permissions: () => permissions };
+  const person = inSpace("project-a", HUMAN), picture = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+  // A picture an owner kept, restored from a bundle: the 成果库 keeps its bytes, of the row's media type, under the body's UUID.
+  const row = (version_uuid: string, bytes: Uint8Array) => {
+    const body = libraryBytesBodyOf({ project_id: "project-a", version_uuid, artifact_id: "picture", media_type: "image/png" }, bytes);
+    return { body, record: { project_id: "project-a", artifact_id: "picture", version_uuid, content_kind: "reference" as const, content_ref: body.content.content_ref, content_digest: body.content.digest, media_type: "image/png" } };
+  };
+  const cases: Array<[string, Partial<AssetBlobInput>]> = [["another owner", { owner: PAGES }], ["another object", { object_id: "another-line" }],
+    ["another partition", { partition_id: "project-b" }], ["another type", { media_type: "image/jpeg" }], ["other content", { content: Uint8Array.from([9, 9, 9]) }]];
+  for (const [what, change] of cases) {
+    const { body, record } = row(randomUUID(), picture);
+    await blobs.put({ ...body.asset, ...change });
+    assert.throws(() => openVersionBody(ports, person, record), { code: "actions.subject_unavailable", text_key: "workbench.artifacts.error.version-unavailable" }, what);
+  }
+  const { body, record } = row(randomUUID(), picture);
+  await blobs.put(body.asset);
+  assert.throws(() => openVersionBody(ports, person, { ...record, content_digest: `sha256:${"0".repeat(64)}` }), { code: "actions.subject_unavailable" }, "a row that records other bytes");
+  const handle = openVersionBody(ports, person, record);
+  assert.equal(handle.info.media_type, "image/png");
+  assert.deepEqual(new Uint8Array(await handle.bytes()), picture);
   assert.throws(() => openVersionBody(ports, inSpace("project-b", ASSISTANT), record), REFUSED, "and only to a caller the permission service lets read it (C-11)");
 });
 

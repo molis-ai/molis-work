@@ -3,17 +3,20 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { ArtifactsModule, ProcessItemsModule, createPluginArtifactClient } from "@molis-ai/molis-work-module-artifacts";
+import { ArtifactsModule, ProcessItemsModule, createPluginArtifactClient, libraryBytesBodyOf } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { assertPluginActionCurrent, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginArtifactClient, PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, versionBodyContent } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
@@ -302,6 +305,61 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     }
     assert.equal(actions.registry.discover(caller).some(row => row.provider.provider_id === prefix), false, "stop disposes the SDK provider");
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
+// A version restored from a work-assets bundle is kept by the 成果库, no longer by the plugin that produced it (batch 111-3b): that plugin still reads
+// its content through `services.artifacts.content`, as `readOwn` already gives it the record; a plugin that neither consumes nor produced the
+// type is refused, and `read` stays as it was.
+test("a plugin reads the content of a version it produced, restored into the 成果库, through services.artifacts.content; a plugin that neither consumes nor produced the type is refused", async t => {
+  const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-own-restored-"));
+  const databasePath = join(directory, "board.db");
+  seedBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const journal = { db: store.db, appendEvent: store.appendEvent.bind(store), eventCursor: store.eventCursor.bind(store) };
+  const api = new ArtifactsModule(journal), processItems = new ProcessItemsModule(journal);
+  const actions = pluginActions(store, DEMO_PROJECT_ID);
+  const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS, actions });
+  const { database, close } = memoryPermissionDatabase();
+  t.after(close);
+  const permissions = createPermissionService({ database, invalidations: () => () => {}, callEnded: () => () => {},
+    host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false } });
+  const reader = { homeDirectory: directory, permissions: () => permissions };
+  async function install(name: string, produces: string) {
+    const pluginId = testPluginUuid(`com.example.${name}`), preview = artifactPreview(pluginId, produces);
+    const manifest: PluginManifest = { plugin_uuid: pluginId, name, publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+      permissions: [{ permission: "artifact:read", reason: "Read its pictures" }], capabilities: { provides: [] }, actions: [preview.definition],
+      artifacts: { produces: [preview.type], consumes: [] }, ui: { contributions: [] } };
+    let hosted!: ReturnType<typeof createPluginArtifactClient>;
+    const definition: PluginDefinition = { manifest, async start(context) {
+      // As the Host gives it (`pluginKeptContentFor`): read as the plugin, JSON when the asset is JSON, the bytes otherwise.
+      const keptContent = async (version: Parameters<typeof versionBodyContent>[2]) => {
+        const body = await versionBodyContent(reader, { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginId }, permissions: [] },
+          version, { bytes: true });
+        return "json" in body ? body.json : body.bytes;
+      };
+      hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions, project_id: DEMO_PROJECT_ID, actor_id: "author",
+        plugin_caller: sessionCaller(manifest, context, "author"), assertCallerCurrent: () => assertPluginActionCurrent(context), keptContent });
+      return { actions: [preview.handler] };
+    }, async stop() { hosted.dispose(); } };
+    const { install } = runtime.install({ definition, deployment: "local", grants: ["artifact:read"] });
+    await runtime.start(install.install_id);
+    t.after(() => runtime.stop(install.install_id));
+    return { pluginId, client: () => hosted.client };
+  }
+  const producer = await install("picture-maker", "example.picture"), stranger = await install("stranger", "example.other");
+  // What a restore writes: the 成果库 keeps the bytes in this project and the row keeps its producer.
+  const picture = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 5]), version_uuid = randomUUID();
+  const kept = libraryBytesBodyOf({ project_id: DEMO_PROJECT_ID, version_uuid, artifact_id: "picture-1", media_type: "image/png" }, picture);
+  await openAssetBlobStore(directory).put(kept.asset);
+  api.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "continuity:local-restore", artifact_id: "picture-1", version: 1, version_uuid,
+    artifact_type_id: "example.picture", schema_version: 1, producer: { plugin_id: producer.pluginId, binding_signature: producer.pluginId }, content: kept.content,
+    origin: { kind: "pinned", subject: { kind: "picture", id: "p-1" }, revision: "1" }, title: "封面", media_type: "image/png" });
+  const reference = { version_uuid };
+  assert.deepEqual(new Uint8Array(await producer.client().content(reference) as Uint8Array), picture, "its producer reads its own restored picture");
+  assert.equal(producer.client().readOwn(reference)?.version_uuid, version_uuid);
+  assert.throws(() => producer.client().read(reference), { code: "artifacts.plugin_incompatible" }, "`read` still answers only what the plugin consumes");
+  await assert.rejects(stranger.client().content(reference), { code: "artifacts.plugin_incompatible" }, "a plugin that neither consumes nor produced the type is refused");
 });
 
 /** W5-01-D1-05: independent expected contracts pin the full schemas for all eight operations. */

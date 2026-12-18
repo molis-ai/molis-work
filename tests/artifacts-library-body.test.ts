@@ -3,7 +3,7 @@
 // the registration rule, that the kept-version rebuild leaves such rows alone while the replication journal carries them, and that each reader of
 // a single version hands out the body as it would an inline one. Each case has its own library and, where it reads bodies, its own Home.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,16 +12,16 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import { artifactLinkKinds, versionBodyJson } from "@molis-ai/molis-work-app-local-host";
+import { artifactLinkKinds, openLibraryOriginal, versionBodyContent, versionBodyJson } from "@molis-ai/molis-work-app-local-host";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import {
   ARTIFACT_ACTIONS, ARTIFACT_PRODUCER, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ArtifactsModule, ProcessItemsModule, artifactReplicationJournalSql,
   artifactsActions, contentAssetOf, createArtifactActionHandlers, createArtifactsSchema, createPluginArtifactOperations, isOwnerKeptVersion, libraryBodyOf,
-  libraryBodyUuid, ownerLineId, withLibraryLine, type ArtifactBrowserView, type ArtifactsSqliteDatabase,
+  libraryBodyUuid, libraryOriginalAsset, ownerLineId, withLibraryLine, type ArtifactBrowserView, type ArtifactsSqliteDatabase,
 } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { IMPORTED_DOCUMENT_TYPE, importedDocumentFile, type ArtifactVersionRecord, type RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, IMPORTED_DOCUMENT_TYPE, importedDocumentFile, type ArtifactVersionRecord, type RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { ActionCallContext, ActionSubjectContext, FileContent, SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginFixedVersion } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
@@ -81,7 +81,8 @@ async function rig(t: TestContext) {
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: PROJECT },
     definitions: ARTIFACT_ACTIONS,
     handlers: createArtifactActionHandlers({ projectId: PROJECT, artifacts: lib.artifacts, ledger: ledger.query, importSources: () => ({}),
-      keptContent: (artifact, caller) => versionBodyJson(reader, caller, artifact),
+      keptContent: (artifact, caller, read) => versionBodyContent(reader, caller, artifact, read),
+      keptOriginal: async (artifact, original, caller) => openLibraryOriginal(reader, caller, artifact, original).bytes(),
       importDocument: async () => { throw new Error("read-only fixture"); }, openProjectReference: async () => { throw new Error("must not fetch a file"); } }),
   });
   const store = openAssetBlobStore(home);
@@ -236,6 +237,36 @@ test("each reader of one library-kept version hands out its body, as it does an 
   await assert.rejects(unread.client.content(reference), { code: "artifacts.plugin_incompatible", text_key: "workbench.artifacts.error.version-unavailable" }, "never handed over empty");
 });
 
+test("a read for a bundle (bytes_up_to) hands out a body that is not JSON and an imported file's original as base64, and holds back a version over its bytes without reading it", async t => {
+  const { keep, invoke, lib, store } = await rig(t);
+  // An owner's picture, kept by the owner and indexed in the 成果库.
+  const picture = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 4, 2]), sha256 = createHash("sha256").update(picture).digest("hex");
+  const fixed: PluginFixedVersion = { version_uuid: randomUUID(), object_kind: "picture", object_id: "picture-1", ordinal: 1, source_revision: "1", artifact_type_id: TYPE,
+    schema_version: 1, title: "封面", media_type: "image/png", sha256, size: picture.byteLength, fixed_at: "2026-12-17T01:00:00.000Z", fixed_by: "person",
+    withdrawn_at: null, local_refs_json: null };
+  await store.put({ asset_uuid: fixed.version_uuid, owner: OWNER, partition_id: PROJECT, object_id: "picture-1", media_type: "image/png", content: picture });
+  lib.artifacts.commands.reconcileOwnerVersions(PROJECT, { plugin_id: OWNER, binding_signature: OWNER }, { versions: [fixed] });
+  type Read = ArtifactBrowserView & { content_base64?: string; original_base64?: string; withheld_bytes?: number };
+  const read = (version_uuid: string, more: Record<string, unknown>) => invoke<Read>(artifactsActions.read.capability_id, { reference: { version_uuid }, ...more });
+  const bundled = await read(fixed.version_uuid, { with_content: true, bytes_up_to: 1024 });
+  assert.deepEqual([bundled.selected?.payload, bundled.content_base64, bundled.withheld_bytes], [null, Buffer.from(picture).toString("base64"), undefined]);
+  const held = await read(fixed.version_uuid, { with_content: true, bytes_up_to: picture.byteLength - 1 });
+  assert.deepEqual([held.selected?.version_uuid, held.content_base64, held.withheld_bytes], [fixed.version_uuid, undefined, picture.byteLength]);
+  const plain = await read(fixed.version_uuid, { with_content: true });
+  assert.deepEqual([plain.selected?.payload, plain.content_base64], [null, undefined], "a read that does not ask for bytes is answered as before");
+  // An imported file whose original is over the inline size: the original is kept beside its body and travels with it.
+  const original = new Uint8Array(ARTIFACT_ORIGINAL_INLINE_MAX_BYTES + 1).fill(7), originalSha = createHash("sha256").update(original).digest("hex");
+  const document = { ...DOCUMENT, format: "file", original_file: { filename: "大文件.pdf", mime: "application/pdf", sha256: originalSha, size_bytes: original.byteLength } };
+  const kept = await keep(document, { artifact_id: "big-file", media_type: "application/pdf" });
+  await store.put({ ...libraryOriginalAsset(kept, "application/pdf"), content: original });
+  const whole = await read(kept.version_uuid, { with_content: true, bytes_up_to: kept.size_bytes + original.byteLength });
+  assert.deepEqual(whole.selected?.payload, document);
+  assert.equal(whole.original_base64, Buffer.from(original).toString("base64"));
+  const over = await read(kept.version_uuid, { with_content: true, bytes_up_to: kept.size_bytes + original.byteLength - 1 });
+  assert.deepEqual([over.selected?.payload, over.original_base64, over.withheld_bytes], [null, undefined, kept.size_bytes + original.byteLength],
+    "the body and the original together are over: neither comes back");
+});
+
 test("an imported document a Goal delivered is embedded with its body, one whose body is missing says it is unavailable, and an input reads none", async t => {
   const { keep, lib, reader } = await rig(t);
   const ledger = createContextLedger(lib.db, { authorize: () => true });
@@ -244,7 +275,7 @@ test("an imported document a Goal delivered is embedded with its body, one whose
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: PROJECT },
     definitions: ARTIFACT_ACTIONS,
     handlers: createArtifactActionHandlers({ projectId: PROJECT, artifacts: lib.artifacts, ledger: ledger.query, linkKinds: artifactLinkKinds(), importSources: () => ({}),
-      keptContent: (artifact, caller) => versionBodyJson(reader, caller, artifact),
+      keptContent: (artifact, caller, read) => versionBodyContent(reader, caller, artifact, read),
       importDocument: async () => { throw new Error("read-only fixture"); }, openProjectReference: async () => { throw new Error("must not fetch a file"); } }),
   });
   const delivered = await keep(DOCUMENT, { artifact_id: "delivered" }), input = await keep(DOCUMENT, { artifact_id: "input" });

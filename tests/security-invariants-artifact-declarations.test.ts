@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import test, { type TestContext } from "node:test";
 import { defineArtifactPreviewAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createGoalsPlugin, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
@@ -23,7 +24,9 @@ import m_artifact_link_writers_test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ArtifactsModule, artifactsActions, createArtifactActionHandlers, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
+import { ArtifactsModule, artifactsActions, createArtifactActionHandlers, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS, ARTIFACTS_PLUGIN_ID, artifactContentDigest, canonicalArtifactJson, libraryBodyOf, libraryBodyUuid, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { createHash } from "node:crypto";
 import { createContextLedger as m_artifact_link_writers_createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactLinkKinds as m_artifact_link_writers_artifactLinkKinds } from "@molis-ai/molis-work-app-local-host";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
@@ -72,11 +75,27 @@ const write = (versions: ReturnType<typeof openProjectVersionStores>, projectId:
   project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
   producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "inline", payload: { title: "笔记" } },
   origin: { kind: "pinned", subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" });
-/** A version as a bundle records it. */
-const restored = (projectId: string, producerId: string, type: string, artifactId: string) => ({
-  version_uuid: crypto.randomUUID(), artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
-  producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "inline" as const, payload: { title: "笔记", for: projectId } },
-  origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" });
+/** A version as the restore entry takes it: its body the 成果库's own in `projectId` (a reference to it; registration does not need it kept yet). */
+const restored = (projectId: string, producerId: string, type: string, artifactId: string) => {
+  const version_uuid = crypto.randomUUID();
+  return { version_uuid, artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
+    producer: { plugin_id: producerId, binding_signature: "sig" }, content: libraryBodyOf({ project_id: projectId, version_uuid, artifact_id: artifactId }, { title: "笔记", for: projectId }).content,
+    origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" };
+};
+/** A version as a work-assets bundle records it (format 2): its JSON body, with the digest and size it was fixed with. */
+const bundled = (producerId: string, type: string, artifactId: string, payload: unknown = { title: "笔记" }) => {
+  const canonical = canonicalArtifactJson(normalizeArtifactPayload(payload));
+  return { version_uuid: crypto.randomUUID(), artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1, owner_actor_id: "web-user",
+    producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "json" as const, payload } as Record<string, unknown>,
+    content_digest: artifactContentDigest(canonical), size_bytes: Buffer.byteLength(canonical), metadata: {} as Record<string, unknown>, scope: "personal" as string,
+    origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json", trace: [],
+    availability: "available" as const, lifecycle_state: "active" as string, supersedes_version: null };
+};
+/** A picture as a bundle records it: bytes that are not JSON, by their own digest. */
+const PICTURE = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7, 7, 7]);
+const bundledPicture = (producerId: string, type: string, artifactId: string) => ({ ...bundled(producerId, type, artifactId), media_type: "image/png",
+  content: { kind: "bytes", data_base64: Buffer.from(PICTURE).toString("base64") } as Record<string, unknown>,
+  content_digest: `sha256:${createHash("sha256").update(PICTURE).digest("hex")}`, size_bytes: PICTURE.byteLength });
 /** Every product source file under `directory` (tests, builds and dependencies left out). */
 function productSources(directory: string, found: string[] = []): string[] {
   for (const name of readdirSync(directory)) {
@@ -116,24 +135,26 @@ const twoProjects = async (t: TestContext) => {
 /** The production restore creates its catalog identity; every later call opens a new, unsupervised target connection. */
 async function restoreTarget(t: TestContext) {
   const home = bareHome(t);
-  const bundle = { format: "molis-work-assets", version: 1, source_project_id: "historical-source", title: "恢复", sections: [], artifacts: [], dependencies: [], notes: [] };
+  const bundle = { format: "molis-work-assets", version: 2, source_project_id: "historical-source", title: "恢复", sections: [], artifacts: [], dependencies: [] };
   const created = await restoreWorkAssets(bundle, home);
   const target = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.getProject(created.project_id));
   const p = project(t, home, { file: target.database_path, projectId: target.project_id });
-  const asset = (producer: string, type: string, id: string) => ({ ...restored(p.projectId, producer, type, id), supersedes_version: null, owner_actor_id: "web-user", availability: "available" as const, lifecycle_state: "active" as const });
+  const asset = (producer: string, type: string, id: string) => bundled(producer, type, id, { title: "笔记", for: id });
+  const row = (producer: string, type: string, id: string) => ({ ...restored(p.projectId, producer, type, id), supersedes_version: null, owner_actor_id: "web-user", availability: "available" as const, lifecycle_state: "active" as const });
+  // The rows, the journal's cursor, and the assets the Home keeps.
   const state = () => {
     const reopened = new LocalProjectDatabase(target.database_path, { existingOnly: true });
-    try { return { artifacts: openProjectVersionStores(reopened).artifacts.query.listArtifacts(p.projectId), cursor: reopened.eventCursor(p.projectId) }; }
+    try { return { artifacts: openProjectVersionStores(reopened).artifacts.query.listArtifacts(p.projectId), cursor: reopened.eventCursor(p.projectId), assets: openAssetBlobStore(home).bytesByOwner() }; }
     finally { reopened.close(); }
   };
-  return { home, bundle, p, asset, state };
+  return { home, bundle, p, asset, row, state };
 }
 
 test("D0002-01 S-81 a work-assets bundle cannot authorize team sharing, before a Home or recovery record is created", async t => {
   const parent = bareHome(t), home = join(parent, "refused-team-restore");
-  const asset = { ...restored("source", OTHER, "example.note", "team-forgery"), owner_actor_id: "forged-owner", scope: "team_project",
-    team_share_authorized: true, actor_id: "forged-actor", availability: "available", lifecycle_state: "active", supersedes_version: null };
-  const bundle = { format: "molis-work-assets", version: 1, source_project_id: "source", title: "恢复", sections: [], artifacts: [asset], dependencies: [], notes: [] };
+  const asset = { ...bundled(OTHER, "example.note", "team-forgery"), owner_actor_id: "forged-owner", scope: "team_project",
+    team_share_authorized: true, actor_id: "forged-actor" };
+  const bundle = { format: "molis-work-assets", version: 2, source_project_id: "source", title: "恢复", sections: [], artifacts: [asset], dependencies: [] };
   await assert.rejects(() => restoreWorkAssets(bundle, home), { code: "actions.forbidden" });
   assert.ok(!readdirSync(parent).includes("refused-team-restore"), "a forged team scope creates neither catalog nor recovery identity");
 });
@@ -152,12 +173,63 @@ test("D0002-02 S-81 restore records the Host actor and keeps the bundle owner on
 });
 
 test("D0002-03 S-81 the internal restore also rejects a team scope without changing an existing project's versions or journal", async t => {
-  const r = await restoreTarget(t), asset = r.asset(OTHER, "example.note", "kept");
+  const r = await restoreTarget(t), asset = r.row(OTHER, "example.note", "kept");
   restoreArtifactVersions(r.p.store, r.p.projectId, [asset]);
   const before = r.state();
   assert.throws(() => restoreArtifactVersions(r.p.store, r.p.projectId, [asset, { ...asset, version_uuid: crypto.randomUUID(), artifact_id: "team-forgery", scope: "team_project" }]), { code: "actions.forbidden" });
   assert.deepEqual(r.state(), before, "a rejected bundle changes neither versions nor the event cursor");
   assert.equal(restoreArtifactVersions(r.p.store, r.p.projectId, [asset])[0]!.replayed, true);
+});
+
+test("D0002-06 S-81 a bundle whose body, bytes or original does not match its digest is refused before anything is written: no row, no journal entry, no asset", async t => {
+  const r = await restoreTarget(t), before = r.state();
+  const json = r.asset(OTHER, "example.note", "json"), picture = bundledPicture(OTHER, "example.picture", "picture");
+  // An imported file whose original is over the inline size brings that original beside its body, by the digest and size the body names.
+  const original = Buffer.alloc(ARTIFACT_ORIGINAL_INLINE_MAX_BYTES + 1, 1), named = { filename: "大.pdf", mime: "application/pdf",
+    sha256: createHash("sha256").update(original).digest("hex"), size_bytes: original.byteLength };
+  const document = bundled(OTHER, IMPORTED_DOCUMENT_TYPE, "document", { title: "大", content: "", format: "file", source: "file", source_id: "big", warnings: [], original_file: named });
+  const changedOriginal = Buffer.from(original);changedOriginal[0] = 2;
+  const tampered = [
+    ["a JSON body changed", { ...json, content: { kind: "json", payload: { title: "改过的" } } }],
+    ["a JSON body of another size", { ...json, size_bytes: json.size_bytes + 1 }],
+    ["bytes changed", { ...picture, content: { kind: "bytes", data_base64: Buffer.from([...PICTURE].reverse()).toString("base64") } }],
+    ["bytes of another size", { ...picture, size_bytes: PICTURE.byteLength + 1 }],
+    ["an original changed", { ...document, content: { ...document.content, original: { data_base64: changedOriginal.toString("base64") } } }],
+    ["an original of another size", { ...document, content: { ...document.content, original: { data_base64: original.subarray(1).toString("base64") } } }],
+  ] as const;
+  for (const [what, entry] of tampered) {
+    // Alongside a version that is whole: the bundle is refused as a whole.
+    await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.note", "whole"), entry] }, r.home),
+      { code: "assets.content_mismatch", kind: "invalid", text_key: "workbench.work-assets.error.invalid" }, what);
+    assert.deepEqual(r.state(), before, what);
+  }
+  // A new Home is not even created.
+  const parent = bareHome(t);
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [tampered[2][1]] }, join(parent, "never")), { code: "assets.content_mismatch" });
+  assert.deepEqual(readdirSync(parent), []);
+});
+
+test("D0002-07 S-81 a restored version keeps its producer and its body never lands in the producer's own store: the 成果库 keeps it, and the restore entry refuses any other body", async t => {
+  const r = await restoreTarget(t), json = r.asset(OTHER, "example.note", "json"), picture = bundledPicture(OTHER, "example.picture", "picture");
+  await restoreWorkAssets({ ...r.bundle, artifacts: [json, picture] }, r.home);
+  const store = openAssetBlobStore(r.home);
+  for (const entry of [json, picture]) {
+    const row = r.state().artifacts.find(version => version.version_uuid === entry.version_uuid)!;
+    assert.deepEqual([row.producer_plugin_id, row.producer_binding_signature, row.artifact_type_id, row.content_digest], [OTHER, "sig", entry.artifact_type_id, entry.content_digest]);
+    assert.equal(row.content_ref, libraryBodyUuid(r.p.projectId, entry.version_uuid), "a reference to the 成果库's body, never to the producer's own version");
+    const kept = store.record(row.content_ref!);
+    assert.deepEqual([kept?.owner, kept?.partition_id, kept?.object_id, `sha256:${kept?.sha256}`], [ARTIFACTS_PLUGIN_ID, r.p.projectId, entry.artifact_id, entry.content_digest]);
+    assert.equal(store.record(entry.version_uuid), null, "nothing is kept as the producer would keep its own version");
+  }
+  // The restore entry takes a body the 成果库 keeps in this project, or the placeholder of one not brought; never a producer's, never inline.
+  const before = r.state(), base = r.row(OTHER, "example.note", "json");
+  const ownerKept = { ...base, version_uuid: json.version_uuid, content: { kind: "reference" as const, content_ref: json.version_uuid, digest: json.content_digest, size_bytes: json.size_bytes } };
+  const inline = { ...base, version_uuid: json.version_uuid, content: { kind: "inline" as const, payload: { title: "笔记", for: "json" } } };
+  const elsewhere = { ...base, content: { ...base.content, content_ref: libraryBodyUuid("another-project", base.version_uuid) } };
+  for (const [what, row] of [["owner-kept", ownerKept], ["inline", inline], ["another project's body", elsewhere]] as const) {
+    assert.throws(() => restoreArtifactVersions(r.p.store, r.p.projectId, [row]), { code: "actions.input_invalid", text_key: "workbench.work-assets.error.invalid" }, what);
+  }
+  assert.deepEqual(r.state(), before);
 });
 
 for (const disabled of [false, true]) test(`RAC-416-R1 S-81 production restore checks the exact persisted ${disabled ? "disabled" : "installed"} release and rolls back the whole bundle`, async t => {
@@ -173,7 +245,7 @@ for (const disabled of [false, true]) test(`RAC-416-R1 S-81 production restore c
   const historical = r.asset(OTHER, "example.old", "first-in-transaction"), forbidden = r.asset(PRODUCER, "example.secret", "forbidden");
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [historical, forbidden] }, r.home),
     refusedType(PRODUCER, "example.secret"));
-  assert.deepEqual(r.state(), before, "new connection observes zero new versions or business events after the refusal");
+  assert.deepEqual(r.state(), before, "new connection observes zero new versions, business events or kept bodies after the refusal");
   assert.equal(starts, startsBeforeRestore, "persisted declarations suffice without activating any plugin");
   // RAC-416-R2: restoring declared fixed history is not an ordinary plugin write, including for a disabled producer.
   const allowed = r.asset(PRODUCER, "example.note", "declared-history");
@@ -186,17 +258,21 @@ test("RAC-416-R2 S-81 production restore preserves genuinely uninstalled history
   const r = await restoreTarget(t), asset = r.asset(OTHER, "example.old", "history");
   const result = await restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home);
   assert.equal(result.restored, 1);
-  assert.ok(result.warnings.some(warning => warning.includes(OTHER)));
+  assert.ok(result.warnings.some(warning => warning.key === "workbench.work-assets.warning.producer-missing"));
   const read = await readRestoredAssets(r.home, r.bundle.source_project_id);
   assert.equal(read.artifacts[0]?.producer_plugin_id, OTHER);
   assert.equal(read.artifacts[0]?.artifact_type_id, "example.old");
-  assert.deepEqual(read.artifacts[0]?.payload, asset.content.payload);
+  assert.deepEqual([read.artifacts[0]?.content_ref, read.artifacts[0]?.content_digest], [libraryBodyUuid(r.p.projectId, asset.version_uuid), asset.content_digest]);
   const before = r.state();
   await restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home);
   assert.deepEqual(r.state(), before, "replay appends no version or event");
   assert.throws(() => r.p.write(OTHER, "example.old", "ordinary-after-restore"), undeclared);
-  const changed = { ...asset, content: { kind: "inline", payload: { changed: true } } };
-  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [changed] }, r.home), {
+  // Other content under the same version: the body kept for it cannot be written over, so nothing changes.
+  const other = bundled(OTHER, "example.old", "history", { changed: true }), changed = { ...asset, content: other.content, content_digest: other.content_digest, size_bytes: other.size_bytes };
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [changed] }, r.home), { code: "storage.asset.immutable", text_key: "workbench.storage.error.fixed-version" });
+  // Other content under the same line and number but a new UUID: the row is refused, and the body put for it is let go of again.
+  const renamed = { ...changed, version_uuid: crypto.randomUUID() };
+  await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [renamed] }, r.home), {
     code: "artifacts.artifact.version_conflict", kind: "invalid", text_key: "workbench.artifacts.error.version-conflict",
     details: { artifact_id: asset.artifact_id, version: asset.version },
   });

@@ -1,5 +1,5 @@
 import { ActionError, bindActionHandler, bindWorkflowContentHandlers, defineWorkflowContentActions, defineArtifactPreviewAction, fileContentOf, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_REFERENCE_SCHEMA, WORK_ASSET_VERSION_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactReference, ArtifactsApplicationApi, ArtifactsQueryApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -10,7 +10,7 @@ import { contentAssetOf, isOwnerKeptVersion } from "./owner-versions.js";
 import { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
 import { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
-import { isLibraryKeptVersion } from "./library-bodies.js";
+import { isLibraryKeptVersion, keptOriginalOf, type KeptOriginal } from "./library-bodies.js";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
@@ -78,8 +78,9 @@ export const artifactsActions = {
   directory: defineDirectoryListAction("artifacts.directory.list", read),
   browser: define<ArtifactBrowserView>()("browse", "浏览项目成果", "Read project artifact versions, including specified pinned revisions. Preserve each producer, body and availability status.", "query",
     object({ reference: nullable(reference), supported_types: consumerTypes }, []), browser),
-  read: define<Omit<ArtifactBrowserView, "versions">>()("read", "读取固定成果版本", "Read an artifact and compatibility by exact version ID. Never silently substitute the latest revision. Plugin-owned versions return metadata only unless with_content is true.", "query",
-    object({ reference, supported_types: consumerTypes, with_content: { type: "boolean" } }, ["reference"]), object(selection)),
+  read: define<ArtifactReadView>()("read", "读取固定成果版本", "Read an artifact and compatibility by exact version ID. Never silently substitute the latest revision. Plugin-owned versions return metadata only unless with_content is true. bytes_up_to also returns, as base64, a body that is not JSON and the original an imported file keeps beside its body, when the version's bytes are no more than that (at most 96 MiB); otherwise it returns no body and withheld_bytes.", "query",
+    object({ reference, supported_types: consumerTypes, with_content: { type: "boolean" }, bytes_up_to: { type: "integer", minimum: 0 } }, ["reference"]),
+    object({ ...selection, content_base64: text, original_base64: text, withheld_bytes: { type: "integer", minimum: 0 } }, ["selected", "requested", "compatibility"])),
   export: define<{ filename: string; mime: string; content: string }>()("export", "导出成果版本", "Export the original artifact record as JSON. Leave versions and publication status unchanged.", "query", object({ reference }), object({ filename: text, mime: text, content: text })),
   importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactImportResult>()("import.file", "导入本地文件", "Save a local file as a personal artifact. Extract text from Markdown, TXT and HTML. Keep other files intact. Inline attachments are limited to 6 MB. Originals handed to the host have no such request limit. Reuse the original version for identical content.", "local_write",
     fileImportInput, imported, write, "concurrent") },
@@ -117,6 +118,13 @@ export interface ArtifactDocumentSourceOffer {
   label_ref: OwnedTextRef;
   problem?: { code: string; text_key: string; reason: string };
 }
+/**
+ * One version read by its UUID (`artifacts.read`), as browsing it shows it; with `bytes_up_to`, also the bytes a bundle carries as base64 (a body
+ * that is not JSON, the original an imported file keeps beside its body), or, when they are more than that, how many there are and no body.
+ */
+export type ArtifactReadView = Omit<ArtifactBrowserView, "versions"> & { content_base64?: string; original_base64?: string; withheld_bytes?: number };
+/** A body kept as an asset, as the Host's reader gives it: JSON when the asset is JSON; else its media type, and its bytes when they were asked for. */
+export type KeptContent = { readonly json: unknown } | { readonly media_type: string; readonly bytes: Uint8Array | null };
 export interface ArtifactActionPorts {
   projectId: string;
   artifacts: ArtifactsApplicationApi;
@@ -148,10 +156,13 @@ export interface ArtifactActionPorts {
   /** A version's text as its type's owner previews it, for a workflow run that starts from it; null when there is none. */
   previewText?(artifact: ArtifactVersionRecord, caller: ActionExecutionContext): Promise<string | null>;
   /**
-   * The JSON content of a version whose body is an asset (`contentAssetOf`): one its owner keeps itself (batch 111), or one the 成果库 keeps itself
-   * (111-3b), read for this caller; refused as any read of it is.
+   * The body of a version whose body is an asset (`contentAssetOf`): one its owner keeps itself (batch 111), or one the 成果库 keeps itself
+   * (111-3b), read for this caller; refused as any read of it is. JSON when the asset is JSON; the bytes of one of another media type are read
+   * only when `bytes` is asked for.
    */
-  keptContent?(artifact: ArtifactVersionRecord, caller: ActionCallContext): Promise<unknown>;
+  keptContent?(artifact: ArtifactVersionRecord, caller: ActionCallContext, read?: { readonly bytes: boolean }): Promise<KeptContent>;
+  /** The original over the inline size an imported file's body names, kept beside the body (`libraryOriginalUuid`), read for this caller. */
+  keptOriginal?(artifact: ArtifactVersionRecord, original: KeptOriginal, caller: ActionCallContext): Promise<Uint8Array>;
   /** Plugin input ports that take the version's type, read from the host's plugin wiring; absent where no plugins run. */
   pluginInputs?(artifact: ArtifactVersionRecord): Promise<ArtifactPluginInput[]>;
   /** Give the port this version, or with `restore` its former source; returns the ports as they are afterwards. */
@@ -239,8 +250,10 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       if (!reference) throw new ActionError("actions.input_invalid", "Artifact subject lacks a valid version UUID", { text_key: "common.error.invalid" });
       const artifact = await withLibraryBody(ports, requireArtifactAnalysisRecord(ports.artifacts.query.getArtifactVersion(ports.projectId, reference),
         { project_id: ports.projectId, reference }), caller);
-      // A version its owner keeps is read as the owner shows it (a document as Markdown), else as its content.
-      const kept = isOwnerKeptVersion(artifact) ? await ports.previewText?.(artifact, caller) ?? JSON.stringify(await bodyOf(ports, artifact, caller)) : undefined;
+      // A body that is not in the record (an owner's, or one the 成果库 keeps as bytes) is read as its owner shows it (a document as Markdown),
+      // else as its JSON content; bytes have no text here.
+      const kept = contentAssetOf(artifact) !== null && artifact.payload === null
+        ? await ports.previewText?.(artifact, caller) ?? JSON.stringify(jsonBody(await bodyOf(ports, artifact, caller))) : undefined;
       const scope = { kind: "personal" as const, id: ports.projectId };
       // Edges in this project's ledger name this project or no project (Goals' input bindings name none).
       const currentProject = (project: string | null | undefined) => project == null || project === ports.projectId;
@@ -254,7 +267,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     bindSearchEntriesHandler(artifactsActions.searchEntries, async caller => {
       return Promise.all(newestReadable(ports).map(async (record): Promise<SearchEntry> => {
         // A version whose body cannot be handed over now (its owner's, or the 成果库's own in the store) is still found by its title.
-        const content = contentAssetOf(record) ? await bodyOf(ports, record, caller).catch(() => null) : record.payload;
+        const content = contentAssetOf(record) ? await bodyOf(ports, record, caller).then(body => "json" in body ? body.json : null).catch(() => null) : record.payload;
         const summary = cutHead(payloadText(content, searchText(record.title), searchableFields(ports.searchableFields?.(record.artifact_type_id, record))).join("\n"), 4000);
         // The summary is searched text read out of the payload by rules this build owns, so the revision covers it: an index made by an
         // earlier build, with other rules, reads the entry again instead of keeping its old summary until the next version.
@@ -279,6 +292,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     }),
     bindActionHandler(artifactsActions.read, async (input, caller) => {
       const selection = readArtifactSelection(ports.artifacts.query, ports.projectId, input.reference, input.supported_types);
+      if (input.bytes_up_to !== undefined) return { ...selection, ...await withKeptBytes(ports, selection.selected, caller, Math.min(input.bytes_up_to, WORK_ASSET_VERSION_MAX_BYTES)) };
       return { ...selection, selected: await (input.with_content ? withKeptContent : withLibraryBody)(ports, selection.selected, caller) };
     }),
     bindActionHandler(artifactsActions.export, async (input, caller) => ({ filename: `artifact-v${exportedVersionNumber(ports.artifacts.query, ports.projectId, input.reference)}.json`, mime: "application/json", content: exportArtifactVersion(await withKeptContent(ports, ports.artifacts.query.getArtifactVersion(ports.projectId, input.reference), caller)) })),
@@ -325,11 +339,18 @@ function exportedVersionNumber(query: ArtifactsQueryApi, projectId: string, refe
 }
 
 /** The body of a version that keeps it as an asset, read for this caller. A body that cannot be read is an error, never empty content. */
-async function bodyOf(ports: ArtifactActionPorts, record: ArtifactVersionRecord, caller: ActionCallContext): Promise<unknown> {
-  if (!ports.keptContent || record.availability !== "available") {
-    throw new ActionError("actions.subject_unavailable", "Artifact body unavailable", { text_key: isOwnerKeptVersion(record) ? "workbench.artifacts.error.owner-unavailable" : "workbench.artifacts.error.version-unavailable" });
-  }
-  return ports.keptContent(record, caller);
+async function bodyOf(ports: ArtifactActionPorts, record: ArtifactVersionRecord, caller: ActionCallContext, bytes = false): Promise<KeptContent> {
+  if (!ports.keptContent || record.availability !== "available") throw bodyUnavailable(record);
+  return ports.keptContent(record, caller, { bytes });
+}
+
+const bodyUnavailable = (record: ArtifactVersionRecord) => new ActionError("actions.subject_unavailable", "Artifact body unavailable",
+  { text_key: isOwnerKeptVersion(record) ? "workbench.artifacts.error.owner-unavailable" : "workbench.artifacts.error.version-unavailable" });
+
+/** A body's JSON. A body that is not JSON (a picture) has no text to read out of it here. */
+function jsonBody(body: KeptContent): unknown {
+  if ("json" in body) return body.json;
+  throw new ActionError("actions.subject_unavailable", "Artifact body is not JSON", { text_key: "workbench.artifacts.error.text-required" });
 }
 
 /**
@@ -338,7 +359,9 @@ async function bodyOf(ports: ArtifactActionPorts, record: ArtifactVersionRecord,
  */
 async function withLibraryBody<R extends ArtifactVersionRecord | null>(ports: ArtifactActionPorts, record: R, caller: ActionCallContext): Promise<R> {
   if (!record || record.availability !== "available" || !isLibraryKeptVersion(record)) return record;
-  return { ...record, payload: await bodyOf(ports, record, caller) as ArtifactVersionRecord["payload"] };
+  // A body kept as bytes (restored from a bundle) is answered as an owner's of another media type is: the record, its bytes left where they are.
+  const body = await bodyOf(ports, record, caller);
+  return "json" in body ? { ...record, payload: body.json as ArtifactVersionRecord["payload"] } : record;
 }
 
 /**
@@ -359,5 +382,30 @@ async function withDeliveredBody(ports: ArtifactActionPorts, embed: SubjectArtif
 /** The same, and for a version its owner keeps itself, its JSON content as well; one of another media type is answered as it is. */
 async function withKeptContent<R extends ArtifactVersionRecord | null>(ports: ArtifactActionPorts, record: R, caller: ActionCallContext): Promise<R> {
   if (!record || !isOwnerKeptVersion(record) || record.availability !== "available" || record.media_type !== "application/json") return withLibraryBody(ports, record, caller);
-  return { ...record, payload: await bodyOf(ports, record, caller) as ArtifactVersionRecord["payload"] };
+  return { ...record, payload: jsonBody(await bodyOf(ports, record, caller)) as ArtifactVersionRecord["payload"] };
+}
+
+/**
+ * The version as a work-assets bundle takes it (`bytes_up_to`): with its JSON body, and as base64 a body that is not JSON and the original an
+ * imported file keeps beside its body, when the version's bytes (its body's size, and that original's) are no more than `limit`. Otherwise no body
+ * comes back at all, only how many bytes it takes; an inline body counts the same. A version with no body to give (unavailable) is answered as it is.
+ */
+async function withKeptBytes(ports: ArtifactActionPorts, record: ArtifactVersionRecord | null, caller: ActionCallContext, limit: number):
+  Promise<Pick<ArtifactReadView, "selected" | "content_base64" | "original_base64" | "withheld_bytes">> {
+  const kept = record !== null && record.availability === "available" && contentAssetOf(record) !== null;
+  if (!record || (!kept && record.payload === null)) return { selected: record };
+  const withheld = (bytes: number) => ({ selected: { ...record, payload: null }, withheld_bytes: bytes });
+  if (record.size_bytes > limit) return withheld(record.size_bytes);
+  if (!kept) return { selected: record };
+  const body = await bodyOf(ports, record, caller, true);
+  if (!("json" in body)) {
+    if (!body.bytes) throw bodyUnavailable(record);
+    return { selected: record, content_base64: Buffer.from(body.bytes).toString("base64") };
+  }
+  const selected = { ...record, payload: body.json as ArtifactVersionRecord["payload"] };
+  const original = isLibraryKeptVersion(record) && record.artifact_type_id === DOCUMENT_ARTIFACT_TYPE ? keptOriginalOf(body.json, () => bodyUnavailable(record)) : null;
+  if (!original) return { selected };
+  if (record.size_bytes + original.size_bytes > limit) return withheld(record.size_bytes + original.size_bytes);
+  if (!ports.keptOriginal) throw bodyUnavailable(record);
+  return { selected, original_base64: Buffer.from(await ports.keptOriginal(record, original, caller)).toString("base64") };
 }

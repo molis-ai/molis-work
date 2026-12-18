@@ -197,8 +197,9 @@ export function createDemoFeedApplication(db: SqliteDatabase, options: DemoFeedA
     const [eventProjectId, objectType, objectId, type, reason, payload, at] = args;
     journal.appendEvent({ eventId: `event-${randomUUID()}`, projectId: eventProjectId, actorId: LOCAL_PERSON_ACTOR_ID, objectType, objectId, type, reason, payload, at });
   }
-  // The library's pair of version stores, opened only when no producer was handed in (the first call that writes).
-  const versionStores = () => projectVersionStores({
+  // This application's own pair of version stores on the library, opened on its first write when no producer was handed in.
+  let stores: ReturnType<typeof projectVersionStores> | undefined;
+  const versionStores = () => stores ??= projectVersionStores({
     db,
     homeOwner: LOCAL_PERSON_ACTOR_ID,
     appendEvent: input => projectJournal.appendEvent({ eventId: input.eventId, projectId: input.projectId, actorId: input.actorId, type: input.type, objectType: input.objectType,

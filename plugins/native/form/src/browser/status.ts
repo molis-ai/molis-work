@@ -18,8 +18,12 @@ export const showNote = (page: FormPage, text: string, isError: boolean, scope =
 };
 
 /** A failure on the note line as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
-export const showFailure = (page: FormPage, error: unknown, { steps, scope = "", fallback }: { steps?: UiFailureSteps; scope?: string; fallback?: string } = {}) => {
-  if (!page.host.scope.alive || isAbort(error)) return;
+export const showFailure = (
+  page: Pick<FormPage, "note" | "noteScope"> & { readonly host?: { readonly scope?: { readonly alive?: boolean } } },
+  error: unknown,
+  { steps, scope = "", fallback }: { steps?: UiFailureSteps; scope?: string; fallback?: string } = {},
+) => {
+  if (page.host?.scope?.alive === false || isAbort(error)) return;
   page.noteScope = scope;
   const { note } = page;
   if (!note) return;

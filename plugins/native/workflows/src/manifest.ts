@@ -64,6 +64,8 @@ export const workflowsManifest: PluginManifest = {
     ],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "workflows" },
+    // A workflow's row in the list: ⌘/Ctrl-click or the middle button opens it in a tab of its own (UXP-17).
+    record_row: { selector: "button[data-wf-open]", id_dataset: "wfOpen" },
     help: {
       default_topic: "page",
       topics: [{

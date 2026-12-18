@@ -208,11 +208,10 @@ ${layoutShellStyles(".mw-catalog")}
     .mw-catalog-shell { grid-template-columns: 1fr; height: auto; min-height: 0; }
     .mw-catalog .mw-sidebar--rail {
       flex-direction: row; width: auto; height: 48px; padding: 0 8px;
-      border-right: 0; border-bottom: 1px solid var(--line);
     }
     .mw-catalog .mw-sidebar--rail .mw-sidebar__body { flex-direction: row; }
     .mw-catalog .mw-sidebar--directory {
-      width: auto; height: 220px; border-right: 0; border-bottom: 1px solid var(--line);
+      width: auto; height: 220px;
     }
     .mw-catalog .mw-frame { min-height: 220px; }
     .mw-catalog-dir-stage, .mw-catalog-dir { width: min(100%, 240px); max-width: 100%; }
@@ -221,6 +220,6 @@ ${layoutShellStyles(".mw-catalog")}
      instead of squeezing the detail to a sliver (VUX-30). */
   @media (max-width: 600px) {
     .mw-compose--split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 440px; }
-    .mw-compose--split .mw-compose__list { max-height: 160px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .mw-compose--split .mw-compose__list { max-height: 160px; }
   }
 `;

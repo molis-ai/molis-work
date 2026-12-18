@@ -1,6 +1,7 @@
 import type { AssistantSendInput, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS } from "@molis-ai/molis-work-contracts/services/assistant";
+import { afterPress } from "../after-press.js";
 import { createBrowserHandback } from "./browser-handback.js";
 import { createCatalog } from "./catalog.js";
 import { createChoosers } from "./choosers.js";
@@ -386,6 +387,8 @@ export function createAssistant(host: Host) {
   const notifications = createNotices({
     conversation, switchTo, setPanel, heading, paintList, panel, api, host, island, session, renderer,
   });
+  // The rows above the input come and go on their own, and the conversation stands on them: not while something in it is pressed.
+  const settled = afterPress(target => island.contains(target), lifetime.signal);
   const materials = createMaterials({
     getWork, isLive, choices,
     externalMentions: (...args) => composer.externalMentions(...args),
@@ -393,7 +396,7 @@ export function createAssistant(host: Host) {
     pickFile: (...args) => composer.pickFile(...args), conversation,
     stripPending: (...args) => composer.stripPending(...args), api, blocks, kit, usageBox, panel, input,
     openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); },
-    heading, island, readText, session, tray,
+    heading, island, readText, session, settled, tray,
   });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
@@ -429,7 +432,7 @@ export function createAssistant(host: Host) {
     threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
     switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError,
   });
-  display.stepRow = nextRow && createStepRow({ row: nextRow, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
+  display.stepRow = nextRow && createStepRow({ row: nextRow, settled, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
     // A page's words and materials go in the input, in the work it named; nothing is sent.
     reply: (message) => threadReply.replyToThread(message), take: message => messages.take(message, starters.setWords),
     other: (id) => {

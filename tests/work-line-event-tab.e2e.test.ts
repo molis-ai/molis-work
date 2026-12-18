@@ -642,6 +642,41 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"), true, "no sideways scroll");
 });
 
+// WLN-32: the list under the circle is drawn again whenever an event changes. Drawn between a press and its release, the row
+// pressed was another node by then: the browser sent no click, and the focus fell off the page.
+test("an event pressed as the line changes still opens: its row stays until the press is over", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click, setViewport } = browser;
+  const add = (title: string) => {
+    const store = openTodoStore(homeDirectory, undefined, projectId!);
+    try { return store.create({ title, planned_date: today() }, { actor: "user" as const, actorId: "test" }).item.id; } finally { store.close(); }
+  };
+  const id = add("给王总回电话"), OVERVIEW = "document.querySelector('[data-work-overview]')";
+  const ROW = `document.querySelector('[data-work-overview] [data-work-event*="todo-planned:${id}"]')`;
+  await setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  await waitFor(`document.querySelector('[data-work-lists] [data-work-event*="todo-planned:${id}"]')`, 20_000);
+  await foldConversation(browser);
+  await click("[data-work-state]");
+  if (await evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) await click("[data-work-overview-open]");
+  await waitFor(`${ROW}?.checkVisibility()`);
+  const point = await evaluate<{ x: number; y: number }>(`(() => { window.__row = ${ROW}; const box = __row.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  const mouse = (type: string) => command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
+  // The read that brings the change is the page's own; it is seen here to have arrived while the button is still held.
+  await evaluate(`document.addEventListener('molis-work:attention', event => { if (event.detail.line?.events.some(one => one.title === '核对合同')) setTimeout(() => { window.__read = true; }); })`);
+  await mouse("mousePressed");
+  add("核对合同");
+  await evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
+  await waitFor("window.__read", 15_000);
+  assert.equal(await evaluate("__row.isConnected"), true, "the row pressed is still there");
+  await mouse("mouseReleased");
+  await waitFor(`${ABOUT} === '给王总回电话'`);
+  await foldConversation(browser);
+  await click("[data-work-state]");
+  await waitFor(`${OVERVIEW}.textContent.includes('核对合同')`);
+});
+
 // WLN-03, WLN-40, B36F-04: 「发给」 lists the project's real Characters and the line's events. The chosen member has its own draft
 // and is sent as a stable reference to start a new conversation with it.
 test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the line's events; a Character chosen there is whom the conversation is with, with a draft of its own, and the next Send starts a conversation with it", { timeout: 150_000 }, async t => {

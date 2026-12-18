@@ -1,6 +1,6 @@
 {
   "revision": "6dbe7192e18593d6e4292c0fb6525df11aec341b",
-  "generatedAt": "2026-12-18T18:50:57Z",
+  "generatedAt": "2026-12-18T18:52:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10165,6 +10165,10 @@
     {
       "number": 3431,
       "title": "fix(schedule): preserve edit form on refresh failure, scope listeners/requests, localize title"
+    },
+    {
+      "number": 3432,
+      "title": "fix(roadmap): cache merged PR numbers in board sync and harden CLI exit codes"
     }
   ]
 }

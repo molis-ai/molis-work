@@ -151,7 +151,9 @@ bindDirectoryListHandler(directoryList, () => [
 - 分组名是本人起的就用 `title`，是插件自己的词就用 `title_text`。没有分组含义就只给一组。
 - 写动作按常写 `invalidates`，或用 `services.ui.invalidate` 通知，开着的目录会自己重读。不用轮询，也不另存一份。
 
-集合和对象怎样在主页面里接住，沿用现有的打开入口：
+目录返回的对象如果都在页面上，可以像[便笺样例](../../examples/plugin-sample/client.mjs)一样，用 `ui.record_row` 声明行选择器和对象编号的 `id_dataset`。当同一页还声明了 `ui.search_row`，打开记录标签时先按编号查记录行，找不到时再按同一编号查搜索行。如果对象可能在下一页或筛选范围外，监听根节点的 `molis-work:select-item`，接到目标时调用 `event.preventDefault()` 并按 `detail.itemId` 读取对象。返回列表时保留原有筛选和位置。
+
+页面主动打开集合或对象时，沿用已有的打开入口。
 
 ```ts
 // 打开「草稿」。主页面需要能定位 drafts。

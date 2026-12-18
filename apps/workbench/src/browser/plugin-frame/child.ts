@@ -318,7 +318,12 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       });
     }
     else if (message.type === "select") {
-      const give = () => { if (placeKey !== message.placeKey) lastEditor = null; itemTab = message.itemTab; placeKey = message.placeKey; void select(message.detail); };
+      const give = () => {
+        if (placeKey !== message.placeKey) lastEditor = null;
+        itemTab = message.itemTab;
+        placeKey = message.placeKey;
+        void select(message.detail, undefined, itemTab ? config.recordRow : undefined);
+      };
       if (message.focus && !document.hasFocus()) waiting = give; else give();
     }
     else if (message.type === "open-record") records.receive(message);

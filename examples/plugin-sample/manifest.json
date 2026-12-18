@@ -82,6 +82,7 @@
     "contributions": [
       "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench"
     ],
+    "record_row": { "selector": "input[data-note-id]", "id_dataset": "noteId" },
     "views": [
       {
         "view_id": "workbench", "slot": "navigator", "icon": "note",

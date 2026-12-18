@@ -111,6 +111,9 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
         };
         host.root.append(reload, open, refresh);
         host.root.querySelector('[data-note-key]').onclick = () => { host.root.dataset.opened = 'shore'; };
+        host.root.querySelector('[data-log-key]').onclick = event => {
+          if (!event.ctrlKey) host.root.dataset.opened = 'ridge';
+        };
       };`;
     }));
     await page.wait(tileExists);
@@ -182,6 +185,9 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     assert.ok(await child.evaluate("!!document.querySelector('link[href$=\"/feature-companion-panels.css\"]')"));
     await child.evaluate("document.querySelector('[data-log-key]').dispatchEvent(new MouseEvent('click', { bubbles:true, ctrlKey:true }))");
     await page.wait("!!document.querySelector('[data-tab-id][title*=ridge i], [data-tab-id][aria-label*=ridge i]') || [...document.querySelectorAll('[data-tab-id]')].some(el => el.textContent.includes('ridge'))");
+
+    await page.command("Page.navigate", { url: project + "?openPlugin=" + alias + "&openItem=ridge" });
+    await child.waitFor("document.querySelector('[data-opened=ridge]')");
 
     // A detail query takes its object from the chosen row, even after opening a filtered list by a different object id.
     await page.command("Page.navigate", { url: project + "field-notebook/landing?tab=current" });

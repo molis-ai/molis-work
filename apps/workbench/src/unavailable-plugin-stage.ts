@@ -1,5 +1,5 @@
 import type { PluginUninstallTarget } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { t as uiText, escapeHtml, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderOwnerUnavailableCard, type OwnerUnavailableCard } from "./owner-unavailable-card.js";
 
 /** What the Host may offer for a project plugin that does not run: start it again, or release its quarantine and start it. */
@@ -41,8 +41,8 @@ export function renderUnavailablePluginStatus(stage: UnavailablePluginStage,
 
 export function renderUnavailablePluginStage(stage: UnavailablePluginStage,
   readText: (text: string, values?: Record<string, string | number>) => string): string {
-  return renderPluginStageShell({ surface: stage.surface, label: stage.label, dataset: `${stage.scope}-plugin-unavailable`,
-    body: renderUnavailablePluginStatus(stage, readText) });
+  const dataset = escapeHtml(`${stage.scope}-plugin-unavailable`);
+  return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="${escapeHtml(stage.surface)}" data-work-surface-label="${escapeHtml(stage.label)}" hidden data-${dataset}="workbench" data-${dataset}-stage-shell data-expanded="false">${renderUnavailablePluginStatus(stage, readText)}</section>`;
 }
 
 function homeHint(stage: UnavailablePluginStage, _L: (text: string) => string): string {

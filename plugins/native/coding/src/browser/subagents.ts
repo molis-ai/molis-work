@@ -1,4 +1,4 @@
-import type { FailureFacts } from "../timeline-words.js";
+import type { FailureFacts } from "../failure-words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";

@@ -1,7 +1,6 @@
 import { contentHtml, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { turnHtml } from "../rich-text.js";
 import { el } from "../dom.js";
-import { paintable } from "./boundary.js";
 import { enrichCode, linkedText } from "./code.js";
 import { foldTurn } from "./run-folds.js";
 import type { Page } from "./page.js";
@@ -21,7 +20,7 @@ function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, w
   const opening = Boolean(run.round?.digest) && run.turns.find(item => item.kind === "user" && !item.steer) === turn;
   const html = turnHtml(turn, opening);
   if (html && window.molisStreamText) {
-    window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal: s.renderedText.has(node) && turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(paintable(kept), paintable(next)) });
+    window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal: s.renderedText.has(node) && turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(kept, next) });
   } else {
     setContentHtml(node, html);
   }

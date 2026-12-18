@@ -1,4 +1,5 @@
-import { materialLabel } from "./material-labels.js";
+import { activeLeafSteps } from "../active-steps.js";
+import { materialLabel } from "../material-labels.js";
 import { languageRow } from "./code-intelligence-parts.js";
 import type {
   AgentMaterialChecklistItem,
@@ -14,7 +15,7 @@ import {
   type MwEnvCheckRowOptions,
   t as uiText,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "./environment-state.js";
+import type { CodingEnvironmentFacts, CodingEnvironmentReadiness } from "../environment-state.js";
 
 export type CodingBoardProgressSummary = AgentStepProgressSummary;
 
@@ -91,12 +92,6 @@ export function scopeRemovedStep(node: { readonly scope_removed?: boolean }): bo
 
 export function settledStep(node: { readonly state: string; readonly unknown_outcome?: boolean; readonly skipped?: boolean; readonly scope_removed?: boolean }): boolean {
   return (node.state === "succeeded" && !node.unknown_outcome) || skippedStep(node) || scopeRemovedStep(node);
-}
-
-/** Active leaf steps only: excludes parent containers (`parent_id` targets), `skipped`, and `scope_removed` steps. */
-export function activeLeafSteps<T extends { readonly id: string; readonly parent_id?: string; readonly skipped?: boolean; readonly scope_removed?: boolean }>(nodes: readonly T[]): T[] {
-  const parentIds = new Set(nodes.flatMap(node => node.parent_id ? [node.parent_id] : []));
-  return nodes.filter(node => !parentIds.has(node.id) && !node.skipped && !node.scope_removed);
 }
 
 export function planStepOf(plan: CodingPlanLookup | undefined, node: CodingStepNode): {

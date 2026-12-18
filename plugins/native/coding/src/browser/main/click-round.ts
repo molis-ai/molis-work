@@ -2,7 +2,7 @@ import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { roundRequest, roundTask } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
-import { showRoundDetails } from "../../timeline.js";
+import { showRoundDetails } from "../../page/timeline.js";
 import { directoryStatus, loadArchivedDirectory, renderDirectory } from "./directory.js";
 import { commitRound } from "./click-commit.js";
 import type { ClickRule } from "./click-types.js";

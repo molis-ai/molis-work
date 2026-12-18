@@ -1,4 +1,4 @@
-import { renderCodingContent } from "../../page-content.js";
+import { renderCodingContent } from "../../page/page-content.js";
 import type { CodingSessionEntry } from "../../projection.js";
 import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_SESSION_MARKS } from "../../session-marks.js";

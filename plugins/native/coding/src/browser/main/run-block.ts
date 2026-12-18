@@ -1,5 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { buildCodeIntelligenceHtml } from "../../code-intelligence-parts.js";
+import { buildCodeIntelligenceHtml } from "../../page/code-intelligence-parts.js";
 import { skillLine } from "../run-parts.js";
 import { el } from "../dom.js";
 import { changesBlock, changesRow } from "./boundary.js";

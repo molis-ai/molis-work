@@ -12,10 +12,10 @@ import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/
 import {
   CODING_DATABASE,
   CODING_PLUGIN_ID,
-  codingTimelineWords,
   createCodingPlugin,
-  createCodingTimeline,
 } from "@molis-ai/molis-work-plugin-coding";
+import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
+import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
 import {
   WORKFLOWS_DATABASE,
   WorkflowsStore,

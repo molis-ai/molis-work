@@ -1,47 +1,11 @@
-import type { CodeColouring, CodeTokenKind } from "@molis-ai/molis-work-plugin-sdk/highlight";
+import { codeLanguage, codeTokens, growCodeTokens, type CodeColouring, type CodeTokenKind } from "@molis-ai/molis-work-plugin-sdk/highlight";
 
-/** Runs in the browser only; the plugin build has no DOM library, so nodes are typed by the fields this script touches. */
 type Piece = [CodeTokenKind | null, string];
-/** The least of a DOM node this script reads, so a real node is accepted wherever one is asked for. */
-interface PaintNode { parentNode: unknown }
-interface PaintChild extends PaintNode { remove(): void }
-interface PaintText extends PaintChild { data: string; before(...nodes: (PaintNode | string)[]): void }
-interface PaintElement extends PaintChild {
-  className: string;
-  textContent: string | null;
-  dataset: Record<string, string | undefined>;
-  classList: Iterable<string>;
-  childNodes: ArrayLike<PaintChild>;
-  lastChild: (PaintChild & { data?: string; appendData?: (text: string) => void }) | null;
-  attributes: Iterable<{ name: string; value: string }>;
-  style: { setProperty(name: string, value: string): void };
-  isConnected: boolean;
-  checkVisibility?(options?: { contentVisibilityAuto?: boolean }): boolean;
-  clientWidth: number;
-  scrollWidth: number;
-  getBoundingClientRect(): { width: number; height: number };
-  parentElement: PaintElement | null;
-  matches(selector: string): boolean;
-  querySelector(selector: string): PaintElement | null;
-  getAttribute(name: string): string | null;
-  hasAttribute(name: string): boolean;
-  append(...nodes: (PaintNode | string)[]): void;
-  replaceChildren(...nodes: (PaintNode | string)[]): void;
-}
-interface PaintObserver { observe(node: PaintElement, options?: { childList: boolean }): void; disconnect(): void }
-declare const ResizeObserver: new (changed: (entries: Array<{ contentRect: { height: number } }>) => void) => PaintObserver;
-declare const MutationObserver: new (changed: () => void) => PaintObserver;
-declare const document: { createTextNode(text: string): PaintText; createElement(tag: string): PaintElement;
-  fonts: { addEventListener(event: string, changed: () => void): void; removeEventListener(event: string, changed: () => void): void } };
-declare function requestAnimationFrame(step: () => void): number;
-// A block slice is as wide as its longest line and carries its block's end padding: its overflow does not count that padding, text laid straight in does (VUX-33).
-declare function getComputedStyle(node: PaintElement): { font: string; display: string; paddingInlineEnd: string };
-type Tokens = (text: string, language: string, from?: number) => Piece[];
 
 /**
  * Code on Coding's page, coloured from text pieces, never from model-written markup (specs/visual-ui-experience §code-diff,
  * VUX-33). Each coloured block remembers what it was coloured from, so a block that changes (one being streamed) is coloured
- * again only from the line where it changed, through `grow` (Coding's `growCodeTokens`); the nodes before stay. A large block
+ * again only from the line where it changed, through `growCodeTokens`; the nodes before stay. A large block
  * coloured afresh (reopened from history) shows its text at once and is coloured a slice of lines a frame, the same way,
  * so later layout reads do not traverse one accumulated inline formatting context. Large blocks start colouring in the frame
  * after their first layout, so that layout carries no colouring: a resize observer on the first layout block is told after layout
@@ -52,19 +16,17 @@ type Tokens = (text: string, language: string, from?: number) => Piece[];
  * streamed block grows large; a newer text that keeps what is coloured goes on from there, a changed one starts at its line.
  * Pieces go in 4,096 at a time: one call with every piece of a large block would pass more arguments than the engine takes. `growCode` is
  * `molisStreamText`'s `grow` for a fenced block: the block, its copy button and its leading pieces stay, and `source` keeps the
- * code as it now reads for the copy. Another language class puts the block in anew. Injected into the browser with
- * `toString()` like the timeline, so it stays self-contained.
+ * code as it now reads for the copy. Another language class puts the block in anew.
  */
-export function createCodingCodePaint(tokens: Tokens, grow: (last: CodeColouring | null, text: string, language: string, tokens: Tokens) => CodeColouring,
-  languageOf: (hint: string) => string) {
-  type Region = { start: number; end: number; node: PaintElement; content: PaintElement; pieces: Piece[]; nodes: PaintChild[] };
-  type Job = { text: string; language: string; at: number; regions: Region[]; state: CodeColouring | null; framed?: boolean; waiting?: PaintObserver };
-  const colouring = new WeakMap<PaintElement, Job>(), source = new WeakMap<PaintElement, string>();
-  const pieceNode = ([kind, value]: Piece): PaintChild => { // a lone CR is drawn as a space: a <br> after it shows its line, adds no text
+export function createCodingCodePaint() {
+  type Region = { start: number; end: number; node: HTMLElement; content: HTMLElement; pieces: Piece[]; nodes: ChildNode[] };
+  type Job = { text: string; language: string; at: number; regions: Region[]; state: CodeColouring | null; framed?: boolean; waiting?: ResizeObserver };
+  const colouring = new WeakMap<HTMLElement, Job>(), source = new WeakMap<HTMLElement, string>();
+  const pieceNode = ([kind, value]: Piece): ChildNode => { // a lone CR is drawn as a space: a <br> after it shows its line, adds no text
     if (!kind && !/\r(?!\n)/.test(value)) return document.createTextNode(value); const span = document.createElement("span"); if (kind) span.className = "tok-" + kind;
     for (const part of /\r(?!\n)/.test(value) ? value.split(/(?<=\r)(?!\n)/) : [value]) { span.append(part); if (part.endsWith("\r")) span.append(document.createElement("br")); } return span;
   };
-  const SLICE = 16000, BLOCK_SLICE = 4000, CAP = 400000, slicing = new WeakMap<PaintElement, Job>();
+  const SLICE = 16000, BLOCK_SLICE = 4000, CAP = 400000, slicing = new WeakMap<HTMLElement, Job>();
   const throughLine = (text: string, at: number) => { const breaks = /\r\n|\r|\n/g; breaks.lastIndex = Math.min(text.length, at + BLOCK_SLICE); const found = breaks.exec(text); return found ? found.index + found[0].length : text.length; }; // after LF, CRLF or CR
   const piecesIn = (state: CodeColouring, start: number, end: number): Piece[] => {
     const pieces: Piece[] = []; let low = 0, high = state.starts.length - 1;
@@ -85,13 +47,13 @@ export function createCodingCodePaint(tokens: Tokens, grow: (last: CodeColouring
     region.pieces = pieces; region.nodes = [...region.nodes.slice(0, same), ...fresh];
   };
   // An inline code line also contains its parent's font strut: keep both fonts (Coding's pre is 13px, its code 12px), and the scrolling block's end padding (VUX-33).
-  const frame = (target: PaintElement, job: Job) => {
+  const frame = (target: HTMLElement, job: Job) => {
     if (!target.isConnected) return;
     const style = getComputedStyle(target), block = style.display === "inline" && target.parentElement ? getComputedStyle(target.parentElement) : style;
     for (const region of job.regions) { region.node.style.setProperty("font", block.font); region.node.style.setProperty("padding-inline-end", block.paddingInlineEnd); region.content.style.setProperty("font", style.font); }
     job.framed = true;
   };
-  const readAtOnce = (target: PaintElement, job: Job) => {
+  const readAtOnce = (target: HTMLElement, job: Job) => {
     let index = 0;
     for (let start = 0; start < job.text.length; index += 1) {
       const end = throughLine(job.text, start); let region = job.regions[index];
@@ -108,7 +70,7 @@ export function createCodingCodePaint(tokens: Tokens, grow: (last: CodeColouring
     for (const region of job.regions.splice(index)) region.node.remove();
     frame(target, job);
   };
-  const paintInto = (target: PaintElement, text: string, language: string): boolean => {
+  const paintInto = (target: HTMLElement, text: string, language: string): boolean => {
     if (!language || text.length > CAP) { colouring.delete(target); slicing.get(target)?.waiting?.disconnect(); slicing.delete(target); return false; }
     const running = slicing.get(target);
     if (running && running.language === language && text.startsWith(running.text.slice(0, running.at))) { running.text = text; readAtOnce(target, running); return true; }
@@ -127,7 +89,7 @@ export function createCodingCodePaint(tokens: Tokens, grow: (last: CodeColouring
       if (!first && !target.isConnected) { slicing.delete(target); return; }
       if (!job.framed) frame(target, job);
       job.at = Math.min(job.at + SLICE, job.regions.find(region => region.end > job.at)?.end ?? job.text.length);
-      const next = grow(job.state, job.text.slice(0, job.at), language, tokens), changed = next.starts[next.from] ?? job.at;
+      const next = growCodeTokens(job.state, job.text.slice(0, job.at), language, codeTokens), changed = next.starts[next.from] ?? job.at;
       for (const region of job.regions) if (region.end > changed && region.start < job.at) {
         const pieces = piecesIn(next, region.start, Math.min(region.end, job.at));
         if (region.end > job.at) pieces.push([null, job.text.slice(job.at, region.end)]);
@@ -139,16 +101,16 @@ export function createCodingCodePaint(tokens: Tokens, grow: (last: CodeColouring
     // RAC-2729 ②: a block that really is laid out needs no layout observer for its longer text (T-354 measured: the waiting path itself keeps neither observer nor DOM). `framed` only says the fonts were set on a connected node, which one inside display:none or a skipped content-visibility subtree also is, so the shortcut asks what is rendered without laying skipped contents out (`checkVisibility` reads style) and then the old/new text's box for a real layout.
     if (text.length <= SLICE) step(true); else if (before?.framed && target.checkVisibility?.({ contentVisibilityAuto: true }) === true && (job.regions[0]?.node.getBoundingClientRect().height ?? 0) > 0) requestAnimationFrame(() => step()); else (job.waiting = new ResizeObserver((entries) => { if (!entries.some(entry => entry.contentRect.height)) return; job.waiting?.disconnect(); if (slicing.get(target) === job) requestAnimationFrame(() => step()); })).observe(job.regions[0]!.node); return true;
   };
-  const blockLanguage = (code: PaintElement, text: string) => languageOf([...code.classList].find(name => name.startsWith("language-")) || "")
+  const blockLanguage = (code: HTMLElement, text: string) => codeLanguage([...code.classList].find(name => name.startsWith("language-")) || "")
     || (/^\s*[[{]/.test(text) && /[\]}]\s*$/.test(text) ? "json" : /^\s*\$ /.test(text) ? "sh" : "");
-  const paintBlock = (code: PaintElement) => {
+  const paintBlock = (code: HTMLElement) => {
     if (code.dataset.painted) return;
     code.dataset.painted = "true";
     const text = code.textContent ?? "";
     paintInto(code, text, blockLanguage(code, text));
   };
-  const growCode = (kept: PaintElement, next: PaintElement): boolean => {
-    const code = kept.matches("pre[data-enriched]") && next.matches("pre") ? kept.querySelector(":scope > code") : null, incoming = next.querySelector(":scope > code");
+  const growCode = (kept: HTMLElement, next: HTMLElement): boolean => {
+    const code = kept.matches("pre[data-enriched]") && next.matches("pre") ? kept.querySelector<HTMLElement>(":scope > code") : null, incoming = next.querySelector<HTMLElement>(":scope > code");
     if (!code || !incoming || code.className !== incoming.className || typeof source.get(kept) !== "string"
       || [...next.attributes].some(at => kept.getAttribute(at.name) !== at.value) || [...kept.attributes].some(at => at.name !== "data-enriched" && !next.hasAttribute(at.name))) return false;
     const text = incoming.textContent ?? "";
@@ -156,7 +118,7 @@ export function createCodingCodePaint(tokens: Tokens, grow: (last: CodeColouring
     if (!paintInto(code, text, blockLanguage(code, text))) {
       // Plain (no language, or past the colouring cap): one text node that goes on, or the text put in again.
       const tail = code.lastChild;
-      if (tail?.appendData && typeof tail.data === "string" && code.childNodes.length === 1 && text.startsWith(tail.data)) tail.appendData(text.slice(tail.data.length));
+      if (tail instanceof Text && code.childNodes.length === 1 && text.startsWith(tail.data)) tail.appendData(text.slice(tail.data.length));
       else code.textContent = text;
     }
     return true;
@@ -166,16 +128,16 @@ export function createCodingCodePaint(tokens: Tokens, grow: (last: CodeColouring
   // each change to a line lays all of it out again, so colouring one of 120,000 characters took 0.65 s in one frame or about
   // 2.5 s of 120–250 ms frames in parts, for colour nobody reads piece by piece (user 2026-10-21). `later` runs a step in a
   // coming frame while the rows are still shown.
-  type DiffRow = { code: PaintElement; sign: PaintNode | null; text: string; pieces: Piece[] };
-  const paintRows = (rows: DiffRow[], later: (step: () => void) => void, list: PaintElement, own: (release: () => void) => () => void) => {
+  type DiffRow = { code: HTMLElement; sign: Node | null; text: string; pieces: Piece[] };
+  const paintRows = (rows: DiffRow[], later: (step: () => void) => void, list: HTMLElement, own: (release: () => void) => () => void) => {
     const shown = rows.filter((row) => row.text.length <= 40000);
-    let row = 0, at = 0, rest: PaintText | null = null;
+    let row = 0, at = 0, rest: Text | null = null;
     const step = () => {
       for (let budget = SLICE / 4; row < shown.length && budget > 0;) {
         const { code, sign, text, pieces } = shown[row]!, signs = sign ? [sign] : [];
         if (!rest && text.length <= budget) { code.replaceChildren(...signs, ...pieces.map(pieceNode)); budget -= text.length; row += 1; continue; }
         if (!rest) { rest = document.createTextNode(text); code.replaceChildren(...signs, rest); }
-        const fresh: PaintNode[] = [];
+        const fresh: Node[] = [];
         let used = 0;
         while (at < pieces.length && used < budget) { const piece = pieces[at++]!; used += piece[1].length; fresh.push(pieceNode(piece)); }
         rest.before(...fresh); rest.data = rest.data.slice(used); budget -= used;
@@ -203,5 +165,5 @@ export function createCodingCodePaint(tokens: Tokens, grow: (last: CodeColouring
     resize.observe(list); if (probe) resize.observe(probe); if (number) resize.observe(number); if (content) resize.observe(content); folds.observe(list, { childList: true }); document.fonts.addEventListener("loadingdone", changed);
     later(() => { if (list.isConnected) { remember(); step(); measured = size(); } });
   };
-  return { pieceNode, paintInto, paintBlock, growCode, paintRows, source };
+  return { paintBlock, growCode, paintRows, source };
 }

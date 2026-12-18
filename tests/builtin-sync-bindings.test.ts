@@ -1,6 +1,9 @@
 import { BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { Script } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { transformSync } from 'esbuild';
@@ -23,6 +26,12 @@ test('every registered browser factory parses after composing its shared helpers
   if (script instanceof URL) transformSync(readFileSync(script, 'utf8'), { format: 'esm' });
   else if (script) new Script('('+script+')',{filename:entry.manifest.plugin_uuid});
  }
+});
+
+test('Local Host serves the built-in browser modules and project data without importing page renderers', async () => {
+  // This suite already imported the catalog. Observe startup in a new process before its first Host import.
+  await promisify(execFile)(process.execPath, ['--import', 'tsx', '--experimental-vm-modules',
+    fileURLToPath(new URL('./fixtures/builtin-page-imports.ts', import.meta.url))]);
 });
 
 test('Home documents bind only declared own factories, by ID, without inheriting cascade authority', t => {

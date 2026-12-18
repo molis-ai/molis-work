@@ -36,7 +36,7 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && ../../../node_modules/.bin/esbuild src/browser/workbench-factory.ts --bundle --format=esm --platform=browser --minify --charset=utf8 --outfile=dist/client.mjs && node ../../../packages/plugin-sdk/tooling/build-native-markdown.mjs methods prompts",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && ../../../node_modules/.bin/esbuild src/browser/workbench-factory.ts --bundle --format=iife --global-name=coding --platform=browser --target=es2022 --minify --charset=utf8 --legal-comments=none '--footer:js=export default coding.default;' --outfile=dist/client.mjs && node ../../../scripts/client-literals.mjs --module dist/client.mjs && node ../../../packages/plugin-sdk/tooling/build-native-markdown.mjs methods prompts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {

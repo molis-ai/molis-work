@@ -111,6 +111,7 @@ Coding 通过原项目内容目录声明“编码会话与草稿”集合，元�
   - 模型与 Agent 只经 Host 注入的 Prologue 能力，不直接依赖 SDK。
   - [浏览器富文本](src/browser/rich-text.ts)用 SDK 的 `/rich-text` 显示发言、子任务结果和报告。路由和动作只给原文、通知类型和指纹。接续摘要的开场只显示一次，回答开头照抄的压缩标签（`[retained …]`、`[historical …]`）只在显示时略过。报告来源和通知按当前页面语言取词。
   - 页面采用独立 `srcdoc` 帧隔离（`C-10`），Coding 仅渲染自身页面与自有文件面板（`files-face.ts`），不再通过旧 `ui.embedded_plugins` 向页面 DOM 注入 Git 或其他插件的 HTML/脚本；Git 与 Diff 各自在自身独立的 `srcdoc` 帧内渲染与运行。
+  - [代码着色](src/browser/main/code-paint.ts)只在会话框内运行。流式代码保留已显示的节点，复制读取原文，变更行按帧着色。
   - [变更阅读器与合并预览](src/browser/change-view.ts)从原始变更和版本引用生成差异。SDK 的 `/diff-view` 负责比较、显示与复制补丁。`codingNetChange` 沿用统计时的判断，只在写入均已生效且前后能衔接时提供净改动。切换并排或统一布局复用当前变更，保留阅读位置与行评论。
   - [交互数据](src/interaction-data.ts)按调用语言准备问题、操作卡和下一步，技能只附名称和选择来源。浏览器通过公开 SDK 显示卡片并用 `host.interaction` 恢复草稿、绑定回答。下一步按顺序触发现有控件，执行前照常核对权限与版本。
   - 执行入口的输入都走平台服务与公开动作，宿主不替它递（specs/coding-plugin §H，W5-01-CODING-23–31；PG-047、PG-086、PG-091、V-13）：
@@ -125,7 +126,7 @@ Coding 通过原项目内容目录声明“编码会话与草稿”集合，元�
   - 提示词与方法正文随目录条目声明，Manifest 只写声明。
   - 设置页通过 `workbench.settings` 进入独立 `srcdoc` 框。[设置页入口](src/browser/settings/document.ts) 从 `host.view.initial` 读取项目、运行时和公开连接资料，在框内生成 MCP 表单并加载自己的 `src/settings-styles.ts`。没有选定项目前，只按清单的 `settings_overview` 展示说明和角色，浏览器不启动插件脚本。项目启用操作由工作台承接。
   - 路由只做装配：委派信件的视图（`delegation-view.ts`）与等待/唤醒的判断和文本（`waits.ts`）是纯函数，不读存储、不调宿主。
-  - 主页面登记 `UiPageContribution.descriptor` 和 `clientFactory: new URL("./client.mjs", import.meta.url)`。esbuild 将 [浏览器入口](src/browser/workbench-factory.ts) 打成一个 ESM 模块。`tsconfig.browser.json` 检查整个浏览器目录。主页面在 `src/browser/main/`：`mount.ts` 按固定顺序装配（`mount-core` 建页面对象，`mount-composer` 先建草稿再建经它保存的部件，其后是任务板、工作部件、事件、表单、发送与刷新）；页面记的东西只在 `main/page.ts` 的 `State`，建好的部件在 `Refs`，所有函数收同一个 `page`，模块里不留 `let`；点击是 `main/click*.ts` 的规则表（选择器互不相交，第一条命中的执行）；请求只经 `main/request.ts`（路由取自 `host.pluginRoute`，不写插件 id 与 `/api/plugins/`）；页面文字是 `coding.*` 稳定键。编辑框的草稿（`src/browser/draft.ts`）输入框归哪个会话只看 `owns`：换到别的会话后、它的首次读取认领之前，敲字、追加、保存都不写进它。
+  - 主页面登记 `UiPageContribution.descriptor` 和 `clientFactory: new URL("./client.mjs", import.meta.url)`。[浏览器入口](src/browser/workbench-factory.ts) 和页面部件打成一个 ESM 模块。和 Pages 一样，esbuild 把部件放入同一个函数作用域，构建时合并其中的重复字符串，默认导出供隔离框挂载。`tsconfig.browser.json` 检查整个浏览器目录。主页面在 `src/browser/main/`：`mount.ts` 按固定顺序装配（`mount-core` 建页面对象，`mount-composer` 先建草稿再建经它保存的部件，其后是任务板、工作部件、事件、表单、发送与刷新）；页面记的东西只在 `main/page.ts` 的 `State`，建好的部件在 `Refs`，所有函数收同一个 `page`，模块里不留 `let`；点击是 `main/click*.ts` 的规则表（选择器互不相交，第一条命中的执行）；请求只经 `main/request.ts`（路由取自 `host.pluginRoute`，不写插件 id 与 `/api/plugins/`）；页面文字是 `coding.*` 稳定键。编辑框的草稿（`src/browser/draft.ts`）输入框归哪个会话只看 `owns`：换到别的会话后、它的首次读取认领之前，敲字、追加、保存都不写进它。
   - 工作台只挂载一个主区。原有的 `navigator` 入口打开同一个页面，五个导航面共用主区左栏。首次可见时，`coding.stage.read` 用本项目的 `CodingSessionStore.list` 读取本人未归档的会话，经 `toDirectoryEntries` 只投影标题、状态、更新时间、目标分组和标识。此查询沿用会话列表的 `artifact:read`，只接受空对象，不能指定别的项目或身份。草稿和运行详情继续走会话读取。
   - 完整状态返回时，目录按会话 ID 更新首屏链接，保留正在点击的目标和键盘焦点。子任务用同一页面入口在独立浮窗里打开。关闭或返回时，焦点回到原会话的子任务按钮，主输入框保留草稿。可用 [子任务实操测试](../../../tests/coding-subtask-page.e2e.test.ts) 验证。
   - [页面装配](src/browser/workbench.ts)按挂载位置区分设置页、子任务浮窗和主区。主区在宿主给的 `root` 上写入原有布局和会话行，按 `host.projectId()` 与 `host.route()` 构造当前项目的链接与草稿标识。子任务走独立授权的 `host.view.task`，主输入框仍属于工作台。Git 和 Diff 分别在自己的框内运行。步骤与输入回执的独立测试直接打包对应的浏览器模块。

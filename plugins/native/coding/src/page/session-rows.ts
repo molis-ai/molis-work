@@ -1,7 +1,7 @@
 import { renderDirectoryHeading } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { sessionTitleFor } from "./session-title.js";
-import { sessionAsk, sessionLabel, CODING_SESSION_MARKS } from "./session-marks.js";
-import type { CodingSessionEntry } from "./projection.js";
+import { sessionTitleFor } from "../session-title.js";
+import { sessionAsk, sessionLabel, CODING_SESSION_MARKS } from "../session-marks.js";
+import type { CodingSessionEntry } from "../projection.js";
 
 /**
  * The five navigation faces the directory column switches between. Every face changes the directory column only:

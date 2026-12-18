@@ -13,13 +13,14 @@ import { asideReply } from "./fixtures/ending-review.js";
 // Only the local model's replies are scripted. The SDK creates a child of the actual project session.
 test("129-2 Coding reopens a saved session and returns from its child conversation with the draft intact", { timeout: 150_000 }, async t => {
   const childAnswer = "The release checklist has three steps.";
+  const snippet = 'const  tag = "<review>";';
   let dispatched = false;
   const home = await codingProductHost(t, request => {
     const aside = asideReply(JSON.stringify(request));
     if (aside) return cogniaModelResponse(aside);
     const coordinator = request.tools?.some(tool => tool.name === "dispatch-subagent");
     if (!coordinator) return cogniaModelResponse(childAnswer);
-    if (dispatched) return cogniaModelResponse("The checklist was reviewed.");
+    if (dispatched) return cogniaModelResponse("The checklist was reviewed.\n\n```ts\n" + snippet + "\n```");
     const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
     assert.ok(character);
     dispatched = true;
@@ -72,6 +73,14 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     assert.equal(child.body.child.subagent_id, id);
     assert.equal(child.body.child.state, "completed");
     assert.equal(child.body.child.result, childAnswer);
+    const block = ".coding-turn pre[data-enriched] code.language-ts";
+    await frame.waitFor(`document.querySelector('${block} [class^=tok-]')?.checkVisibility()`);
+    assert.equal(await frame.evaluate(`document.querySelector('${block}').textContent`), snippet);
+    // Capture the shell's final write without touching the system clipboard.
+    await page.evaluate('Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copied = text; } } }); true');
+    await frame.click(block + " + .coding-code-copy");
+    await page.wait("typeof window.copied === 'string'");
+    assert.equal(await page.evaluate("window.copied"), snippet);
     const draft = "Follow up after validation";
     await page.fill(CODING_BOX, draft);
     const input = `document.querySelector(${JSON.stringify(CODING_BOX)}).value`;

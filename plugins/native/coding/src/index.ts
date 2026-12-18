@@ -11,7 +11,6 @@ export { codingFollowUps, CODING_NEXT_STEP, type CodingFollowUpRun } from "./nex
 export { codingInteractionData } from "./interaction-data.js";
 export { codingContinuation, codingRetryRequest } from "./continuation.js";
 export { roundRequest, roundTask, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
-export { createCodingCodePaint } from "./code-paint-client.js";
 export { commitDraftMaterial } from "./commit-draft.js";
 export { planMaterial, planTask } from "./plans.js";
 export { executionSteps, isValidFibonacciStoryPoints, parseCodingPlan } from "./plan-content.js";
@@ -32,7 +31,6 @@ export {
   type CodingIdentityLayer,
   type CodingIdentityView,
 } from "./identity.js";
-export { CODING_DIRECTORY_FACES, type CodingDirectoryFace, type CodingUiPrimitives } from "./session-rows.js";
 export {
   CODING_SETTINGS_UI_CONTRIBUTION_ID,
   CODING_UI_CONTRIBUTION_ID,
@@ -147,20 +145,6 @@ export {
   type WriterSlot,
   type WritersProjectionInput,
 } from "./writers.js";
-export { createCodingTimeline, type TimelineActivity, type TimelineRun } from "./timeline.js";
-export { codingTimelineWords } from "./timeline-words.js";
-export { createCodingTurnChanges } from "./turn-changes-client.js";
-export { codingQuestionAnswered } from "./question-answered-client.js";
-export {
-  activeLeafSteps,
-  buildEnvironmentChecklistHtml,
-  buildRoundMaterialsHtml,
-  formatBoardProgressSummary,
-  parseStepProgressPercent,
-  stepPointsBadge,
-} from "./recovery-parts.js";
-
-export { buildCodeIntelligenceHtml } from "./code-intelligence-parts.js";
 export { CODING_STYLES } from "./styles.js";
 export type { CodingCharacterChoice } from "./characters.js";
 

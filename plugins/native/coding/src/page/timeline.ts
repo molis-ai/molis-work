@@ -1,5 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { FailureFacts } from "./timeline-words.js";
+import type { FailureFacts } from "../failure-words.js";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeUiLocale, dateArg, escapeHtml, renderRoundReportCard, type MwRoundReportCheck, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
@@ -8,8 +8,8 @@ import { activeUiLocale, dateArg, escapeHtml, renderRoundReportCard, type MwRoun
  *
  * Everything it shows comes from the run projection. It never infers success the projection does not state.
  */
-import { childStepLabel } from "./words.js";
-import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
+import { childStepLabel } from "../words.js";
+import { completedCommand, lastSuccessfulCheck } from "../rounds.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
 /** Runs in the browser only; the plugin build has no DOM library, so elements are typed structurally. */

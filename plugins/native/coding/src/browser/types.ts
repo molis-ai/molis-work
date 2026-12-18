@@ -1,4 +1,4 @@
-import type { FailureFacts } from "../timeline-words.js";
+import type { FailureFacts } from "../failure-words.js";
 import type { UiClientScope, UiClientTranslate, UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 
 export type Translate = UiClientTranslate;

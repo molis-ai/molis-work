@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { renderCodingDirectory as drawCodingDirectory, renderCodingContent as drawCodingWorkbench, type CodingUiModel } from "../plugins/native/coding/dist/page-content.js";
+import { renderCodingDirectory as drawCodingDirectory, renderCodingContent as drawCodingWorkbench, type CodingUiModel } from "../plugins/native/coding/dist/page/page-content.js";
 import test from "node:test";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
@@ -7,8 +7,8 @@ import { pageText, withPageText } from "./fixtures/page-text.js";
 import {
   toolAvailability,
   type CodingSessionEntry,
-  type CodingUiPrimitives,
 } from "@molis-ai/molis-work-plugin-coding";
+import { type CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 
 const renderCodingDirectory: typeof drawCodingDirectory = (...args) => withPageText("zh", ["coding"], () => drawCodingDirectory(...args));

@@ -484,7 +484,7 @@ function recordOf(row: AgentReviewRequest, operation: AgentPluginOperation, rece
     review_id: row.review_id, kind: operation.kind, operation_id: operation.operation_id, workspace_id: operation.workspace_id,
     document: pluginDocumentOf(row.document as AgentPluginReviewDocument), outcome, requested_at: row.requested_at,
     decided_by: receipt?.decided_by ?? null, decided_at: receipt?.decided_at ?? null,
-    ...(receipt?.effect_error ? { failure_reason: receipt.effect_error } : {}),
+    ...(receipt?.effect_error ? { failure: structuredClone(receipt.effect_error) } : {}),
     ...(receipt?.reconciliation ? { reconciliation: { ...receipt.reconciliation } } : {}),
   });
 }

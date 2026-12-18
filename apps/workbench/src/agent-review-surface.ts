@@ -6,7 +6,9 @@ import type {
   AgentReviewStatus,
   AgentReviewWords,
   AgentToolReviewField,
+  ReviewNotice,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readReviewNotice } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { reviewTextChange, type ReviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
@@ -33,6 +35,8 @@ const toolField = (field: unknown): field is AgentToolReviewField => typeof fiel
   && typeof (field as { key?: unknown }).key === "string" && reviewWords((field as { label_text?: unknown }).label_text)
   && (typeof (field as { value?: unknown }).value === "string" ? (field as { value_text?: unknown }).value_text === undefined || reviewWords((field as { value_text?: unknown }).value_text)
     : (field as { value?: unknown }).value === undefined && reviewWords((field as { value_text?: unknown }).value_text));
+/** A queue notice in the viewer's language; a person's own note stays as they wrote it. */
+const noticeText = (notice: ReviewNotice | string) => typeof notice === "string" ? notice : readReviewNotice(notice, text => say.text(text));
 /** Other conversations under way on the same file, each in the Host's words, in one sentence. */
 const concurrentText = (sessions: readonly AgentReviewWords[]) => uiText.text("workbench.agent-review.concurrent", { sessions: listArg(sessions.map(wordsText)) });
 /** A card field: the plugin's label with either data shown as it is (`value`) or the plugin's own words for it (`value_text`). */
@@ -561,6 +565,7 @@ function reviewMark(row: Pick<AgentReviewRow, "request" | "receipt">, phase: Age
 export function reviewSourceSummary(row: Pick<AgentReviewRow, "request" | "receipt">) {
   const phase = reviewPhase(row), receipt = row.receipt, source = receipt?.source;
   const decided = receipt && (receipt.status === "approved" || receipt.status === "rejected");
+  const detail = receipt?.decision_save_error ?? receipt?.delivery_error ?? receipt?.effect_uncertain ?? receipt?.effect_error;
   return {
     id: row.request.review_id, project_id: row.request.project_id,
     title: row.request.document.kind === "tool-operation" && reviewWords(row.request.document.summary_text) && row.request.document.summary_text.length
@@ -570,7 +575,7 @@ export function reviewSourceSummary(row: Pick<AgentReviewRow, "request" | "recei
     source: decided ? uiText.text(source ? SOURCE_WORD[source.kind] : "workbench.agent-review.source-unrecorded") : null,
     person: decided && source?.kind === "person" ? source.actor_id : null,
     at: receipt?.decided_at ?? row.request.requested_at,
-    detail: receipt?.decision_save_error ?? receipt?.delivery_error ?? receipt?.effect_uncertain ?? receipt?.effect_error ?? null,
+    detail: detail ? noticeText(detail) : null,
   };
 }
 
@@ -651,14 +656,14 @@ function renderFooter(row: AgentReviewRow, decidable: boolean, readable: boolean
       : `<span>${p.escape(row.receipt.decided_by)}</span>`}
     ${row.receipt?.standing_rule ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.standing-rule", { actor: row.receipt.standing_rule.set_by, time: dateArg(row.receipt.standing_rule.set_at, "datetime") }))}</p>`
       : source?.kind === "policy" && source.owner === "agent.folder-write" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.folder-write"))}</p>`
-      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}${p.commandTierOn ? ` ${renderButton({ variant: "ghost", label: uiText.text("workbench.agent-review.workspace-tier-off"), attrs: { "data-agent-review-tier-off": "" } })}` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(note)}</p>`}
-    ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(error)}</p>`}
-    ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(row.receipt.effect_uncertain)}</p>` : ""}
+      : source?.kind === "policy" && source.owner === "agent.workspace-tier" ? `<p class="agent-review-rule">${p.escape(uiText.text("workbench.agent-review.workspace-tier", { actor: source.set_by, time: dateArg(source.set_at, "datetime") }))}${p.commandTierOn ? ` ${renderButton({ variant: "ghost", label: uiText.text("workbench.agent-review.workspace-tier-off"), attrs: { "data-agent-review-tier-off": "" } })}` : ""}</p>` : note === null || note === undefined ? "" : `<p>${p.escape(noticeText(note))}</p>`}
+    ${error === null || error === undefined ? "" : `<p class="agent-review-error">${p.escape(noticeText(error))}</p>`}
+    ${row.receipt?.effect_uncertain ? `<p class="agent-review-error">${p.escape(noticeText(row.receipt.effect_uncertain))}</p>` : ""}
     ${row.receipt?.effect_uncertain && pluginOperation(row)?.reconcile_action ? `<button class="mw-btn" type="button" data-agent-review-inspect="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.reconcile")}</button><div data-review-recovery></div>` : ""}
     ${row.receipt?.reconciliation && !row.receipt.effect_uncertain ? `<p>${p.escape(row.receipt.reconciliation.actor_id)} · ${p.escape(p.formatDate(row.receipt.reconciliation.at))}</p>${row.receipt.reconciliation.reason ? `<p>${p.escape(uiText.text("workbench.agent-review.evidence") + row.receipt.reconciliation.reason)}</p>` : ""}${pluginOperation(row)?.reconcile_action ? `<button class="mw-btn mw-btn--ghost" type="button" data-review-undo-not="${p.escape(row.request.review_id)}">${uiText("workbench.agent-review.undo-not-happened")}</button><div data-review-recovery></div>` : ""}` : ""}
-    ${row.receipt?.delivery_error ? `<p class="agent-review-error">${p.escape(uiText.text("workbench.agent-review.not-delivered") + row.receipt.delivery_error)}</p>` : ""}
-    ${row.receipt?.decision_save_error ? `<p class="agent-review-error">${p.escape(row.receipt.decision_save_error)}</p>` : ""}
-    ${row.receipt?.remember_error ? `<p class="agent-review-error">${p.escape(row.receipt.remember_error)}</p>` : ""}
+    ${row.receipt?.delivery_error ? `<p class="agent-review-error">${p.escape(uiText.text("workbench.agent-review.not-delivered") + noticeText(row.receipt.delivery_error))}</p>` : ""}
+    ${row.receipt?.decision_save_error ? `<p class="agent-review-error">${p.escape(noticeText(row.receipt.decision_save_error))}</p>` : ""}
+    ${row.receipt?.remember_error ? `<p class="agent-review-error">${p.escape(noticeText(row.receipt.remember_error))}</p>` : ""}
   </footer>`;
 }
 

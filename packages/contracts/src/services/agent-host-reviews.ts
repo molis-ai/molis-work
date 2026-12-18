@@ -3,7 +3,7 @@ import type { OwnedTextRef } from "../platform/ui-text.js";
 import type { ActionReference } from "../platform/actions.js";
 import type { PluginFileChangesReviewDocument, PluginOperationReviewDocument } from "../platform/plugin-reviews.js";
 import type { PluginVcsSourceRun } from "../platform/plugin-vcs.js";
-import type { ReviewReference, ReviewDecisionAvailability, ReviewDecisionReference, ReviewDecisionSource } from "../platform/reviews.js";
+import type { ReviewReference, ReviewDecisionAvailability, ReviewDecisionReference, ReviewDecisionSource, ReviewNotice } from "../platform/reviews.js";
 import type { AgentRunRef } from "./agent-host-runtime.js";
 import type { AgentWriteCheckNote } from "./agent-host-write-checkers.js";
 
@@ -235,18 +235,19 @@ export interface AgentReviewReceipt {
   status: AgentReviewStatus;
   decided_by: string | null;
   decided_at: string | null;
-  note: string | null;
+  /** The person's own note on their decision, as they wrote it; or the queue's notice why the review closed without one. */
+  note: string | ReviewNotice | null;
   /** True once the approved effect really happened and the Runtime returned a receipt. */
   effect_settled: boolean;
-  effect_error: string | null;
+  effect_error: ReviewNotice | null;
   /** The effect owner cannot yet determine what happened; never safe to retry automatically. */
-  effect_uncertain?: string;
+  effect_uncertain?: ReviewNotice;
   /** Host recorded a decision, but the execution owner did not confirm receiving it. */
-  delivery_error?: string;
+  delivery_error?: ReviewNotice;
   /** Saving the decision may have succeeded. No new decision or delivery until the same key is reconciled. */
-  decision_save_error?: string;
+  decision_save_error?: ReviewNotice;
   /** The original decision was delivered, but the extra remember choice was not installed. */
-  remember_error?: string;
+  remember_error?: ReviewNotice;
   /** Present only when decision and source were saved together; absent historical provenance stays unrecorded. */
   source?: ReviewDecisionSource;
   /** Human evidence, projected only after the execution owner has settled the original effect. */

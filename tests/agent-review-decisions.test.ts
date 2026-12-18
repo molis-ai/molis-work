@@ -22,7 +22,7 @@ test("SUP-09 a session lists every pending review of its installation", t => {
   });
   for (const id of ids) ask(id);
   ask("cancelled");
-  queue.cancel("cancelled", "withdrawn");
+  queue.cancel("cancelled", { code: "actions.cancelled", text_key: "common.workspaces.cancelled" });
   ask("elsewhere", "another-session");
   assert.deepEqual(queue.pendingIds(owner, ["session"]), [{ session_id: "session", ids }]);
 });
@@ -53,7 +53,7 @@ test("BL-360: cancellation during an owner read removes both choices without cal
     queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => true });
     queue.registerDecisionHandler("r", async (_input, commit) => { calls++; return await commit(); }, { available: async () => { entered(); await waiting; return () => true; } });
     const response = queue.respond({ review_id: "r", version: "proposal-1", decision: "reject", actor_id: "person" });
-    await read; queue.cancel("r", "stopped"); release();
+    await read; queue.cancel("r", { code: "actions.cancelled", text_key: "common.workspaces.cancelled" }); release();
     await assert.rejects(response, { code: "agent.review_already_decided" });
     assert.equal(calls, 0); assert.equal(queue.receipt("r")?.status, "cancelled");
   } finally { release(); queue.close(); }

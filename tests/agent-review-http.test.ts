@@ -518,7 +518,7 @@ test("BL-360: GET rereads receipts and reapplies the pending filter after all ow
     queue.request(pending("raced"));
     queue.registerDecisionHandler("raced", async (_input, commit) => commit(), { available: async () => { entered(); await waiting; return () => true; } });
     const response = fetch(`${item.base}/api/agent/reviews?status=pending`);
-    await read; queue.cancel("raced", "stopped"); release();
+    await read; queue.cancel("raced", { code: "actions.cancelled", text_key: "common.workspaces.cancelled" }); release();
     const listed = await (await response).json() as { reviews: unknown[]; total: number; html: string };
     assert.deepEqual(listed.reviews, []); assert.equal(listed.total, 0);
     assert.doesNotMatch(listed.html, /data-agent-review-approve|data-agent-review-reject/);

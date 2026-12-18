@@ -380,9 +380,9 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
     await queue.respond({ review_id: id, version: 'proposal-1', decision: id === 'denied' ? 'reject' : 'approve', actor_id: 'reviewer' });
     if (id === 'denied') continue;
     queue.consumeApproval(id);
-    if (id === 'unknown') queue.uncertain(id, 'missing receipt');
-    else if (id === 'undelivered') queue.deliveryFailed(id, 'lost delivery');
-    else if (id === 'failed') queue.settle(id, { ok: false, error: 'refused changed version' });
+    if (id === 'unknown') queue.uncertain(id, { code: 'actions.outcome_unknown', text_key: 'workbench.assistant-card-view.status-unknown' });
+    else if (id === 'undelivered') queue.deliveryFailed(id, { code: 'actions.delivery_unknown', text_key: 'workbench.agent-review.error.delivery-unknown' });
+    else if (id === 'failed') queue.settle(id, { ok: false, error: { code: 'actions.conflict', text_key: 'common.error.conflict' } });
     else if (id !== 'approved') queue.settle(id, { ok: true });
   }
   const reconciliation = { actor_id: 'reconciler', at: '2026-09-22T00:05:00Z', reason: 'original process ended before dispatch' };
@@ -391,7 +391,7 @@ test('Git result projection excludes active, uncertain, undelivered and foreign 
   assert.deepEqual(result.map(one => [one.operation_id, one.outcome]).sort(), [['denied', 'denied'], ['done', 'succeeded'], ['failed', 'failed']]);
   assert.ok(result.every(one => one.review.decided_by === 'reviewer'));
   assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.reconciliation, reconciliation);
-  assert.equal(result.find(one => one.operation_id === 'failed')?.review.failure_reason, 'refused changed version');
+  assert.deepEqual(result.find(one => one.operation_id === 'failed')?.review.failure, { code: 'actions.conflict', text: { owner: 'workbench', key: 'common.error.conflict' } });
   await assert.rejects(actions.invoke(gitActions.results, { workspace_id: 'unlinked' }), { code: 'git.workspace_unavailable' });
 });
 

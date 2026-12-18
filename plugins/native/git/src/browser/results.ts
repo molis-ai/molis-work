@@ -1,3 +1,4 @@
+import { readReviewNotice } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import { currentResult } from "./result-selection.js";
 import { readHistory, request } from "./page.js";
 import type { GitPage } from "./page.js";
@@ -42,7 +43,7 @@ export function renderResult(page: GitPage): void {
   q("[data-git-result-provenance]").textContent = item
     ? uiText.text("git.result.decided", { who: item.review.decided_by || uiText.text("git.result.no-decider"), when: item.review.decided_at ? when(item.review.decided_at) : uiText.text("git.result.no-time") })
       + (reconciliation ? uiText.text("git.result.checked", { who: reconciliation.actor_id, when: when(reconciliation.at), why: reconciliation.reason })
-        : item.review.failure_reason ? uiText.text("git.result.original", { why: (item.review.failure_reason) }) : "")
+        : item.review.failure ? uiText.text("git.result.original", { why: readReviewNotice(item.review.failure, text => globalThis.say.text(text)) }) : "")
     : "";
   resultStatus.textContent = row?.unavailable ? (row.unavailable) : row?.saved ? uiText.text("git.result.saved", { version: row.saved.version }) : row ? uiText.text("git.result.unsaved") : uiText.text("git.result.none");
 }

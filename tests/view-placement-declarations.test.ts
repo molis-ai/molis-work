@@ -133,6 +133,18 @@ for (const { rule, manifest, expected } of DATA_RULES) {
   });
 }
 
+test("a read-only overview belongs to a settings view and accepts only declared words", () => {
+  const title = { literal: "Preferences" };
+  const overview = { description: title, sections: [{ title, rows: [{ name: title, hint: title }] }], projects: { title, hint: title } };
+  assert.equal(manifestProblems(settingsView({ settings_overview: overview })), "");
+  for (const manifest of [
+    placed({ settings_overview: overview }),
+    settingsView({ settings_overview: { ...overview, description: "<b>inline</b>" } }),
+    settingsView({ settings_overview: { ...overview, sections: [{ title, rows: [{ name: title }] }] } }),
+    settingsView({ settings_overview: { ...overview, projects: { title } } }),
+  ]) assert.match(manifestProblems(manifest), /settings_overview/);
+});
+
 test("FIX-4 a settings view can request runtimes with or without a data action", () => {
   assert.equal(manifestProblems(settingsView({ settings_runtimes: true })), "");
   assert.equal(manifestProblems(settingsView({ settings_mcp_connections: true })), "");

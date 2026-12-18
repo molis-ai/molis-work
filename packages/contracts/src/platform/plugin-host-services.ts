@@ -1,5 +1,5 @@
 import type { BoundActionClient } from "./actions.js";
-import type { UiContribution } from "./ui.js";
+import type { UiPageContribution } from "./ui.js";
 import type { InvalidateTarget } from "./refresh.js";
 import type { PluginArtifactClient, PluginProcessItemClient } from "./plugin-artifacts.js";
 import type { PluginEventsClient } from "./plugin-events.js";
@@ -23,7 +23,7 @@ export interface PluginPrivateStorage {
 }
 
 export interface PluginUiClient {
-  register<TModel>(contribution: UiContribution<TModel>): void;
+  register(contribution: UiPageContribution): void;
   unregister(contributionId: string): void;
   /**
    * Ask receiving surfaces to reread under their own authority in this installation's partition. Omitting the target means
@@ -155,7 +155,7 @@ export interface PluginHostServices {
   readonly fixedVersions?: import("./plugin-fixed-versions.js").PluginFixedVersionsClient;
   readonly ui: PluginUiClient;
   /**
-   * The platform's question card, action card and next-step row as html, in the call's language (PG-062): what a plugin that runs
+   * The platform's question card, action card and next-step row as data, in the call's language (PG-062): what a plugin that runs
    * an Agent's round on its own page shows the way the Assistant does. The Host gives it to every activation; no permission.
    */
   readonly interaction?: import("./plugin-interaction.js").PluginInteractionClient;

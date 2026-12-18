@@ -30,6 +30,8 @@ import { sandboxTimeout, person as sandboxPerson, ref } from "./fixtures/home-sa
 import { NOTES_CLIENT, PACKAGE_ACTIONS, PACKAGE_CODE, packageAuthor, packageMethod, codeBundle, withStage, type PackageFiles } from "./fixtures/code-package.js";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { settingsEditor } from "./fixtures/plugin-settings-frame.js";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { exerciseReview } from "./fixtures/signed-tool-review.js";
@@ -52,14 +54,14 @@ const loadSample = async (): Promise<PluginDefinition> => ({ ...(await import(ne
   prompt_bodies: { "notes-helper": readFileSync(new URL("prompts/notes-helper.md", SAMPLE), "utf8") } });
 
 function settingsInstallation(html: string) {
-  const section = html.match(/<section[^>]+data-dynamic-plugin-settings="[^"]+"[^>]*>/u)?.[0];
-  assert.ok(section);
-  const read = (attribute: string) => {
-    const value = section.match(new RegExp(attribute + '="([^"]+)"'))?.[1];
-    assert.ok(value, attribute);
-    return value;
-  };
-  return { manifest_digest: read("data-manifest-digest"), plugin_install_id: read("data-plugin-install-id"), installation_generation: read("data-installation-generation"), scope: read("data-plugin-scope") };
+  const { plugin_install_id, manifest_digest, installation_generation, scope } = settingsEditor(html).identity;
+  return { plugin_install_id, manifest_digest, installation_generation, scope };
+}
+
+async function settingsFrame(t: Parameters<typeof pluginFrameBrowser>[0], browser: ChromeHarness, page: Awaited<ReturnType<ChromeHarness["page"]>>) {
+  const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+    on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+  return pluginFrameBrowser(t, driver, undefined, undefined, "[data-settings-surface] iframe[data-plugin-frame]");
 }
 
 test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes the SDK's checks with every declaration", () => {
@@ -132,32 +134,33 @@ test("a settings refusal uses only the actual plugin's words or the shared words
   try {
     const page = await browser.page();
     await page.viewport(1280, 900);
+    const frame = await settingsFrame(t, browser, page);
     await page.command("Page.navigate", { url: f.origin + "/settings/" + PLUGIN + "?project=" + project.project_id });
-    await page.wait("document.querySelector('[data-plugin-setting-editor] [type=submit]')");
-    await page.click("[data-plugin-setting-editor] [type=submit]");
+    await frame.waitFor("document.querySelector('[data-plugin-setting-editor] [type=submit]')");
+    await frame.click("[data-plugin-setting-editor] [type=submit]");
     const output = "document.querySelector('[data-plugin-setting-editor] output')";
-    await page.wait(output + "?.querySelector('button[data-molis-call-id]')");
-    const callId = await page.evaluate(output + ".querySelector('button').getAttribute('data-molis-call-id')");
+    await frame.waitFor(output + "?.querySelector('button[data-molis-call-id]')");
+    const callId = await frame.evaluate(output + ".querySelector('button').getAttribute('data-molis-call-id')");
     assert.ok(typeof callId === "string" && callId);
     assert.equal(f.host.callLog!.find(callId).find(row => row.capability_id === id("settings.write"))?.message, diagnostic);
-    assert.ok(await page.evaluate(output + ".innerText.includes(globalThis.t.text('common.error.invalid'))"));
+    const expected = await page.evaluate<string>("globalThis.t.text('common.error.invalid')");
+    assert.ok((await frame.evaluate<string>(output + ".innerText")).includes(expected));
   } finally { await browser.close(); }
 });
 
-test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, never the platform's sentence for its code, on settings writes, pages and fragments", { timeout: 60_000 }, async t => {
+test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, never the platform's sentence for its code, on settings writes, pages and stage reads", { timeout: 60_000 }, async t => {
   const sample = await loadSample();
   const contribution_id = PLUGIN + ".notes";
   const manifest: PluginManifest = { ...sample.manifest, ui: { ...sample.manifest.ui,
     contributions: [...sample.manifest.ui.contributions, contribution_id],
     views: [{ view_id: "notes", slot: "stage", title: "Notes", stage_data: { action: id("health") } }],
-    page_routes: [{ route_id: "notes", path: "/sample-notes" }, { route_id: "excerpt", kind: "fragment", path: "/sample-excerpt" }],
+    page_routes: [{ route_id: "notes", path: "/sample-notes" }],
   } };
   let code = "actions.plugin_disabled";
   const definition: PluginDefinition = { ...sample, manifest, async start(context) {
     const contribution = await sample.start(context);
     return { ...contribution, views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [],
-      surfaces: ["workbench", "excerpt"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" as const })) },
-      render: () => "<p>Notes</p>" }],
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } }],
       actions: contribution.actions?.map(action => [id("settings.write"), id("health")].includes(action.capability_id)
         ? { ...action, handle() { throw new ActionError(code, "The sample provider rejected this operation"); } } : action) };
   } };
@@ -182,7 +185,7 @@ test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, neve
       await check(await f.request("/api/settings/plugin-entries/write", { method: "POST", headers,
         body: { ...installation, plugin_id: PLUGIN, project_id, key: "greeting", layer: "project", change: { set: "Hi" },
           expected_revision: "0", request_id: `${locale}-${code}` } }));
-      for (const path of ["/sample-notes", "/sample-excerpt"]) await check(await f.request(`/projects/${project_id}${path}`, { headers }));
+      for (const path of ["/sample-notes", "/api/stage/" + PLUGIN]) await check(await f.request(`/projects/${project_id}${path}`, { headers }));
     }
   }
 });
@@ -757,10 +760,12 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
   for (const locale of ["zh", "en", "ja"]) {
     const page = await fetch(settingUrl, { headers: { cookie: `molis_work_locale=${locale}` } });
     assert.equal(page.status, 200);
-    const row = (await page.text()).split("data-plugin-setting-key=")[1]?.split("</section>")[0];
+    const { form } = settingsEditor(await page.text());
+    const row = form.rows.find(row => row.key === "greeting");
     const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
-    assert.ok(row && row.includes(SANDBOX_SUMMARY), locale);
-    assert.ok(row.includes(messages["workbench.scene.project"]), locale);
+    assert.equal(row?.hint, SANDBOX_SUMMARY, locale);
+    assert.ok(row.field);
+    assert.equal(form.sources[row.field.source], messages["workbench.scene.project"], locale);
   }
   const settingsReader = byId("settings.read");
   const actual = await projectClient.invoke(person, { capability_id: settingsReader.capability_id, provider_id: settingsReader.provider.provider_id },
@@ -890,17 +895,25 @@ test("a project's settings directory opens and saves its installed form, without
       await page.wait("document.querySelector('[data-settings-directory-nav] [data-settings-section]')");
     };
     const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15";
+    const requests: string[] = [];
+    await page.command("Network.enable");
+    t.after(browser.on("Network.requestWillBeSent", (event, session) => {
+      if (session === page.sessionId) requests.push(new URL((event as { request: { url: string } }).request.url).pathname);
+    }));
     const menu = '[data-settings-form-owner="' + pluginId + '"]';
+    const frame = await settingsFrame(t, browser, page);
     const input = "document.querySelector('[data-plugin-setting-editor] [name=value]')";
     const open = async () => {
       await settings(project.project_id);
       await page.click(menu);
-      await page.wait(input);
-      return page.evaluate(input + ".value");
+      await frame.waitFor(input);
+      assert.equal(await page.evaluate(input), null, "the editor is only inside the isolated frame");
+      return frame.evaluate(input + ".value");
     };
     const save = async () => {
-      await page.click("[data-plugin-setting-editor] [type=submit]");
-      await page.wait("document.querySelector('[data-plugin-setting-editor] output')?.innerText === globalThis.t.text('workbench.settings.plugin-value-saved')");
+      const saved = await page.evaluate<string>("globalThis.t.text('workbench.settings.plugin-value-saved')");
+      await frame.click("[data-plugin-setting-editor] [type=submit]");
+      await frame.waitFor("document.querySelector('[data-plugin-setting-editor] output')?.innerText === " + JSON.stringify(saved));
     };
     assert.equal(await open(), "\nA\nB\nC");
     await save();
@@ -908,15 +921,168 @@ test("a project's settings directory opens and saves its installed form, without
     const persisted = await client.invoke(person, { capability_id: "fixture.settings.read" }, { keys: ["greeting"] }) as { values: { value: string }[] };
     assert.equal(persisted.values[0]?.value, original, "saving without editing preserves the original line breaks");
     assert.equal(await open(), "\nA\nB\nC");
-    const text = 'Q4 "样例"\n<b>& 50% 「計画」';
-    await page.evaluate(input + ".value = " + JSON.stringify(text));
+    const text = 'Q4 "样例"\n<b>& 50% 「計画」</textarea><a href="https://example.org">link</a>';
+    await frame.evaluate(input + ".value = " + JSON.stringify(text));
     await save();
     assert.equal(await open(), text);
     await settings(project.project_id, pluginId);
-    await page.wait(input);
-    assert.equal(await page.evaluate(input + ".value"), text, "opening the plugin's address reaches the same project form");
+    await frame.waitFor(input);
+    assert.equal(await frame.evaluate(input + ".value"), text, "opening the plugin's address reaches the same project form");
+    assert.equal(await frame.evaluate("document.querySelector('[data-plugin-setting-editor] a')"), null);
+    assert.equal(await frame.evaluate("(() => { try { return !!parent.document; } catch { return false; } })()"), false);
+    assert.ok(requests.includes("/api/settings/plugin-entries/write"));
+    assert.deepEqual(requests.filter(path => path.endsWith("/api/host/plugin-pages")), [], "an editor does not activate a plugin page");
+    const edited = await client.invoke(person, { capability_id: "fixture.settings.read" }, { keys: ["greeting"] }) as typeof persisted;
+    assert.equal(edited.values[0]?.value, text);
     await settings(other.project_id);
     assert.equal(await page.evaluate("Boolean(document.querySelector(" + JSON.stringify(menu) + "))"), false);
+  } finally { await browser.close(); }
+});
+
+test("a local settings form keeps typed changes across the directory and reports them before leaving", sandboxTimeout, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Draft settings");
+  const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: partitionSettingsPackage("Hello") }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  const browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1280, 900);
+    await page.command("Page.enable");
+    const frame = await settingsFrame(t, browser, page);
+    const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15";
+    const menu = '[data-settings-form-owner="' + pluginId + '"]';
+    const editors = "document.querySelectorAll('[data-settings-editor] iframe[data-plugin-frame]')";
+    const appearance = '[data-directory-panel=settings] [data-settings-section=appearance]';
+    const field = "[data-plugin-setting-editor] [name=value]";
+    const value = `document.querySelector('${field}')?.value`;
+    await page.command("Page.navigate", { url: f.origin + "/projects/" + project.project_id + "/?settings=appearance" });
+    await page.wait(`document.querySelector('${menu}')?.checkVisibility()`);
+    await page.click(menu);
+    await frame.waitFor(`${value} === 'Hello'`);
+    const opened = await frame.frameId();
+    await frame.click(field);
+    await page.command("Input.insertText", { text: "保留 <编辑>" });
+    const draft = await frame.evaluate<string>(value);
+    assert.ok(draft.includes("保留 <编辑>"));
+    const flush = () => page.evaluate(`(async () => {
+      const transition = globalThis.molisWorkAccountTransition;
+      try { return await transition.prepare('reload'); } finally { transition.resume(); }
+    })()`);
+    assert.equal(await flush(), true);
+    await frame.waitFor("!document.body.inert");
+    const apply = "[data-plugin-setting-editor] [type=submit]";
+    const cancelled = await page.evaluate<string>("globalThis.t.text('common.error.cancelled')");
+    let writes = 0;
+    await page.command("Network.enable");
+    t.after(browser.on("Network.requestWillBeSent", (event, session) => {
+      const url = (event as { request: { url: string } }).request.url;
+      if (session === page.sessionId && new URL(url).pathname.endsWith("/api/settings/plugin-entries/write")) writes++;
+    }));
+    // A submit can reach the shell after the form was hidden or an account change started.
+    const expectCancelled = async () => {
+      assert.equal(await frame.evaluate(`(() => {
+        const button = document.querySelector('${apply}');
+        button.form.requestSubmit();
+        return button.disabled;
+      })()`), true);
+      await frame.waitFor(`!document.querySelector('${apply}').disabled`);
+      assert.equal(await frame.evaluate("document.querySelector('[data-plugin-setting-editor] output').textContent"), cancelled);
+      assert.equal(await frame.evaluate(value), draft);
+      assert.equal(writes, 0);
+    };
+    await page.click(appearance);
+    await page.wait("document.querySelector('[data-ui-language-options]')?.checkVisibility()");
+    await expectCancelled();
+    // The WebView may lack state-preserving DOM moves. The draft still belongs to this frame.
+    await page.evaluate("delete Element.prototype.moveBefore");
+    await page.click("[data-cover-close]");
+    await page.wait("document.body.dataset.desktopSurface !== 'settings'");
+    await page.click("[data-bar-you]");
+    await page.click("#mw-account-menu [data-directory-open=settings]");
+    await page.wait(`document.querySelector('${menu}')?.checkVisibility()`);
+    await page.click(menu);
+    await frame.waitFor(value);
+    assert.equal(await frame.frameId(), opened);
+    assert.equal(await frame.evaluate(value), draft, "closing and reopening settings retains unsaved input");
+    await page.evaluate("globalThis.molisWorkAccountTransition.prepare('reload')");
+    try { await expectCancelled(); }
+    finally { await page.evaluate("globalThis.molisWorkAccountTransition.resume()"); }
+    await frame.waitFor("!document.body.inert");
+    await page.click(appearance);
+    await page.wait("document.querySelector('[data-ui-language-options]')?.checkVisibility()");
+    const language = await page.evaluate<string>("document.documentElement.lang");
+    await page.click('[data-ui-language-options] a[data-ui-language="' + (language === "en" ? "ja" : "en") + '"]');
+    await page.click("dialog[data-page-dialog=confirm][open] button[type=button]");
+    assert.equal(await page.evaluate("document.documentElement.lang"), language);
+    await page.wait("!globalThis.molisWorkAccountTransition.preparing");
+    await page.click(menu);
+    await frame.waitFor(value);
+    assert.equal(await frame.frameId(), opened);
+    assert.equal(await frame.evaluate(value), draft);
+    const side = "document.querySelector('[data-side-panel]').hidden";
+    // The shortcut toggles existing blocks. An empty side has nothing to show.
+    await page.click("[data-side-tool=discussion]");
+    await page.wait("!" + side);
+    await frame.click(field);
+    await frame.waitFor(`document.activeElement.matches('${field}')`);
+    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "\\", code: "Backslash", modifiers: process.platform === "darwin" ? 4 : 2 });
+    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "\\", code: "Backslash" });
+    await page.wait(side);
+    const press = async (key: "Escape" | "Tab") => {
+      for (const type of ["keyDown", "keyUp"]) {
+        await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 27 });
+      }
+    };
+    const post = Promise.withResolvers<string>();
+    const stop = browser.on("Fetch.requestPaused", event => post.resolve(String(event.requestId)));
+    await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/settings/plugin-entries/write" }] });
+    try {
+      await frame.click(apply);
+      const requestId = await post.promise;
+      await frame.waitFor(`document.querySelector('${apply}').disabled`);
+      await press("Escape");
+      assert.equal(await page.evaluate("document.body.dataset.desktopSurface"), "settings");
+      const failure = { error: "Reconnect before saving", code: "fixture.offline", recovery: "reconnect",
+        call_id: "a3bb70df-d8df-48a4-8243-7b431fd529cb" };
+      await page.command("Fetch.fulfillRequest", { requestId, responseCode: 503,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(failure)).toString("base64") });
+      const link = "document.querySelector('[data-plugin-setting-editor] output a[data-molis-failure-step=reconnect]')";
+      await frame.waitFor(`${link}?.checkVisibility()`);
+      assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connectors");
+      assert.equal(await frame.evaluate(link + ".innerText"), await page.evaluate("globalThis.t.text('common.recovery.reconnect')"));
+      assert.equal(await frame.evaluate(value), draft);
+    } finally {
+      stop();
+      await page.command("Fetch.disable");
+    }
+    await frame.click(apply);
+    const saved = await page.evaluate<string>("globalThis.t.text('workbench.settings.plugin-value-saved')");
+    await frame.waitFor("document.querySelector('[data-plugin-setting-editor] output')?.innerText === " + JSON.stringify(saved));
+    assert.equal(writes, 2, "only the failed save and the person's retry reached the write route");
+    assert.equal(await flush(), false);
+    await frame.click(field);
+    await press("Escape");
+    await press("Tab");
+    await frame.waitFor('document.activeElement.matches("[type=submit]")');
+    await press("Escape");
+    await page.wait("document.body.dataset.desktopSurface !== 'settings'");
+    await page.wait('document.activeElement.matches(".tab-item-trigger[aria-selected=true]") && document.activeElement.checkVisibility()');
+    await page.click("[data-bar-you]");
+    await page.click("#mw-account-menu [data-directory-open=settings]");
+    await page.wait(`document.querySelector('${menu}')?.checkVisibility()`);
+    await page.click(menu);
+    await frame.waitFor(`${value} === ${JSON.stringify(draft)}`);
+    await page.click(appearance);
+    await page.wait("document.querySelector('[data-ui-language-options]')?.checkVisibility()");
+    assert.equal(await page.evaluate(editors + ".length"), 1);
+    assert.equal(await page.evaluate(editors + "[0].checkVisibility()"), false);
+    const disabled = await f.request("/projects/" + project.project_id + "/api/plugin-trust/installed/disable",
+      { method: "POST", body: { plugin_id: pluginId } });
+    assert.equal(disabled.status, 200);
+    await page.wait(`!document.querySelector('${menu}') && ${editors}.length === 0`);
   } finally { await browser.close(); }
 });
 

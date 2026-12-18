@@ -1,6 +1,4 @@
-import { GOALS_PLUGIN_ID } from "../identity.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
-import { elementOf } from "./dom.js";
 import type { Route } from "./types.js";
 
 export interface DialogsHost {
@@ -271,10 +269,6 @@ export function dialogsClient(host: DialogsHost) {
     prepareCompose();
     requestAnimationFrame(() => titleField()?.focus());
   };
-  document.addEventListener("molis-work:select-item", (event) => {
-    const detail = (event as CustomEvent<{ panel?: string } | undefined>).detail;
-    if (detail?.panel === "create-dialog" && elementOf(event)?.closest?.('[data-plugin-owner="' + GOALS_PLUGIN_ID + '"]')) openCreate();
-  }, true);
   const handleGoalDialogClick = (target: Element) => {
     if (target.closest("[data-open-create]")) {
       openCreate();

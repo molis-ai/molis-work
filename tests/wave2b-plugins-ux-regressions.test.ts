@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -12,11 +12,10 @@ import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/
 import {
   CODING_DATABASE,
   CODING_PLUGIN_ID,
-  CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT,
-  codingTimelineWords,
   createCodingPlugin,
-  createCodingTimeline,
 } from "@molis-ai/molis-work-plugin-coding";
+import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
+import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
 import {
   WORKFLOWS_DATABASE,
   WorkflowsStore,
@@ -79,7 +78,7 @@ test("Coding P1-20: timeline disables commit draft button when Git handoff is un
     assert.match(footer.innerHTML, /data-coding-commit-round="r-1"[^>]*disabled[^>]*aria-disabled="true"/, "commit button is disabled upfront when offerCommitDraft is unavailable");
     assert.match(footer.innerHTML, /Git 面板暂不可用/, "disabled commit button explains why Git handoff is unavailable");
     assert.doesNotMatch(
-      CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT,
+      readFileSync("plugins/native/coding/dist/client.mjs", "utf8"),
       /offerCommitDraft\s*:\s*\(\)\s*=>\s*Promise\.reject/,
       "production coding workbench bundle must not pass a guaranteed-reject offerCommitDraft stub",
     );

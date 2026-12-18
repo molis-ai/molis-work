@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { pageText } from "./fixtures/page-text.js";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
 
 // The frame specimen on the component board: what decision 101 promises a person, checked on the parts 91B-1 takes into the product.
@@ -203,4 +204,49 @@ test("CUI-07: replay coalesces bursts, closes inline Markdown once and leaves th
     assert.ok(label && label !== state);
     assert.equal(label, await evaluate(`globalThis.t.text('${key}')`), "the visible name follows the state in this language");
   }
+});
+
+test("The developer board draws the owners' row examples in the browser, including narrow and mixed-language views", { timeout: 90_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null);
+  if (!b) return;
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/__ui/catalog?section=plugin-rows&lang=zh" }, b.sessionId));
+  await b.evaluate("document.querySelector('[data-rows-frame]').scrollIntoView({block:'center',behavior:'instant'})");
+  const rows = "document.querySelector('[data-rows-frame]')?.contentDocument";
+  const choose = async (name: string, value: string) => {
+    const button = `[data-rows-params] [data-cond-param="${name}"][data-cond-value="${value}"]`;
+    await b.evaluate(`document.querySelector('${button}').scrollIntoView({block:'center',behavior:'instant'})`);
+    await b.click(button);
+  };
+  const shown = async (lang: "zh" | "en" | "ja", sample: string) => {
+    const read = pageText(lang, "coding", "diff", "shelf");
+    const label = read("coding.board.sessions");
+    await b.waitFor(`${rows}?.querySelector('[data-board-specimen=coding-sessions]')?.innerText.includes(${JSON.stringify(label)})
+      && ${rows}.querySelector('[data-shelf-item=board-photo] .shelf-name')?.textContent === ${JSON.stringify(sample)}`, 15_000);
+    assert.deepEqual(await b.evaluate(`(() => {
+      const doc = ${rows}, count = selector => [...doc.querySelectorAll(selector)].filter(e => e.checkVisibility()).length;
+      return [count('[data-coding-session]'), count('[data-shelf-item]'), count('[data-shelf-item].is-failed'),
+        doc.querySelector('[data-board-specimen=shelf-media] figcaption')?.innerText.includes(${JSON.stringify(read("shelf.board-specimens.media-rows-image-video-audio-failed-result"))}),
+        doc.querySelector('[data-state=running]')?.title, count('[data-change-index]'), doc.querySelector('.mw-diff-rows')?.innerText.includes('readCookie'),
+        doc.querySelector('[data-board-specimen=diff-files] figcaption')?.innerText.includes(${JSON.stringify(read("diff.board.files"))})];
+    })()`), [7, 5, 1, true, read("coding.state.running"), 3, true, true]);
+  };
+  await shown("zh", "白板照片.png");
+  await choose("lang", "en");
+  await shown("en", "白板照片.png");
+  await choose("text", "mixed");
+  await shown("en", "白板 photo.png");
+  await choose("lang", "ja");
+  await shown("ja", "白板 photo.png");
+  for (const width of [420, 360, 760]) {
+    await choose("width", String(width));
+    await b.waitFor(`${rows}.defaultView.innerWidth === ${width}`);
+    assert.ok(await b.evaluate(`${rows}.documentElement.scrollWidth <= ${width}`));
+    await shown("ja", "白板 photo.png");
+  }
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/__ui/catalog/conditions?part=reply&lang=ja" }, b.sessionId));
+  await b.click("[data-cond-replay]");
+  await b.waitFor("document.querySelector('[data-cond-state=writing]') && !document.querySelector('[data-cond-stop]').disabled");
+  await b.click("[data-cond-stop]");
+  await b.waitFor("document.querySelector('[data-cond-state=stopped]') && document.querySelector('[data-cond-stop]').disabled");
 });

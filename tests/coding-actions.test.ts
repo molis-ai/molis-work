@@ -44,6 +44,15 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
 
     const created = await client.invoke(owner, find("coding.create-session"), { title: "修复登录" }) as { session: { session_id: string; title: string } };
     assert.equal(created.session.title, "修复登录");
+    const action = codingManifest.ui.views!.find(view => view.slot === "stage")!.stage_data!.action;
+    const stage = codingManifest.actions!.find(row => row.capability_id === action)!;
+    const readOnly = { ...owner, permissions: ["artifact:read"] };
+    const initial = await client.invoke(readOnly, stage, {}) as { sessions: Array<{ session_id: string; title: string }> };
+    assert.deepEqual(Object.keys(initial), ["sessions"]);
+    assert.deepEqual(initial.sessions.map(({ session_id, title }) => [session_id, title]), [[created.session.session_id, "修复登录"]]);
+    await assert.rejects(client.invoke({ ...owner, actor_id: "somebody-else" }, stage, {}), { code: "actions.owner_mismatch" });
+    await assert.rejects(client.invoke({ ...owner, permissions: [] }, stage, {}), { code: "actions.forbidden" });
+    await assert.rejects(client.invoke(owner, stage, { project_id: "somewhere-else" }), { code: "actions.input_invalid" });
     const state = await client.invoke(owner, find("coding.state"), {}) as { sessions: Array<{ session_id: string }> };
     assert.ok(state.sessions.some(row => row.session_id === created.session.session_id));
     const read = await client.invoke(owner, find("coding.read-session"), { session_id: created.session.session_id }) as { session: { session_id: string }; runs: unknown[]; input_revision:number };
@@ -56,6 +65,9 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     assert.equal(firstDraft.input_revision,1);assert.equal(firstDraft.previous_inputs?.revision,0);
     const saved=await client.invoke(owner,update,{session_id:created.session.session_id,draft:'留存当前输入',expected_input_revision:read.input_revision}) as {input_revision:number;previous_inputs?:{draft:string;revision:number}};
     assert.equal(saved.input_revision,2);assert.equal(saved.previous_inputs?.draft,'首次草稿');assert.equal(saved.previous_inputs?.revision,1);
+    const revised = await client.invoke(readOnly, stage, {}) as typeof initial;
+    assert.equal(revised.sessions[0]!.title, "修复登录超时");
+    assert.deepEqual(Object.keys(revised.sessions[0]!).sort(), ["session_id", "state", "title", "updated_at"], "the first paint receives no draft or runtime binding");
     await assert.rejects(client.invoke(owner, find("coding.read-session"), { session_id: "missing" }), { code: "coding.session_unknown", text_key: "coding.error.session-missing" });
 
     // W2-18-CODING-CONTROL-VERSION-01, RC-01, AC-27-4, AC-28-5, RCPT-321: the expanded control schema has one current versionless capability.

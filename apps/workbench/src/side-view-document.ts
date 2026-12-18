@@ -8,7 +8,6 @@ import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/con
 import { renderWorkbenchDocument, WORKBENCH_UI_SLOTS } from "./document-shell.js";
 import { BUILTIN_PLUGIN_WORKBENCH, pluginSurfaceClients } from "./plugin-workbench.js";
 import { pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
-import { createWorkbenchUiHost } from "./ui-composition.js";
 import { homeToolKeysScript } from "./home-plugin-navigation.js";
 import { knowledgeClientTag } from "./settings-knowledge.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
@@ -20,18 +19,8 @@ import type { UiClientMount } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * One plugin tab of the side panel (specs/archive/side-panel D13): the Host serves the declared `side` view in its own
- * document, which the panel loads in a same-origin frame. The plugin supplies the contribution, its stylesheet and
- * client factory, exactly as for its other views; where the tab sits and how wide it is stay the Host's.
- * The model a side contribution receives is only where it is: `{ project_id, route_prefix, view_id }`.
+ * document. The declared module draws inside its isolated frame. The shell supplies the tab's placement and size.
  */
-export interface SideViewModel {
-  readonly project_id: string;
-  readonly route_prefix: string;
-  readonly view_id: string;
-  /** The same text primitives every other Workbench surface hands a contribution. */
-  readonly primitives: { escape(value: unknown): string; text(value: string, values?: Record<string, string | number>): string };
-}
-
 export interface SideViewDocumentInput {
   readonly accountRegistration?: boolean;
   readonly projectPluginId: string;
@@ -40,8 +29,8 @@ export interface SideViewDocumentInput {
   readonly routePrefix: string;
   readonly enabled: readonly ProjectPluginId[];
   readonly directory?: PluginDirectory;
-  readonly resolve?: (view: ReturnType<typeof sideEntries>[number], model: SideViewModel) =>
-    { mount: UiClientMount; projection?: string; producer?: string; html?: string } | undefined;
+  readonly resolve?: (view: ReturnType<typeof sideEntries>[number]) =>
+    { mount: UiClientMount; projection?: string; producer?: string } | undefined;
   readonly lang: string;
   readonly headHtml: string;
   readonly themeBootstrapScript: string;
@@ -49,7 +38,6 @@ export interface SideViewDocumentInput {
   readonly appearance?: WorkbenchAppearance;
 }
 
-const uiHost = createWorkbenchUiHost();
 
 export function sideViewPlaceKey(plugin: string, view: string): string {
   return `side:${plugin}/${view}`;
@@ -59,16 +47,14 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
   const directory = pluginDirectoryFor(input.directory);
   const view = sideEntries(input.enabled, directory).find(entry => entry.plugin_id === input.projectPluginId && entry.view_id === input.viewId);
   if (!view) return renderSideEnableDocument(input, directory);
-  const model: SideViewModel = { project_id: input.projectId, route_prefix: input.routePrefix, view_id: view.view_id, primitives: { escape: escapeHtml, text: input.translate } };
-  const source = input.resolve?.(view, model);
+  const source = input.resolve?.(view);
   if (input.resolve && !source) return null;
   const registered = pluginSurfaceClients().find(entry => entry.plugin_id === view.plugin_id);
   const surfaceClient = source?.projection
-    ? { id: view.plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: view.plugin_id, assets: [], projection: source.projection }
-    : registered && { id: registered.id, view_id: view.view_id, plugin_id: registered.plugin_id, bundle: registered.bundle, assets: registered.assets };
+    ? { id: view.plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: view.plugin_id, projection: source.projection }
+    : registered && { id: registered.id, view_id: view.view_id, plugin_id: registered.plugin_id, bundle: registered.bundle };
   if (!surfaceClient) return null;
   let mount = source?.mount;
-  let html = source?.html;
   if (!input.resolve) {
     // The standalone workbench preview has no running partition.
     const contribution = BUILTIN_PLUGIN_WORKBENCH.find(pack => pack.plugin_uuid === view.plugin_id)
@@ -76,10 +62,12 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     const surface = contribution?.descriptor.surfaces?.find(item => item.target_slot_id === WORKBENCH_UI_SLOTS.side.slot_id);
     if (!surface) return null;
     mount = { contribution_id: view.contribution_id, surface: surface.surface_id, target_slot_id: surface.target_slot_id };
-    if (contribution?.render) html = uiHost.mount({ slot: WORKBENCH_UI_SLOTS.side, contribution: { ...mount, model } }).html;
   }
-  const framed = renderPluginFrameSurface(html ?? {}, view.plugin_id, view.title, false, false, surfaceClient.bundle, mount,
-    view.plugin_id, source?.producer, html !== undefined && !source?.projection, source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
+  const framed = renderPluginFrameSurface({
+    id: view.plugin_id, title: view.title, hidden: false, bundle: surfaceClient.bundle, mount,
+    pluginId: view.plugin_id, producer: source?.producer,
+    installed: source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined,
+  });
   const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient,
     placeKey: sideViewPlaceKey(view.plugin_id, view.view_id) } };
   return renderWorkbenchDocument({

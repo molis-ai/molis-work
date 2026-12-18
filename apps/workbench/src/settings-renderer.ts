@@ -13,7 +13,8 @@ import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog } from "./settings-appearance.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./appearance-document.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { pluginSettingsStyleLinks } from "./plugin-workbench.js";
+import { renderSettingsSurface } from "./settings-surface.js";
+import { renderCharacters } from "./characters/ui.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
 import { renderPromptSettings } from "./settings-prompts.js";
@@ -88,8 +89,8 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   models: ({ view, primitives: { readText, escapeHtml } }) => view.model_settings
     ? renderModelSettingsDocument({ ...view.model_settings, primitives: { readText, escape: escapeHtml, icon: modelIcon } }) : "",
   assistant: ({ primitives: { readText }, contextProject }) => renderAssistantSettings({ readText, projectId: contextProject?.project_id ?? null }),
-  // 角色 is drawn with the person's own roles, which the Host reads (`plugin_settings_html`).
-  characters: ({ view }) => view.plugin_settings_html ?? "",
+  characters: ({ view, primitives: { escapeHtml } }) => view.characters
+    ? renderCharacters({ ...view.characters, primitives: { escape: escapeHtml } }) : "",
   prompts: ({ view }) => renderPromptSettings({ displayModel: view.agent_display_model }),
   kit: () => renderKitSettings({ projectId: null }),
   runtimes: ({ view, primitives }) => renderRuntimeSettings(view, primitives),
@@ -122,15 +123,14 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   const projectManager = view.section === "projects";
   // The row lit in the directory: a page's own, or the row a page without one opens under (全部能力 under 能力包, 服务连接 by its id).
   const navRow = declared && "under" in declared ? declared.under : declared?.id ?? view.section;
-  const drawn = declared ? PLATFORM_SETTINGS_PAGES[settingsSectionPage(declared)]({ view, primitives, capabilities, contextProject, settingsPath }) : view.plugin_settings_html ?? "";
+  const drawn = declared ? PLATFORM_SETTINGS_PAGES[settingsSectionPage(declared)]({ view, primitives, capabilities, contextProject, settingsPath }) : renderSettingsSurface(view);
   // A page without a row of its own says where it sits: 能力包 › 提示词, 诊断 › 调用记录.
   const parent = declared && "under" in declared ? platformSettingsPage(declared.under) : undefined;
   const content = parent && "row" in parent ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
     { label: settingsRowLabel(parent.id), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;
-  const hasPluginFrame = Boolean(pluginPage || drawn.includes('data-plugin-slot="workbench.settings"'));
   return `<!doctype html>
 <html lang="${escapeHtml(htmlLang())}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${NO_FAVICON_LINK}${controlTokenMeta(controlToken)}<title>${escapeHtml(title)} · ${uiText("workbench.settings-renderer.molis-work-settings")}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css">${pluginSettingsStyleLinks(pluginPage?.contribution_id ?? "")}${appearanceHead(appearance)}</head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${NO_FAVICON_LINK}${controlTokenMeta(controlToken)}<title>${escapeHtml(title)} · ${uiText("workbench.settings-renderer.molis-work-settings")}</title><script>${THEME_BOOTSTRAP_SCRIPT}</script><link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}</head>
 <body${primitives.accountRegistration ? ACCOUNT_REGISTRATION_BODY : ''} class="settings-page project-preferences-page global-preferences-page" data-settings-section="${escapeHtml(view.section)}"${contextProject ? ` data-project-id="${escapeHtml(contextProject.project_id)}"` : ""} data-desktop-shell="false">
   ${renderIconSprite()}
   <header class="project-preferences-chrome" data-tauri-drag-region="deep"><span>${projectManager ? uiText("workbench.settings-renderer.project-management") : uiText("workbench.settings-renderer.global-settings")}</span><a href="${escapeHtml(returnHref)}" aria-label="${uiText("workbench.settings-renderer.close-global-settings")}">${icon("x")}</a></header>
@@ -140,7 +140,7 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   </main>
   ${renderRuntimePlanDialog({ readText, icon })}
   ${renderAppearanceNotice(appearance)}${renderShellEnvironmentBadge(primitives.environmentName?.())}
-  ${renderLanguageHead(htmlLang())}${hasPluginFrame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
+  ${renderLanguageHead(htmlLang())}${view.settings_frame ? '<script src="/assets/molis-work-plugin-frame.js"></script>' : ""}<script>${UI_REQUEST_CLIENT_SCRIPT}${SETTINGS_CLIENT_SCRIPT}${view.section === "judgment-rules" ? FUNCTIONS_SYSTEM_CLIENT_SCRIPT : ""}${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
   <script>${SETTINGS_ATTENTION}</script>${view.section === "authorizations" ? '<script defer src="/assets/molis-work-capabilities.js"></script>' : ""}${appearanceClientTag(appearance)}
 </body></html>`;
 }

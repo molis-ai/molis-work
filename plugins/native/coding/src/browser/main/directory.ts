@@ -52,7 +52,7 @@ function newRow(page: Page, session: SessionRecord): HTMLElement {
 
 /** Local time: today reads as a clock time, earlier days as a date. */
 function drawTime(time: HTMLTimeElement, updated: string) {
-  if (time.dateTime === updated) return;
+  if (time.dateTime === updated && time.title) return;
   const at = new Date(updated), now = new Date(), invalid = Number.isNaN(at.getTime());
   time.textContent = invalid ? updated.slice(5, 10) : at.toDateString() === now.toDateString() ? pad(at.getHours()) + ":" + pad(at.getMinutes()) : pad(at.getMonth() + 1) + "-" + pad(at.getDate());
   time.dateTime = updated;
@@ -148,7 +148,8 @@ function placeInGroup(page: Page, list: Element, row: HTMLElement, session: Sess
     s.directoryGroups.set(goalKey, group);
   }
   const groupTitle = session.goal_title || (session.goal_id ? uiText.text("coding.directory.goal-unavailable") : uiText.text("coding.directory.no-goal"));
-  if (group.firstChild && group.firstChild.textContent !== groupTitle) group.firstChild.textContent = groupTitle;
+  const heading = group.firstElementChild;
+  if (heading && heading.textContent !== groupTitle) heading.textContent = groupTitle;
   if (!group.isConnected) list.append(group);
   if (row.parentElement !== group) group.append(row);
 }
@@ -188,9 +189,8 @@ export function renderDirectory(page: Page) {
   const search = directory.querySelector<HTMLInputElement>("[data-coding-search]"), list = directory.querySelector("[data-coding-sessions]");
   if (!search || !list) return;
   const needle = search.value.trim().toLocaleLowerCase();
-  // Replace the server's first paint once, then preserve live pointer targets. Until the session list has been read (a restored
-  // tab reads its session first, and a cold start takes a while), the server's paint stays: replacing it with "no sessions"
-  // would say something untrue.
+  // The first full read can land between pointerdown and pointerup. Adopt the projected links in place so
+  // a click or keyboard focus survives this handoff, including when the restored tab reads its session first.
   if (!s.directoryClaimed) {
     if (!s.stateLoaded) {
       list.querySelectorAll<HTMLElement>("[data-coding-session]").forEach(link => {
@@ -200,7 +200,13 @@ export function renderDirectory(page: Page) {
       });
       return;
     }
-    list.replaceChildren();
+    for (const group of list.querySelectorAll<HTMLElement>(".coding-session-group")) {
+      s.directoryGroups.set(group.dataset.codingGoal ?? "", group);
+      for (const row of group.querySelectorAll<HTMLElement>(".mw-dir-row-wrap")) {
+        const id = row.querySelector<HTMLElement>("[data-coding-session]")?.dataset.codingSession;
+        if (id) s.directoryRows.set(id, row);
+      }
+    }
     s.directoryClaimed = true;
   }
   const visible = (s.archivedDirectory?.rows ?? s.state.sessions).filter(session => matches(session, needle, s.archivedDirectory ? "all" : filter)), visibleIds = new Set(visible.map(session => session.session_id));
@@ -212,6 +218,7 @@ export function renderDirectory(page: Page) {
   }
   list.querySelector(".mw-empty")?.remove();
   if (!visible.length) {
+    reorder(page, visible);
     const empty = el("div", "", "mw-empty");
     empty.append(el("p", needle ? uiText.text("coding.directory.no-match") : filter !== "all" ? uiText.text("coding.directory.none-of-kind") : uiText.text("coding.directory.empty")));
     list.append(empty);

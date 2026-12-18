@@ -13,7 +13,6 @@ export { packageInstallHeight, packageInstallHtml, type PackageInstallPermission
 export { readWorkbenchSubPacks, WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
 export { builtinPluginDirectory, hostSurfaceDirectory, manifestFor, railEntries } from "./plugin-catalog.js";
 export { clientPluginDirectory } from "./plugin-directory.js";
-export { drawCatalogText } from "./plugin-text.js";
 export { pluginSurfaceClients } from "./plugin-workbench.js";
 export { createAssistantCodeGrow } from "./scripts/client/assistant-code-grow.js";
 export { assistantTextHtml } from "./scripts/client/assistant-island.js";

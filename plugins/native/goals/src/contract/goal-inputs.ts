@@ -1,5 +1,8 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+/** The protected input review uses this capability in both the action registry and the frame’s review draft. */
+export const GOAL_INPUT_REVIEW_CHANGE = "goals.inputs.review_change";
+
 /** Goal-owned confirmation receipt. A locator is not automatically an Artifact identity. */
 export interface GoalInputBindingRecord {
   binding_id: string;

@@ -1,8 +1,8 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiConnectionSlotChoice, UiConnectionSlotRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageData, UiStageProjection, UiConnectionSlotChoice, UiConnectionSlotRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { childConnectionNeed } from "./connection-need.js";
-import type { FrameDown, FrameScope, FrameUp, Translate } from "./types.js";
+import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 /**
  * The child can cancel a choice when its selection ends; no account directory crosses this port. With no account at all, the shell says
@@ -46,20 +46,16 @@ export function childConnectionSlot(port: MessagePort, scope: FrameScope) {
   return choose;
 }
 
-/** Only a record rendered by this current owner can request a picker. Installation/service remain server-derived. */
-function renderedRecord(root: HTMLElement, slot: string, record: string): boolean {
-  const raw = root.querySelector("script[data-plugin-document]")?.textContent; if (!raw) return false;
-  const html: unknown = JSON.parse(raw); if (typeof html !== "string") return false;
-  const document = new DOMParser().parseFromString(html, "text/html");
-  return [...document.querySelectorAll<HTMLElement>("[data-plugin-record-slot]")].some(element => {
-    const value = JSON.parse(element.dataset.pluginRecordSlot ?? "null") as Record<string, unknown> | null;
-    return value?.slot_id === slot && value.record_key === record;
-  });
-}
-
-/** One request owns its reads, dialog and bind. Superseding it is effective before the first await. */
-export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement, root: HTMLElement,
-  pageId: string, route: (path: string) => string, _translate: Translate) {
+/** Only a record returned by this page's last trusted stage query can request a picker. */
+export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: HTMLIFrameElement,
+  pageId: string, route: (path: string) => string) {
+  let records: UiStageProjection["connection_slots"];
+  const project = (page: UiPageData) => {
+    if (page.object) return page;
+    const entries = (page.data as UiStageProjection | undefined)?.connection_slots;
+    records = Array.isArray(entries) ? entries : undefined;
+    return page;
+  };
   let current: { id: number; finish(value: UiConnectionSlotChoice | null): void } | null = null;
   const cancel = (id?: number) => { if (current && (id === undefined || current.id === id)) current.finish(null); };
   scope.own(cancel); scope.whenVisible(() => () => cancel());
@@ -75,7 +71,7 @@ export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: 
     const request = { id: message.id, finish }; current = request;
     const check = () => { scope.assertCurrent(); if (!scope.visible || frame.hidden || current !== request || settled || controller.signal.aborted) throw new DOMException("View changed", "AbortError"); };
     const read = async (mode: "read" | "bind", connection_id?: string) => {
-      check(); if (!renderedRecord(root, message.slot_id, message.record_key)) throw new Error(uiText.text("common.connection-slot.previous-connection-no-longer-available"));
+      check(); if (!records?.some(row => row?.slot_id === message.slot_id && row.record_key === message.record_key)) throw new Error(uiText.text("common.connection-slot.previous-connection-no-longer-available"));
       const result = await molisWorkRequest<{ service_id: string; connection: UiConnectionSlotChoice | null }>(route("/api/host/plugin-page-slot"), {
         headers: { "x-molis-context-page": pageId }, scope, signal: controller.signal,
         body: { slot_id: message.slot_id, record_key: message.record_key, mode, ...(connection_id ? { connection_id } : {}) },
@@ -118,5 +114,5 @@ export function pageConnectionSlot(port: MessagePort, scope: FrameScope, frame: 
       }
     } catch (error) { if (current === request && !settled) finish(null, error instanceof Error ? error.message : String(error)); }
   };
-  return Object.assign(receive, { cancel });
+  return Object.assign(receive, { cancel, project });
 }

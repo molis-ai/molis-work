@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { GoalDocumentCollection } from "./document-routes.js";
 import { workStateLabel } from "./goal-state-copy.js";
 /** UI-only collection selection and labels; counts are supplied by the authoritative query. */
 export interface GoalCollectionItem {
@@ -16,6 +17,21 @@ export interface GoalCollectionView<T extends GoalCollectionItem> {
 }
 type Translate = (text: string, values?: Record<string, string | number>) => string;
 
+export function goalPageTitle(selected: GoalCollectionItem | undefined, archiveView: boolean, trashView: boolean): string {
+  return selected ? selected.goal.title + " · Molis Work" :
+    trashView ? uiText.text("goals.collection-model.trash-molis-work") : archiveView ? uiText.text("goals.collection-model.archived-goals-molis-work") : "Molis Work";
+}
+
+export function goalStagePresentation(item: GoalCollectionItem | undefined, selection: GoalDocumentCollection, goalId?: string) {
+  return {
+    collection: selection,
+    title: goalPageTitle(item, selection === "archive", selection === "trash"),
+    open_stage: Boolean(goalId || selection !== "current"),
+    ...(goalId && item ? { address_item: { item_id: item.goal.goal_id, title: item.goal.title,
+      ...(selection !== "current" ? { view: "work" } : {}) } } : {}),
+  };
+}
+
 export function buildGoalCollectionModel<T extends GoalCollectionItem>(
   view: GoalCollectionView<T>, requestedGoalId: string | undefined,
   archiveView: boolean, trashView: boolean, _readText: Translate,
@@ -32,9 +48,7 @@ export function buildGoalCollectionModel<T extends GoalCollectionItem>(
       ? visibleGoals[0]
       : visibleGoals.find(item => item.goal.goal_id === view.active_goal_id));
   const selectedId = selected?.goal.goal_id ?? "";
-  const title =
-    selected ? selected.goal.title + " · Molis Work" :
-    trashView ? uiText.text("goals.collection-model.trash-molis-work") : archiveView ? uiText.text("goals.collection-model.archived-goals-molis-work") : "Molis Work";
+  const title = goalPageTitle(selected, archiveView, trashView);
   const phaseSummary = [
     { label: workStateLabel("waiting_for_human"), count: view.counts.waiting_for_human },
     { label: workStateLabel("executing"), count: view.counts.executing },

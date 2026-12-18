@@ -2117,7 +2117,13 @@
     "workbench.settings-evaluation.model-default": "the default model",
     "workbench.settings-evaluation.against-none": "nothing yet",
     "workbench.settings-evaluation.scope-all": "all questions",
-    "workbench.settings-evaluation.scope-all-count": "all {count} questions",
+    "workbench.settings-evaluation.scope-all-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} question",
+        "other": "all {count} questions"
+      }
+    },
     "workbench.settings-evaluation.scope-failed": "the {count} that failed",
     "workbench.settings-evaluation.scope-failed-note": "Check these first after a change",
     "workbench.settings-evaluation.scope-own": "my own questions",
@@ -2150,7 +2156,13 @@
     "workbench.settings-evaluation.questions": "Questions",
     "workbench.settings-evaluation.close": "Close",
     "workbench.settings-evaluation.cannot-tell-count": "{count} cannot tell",
-    "workbench.settings-evaluation.others-right": "{count} others were right",
+    "workbench.settings-evaluation.others-right": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} other was right",
+        "other": "{count} others were right"
+      }
+    },
     "workbench.settings-evaluation.open-question": "Open",
     "workbench.settings-evaluation.now-right": "now right",
     "workbench.settings-evaluation.now-wrong": "now wrong",
@@ -7692,6 +7704,14 @@
     "workbench.plugin-runtime.error.version-missing": "This version is missing. Choose another version.",
     "workbench.plugin-runtime.error.version-unavailable": "This version is unavailable or archived. Choose another version.",
     "common.error.save-unavailable": "The original save action is no longer available. Refresh to see what you can do now.",
+    "workbench.plugin-settings.no-runtimes": "No execution environments are registered yet",
+    "workbench.plugin-settings.runtime.methods-none": "This environment does not support Skills",
+    "workbench.plugin-settings.runtime.methods-partial": "You can choose Skills manually. Skills set to Auto are included when they apply. Each turn keeps the version it reads.",
+    "workbench.plugin-settings.runtime.methods-supported": "This environment supports Skills",
+    "workbench.plugin-settings.runtime.read-only": "Read-only: write approval is not connected",
+    "workbench.plugin-settings.runtime.write": "Reads and edits files; writes require approval.",
+    "workbench.plugin-settings.runtime.write-command": "Reads and edits files and runs commands; writes and commands require approval.",
+    "workbench.plugin-settings.runtimes": "Execution environments",
     "workbench.plugin-store-unavailable.back-projects": "Back to projects",
     "workbench.plugin-store-unavailable.home-plugin-store-unavailable": "Home plugin store unavailable",
     "workbench.plugin-store-unavailable.no-saved-project-plugins": "No saved project plugins",
@@ -10656,7 +10676,6 @@
     "workbench.unavailable-plugin-stage.status-status": "Status: {status}",
     "workbench.unavailable-plugin-stage.view-plugin-status": "View plugin status",
     "workbench.web.error.plugin-settings-changed": "The plugin settings changed. Open them again.",
-    "workbench.web.error.no-page": "This plugin has no home page to open right now.",
     "workbench.web.error.choose-runtime": "Choose how to run this project or use the default.",
     "workbench.web.error.recycle-expired": "The request expired. The original project was kept.",
     "workbench.web.error.cloud-recycle": "The project trash is only available in cloud spaces.",

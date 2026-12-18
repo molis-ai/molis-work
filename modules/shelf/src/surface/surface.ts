@@ -19,6 +19,6 @@ export const shelfSurface: HostSurfaceRegistration = {
     order: 8,
     contributions: [shelfUiContribution, shelfSettingsUiContribution],
     stylesheet: SHELF_STYLES,
-    clientFactory: SHELF_CLIENT_FACTORY_SCRIPT,
+    platformClient: SHELF_CLIENT_FACTORY_SCRIPT,
   },
 };

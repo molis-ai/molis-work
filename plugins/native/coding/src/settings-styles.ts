@@ -1,4 +1,4 @@
-/** The shell draws Coding settings with these rules, through its registration. */
+/** The Coding settings frame's MCP form. */
 export const CODING_SETTINGS_STYLES = `
   .coding-settings details { margin-block: 12px; }
   .coding-settings summary { cursor: pointer; overflow-wrap: anywhere; }

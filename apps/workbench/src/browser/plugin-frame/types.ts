@@ -5,7 +5,7 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { HostReviewFactory } from "./review-slots.js";
-import type { UiRequest, UiRequestFailure, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiRequest, UiRequestFailure, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiProjectReviewResponse } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ContextUp, ContextDown } from "./context.js";
 import type { PresentationMessage } from "./presentation.js";
 import type { UiFrameBlock, OpenRecordRequest, UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -49,15 +49,13 @@ export interface FrameHost {
   positionNavigationFrom?(root: HTMLElement): (result: unknown) => boolean;
   positionChanged?(): void;
 }
-export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string; assets: string[];
+export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string;
   /** A page served in its own document already knows its place. */
   placeKey?: string;
   /** Read-only opaque frame with no plugin JS bundle or runtime grant (e.g. project-scoped settings before a project is selected). */
   static?: boolean;
-  /** Server-trusted manifest `ui.page_routes` paths with `kind === "page"` (default), for own-route navigation validation. */
+  /** Server-trusted manifest `ui.page_routes` paths for own-route navigation validation. */
   pageRoutes?: readonly string[];
-  /** Server-trusted manifest `ui.page_routes` paths with `kind === "fragment" | "refresh_document"`, for own-fragment reads. */
-  fragmentRoutes?: readonly string[];
   recordRow?: { selector: string; idDataset: string };
   searchRow?: { selector: string; idDataset: string };
   /** Specialized platform feature stylesheets opted into via `manifest.ui.style_features` (installed & studio plugins). */
@@ -67,6 +65,7 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
+  settingsForm?: import("../../settings-editor.js").SettingsEditor["form"];
   initial?: UiPageView["initial"];
   static?: boolean;
   teamDrafts?: boolean;
@@ -97,7 +96,7 @@ export interface FrameConfig {
   module?: string;
   /** Per-frame bootstrap secret closed over inside `startChild` before plugin scripts load (BLIND-22, C-05/C-08). */
   interactionClaimSecret?: string;
-  origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; ownPathname?: string; ownHash?: string; page: unknown;
+  origin: string; bundle: string; projectId: string; projectTitle: string; routePrefix: string; side: boolean; ownPathname?: string; ownHash?: string; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }
 export interface FrameFetch {
@@ -194,8 +193,8 @@ export type FrameUp =
   | { type: "locate-text-result"; id: number; found: boolean }
   | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
-  | { type: "interaction" } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
-  | { type: "document-cancel"; id: number }
+  | { type: "interaction" } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-page-data"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
+  | { type: "page-data-cancel"; id: number }
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
@@ -213,8 +212,6 @@ export type FrameUp =
   | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "setItemView" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
   | { type: "navigate-own"; path: string; replace?: boolean }
   | { type: "replace-own-url"; path: string; push?: boolean }
-  | { type: "read-page-fragment"; id: number; path: string }
-  | { type: "page-fragment-cancel"; id: number }
   | { type: "frame-assets-list"; id: number }
   | { type: "frame-assets-resolve"; id: number; sourceId: string; reference: UiFrameAssetReference }
   | { type: "frame-assets-drag"; id: number; value: unknown }
@@ -223,6 +220,7 @@ export type FrameUp =
   | { type: "project-review-request"; id: number; action: { capability_id: string; provider_id: string }; request_id: string; draft: Record<string, unknown>; credential?: string }
   | { type: "project-review-decide"; id: number; reference_token: string; choice_id: string; request_key: string; credential?: string }
   | { type: "link"; url: string; download: boolean; credential?: string } | { type: "context"; value: string | null; expanded: string | null }
+  | { type: "setting-submit"; key: string; value: unknown; revision: string; credential?: string }
   | { type: "shelf-settings-invoke"; id: number; name: "shelf_hotkey_status" | "shelf_setup_status" }
   | { type: "shelf-settings-refresh-prefs"; id: number }
   | { type: "shelf-settings-notify" }
@@ -252,7 +250,7 @@ export type FrameDown =
   | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
-  | { type: "document"; id: number; html?: string; page?: UiPageView["initial"]; error?: FrameReadError }
+  | { type: "page-data"; id: number; page?: UiPageView["initial"]; error?: FrameReadError }
   | { type: "copied"; id: number; error?: string }
   | { type: "draft-result"; id: number; value?: string | null; swapped?: boolean; error?: string }
   | { type: "draft-flush"; id: number }
@@ -263,11 +261,11 @@ export type FrameDown =
   | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillSelection; name: string }> }
   | { type: "knowledge-picked"; request_id: string; outcome: "confirmed" | "cancelled" | "unavailable"; items: Array<{ ref: MaterialRef; title: string; hint?: string }> }
   | { type: "model-ready" }
-  | { type: "page-fragment-result"; id: number; result?: UiPageFragmentResponse; error?: string }
   | { type: "own-url-changed"; pathname: string; hash: string }
   | { type: "frame-assets-result"; id: number; assets?: UiSerializedFrameAsset[]; asset?: UiSerializedFrameAsset | null; block?: UiFrameBlock; error?: string }
-  | { type: "project-review-result"; id: number; result?: UiPageFragmentResponse; error?: string; status?: number }
+  | { type: "project-review-result"; id: number; result?: UiProjectReviewResponse; error?: string; status?: number }
   | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
+  | { type: "setting-saved"; key: string; result: { value: unknown; revision: string; source: import("@molis-ai/molis-work-contracts/platform/settings").SettingSource } | ({ error: string } & Partial<Pick<UiRequestFailure, "callId" | "recovery">>) }
   | { type: "shelf-settings-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }

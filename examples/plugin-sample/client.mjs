@@ -52,6 +52,7 @@ function mountList(host, page, checklist) {
     } else {
       input.type = "radio";
       input.name = "note";
+      input.dataset.noteId = note.id;
       input.checked = note.id === selected;
       input.onchange = () => select(note);
     }

@@ -44,7 +44,7 @@ const initialState = (): DatasetState => ({
 
 const notInstalled = (name: string) => () => { throw new Error(`Dataset page: ${name} is not installed`); };
 
-/** The page the parts share: what the server drew, the state, the requests. The parts install their operations on it. */
+/** Page modules share the mounted elements, state and requests. */
 export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement): DatasetPage {
   const readText = uiText.text, el = elementsOf(bench);
   const page: DatasetPage = {

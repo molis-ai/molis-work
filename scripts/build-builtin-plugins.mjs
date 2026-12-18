@@ -159,7 +159,7 @@ async function writePlugin(package_name, definition, code, readLocale, pkgDir, w
   const checkedSchemas = checkCatalogActionSchemas(JSON.parse(JSON.stringify(manifest.actions ?? [])));
   catalog.push({ package_name, manifest, checkedSchemas, localeDigests, iconDataUris, workbench: workbench && {
     contributions: workbench.contributions.map(({ descriptor }) => ({ descriptor })),
-    hasClient: Boolean(workbench.clientFactory), clientMounts: workbench.clientMounts,
+    hasClient: Boolean(workbench.clientFactory),
   } });
   const entrySha256 = createHash("sha256").update(code, "utf8").digest("hex");
   const meta = {

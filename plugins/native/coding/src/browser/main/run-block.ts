@@ -1,5 +1,6 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { buildCodeIntelligenceHtml } from "../../code-intelligence-parts.js";
+import { buildCodeIntelligenceHtml } from "../../page/code-intelligence-parts.js";
+import { skillLine } from "../run-parts.js";
 import { el } from "../dom.js";
 import { changesBlock, changesRow } from "./boundary.js";
 import { readChangeTally } from "./change-tally.js";
@@ -38,15 +39,16 @@ function graphStand(page: Page, run: RunView, all: readonly RunView[]): GraphSta
 function entryNodes(page: Page, block: HTMLElement, run: RunView, all: readonly RunView[], groups: readonly Group[]): HTMLElement[] {
   const { s } = page, { timeline, turnChanges } = page.refs, ordered: HTMLElement[] = [];
   const lastActivity = groups.filter(group => group.kind === "activity").at(-1);
+  const skillsHtml = skillLine(run.ref.run_id, run.skill_picks);
   let skills = block.querySelector<HTMLElement>(":scope > [data-coding-skills]");
-  if (!run.skills_html) { skills?.remove(); skills = null; }
+  if (!skillsHtml) { skills?.remove(); skills = null; }
   for (const entry of groups) {
     if (entry.kind === "turn") {
       // The Skills the round used sit right above its first reply (SKL-11); the shell's panel opens from the line's buttons.
-      if (entry.value.kind === "assistant" && run.skills_html && !ordered.some(node => node === skills)) {
+      if (entry.value.kind === "assistant" && skillsHtml && !ordered.some(node => node === skills)) {
         skills ??= el("div", "", "coding-round-skills");
         skills.dataset.codingSkills = "";
-        if (skills.dataset.html !== run.skills_html) { skills.dataset.html = run.skills_html; skills.innerHTML = run.skills_html; }
+        if (skills.dataset.html !== skillsHtml) { skills.dataset.html = skillsHtml; skills.innerHTML = skillsHtml; }
         ordered.push(skills);
       }
       ordered.push(turnNode(page, block, entry.value, run, all));

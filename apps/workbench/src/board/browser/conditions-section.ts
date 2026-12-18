@@ -1,6 +1,6 @@
 /**
  * The board's parameter strips (apps/workbench/src/condition-specimens.ts, specs/visual-ui-experience VUX-39): one choice is one
- * parameter of the frame in its own section (条件与状态, 助理信息与任务), either in the frame's address (the rest of it stays
+ * parameter of the frame in its own section (条件与状态, 助理信息与任务, 插件行), either in the frame's address (the rest of it stays
  * as it was) or, for the container, the frame's width.
  */
 document.addEventListener("click", (event) => {

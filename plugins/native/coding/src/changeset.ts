@@ -1,12 +1,12 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingErrors } from "./words.js";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { codingChangedLines, codingNetChange } from "./net-change.js";
 import { codingRoundTally } from "./round-tally.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { FixedVersionRecord, ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentReviewRequest, AgentReviewReceipt, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_CHANGESET_TYPE, parseCodingChangeSet, parseFilePath, type CodingChangeSet, type CodingFileChange } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { compareTexts, splitLines } from "@molis-ai/molis-work-plugin-sdk";
+import { splitLines } from "@molis-ai/molis-work-plugin-sdk";
 import type { WriterIntegrationResult } from "./git-actions.js";
 
 export const codingChangeSetLine = (sessionId: string, runId: string) => `coding-changeset:${encodeURIComponent(sessionId)}:${encodeURIComponent(runId)}`;
@@ -34,12 +34,6 @@ export function readCodingChangeSet(context: PluginStartContext, sessionId: stri
   const saved = codingChangeSetPreview(artifact);
   if (!saved || saved.reference.version_uuid !== reference.version_uuid || saved.session_id !== sessionId || saved.run_id !== runId) throw codingErrors.invalid("Fixed change set is missing or belongs to another round", { key: "coding.server.change-mismatch" });
   return { change: saved.change, reference, version: artifact.version, saved_at: artifact.created_at };
-}
-
-/** How many lines turning `before` into `after` adds and removes. */
-export function codingChangedLines(before: string | null, after: string): { added_lines: number; removed_lines: number } {
-  const ops = compareTexts(before ?? "", after).ops;
-  return { added_lines: ops.filter(op => op.kind === "insert").length, removed_lines: ops.filter(op => op.kind === "delete").length };
 }
 
 /** What became of an approved write, from its receipt alone: applied only once the effect owner confirmed it. */
@@ -111,36 +105,6 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
   return parseCodingChangeSet({ scope: "run-frozen", run_id: run.ref.run_id, files, applied: files.length > 0 && files.every(file => file.review.execution === "applied"),
     coverage: "text-reviews", origin: { session_id: sessionId, runtime_session_id: run.ref.session_id,
       workspace_id: `${run.ref.session_id}:${run.ref.run_id}`, workspace_name: "本轮授权工作区" } });
-}
-
-/** A change's post-write state on disk: null when the change removed the file, otherwise its resulting text. */
-const afterState = (file: CodingFileChange): string | null => file.kind === "deleted" ? null : file.review.after_text;
-
-/**
- * A file's net change across one round's writes: the first write's original against the last write's result.
- *
- * Offered only when it is exactly what happened on disk — every write approved and applied, each starting from
- * the previous result (a removal leaves no file, distinct from an empty file). Anything else (a rejected or
- * uncertain write, an edit in between, or a file created and then removed in the same round) keeps the separate
- * entries as the only view.
- */
-export function codingNetChange(change: CodingChangeSet, path: string):
-  | { available: true; indices: number[]; before_text: string | null; after_text: string }
-  | { available: false; indices: number[]; reason: string } {
-  const netReason = (key: string, fallback: string) => tryUiText(key) ?? fallback;
-  const indices = change.files.flatMap((file, index) => file.path === path ? [index] : []);
-  if (indices.length < 2) return { available: false, indices, reason: netReason("coding.change.net-single", "这个文件本轮只写入了一次") };
-  const entries = indices.map(index => change.files[index]!);
-  if (entries.some(({ review }) => review.decision !== "approved" || review.execution !== "applied"))
-    return { available: false, indices, reason: netReason("coding.change.net-unsettled", "有写入未批准或执行结果不确定，只能逐次查看") };
-  for (let at = 1; at < entries.length; at++) {
-    if (entries[at]!.review.before_text !== afterState(entries[at - 1]!)) return { available: false, indices, reason: netReason("coding.change.net-changed-between", "两次写入之间文件被改过，只能逐次查看") };
-  }
-  const first = entries[0]!, last = entries.at(-1)!;
-  if (first.review.before_text === null && afterState(last) === null) {
-    return { available: false, indices, reason: netReason("coding.change.net-created-deleted", "文件在本轮新建后又被删除，请逐次查看") };
-  }
-  return { available: true, indices, before_text: first.review.before_text, after_text: last.review.after_text };
 }
 
 /**

@@ -1,3 +1,5 @@
+import { frameDocumentFor } from "./fixtures/frame-documents.js";
+import { renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -414,20 +416,7 @@ test("BLIND-23 plugin frames forward a pressed ⌥[ / ⌥L / ⌘W / ⌘1…9 / �
   assert.deepEqual(sideView.sent, []);
 });
 
-test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <head> and rejects foreign/non-asset/embedded links", () => {
-  const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))],
-    bundle: true,
-    format: "iife",
-    globalName: "frameDocMod",
-    platform: "browser",
-    write: false,
-  }).outputFiles[0]!.text;
-  const ctx: Record<string, unknown> = { URL };
-  runInNewContext(bundled, ctx);
-  const { extractHeadStyleLinks } = ctx.frameDocMod as {
-    extractHeadStyleLinks(content: string, origin: string): { headLinks: string; bodyContent: string };
-  };
+test("102-1 frame head takes only declared styles, including when page data contains leading links", () => {
   const origin = "http://127.0.0.1:4173";
   const input = `<link rel="stylesheet" href="/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
     + '<link title="a>b" rel="stylesheet" href="/assets/molis-work-plugins/quoted.css">'
@@ -437,18 +426,18 @@ test("102-1 plugin-frame document hoists same-origin /assets/ stylesheets into <
     + '<link data-rel="stylesheet" data-href="/assets/fake.css" rel="stylesheet" href="https://evil.invalid/b.css">'
     + '<link rel="stylesheet" href="http://user:pass@127.0.0.1:4173/assets/cred.css">'
     + '<main><textarea><link rel="stylesheet" href="/assets/in-body.css"></textarea></main>';
-  const result = extractHeadStyleLinks(input, origin);
-  assert.equal(result.headLinks,
-    `<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/${builtinPluginUuid("coding")}.css">`
-    + '<link rel="stylesheet" href="http://127.0.0.1:4173/assets/molis-work-plugins/quoted.css">');
-  assert.ok(!result.bodyContent.includes("coding.css"), "hoisted same-origin /assets/ link removed from body");
-  assert.ok(!result.bodyContent.includes("quoted.css"), "quote-aware > inside title attribute still hoists leading link");
-  assert.ok(!result.headLinks.includes("spoof.css"), "rel/href inside another attribute value is never hoisted");
-  assert.ok(result.bodyContent.includes("https://evil.invalid/assets/x.css"), "foreign-origin link never hoisted");
-  assert.ok(result.bodyContent.includes("/api/other.css"), "non-/assets/ link never hoisted");
-  assert.ok(result.bodyContent.includes('data-href="/assets/fake.css"'), "data-rel/data-href attributes never falsely matched");
-  assert.ok(result.bodyContent.includes("user:pass@127.0.0.1:4173/assets/cred.css"), "credentialed URLs never hoisted");
-  assert.ok(result.bodyContent.includes('<textarea><link rel="stylesheet" href="/assets/in-body.css"></textarea>'), "body/textarea content never rewritten");
+  const id = builtinPluginUuid("feed");
+  const source = renderPluginFrameSurface({ id, title: "Page" }, { initial: { data: { input } } });
+  const doc = frameDocumentFor(source, id);
+  assert.ok(doc.includes(`<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/${id}.css">`));
+  assert.ok(!doc.includes(builtinPluginUuid("coding")), "a different owner's sheet in a string cannot be loaded");
+  for (const name of ["quoted", "spoof", "x", "other", "fake", "b", "cred", "in-body"]) {
+    assert.ok(!doc.includes("/" + name + ".css"), `${name} did not enter head or body`);
+  }
+  assert.ok(!doc.includes("evil.invalid") && !doc.includes("user:pass@"));
+  assert.ok(doc.includes(`<section data-ui-client-root data-work-surface="${id}" class="desktop-work-surface plugin-stage-shell"></section>`));
+  const carrier = /data-plugin-initial>(.*?)<\/script>/su.exec(source);
+  assert.equal(JSON.parse(carrier![1]!).initial.data.input, input, "no link or textarea text is rewritten");
 });
 
 /** Minimal DOM stub for deterministic unit testing of design-system & plugin-frame browser primitives (91-0b). */
@@ -2481,8 +2470,8 @@ test("plugin-frame child marks failure toasts with data-mw-state=failed and pres
   scope.dispose();
 });
 
-test("plugin-stage-fragment-http computes creatable_kinds from the refreshed shown() list", async () => {
-  const { handlePluginStageFragmentHttp } = await import("../apps/local-host/dist/plugin-stage-fragment-http.js");
+test("stage data computes creatable_kinds from the refreshed shown() list", async () => {
+  const { handlePluginStageDataHttp } = await import("../apps/local-host/dist/plugin-stage-data-http.js");
   const { createServer } = await import("node:http");
   const { runWithLocale } = await import("@molis-ai/molis-work-app-local-host");
   const pluginA = "11111111-1111-4111-8111-111111111111";
@@ -2523,10 +2512,9 @@ test("plugin-stage-fragment-http computes creatable_kinds from the refreshed sho
     { plugin_id: pluginB, name: "B", ui: { views: [{ view_id: "main", slot: "navigator", title: "B", creates: { station: "b", title: "Kind B" } }] } },
   ];
   const server = createServer((req, res) => {
-    void runWithLocale("en", () => handlePluginStageFragmentHttp(req, res, new URL(req.url!, "http://127.0.0.1"), {
+    void runWithLocale("en", () => handlePluginStageDataHttp(req, res, new URL(req.url!, "http://127.0.0.1"), {
       readArtifactDisplay: async () => null,
       shown,
-      renderer: { stageFragmentModel: () => ({}) as never },
       invalidateWebView() {},
       context: { route_prefix: "", project: null, demo: false, plugin_directory: directory as never },
       owner: async () => owner as never,

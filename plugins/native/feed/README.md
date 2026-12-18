@@ -2,6 +2,8 @@
 
 把来源配置、同步、Signal、Feed 处置和注意事项接成完整的信息处理流程，并提供页面与路由。
 
+主区、来源详情和消息阅读器由 `src/browser/factory.ts` 在各自的隔离框内挂载。页面从 `host.view.initial` 和 `host.view.readData` 取得当前项目的数据，列表、历史、消息材料以各自的游标继续。工作台目录按消息 ID 定位文章。主视图在来源菜单里切换订阅，来源详情使用 `source-workbench`。连接只能使用该次读取的服务和记录组合，跨页阅读只返回展示字段。
+
 包名：`@molis-ai/molis-work-plugin-feed`。工作区内部包，通过仓库构建和 Host 装配使用。
 
 ## 一次典型调用

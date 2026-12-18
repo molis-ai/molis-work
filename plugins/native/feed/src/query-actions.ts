@@ -1,6 +1,8 @@
 import { safeExternalHref, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { feedSourceUiKind } from "./source-presentation.js";
+import { feedDisplayTitle } from "./display-title.js";
 import { feedItemBody } from "./item-hydration.js";
-import { OWNED_TEXT_REF_SCHEMA, type UiFrameReading } from "@molis-ai/molis-work-contracts/platform/ui";
+import { OWNED_TEXT_REF_SCHEMA, type UiFrameReading, type UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { earlierRunsInput, feedPageInput, routePage } from "./page-input.js";
 import { feedPageSchema, linkedContextInput, stageInput, stagePageFields, type FeedPageRequest, type LinkedContextInput } from "./action-schema.js";
 import { cursorSchema } from "./pagination.js";
@@ -8,7 +10,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedApplication } from "./application.js";
-import { INBOX_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
+import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, GOALS_PLUGIN_ID } from "./identity.js";
 import type { ConnectorAuthStatus } from "./connector-auth-status.js";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { FeedRuleJudgmentSelection } from "./rule-actions.js";
@@ -30,7 +32,7 @@ const define = <O>() => <const S extends ActionSchema>(id: string, title: string
 export type FeedDirectorySnapshot = Pick<FeedSnapshot, "sources" | "runs" | "out_rules"> & Page<FeedItemRecord> & { facets: { source_id: string; label: string; count: number }[];
   run_cursors: Record<string, string | null> };
 /** Data for Feed's own stage; Inbox's attention facts arrive through its public read. */
-export interface FeedStageData {
+export interface FeedStageData extends UiStageProjection {
   readonly snapshot: FeedDirectorySnapshot;
   readonly source_messages: Readonly<Record<string, readonly string[]>>;
   readonly source_catalog: readonly FeedSourceCatalogView[];
@@ -65,7 +67,7 @@ const linkedContext = define<{ source_context: string } | null>()("feed.goals.co
 
 export const feedQueryActions = {
   stage: define<FeedStageData>()("feed.stage.read", "读取 Feed 舞台", "分页读取本实例的来源目录、消息、捕捉建议、连接与 Inbox 活跃事实", stageInput,
-    { type: "object", properties: { snapshot: snapshotSchema, source_catalog: rows(["id", "name"]),
+    { type: "object", properties: { frame_assets: { type: "object" }, connection_slots: rows(["slot_id", "record_key"]), snapshot: snapshotSchema, source_catalog: rows(["id", "name"]),
       source_messages: { type: "object", additionalProperties: { type: "array", items: { type: "string" } } }, connector_auth: connectionsSchema, attention_entries: rows(["entry_id", "subject_type", "subject_id", "status"]), source_presentations: { type: "object" },
       rule_authoring_here: { type: "boolean" } },
       required: ["snapshot", "source_messages", "source_catalog", "connector_auth", "attention_entries", "source_presentations", "rule_authoring_here"] },
@@ -122,7 +124,20 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
       const source_messages = ports.stage.sourceMessages
         ? ports.stage.sourceMessages(current.sources.map(source => source.source_id))
         : Object.fromEntries(current.sources.map(source => [source.source_id, feed.reads.page(projectId, { source_id: source.source_id, limit: 3, offset: 0, sort: "newest" }).map(item => item.title)]));
-      return { snapshot: { ...current, items: current.items.map(entry => ({ ...entry, suggested_behavior_ids: suggested.get(entry.item_id) ?? [] })) },
+      const connection_slots = current.sources.flatMap(source => {
+        const kind = feedSourceUiKind(source);
+        return kind === "github" || kind === "gmail" || kind === "connector"
+          ? [{ slot_id: kind === "connector" ? source.kind : kind, record_key: source.source_id }] : [];
+      });
+      const frame_assets = {
+        items: current.items.map(item => ({
+          kind: "feed", id: item.item_id, title: feedDisplayTitle(item), caption: item.summary || "",
+          readingSurface: FEED_PLUGIN_ID, readingObject: item.item_id, reference: { kind: "feed_item", id: item.item_id },
+          reading: { reason: "", relation: "", next: "", status: "" },
+        })),
+        ...(current.next_cursor ? { next_input: { cursor: current.next_cursor, filter: JSON.stringify({ status: "all" }) } } : {}),
+      };
+      return { connection_slots, frame_assets, snapshot: { ...current, items: current.items.map(entry => ({ ...entry, suggested_behavior_ids: suggested.get(entry.item_id) ?? [] })) },
         source_messages,
         source_catalog, connector_auth, attention_entries, source_presentations, rule_authoring_here: projectId === PERSONAL_SPACE_PROJECT_ID };
     }),

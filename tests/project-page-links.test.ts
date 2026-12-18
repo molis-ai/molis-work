@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
 import assert from "node:assert/strict";
 import { projectFrameContent } from "./fixtures/project-frame-content.js";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -30,7 +30,7 @@ test("every same-origin link on a project page opens, including Plugins' links t
 
   const owner = await (await fetch(origin + prefix + "/")).text();
   const frames = await projectFrameContent(origin, prefix, owner);
-  const page = owner + pluginDocuments(owner).join("\n") + frames;
+  const page = owner + platformDocuments(owner).join("\n") + frames;
   const links = [...new Set([...page.matchAll(/href="(\/(?!\/)[^"#]*)/g)].map(match => match[1]!.replaceAll("&amp;", "&")))];
   assert.ok(links.length > 10, "the page carries its links");
   for (const global of ["/settings/models", "/settings/connectors"]) {

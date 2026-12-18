@@ -1,19 +1,17 @@
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG, renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES, renderHomePluginPage } from "@molis-ai/molis-work-app-workbench";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { htmlLang, installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
 
 installHostUiText();
-// No shipped plugin runs in the Home since batch 109-1; the Home page renderer stays until the Home runtime retires (109-3), and is drawn
-// here with a shipped plugin's entry.
-const entry = BUILTIN_PLUGIN_CATALOG.find(item => item.manifest.plugin_uuid === builtinPluginUuid("issues"));
-assert.ok(entry, "the production catalog has Issues");
-
+// The platform’s own Shelf uses the trusted Home carrier.
+const entry = HOST_FRAMED_SURFACES.find(item => item.manifest.plugin_uuid === SHELF_PLUGIN_ID);
+assert.ok(entry);
 const draw = (tag: string, content: string | null, message: string | null, retry = false, side?: string) =>
   runWithLocale(tag, () => renderHomePluginPage(entry, content, message, randomUUID(), { readText, htmlLang }, retry, side));
 
@@ -31,14 +29,12 @@ test("91B-0a a Home page keeps its place across renders and each side view names
 });
 
 test("W2-18-HOME-LOCALE-01: the Home document uses its request locale before mounting its client", () => {
-  const content = `<section data-work-surface="${builtinPluginUuid("issues")}">我的原文不能翻译</section>`;
+  const content = `<section data-work-surface="${SHELF_PLUGIN_ID}">我的原文不能翻译</section>`;
   const english = draw("en", content, null, false, "side");
   assert.match(english, /<html lang="en"/);
   assert.match(english, /id="home-model-title">Models<\/h2>/);
   assert.match(english, /data-home-model-close autofocus>Close<\/button>/);
-  // The plugin's own stylesheet goes ahead of its content.
-  const ownContent = (html: string) => pluginDocuments(html).map(document => document.replace(/^(?:<link rel="stylesheet" href="\/assets\/molis-work-plugins\/[a-z0-9-]+\.css">)*/u, ""));
-  assert.deepEqual(ownContent(english), [content], "owner content is passed through; this renderer only translates its own chrome");
+  assert.deepEqual(platformDocuments(english), [content], "owner content is passed through; this renderer only translates its own chrome");
   const config = /<script type="application\/json" data-home-plugin-config>([^<]+)<\/script>/u.exec(english);
   assert.ok(config);
   const origin = "http://127.0.0.1:4173", requests: string[] = [];
@@ -80,7 +76,7 @@ test("W2-18-HOME-LOCALE-01: the Home document uses its request locale before mou
   const chinese = draw("zh", content, null, false, "side");
   assert.match(chinese, /<html lang="zh-CN"/);
   assert.match(chinese, /id="home-model-title">模型设置<\/h2>/);
-  assert.deepEqual(ownContent(chinese), [content]);
+  assert.deepEqual(platformDocuments(chinese), [content]);
 });
 
 test("W2-18-HOME-LOCALE-01: unavailable Home chrome and recovery controls follow the request language", () => {

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../dist/scripts/client/agent-review.js";
 import { settingsEntries } from "../dist/browser/settings/assets.js";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import {
@@ -95,7 +96,6 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/loader.ts"], outfile: "dist/settings-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/sync/entry-loader.ts"], outfile: "dist/settings-sync-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/sync/indicator.ts"], outfile: "dist/sync-indicator-client.js" },
-  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/editor.ts"], outfile: "dist/settings-editor.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/skills.ts"], globalName: "molisSkillUI", outfile: "dist/settings-skills-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/settings/authorizations/entry.ts"], outfile: "dist/settings-authorizations-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/capabilities/entry.ts"], outfile: "dist/capabilities-settings.js" },
@@ -197,13 +197,31 @@ const BROWSER_BUNDLES = [
   },
 ];
 
+// Assemble one module so the frame, its controls and its lifecycle share a single scope in the browser bundle.
+const frameControls = [
+  MICRO_INTERACTION_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT,
+  CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT,
+  SHOW_MORE_CLIENT_SCRIPT, STREAM_TEXT_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT,
+  SELECT_MENU_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT,
+  COMPOSER_LOADER_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT,
+  ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT,
+  ON_DEMAND_HELP_CLIENT_SCRIPT,
+].join("");
+const frameProgram = `
+  import { startFrame } from "./src/browser/plugin-frame/entry.ts";
+  startFrame({
+    reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}), lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
+    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
+    installControls() { ${frameControls} }
+  });
+`;
+
 // Phase 1: build all browser bundles + in-memory composite bundles concurrently in one esbuild service.
 const [, frameResult, homeResult, subtaskResult] = await Promise.all([
   Promise.all(BROWSER_BUNDLES.map((options) => build(options))),
   build({
     ...DEFAULT_BROWSER,
-    entryPoints: ["src/browser/plugin-frame/entry.ts"],
-    globalName: "page",
+    stdin: { contents: frameProgram, resolveDir: process.cwd() },
     outfile: "dist/plugin-frame-client.js",
     write: false,
   }),
@@ -223,38 +241,19 @@ const [, frameResult, homeResult, subtaskResult] = await Promise.all([
   }),
 ]);
 
+const [frame] = frameResult.outputFiles;
+writeFileSync(frame.path, compactClientScript(frame.text));
+
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [
   { workbenchClientSource },
-  { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT },
   { ACCOUNT_CLIENT_SCRIPT },
   { capabilitiesClientSource },
 ] = await Promise.all([
   import("../dist/page-assets.js"),
-  import("../dist/scripts/client/agent-review.js"),
   import("../dist/scripts/account.js"),
   import("../dist/scripts/capabilities-client.js"),
 ]);
-
-// The bridge and its shared controls execute in one frame. Pool their literals together at build time.
-const [frame] = frameResult.outputFiles;
-const frameControls = [
-  MICRO_INTERACTION_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT,
-  CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT,
-  SHOW_MORE_CLIENT_SCRIPT, STREAM_TEXT_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT,
-  SELECT_MENU_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT,
-  COMPOSER_LOADER_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT,
-  ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT,
-  ON_DEMAND_HELP_CLIENT_SCRIPT,
-].join("");
-writeFileSync(frame.path, compactClientScript(`(() => {
-  ${frame.text}
-  page.startFrame({
-    reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}), lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
-    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
-    installControls() { ${frameControls} }
-  });
-})();`));
 
 // Phase 3: compact client scripts and assemble dist/workbench-client.js keeping UI_REQUEST_CLIENT_SCRIPT byte-for-byte first.
 const kit = new URL("../dist/kit-client.js", import.meta.url);

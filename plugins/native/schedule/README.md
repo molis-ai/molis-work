@@ -30,6 +30,8 @@
 
 Schedule 登记一个 `workbench.main` 页面，入口 `navigator` 打开它。任务列表和详情共用这个页面。工作台目录按下次执行时间列出已启用的任务。页面按最近改动排序，打开目录条目时按任务 ID 沿游标查找，直到找到或读完。翻页失败后，重试用最新列表的游标接着找当前任务。若刷新期间已翻到下一页，刷新要覆盖新增行，保留刚打开的详情。改选或点日程页签返回列表会取消原来的定位。重新打开上次的任务时，如果用户已在页面内按键或点按，后到的分页只补齐列表，保留用户当前的选择。取消定位后再点重试，也只按当前游标补齐列表。后续页的提醒与定时操作继续排在同一个折叠组里。Manifest 的 `stage_data` 指向 `schedule.tasks.list`。宿主打开页面时按当前身份授权查询，将首屏数据交给 `host.view.initial.data`。浏览器在 `host.root` 中绘制列表和详情，项目文件夹链接由 `host.route("/settings/workspaces")` 生成。运行时的装配见 [src/plugin.ts](src/plugin.ts)。
 
+页面不用系统的日期、时间控件：新建或编辑任务的「每天」时间、已跳过提醒的新时间，都写在页面自己的时刻框里（`9`、`930`、`9:30` 都认，旁边三个常用时间点一下即可，[src/browser/clock.ts](src/browser/clock.ts)）；已跳过提醒的日子在页面日历上选，只能选今天到一年后的日子，日历只占一个 Tab 停留位，方向键逐日走（[src/browser/reschedule.ts](src/browser/reschedule.ts)）。页面刷新时，选到一半的日子和时间留在原处。状态字一律中性，环区分已启用、有更新、已暂停与已跳过；琥珀只留给结果待核对、等本人决定的定时操作。已暂停的任务和闹钟、已暂停或已完成的定时操作整行带 `data-dimmed` 退后，行内按钮不变。
+
 列表按游标分页（[src/pagination.ts](src/pagination.ts)，每页默认 50 行，不是上限）：`schedule.tasks.list` 不带 `subject` 时按「对话任务 → 其他插件的提醒 → 定时操作」一个顺序读一页，三个数组放这一页各自的行，`next_cursor` 是最后一行的排序键（任务：是否启用、更新时间、id；提醒：是否启用、下一次时间、id；定时操作：时间、id），`alarm_total` 是提醒与定时操作的总数（折叠标题上的数）。带 `subject` 时一次给出这个对象的全部任务，不分页。`schedule.reminders.list` 同样按页返回 `{ reminders, next_cursor }`（与 `schedule.tasks.list` 一样保留按种类命名的数组）。视图的 `stage_data.read_input` 声明 `cursor` 与 `page_size`：「显示更多」用 `host.view.readData({ input: { cursor } })` 读下一页，按任务或闹钟标识去重，追加行与详情。此后刷新时用 `page_size` 请求已显示的行数，保留滚动位置和仍然存在的选中项。[隔离页测试](../../../tests/schedule-isolated-page.e2e.test.ts) 用 52 个任务验证两页的内容和请求。
 
 ## 接入与边界

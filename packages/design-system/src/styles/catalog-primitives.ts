@@ -86,7 +86,7 @@ ${layoutShellStyles(".mw-catalog")}
   /* Catalog compositions: the primitives put together the way product pages put them together. */
   .mw-compose { width: min(100%, 780px); }
   .mw-compose--split { display: grid; grid-template-columns: 250px minmax(0, 1fr); height: 300px; overflow: hidden; border-radius: 14px; background: var(--paper); box-shadow: var(--surface-shadow); }
-  .mw-compose--split .mw-compose__list { min-height: 0; overflow: auto; padding: 12px 8px; background: var(--surface-soft); border-right: 1px solid var(--line); }
+  .mw-compose--split .mw-compose__list { min-height: 0; overflow: auto; padding: 12px 8px; background: var(--page); }
   .mw-compose--split .mw-compose__detail { min-width: 0; min-height: 0; }
   .mw-compose--split .mw-frame { height: 100%; background: transparent; }
   .mw-compose--split .mw-frame.is-rising { animation: craft-rise var(--dur-arrive) var(--ease-quint); }
@@ -208,11 +208,10 @@ ${layoutShellStyles(".mw-catalog")}
     .mw-catalog-shell { grid-template-columns: 1fr; height: auto; min-height: 0; }
     .mw-catalog .mw-sidebar--rail {
       flex-direction: row; width: auto; height: 48px; padding: 0 8px;
-      border-right: 0; border-bottom: 1px solid var(--line);
     }
     .mw-catalog .mw-sidebar--rail .mw-sidebar__body { flex-direction: row; }
     .mw-catalog .mw-sidebar--directory {
-      width: auto; height: 220px; border-right: 0; border-bottom: 1px solid var(--line);
+      width: auto; height: 220px;
     }
     .mw-catalog .mw-frame { min-height: 220px; }
     .mw-catalog-dir-stage, .mw-catalog-dir { width: min(100%, 240px); max-width: 100%; }
@@ -221,6 +220,6 @@ ${layoutShellStyles(".mw-catalog")}
      instead of squeezing the detail to a sliver (VUX-30). */
   @media (max-width: 600px) {
     .mw-compose--split { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); height: 440px; }
-    .mw-compose--split .mw-compose__list { max-height: 160px; border-right: 0; border-bottom: 1px solid var(--line); }
+    .mw-compose--split .mw-compose__list { max-height: 160px; }
   }
 `;

@@ -15,6 +15,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { until } from "./fixtures/prologue-reviewed-tool.js";
+import { conversationBoardView } from "../horizontal/agent-host/dist/adapters/prologue-board-view.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -138,3 +139,20 @@ for (const [what, tool, phase] of [
     assert.equal(failures, 0);
   });
 }
+
+// 62-4B-1f (AEG-05): a step's record names what its round really did, from the runtime's own receipts, never from what the model
+// reported: the commands it ran and the files it wrote, each by the pointer the runtime recorded it under.
+test("a step's current attempt names the commands its round ran and the files it wrote, in the runtime's order", () => {
+  const effectRef = (id: string) => ({ kind: "effect", id, revision: 1 });
+  const attempt = (generation: number, run: string, receipts: unknown[]) =>
+    ({ id: run, generation, session: { kind: "session", id: "talk", revision: 1 }, run: { kind: "run", id: run, revision: 1 }, requestKey: run, state: "settled", startedAtMs: 1, receipts });
+  const node = { id: "write", generation: 2, title: "写志愿者提醒", state: "succeeded", dependsOn: [], assignee: { kind: "session", id: "talk" }, attempts: [
+    attempt(1, "earlier", [{ kind: "file", effectRef: effectRef("e0"), checkpointId: "cp-earlier" }]),
+    attempt(2, "now", [{ kind: "file", effectRef: effectRef("e1"), checkpointId: "cp-1" }, { kind: "command", effectRef: effectRef("e2"), commandId: "cmd-1" },
+      { kind: "file", effectRef: effectRef("e3"), checkpointId: "cp-2" }]),
+  ] };
+  const board = { ref: { kind: "task-board", id: "board", revision: 1 }, version: 3, nodes: [node] };
+  const view = conversationBoardView({ subagents: { list: () => [] } } as never, board as never, "talk", new Map(), () => undefined);
+  assert.deepEqual(view.tasks[0]!.attempt, { session_id: "talk", run_id: "now", commands: ["cmd-1"], checkpoints: ["cp-1", "cp-2"] },
+    "only this handling's attempt counts: an earlier generation's writes are not this one's");
+});

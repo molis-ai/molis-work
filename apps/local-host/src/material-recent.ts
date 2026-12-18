@@ -1,8 +1,7 @@
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-
-import type { ProjectsSqliteDatabase, Row } from "./sqlite.js";
+import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 
 /**
  * 「最近用过」 (specs/shared-sources-and-surfaces §2.1): the references one caller used in this project, newest first. It lives in the project
@@ -28,7 +27,7 @@ CREATE INDEX IF NOT EXISTS material_recent_uses_caller_idx
 export interface MaterialRecentCaller { kind: "user" | "plugin"; id: string }
 
 export class MaterialRecentUses {
-  constructor(private readonly db: ProjectsSqliteDatabase, private readonly projectId: string) {}
+  constructor(private readonly db: SqliteDatabase, private readonly projectId: string) {}
 
   /** Read the caller's usage history in reverse sequence order. Later uses do not shift this cursor. */
   page(caller: MaterialRecentCaller, request: PageRequest = {}, reader = caller.id): Page<MaterialRef> {
@@ -37,7 +36,7 @@ export class MaterialRecentUses {
     const before = cursor.decode(request.cursor)?.[0] ?? null;
     const rows = this.db.prepare(`SELECT ref_json, sequence FROM material_recent_uses
       WHERE caller_kind = ? AND caller_id = ? AND (? IS NULL OR sequence < ?) ORDER BY sequence DESC LIMIT ?`)
-      .all(caller.kind, caller.id, before, before, BigInt(size) + 1n) as Row[];
+      .all(caller.kind, caller.id, before, before, BigInt(size) + 1n) as Record<string, unknown>[];
     const visible = rows.slice(0, size);
     return { items: visible.map(row => JSON.parse(String(row.ref_json)) as MaterialRef),
       next_cursor: rows.length > size ? cursor.encode(Number(visible[visible.length - 1]!.sequence)) : null };
@@ -47,7 +46,7 @@ export class MaterialRecentUses {
   record(caller: MaterialRecentCaller, refs: readonly MaterialRef[], at: string): void {
     this.db.transaction(() => {
       let sequence = Number((this.db.prepare("SELECT COALESCE(MAX(sequence), 0) AS top FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ?")
-        .get(caller.kind, caller.id) as Row).top);
+        .get(caller.kind, caller.id) as Record<string, unknown>).top);
       const write = this.db.prepare(`INSERT INTO material_recent_uses (caller_kind, caller_id, subject_kind, subject_id, ref_json, sequence, used_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(caller_kind, caller_id, subject_kind, subject_id) DO UPDATE SET ref_json = excluded.ref_json, sequence = excluded.sequence, used_at = excluded.used_at`);

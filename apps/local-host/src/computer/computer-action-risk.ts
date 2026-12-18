@@ -6,6 +6,7 @@ import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-age
 import { materialPrompt, promptRequest } from "../agent-definitions/instructions.js";
 import { COMPUTER_ACTION_RISK } from "../agent-definitions/system-prompts.js";
 import { hostTextGeneration, type HostTextGeneration, type HostTextGenerationResult, type HostTextRequestOptions } from "../host-complete-text.js";
+import { hostTextOrigin, observeHostTextUsage } from "../host-text-observation.js";
 import { isRefused } from "./computer-errors.js";
 
 /**
@@ -166,12 +167,14 @@ export function createDesktopActionRiskAssessor(
       const generate = generation();
       if (!generate) return { irreversible: true, why: FAIL_CLOSED_UNAVAILABLE };
       const prompt = materialPrompt(homeDirectory, COMPUTER_ACTION_RISK, data);
+      const onReceipt = observeHostTextUsage(homeDirectory, hostTextOrigin(), COMPUTER_ACTION_RISK.prompt_id);
       const request: HostTextRequestOptions = {
         structured: { name: "desktop_action_risk", schema: RISK_VERDICT_SCHEMA },
         timeoutMs: "until-cancelled",
         maxOutputTokens: "model-window",
         signal,
         ...(beforeDispatch !== undefined ? { beforeDispatch } : {}),
+        ...(onReceipt ? { onReceipt } : {}),
       };
       const result = await generate(prompt.user, promptRequest(prompt, request));
       signal.throwIfAborted();

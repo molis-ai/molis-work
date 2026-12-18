@@ -177,7 +177,7 @@ test("settings documents use Codex title, card, and row rhythm instead of Linear
   // POLISH-29: the settings title is the 24px step, the same on every page; the text column is 760px with its left edge fixed.
   assert.match(settings, /h1 \{ margin: 0; font-size: 24px;/);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /:is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{[^}]*background: var\(--page\)/);
-  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{ box-shadow: none; \}/);
+  assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content \{ background: var\(--paper\); box-shadow: none; \}/);
   assert.match(PROJECT_SETTINGS_PAGE_STYLES, /html\[data-resolved-theme="dark"\] :is\(body\.project-preferences-page, \.settings-stage\) \.settings-content > :is\(\.settings-document, \.appearance-document\) \{ background: transparent; \}/);
   assert.match(settings, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);
   assert.match(workbench, /\.settings-content > :is\([^)]+\) \{[^}]*max-width: 760px;[^}]*margin-inline: 0;[^}]*background: transparent;/);

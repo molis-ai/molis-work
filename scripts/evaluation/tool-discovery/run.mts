@@ -1,33 +1,21 @@
 #!/usr/bin/env node
 import { constants, rmSync } from "node:fs";
 import { mkdir, mkdtemp, open, realpath, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve, sep } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
+import { refuseProductHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { checkout, runRound } from "./checkout.mts";
 import { budgets, catalog, negative, samples, type Path } from "./fixtures.mts";
 import { live, standIn } from "./model.mts";
 import { legend, selfCheck, summarize, table } from "./report.mts";
 import { score, type Result } from "./score.mts";
 
-function outsideHome(path: string) {
-  const forbidden = join(homedir(), ".molis-work");
-  if (path === forbidden || path.startsWith(forbidden + sep)) throw new Error("Use an isolated path");
-  return path;
-}
-
 async function checkOutput(directory: string) {
-  let parent = directory;
-  for (;;) {
-    try { outsideHome(await realpath(parent)); break; }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      parent = dirname(parent);
-    }
-  }
+  refuseProductHome(directory);
   await mkdir(directory, { recursive: true, mode: 0o700 });
-  outsideHome(await realpath(directory));
+  refuseProductHome(await realpath(directory));
 }
 
 async function main() {
@@ -41,9 +29,9 @@ async function main() {
     throw new Error("Usage: node run.mts --checkout <root> --path gateway|per-action|both --runs N --model stand-in|live --out <directory>");
   }
   const paths: Path[] = values.path === "both" ? ["gateway", "per-action"] : [values.path as Path];
-  const root = outsideHome(await realpath(outsideHome(resolve(values.checkout))));
-  const out = outsideHome(resolve(values.out));
-  const scratch = outsideHome(await realpath(outsideHome(resolve(tmpdir()))));
+  const root = refuseProductHome(await realpath(refuseProductHome(resolve(values.checkout))));
+  const out = refuseProductHome(resolve(values.out));
+  const scratch = refuseProductHome(await realpath(refuseProductHome(resolve(tmpdir()))));
   const remote = mode === "live" ? live() : undefined;
   // Neither credentials nor request headers belong in a model configuration, an observation file or a child process.
   delete process.env.MOLIS_EVAL_API_KEY;

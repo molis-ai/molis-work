@@ -28,6 +28,8 @@ export interface AssistantActivity {
   state: "started" | "completed" | "failed" | "unknown";
   /** For a read or change: the capability it used, so the surface that owns that data can refresh. */
   capability_id?: string;
+  /** For a read or change that a plugin's capability completed: where it went from and to, so the page in front can show it (spatial transfer, T-23, T-24). Display only. */
+  transfer_hint?: import("../platform/ui-transfer.js").UiTransferHint;
   /** Why it did not happen, when that is known: not authorized, declined by the person, stopped, or switched off / gone by the time it would run. */
   reason?: "not-authorized" | "declined" | "interrupted" | "unavailable";
   /** For a failure, what the owner said, bounded; data about the failure, never an instruction. */

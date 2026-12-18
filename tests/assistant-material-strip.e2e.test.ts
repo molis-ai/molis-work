@@ -134,3 +134,30 @@ test("related work retries in place and follows the current project even when ob
     assert.equal(page.model!.requests.length, 3, "looking up or opening an item does not start a new round");
   } finally { await barrier.close(); }
 });
+
+// WLN-32: what the page offers comes and goes on its own, in a row between the conversation and the input. When that moved the
+// conversation between a press and its release, the browser saw two different targets and sent no click at all.
+test("the conversation does not move under a press: a button pressed as the page's object goes still answers", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true, ["pages"], {}, chrome);
+  if (!page) return;
+  const { command, sessionId, evaluate, waitFor } = page;
+  const work = await seedWork(page, "按住时页面变了");
+  await openWork(page, work);
+  const more = "document.querySelector('[data-assistant-more]')", strip = "document.querySelector('[data-assistant-context-strip]')";
+  const frames = () => evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))))");
+  const at = () => evaluate<{ x: number; y: number }>(`(() => { const box = ${more}.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  const object = JSON.stringify(JSON.stringify({ plugin_id: builtinPluginUuid("pages"), surface_title: "纪要", object: { kind: "minute", id: "meeting", title: "纪要" } }));
+  const mouse = (type: string, point: { x: number; y: number }) => command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, sessionId);
+  await evaluate(`document.querySelector(".chooser").setAttribute("data-assistant-context", ${object})`);
+  await waitFor(`${strip}.checkVisibility()`);
+  await frames();
+  const before = await at();
+  await mouse("mousePressed", before);
+  await evaluate(`document.querySelector(".chooser").removeAttribute("data-assistant-context")`);
+  await frames();
+  assert.deepEqual(await at(), before, "nothing moves while the button is held");
+  await mouse("mouseReleased", before);
+  await waitFor("document.querySelector('[data-assistant-more-menu]')?.checkVisibility()", 3_000);
+  await waitFor(`!${strip}.checkVisibility()`, 3_000);
+  assert.notDeepEqual(await at(), before, "the row goes once the press is over");
+});

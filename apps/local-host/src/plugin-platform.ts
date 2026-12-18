@@ -1,9 +1,8 @@
-import { definitionOrigin, onPluginActivationRevoked, platformRefusal, pluginActivationOpen, pluginHoldsNow, pluginRefusalDoor, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { onPluginActivationRevoked, platformRefusal, pluginActivationOpen, pluginHoldsNow, pluginRefusalDoor, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hasIntegrationDeclarations } from "./integration-declarations.js";
 import { integrationRegistryFor } from "./integration-registry.js";
 import { installedIcons, installedLocalePacks } from "./installed-code-definition.js";
-import { buildRegistration } from "./plugin-registry.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
@@ -282,9 +281,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     // A closing platform offers nothing, and the stop that follows ends this start like any other.
     if (closed || !directoryHome || !hasIntegrationDeclarations(definition.manifest)) return;
     const registry = integrationRegistryFor(directoryHome);
-    const origin = definitionOrigin(definition);
     const reader = identity.localePacks(definition) ?? installedLocalePacks(definition);
-    const icons = installedIcons(definition) ?? buildRegistration(origin.manifest)?.iconDataUris;
+    const icons = installedIcons(definition);
     const { plugin_id, install_id, installation_generation } = activation;
     const current = () => {
       if (closed || !pluginActivationOpen(activation)) return null;

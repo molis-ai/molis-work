@@ -2,16 +2,20 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { sessionRef, workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { type AssistantSendInput, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendInput, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
+import { attentionChanged } from "../attention-changes.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
 import { handoffBlocked, roundLimit } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
 import { AssistantStepGate } from "./assistant-step-gate.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+
+/** Whose sessions the Assistant's works are: the owner its continuations are registered and asked for under. */
+const ASSISTANT_OWNER = { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
 
 const owner = (work: StoredWork) => workPartition(work);
 const RUNTIME = "prologue";
@@ -69,7 +73,11 @@ export class AssistantContinuations {
     if (this.stopped.signal.aborted) return;
     this.serving ??= this.ports.host().then(host => {
       if (this.stopped.signal.aborted) return;
-      this.withdraw_ = agentContinuationStarts(host).serveAssistant(request => this.startFor(request));
+      this.withdraw_ = agentContinuationStarts(host).serve(ASSISTANT_OWNER, request => {
+        // A wait is over: what the person's own pages show of it may have changed.
+        attentionChanged(null);
+        return this.startFor(request);
+      });
       this.starterFailures.worked("home");
     }).catch(error => { this.serving = undefined; this.starterFailures.failed("home", error); throw error; });
     void this.serving.then(() => this.takeUpWaiting()).catch(() => undefined);
@@ -263,9 +271,7 @@ export class AssistantContinuations {
   async takeUp(work: StoredWork): Promise<AgentContinuationStartAnswer | undefined> {
     const view = await this.view(work), next = view?.continuation;
     if (!view?.wait || !next || next.state !== "eligible" || !next.auto) return undefined;
-    // The Host asking itself: `startFor` finds the work by project and session and never reads `owner`, which names a plugin's
-    // installation only on a runtime's own ask.
-    return this.startFor({ runtime_id: RUNTIME, project_id: owner(work), session_id: work.session_id!, owner: { plugin_id: "", install_id: "" },
+    return this.startFor({ runtime_id: RUNTIME, project_id: owner(work), session_id: work.session_id!, owner: ASSISTANT_OWNER,
       request_key: next.request_key, wait_id: view.wait.wait_id, taskboard_id: next.taskboard_id, node_id: next.node_id });
   }
 

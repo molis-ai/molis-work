@@ -35,7 +35,7 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
 }
 
 /** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
-export type CapabilityTitles = Map<string, { title: string; provider: string }>;
+export type CapabilityTitles = Map<string, { title: string; provider: string; plugin_id?: string }>;
 export const activityLocale = (work: StoredWork) => JSON.stringify([workPartition(work), activeLocale()]);
 
 /** Scope display names to this language and exact installation. A plain id is sufficient only if unambiguous. */
@@ -47,7 +47,8 @@ export async function activityTitles(ports: AssistantServicePorts, work: StoredW
   catch (error) { hostLog.warn("assistant", "activity_words_unavailable", error); }
   const titles: CapabilityTitles = new Map(), seen = new Set<string>();
   for (const view of views) {
-    const words = { title: labels?.titles.get(view) ?? view.action.title, provider: labels?.providers.get(view) ?? view.provider.title };
+    const words = { title: labels?.titles.get(view) ?? view.action.title, provider: labels?.providers.get(view) ?? view.provider.title,
+      ...(view.provider.plugin_id ? { plugin_id: view.provider.plugin_id } : {}) };
     titles.set(actionKey(actionReference(view)), words);
     if (seen.has(view.capability_id)) titles.delete(view.capability_id);
     else titles.set(view.capability_id, words);
@@ -251,12 +252,15 @@ export function presentActivity(activity: readonly AgentToolActivity[], titles: 
     // itself failed. Only an actual tool error is a diagnostic in that case.
     const { detail, failure } = item.skill && !item.error_code ? {} : failedStep(item);
     const capability = isCapability && item.target ? { capability_id: item.target } : {};
+    // Where it went, for the page showing this conversation: read out of the plugin into it, or out of it into the plugin.
+    const plugin = named?.plugin_id && state === "completed" ? { kind: "plugin" as const, plugin_id: named.plugin_id } : undefined, here = { kind: "assistant-composer" as const };
+    const hint = plugin && verb === "read" ? { transfer_hint: { from: plugin, to: here } } : plugin && verb === "change" ? { transfer_hint: { from: here, to: plugin } } : {};
     // The folder has a one-turn receipt. It cannot be carried to a successor as a lasting decision.
     const answer = verb === "ask" && item.state === "completed" && !(item.answers?.length === 1 && item.answers[0]?.question_id === PROJECT_FOLDER_QUESTION)
       ? item.answers?.map(({ values }) => values.length === 1 ? values[0] : format.list.text([...values])).filter(Boolean).join("\n")
       : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
-    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...(named ? { provider: named.provider } : {}),
+    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...hint, ...(named ? { provider: named.provider } : {}),
       ...(item.skill ? { skill: item.skill } : {}), ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}),
       ...memoryActivityResult(item),
       ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];

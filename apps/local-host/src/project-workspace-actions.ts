@@ -9,7 +9,7 @@ import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDE
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MaterialOriginQuery, MaterialPin, RecentMaterial } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { MaterialRecentUses, type MaterialRecentCaller } from "@molis-ai/molis-work-module-projects";
+import { MaterialRecentUses, type MaterialRecentCaller } from "./material-recent.js";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { readMaterialOrigins } from "./material-origins.js";

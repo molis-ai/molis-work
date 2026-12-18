@@ -173,10 +173,32 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
       root.removeAttribute("data-assistant-context");
     }
   };
-  const labelCollapse = (key: string) => {
-    const collapse = q("[data-goal-collapse]");
-    collapse?.setAttribute("aria-label", globalThis.t.text(key));
-    return collapse;
+  // Where the open Goal goes back to, named on its back button: the view it was opened from, the archive or trash page it belongs to,
+  // or Goals itself when it came from elsewhere (the directory, Home, search, a link).
+  type Origin = "list" | "canvas" | "kanban" | "goals" | "archive" | "trash";
+  const ORIGIN_WORDS: Record<Origin, string> = {
+    list: "goals.workbench-stage.list", canvas: "goals.workbench-stage.canvas", kanban: "goals.workbench-stage.board",
+    goals: "goals.directory.name", archive: "goals.tree-ui.archive", trash: "goals.tree-ui.trash",
+  };
+  const isOrigin = (value: unknown): value is Origin => typeof value === "string" && Object.hasOwn(ORIGIN_WORDS, value);
+  let origin: Origin = collectionView ? (archiveView ? "archive" : "trash") : "list";
+  const openedFrom = (next: Origin) => {
+    origin = collectionView ? (archiveView ? "archive" : "trash") : next;
+    const place = globalThis.t.text(ORIGIN_WORDS[origin]);
+    const back = q("[data-goal-collapse]");
+    const label = back?.querySelector("[data-goal-back-label]");
+    if (label) label.textContent = place;
+    back?.setAttribute("aria-label", globalThis.t.text("goals.chrome.back-to", { place }));
+    back?.setAttribute("title", globalThis.t.text("goals.chrome.back-to", { place }));
+  };
+  const boardOrigin = (): Origin => {
+    const view = canvasShell?.dataset.boardView;
+    return view === "canvas" || view === "kanban" ? view : "list";
+  };
+  /** A Goal opened from what is on screen: the board names the way back; a Goal opened from inside another keeps the first one's. */
+  const openFromBoard = (goalId: string) => {
+    if (root.dataset.workspaceMode !== "focus" || (workSurface?.hidden ?? true)) openedFrom(boardOrigin());
+    return navigation.selectGoal(goalId);
   };
 
   const activateFocusSection = (trigger: Element | null | undefined) => {
@@ -227,6 +249,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     statuses: tree.getSelectedStatuses(),
     ...momentum.readMomentumState(),
     workspaceMode: root.dataset.workspaceMode || "graph",
+    origin,
     goalFactor: documentPane.querySelector<HTMLElement>('[data-goal-factor-tab][aria-selected="true"]')?.dataset.goalFactorTab || "relations",
     disclosures: [...document.querySelectorAll<HTMLDetailsElement>("[data-persist-open][open]")].map((item) => item.dataset.persistOpen),
   });
@@ -272,7 +295,12 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     } else {
       momentum.syncGoalWorkspace(mode, false);
       documentPane.hidden = false;
-      root.dataset.expanded = Boolean(page.selected) ? "true" : "false";
+      const open = mode === "focus" && Boolean(page.selected);
+      root.dataset.expanded = String(open);
+      if (workSurface) workSurface.hidden = !open;
+      treeScroll?.toggleAttribute("inert", open);
+      if (open) declareGoal(page.selected);
+      else declareGoal(null);
     }
     if (persist) queueSave();
   };
@@ -360,12 +388,23 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     updateRelationPreviews: relation.updateRelationPreviews,
     clearCollectionUiState: () => { try { sessionStorage.removeItem(storageKey()); } catch { /* ignore storage failure */ } },
     clearCurrentGoalUiState: () => { try { sessionStorage.removeItem(storageKey("current")); } catch { /* ignore storage failure */ } },
-    navigate,
+    navigate, showToast, showError,
+    restored: (goalId) => {
+      if (page.selected !== goalId) return;
+      // The Goal left this page's list: back to the list, with nothing selected that a refresh would follow away from here.
+      leaveDocument();
+      page.selected = "";
+      setWorkspaceMode("graph", false);
+      host.replaceOwnUrl?.(route(trashView ? "/trash" : localPathname()));
+      lastOwnPath = localPathname();
+      lastOwnHash = currentHash();
+      requestAnimationFrame(() => treeScroll?.focus({ preventScroll: true }));
+    },
   });
   const lifecycle = lifecycleClient({ route, showError, navigate });
   const momentum = momentumClient({
     workspace: root, documentCollection, readGoalView,
-    selectGoal: (goalId) => navigation.selectGoal(goalId),
+    selectGoal: (goalId) => openFromBoard(goalId),
     openFrame: (id) => frameContainer?.openFrame(id),
     applySelection: (id) => applySelection(id, false),
     isFrameTabActive: () => frameContainer?.isFrameTabActive() === true,
@@ -444,7 +483,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     },
   };
 
-  workFrame = workFrameClient({ documentPane, getSelected: () => page.selected, getState: () => page.state });
+  workFrame = workFrameClient({ documentPane });
   frameContainer = frameContainerClient({
     showToast,
     frameAssets: () => Promise.resolve(frameAssetService),
@@ -474,6 +513,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
   });
 
   const showGoalWork = (goalId: string, title?: string, restore?: SavedGoalUi, asTabItem = true): boolean => {
+    openedFrom(isOrigin(restore?.origin) ? restore.origin : "goals");
     listSelectSeq += 1;
     listSelectGoal = null;
     activeTabItemId = asTabItem ? goalId : null;
@@ -497,7 +537,6 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
       requestAnimationFrame(refresh.catchUp);
     }
     setWorkspaceMode("focus", false);
-    labelCollapse("goals.chrome.back-goal-canvas")?.setAttribute("title", globalThis.t.text("goals.chrome.back-goal-canvas"));
     return true;
   };
 
@@ -518,7 +557,6 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     declareGoal(null);
     frameContainer?.releaseFrame();
     if (workSurface) workSurface.hidden = true;
-    labelCollapse("goals.page-client.collapse-goal-return-canvas");
     if (boardViewChoice === "list") frameContainer?.showList();
     else if (boardViewChoice === "canvas") frameContainer?.showCanvas();
     else if (boardViewChoice === "kanban") frameContainer?.showKanban();
@@ -588,11 +626,58 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
     if (relationSubmit) await relationSubmit;
   }, { signal });
   let pendingListSelect: string | null = null;
+  // The second click of a double click on a list row lands on the Goal its first click just opened: it opens the Goal's frame, as a
+  // double click on the row always has, and never presses whatever of the Goal lies under the pointer.
+  let listOpenedAt = 0;
+  workSurface?.addEventListener("click", (event) => {
+    if (Number(event.detail) < 2 || !listSelectGoal || performance.now() - listOpenedAt > 600) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const goalId = listSelectGoal;
+    listSelectGoal = null;
+    listSelectSeq += 1;
+    if (!activeTabItemId && root.dataset.workspaceMode === "focus") {
+      showBoard();
+      saveUiState();
+    }
+    frameContainer?.openFrame(goalId);
+  }, { capture: true, signal });
   document.addEventListener("click", (event) => {
     const target = elementOf(event);
     if (!target) return;
     if (target.closest("[data-goal-collapse]")) {
-      if (activeTabItemId) host.setItemView?.(undefined);
+      // A Goal in a tab of its own, opened from elsewhere, goes back to Goals' own page; anywhere else the Goal folds away over the
+      // view it was opened from, which kept its place.
+      if (activeTabItemId && origin === "goals") {
+        host.openPlugin(GOALS_PLUGIN_ID);
+        return;
+      }
+      const inItemTab = Boolean(activeTabItemId);
+      // Folded away in a tab of its own, the Goal leaves that tab showing the list it went back to, to open another from.
+      activeTabItemId = null;
+      momentum.collapse();
+      if (collectionView && !inItemTab) {
+        // The archive and trash pages go back to their list, and their address with them.
+        host.replaceOwnUrl?.(route(trashView ? "/trash" : "/archive"));
+        lastOwnPath = localPathname();
+        lastOwnHash = currentHash();
+      }
+      return;
+    }
+    // The Goal this one is part of, and the Goals part of it: the same page shows that Goal, and the way back stays where it was.
+    const place = target.closest<HTMLElement>("[data-goal-open]");
+    if (place) {
+      event.preventDefault();
+      const goalId = place.dataset.goalOpen || "";
+      if (event.metaKey || event.ctrlKey) host.openBeside(GOALS_PLUGIN_ID, goalId, tabTitle(titleForGoal(goalId)));
+      else if (goalId) void navigation.selectGoal(goalId);
+      return;
+    }
+    const frameAction = target.closest<HTMLElement>("[data-goal-open-frame]");
+    if (frameAction) {
+      const menu = frameAction.closest<HTMLDetailsElement>("details");
+      if (menu) menu.open = false;
+      frameContainer?.openFrame(frameAction.dataset.goalOpenFrame || "");
       return;
     }
     const copyTrigger = target.closest<HTMLElement>("[data-copy-value]");
@@ -665,7 +750,8 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
             if (pendingListSelect !== goalId || seq !== listSelectSeq) return;
             pendingListSelect = null;
             listSelectGoal = fromBoard ? goalId : null;
-            void navigation.selectGoal(goalId);
+            listOpenedAt = fromBoard ? performance.now() : 0;
+            void openFromBoard(goalId);
           });
         }
         return;
@@ -745,8 +831,9 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
         navigateToGoal(detail.itemId);
         return;
       }
-      if (detail.view === "work") showGoalWork(detail.itemId, undefined, restoredFocus);
-      else showGoalFrameView(detail.itemId);
+      // A Goal opened from elsewhere (the directory, Home, search) is its detail; its work frame is asked for by name.
+      if (detail.view === "frame") showGoalFrameView(detail.itemId);
+      else showGoalWork(detail.itemId, undefined, restoredFocus);
       return;
     }
     const explicitBoardView = detail.view === "list" || detail.view === "canvas" || detail.view === "kanban";
@@ -767,7 +854,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
       if (!item) return false;
       const inWork = root.dataset.workspaceMode === "focus";
       if (request.reason === "restore" && (activeTabItemId || inWork) && page.selected !== goalId) return false;
-      if (!inWork || page.selected !== goalId) showGoalFrameView(goalId, item.goal.title);
+      if (!inWork || page.selected !== goalId) showGoalWork(goalId, item.goal.title);
       let selection = listSelectSeq;
       const current = () => !recordSignal.aborted && selection === listSelectSeq && page.selected === goalId;
       if (loadingGoal && (!await loadingGoal.read || !current())) return false;
@@ -840,11 +927,7 @@ export default function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDi
   if (initialHashTarget) revealDeepLinkFromId(initialHashTarget);
 
   if (directGoalRequested && page.selected) {
-    if (restoredFocus) showGoalWork(page.selected, undefined, restoredFocus, false);
-    else showGoalFrameView(page.selected);
-  } else if (collectionView && page.selected) {
-    declareGoal(page.selected);
-    applySelection(page.selected, false);
+    showGoalWork(page.selected, undefined, restoredFocus, !restoredFocus);
   } else if (restoredFocus && page.selected) {
     showGoalWork(page.selected, undefined, restoredFocus, false);
   } else {

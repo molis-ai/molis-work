@@ -8,7 +8,7 @@
 
 **构建登记。** 每个内置插件包在 `src/registration.ts` 导出 `registration`，由包的 `./registration` 暴露。每项登记包含 `manifest`、`create`、`package_name` 和 `factory_export`。工厂从 `src/plugin.ts` 导出。一个包提供多个插件时，按顺序导出登记数组，构建把每项的 Manifest 传给工厂。各插件有各自的语言文件时，登记项用 `readLocale` 读取，见[服务插件目录](../../plugins/official-integrations/catalog/src/registration.ts)。
 
-`scripts/build-builtin-plugins.mjs` 从工作区插件包读取登记，为每个 UUID 写入隔离入口和静态资料。宿主的 [plugin-registry.ts](../../apps/local-host/src/plugin-registry.ts) 读取 `dist/builtin-plugins/catalog.json`，检查重复 UUID、平台保留标识和指向构建外插件的 `enable_with` 依赖。读取目录无需执行插件代码。
+`scripts/build-builtin-plugins.mjs` 从工作区插件包读取登记，把每个插件打成和外装相同的标准代码包（`manifest.json`、`index.mjs`、可选的 `client.mjs`、语言文件、提示词与方法正文、图标），用宿主自己的包检查核过，按包摘要展开在 `dist/preinstalled-plugins/<plugin_uuid>/<包摘要>/`，并写一份预装清单 `preinstalled.json`。所以内置插件的 Manifest 和外装包一样：入口写 `./index.mjs`，方法与技能写明正文路径（`skillBodyPath`）。宿主的 [plugin-registry.ts](../../apps/local-host/src/plugin-registry.ts) 读取预装清单，检查重复 UUID、平台保留标识和指向构建外插件的 `enable_with` 依赖。读取清单无需打开包，也不执行插件代码。
 
 **工作台页面。** `plugins/native` 下的包在 `package.json` 的 `molis-work` 块声明 `"registration": "./registration"`，在登记文件同时导出 [`workbench: PluginWorkbenchRegistration`](../../packages/contracts/src/platform/plugin-registration.ts)。`contributions` 和 `start()` 的 `views` 共用页面声明。按需提供帧内 `stylesheet`，用 `clientFactory: new URL("./client.mjs", import.meta.url)` 指向打包后的页面模块，见 [Feed 登记](../../plugins/native/feed/src/registration.ts)。`workbench.order` 只控制资源顺序。运行 `node scripts/generate-plugin-registry.mjs` 生成工作台和宿主的页面插件登记及依赖，再运行 `pnpm install`。`pnpm health:check` 检查生成结果。工作台用宿主提供的 `shown_plugins` 组织导航，插件在自己的隔离框中绘制页面，详见[宿主接入](../../skills/molis-plugin-dev/host.md)。
 
@@ -1210,7 +1210,7 @@ Draw it with the SDK rather than by hand. Both helpers below come from `@molis-a
   - A task that waits, failed, is held, is being checked or was skipped says so in one word.
   - The board carries no totals, results or buttons.
 
-Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round and the commands it ran, and these identify its record:
+Only a task's `title` is the AI's words (`title_from`); everything else is what the Host observed. A field the board lacks is left out, never guessed. Do not ask the model to fill the board in. A running task's `attempt` names the session, the round, the commands it ran and the files it wrote (`checkpoints`, each the checkpoint a write was recorded under; the round's `turn_changes` give the path and digest), all from the runtime's own receipts, and these identify its record:
 - **A conversation:** open it with `createSubtaskConversation`, in a tab of the conversation it belongs to. Pass `input: "bar"` so the workbench's one input speaks to it while that tab is open.
 - **A script:** read its commands through `AgentBackgroundCapability`.
 

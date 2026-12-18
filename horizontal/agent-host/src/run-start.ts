@@ -55,7 +55,7 @@ export interface PromptAuthority extends Pick<AgentStartAuthority, "manifest" | 
   follows?: ReadonlySet<string>;
 }
 
-/** A prompt the Agent sends on the side of its rounds (compaction, the ending review). */
+/** A prompt the Agent sends on the side of its rounds (compaction). */
 function declaredSidePrompt(authority: PromptAuthority, promptId: string | undefined): AgentPromptText | undefined {
   const prompt = promptId === undefined ? undefined : authority.prompts?.find(item => item.prompt_id === promptId);
   return prompt?.body.trim() ? { ...prompt } : undefined;
@@ -91,7 +91,7 @@ export function composeRolePrompts(
   const available = authority.prompts ?? [];
   const named = role.prompts;
   const own = named === undefined
-    ? available.filter((prompt) => prompt.prompt_id !== authority.manifest.compaction?.prompt_id && prompt.prompt_id !== authority.manifest.ending_review?.prompt_id)
+    ? available.filter((prompt) => prompt.prompt_id !== authority.manifest.compaction?.prompt_id)
     : named.flatMap((promptId) => {
       const found = available.find((prompt) => prompt.prompt_id === promptId);
       return found === undefined ? [] : [found];
@@ -413,8 +413,8 @@ export async function frozenMcp(request: AgentStartRequest, execution: AgentRole
   return { mcp, sources };
 }
 
-/** The prompts sent beside the round — context compaction and the ending review — as the manifest names them. */
-export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: PromptAuthority) {
+/** The compaction prompt, sent beside the round, as the manifest names it. */
+export function frozenCompaction(adapter: AgentRuntimeAdapter, authority: PromptAuthority) {
   let compaction: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number } | undefined;
   const declaredCompaction = authority.manifest.compaction;
   if (declaredCompaction && adapter.descriptor.capabilities.compaction !== "unsupported") {
@@ -430,9 +430,7 @@ export function frozenSidePrompts(adapter: AgentRuntimeAdapter, authority: Promp
       ...(declaredCompaction.window_ratio !== undefined ? { window_ratio: declaredCompaction.window_ratio } : {}),
     };
   }
-  const endingReview = declaredSidePrompt(authority, authority.manifest.ending_review?.prompt_id);
-  if (authority.manifest.ending_review && !endingReview) throw agentErrors.capability_unavailable("Ending review declaration lacks a body", { key: "common.error.invalid" });
-  return { compaction, endingReview };
+  return compaction;
 }
 
 /**

@@ -22,7 +22,7 @@ import { createRequire } from "node:module";
 import { AgentHost, AgentReviewQueue, PARKED_ANSWER, createPrologueNodeAdapter, waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { CONVERSATION_CHILD_HOST_TOOLS, CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentConversationBoardView, AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
@@ -485,6 +485,8 @@ test("subtask original requests deliver once, continue the same child and surviv
       ["notice", "", "subagent-input"], ["notice", "Ordinary peer text", undefined],
       ...Array.from({ length: 6 }, () => ["notice", "", "peer-update"]),
     ], "each historical attempt keeps its own summary; incomplete and foreign facts cannot expose model protocol");
+    assert.deepEqual(parentView.turns.slice(1, 1 + displayEnvelopes.length).flatMap((turn, index) => turn.self_update ? [displayEnvelopes[index]!.ref] : []),
+      [malformed[1]!.ref], "only an authenticated update from the same session is eligible for grouping with its automatic opening");
     await f.adapter.close();
     const changedRuntime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const changedSession = await changedRuntime.sessions.open(childSession.ref); assert.ok(changedSession);
@@ -612,13 +614,17 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
   let childCalls = 0, parentCalls = 0;
   let allowed = new Set<string>();
   let withdrawAtAcceptance = false, acceptanceChecks = 0;
-  const f = await fixture(body => {
+  const ask = Promise.withResolvers<void>();
+  const f = await fixture(async body => {
     if (userTexts(body).includes("Dispatch the question child.")) {
       if (++parentCalls > 1) return reply(undefined, "Parent finished.");
       const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
       return reply({ name: "dispatch-subagent", input: { instruction: "SAI_QUESTION_CHILD: ask the original duration question.", tools: [], character, idempotencyKey: "question-child", background: true, ...(separate ? { workspace: "original-tree" } : {}) } });
     }
-    if (++childCalls === 1) return reply({ name: "ask-user", input: { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
+    if (++childCalls === 1) {
+      await ask.promise;
+      return reply({ name: "ask-user", input: { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
+    }
     assert.match(JSON.stringify(body.messages), /45/u, "the actual child model consumes the original answer");
     if (parked && childCalls === 2) return reply({ name: "read", input: { path: "placement.txt" } });
     if (parked) assert.match(JSON.stringify(body.messages), separate ? /MOLIS_ORIGINAL_CHILD_TREE/ : /MOLIS_ORIGINAL_OUTPUT/);
@@ -654,21 +660,46 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch the question child.", ...(separate ? { subagent_workspaces: [tree] } : {}) },
       { manifest, prompts: codingPrompts, authorizedDirectories: [output], ...(separate ? { worktrees: async () => [{ worktree_id: tree.worktree_id, canonical_path: worktree }] } : {}) });
     const port = () => f.adapter.subagents!;
-    await f.until(async () => { const [one] = await port().list(parent.ref); return !!one && (await port().conversation!(parent.ref, one.subagent_id)).questions.length === 1; });
+    await f.until(() => childCalls === 1);
     const [child] = await port().list(parent.ref); assert.ok(child?.child_run); assert.equal(child.workspace_path, childPath);
+    const ownerSession = { runtime_id: "prologue", session_id: parent.ref.session_id };
+    const task = (snapshot: AgentConversationBoardView) => snapshot.tasks.find(one => one.id === child.node_id);
+    const seen: string[] = [], errors: unknown[] = [];
+    const observe = () => f.adapter.conversationBoard!.observe(ownerSession, snapshot => { seen.push(task(snapshot)?.state ?? "gone"); }, error => errors.push(error));
+    let stop = observe();
+    t.after(() => stop());
+    await f.until(() => seen.at(-1) === "running");
+    ask.resolve();
+    await f.until(async () => (await port().conversation!(parent.ref, child.subagent_id)).questions.length === 1);
     await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");
     const beforeParent = parentCalls;
-    if (parked) await f.reopen();
+    await f.until(() => seen.at(-1) === "waiting");
+    if (parked) {
+      stop();
+      await f.reopen();
+      seen.length = 0;
+      stop = observe();
+      await f.until(() => seen.length > 0);
+      assert.equal(seen[0], "waiting");
+    }
     const view = await port().conversation!(parent.ref, child.subagent_id), question = view.questions[0]!;
     assert.equal(question.questions?.[0]?.prompt, "时长"); assert.equal(question.questions?.[0]?.type, "number");
     assert.equal(question.answerable, true); assert.equal(question.parked, parked ? true : undefined);
     const control: AgentSubagentControl = { actor_id: owner.actor_id, execution: {} };
+    const board = f.adapter.conversationBoard!;
+    const initial = task(await board.read(ownerSession));
+    assert.equal(initial?.state, "waiting", `the original question is open on the child's own attempt: ${JSON.stringify(initial)}`);
+    const beforeAnswer = seen.length - 1;
     const answer: AgentSubagentCommand = { kind: "answer", request_id: "duration-answer", child_run: child.child_run, pending_id: question.pending_id, pending_revision: question.pending_revision!, answers: [{ question: 0, value: 45 }] };
     const invalid = await port().command!(parent.ref, child.subagent_id, { ...answer, request_id: "invalid-duration", answers: [{ question: 0, value: 1 }] }, control);
     assert.equal(invalid.state, "not-applied"); assert.equal((await port().conversation!(parent.ref, child.subagent_id)).questions.length, 1);
     const wrong = await port().command!(parent.ref, child.subagent_id, { ...answer, request_id: "wrong-pending", pending_id: "foreign" }, control);
     assert.equal(wrong.state, "not-applied");
+    assert.ok(seen.slice(beforeAnswer).every(state => state === "waiting"), "invalid and foreign answers leave the original question open");
     const accepted = await port().command!(parent.ref, child.subagent_id, answer, control);
+    await f.until(() => seen.at(-1) !== "waiting");
+    assert.deepEqual(errors, []);
+    assert.notEqual(task(await board.read(ownerSession))?.state, "waiting");
     assert.equal(accepted.state, "applied"); assert.ok(accepted.state === "applied"); assert.equal(accepted.answer_delivery, parked ? "queued" : "delivered");
     assert.deepEqual(await port().command!(parent.ref, child.subagent_id, answer, control), accepted);
     await assert.rejects(port().command!(parent.ref, child.subagent_id, { ...answer, answers: [{ question: 0, value: 60 }] }, control), { code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
@@ -743,7 +774,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     assert.deepEqual(candidateRuns, resumed?.state === "applied" ? [child.child_run.run_id, resumed.run.run_id] : [child.child_run.run_id]);
     assert.deepEqual(port().resultCandidates!(new Set(["outside-parent-session"])), []);
     assert.equal(childCalls, expectedChildCalls); assert.equal(parentCalls, beforeParent);
-  } finally { await f.close(); }
+  } finally { ask.resolve(); await f.close(); }
 });
 
 // SAI-09 and B59-FIX-03: stop, read and continue one sibling through the public Agent Host adapter.

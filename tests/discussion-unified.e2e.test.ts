@@ -55,6 +55,40 @@ async function returnToBottom(page: Awaited<ReturnType<typeof discussion>>) {
   }
 }
 
+test("CUI-11: a file beside a folded discussion does not acknowledge messages the person could not see", { timeout: 90_000 }, async t => {
+  const page = await discussion(t);
+  // Leave room for both blocks. In a short window opening Files can already fold the discussion.
+  await page.command("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, mobile: false, deviceScaleFactor: 1 });
+  await page.evaluate(`(async () => {
+    const {message} = await imRequest(roomPath + '/messages', {body:{client_id:crypto.randomUUID(), body:'Arrived during reading'}});
+    globalThis.sourceId = message.id;
+    document.dispatchEvent(new CustomEvent('molis:side-open', {detail: {tab:'files'}}));
+    const started = Promise.withResolvers();
+    globalThis.hold = Promise.withResolvers();
+    globalThis.acknowledged = [];
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (path === roomPath + '/read' && options?.body) acknowledged.push(options.body.message_id);
+      const value = await imRequest(path, options);
+      if (path.startsWith(roomPath + '/messages?')) {
+        started.resolve();
+        await hold.promise;
+      }
+      return value;
+    }, imRequest);
+    globalThis.loadingRoom = molisWorkDiscussion.openInSide();
+    await started.promise;
+  })()`);
+  const toggle = "[data-side-block=discussion] [data-side-fold]";
+  await page.wait("document.querySelector('[data-side-block=files]:not([data-folded])')?.checkVisibility() && document.querySelector('[data-discussion-dock]').checkVisibility()");
+  await page.click(toggle);
+  await page.wait("document.querySelector('[data-side-block=files]').checkVisibility() && !document.querySelector('[data-discussion-dock]').checkVisibility()");
+  await page.evaluate("hold.resolve(); loadingRoom");
+  assert.deepEqual(await page.evaluate("acknowledged"), []);
+  await page.click(toggle);
+  await page.wait("document.querySelector('[data-discussion-dock]').checkVisibility() && acknowledged.length === 1");
+  assert.deepEqual(await page.evaluate("acknowledged"), [await page.evaluate("sourceId")]);
+});
+
 test("Bottom composer flushes an immediate edit to the topic it left, preserving both drafts", { timeout: 60_000 }, async t => {
   const page = await discussion(t);
   await page.evaluate(`(async () => {

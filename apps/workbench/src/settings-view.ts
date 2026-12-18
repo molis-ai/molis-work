@@ -96,17 +96,34 @@ export interface DynamicPluginSettingsNavItem {
   readonly manifest_digest?: string;
 }
 
+type SettingsFrame = {
+  surface: import("./plugin-frame.js").FrameSurface & { mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount };
+} & ({ source: import("./plugin-frame.js").FramePageSource }
+  | { platform: Omit<import("@molis-ai/molis-work-contracts/platform/ui").SettingsPageModel, "primitives"> });
+
+export type SettingsNotice = { plugin_id: string; label: string } & (
+  | { state: "enable"; project_id: string; revision: string }
+  | { state: "blocked" | "failed" | "disabled"; code?: string | null }
+);
+
 export interface MolisWorkSettingsView {
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
   capabilities?: import("./settings-capability-library.js").CapabilitiesView;
   functions_settings?: Omit<import("./judgment-rules/settings-ui.js").FunctionsSettingsUiModel, "primitives">;
-  plugin_settings_html?: string;
-  /** Settings sections declared dynamically by running third-party / installed plugins (`settings_entries`). */
+  characters?: Omit<import("./characters/ui.js").CharactersUiModel, "primitives">;
+  settings_frame?: SettingsFrame;
+  settings_notice?: SettingsNotice;
+  /** Settings views and forms declared by installed plugins. */
   dynamic_plugin_settings?: readonly DynamicPluginSettingsNavItem[];
   model_settings?: Omit<ModelSettingsModel, "primitives">;
   context_project?: WebProjectNavigation | null;
   show_project_approval_rules?: boolean;
+  /** 评测: the reply the page opens to make a question of, as `project:work:run` (63-2b). */
+  evaluation_draft?: string;
+  /** 评测: the text models a round can use, the Assistant's own first. */
+  /** The text models a round can be done with; `default`: the one the Assistant uses when none is named. */
+  evaluation_models?: readonly { readonly provider_id: string; readonly provider_name: string; readonly model_id: string; readonly default?: boolean }[];
   /** Project plugins enabled for the settings context. */
   enabled_plugins?: readonly string[];
   /** The plugins this Home and the context project run, then the market's; a page that points at a plugin finds it here. */

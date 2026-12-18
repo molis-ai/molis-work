@@ -15,7 +15,6 @@ const PROMPT_TITLES = {
   "assistant-base": "workbench.agent-assistant-prompt.assistant-base.title",
   "assistant-compaction": "workbench.agent-assistant-prompt.assistant-compaction.title",
   "assistant-delegated": "workbench.agent-assistant-prompt.assistant-delegated.title",
-  "assistant-ending-review": "workbench.agent-assistant-prompt.assistant-ending-review.title",
   "assistant-thread": "workbench.agent-assistant-prompt.assistant-thread.title",
   "assistant-work": "workbench.agent-assistant-prompt.assistant-work.title",
 } as const;
@@ -28,9 +27,8 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
   prompt("assistant-base", { layer: "base" }),
   prompt("assistant-work"),
   prompt("assistant-delegated"),
-  // The working snapshot and ending review are internal to the round.
+  // The working snapshot is internal to the round.
   prompt("assistant-compaction", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-compaction.purpose" } }),
-  prompt("assistant-ending-review", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-ending-review.purpose" } }),
 ];
 
 /**
@@ -44,7 +42,6 @@ export const ASSISTANT_AGENT: AgentManifest = {
   // (25–33k with its capability lookups) paid for a compaction it did not need.
   // 48,000 is 40% of the runtime's default window; a model whose window is filled in is compacted at 40% of that.
   compaction: { prompt_id: "assistant-compaction", above_tokens: 48_000, window_ratio: 0.4 },
-  ending_review: { prompt_id: "assistant-ending-review" },
   roles: [{ role_id: "thread-reply", name: "评论中的个人助理", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
     // Only the person's selected round has a root. File changes require individual approval, commands stay out.
     role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", execution: "operate",

@@ -20,6 +20,8 @@
 
 ## 1. 待你验收
 
+第 91-3 批个人助理待一骏实机体验。用中文、日文输入法在桌面端选词、换行、发送和补话，在触屏上展开过程、核对原文再回来。离开长任务后重开，不展开详情，五秒内判断成果、进展、异常和待决定事项。见[对话验收 CUI-17～19、23](conversation-execution-ui/spec.md#run-and-material-acceptance)。
+
 第 44C 批的置物架真机、服务卡、Google Docs 导入顺序和组件板由一骏体验后逐项登记。[BL-b44c-acceptance](backlog/BL-b44c-acceptance.md)
 
 第 111 批的个人空间、发布与引用、随手记、市场分组和存储占用待一骏在真实界面试用。[BL-b111-3a-acceptance](backlog/BL-b111-3a-acceptance.md)
@@ -56,6 +58,8 @@
 
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）与 [BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）；原 `BL-post113-platform-plugin-names-and-reload-cleanup` 经实测已满足并移入[移除记录](../docs/backlog-removed.md)。
 
+第 `91B-1` 批（工作台整体设计落地）合入后登记的三项交接余项见 [BL-b91b1-characters-edit-permission-actions](backlog/BL-b91b1-characters-edit-permission-actions.md)（Characters「谁能修改」单角色编辑权后端查询/授权/撤权动作）、[BL-b91b1-side-files-binary-original-export](backlog/BL-b91b1-side-files-binary-original-export.md)（侧栏文件截断二进制原件宿主受控下载/系统打开动作）与 [BL-b91b1-sessions-workbench-organize-entry](backlog/BL-b91b1-sessions-workbench-organize-entry.md)（Sessions 工作台内「开始整理」入口）。
+
 ### 状态与状态机
 
 
@@ -78,7 +82,7 @@
 
 ### 首屏加载与资源
 
-数字来自[字体皮肤语言的首屏实测与资源预算方案](font-and-skin-system/resource-budget.md)。第一屏总字节门禁已随第 16 批 #2031 合入（`scripts/gates/first-screen.mjs`、`tooling/gates/first-screen.json`、CI 的 First-screen budgets）；后续改动在这项检查里看数字变化，排期由碰到这块的批次主会话定。
+历史数据见[字体皮肤语言的首屏实测与资源预算方案](font-and-skin-system/resource-budget.md)。第 113-2 批起，页面资源和首屏字节改为[按需实测](../docs/cli-and-development.md#首屏字节)。涉及首屏加载的改动按浏览器实际请求核对清单，分别记录冷启动和再次打开时的字节数。
 
 
 ### Prologue 上游

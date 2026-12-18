@@ -255,6 +255,14 @@ export class WorkDelegationStore {
       if (receipts.length) await this.#cancellations.settle(key); return value;
     });
   }
+  /** A stop can lose its caller between the synchronous fence and the
+   * durable ending. Only a fresh, authorized control for this exact lifetime
+   * can complete it. Never treat a merely open or reopened grant as blocked. */
+  blockedEnd(subject: AgentDelegationSubject) {
+    const key = workDelegationKey(subject), current = this.#states.get(key);
+    if (!this.#blocked.has(key) || !current || current.lifecycle === "ended") return;
+    return { epoch: current.epoch, lifecycle: current.lifecycle };
+  }
   cancellationPending(subject: AgentDelegationSubject): boolean { return this.#cancellations.pending(workDelegationKey(subject)); }
   async settle(subject: AgentDelegationSubject, request?: { token: WorkDelegationChange; control: ReviewDecisionControl }): Promise<AgentDelegationState | undefined> {
     if (this.#closed) throw agentErrors.delegation_ended("Delegation service is closed", { key: "common.error.forbidden" });

@@ -785,6 +785,292 @@ test("S-30 RAC-2801 RAC-2802: native search from the nested Issue composer rejec
   assert.deepEqual(dispatchedKeys, [], "all invisible, inactive, closed, disconnected, wrong-origin, or foreign senders are refused");
 });
 
+test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord enforce visibility and non-inert", () => {
+  const localeFile = new URL("../apps/workbench/resources/locales/zh.json", import.meta.url);
+  const pack = parseLocalePack(readFileSync(localeFile, "utf8"), { file: localeFile.pathname, owner: WORKBENCH_TEXT_OWNER });
+  assert.ok(pack.ok);
+  const uninstall = installTextForTest({ locale: "zh", packs: [pack.value] });
+  try {
+    type MockEl = {
+      attrs: Record<string, string>;
+      dataset: Record<string, string>;
+      style: Record<string, string> & { setProperty(k: string, v: string): void };
+      classList: { add(...c: string[]): void; remove(...c: string[]): void; toggle(c: string, force?: boolean): void; contains(c: string): boolean };
+      hidden: boolean;
+      inert: boolean;
+      isConnected: boolean;
+      tabIndex: number;
+      id: string;
+      className: string;
+      textContent: string;
+      title: string;
+      parentElement: MockEl | null;
+      children: MockEl[];
+      firstElementChild: MockEl | null;
+      nextElementSibling: MockEl | null;
+      contentWindow?: Record<string, unknown>;
+      listeners: Record<string, Array<(event: unknown) => void>>;
+      setAttribute(k: string, v: unknown): void;
+      getAttribute(k: string): string | null;
+      hasAttribute(k: string): boolean;
+      removeAttribute(k: string): void;
+      toggleAttribute(k: string, force?: boolean): boolean;
+      addEventListener(type: string, fn: (event: unknown) => void): void;
+      append(...nodes: MockEl[]): void;
+      after(...nodes: MockEl[]): void;
+      insertBefore(node: MockEl, before: MockEl | null): MockEl;
+      replaceChildren(...nodes: MockEl[]): void;
+      remove(): void;
+      focus(): void;
+      matches(sel: string): boolean;
+      closest(sel: string): MockEl | null;
+      querySelector(sel: string): MockEl | null;
+      querySelectorAll(sel: string): MockEl[];
+      contains(node: unknown): boolean;
+      getBoundingClientRect(): { left: number; top: number; right: number; bottom: number; width: number; height: number };
+      checkVisibility(opts?: { checkVisibilityCSS?: boolean }): boolean;
+      hidePopover(): void;
+      showPopover(): void;
+    };
+    const syncSiblings = (parent: MockEl) => {
+      parent.firstElementChild = parent.children[0] ?? null;
+      for (let i = 0; i < parent.children.length; i += 1) {
+        parent.children[i]!.nextElementSibling = parent.children[i + 1] ?? null;
+      }
+    };
+    const makeEl = (overrides: Partial<MockEl> = {}): MockEl => {
+      const classes = new Set<string>();
+      const el: MockEl = {
+        attrs: {}, dataset: {},
+        style: Object.assign({} as Record<string, string>, { setProperty(this: Record<string, string>, k: string, v: string) { this[k] = v; } }),
+        classList: { add(...c) { c.forEach(x => classes.add(x)); }, remove(...c) { c.forEach(x => classes.delete(x)); }, toggle(c, force) { if (force ?? !classes.has(c)) classes.add(c); else classes.delete(c); }, contains(c) { return classes.has(c); } },
+        hidden: false, inert: false, isConnected: true, tabIndex: 0, id: "", className: "", textContent: "", title: "",
+        parentElement: null, children: [], firstElementChild: null, nextElementSibling: null, listeners: {},
+        setAttribute(k, v) { el.attrs[k] = String(v); },
+        getAttribute(k) { return Object.hasOwn(el.attrs, k) ? el.attrs[k]! : null; },
+        hasAttribute(k) { return Object.hasOwn(el.attrs, k); },
+        removeAttribute(k) { delete el.attrs[k]; },
+        toggleAttribute(k, force) { const on = force ?? !Object.hasOwn(el.attrs, k); if (on) el.attrs[k] = ""; else delete el.attrs[k]; return on; },
+        addEventListener(type, fn) { (el.listeners[type] ||= []).push(fn); },
+        append(...nodes) {
+          for (const n of nodes) if (n && typeof n === "object") { n.parentElement = el; el.children.push(n); }
+          syncSiblings(el);
+        },
+        after() {},
+        insertBefore(node, before) {
+          el.children = el.children.filter(c => c !== node);
+          const at = before ? el.children.indexOf(before) : -1;
+          node.parentElement = el;
+          if (at >= 0) el.children.splice(at, 0, node);
+          else el.children.push(node);
+          syncSiblings(el);
+          return node;
+        },
+        replaceChildren(...nodes) { el.children = []; el.append(...nodes); },
+        remove() { el.isConnected = false; if (el.parentElement) { el.parentElement.children = el.parentElement.children.filter(c => c !== el); syncSiblings(el.parentElement); } },
+        focus() {},
+        matches() { return false; },
+        closest(sel) {
+          for (let cur: MockEl | null = el; cur; cur = cur.parentElement) {
+            if (sel === "[data-side-block]" && "sideBlock" in cur.dataset) return cur;
+            if (sel === "[data-side-fold]" && "sideFold" in cur.dataset) return cur;
+            if (sel === "[inert]" && cur.inert) return cur;
+            if (sel === "[data-side-body]" && "sideBody" in cur.dataset) return cur;
+            if (sel === "[hidden]" && cur.hidden) return cur;
+          }
+          return null;
+        },
+        querySelector() { return null; },
+        querySelectorAll() { return []; },
+        contains(node) { return node === el || el.children.some(c => c.contains(node)); },
+        getBoundingClientRect() { return { left: 0, top: 0, right: 360, bottom: 800, width: 360, height: 800 }; },
+        checkVisibility() { return el.isConnected && !el.hidden && el.style.visibility !== "hidden" && !el.closest("[hidden]") && !el.closest("[data-side-block]")?.hasAttribute("data-folded"); },
+        hidePopover() {}, showPopover() {},
+        ...overrides,
+      };
+      return el;
+    };
+
+    const issuesView = `${builtinPluginUuid("issues")}/capture`;
+    const keyA = `plugin:${issuesView}`;
+    const keyB = "browser";
+    const makeBlock = (key: string, sideKeys?: string) => {
+      const tool = makeEl({ dataset: { sideTool: key, sidePlugin: key.startsWith("plugin:") ? key.slice(7) : "", ...(sideKeys ? { sideKeys } : {}) } });
+      const block = makeEl({ dataset: { sideBlock: key }, hidden: true });
+      const fold = makeEl({ dataset: { sideFold: "" } });
+      const body = makeEl({ dataset: { sideBody: key } });
+      const frame = makeEl({ dataset: { sideFrame: "" }, contentWindow: { name: key, postMessage() {} } });
+      body.append(frame);
+      block.append(fold, body);
+      block.querySelector = sel => sel === "[data-side-fold]" ? fold : sel === "iframe[data-side-frame]" ? frame : null;
+      return { tool, block, fold, body, frame };
+    };
+    const a = makeBlock(keyA, "Mod+Shift+I");
+    const b = makeBlock(keyB, "Mod+Shift+B");
+    const foreignFrame = makeEl({ contentWindow: { name: "foreign-frame" } });
+    const panel = makeEl({ id: "side-panel" });
+    panel.append(a.block, b.block);
+    panel.querySelectorAll = sel => sel === "[data-side-block]" ? [a.block, b.block] : [];
+    const tools = makeEl();
+    tools.querySelectorAll = sel => sel === "[data-side-tool]" ? [a.tool, b.tool] : [];
+    const docBody = makeEl();
+    const windowListeners: Record<string, Array<(event: unknown) => void>> = {};
+    const documentListeners: Record<string, Array<(event: unknown) => void>> = {};
+    const top: Record<string, unknown> = {
+      addEventListener(type: string, fn: (event: unknown) => void) { (windowListeners[type] ||= []).push(fn); },
+      dispatchEvent() { return true; },
+      innerWidth: 1440, innerHeight: 900,
+      location: { origin: ORIGIN, pathname: "/", search: "" },
+      matchMedia: () => ({ matches: false, addEventListener() {} }),
+      requestAnimationFrame: (fn: () => void) => { fn(); return 0; },
+      setTimeout: () => 0, clearTimeout() {},
+    };
+    top.window = top;
+    const storage = new Map<string, string>();
+    const mockStorage = { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); }, removeItem: (k: string) => { storage.delete(k); } };
+    const document = {
+      body: docBody,
+      documentElement: makeEl(),
+      activeElement: docBody,
+      createElement: () => makeEl(),
+      querySelector(sel: string) {
+        if (sel === "[data-tab-workspace]") return null;
+        if (sel === "[data-side-panel]") return panel;
+        if (sel === "[data-side-tools]") return tools;
+        return null;
+      },
+      querySelectorAll(sel: string) {
+        if (sel === "#side-panel iframe[data-side-frame]") return [a.frame, b.frame].filter(f => f.isConnected);
+        return [];
+      },
+      addEventListener(type: string, fn: (event: unknown) => void) { (documentListeners[type] ||= []).push(fn); },
+      dispatchEvent(event: { type: string }) { (documentListeners[event.type] ?? []).forEach(fn => fn(event)); return true; },
+    };
+    const ctx = vm.createContext({
+      ...top, window: top, document, crypto,
+      ResizeObserver: class { observe() {} },
+      navigator: { platform: "MacIntel", userAgentData: { platform: "macOS" } },
+      localStorage: mockStorage, sessionStorage: mockStorage,
+      MutationObserver: class { observe() {} disconnect() {} },
+      CustomEvent: class { constructor(readonly type: string, readonly init?: { detail?: unknown }) {} get detail() { return this.init?.detail; } },
+      KeyboardEvent: class { constructor(readonly type: string, readonly init?: unknown) {} },
+      t: { text: pageText("zh") },
+    });
+    vm.runInContext(SIDE_PANEL_SCRIPT, ctx);
+
+    const sendMessage = (data: unknown, source: unknown, origin = ORIGIN) => {
+      for (const fn of windowListeners.message ?? []) fn({ origin, source, data });
+    };
+
+    // Open both blocks via molis:side-open (testing tab+view and direct tab).
+    sendMessage({ type: "molis:side-open", tab: "plugin", view: issuesView }, a.frame.contentWindow);
+    sendMessage({ type: "molis:side-open", tab: keyB, target: { url: "https://example.com" }, focus: false }, a.frame.contentWindow);
+    assert.equal(a.block.hidden, false);
+    assert.equal(b.block.hidden, false);
+    assert.equal(docBody.dataset.sideOpen, "true");
+
+    // S-30: a side frame or any same-origin iframe cannot pass { close: true } on molis:side-open to close another block.
+    sendMessage({ type: "molis:side-open", tab: keyB, close: true }, a.frame.contentWindow);
+    sendMessage({ type: "molis:side-open", tab: keyB, close: true }, foreignFrame.contentWindow);
+    sendMessage({ type: "molis:side-open", tab: "plugin", view: issuesView, close: true }, b.frame.contentWindow);
+    assert.equal(b.block.hidden, false, "other block stays open when molis:side-open carries close: true");
+    assert.equal(a.block.hidden, false, "plugin block stays open when molis:side-open carries close: true");
+
+    // S-30: molis:side-key Mod+Backslash and side.chord refuse foreign, hidden, visibility:hidden, inert, and folded frames.
+    sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, foreignFrame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "true", "foreign frame cannot toggleAll via Mod+Backslash");
+    sendMessage({ type: "molis:side-key", keys: "Mod+Shift+B" }, foreignFrame.contentWindow);
+    assert.equal(b.block.hidden, false, "foreign frame cannot trigger side.chord");
+
+    a.body.hidden = true;
+    sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
+    sendMessage({ type: "molis:side-key", keys: "Mod+Shift+B" }, a.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "true", "hidden body cannot toggleAll");
+    assert.equal(b.block.hidden, false, "hidden body cannot trigger chord");
+    a.body.hidden = false;
+
+    a.frame.style.visibility = "hidden";
+    sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "true", "visibility:hidden frame cannot toggleAll");
+    a.frame.style.visibility = "";
+
+    a.body.inert = true;
+    sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
+    sendMessage({ type: "molis:side-key", keys: "Mod+Shift+B" }, a.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "true", "inert frame cannot toggleAll");
+    assert.equal(b.block.hidden, false, "inert frame cannot trigger chord");
+    a.body.inert = false;
+
+    a.block.toggleAttribute("data-folded", true);
+    sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "true", "folded block frame cannot toggleAll");
+    a.block.toggleAttribute("data-folded", false);
+
+    // Visible, non-inert side frame CAN toggleAll with Mod+Backslash (closes column), and once closed, hidden frame cannot re-open it.
+    sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "false", "visible active side frame toggles column closed");
+    sendMessage({ type: "molis:side-key", keys: "Mod+Backslash" }, a.frame.contentWindow);
+    assert.equal(docBody.dataset.sideOpen, "false", "closed panel frame cannot toggle column back open");
+
+    // Reopen and verify molis:side-close still closes ONLY the sender's own block.
+    sendMessage({ type: "molis:side-open", tab: keyB }, foreignFrame.contentWindow);
+    assert.equal(a.block.hidden, false);
+    assert.equal(b.block.hidden, false);
+    sendMessage({ type: "molis:side-close" }, a.frame.contentWindow);
+    assert.equal(a.block.hidden, true, "molis:side-close closes the sender's own block");
+    assert.equal(b.block.hidden, false, "molis:side-close never closes another block");
+
+    // S-30: a main-stage sandboxed plugin sending molis:side-open over MessagePort (`plugin-frame/messages.ts`)
+    // must also have `close` stripped before dispatching onto `document` -> `side-panel.ts`.
+    const messagesEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/messages.ts", import.meta.url));
+    const messagesBundle = buildSync({
+      entryPoints: [messagesEntry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "pluginFrameMessages",
+    }).outputFiles[0]!.text;
+    const forwardedParentPosts: unknown[] = [];
+    const messagesSandbox: Record<string, unknown> = {
+      window: undefined,
+      parent: { postMessage: (msg: unknown) => forwardedParentPosts.push(msg) },
+      location: { origin: ORIGIN },
+      CustomEvent: class {
+        type: string;
+        detail: unknown;
+        defaultPrevented = false;
+        constructor(type: string, init?: { detail?: unknown }) { this.type = type; this.detail = init?.detail; }
+        preventDefault() { this.defaultPrevented = true; }
+      },
+      document: {
+        dispatchEvent(ev: { type: string; detail?: unknown }) {
+          for (const fn of documentListeners[ev.type] ?? []) fn(ev);
+          return true;
+        },
+      },
+    };
+    messagesSandbox.window = messagesSandbox;
+    vm.runInNewContext(messagesBundle, messagesSandbox);
+    const { pageMessages } = messagesSandbox.pluginFrameMessages as {
+      pageMessages(port: unknown, scope: unknown, pluginId: string, side: boolean, root: unknown): (msg: unknown) => void;
+    };
+    const fakeScope = { visible: true, listen() { return () => {}; } };
+    const fakeRoot = { closest: () => null, dispatchEvent() { return true; } };
+    const pluginOwnerId = issuesView.split("/")[0]!;
+    const mainReceive = pageMessages({ postMessage() {} }, fakeScope, pluginOwnerId, false, fakeRoot);
+    const sideReceive = pageMessages({ postMessage() {} }, fakeScope, pluginOwnerId, true, fakeRoot);
+
+    // Main-stage plugin opens block A legitimately (without close), then tries to close both A and B via close: true.
+    mainReceive({ type: "molis:side-open", tab: "plugin", view: issuesView, focus: false });
+    assert.equal(a.block.hidden, false, "main-stage plugin can open side block via MessagePort");
+    assert.equal(b.block.hidden, false);
+    mainReceive({ type: "molis:side-open", tab: keyB, close: true });
+    mainReceive({ type: "molis:side-open", tab: "plugin", view: issuesView, close: true });
+    assert.equal(b.block.hidden, false, "main-stage MessagePort molis:side-open with close: true cannot close another block");
+    assert.equal(a.block.hidden, false, "main-stage MessagePort molis:side-open with close: true cannot close a plugin block");
+
+    // Side-hosted plugin forwarding to parent window also strips close before postMessage.
+    sideReceive({ type: "molis:side-open", tab: keyB, target: { id: "x" }, focus: true, close: true });
+    assert.deepEqual(JSON.parse(JSON.stringify(forwardedParentPosts)), [{ type: "molis:side-open", tab: keyB, target: { id: "x" }, focus: true }]);
+  } finally { uninstall(); }
+});
+
 // S-30 FBR-05/FBR-06 (folded from tests/workbench-frame-container.e2e.test.ts):
 // Cold content picker pagination drops ALL candidates of an owner when a later page is refused (403) while keeping
 // other authorized owners available, and a drag handle refuses references outside its original projection.
@@ -794,93 +1080,28 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
     entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "frameAssetsMod",
   }).outputFiles[0]!.text;
 
-  const parseHtmlAttrs = (html: string) => {
-    const elements: Array<{ tag: string; attrs: Record<string, string>; dataset: Record<string, string>; text: string }> = [];
-    const camel = (s: string) => s.replace(/-([a-z])/gu, (_m, c: string) => c.toUpperCase());
-    const decode = (s: string) => s.replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&amp;/gu, "&");
-    for (const m of html.matchAll(/<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*>([^<]*)/gu)) {
-      const attrs: Record<string, string> = {}, dataset: Record<string, string> = {};
-      for (const a of (m[2] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
-        const key = a[1]!.toLowerCase(), val = decode(a[2] ?? a[3] ?? a[4] ?? "");
-        attrs[key] = val;
-        if (key.startsWith("data-")) dataset[camel(key.slice(5))] = val;
-      }
-      elements.push({ tag: m[1]!.toLowerCase(), attrs, dataset, text: decode(m[3] ?? "") });
-    }
-    return elements;
-  };
-  const makeTemplate = () => {
-    let raw = "";
-    const content = {
-      querySelectorAll(sel: string) {
-        if (sel.includes("[data-frame-asset][data-frame-subject-kind]")) {
-          return parseHtmlAttrs(raw)
-            .filter(el => Object.hasOwn(el.attrs, "data-frame-asset") && Object.hasOwn(el.attrs, "data-frame-subject-kind"))
-            .map(el => ({ dataset: el.dataset, querySelector: () => ({ textContent: el.text }) }));
-        }
-        return [];
-      },
-    };
-    return { get innerHTML() { return raw; }, set innerHTML(v: string) { raw = String(v); }, content };
-  };
-  class FakeDOMParser {
-    parseFromString(html: string) {
-      const parsed = parseHtmlAttrs(html);
-      const docLang = parsed.find(el => el.tag === "html")?.attrs.lang ?? "zh";
-      const sections: Array<{ dataset: Record<string, string>; hasAttribute(name: string): boolean; querySelector(sel: string): { textContent: string } | null }> = [];
-      for (const m of html.matchAll(/<section([^>]*)><script[^>]*data-plugin-document[^>]*>([\s\S]*?)<\/script><\/section>/gu)) {
-        const el = parseHtmlAttrs(`<section${m[1]!}>`)[0]!;
-        const scriptText = m[2]!;
-        sections.push({
-          dataset: el.dataset,
-          hasAttribute: (name: string) => Object.hasOwn(el.attrs, name.toLowerCase()),
-          querySelector: (sel: string) => sel.includes("data-plugin-document") ? { textContent: scriptText } : null,
-        });
-      }
-      return {
-        documentElement: { lang: docLang },
-        querySelector(sel: string) {
-          const attrMatch = /^\[([^\]]+)\]$/u.exec(sel);
-          if (attrMatch) {
-            const attr = attrMatch[1]!.toLowerCase();
-            const hit = parsed.find(el => Object.hasOwn(el.attrs, attr));
-            return hit ? { getAttribute: (name: string) => hit.attrs[name.toLowerCase()] ?? null } : null;
-          }
-          return null;
-        },
-        querySelectorAll(sel: string) {
-          return sel.includes("[data-plugin-contribution]") ? sections : [];
-        },
-      };
-    }
-  }
-
-  const makeOwnerRoot = (owner: string, client: string, producer: string, initialPayload: string) => ({
+  const makeOwnerRoot = (owner: string, client: string, producer: string, assets: Record<string, string>) => ({
     isConnected: true,
     dataset: { pluginOwner: owner, pluginClient: client, pluginProducer: producer, pluginContribution: owner + ".ui", pluginSurface: "workbench", pluginSlot: "workbench.main" },
     querySelector(sel: string) {
-      return sel === "script[data-plugin-document]" ? { textContent: JSON.stringify(initialPayload) } : null;
+      return sel === ":scope > script[data-plugin-initial]" ? { textContent: JSON.stringify({ query: true, assets }) } : null;
     },
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 400 }),
   });
 
-  const feedInitial = `<div data-frame-assets-input='{"page":"1"}'></div>`;
-  const feedPage1 = `<div data-frame-asset="feed" data-frame-subject-kind="feed_item" data-frame-asset-id="f1" data-frame-asset-title="Feed Page 1"></div><div data-frame-assets-next-input='{"page":"2"}'></div>`;
-  const notesInitial = `<div data-frame-asset="note" data-frame-subject-kind="note_item" data-frame-asset-id="n1" data-frame-asset-title="Authorized Note"></div>`;
-  const notesReloadWithLate = notesInitial + `<div data-frame-asset="note" data-frame-subject-kind="note_item" data-frame-asset-id="n2" data-frame-asset-title="Late Arriving Note"></div>`;
-
-  const feedRoot = makeOwnerRoot("feed-owner", builtinPluginUuid("feed"), "feed-prod-1", feedInitial);
-  const notesRoot = makeOwnerRoot("notes-owner", "notes", "notes-prod-1", notesInitial);
-  let notesReloadHtml = notesInitial;
+  const feedRoot = makeOwnerRoot("feed-owner", builtinPluginUuid("feed"), "feed-prod-1", { page: "1" });
+  const notesRoot = makeOwnerRoot("notes-owner", "notes", "notes-prod-1", {});
+  const note = (id: string) => ({ kind: "note", reference: { kind: "note_item", id }, id, title: "Authorized Note" });
+  const notesInitial = { data: { frame_assets: { items: [note("n1")] } } };
+  const notesReloadWithLate = { data: { frame_assets: { items: [note("n1"), note("n2")] } } };
+  let notesPage = notesInitial;
+  let dragId = 0;
   let seq = 0;
   const deletedPages: string[] = [];
   let page2Refused = false;
-
-  const pageShellHtml = () => `<html lang="zh"><body>`
-    + `<section data-plugin-producer="feed-prod-1" data-plugin-owner="feed-owner" data-plugin-contribution="feed-owner.ui" data-plugin-surface="workbench" data-plugin-slot="workbench.main"><script data-plugin-document>${JSON.stringify(feedInitial)}</script></section>`
-    + `<section data-plugin-producer="notes-prod-1" data-plugin-owner="notes-owner" data-plugin-contribution="notes-owner.ui" data-plugin-surface="workbench" data-plugin-slot="workbench.main"><script data-plugin-document>${JSON.stringify(notesReloadHtml)}</script></section>`
-    + `</body></html>`;
-
+  const answer = (producer: string, page: unknown) => new Response(JSON.stringify({ producer, page }), {
+    status: 200, headers: { "content-language": "zh", "content-type": "application/json" },
+  });
   const molisWorkRequest = Object.assign(async (url: string, init: { as?: string; method?: string; headers?: Record<string, string>; body?: Record<string, unknown> } = {}) => {
     if (init.method === "DELETE" && url.includes("/api/host/plugin-pages/")) {
       deletedPages.push(url.split("/").at(-1)!);
@@ -888,9 +1109,12 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
     }
     if (url.endsWith("/api/host/plugin-pages")) return { page_id: "tmp-page-" + (++seq) };
     if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
-    if (init.as === "text") return pageShellHtml();
+    if (init.as === "response" && url.includes("/api/stage/notes?")) return answer("notes-prod-1", notesPage);
     if (init.as === "response" && url.includes(`/api/stage/${builtinPluginUuid("feed")}`)) {
-      if (url.includes("page=1")) return new Response(feedPage1, { status: 200, headers: { "content-language": "zh" } });
+      if (url.includes("page=1")) return answer("feed-prod-1", { data: { frame_assets: {
+        items: [{ kind: "feed", reference: { kind: "feed_item", id: "f1" }, id: "f1", title: "Feed Page 1" }], next_input: { page: "2" },
+      } } });
+      assert.ok(url.includes("page=2"));
       page2Refused = true;
       return new Response(JSON.stringify({ error: "Forbidden", code: "actions.forbidden" }), { status: 403, headers: { "content-type": "application/json" } });
     }
@@ -900,7 +1124,7 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
   const doc = {
     documentElement: { lang: "zh" },
     body: { dataset: { routePrefix: "/projects/p1" } },
-    createElement: (tag: string) => tag === "template" ? makeTemplate() : { dataset: {}, style: {}, addEventListener() {}, remove() {} },
+    createElement: () => ({ dataset: {}, style: {}, addEventListener() {}, remove() {} }),
     querySelectorAll: (sel: string) => sel.includes("[data-plugin-producer]") ? [feedRoot, notesRoot] : [],
   };
   const loc = { origin: ORIGIN, pathname: "/projects/p1/", search: "" };
@@ -909,9 +1133,8 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
   const ctxGlobals: Record<string, unknown> = {
     window: win, parent: win, document: doc, location: loc,
     URLSearchParams, CSS: { escape: (v: string) => v },
-    DOMParser: FakeDOMParser,
     MutationObserver: class { observe() {} disconnect() {} },
-    crypto: { randomUUID: () => "drag-handle-1" },
+    crypto: { randomUUID: () => "drag-handle-" + (++dragId) },
     molisWorkRequest,
   };
   const ctx = vm.createContext(ctxGlobals);
@@ -921,7 +1144,7 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
       list(): Promise<Array<{ id: string; reference: { kind: string; id: string } }>>;
       localDrag(payload: { handle: string; reference: { kind: string; id: string } }): Promise<{ id: string } | undefined>;
     };
-    pageFrameAssets: (port: { postMessage(msg: unknown): void }, scope: Record<string, unknown>, root: unknown, frame: unknown) => void;
+    pageFrameAssets: (port: { postMessage(msg: unknown): void }, scope: Record<string, unknown>, root: unknown, frame: unknown) => { project(page: typeof notesInitial): void };
   };
 
   // FBR-05/FBR-06: Feed page 2 returns 403 -> ALL Feed candidates (including page 1) disappear, while authorized Notes stays available.
@@ -939,11 +1162,17 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
     observe() {}, own() {},
     whenVisible(fn: () => (() => void) | void) { fn(); },
   };
-  mod.pageFrameAssets({ postMessage(msg) { const m = msg as { handle?: string }; if (m.handle) publishedHandle = m.handle; } }, fakeScope, notesRoot, fakeFrame);
+  const producer = mod.pageFrameAssets({ postMessage(msg) { const m = msg as { handle?: string }; if (m.handle) publishedHandle = m.handle; } }, fakeScope, notesRoot, fakeFrame);
+  producer.project(notesInitial);
   assert.equal(publishedHandle, "drag-handle-1");
-  notesReloadHtml = notesReloadWithLate;
+  notesPage = notesReloadWithLate;
   const okOriginal = await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n1" } });
   assert.equal(okOriginal?.id, "n1", "original projected reference resolves through its live handle");
   const refusedLate = await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n2" } });
   assert.equal(refusedLate, undefined, "old drag handle refuses later-arriving reference outside its original projection");
+  const oldHandle = publishedHandle;
+  producer.project(notesReloadWithLate);
+  assert.notEqual(publishedHandle, oldHandle);
+  assert.equal(await mod.frameAssets.localDrag({ handle: oldHandle, reference: { kind: "note_item", id: "n1" } }), undefined);
+  assert.equal((await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n2" } }))?.id, "n2");
 });

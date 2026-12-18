@@ -31,13 +31,17 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
   /** Open in its margin, floating over the page, or closed. */
   const standing = (): "open" | "over" | "closed" =>
     room() ? (inSettings() || kept ? "open" : "closed") : workspace.dataset.mobileView === "tree" ? "over" : "closed";
+  let shownInSync = false;
   const place = () => {
     const now = standing();
     if (workspace.dataset.directory === now) return;
     const was = workspace.dataset.directory;
     workspace.dataset.directory = now;
     const over = now === "over";
-    if (over) treePane.querySelector("[data-redrawn]")?.removeAttribute("data-redrawn");
+    if (over) {
+      list.removeAttribute("data-redrawn");
+      list.dataset.directoryOpening = "";
+    }
     treePane.inert = now === "closed";
     stage.inert = over;
     scrim.hidden = !over;
@@ -46,7 +50,14 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
       now === "closed" ? "workbench.settings-navigation.expand-directory" : "workbench.settings-navigation.collapse-directory",
     );
     if (was === "over" && stage.contains(document.activeElement) === false && treePane.contains(document.activeElement)) toggle.focus({ preventScroll: true });
-    if (now !== "closed") host.directoryShown();
+    try {
+      if (now !== "closed") {
+        shownInSync = true;
+        host.directoryShown();
+      }
+    } finally {
+      if (over) delete list.dataset.directoryOpening;
+    }
   };
   const entries = () =>
     document.querySelectorAll<HTMLElement>(
@@ -60,10 +71,13 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
       if ((entry.dataset.workSurfaceOpen || entry.dataset.directoryOpen) === shown) entry.setAttribute("aria-current", "page");
       else entry.removeAttribute("aria-current");
     }
-    // Closing the settings cover also puts away its floating list.
-    if (list.hidden && !settings) setMobileView("document");
+    // Closing the settings cover also puts away its floating list, and rereads a margin directory that may have gone stale while covered.
+    const leavingSettings = list.hidden && !settings;
+    shownInSync = false;
+    if (leavingSettings) setMobileView("document");
     list.hidden = settings;
     place();
+    if (leavingSettings && !shownInSync && workspace.dataset.directory !== "closed") host.directoryShown();
   };
   const hideDirectory = () => {
     if (workspace.dataset.directory === "over") setMobileView("document");

@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { readFeedFrame } from "./workbench-renderer-fixture.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,10 +33,11 @@ test("the Feed reader shows 「升格为 Goal」 only while the project has Goal
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     assert.ok(address && typeof address === "object");
+    const prefix = `/projects/${encodeURIComponent(projectId)}`;
     const detail = async () => {
-      const response = await fetch(`http://127.0.0.1:${address.port}/projects/${encodeURIComponent(projectId)}/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(itemId)}?surface=persisted-detail`);
+      const response = await fetch(`http://127.0.0.1:${address.port}${prefix}/api/stage/${builtinPluginUuid("feed")}/objects/${encodeURIComponent(itemId)}?surface=persisted-detail`);
       assert.equal(response.status, 200);
-      return response.text();
+      return readFeedFrame(response, prefix);
     };
     // PEQ-12: a new project does not enable Goals by default, so the Feed reader starts without 「升格为 Goal」.
     const initial = await detail();

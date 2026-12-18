@@ -1,4 +1,6 @@
-import type { MaterialPin } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { ActionProvider, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { randomUUID } from "node:crypto";
+import type { MaterialPin, MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 
@@ -50,13 +52,22 @@ export function formatPageContextLines(context: AssistantContextSnapshot): { tit
   }) };
 }
 
+/** The provider id of a bundled plugin alone does not identify its installation. */
+export type SubjectReader = ExactActionReference & Pick<ActionProvider, "kind" | "plugin_install_id" | "plugin_id">;
+
 /** Only the Host records how a selected source was actually read. checkMaterials ignores any such claim from a page. */
 export type ReadMaterial = AssistantMaterial & { reading?:
-  | { source: "materials"; pin: MaterialPin["mode"]; selection: boolean; excerpt: boolean }
-  | { source: "subject-owner" | "search-snippet"; excerpt: boolean }
+  | { source: "materials"; ref: MaterialRef; pin: MaterialPin["mode"]; selection: boolean; excerpt: boolean }
+  | { source: "subject-owner"; reader: SubjectReader; excerpt: boolean }
+  | { source: "search-snippet"; excerpt: boolean }
   | { source: "project-knowledge"; subject: string | { kind: string; id: string }; excerpt: boolean; remaining: number;
       offset?: number; provider_id?: string; capability_id?: string };
 };
+
+/** Use the same read scope in the prompt, the conversation and the reopened source. */
+export function isMaterialExcerpt(material: ReadMaterial): boolean {
+  return Boolean(material.truncated || material.reading?.excerpt || material.reading?.source === "search-snippet");
+}
 
 /** The same provenance goes to new turns, live supplements and plugin executors. A page's translated capability title stays in the UI. */
 export function sentMaterial(material: ReadMaterial) {
@@ -64,7 +75,9 @@ export function sentMaterial(material: ReadMaterial) {
   if (capability) return { source: "person", kind: "capability", provider_id: capability.provider_id, capability_id: capability.capability_id };
   return { source: isExternalSessionMaterial(material) ? "external-session" : explicit ? "person" : "page",
     kind: material.method?.kind ?? kind, file: chosenFile(material), draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
-    ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}), reading, title,
+    ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}),
+    reading: reading?.source === "materials" ? { source: reading.source, pin: reading.pin, selection: reading.selection, excerpt: reading.excerpt }
+      : reading?.source === "subject-owner" ? { source: reading.source, excerpt: reading.excerpt } : reading, title,
     pages: material.pages, chunks: material.chunks, total_chars: material.total_chars, truncated: material.truncated, text };
 }
 
@@ -74,9 +87,29 @@ export function chosenFile(material: AssistantMaterial) {
   return file && !file.range ? file : undefined;
 }
 
-export function formatSentMaterialBlock(material: AssistantMaterial): { title: string; text: string } {
+/** Mint short Markdown destinations alongside the originals. A link is a
+ * presentation address within this one answer, never an action or proof that
+ * a tool succeeded. Keep the person's bytes intact, including blank lines. */
+export function sourceMaterials(materials: ReadMaterial[]): ReadMaterial[] {
+  if (!materials.length) return materials;
+  // The per-send prefix distinguishes links in prior messages. Position is
+  // unique in this send. Neither the title nor a page chooses the destination.
+  const [prefix] = randomUUID().split("-");
+  return materials.map(({ citation: _untrusted, ...item }, index) => {
+    if (!item.text || item.method || item.capability || item.kind === "image" || item.reading?.source === "search-snippet"
+      || isExternalSessionMaterial(item) || item.kind === "object" && !item.reading) return item;
+    let lines = 1;
+    for (const _ of item.text.matchAll(/\r\n?|\n/g)) lines++;
+    return { ...item, citation: { anchor: `#ref-${prefix}-${index + 1}`, lines } };
+  });
+}
+
+export function formatSentMaterialBlock(material: ReadMaterial): { title: string; text: string } {
   const value = sentMaterial(material);
   if ("capability_id" in value) return { title: "Selected capability", text: JSON.stringify(value) };
   const { title, text, ...header } = value;
-  return { title: title ?? material.title, text: [JSON.stringify(header), text].join("\n\n") };
+  const content = !text || material.method ? undefined : isMaterialExcerpt(material) ? "excerpt" : "provided";
+  const citation = material.citation;
+  const cite = citation && { first_line: `${citation.anchor}-L1`, lines: citation.lines };
+  return { title: title ?? material.title, text: [JSON.stringify({ ...header, content, cite }), text].join("\n\n") };
 }

@@ -1,4 +1,4 @@
-import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantSendInput, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createBrowserHandback } from "./browser-handback.js";
@@ -9,7 +9,8 @@ import { createConnection } from "./connection.js";
 import { createHandoff } from "./handoff.js";
 import { createConversation } from "./conversation.js";
 import { createDrafts } from "./drafts.js";
-import { createFollower } from "./follow.js";
+import { workRoute } from "./work-stream.js";
+import { followWork } from "./follow-work.js";
 import { createHead } from "./head.js";
 import { createInfo } from "./info.js";
 import { createLayout } from "./layout.js";
@@ -17,25 +18,30 @@ import { createMaterials } from "./materials.js";
 import { createNotices } from "./notices.js";
 import { createPageMessages } from "./page-messages.js";
 import { createPermissions } from "./permissions.js";
-import { createReceipts } from "./receipts.js";
+import { readingPlaces } from "./reading.js";
+import { createReceipts, requireSendReceipt } from "./receipts.js";
 import { createRecipients } from "./recipients.js";
 import { createRender, problemOf } from "./render.js";
 import { createReview } from "./review.js";
 import { createSend } from "./send.js";
 import { createSideKit } from "./side-kit.js";
 import { createSidePath } from "./side-path.js";
-import { el, createPresentation, measureDock } from "./stage.js";
+import { el, createPresentation, measureDock, typeableOrCap } from "./stage.js";
 import { createStarters } from "./starters.js";
 import { createStepRow } from "./step-row.js";
 import { createStrip } from "./strip.js";
-import { createSubtaskEntry } from "./subtask-entry.js";
+import { createSubtaskEntry, type AssistantTaskPage } from "./subtask-entry.js";
+import { taskBoard } from "./task-board.js";
+import { taskRecords } from "./task-records.js";
 import { createSummary } from "./summary.js";
 import { createThreadReply } from "./thread-reply.js";
 import type {
-  Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Problem, Round,
+  Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Round,
 } from "./types.js";
+import { conversationFlights } from "./flights.js";
 import { createWorkItem } from "./work-item.js";
 import { createWorks } from "./works.js";
+import { createWorkList, requestedWork } from "./work-list.js";
 
 /** The three entry points supply their own route and capabilities. Every mount owns its state. */
 export function createAssistant(host: Host) {
@@ -53,7 +59,9 @@ export function createAssistant(host: Host) {
   const blocks = Object.fromEntries([...island.querySelectorAll<HTMLElement>("[data-assistant-block]")].map((node) => [node.dataset.assistantBlock, node]));
   const newButton = island.querySelector<HTMLElement>("[data-assistant-new]");
   if (!compose || !input || !thread) return null;
+  const lifetime = new AbortController();
   const session: Session = {
+    signal: lifetime.signal,
     project: host.project?.id ? host.project : null, works: [], view: null, curId: null, problem: null,
     eventTabs: [], curEvent: null, currentWorkItem: null, urgentWorks: new Set(), unreadWorks: new Set(), askedIn: null, unseen: false,
   };
@@ -64,7 +72,8 @@ export function createAssistant(host: Host) {
   const keyless = window.matchMedia ? window.matchMedia("(hover: none), (max-width: 600px)") : null;
 
   const STATE_LABELS: Record<string, string> = { idle: "workbench.assistant-island.not-started", running: "workbench.assistant-island.progress", "waiting-input": "workbench.assistant-island.needs-answer", "waiting-review": "workbench.assistant-island.needs-approval", paused: "workbench.assistant-island.paused",
-    completed: "workbench.assistant-island.done", failed: "workbench.assistant-island.not-finished", stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
+    // Only this turn ended. Tasks can still be running or waiting for a decision.
+    completed: "workbench.subtask-conversation.phase.completed", failed: "workbench.assistant-island.not-finished", stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
     unreadable: "workbench.assistant-island.unreadable" };
   const store: Store = {
     get(key) { try { return localStorage.getItem(key); } catch { return null; } },
@@ -74,50 +83,61 @@ export function createAssistant(host: Host) {
   const scoped = (name: string) => "molis.assistant." + name + (session.project ? ":" + session.project.id : "") + (session.currentWorkItem ? ":item:" + session.currentWorkItem.id : "");
   session.curId = store.get(scoped("current"));
 
-  // Views of a work come back from reads, the follower and every action that answers with the work, and they can arrive in any order.
-  // Each is numbered by how new it is at least: a read by when it was sent (it read the work no earlier), an action's answer by when it
-  // came (its effect is in it). A view is shown only if nothing newer has been shown (`adoptView`), so an answer that was on its way
-  // while the work changed (a task moved to another event, say) never puts the older state back.
+  const inPartition = (id: string, path: string) => workRoute(id, session, host.route, path);
+  const workAddress = (path: string, body?: unknown) => {
+    const full = "/api/assistant" + path;
+    const id = path.startsWith("/works/") ? decodeURIComponent(path.slice("/works/".length).split(/[/?]/, 1)[0]!)
+      : path === "/send" ? (body as { work_id?: string })?.work_id : undefined;
+    if (!id) return host.route(full);
+    const work = session.view?.work.work_id === id ? session.view.work : session.works.find(item => item.work_id === id);
+    return work ? inPartition(work.scope.project_id, full) : host.route(full);
+  };
+  const request: Api = (path,method,body,route=workAddress(path, body),signal)=>molisWorkRequest(route,{method:method||"GET", signal,
+    ...(path==="/attachments" && body instanceof File ? { file:body, headers:{"x-molis-work-filename":encodeURIComponent(body.name)} } : { body }),
+    fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
+  // The stream orders personal work. A plugin's view can also come from a read
+  // already on its way when an action returned a newer view at the same revision.
   let count = 0, shownAt = 0;
   const asOf = new WeakMap<object, number>();
-  const numbered = <T>(request: Promise<T>, read: boolean): Promise<T> => {
-    const sent = read ? ++count : 0;
-    return request.then((result) => { if (result && typeof result === "object") asOf.set(result, read ? sent : ++count); return result; });
+  const api: Api = async <T>(...[path, method, body, route, signal]: Parameters<Api>) => {
+    const sent = !method || method === "GET" ? ++count : 0;
+    const result = await request<T>(path, method, body, route, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal);
+    if (result && typeof result === "object") asOf.set(result, sent || ++count);
+    if (path === "/send") requireSendReceipt(result, readText, (body as AssistantSendInput).submission_id);
+    return result;
   };
-  const api: Api = (path,method,body,route=host.route("/api/assistant"+path))=>numbered(molisWorkRequest(route,{method:method||"GET",
-    ...(path==="/attachments" && body instanceof File ? { file:body, headers:{"x-molis-work-filename":encodeURIComponent(body.name)} } : { body }),
-    fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")}), !method || method === "GET");
   const receipts = createReceipts({
     readText,
     shared: host.receipts,
     chip: compose.querySelector<HTMLElement>("[data-assistant-answer]")!, api,
     work: () => session.curId,
-    reload: () => reload(),
+    reload: force => { void (force ? refresh() : reload()); },
+    check: (id, key): Promise<"sent" | "not-sent" | "unknown"> => sender.checkCorrection(id, key),
   });
   const confirmMemoryRemoval = (title: string, body: string, confirmLabel: string) => globalThis.molisWorkPageConfirm({ title, body, confirmLabel, tone: "danger" });
   const stateLabel = (state: string) => STATE_LABELS[state] ? readText(STATE_LABELS[state]) : state || ""; const ringState = (state: string) => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" } as Record<string, string>)[state] || state;
   const SUB_RING: Record<string, string> = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" }; // a sub-agent's states the ring has no name for, as the ring's (one that waits for the person, in amber)
   const scopeLabel = (scope: AssistantWork["scope"], title?: string) => !scope ? "" : scope.project_id === personalSpaceId ? readText("workbench.assistant-island.personal")
     : title || (session.project && scope.project_id === session.project.id ? (session.project.title || readText("workbench.assistant-island.project")) : readText("workbench.assistant-island.another-project"));
-  const getWork = () => session.works.find((work) => work.work_id === session.curId) || (session.view && session.view.work.work_id === session.curId ? session.view.work : null);
+  const getWork = () => session.view?.work.work_id === session.curId ? session.view.work
+    : session.works.find((work) => work.work_id === session.curId) ?? null;
 
   const isLive = (state: string) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
   let seeWorksAgain: (() => void) | undefined;
-  const setPanel = (open: boolean) => { if (!open) { subtasks.closeSubtask(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else { notifications.seeOpenWork(); seeWorksAgain?.(); } } } };
+  const setPanel = (open: boolean) => { if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else { notifications.seeOpenWork(); seeWorksAgain?.(); } } } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
   const paintAim = (sync = true) => {
     if (display.discussionMode) { input.readOnly = false; input.placeholder = readText("workbench.discussion.write-placeholder"); if (sync) composer.syncComposer(); return; }
     const work = getWork();
     if (island.dataset.receiver === "page") { if (sync) composer.syncComposer(); return; }
     input.readOnly = !!work?.reply_target;
-    if (!choices.executorsHere() && targeting.nextExec !== "assistant") targeting.nextExec = "assistant";
     const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
     input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : session.curEvent ? info.eventPlaceholder() : work ? readText("workbench.assistant-island.add-answer-correct") : targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title })
       : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
     if (sync) composer.syncComposer();
   };
 
-  keyless?.addEventListener?.("change", () => paintAim());
+  keyless?.addEventListener?.("change", () => paintAim(), { signal: lifetime.signal });
   const remember = () => store.set(scoped("current"), session.curId);
 
   // Events opened here, and the one the conversation is about (specs/work-line §4.4; see head.ts).
@@ -130,13 +150,13 @@ export function createAssistant(host: Host) {
   // `about`: the event the conversation is about. A work that is the conversation about an opened event is shown as that event's.
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
+    recipients.closeSendTo(false); choices.closeRolePicker(); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
     session.curEvent = about; session.curId = id; remember(); session.problem = null; session.view = null; targeting.pendingChar = undefined;
     follower.stop();
     if (!layout.spacious()) display.drawerOpen = false;
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);
     renderer.render(); layout.paintLayout();
-    if (panel) { panel.removeAttribute("data-arrive"); void panel.offsetWidth; panel.setAttribute("data-arrive", ""); }
     if (id) { notifications.seeOpenWork(); await reload(); poll(); }
   };
 
@@ -144,22 +164,44 @@ export function createAssistant(host: Host) {
   const usageBox = island.querySelector<HTMLElement>("[data-assistant-usage]");
   const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
   const when = (iso: string) => { const at = new Date(iso); return Number.isFinite(at.getTime()) ? readText("common.generated.formatted", { value: { kind: "date", at: at.toISOString(), style: "datetime" } }) : ""; };
-  const showError = (next: unknown) => { session.problem = problemOf(next); renderer.render(); };
+  const showError = (next: unknown) => { if (lifetime.signal.aborted) return; session.problem = problemOf(next); renderer.render(); };
   const adoptView = (workId: string, next: View) => {
+    if (session.curId !== workId || lifetime.signal.aborted || next.work.work_id !== workId) return false;
+    // A command's HTTP response can arrive after a later stream frame, even
+    // at the same work revision. Only the stream orders those projections.
+    if (follower.streaming()) return true;
+    if (session.view?.work.work_id === workId && session.view.work.revision > next.work.revision) return false;
     const at = asOf.get(next) ?? ++count;
-    if (session.curId !== workId || at < shownAt) return false;
-    shownAt = at; session.view = next; renderer.render(); return true;
+    if (at < shownAt) return false;
+    shownAt = at;
+    session.view = next;
+    snapshot(); follower.sync();
+    return true;
   };
   const showWorkError = (workId: string, next: unknown) => { if (session.curId === workId) showError(next); };
   /* A change the Assistant made is announced once, so the surface that owns that data can show it (and not overwrite it). */
-  const announced = new Set();
+  let announced = new Map<string, Set<string>>();
   let announcing = false;
+  const flights = conversationFlights({ thread, open: () => Boolean(panel && !panel.hidden) });
   const announceEffects = (work: AssistantWork, rounds: Round[]) => {
-    rounds.forEach((round) => round.activity.forEach((item) => {
-      if (item.verb !== "change" || item.state !== "completed" || !item.capability_id || announced.has(item.call_id)) return;
-      announced.add(item.call_id);
-      if (announcing) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: item.capability_id } }));
-    }));
+    const visible = new Map<string, Set<string>>();
+    for (const round of rounds) {
+      const previous = announced.get(round.run_id);
+      const done = new Set<string>();
+      visible.set(round.run_id, done);
+      // Old pages and first views are history. A new run can also finish before its first frame arrives.
+      const live = previous || (session.justSent?.work === work.work_id && session.justSent.run === round.run_id);
+      round.activity.forEach((item, index) => {
+        if ((item.verb !== "change" && item.verb !== "read") || item.state !== "completed" || !item.capability_id) return;
+        const key = (item.sequence ?? index) + ":" + item.call_id;
+        done.add(key);
+        if (!announcing || !live || previous?.has(key)) return;
+        if (item.verb === "change") window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: item.capability_id } }));
+        flights.step(round.run_id, item);
+      });
+    }
+    announced = visible;
+    flights.tasks(work.work_id, session.view?.delegated ?? [], announcing);
   };
 
   /* 上下文, 工作环境, 连接与工具 are drawn in assistant-side-context.ts: what the next Send carries and what rounds used; where the work runs and what it can call. */
@@ -179,65 +221,61 @@ export function createAssistant(host: Host) {
   };
   const subtaskPhaseLabel = (state: string) => globalThis.t.text(SUBTASK_PHASE[state]);
 
-  /* ─── All works ────────────────────────────────────────────────────────── */
-  const paintList = () => {
-    if (!workNav || workNav.hidden) return;
-    const focused = document.activeElement && workNav.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.workId || "new" : null;
-    workNav.replaceChildren();
-    const fresh = el("button", "assistant-works-item assistant-works-new", readText("workbench.assistant-island.new-work-2")); fresh.type = "button"; fresh.dataset.workId = "new";
-    fresh.addEventListener("click", () => { setWorks(false); heading.startNew(); input.focus(); });
-    workNav.append(fresh);
-    if (!session.works.length) workNav.append(el("p", "assistant-muted", readText("workbench.assistant-island.no-work-yet-send-message-start-first-one")));
-    // Grouped the way the person looks for them: what waits on them, what is running, then the rest by recency.
-    const groups: [string, (work: AssistantWork) => boolean][] = [[readText("workbench.assistant-island.group-waiting"), (work) => heading.markOf(work) === "waiting"], [readText("workbench.assistant-island.group-in-progress"), (work) => work.state === "running" || work.state === "paused"], [readText("workbench.assistant-island.group-recent"), () => true]];
-    const placed = new Set();
-    groups.forEach(([label, fits]) => {
-      const rows = session.works.filter((work) => !placed.has(work.work_id) && fits(work));
-      if (!rows.length) return;
-      workNav.append(el("p", "assistant-works-group", label));
-      rows.forEach((work) => {
-        placed.add(work.work_id);
-        const item = el("button", "assistant-works-item"); item.type = "button"; item.dataset.workId = work.work_id;
-        const mark = heading.markOf(work);
-        if (mark) item.dataset.mark = mark;
-        if (work.work_id === session.curId) item.setAttribute("aria-current", "true");
-        const meta = el("span", "assistant-works-meta", stateLabel(work.state) + " · " + scopeLabel(work.scope, work.scope_title));
-        meta.dataset.state = work.state; meta.dataset.mwState = ringState(work.state);
-        const head = el("span", "assistant-works-head");
-        head.append(heading.tabMark(mark, work), el("span", "assistant-works-title", work.title));
-        item.append(head, meta);
-        item.addEventListener("click", () => { setWorks(false); composer.askAssistant(); switchTo(work.work_id); });
-        workNav.append(item);
-      });
-    });
-    if (focused) [...workNav.querySelectorAll("button")].find((btnEl) => btnEl.dataset.workId === focused)?.focus();
-  };
-  const setWorks = (open: boolean) => {
-    if (!workNav) return;
-    workNav.hidden = !open;
-    worksToggle?.setAttribute("aria-expanded", String(open));
-    if (open) { paintList(); (workNav.querySelector<HTMLElement>("[aria-current]") || workNav.querySelector("button"))?.focus(); listing.loadWorks(); }
-  };
   /* ─── Keeping up with a running work ───────────────────────────────────── */
-  const reload = async () => {
-    if (!session.curId) return;
-    const id = session.curId;
-    try { const next = await api("/works/" + encodeURIComponent(id)); if (adoptView(id, next)) void choices.ensureExecutors(); }
-    catch (error) {
-      if (id !== session.curId) return;
-      if ((error as Problem).code === "assistant.not_found") { session.curId = null; remember(); session.view = null; renderer.render(); return; }
-      showError(error);
-    }
+  const offline = el("div", "assistant-muted");
+  offline.setAttribute("role", "status");
+  offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
+  const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh"));
+  retry.type = "button";
+  retry.onclick = () => follower.refresh();
+  offline.append(retry);
+  const release = (id: string) => {
+    drafts.draftAdapters.delete(id);
+    conversation.forgetQuestions(id);
+    sender.release(id);
+    // The related strip may still hold this work or an in-flight read of it.
+    materials.forgetRelated();
+    if (!lifetime.signal.aborted) repaintMaterials();
   };
-  // A work is followed while it, its last round (stopped, the work answers before the round has ended) or a sub-task it handed out is live.
-  const followed = (seen: View) => isLive(seen.work.state) || /^(starting|running|compacting)$/.test(seen.rounds?.at(-1)?.phase || "") || (seen.delegated || []).some((child) => !child.taken_back && isLive(child.state)) || (seen.sdk_subtasks?.children || []).some(child => child.state === "running");
-  const follower = createFollower({ read: (id, signal) => numbered(molisWorkRequest<View>(host.route("/api/assistant/works/" + encodeURIComponent(id)), { signal }), true), followed,
-    current: () => session.curId, show: (next) => adoptView(next.work.work_id, next),
-    onMissing: (id) => { if (session.curId === id) { session.curId = null; remember(); session.view = null; renderer.render(); } } });
-  const poll = () => { if (session.curId && session.view && session.view.work.work_id === session.curId && followed(session.view)) follower.follow(session.curId); else follower.stop(); };
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { reload().then(poll); listing.loadWorks(); } });
-  // Another window may have changed this work (a mode, a new round): coming back to this one reads it again.
-  window.addEventListener("focus", () => { if (!document.hidden && session.curId) reload().then(poll); });
+  const removed = (id: string) => {
+    if (id !== session.curId || lifetime.signal.aborted) return;
+    session.works = session.works.filter(work => work.work_id !== id);
+    void showWork(null);
+    release(id);
+    showError(new Error(readText("workbench.assistant-stream.closed")));
+  };
+  const snapshot = (reopened = false) => {
+    if (reopened) { reading.reopen(); renderer.resetPages(); }
+    void choices.ensureExecutors(); renderer.render(); records.render(); board.draw();
+  };
+  const follower = followWork({
+    route: host.route, session, get: getWork, live: isLive, failed: showError, api, adoptView, snapshot,
+    changed: (...args) => renderer.renderLive(...args),
+    board: state => {
+      session.board = state;
+      if (!state) records.reset();
+      layout.paintLayout(); records.render(); board.draw();
+      const work = session.view?.work;
+      if (state && work) { pathPanel.renderAttention(work); pathPanel.renderPath(work); info.paintSideDot(work); }
+    },
+    subtasks() {
+      const view = session.view;
+      if (!view || view.work.work_id !== session.curId) return;
+      for (const round of view.rounds) {
+        if (round.activity.some(item => item.child_run)) conversation.renderRound(view.work, round);
+      }
+      records.render(); board.draw(); pathPanel.renderPath(view.work); info.paintSum(); info.paintSideDot(view.work);
+    },
+    offline(lost) { if (lost) thread.append(offline); else offline.remove(); },
+    removed,
+  });
+  const { reload, refresh, sync: poll } = follower;
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) { if (!follower.streaming()) void reload(); void listing.loadWorks(); }
+  }, { signal: lifetime.signal });
+  window.addEventListener("focus", () => {
+    if (!document.hidden && session.curId && !follower.streaming()) void reload();
+  }, { signal: lifetime.signal });
   // The works change in the Assistant's store, which says so on the shell's one event stream (an attention frame of no one project);
   // the list is read again then, while the panel shows, or once when it opens next. Nothing is polled.
   let worksStale = false, worksLost = false;
@@ -252,15 +290,18 @@ export function createAssistant(host: Host) {
   // Callbacks between controllers defer calls until the corresponding view has mounted.
   const choices = createChoosers({
     host, adoptView, showWorkError, showError, readText, island, targeting, getWork, api,
-    paintSum: (...args) => info.paintSum(...args), paintAim,
-    sendToOpen: (...args) => recipients.sendToOpen(...args),
-    paintSendTo: (...args) => recipients.paintSendTo(...args), session,
+    paintSum: (...args) => info.paintSum(...args), paintAim, session,
   });
   const handback = createBrowserHandback({
     paintSum: (...args) => info.paintSum(...args), session, api, host, getWork, reload, poll,
   });
-  const permissions = createPermissions({ readText, reload, getWork, session, choices, island });
+  const permissions = createPermissions({ readText, reload: refresh, getWork, session, choices, island });
   const layout = createLayout({
+    changed() {
+      board.draw();
+      if (!panel.hidden) restoreList();
+    },
+    signal: lifetime.signal,
     paintStrip: (...args) => stripPanel.paintStrip(...args),
     syncComposer: (...args) => composer.syncComposer(...args), side, sideToggle, display, island, panel,
   });
@@ -268,23 +309,44 @@ export function createAssistant(host: Host) {
   const kit = createSideKit({ island, host, showObject: (...args) => conversation.showObject(...args), store, session });
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
   const conversation = createConversation({
-    paintJump: (...args) => heading.paintJump(...args),
+    paintJump(state) { reading.align(state); heading.paintJump(); },
     reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll,
     render: (...args) => renderer.render(...args), reload, input, showWorkError, connection, api, readText,
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit,
     session,
   });
-  const subtasks = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError });
+  const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal, (): Promise<void> => renderer.earlierPage());
+  const page: AssistantTaskPage = {
+    root: el("section", "assistant-task-record"), input: el("div", "assistant-task-input"),
+    back: () => records.back(), close: () => records.close(), activityLine: kit.activityLine,
+    openSession(open, title, project) {
+      if (host.openBeside && session.project?.id === project) {
+        if (!layout.spacious()) setPanel(false);
+        host.openBeside(open.surface, open.id, title);
+      } else conversation.openOnItsPage(open, title, project);
+    },
+  };
+  page.root.hidden = true;
+  thread.after(page.root); compose.after(page.input);
+  const children = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError, page,
+    base() { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
   const stripPanel = createStrip({
     handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout,
     WAITING, stateLabel, ringState,
   });
+  const records = taskRecords({
+    island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo,
+    release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(),
+    show() { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } },
+  });
+  const board = taskBoard({ island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
+  const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({
-    readText, blocks, switchTo, thread, nextRow, ringState, stateLabel, isLive, poll, subtasks, subtaskPhaseLabel,
-    reload, session, api, adoptView, host, kit, WAITING, stripPanel,
+    readText, blocks, switchTo, thread, nextRow, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel,
+    reload: refresh, session, api, adoptView, host, kit, WAITING, stripPanel,
   });
   const results = createSummary({
-    pickable: (...args) => materials.pickable(...args), api, adoptView, confirmMemoryRemoval, host, reload,
+    pickable: (...args) => materials.pickable(...args), api, adoptView, confirmMemoryRemoval, host, reload: refresh,
     session, setPanel, kit, blocks, readText,
   });
   const info = createInfo({
@@ -304,6 +366,11 @@ export function createAssistant(host: Host) {
     targeting, switchTo, paintAim, info, input, thread, host,
     render: (...args) => renderer.render(...args), session, WORK_KIND, reload,
   });
+  const { paintList, setWorks, restore: restoreList } = createWorkList({
+    nav: workNav!, toggle: worksToggle, island, field: input, session, store, scoped, heading, stateLabel, scopeLabel, ringState, readText,
+    spacious: layout.canRestoreList, problem: () => listing.problem(), refresh: () => listing.loadWorks(),
+    select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); },
+  });
   const renderer = createRender({
     handoff: createHandoff(api, readText, side, panel, switchTo, reload, showError),
     panel, host, island, pathPanel,
@@ -311,10 +378,10 @@ export function createAssistant(host: Host) {
     sideContext: { paint: () => materials.sideContext.paint() }, results,
     usagePane: { paint: work => materials.usagePane.paint(work) }, announceEffects, empty, showError, eventHint,
     receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList, info, conversation,
-    thread, session, heading,
+    thread, session, heading, reading,
   });
   const listing = createWorks({
-    api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading,
+    api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, removed, release, streaming: follower.streaming,
   });
   const notifications = createNotices({
     conversation, switchTo, setPanel, heading, paintList, panel, api, host, island, session, renderer,
@@ -324,23 +391,25 @@ export function createAssistant(host: Host) {
     externalMentions: (...args) => composer.externalMentions(...args),
     addFiles: (...args) => composer.addFiles(...args),
     pickFile: (...args) => composer.pickFile(...args), conversation,
-    stripPending: (...args) => composer.stripPending(...args), api, blocks, kit, usageBox, panel, switchTo, input,
+    stripPending: (...args) => composer.stripPending(...args), api, blocks, kit, usageBox, panel, input,
+    openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); },
     heading, island, readText, session, tray,
   });
-  const starters = createStarters({ readText, tray, heading, materials, input });
+  const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
   const catalog = createCatalog({ choices, compose, tray, materials, starters, input, session, readText });
   const drafts = createDrafts({
-    newDraftKey, store, host, api, session,
+    // Leaving the page flushes captured edits to their original routes. A view's
+    // abort must not cancel those writes. Account transitions await the same saves.
+    newDraftKey, store, host, api: request, session, workAddress,
     getDraft: (...args) => composer.getDraft(...args), input,
   });
   const sender = createSend({
-    drafts, paintList, showError, readText, getWork, receipts, choices, materials, targeting, heading, scoped,
+    inPartition, drafts, paintList, showError, readText, getWork, receipts, choices, materials, targeting, heading, scoped,
     tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, renderer, poll,
   });
   const composer = createComposer({
     api,
-    sendToOpen: (...args) => recipients.sendToOpen(...args),
-    paintSendTo: (...args) => recipients.paintSendTo(...args), switchTo, scopeLabel, info, targeting, choices,
+    refreshDiscussion: () => recipients.refreshDiscussion(), switchTo, scopeLabel, info, targeting, choices,
     openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog,
     control,
     closeSendTo: (...args) => recipients.closeSendTo(...args), isLive,
@@ -358,25 +427,28 @@ export function createAssistant(host: Host) {
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
   const messages = createPageMessages({
     threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
-    switchTo, heading, setPanel, info, input, tray, materials, reload, poll, api, adoptView, session, showError,
+    switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError,
   });
   display.stepRow = nextRow && createStepRow({ row: nextRow, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
     // A page's words and materials go in the input, in the work it named; nothing is sent.
-    reply: (message) => threadReply.replyToThread(message), take: async (message) => { if (message.work_id && session.works.some((work) => work.work_id === message.work_id)) await switchTo(message.work_id); messages.bring(message); if (message.text) starters.setWords(message.text); setPanel(true); input.focus(); },
+    reply: (message) => threadReply.replyToThread(message), take: message => messages.take(message, starters.setWords),
     other: (id) => {
       const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1];
       if (object) conversation.showObject(object);
       else if (id === "check") stripPanel.jumpTo(".assistant-problem");
       else if (id.startsWith("work:")) switchTo(id.slice(5));
       else if (id === "retry" && last) {
-        // What the person typed since stays: only an empty box takes the round's words back. Its materials that name an object go
-        // back on the tray; nothing is sent until the person sends.
-        if (!String(input.value || "").trim()) starters.setWords(last.text);
-        messages.bringRound(last);
-        input.focus();
+        // Words and objects belong to the same round. Never put one half on a different draft.
+        if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request"));
+        else if (input.value || composer.hasMaterials()) host.showToast?.(readText("workbench.assistant-send.keep-draft"));
+        else {
+          starters.setWords(last.text);
+          messages.bringRound(last);
+        }
+        input.focus({ preventScroll: true });
       }
     } });
-  display.presentation = createPresentation({island,panel});
+  display.presentation = createPresentation({ island, panel, signal: lifetime.signal });
   /* ─── Head controls ────────────────────────────────────────────────────── */
   island.querySelector<HTMLElement>("[data-assistant-panel-close]")?.addEventListener("click", () => setPanel(false));
   island.querySelector<HTMLElement>("[data-assistant-memory]")?.addEventListener("click", (event) => {
@@ -396,16 +468,6 @@ export function createAssistant(host: Host) {
     btnEl.disabled = false;
   }));
   newButton?.addEventListener("click", () => { heading.startNew(); input.focus(); });
-  worksToggle?.addEventListener("click", () => setWorks(workNav!.hidden));
-  workNav?.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setWorks(false); worksToggle?.focus(); return; }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = [...workNav.querySelectorAll("button")];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    event.preventDefault();
-    items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-  });
-
   const watchers: (ResizeObserver | MutationObserver)[] = [];
   // The bar grows with the composer: what sits above it (the panel, the side panel, popovers, toasts) reads the bar's real height
   // from --dock-h, written here; while the bar is hidden the sheets' rest height stands.
@@ -420,32 +482,32 @@ export function createAssistant(host: Host) {
   }
   // A finished work is where the next message goes only while it is fresh: once it has rested a while (and its panel is
   // closed, the input empty) a message starts a new work. It stays in the list, and its notices still open it.
+  // Owner decision 2026-09-30, specs/archive/system-assistant/implementation.md (the continuation window).
   const RESTING_MS = 15 * 60 * 1000;
   const restIfStale = () => {
     const work = getWork();
-    if (!work || isLive(work.state) || (panel && !panel.hidden) || String(input.value || "").trim()) return;
+    if (!work || isLive(work.state) || !panel.hidden || input.value || editorState.sending || composer.checkingReceipt() || composer.hasMaterials()) return;
     const at = Date.parse(work.updated_at || "");
     if (Number.isFinite(at) && Date.now() - at > RESTING_MS) void switchTo(null);
   };
   // Opening the panel shows the conversation first; a narrow panel's drawer waits to be asked for.
-  if (panel && "MutationObserver" in window) new MutationObserver(() => {
+  if (panel && "MutationObserver" in window) {
+    const observer = new MutationObserver(() => {
     if (!panel.hidden && !layout.spacious()) display.drawerOpen = false;
-    layout.paintLayout();
-    // What goes with the next message stands over the input while the conversation is open: drawn as it opens, not at the next
-    // focus, or the first press in the conversation would push its head out from under the pointer.
-    materials.paintMats();
-    if (panel.hidden) { renderer.clearObjects(); setWorks(false); info.setDetails(false); restIfStale(); }
-    else { void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
-  }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
-  // The list of works is a dropdown under the conversation's head: a click anywhere else in the panel puts it away.
-  panel?.addEventListener("pointerdown", (event) => {
-    if (workNav && !workNav.hidden && event.target instanceof Element && !workNav.contains(event.target) && !worksToggle?.contains(event.target)) setWorks(false);
-  });
-
+    layout.paintLayout(); board.draw(); materials.paintMats();
+    if (panel.hidden) { renderer.clearObjects(); setWorks(false, false); info.setDetails(false); restIfStale(); }
+    else { if (workNav?.hidden) restoreList(); reading.show(); void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
+    });
+    observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    watchers.push(observer);
+    const column = new MutationObserver(() => board.draw());
+    column.observe(side, { attributes: true, attributeFilter: ["data-info"] });
+    watchers.push(column);
+  }
   // The pill names what the page on show would bring, so it follows the page: another object, another surface.
   let materialsFrame = 0;
   const repaintMaterials = () => { if (!materialsFrame) materialsFrame = requestAnimationFrame(() => { materialsFrame = 0; materials.paintMats(); }); };
-  document.addEventListener("molis-work:place-changed", repaintMaterials);
+  document.addEventListener("molis-work:place-changed", repaintMaterials, { signal: lifetime.signal });
   if ("MutationObserver" in window) {
     const targets = [document.querySelector<HTMLElement>("[data-tab-panes]"), document.getElementById("side-panel"), document.querySelector<HTMLElement>(".chooser")].filter(target => target !== null);
     for (const target of targets) {
@@ -459,7 +521,49 @@ export function createAssistant(host: Host) {
   // A work's own draft is known once the list arrives (the composer puts it back only into an empty box).
   // Changes already done before this page loaded are not news; only ones completing from now on are announced.
   void choices.ensureExecutors();
-  listing.loadWorks().then(() => { drafts.worksArrived(); restIfStale(); if (session.curId) return reload().then(poll); }).finally(() => { drafts.worksArrived(); announcing = true; });
+  // A link cannot interrupt typing or a later navigation while the first list is pending.
+  const requested = requestedWork();
+  queueMicrotask(() => {
+    const initial = session.curId, project = session.project?.id, place = tray.materialRevision;
+    void listing.loadWorks().then(() => {
+      drafts.worksArrived();
+      if (lifetime.signal.aborted || project !== session.project?.id) return;
+      const restored = editorState.draftRestoredMount && editorState.draftRestoredMount === editorState.mountedEditor;
+      if (requested && place === tray.materialRevision && initial === session.curId && (!input.value || restored) && !session.curEvent) {
+        setPanel(true);
+        if (listing.problem()) { setWorks(true, false); return; }
+        if (!session.works.some(work => work.work_id === requested)) {
+          void switchTo(null);
+          showError(new Error(readText("workbench.assistant-stream.closed")));
+          return;
+        }
+        composer.askAssistant();
+        if (initial !== requested) return switchTo(requested);
+      }
+      // The saved draft may still be on its way into the editor.
+      if (!getWork()?.draft) restIfStale();
+      if (session.curId) return reload().then(poll);
+    }).finally(() => { announcing = true; });
+  });
+
+  const dispose = () => {
+    if (lifetime.signal.aborted) return;
+    lifetime.abort();
+    unregister?.();
+    subtasks.disposeSubtask(); choices.disposeChoosers(); workItem.disposeWorkItemPill();
+    document.removeEventListener("molis-work:attention", heading.placedMoved);
+    follower.dispose(); conversation.dispose(); kit.retries.stop(); worksStream?.close();
+    cancelAnimationFrame(materialsFrame);
+    watchers.forEach(watcher => watcher.disconnect());
+    composer.destroyComposer();
+  };
+  // The document has already handed draft writes to the account transition.
+  // Nothing mounted by the previous account may outlive its invalidation.
+  const unregister = globalThis.molisWorkAccountTransition?.page(island, async () => {}, () => {
+    dispose();
+    session.view = null; session.works = []; session.curId = null;
+    island.replaceChildren();
+  }, poll);
   return { isOpen: () => Boolean(panel && !panel.hidden),
     /** Words for the input, as if typed (the project list's prompts); nothing is sent. */
     fill: (text: string) => { starters.setWords(text); input.focus(); },
@@ -490,13 +594,16 @@ export function createAssistant(host: Host) {
     setProject: (next: Project | null) => {
       const chosen = next?.id ? next : null;
       if (chosen?.id === session.project?.id) { session.project = chosen; paintAim(); info.paintSum(); return; }
-      subtasks.closeSubtask(); materials.changeMaterialProject(chosen); session.project = chosen; session.eventTabs = []; targeting.nextChar = undefined; targeting.talkDraft = ""; targeting.nextScope = session.project ? "project" : "personal";
+      subtasks.closeSubtask(); session.project = chosen; materials.changeMaterialProject(); session.eventTabs = []; targeting.nextChar = undefined; targeting.talkDraft = ""; targeting.nextScope = session.project ? "project" : "personal";
       targeting.nextExec = "assistant"; targeting.nextMode = ""; choices.resetChoosers();
       catalog.resetCatalog();
 
+      setWorks(false, false);
       void showWork(store.get(scoped("current")));
+      void listing.loadWorks();
+      if (panel && !panel.hidden) restoreList();
       if (panel && !panel.hidden) void choices.ensureExecutors();
     },
     executors: () => (choices.projectExecutors()),
-    dispose: () => { subtasks.disposeSubtask(); choices.disposeChoosers(); workItem.disposeWorkItemPill(); document.removeEventListener("molis-work:attention", heading.placedMoved); follower.stop(); kit.retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer.destroyComposer(); } };
+    dispose };
 }

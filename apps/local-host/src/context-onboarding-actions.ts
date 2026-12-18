@@ -14,9 +14,7 @@ export interface ContextOnboardingEntry {
   readonly body?: Readable;
 }
 
-export const contextOnboardingDoor = webEntryDoor<ContextOnboardingEntry>("onboarding:context", () => {
-  throw new ActionError("actions.forbidden", "Onboarding requires a protected entry", { text_key: "workbench.context-onboarding.entry-refused" });
-});
+export const contextOnboardingDoor = webEntryDoor<ContextOnboardingEntry>("onboarding:context");
 
 const journey = { type: "string", minLength: 1, maxLength: 200, pattern: "^[a-z0-9-]+$" } as const;
 // A body's fields and the messages about them stay the journey's own checks (selectContextSources, updateContextDraft, adoptContextJourney).

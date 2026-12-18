@@ -9,7 +9,7 @@ import type { PrologueAdapterPorts } from "./prologue-ports.js";
 import { recordRecoveredRun } from "./prologue-run-observation.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import type { RoundState } from "./prologue-node-kit.js";
-import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
+import { claimsRun, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
 import { agentErrors } from "../errors.js";
 
 /**
@@ -29,7 +29,7 @@ type OpenWork = Awaited<ReturnType<Runtime["listOpenWork"]>>;
 
 /** A run or open item of the session that no start claims: the only thing a start without a reference could have made. */
 const unclaimedWork = (index: SessionIndex, terminal: readonly { id: string }[], open: OpenWork) =>
-  terminal.some(ref => !index.attempts.some(attempt => attempt.run_id === ref.id))
+  terminal.some(ref => !claimsRun(index, ref.id))
   || open.items.some(item => item.origin.session === index.ref.id && !index.attempts.some(attempt => attempt.run_id === item.origin.run || attempt.run_id === item.id));
 
 /** A supplement still waiting in the session, in the Host's words; the runtime's record stays its only owner. */
@@ -99,7 +99,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     if (mine.length && mine.every(item => parked.some(run => item.id === run.ref.id || item.id === run.parked!.pending.id))) reasons.push("上一轮停在一道等你回答的问题上：回答后接着做，也可以结束那一轮");
     else if (mine.length) reasons.push("此会话仍有中断的执行、等待或结果未知的操作，需要核对");
     if (childrenToReconcile(id).length) reasons.push("有子任务在中断后结果待核对：核对并结束它的中断轮次后，才能开始新一轮");
-    if (terminal.some(ref => !index.attempts.some(attempt => attempt.run_id === ref.id))) reasons.push("SDK 有执行记录缺少宿主启动索引，需要核对对应关系");
+    if (terminal.some(ref => !claimsRun(index, ref.id))) reasons.push("SDK 有执行记录缺少宿主启动索引，需要核对对应关系");
     return reasons;
   };
 
@@ -147,7 +147,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
           .map(event => projectPeerNotice(runtime, session.ref, event)) });
     }
     deps.state.sessions.set(id, index.ref);
-    return { title: index.title, owner: index.owner, runs,
+    return { title: index.title, owner: index.owner, runs, ...(index.continues ? { continues: index.continues } : {}), ...(index.forked_from ? { forked_from: index.forked_from } : {}),
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join("；") } } : {}) };
   };

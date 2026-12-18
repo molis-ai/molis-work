@@ -91,9 +91,12 @@ export interface SentError {
 const platformRefs = new WeakMap<Error, string>();
 /** Shared with contracts' `PLATFORM_REFUSAL_REF` by the symbol registry: this module imports nothing. */
 const PLATFORM_REFUSAL_REF = Symbol.for("molis.work.platformRefusalRef");
-let issueRef: ((error: Error) => string | undefined) | undefined;
-let resolveRef: ((ref: string, sent: SentError) => Error | undefined) | undefined;
-export function platformErrorsAs(issue: (error: Error) => string | undefined, resolve: (ref: string, sent: SentError) => Error | undefined): void {
+let issueRef: ((error: Error, scope?: unknown) => string | undefined) | undefined;
+let resolveRef: ((ref: string, sent: SentError, scope?: unknown) => Error | undefined) | undefined;
+export function platformErrorsAs(
+  issue: (error: Error, scope?: unknown) => string | undefined,
+  resolve: (ref: string, sent: SentError, scope?: unknown) => Error | undefined,
+): void {
   issueRef = issue; resolveRef = resolve;
 }
 
@@ -232,7 +235,7 @@ export function encode<Binding>(value: unknown, table: FunctionTable<Binding>, b
     return out;
   }
   if (typeof value !== "object" || value === null) return value;
-  if (value instanceof Error) return sendError(value);
+  if (value instanceof Error) return sendError(value, binding);
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);
   const handle = handleOf(value);
@@ -317,6 +320,7 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   awaiting: (promise: number) => Promise<unknown> = () => { throw new TypeError("A promise cannot be received here"); },
   aborting: (signal: number) => AbortSignal = () => { throw new TypeError("An AbortSignal cannot be received here"); },
   resolveHandle: (token: string) => unknown = () => ({}),
+  errorScope?: unknown,
   seen = new Map<object, unknown>()): unknown {
   if (typeof value !== "object" || value === null) return value;
   if (isRef(value)) {
@@ -326,7 +330,7 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
       seen.set(value, fn);
       for (const [key, prop] of Object.entries(value[PROPS])) {
         if (key === "__proto__" || key === "prototype" || key === "constructor") continue;
-        Object.defineProperty(fn, key, { value: decode(prop, stub, adapt, awaiting, aborting, resolveHandle, seen), enumerable: true, writable: true, configurable: true });
+        Object.defineProperty(fn, key, { value: decode(prop, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen), enumerable: true, writable: true, configurable: true });
       }
     }
     return fn;
@@ -336,27 +340,27 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   if (isSignal(value)) {
     const marker = value[SIGNAL];
     if (typeof marker === "number") return aborting(marker);
-    return AbortSignal.abort(decode(marker.reason, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    return AbortSignal.abort(decode(marker.reason, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen));
   }
-  if (isSentError(value)) return receiveError(value);
+  if (isSentError(value)) return receiveError(value, errorScope);
   if (cloneable(value)) return value;
   if (seen.has(value)) return seen.get(value);
   if (Array.isArray(value)) {
     const out: unknown[] = [];
     seen.set(value, out);
-    for (const item of value) out.push(decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    for (const item of value) out.push(decode(item, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen));
     return out;
   }
   if (value instanceof Map) {
     const out = new Map<unknown, unknown>();
     seen.set(value, out);
-    for (const [key, item] of value) out.set(decode(key, stub, adapt, awaiting, aborting, resolveHandle, seen), decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    for (const [key, item] of value) out.set(decode(key, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen), decode(item, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen));
     return out;
   }
   if (value instanceof Set) {
     const out = new Set<unknown>();
     seen.set(value, out);
-    for (const item of value) out.add(decode(item, stub, adapt, awaiting, aborting, resolveHandle, seen));
+    for (const item of value) out.add(decode(item, stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen));
     return out;
   }
   const iterate = (value as Record<string, unknown>)[ITERATE];
@@ -371,7 +375,7 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
   }
   const out: Record<string, unknown> = {};
   seen.set(value, out);
-  for (const key of Object.keys(value)) out[key] = decode((value as Record<string, unknown>)[key], stub, adapt, awaiting, aborting, resolveHandle, seen);
+  for (const key of Object.keys(value)) out[key] = decode((value as Record<string, unknown>)[key], stub, adapt, awaiting, aborting, resolveHandle, errorScope, seen);
   const tag = out[BRIDGE];
   if (typeof tag !== "string") return out;
   delete out[BRIDGE];
@@ -381,10 +385,10 @@ export function decode(value: unknown, stub: (ref: number, async: boolean) => (.
 const isSentError = (value: unknown): value is SentError => typeof value === "object" && value !== null && (value as Record<string, unknown>)[ERROR] === true;
 
 /** An error as data: its name, message and the structured fields an `ActionError` carries. No stack: it names files of the other side. */
-export function sendError(error: unknown): SentError {
+export function sendError(error: unknown, scope?: unknown): SentError {
   const source = error instanceof Error ? error : new Error(String(error));
   const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown; recovery?: unknown; execution?: unknown };
-  const ref = platformRefs.get(source) ?? issueRef?.(source);
+  const ref = platformRefs.get(source) ?? issueRef?.(source, scope);
   return {
     [ERROR]: true, name: source.name, message: source.message,
     ...(callbackIds.has(source) ? { callback_id: callbackIds.get(source) } : {}),
@@ -412,8 +416,8 @@ let coded: (sent: SentError) => Error = sent => {
   return error;
 };
 export function receiveErrorsAs(build: (sent: SentError) => Error): void { coded = build; }
-export function receiveError(sent: SentError): Error {
-  const original = typeof sent.platform_ref === "string" ? resolveRef?.(sent.platform_ref, sent) : undefined;
+export function receiveError(sent: SentError, scope?: unknown): Error {
+  const original = typeof sent.platform_ref === "string" ? resolveRef?.(sent.platform_ref, sent, scope) : undefined;
   if (original) return original;
   const error = sent.code !== undefined ? coded(sent) : Object.assign(new Error(sent.message), { name: sent.name });
   if (sent.callback_id !== undefined) callbackIds.set(error, sent.callback_id);

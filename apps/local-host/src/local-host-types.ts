@@ -1,6 +1,6 @@
 import type { HostCapabilityInvocation, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionSelection, CallContext, CallDescription, CallObservation, CallOutcome, SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
-import type { ActionAvailability, ActionCallContext, ActionClient, ActionDefinition, ActionProvider, ActionReference, ActionSceneClient, ActionSceneDefinition, ActionSceneUsage, ActionSceneView, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionAvailability, ActionCallContext, ActionClient, ActionDefinition, ActionExecutionContext, ActionProvider, ActionReference, ActionSceneClient, ActionSceneDefinition, ActionSceneUsage, ActionSceneView, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /** Host composition can project a subset of its directory without changing the caller's authority. */
 export interface HostActionClient extends ActionClient {
@@ -85,6 +85,11 @@ export interface LocalHostOptions<Runtime> {
   inputAuthority?(caller: ActionCallContext, definition: ActionDefinition, provider: ActionProvider, input: unknown): import("@molis-ai/molis-work-contracts/platform/actions").ActionInputAuthority | undefined;
   /** Throws to refuse a provider before it is registered: nothing is registered or written for a refused one. */
   admitActionProvider?(provider: ActionProvider, scenes?: readonly ActionSceneDefinition[]): void;
+  /**
+   * An evaluation room's alone (`evaluation/room.ts`): a platform action whose answers the question holds returns those. Its declaration, the
+   * checks and reviews on its calls and their records stay the platform's; only what it gives back is the question's. Undefined: its own handler.
+   */
+  recordedAnswer?(provider: ActionProvider, definition: ActionDefinition): ((input: unknown, caller: ActionExecutionContext) => unknown) | undefined;
   /** Registration and withdrawal both change a provider's offers. Only registration supplies its scenes. */
   actionProvidersChanged?(provider: ActionProvider, scenes: readonly ActionSceneDefinition[] | undefined, offersChanged: boolean): void;
   /** Every call, once, as it ended (a handler's result or failure, or a refusal before any handler), with its caller and the operation's call id; never its input or result. */

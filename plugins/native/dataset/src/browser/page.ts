@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import { datasetRequest } from "./request.js";
 import type { DatasetHost, DatasetPage, DatasetState, Elements, Scope } from "./types.js";
@@ -43,14 +44,14 @@ const initialState = (): DatasetState => ({
 
 const notInstalled = (name: string) => () => { throw new Error(`Dataset page: ${name} is not installed`); };
 
-/** The page the parts share: what the server drew, the state, the requests. The parts install their operations on it. */
+/** Page modules share the mounted elements, state and requests. */
 export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement): DatasetPage {
   const readText = uiText.text, el = elementsOf(bench);
   const page: DatasetPage = {
     host, scope, readText, el, s: initialState(), request: datasetRequest(host, scope), api: "/datasets",
     showFailure(error, fallback = readText("dataset.error.request"), steps, reply) {
       const note = el.workspace.hidden ? el.openError : el.note;
-      if (!scope.alive || !note) return;
+      if (!scope.alive || isAbort(error) || !note) return;
       note.hidden = false;
       molisWorkRequest.show(note, error, fallback, steps);
       if (reply !== undefined) {

@@ -2,7 +2,7 @@
 
 发布给项目时只固定标题和正文，不带头脑风暴对话。项目另存后得到一条可单独编辑的灵光。
 
-工作区、岛与侧栏响应手动刷新、当前分区内的写入和重新可见。灵光列表按游标读取，可继续加载较早的条目。刷新会更新已保存的内容与打开的对话，并保留正在输入的文字。
+工作区、岛与侧栏响应手动刷新、当前分区内的写入和重新可见。灵光列表按游标读取，可继续加载较早的条目。刷新会更新已保存的内容与打开的对话，并保留正在输入的文字。窄窗口和侧栏里，详情工具条可横向滚动，键盘移到末尾按钮时正文保持原位。
 
 个人空间同步：`replica(context)` 按灵光/对话记录增量同步，保留灵光丢弃状态、已完成轮次的消息 ID 与顺序、工作流交接幂等 ID。不运行模型、不传输半轮生成；对话先等关联灵光到达。相同灵光在两台设备分别新建了不同 ID 的对话时保留冲突，不自行拼接。当前仅显式启用的本机联调，单聚合上限 512 KiB。回归：`tests/plugin-aggregate-replication.test.ts`。
 
@@ -26,7 +26,7 @@
 
 工作台和右栏各自在隔离框中按需加载同一份 `dist/client.mjs`。esbuild 从 `src/browser/factory.ts` 打包，`tsconfig.browser.json` 检查类型。页面状态在一个 `LingguangPage` 对象里（`page.ts`），编辑与空白灵光的丢弃（`editor.ts`，空白灵光怎样离开的完整说明在它的开头注释）、列表与它的读取（`list.ts`、`load.ts`）、读取文件与链接（`material.ts`）、头脑风暴与交给助理（`chat.ts`）、按钮命令表（`commands.ts`）各是一个部件，在启动时把自己的操作装到这个对象上；请求只经工作台的 `molisWorkRequest`（`request.ts`，带 `scope`，离开页面即取消），不直接 `fetch`；插件路径来自 `host.pluginRoute`，插件 id 来自 `host.pluginId`，浏览器代码里不写 id。esbuild 是包的直接开发依赖，版本与根相同；升级后的资源增长仍须按资源规则评审。
 
-界面文字用 `lingguang.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。
+界面文字用 `lingguang.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。
 
 - Contract: `@molis-ai/molis-work-contracts/platform/plugin`
 - Migration: `goal-reorg-f2`

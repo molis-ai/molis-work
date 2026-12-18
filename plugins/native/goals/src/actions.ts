@@ -19,7 +19,7 @@ import { goalsTreeActions, createGoalsTreeActionHandlers } from "./tree-actions.
 import type { GoalTreeApplicationApi } from "./goal-tree-contract.js";
 import { goalsConfigurationActions, createGoalsConfigurationActionHandlers, type GoalsConfigurationActionPorts } from "./configuration-actions.js";
 import { nextHint, type GoalEventApplication } from "./goal-event-application.js";
-import { text, identifier, count, boolean, object, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
+import { text, identifier, count, boolean, object, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema, enumeration } from "./contract/goal-actions.js";
 import { listGoalDocumentHistory } from "./event-document-model.js";
 import { readGoalHistory, type GoalHistoryQueryPorts, type GoalHistoryReadResult } from "./history-query.js";
 import type { GoalHistoryTimelinePage } from "./event-history-map.js";
@@ -50,6 +50,14 @@ const withSearchRefresh = <I, O>(definition: ActionDefinition<I, O>): ActionDefi
   ({ ...definition, action: { ...definition.action, search_source: { kinds: goalSearchKinds, refresh: { revalidate_on_visible: true } } } });
 
 const goalSubjectReader = defineSubjectContextAction("goals.subject.read", "goal", "goal", ["goals:read"]);
+
+const goalHistoryDetailSchema = object({
+  item: goalHistoryItemSchema, work_event: nullable(goalEventSchema), acknowledged_actor_kind: enumeration(["user", "runtime", null]),
+  acknowledgement_runtime_name: nullable(text),
+  requirement_names: { type: "object", additionalProperties: text },
+  journal: nullable(object({ actor_id: text, at: text, object_id: text, reason: text, type: text,
+    payload: nullable(object({ type: text, from_goal_id: text, to_goal_id: text })) })),
+});
 
 export const goalsActions = {
   subject: { ...goalSubjectReader, action: { ...goalSubjectReader.action, execution: { cost: "none" as const } } },
@@ -114,7 +122,7 @@ export const goalsActions = {
   history: action<GoalHistoryTimelinePage>()("goals.history.list", "读取完整目标历史", "Read events plus creation, updates, decisions and relationships from the goal journal. Continue with the returned string cursor.", "query",
     historyInput, goalHistoryPageSchema),
   historyItem: action<GoalHistoryReadResult | null>()("goals.history.read", "读取目标历史正文", "Reads one entry from a goal’s full history along with its source, returning empty if not found.", "query",
-    object({ goal_id: identifier, item_id: identifier }), nullable(object({ item: goalHistoryItemSchema, html: text }))),
+    object({ goal_id: identifier, item_id: identifier }), nullable(goalHistoryDetailSchema)),
   create: goalEntryActions.create,
   note: affectsGoalSlices(action<GoalEventMutationResult>()("goals.note", "记录目标便笺", "Add a note to goal history without changing status or making a decision. Reuse idempotency_key on retry.", "local_write",
     noteInput,

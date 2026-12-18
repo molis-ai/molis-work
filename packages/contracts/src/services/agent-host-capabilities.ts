@@ -1,3 +1,4 @@
+import { ACTION_ERROR_KIND_NAMES } from "../platform/action-errors.js";
 import { MATERIAL_NOTICE_OFFSETS_SCHEMA } from "../platform/model-prompts.js";
 import { ARTIFACT_REFERENCE_SCHEMA } from "../modules/artifact-reference.js";
 import { MODEL_PROVIDER_REASONS } from "../modules/model-providers.js";
@@ -102,10 +103,14 @@ const shape = <const R extends readonly string[], const P extends Record<string,
 const list = <const I>(items: I) => ({ type: "array", items }) as const;
 const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partial-estimated"] } as const;
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
-  steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, questions: objects }) });
+  report_for: string, steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, key: string, about: string, questions: objects }) });
 const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
-  read_material_id: string, error_code: string, failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
-  summary: string, output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
+  skill: shape(["id", "revision", "mode", "source", "status"], {
+    id: string, revision: number, name: string, mode: { enum: ["inline", "fork"] },
+    source: { enum: ["model", "person", "derived"] }, status: { enum: ["succeeded", "failed"] } }),
+  provider_id: string, read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
+  failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
+  summary: string, answers: list(strings), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),
   compaction: shape(["recorded_calls", "incomplete"], { recorded_calls: number, incomplete: { type: "boolean" } }), cost_usd: number, coverage: object, unavailable_reason: { enum: AGENT_USAGE_UNAVAILABLE_CODES },
   context: shape(["tokens", "coverage"], { tokens: number, coverage }) });
@@ -141,7 +146,7 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   role_id: string, execution: { enum: ["read-only", "text-edit", "operate"] }, provider_id: string, model_id: string, budget: { type: ["object", "null"] },
   directory: object, call_id: string,
   prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, owner_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
-  skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
+  skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, runtime_ref: shape(["id", "revision"], { id: string, revision: number }), origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
   reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
   code_intelligence: shape(["languages"], { problem: string, languages: list(shape(["language", "command", "state"], { language: string, command: string,
@@ -169,7 +174,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
   command_outputs: { type: "array", items: { type: "object", required: ["call_id", "run_id"], properties: { call_id: { type: "string" }, run_id: { type: "string" } } } },
   class_restrictions: shape(["policy_version", "taxonomy_version", "personal", "project"], { policy_version: { const: CLASS_POLICY_VERSION }, taxonomy_version: { const: CLASS_TAXONOMY_VERSION },
     personal: memoryClassRestrictionsSchema, project: memoryClassRestrictionsSchema }), memory_scene: MEMORY_SCENE_SCHEMA,
-  usage: usageOutput, awaiting_input: list(questionOutput), stop_reason: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, ended_without_acting: { const: true }, stop_reason_code: { enum: ["person", "host"] }, original_input: object,
+  usage: usageOutput, awaiting_input: list(questionOutput), stop_reason: { type: "string" }, error_code: string, stop_category: { enum: AGENT_STOP_CATEGORIES }, model_failure: { enum: Object.keys(MODEL_PROVIDER_REASONS) }, stop_reason_code: { enum: ["person", "host"] }, original_input: object,
   memory_recalled: shape(["method", "omitted", "unavailable"], { method: { enum: ["pinned", "recall"] }, omitted: list(memoryRef), unavailable: strings }),
   todo: list(shape(["id", "text", "state"], { id: string, text: string, state: { enum: ["pending", "in-progress", "done", "abandoned"] } })),
   turn_changes: list(shape(["turn", "sequence", "at", "files"], { turn: number, sequence: number, at: { type: ["string", "null"] },
@@ -180,7 +185,7 @@ const runViewOutput = { type: "object", required: ["ref", "phase", "frozen", "tu
 const sessionViewOutput = { type: "object", required: ["owner", "session", "title", "runs", "latest_run"], properties: {
   checkpoint_busy: { type: "boolean" }, recovery: { type: "object", required: ["required", "reason"], properties: { required: { const: true }, reason: { type: "string" } } },
   owner: { type: "object", required: ["project_id", "plugin_id", "install_id"], properties: { project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, actor_id: { type: "string" } } },
-  session: sessionRefOutput, title: { type: "string" }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
+  session: sessionRefOutput, title: { type: "string" }, continues: sessionRefOutput, forked_from: { type: "object", required: ["session"], properties: { session: sessionRefOutput, run: runRefOutput } }, runs: { type: "array", items: runRefOutput }, latest_run: { anyOf: [runViewOutput, { type: "null" }] },
   queued_inputs: queuedInputsOutput } } as const;
 const reviewRequestOutput = { type: "object", required: ["review_id", "reference", "run", "project_id", "plugin_id", "kind", "document", "requested_at"], properties: {
   review_id: { type: "string" }, reference: REVIEW_REFERENCE_SCHEMA, run: { anyOf: [runRefOutput, { type: "null" }] }, operation: object, project_id: { type: "string" }, plugin_id: { type: "string" }, install_id: { type: "string" }, kind: { type: "string" },

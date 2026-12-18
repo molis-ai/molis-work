@@ -6,6 +6,8 @@ export interface PluginAgentRunInput {
   role_id: string;
   title: string;
   task: string;
+  /** What the run is to reach, in the person's words: it goes on until its tasks and the plugin's own goal check say so (`agent.conversation_board`). */
+  goal?: string;
   workspace_id?: string;
   /** One of this installation's project-local commands for a read-only role to report its result. Bound only for this run. */
   report_action?: string;

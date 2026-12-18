@@ -21,7 +21,7 @@ import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-hos
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { homePrompts, AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -87,7 +87,7 @@ async function fixture(t: import("node:test").TestContext) {
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const requests: any[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return reply();
   }));
@@ -253,7 +253,7 @@ test("with no role chosen, the Assistant hands a part to a professional role by 
       return reply("一部分交给了严格的编辑；没有法务角色，法务那部分没有委托。");
     },
   ];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
     parentRequests.push(body);
@@ -294,7 +294,7 @@ test("WLN-40 PWA-158: said to a Character, a new conversation is carried by it; 
     () => toolReply("delegate-work", { title: "润色开头", brief: "把这句周报开头改得更精炼。", acceptance: "给出一版改写" }),
     () => reply("已经放到后台改，改好告诉你。"),
   ];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { messages: unknown };
     if (roundEvent(JSON.stringify(body.messages))?.source === "delegation") { childRequests.push(body); return reply("改写：本周完成三项交付。"); }
     return (script[step++] ?? (() => reply()))();

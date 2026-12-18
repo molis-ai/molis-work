@@ -17,7 +17,7 @@ import { handlePluginPageHttp } from "./plugin-page-http.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { projectReachState } from "./project-action-availability.js";
 import { projectPluginPlatform } from "./project-plugins.js";
-import { runtimeSideView } from "./project-plugin-stages.js";
+import { runtimePanelView } from "./project-plugin-stages.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -60,6 +60,7 @@ import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequest
 import type { WebRoute } from "./web-route-table.js";
 import { handleObservationShellHttp } from "./observation-shell-entry.js";
 import { handleObservationHttp } from "./observation-http.js";
+import { handleEvaluationHttp } from "./evaluation/http.js";
 import { handleBlueprintHttp } from "./blueprint-http.js";
 
 // The project's own platform routes (specs/archive/repository-anti-corruption W5-07). None names a plugin package; the plugin
@@ -83,16 +84,14 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
   const enabled = await shownPlugins(projectId), routePrefix = projectRoutePrefix(options);
   const html = workbenchRenderer.renderSideViewDocument({ projectPluginId: decodeURIComponent(sideView[1]!), viewId: decodeURIComponent(sideView[2]!),
     projectId, routePrefix, enabled, controlToken, directory,
-    resolve(view, model) {
+    resolve(view) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
-      const bound = manifest && runtimeSideView(platform, { manifest }, view.view_id);
+      const bound = manifest && runtimePanelView(platform, { manifest }, "side", view.view_id);
       if (!bound) return;
       const { owner, mount } = bound;
       owner.assertCurrent();
       if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, view.view_id) };
-      const html = owner.view.render?.({ contribution_id: mount.contribution_id, surface: mount.surface, model });
-      owner.assertCurrent();
-      return { mount, producer: owner.producer, html };
+      return { mount, producer: owner.producer };
     } });
   if (!html) {
     // Shown inside the panel's frame: a sentence in the panel's colours, not a JSON body.
@@ -309,6 +308,8 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   // The shell's UI stages in this project, through the same door as the Home's (observation-collection §4).
   { id: "observation-ui", handle: ({ request, response, url, localHost, hostReference }) => handleObservationShellHttp(request, response, url, localHost, hostReference) },
   { id: "observation-api", handle: ({ request, response, url, localHost, hostReference }) => handleObservationHttp(request, response, url, localHost, hostReference) },
+  // 设置 › 评测 opened inside a project: the evaluation is the Home's, the same as from the Home.
+  { id: "evaluation-api", handle: ({ request, response, url, localHost }) => handleEvaluationHttp(request, response, url, localHost) },
   { id: "placement", handle: ({ request, response, url, localHost, hostReference }) =>
     handlePlacementHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
   { id: "publishing", handle: ({ request, response, url, localHost, hostReference }) =>

@@ -9,9 +9,6 @@ import { assistantFailureWords } from "./assistant-error.js";
  * next round takes it. These are the Assistant's words and rules for it; the service calls them where it answers and reads.
  */
 
-/** The phase a round has while its question takes an answer: waiting for it live, or parked at a restart. */
-export const answerablePhase = (question: { parked?: true }) => question.parked ? "reconcile-required" : "awaiting-input";
-
 /** What the person does about a session held for checking: answer the parked question it shows, or check the last round. */
 export const recoveryAction = (runs: ReadonlyArray<{ awaiting_input: ReadonlyArray<{ parked?: true }> } | null>) =>
   runs.some(run => run?.awaiting_input.some(question => question.parked)) ? uiText.text("workbench.assistant-parked-answer.answer-question") : uiText.text("workbench.assistant-parked-answer.check-last-turn");

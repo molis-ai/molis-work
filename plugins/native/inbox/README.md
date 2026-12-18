@@ -1,6 +1,6 @@
 # Inbox 注意力入口
 
-把需要介入的 Attention 引用展示为独立 Inbox 目录与详情，并提供完成 / 忽略。
+把需要介入的 Attention 引用展示为 Inbox 列表与详情，并提供完成 / 忽略。
 
 包名：`@molis-ai/molis-work-plugin-inbox`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createInboxPlugin()`，`src/registration.ts` 里 `registration` 声明的工厂；页面入口是同文件的 `workbench` 导出），不在宿主里手写装配。
 
@@ -15,7 +15,8 @@
 | 文件 | 用途 |
 | --- | --- |
 | [src/plugin.ts](src/plugin.ts) | `createInboxPlugin()`：把平台服务（Attention、项目库、场景、判断账、动作目录）接到动作与场景处理器上 |
-| [src/ui.ts](src/ui.ts) | 目录与详情 HTML |
+| [src/ui.ts](src/ui.ts) | 页面与原文插槽声明 |
+| [src/browser/workbench.ts](src/browser/workbench.ts) | 隔离框里的目录与详情 |
 | [src/projection.ts](src/projection.ts) | Attention 记录到展示模型 |
 | [src/routes.ts](src/routes.ts) | HTTP 处理器与请求、响应的类型（路由本身在 Manifest 的 `routes` 里声明） |
 | [src/route-handlers.ts](src/route-handlers.ts) | HTTP 参数与动作客户端的薄适配 |
@@ -23,7 +24,7 @@
 | [src/scenes.ts](src/scenes.ts) | 判断场景、事件上下文准备和结果消费校验 |
 | [src/scene-runtime.ts](src/scene-runtime.ts) | 下一步场景的判断：哪些判断规则可绑定、哪些建议仍成立、怎样记录；跑在 `services.scenes` 与 `services.judgments` 上，Feed 条目的正文由 `inbox.judgment.evaluate` 先读到、暂存给这一次运行的回调（PG-034） |
 
-舞台由本包 [ui.ts](src/ui.ts) 按 `inbox.stage.read` 的结果绘制；[route-handlers.ts](src/route-handlers.ts) 把页面的 HTTP 请求转成本插件自己的动作，路由在 Manifest 的 `routes` 里声明，挂在 `/api/plugins/<plugin_uuid>/` 下。
+浏览器从 `host.view.initial` 取得 `inbox.stage.read` 的结果，在隔离框里绘制列表和详情。工作台目录由只读动作提供标题和 `entry_key`，与列表共用标题规则。点目录条目时页面按同一个键打开详情。完整刷新走 `host.view.readData()`，定向刷新只查询有变化的条目。[route-handlers.ts](src/route-handlers.ts) 把页面的 HTTP 请求转成本插件自己的动作，路由在 Manifest 的 `routes` 里声明，挂在 `/api/plugins/<plugin_uuid>/` 下。
 
 ### 分页与刷新
 

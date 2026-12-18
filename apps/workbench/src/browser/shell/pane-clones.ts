@@ -41,6 +41,7 @@ export function createClones(
     "data-assistant-context",
     "data-preview-tab",
     "data-preview-view",
+    "data-preview-directory",
     "data-pane-tab",
     "data-pane-key",
     "data-pane-view",
@@ -60,7 +61,7 @@ export function createClones(
     clone.setAttribute("data-deferred-surface", "");
     surface
       .querySelectorAll<HTMLTemplateElement>(
-        ":scope > script[data-plugin-document], :scope > script[data-plugin-initial], :scope > script[data-plugin-help], :scope > template[data-deferred-content]",
+        ":scope > script[data-platform-content], :scope > script[data-plugin-initial], :scope > script[data-plugin-help], :scope > template[data-deferred-content]",
       )
       .forEach((child) => {
         clone.append(child.cloneNode(true));
@@ -170,7 +171,9 @@ export function createClones(
       throw new Error("An embed requires another surface");
     const live = mountedObjects.get(node);
     if (live && node.dataset.paneTab === placeKey && node.parentElement !== container) {
-      (container as HTMLElement & { moveBefore(node: Node, before: Node | null): void }).moveBefore(node, null);
+      const mover = container as HTMLElement & { moveBefore?: (node: Node, before: Node | null) => void };
+      if (typeof mover.moveBefore === "function") mover.moveBefore(node, null);
+      else container.insertBefore(node, null);
       live.setVisible(true);
       return live;
     }

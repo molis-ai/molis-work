@@ -22,8 +22,9 @@ import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
 import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
-import { planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { materialInstructions } from "./material-instructions.js";
+import { conversationText } from "./conversation-text.js";
 import { ActionError, parseExactActionReferences, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./character-import.js";
 import type {
@@ -53,7 +54,7 @@ import { AgentReviewQueue } from "./reviews.js";
 import { freezeExecutionPlan, STEP_TOOLS } from "./execution-plan.js";
 import {
   assertKnownRoleTools, assertMaySuggest, checkStartRole, checkStartSession, composeRolePrompts, missingRuntimeCapabilities,
-  frozenActions, frozenGateway, frozenMcp, frozenSidePrompts, frozenSubagents, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
+  frozenActions, frozenGateway, frozenMcp, frozenCompaction, frozenSubagents, runDirectoriesOf, selectStartCharacter, startGuards, widensFrozen, worktreesFor,
   type AgentHostWorktree,
 } from "./run-start.js";
 
@@ -102,6 +103,7 @@ export {
 } from "./model-configuration.js";
 export { fetchModelList, listProviderModels, modelListErrors, modelListRequest, readModelListPage, type ListedModel, type ModelListPage, type ModelListSend } from "./model-list.js";
 export { registerAgentHostCapabilities } from "./capability-registration.js";
+export type { AsideMaterial } from "./capability-ports.js";
 export { subagentExecution } from "./subagent-authority.js";
 export { waitForSubagentChange } from "./subagent-wait.js";
 export { runViewVersion } from "./run-wait.js";
@@ -494,6 +496,10 @@ export class AgentHost implements AgentHostApi {
     const { role, execution, place } = checkStartRole(adapter, runtimeId, request, authority, worktrees);
     const session = await adapter.readSession(request.session);
     checkStartSession(session, request, runtimeId);
+    // A session that took a conversation over starts without its history: the round may read what was said and done before it.
+    const { continues } = session;
+    if (continues) resolvedTextMaterials.push(onDemandTextMaterial({ material_id: `conversation-${continues.session_id}`,
+      title: "Earlier in this conversation", text: await conversationText(adapter, continues) }));
     const delegation = authority.delegation ?? (authority.sessionInstallation && this.workDelegations(runtimeId)
       ? sessionDelegation(session.owner, session.session, role.role_id, authority.sessionInstallation.generation) : undefined);
     const { character, hostTools: characterTools } = selectStartCharacter(role, request, authority);
@@ -549,7 +555,7 @@ export class AgentHost implements AgentHostApi {
     const actions = await frozenActions(source, actionRefs, character, roleSkillReads);
     const gateway = request.action_gateway ? await frozenGateway(source) : undefined;
     const { mcp, sources } = await frozenMcp(request, execution, character, characterTools, () => this.mcpLibrary(runtimeId, authority));
-    const { compaction, endingReview } = frozenSidePrompts(adapter, promptAuthority);
+    const compaction = frozenCompaction(adapter, promptAuthority);
     const { subagents, childWorkspaces, hostTools } = frozenSubagents(adapter, role, execution, request, promptAuthority, characterTools, worktrees);
     const self = subagents?.find(child => child.role_id === authority.rolelessSubagent);
     if (self) self.allow_roleless = true;
@@ -557,7 +563,7 @@ export class AgentHost implements AgentHostApi {
     const characterSkillIds = request.character_skill_ids === undefined ? undefined : [...request.character_skill_ids];
     if (characterSkillIds && !character?.import_snapshot && characterSkillIds.length) throw agentErrors.capability_unavailable("Imported skill selection requires a character with imported skills", { key: "workbench.agent-host.error.import-required" });
     const prompts = composeRolePrompts(role, promptAuthority);
-    // Compaction and ending review have their own dispatch. A retry never spends a prompt twice.
+    // Compaction has its own dispatch. A retry never spends a prompt twice.
     for (const prompt of prompts) {
       if (prompt.position === "round_tail") dispatch.select(REPLY_LANGUAGE);
       else if (prompt.layer === "project" && prompt.owner_id) {
@@ -587,12 +593,10 @@ export class AgentHost implements AgentHostApi {
       const use = uses.get(key);
       if (use) dispatch.add(use);
     }
-    for (const side of [compaction?.prompt, endingReview]) {
-      if (!side) continue;
-      const use = uses.get(promptKey(request.plugin_id, side.prompt_id));
-      if (use) dispatch.add(use, side.prompt_id);
-    }
+    const compactionUse = compaction && uses.get(promptKey(request.plugin_id, compaction.prompt.prompt_id));
+    if (compactionUse) dispatch.add(compactionUse, compaction.prompt.prompt_id);
     const images = await attachedImages(request, authority);
+    const checkGoal = goalCheckOf(authority, runtimeId, request);
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
     // Everything was checked: a default location not made yet is made now, before the Runtime is asked to run in it.
@@ -624,7 +628,7 @@ export class AgentHost implements AgentHostApi {
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,
         ...(authority.reply_language ? { reply_locale: authority.reply_language.locale } : {}),
-        ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
+        ...(compaction ? { compaction } : {}),
         host_tools: hostTools,
       },
     }, { beforeStart, assertBeforeStart, beforeDispatch: modelDispatch(beforeDispatch, dispatch.sent, dispatch.select, {
@@ -637,6 +641,7 @@ export class AgentHost implements AgentHostApi {
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
+      ...(checkGoal ? { checkGoal } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });
     if (widensFrozen(handle, { request, role, execution, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale: authority.reply_language?.locale })) {
       await adapter.control(handle.ref, { kind: "cancel" });
@@ -645,6 +650,13 @@ export class AgentHost implements AgentHostApi {
     return handle;
     } catch (error) { disposeDispatch(); throw error; }
   }
+}
+
+/** The plugin's own check of a goal, read as the round reads any action of the plugin's: under the round's grant, as it is when asked. */
+function goalCheckOf(authority: AgentStartAuthority, runtimeId: string, { plugin_id, session }: AgentStartRequest): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["checkGoal"] {
+  const capability_id = authority.manifest.conversation_board?.goal_verifier_action, actions = authority.actions;
+  if (!capability_id || !actions) return undefined;
+  return async (input, signal) => await (await actions(runtimeId, undefined, session)).invoke({ capability_id, provider_id: plugin_id }, input, signal) as import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentGoalCheckResult;
 }
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";

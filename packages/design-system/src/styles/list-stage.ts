@@ -1,8 +1,9 @@
 /**
  * The list–detail stage and what goes with it: the container a plugin's list and its open item share, the bar that appears
- * while several rows are selected and the one-line bar at the head of an open item. The detail bar is in every plugin frame's
- * base sheet along with dimmed rows. The stage and the selection bar come with the `list-stage` style feature.
- * The `resting-state` feature only affects inactive windows.
+ * while several rows are selected and the one-line bar at the head of an open item. The detail bar, dimmed rows and
+ * inactive-window resting-state rules (decision 63 ①) are in every plugin frame's base sheet by default. The stage and the
+ * selection bar come with the `list-stage` style feature, and standalone pages (such as the catalog) may also link
+ * `resting-state` directly.
  */
 
 /** The one-line bar at the head of an open item: the way back, the title, at most one primary and one secondary action, and "more". */

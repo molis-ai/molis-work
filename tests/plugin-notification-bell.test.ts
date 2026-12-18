@@ -1,6 +1,7 @@
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { getEventListeners } from "node:events";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
@@ -36,7 +37,7 @@ test("RAC-1824 the notification opens the market through its entry in the Dock m
   assert.deepEqual(calls, ["market", "reveal", "reveal"]);
 });
 
-test("the account menu counts notifications separately from attention objects, ignores stale reads and opens the plugin market", async () => {
+for (const reject of [false, true]) test(`the account menu counts notices, opens the market and ignores a late ${reject ? "failure" : "success"}`, async () => {
   class Button extends EventTarget {
     dataset: Record<string, string> = {};
     style = {};
@@ -64,21 +65,34 @@ test("the account menu counts notifications separately from attention objects, i
     if (selector === "[data-assistant-notices]") return pop;
     return null;
   } });
+  const lifetime = new AbortController();
+  let disconnected = 0, destroyed = 0;
   const { createNotices } = assistantModule("notices", { document, t: { text }, performance: { now: () => 10 },
-    matchMedia: () => new EventTarget(), MutationObserver: class { observe() {} }, CustomEvent, AbortController });
-  const host = { positions: { mount: () => ({ update: async () => {}, clear() {} }) }, positionRead: async () => ({ count: 3 }) };
-  createNotices({ island, session: {}, host, heading: { drawHead() {} }, paintList() {} });
+    matchMedia: () => new EventTarget(), MutationObserver: class { observe() {} disconnect() { disconnected++; } }, CustomEvent, AbortController });
+  const host = { positions: { mount: () => ({ update: async () => {}, clear() {}, destroy() { destroyed++; } }) }, positionRead: async () => ({ count: 3, subjects: [{ kind: "file", id: "personal" }] }) };
+  const acknowledgement = Promise.withResolvers<void>();
+  let reads = 0, paints = 0, refreshes = 0;
+  document.addEventListener("molis-work:attention-refresh", () => refreshes++);
+  const assistant = createNotices({ island, session: { signal: lifetime.signal, curId: "reading" }, host, heading: { drawHead() {} },
+    panel: { hidden: false }, api: () => { reads++; return acknowledgement.promise; }, paintList() { paints++; } });
   let opened = 0;
   document.addEventListener("molis-work:plugin-events-open", () => opened++);
   document.dispatchEvent(new CustomEvent("molis-work:plugin-events", { detail: { pending: 2 } }));
   const attention = (started: number) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, plugin_events_pending: 1 } }));
   attention(5);
-  await new Promise<void>(resolve => setImmediate(resolve));
+  // Let positionRead settle in this turn. Node 24 keeps only the last signal
+  // handler on the same EventTarget alive across a garbage collection.
+  await Promise.resolve();
+  assert.equal(assistant.attentionSubjects[0]?.id, "personal");
   assert.equal(count.textContent, "2");
   assert.equal(count.hidden, false);
   assert.equal(key.dataset.dot, "news");
+  assistant.openAttention(key);
+  assert.equal(pop.dataset.what, "objects");
   attention(11);
   assert.equal(count.textContent, "1");
+  assert.equal(key.dataset.dot, "news", "inspecting objects cannot mark hidden notifications as read");
+  assistant.setNotices(false);
   document.dispatchEvent(new Event("click"));
   assert.equal(pop.hidden, false);
   assert.equal(pop.dataset.what, "notices");
@@ -89,4 +103,26 @@ test("the account menu counts notifications separately from attention objects, i
   review.dispatchEvent(new Event("click"));
   assert.equal(opened, 1);
   assert.equal(pop.hidden, true);
+  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: {
+    started: 12, notices: [{ kind: "failed", work_id: "reading", notice_id: "first" }],
+  } }));
+  assert.equal(reads, 1, "marking an open work seen is in flight");
+  const before = { paints, refreshes };
+  lifetime.abort();
+  assert.equal(getEventListeners(document, "click").length, 0, "release the old account bar");
+  assert.equal(assistant.attentionSubjects.length, 0, "the stack cannot read the old account's objects");
+  assistant.openAttention(key);
+  assert.equal(pop.hidden, true, "the former stack cannot reopen a disposed position");
+  if (reject) acknowledgement.reject(lifetime.signal.reason);
+  else acknowledgement.resolve();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual({ paints, refreshes }, before, "an old acknowledgement cannot repaint or refresh the new account");
+  document.dispatchEvent(new Event("click"));
+  assert.equal(pop.hidden, true, "the old account's notice list cannot reopen");
+  assert.equal(key.dataset.dot, undefined, "clear the account dot on exit");
+  assert.equal(disconnected, 1);
+  assert.equal(destroyed, 1, "the hidden position is no longer registered with the shell");
+  assert.equal(count.hidden, true, "leave no previous account badge in the bar");
+  document.dispatchEvent(new CustomEvent("molis-work:plugin-events", { detail: { pending: 5 } }));
+  assert.equal(count.textContent, "", "a discarded dock no longer reacts to notices");
 });

@@ -19,7 +19,7 @@ function renderFirstRunCard({ resume }: FirstRunCard): string {
   // Sorted out and waiting for a yes (`review`, `adopting`), or still on the way there.
   const why = !resume ? "workbench.first-run.why"
     : resume.phase === "review" || resume.phase === "adopting" ? "workbench.first-run.resume-ready-why" : "workbench.first-run.resume-why";
-  return `<section class="home-first-run" data-first-run aria-labelledby="home-first-run-title">
+  return `<section class="home-first-run" data-first-run data-mw-help-tip="first-run" data-mw-help-tip-priority="100" data-mw-help-tip-managed="server" aria-labelledby="home-first-run-title">
           <h2 id="home-first-run-title">${escapeHtml(title)}</h2><p>${uiText(why)}</p>
           <div class="home-first-run__ways">${
     renderButton({ label: uiText.text(resume ? "workbench.first-run.resume" : "workbench.first-run.start"), href: resume ? `/onboarding?journey=${encodeURIComponent(resume.id)}` : "/onboarding", attrs: { "data-first-run-start": true } })}${

@@ -36,16 +36,12 @@ export function runStatus(page: WorkflowsPage, run: RunSummary) {
   return { tone: "progress", state: "doing", text: uiText.text("workflows.run.progress", { n: run.current + 1, total: run.chain.stations.length, plugin: label(page, run.chain.stations[run.current]!) }) };
 }
 
-export function pipsHtml(run: RunSummary) {
-  return '<span class="wf-pips" aria-hidden="true">' + run.chain.stations.map((station, index) => `<i data-state="${stepState(run, index)}" style="--station-tint:${tint(station.plugin)}"></i>`).join("") + "</span>";
-}
-
 function runBarHtml(page: WorkflowsPage, run: Run) {
   const { ui } = page;
   const status = runStatus(page, run);
   return `<button class="plugin-stage-back" type="button" data-wf-action="back-to-flow" aria-label="${esc(uiText.text("workflows.run.back-to-flow"))}" title="${esc(uiText.text("workflows.run.back-to-flow"))}">${ico("chevron-right")}</button>`
     + `<div class="wf-run__title"><h1>${esc(run.title || uiText.text("workflows.flow.untitled"))}</h1><span class="wf-muted">${esc(ui.instanceWorkflowTitle || "")}</span></div>`
-    + pipsHtml(run) + `<span class="mw-status mw-status--${status.tone} mw-status--plain wf-run__status" data-mw-state="${status.state}">${esc(status.text)}</span>`
+    + `<span class="mw-status mw-status--${status.tone} mw-status--plain wf-run__status" data-mw-state="${status.state}">${esc(status.text)}</span>`
     + (run.status === "active" ? `<button class="mw-btn mw-btn--ghost" type="button" data-wf-action="stop">${ico("pause")}<span>${esc(uiText.text("workflows.run.end"))}</span></button>` : "");
 }
 

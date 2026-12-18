@@ -10,7 +10,6 @@ import type { WorkflowsPage } from "./page.js";
 import { wirePopover } from "./pop-events.js";
 import { wireRoot } from "./root-events.js";
 import { restoreDrafts } from "./save.js";
-import { wireToast } from "./toast.js";
 import { mountWorkflowsWorkbench } from "./workbench.js";
 import type { WorkflowsHost } from "./types.js";
 
@@ -50,11 +49,11 @@ async function start(page: WorkflowsPage) {
 /** The Workflows page: chains of plugins, handed over by a rule, an AI, a judgment or a person. */
 export function workflowsClient(host: WorkflowsHost) {
   const { root } = host;
+  const { signal } = host.scope;
   mountWorkflowsWorkbench(root);
   const page = createPage(host, root);
-  wireToast(page);
   restoreDrafts(page);
-  document.addEventListener("molis-work:model-ready", () => { onModelReady(page).catch((error) => page.failure(error)); });
+  document.addEventListener("molis-work:model-ready", () => { onModelReady(page).catch((error) => page.failure(error)); }, { signal });
   wireClicks(page);
   wirePopover(page);
   wireRoot(page);
@@ -62,7 +61,14 @@ export function workflowsClient(host: WorkflowsHost) {
   wireRefresh(page);
   void cameBack(page);
 
-  new MutationObserver(() => { void start(page); }).observe(root, { attributes: true, attributeFilter: ["hidden"] });
+  const observer = new MutationObserver(() => { void start(page); });
+  observer.observe(root, { attributes: true, attributeFilter: ["hidden"] });
+  host.scope.own(() => {
+    observer.disconnect();
+    page.autosave?.controller.dispose(); page.autosave = null;
+    for (const edit of page.pendingEdits.values()) clearTimeout(edit.timer);
+    page.pendingEdits.clear();
+  });
   root.addEventListener("molis-work:select-item", async (event) => {
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | undefined>).detail;
     event.preventDefault();
@@ -72,6 +78,6 @@ export function workflowsClient(host: WorkflowsHost) {
     if (!page.started) { await start(page); return; }
     await page.listReady;
     if (revision === page.navId) await selectFlow(page, id, revision);
-  });
+  }, { signal });
   void start(page);
 }

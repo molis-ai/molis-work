@@ -1,11 +1,11 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript, renderMolisWorkPublishingClientScript } from "@molis-ai/molis-work-app-workbench";
+import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkEvaluationClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript, renderMolisWorkPublishingClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { constants, gzipSync } from "node:zlib";
-import { workbenchLanguageResource, type WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
+import { ARRIVAL_CLIENT_SCRIPT, workbenchLanguageResource, type WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import type { PlatformSurfaceClientPath } from "@molis-ai/molis-work-ui-host";
 import { BASELINE_REGISTRY, baselinePackageFile, COMPOSER_CLIENT_SCRIPT, selectChevronSvg } from "@molis-ai/molis-work-design-system";
 import { appearanceSheet } from "./appearance-sheet.js";
@@ -13,8 +13,9 @@ import { tightenServedJs, tightenServedCss } from "./served-page-text.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 
-type LanguageAsset = NonNullable<ReturnType<typeof workbenchLanguageResource>>;
-const compressedLanguageAssets = new WeakMap<LanguageAsset, { body: Buffer; etag: string }>();
+interface ScriptAsset { readonly body: string; readonly etag: string }
+const compressedScripts = new WeakMap<ScriptAsset, { body: Buffer; etag: string }>();
+const arrivalScript = { body: ARRIVAL_CLIENT_SCRIPT, etag: `"${createHash("sha256").update(ARRIVAL_CLIENT_SCRIPT).digest("base64url")}"` };
 
 /** The addresses of the platform pages' programs. Spelled out here because the page-asset budget measures the literals of this file; the type keeps them the registration's. */
 const SURFACE_CLIENT_PATHS: Readonly<Record<PlatformSurfaceClientPath, true>> = {
@@ -25,7 +26,7 @@ const isSurfaceClientPath = (pathname: string): pathname is PlatformSurfaceClien
 
 export const APPEARANCE_STYLESHEET_HREF = "/assets/ui-skin/folio-1.css";
 
-function preferredLanguageEncoding(accepted: string | undefined): "gzip" | "identity" | null {
+function preferredScriptEncoding(accepted: string | undefined): "gzip" | "identity" | null {
   const weights = new Map<string, number>();
   for (const entry of (accepted ?? "").split(",")) {
     const match = /^[\t ]*(gzip|identity|\*)(?:[\t ]*;[\t ]*q=(0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?))?[\t ]*$/iu.exec(entry);
@@ -41,12 +42,12 @@ function preferredLanguageEncoding(accepted: string | undefined): "gzip" | "iden
   return (identity ?? (wildcard === 0 ? 0 : 1)) > 0 ? "identity" : null;
 }
 
-function gzipLanguageAsset(language: LanguageAsset): { body: Buffer; etag: string } {
-  let asset = compressedLanguageAssets.get(language);
+function gzipScript(script: ScriptAsset): { body: Buffer; etag: string } {
+  let asset = compressedScripts.get(script);
   if (!asset) {
-    const body = gzipSync(language.body, { level: constants.Z_BEST_SPEED });
+    const body = gzipSync(script.body, { level: constants.Z_BEST_SPEED });
     asset = { body, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
-    compressedLanguageAssets.set(language, asset);
+    compressedScripts.set(script, asset);
   }
   return asset;
 }
@@ -139,14 +140,15 @@ export function createLocalWebAssets(ports: {
     declaresPlugin?: (id: string) => boolean,
   ): boolean | Promise<true> {
     if (request.method !== "GET" && request.method !== "HEAD") return false;
-    const language = workbenchLanguageResource(pathname);
-    if (language) {
+    const script = pathname === "/assets/molis-work-arrival.js" ? arrivalScript : workbenchLanguageResource(pathname);
+    if (script) {
       const vary = "Accept-Encoding";
-      const encoding = preferredLanguageEncoding(request.headers["accept-encoding"]);
+      const encoding = preferredScriptEncoding(request.headers["accept-encoding"]);
       if (encoding === null) { response.writeHead(406, { vary }); response.end(); return true; }
-      const asset = encoding === "gzip" ? gzipLanguageAsset(language) : language;
+      const asset = encoding === "gzip" ? gzipScript(script) : script;
       const status = request.headers["if-none-match"] === asset.etag ? 304 : 200;
-      const headers = { "content-type": "text/javascript; charset=utf-8", "cache-control": "private, max-age=31536000, immutable",
+      const headers = { "content-type": "text/javascript; charset=utf-8", "cache-control": script === arrivalScript
+          ? "private, max-age=0, must-revalidate" : "private, max-age=31536000, immutable",
         etag: asset.etag, "x-content-type-options": "nosniff", vary,
         ...(status === 200 && encoding === "gzip" ? { "content-encoding": "gzip" } : {}),
         ...(status === 200 ? { "content-length": Buffer.byteLength(asset.body) } : {}),
@@ -159,16 +161,17 @@ export function createLocalWebAssets(ports: {
     let packs = BUILTIN_PLUGIN_WORKBENCH;
     if (isPluginUuid(id) && !packs.some(pack => pack.plugin_uuid === id)) {
       if (!declaresPlugin?.(id)) return false;
-      // Only the Host's empty page and stylesheet are static. A package's own module is served by its pinned installation.
-      packs = [{ plugin_uuid: id, contributions: [], clientFactory: "() => undefined", stylesheet: renderMolisWorkInstalledPluginStylesheet() }];
+      // Only the shared stylesheet is static. A package's module is served by its pinned installation.
+      packs = [{ plugin_uuid: id, contributions: [], stylesheet: renderMolisWorkInstalledPluginStylesheet() }];
     }
     const key = pathname.endsWith(".woff2") ? pathname : currentLocale() + ":" + pathname;
     let asset = workbenchAssets.get(key);
     if (!asset) {
       const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!, packs) : null;
+      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory);
       const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!, packs) : null;
       const settingsClient = settingsClientAsset(pathname);
-      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8" } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
+      const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8", ...(module ? { compact: true } : {}) } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"
       ? { body: renderMolisWorkWorkbenchStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-plugin-base.css"
         ? { body: renderMolisWorkPluginBaseStylesheet(), contentType: "text/css; charset=utf-8" }
@@ -195,6 +198,9 @@ export function createLocalWebAssets(ports: {
         ? { body: renderMolisWorkAssistantSubtasksClientScript(), contentType: "text/javascript; charset=utf-8" }
         : pathname === "/assets/molis-work-work-records.js"
         ? { body: renderMolisWorkWorkRecordsClientScript(), contentType: "text/javascript; charset=utf-8" }
+        // 设置 › 评测's program, fetched only by a page that shows it (settings-evaluation.ts, 63-2b).
+        : pathname === "/assets/molis-work-evaluation.js"
+        ? { body: renderMolisWorkEvaluationClientScript(), contentType: "text/javascript; charset=utf-8" }
         // The project list's personal search (BL-041), fetched on the first press of its button.
         : pathname === "/assets/molis-work-chooser-search.js"
         ? { body: renderMolisWorkChooserSearchClientScript(), contentType: "text/javascript; charset=utf-8" }
@@ -210,7 +216,6 @@ export function createLocalWebAssets(ports: {
           ? { body: renderMolisWorkSettingsStylesheet(), contentType: "text/css; charset=utf-8" }
           : bundledAppearanceFile(pathname);
       if (!loaded) return false;
-      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory instanceof URL);
       const compacting = (async (): Promise<Asset> => {
         const body = "compact" in loaded && loaded.compact ? loaded.body
           : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())

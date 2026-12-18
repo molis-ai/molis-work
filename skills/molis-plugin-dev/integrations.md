@@ -95,7 +95,6 @@ const manifest = {
 const page = {
   descriptor: { contribution_id: pageId, kind: "primary-page", label: "Probe", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
-  render: () => '<section class="probe-notes">Probe</section>',
 };
 export default definePlugin({
   manifest,
@@ -109,7 +108,7 @@ export default definePlugin({
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export default function showNotes(host) {
-  host.root.textContent = t("probe.name");
+  host.root.textContent = t.text("probe.name");
 }
 ```
 

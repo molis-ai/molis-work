@@ -25,6 +25,7 @@
 | [src/store.ts](src/store.ts)、[src/database.ts](src/database.ts) | 分区库 `work-brief` 的表与读写 |
 | [src/ui.ts](src/ui.ts) | 声明工作台主视图和依据、待处理、变化、下一步这四处对象引用 |
 | [src/browser/](src/browser/) | `factory.ts` 导出页面入口，`page.ts` 在隔离框的 `host.root` 上创建阅读区，`client.ts` 接动作，`brief.ts` 画各版本正文 |
+| [src/styles.ts](src/styles.ts) | 页面布局，按窗格宽度（`@container plugin-stage`）排版。窄窗格里版本、刷新与帮助操作在页头按可用宽度换行。 |
 
 ## 开发要求
 
@@ -52,6 +53,10 @@
 打开简报和切回可见时，页面读取已保存的版本，并按当前权限核对引用。宿主的 `onRefresh` 也走这条读路径。有对象范围的通知只影响相应简报，正在编辑的句子等编辑结束再更新。页面上的「刷新简报」会另外调用 `work-brief.briefs.refresh` 重读来源，有变化才保存新版。
 
 主简报发布新版会更新本页、首页、搜索和个人总览。专题简报更新首页和搜索中的对应条目。等待或撤下提案只影响简报页。固定版本会通知页面和搜索更新，简报本身的修订号和修改时间保持不变。下一步的处置由宿主按命令返回的简报 ID 通知本插件。首页、总览和搜索的刷新均从本地分区取数。
+
+每份简报都是独立对象：首页简报、主题简报和另存来的副本各有编号。目录、搜索和别处的链接按 `brief` 的编号把它开成单独的标签，页面经 `host.onOpenRecord` 与 `molis-work:select-item` 显示那一份，所以主视图声明 `accepts_objects`。页面一次只画一份简报，没有可点的列表行，因此不声明 `record_row` 或 `search_row`。
+
+页面的提示（合并了提案、固定了版本、下一步的结果等）走工作台的 `host.showToast`，失败走 SDK 的失败提示，页面不自带提示框。版本菜单、依据浮层和改句子的编辑框用 Escape 或「取消」关掉后，焦点回到打开它的按钮。
 
 `work-brief.briefs.list` 和 `work-brief.versions.list` 接受 `PageRequest`，返回 `Page<T>`。省略游标从第一页开始，将返回的 `next_cursor` 传入下一次请求，直到它为 `null`。简报列表以主简报为首，其余按更新时间倒序、同一时刻按 ID 排列。版本列表可指定 `brief_id`，按版本号倒序。正文经 `work-brief.briefs.get` 读取，版本菜单打开时再请求目录。
 

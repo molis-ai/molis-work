@@ -10,7 +10,7 @@ import { homeNamedWord, homeWord, type HomeControl } from "./project-home-render
 interface StartHost {
   /** The start page. */
   root: HTMLElement;
-  read<Output>(suffix: string, body: unknown, signal: AbortSignal): Promise<Output>;
+  read<Output>(suffix: string, body: unknown, signal?: AbortSignal): Promise<Output>;
   /** Binds a reply to where the person was when they pressed. */
   navigationFrom(): (result: unknown) => boolean;
   receipt(message: string): void;
@@ -22,7 +22,8 @@ type StartResult = { kind: "stage" | "settings" | "peek" | "enabled" } | { kind:
 
 export function mountStartEntries(host: StartHost) {
   const root = host.root, controls = new Map<string, HomeControl>();
-  let reading: AbortController | null = null, clicking: AbortController | null = null;
+  let reading = 0;
+  let clicking: AbortController | null = null;
   const clear = () => {
     root.querySelectorAll("[data-rail-start]").forEach(node => {
       node.closest<HTMLElement>(".plugin-rail-tile")?.style.removeProperty("--rail-starts");
@@ -33,7 +34,7 @@ export function mountStartEntries(host: StartHost) {
   const release = (result: SurfaceHomeDisplay) => {
     const text = result.surface_text?.map(item => item.ref);
     // Nothing here shows an owner's words: the grants this read opened end with it.
-    if (text?.length) void host.read("", { release_text: text }, new AbortController().signal).catch(() => undefined);
+    if (text?.length) void host.read("", { release_text: text }).catch(() => undefined);
   };
   const draw = (result: SurfaceHomeDisplay) => {
     clear();
@@ -57,23 +58,20 @@ export function mountStartEntries(host: StartHost) {
     }
   };
   async function open() {
-    reading?.abort();
-    const request = reading = new AbortController();
+    // Closing the panel withdraws the draw. Finish receiving the answer so even a late grant can be released.
+    const request = ++reading;
     try {
-      const result = await host.read<SurfaceHomeDisplay>("", {}, request.signal);
+      const result = await host.read<SurfaceHomeDisplay>("", {});
       release(result);
-      if (request.signal.aborted || reading !== request || root.hidden) return;
+      if (reading !== request || root.hidden) return;
       draw(result);
     } catch {
       // The start page is whole without them: the entries are an addition to each row.
-    } finally {
-      if (reading === request) reading = null;
     }
   }
   /** The start page closed: the entries leave with it. A start already pressed runs on, bound to where the person was. */
   function close() {
-    reading?.abort();
-    reading = null;
+    reading++;
     clear();
   }
   async function start(button: HTMLElement) {

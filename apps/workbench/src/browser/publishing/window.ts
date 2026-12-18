@@ -7,6 +7,7 @@ import type { PublishingFlow } from "./personal.js";
 import type { PublishingHost, PublishingRequest } from "./ports.js";
 import { sameSubject, type PublishSubject, type ToPublish, type ToPublishItem } from "./to-publish.js";
 import { versionHeading, versionName } from "./words.js";
+import { requestTransfer } from "../shell/spatial-transfer.js";
 
 export interface PublishWindowHost extends Pick<PublishingHost, "route" | "openObject" | "showToast" | "kinds"> {
   readonly ask: PublishingRequest;
@@ -155,9 +156,15 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     }
     finish();
   };
+  const flown = new WeakSet<Delivery>();
   const finish = () => {
     const lost = deliveries.some(({ state }) => state === "unknown"),
-      left = missing();
+      left = missing(),
+      arrived = deliveries.filter((one) => one.state === "there" && !flown.has(one));
+    // What arrived in the projects flies from the window to where the spaces are switched (spatial transfer, T-12): only what the
+    // Host confirmed there and has not flown yet (a later check finds more), never what was refused or is not known.
+    arrived.forEach((one) => flown.add(one));
+    if (arrived.length && root.isConnected) requestTransfer({ from: root, to: { kind: "project-switcher" }, count: arrived.length });
     become(lost ? "unknown" : "sent");
     if (!lost) void host.changed();
     if (host.isOpen()) return;

@@ -70,7 +70,7 @@ async function reviewRowWords(rows: readonly AgentReviewRow[], words: AgentRevie
 
 /** What the route knows about one request: its ports, and the plugin page's fence when a plugin page asked. */
 interface ReviewEntry { readonly ports: AgentReviewHttpPorts; readonly page: ReturnType<typeof pluginPageRequest> }
-const door = webEntryDoor<ReviewEntry>("agent:reviews", () => uiText.text("workbench.agent-review.entry-refused"));
+const door = webEntryDoor<ReviewEntry>("agent:reviews");
 const reviewId = { type: "string", minLength: 1, maxLength: 200 } as const;
 const choice = { type: "object", properties: { review_id: reviewId, version: reviewId, decision: { enum: ["approve", "reject"] },
   note: { type: "string" }, remember: { enum: ["permanent"] }, lifespan: { enum: ["permanent", "once"] } }, required: ["review_id", "version", "decision"] } as const;

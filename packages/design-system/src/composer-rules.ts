@@ -122,3 +122,28 @@ export function composerGenerations() {
     },
   };
 }
+
+/** CUI-03. WebKit may deliver the candidate-confirming Return *after* compositionend,
+ * with neither isComposing nor 229. Use the input events' clock, local to this field.
+ * An explicit chord, a different key or another edit ends that sequence. */
+export function compositionTail() {
+  const afterCompositionMs = 500;
+  let end: number | undefined;
+  const recent = (at: number) => end !== undefined && at >= end && at - end < afterCompositionMs;
+  return {
+    reset() { end = undefined; },
+    ended(at: number) { end = at; },
+    enter(event: Pick<KeyboardEvent, "key" | "timeStamp" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey">) {
+      if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey && recent(event.timeStamp)) return true;
+      end = undefined;
+      return false;
+    },
+    lineBreak(event: Pick<InputEvent, "inputType" | "timeStamp">) {
+      // Some WebViews emit a final insertCompositionText after compositionend.
+      if (event.inputType === "insertCompositionText") return false;
+      const stop = (event.inputType === "insertParagraph" || event.inputType === "insertLineBreak") && recent(event.timeStamp);
+      end = undefined;
+      return stop;
+    },
+  };
+}

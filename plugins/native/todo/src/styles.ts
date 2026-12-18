@@ -16,9 +16,9 @@ export const TODO_STYLES = `
   .todo-quick-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; flex: 1 1 12rem; min-width: 0; }
   .todo-quick-meta .mw-btn--primary { flex: none; }
   /* A long project name ellipsizes; the short choices keep their words. */
-  .todo-chip { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: 999px; font-size: 12px; color: var(--ink-soft); background: var(--nav-hover); }
+  .todo-chip { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 2px 0 8px; border-radius: var(--r-tag); font-size: 12px; color: var(--ink-soft); background: var(--nav-hover); }
   .todo-chip--due_date { color: var(--ink); }
-  .todo-chip-remove { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
+  .todo-chip-remove { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-tag); background: transparent; color: var(--muted); cursor: pointer; }
   .todo-chip-remove:hover, .todo-chip-remove:focus-visible { background: var(--nav-active); color: var(--ink); }
   .todo-chip-remove svg { width: 12px; height: 12px; }
   .todo-quick-hint, .todo-hint, .todo-muted { font-size: 12px; color: var(--muted); margin: 0; }
@@ -36,29 +36,43 @@ export const TODO_STYLES = `
   .todo-reminder-later > summary { list-style: none; }
   .todo-reminder-later > summary::-webkit-details-marker { display: none; }
   .todo-reminder-later .mw-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 6; min-width: 140px; }
-  .todo-note { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0 4px; font-size: 12px; color: var(--muted); }
+  /* The foot of the list: the note about what was just done and the bar for the picked rows stay in view while the list scrolls,
+     and take no room above the rows, so a note never moves the next row from under the pointer. */
+  .todo-dock { position: sticky; bottom: 8px; z-index: 5; display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 8px; pointer-events: none; }
+  .todo-dock > * { pointer-events: auto; }
+  .todo-note { display: flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; margin: 0; padding: 6px 12px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-3); font-size: 13px; color: var(--ink-soft); }
+  .todo-note[hidden] { display: none; }
   .todo-note.is-error { color: var(--red, var(--ink)); }
   .todo-loading { display: flex; flex-direction: column; gap: 8px; padding: 4px; }
   .todo-loading[hidden] { display: none; }
   .todo-loading .mw-skeleton { height: 36px; border-radius: var(--r-row, 8px); }
 
+  /* The list is one multi-select listbox: a row is an option, focused as a whole; its done button is reached with →. */
   .todo-rows { display: flex; flex-direction: column; min-width: 0; }
-  .todo-group > summary { margin-top: 6px; }
-  .todo-row { display: grid; grid-template-columns: 22px 28px minmax(0, 1fr); align-items: center; column-gap: 2px; min-width: 0; border-radius: var(--r-row, 8px); }
-  .todo-row.is-selected { background: var(--nav-active); }
+  .todo-group { display: flex; flex-direction: column; min-width: 0; }
+  .todo-group-head { display: flex; align-items: baseline; gap: 8px; min-height: 28px; margin-top: 10px; padding: 0 8px; color: var(--muted); font-size: 12px; }
+  .todo-group-head > strong { font-weight: 500; color: var(--ink-soft); }
+  .todo-group:first-child > .todo-group-head { margin-top: 0; }
+  .todo-row { display: grid; grid-template-columns: 22px 28px minmax(0, 1fr); align-items: center; column-gap: 2px; min-width: 0; border-radius: var(--r-row, 8px); cursor: pointer; }
+  .todo-row:hover { background: var(--nav-hover); }
+  .todo-row:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
+  .todo-row.is-current { background: var(--nav-active); }
   .todo-pick { justify-self: center; opacity: .35; transition: opacity var(--dur-hover) var(--ease-swift); }
-  .todo-row:hover .todo-pick, .todo-pick:focus-visible, .todo-pick:checked, [data-todo-picking=true] .todo-pick { opacity: 1; }
+  .todo-row:is(:hover, :focus-visible) .todo-pick, .todo-pick:checked, [data-todo-picking=true] .todo-pick { opacity: 1; }
   .todo-done { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--faint); cursor: pointer; }
   .todo-done:hover, .todo-done:focus-visible { color: var(--ink); background: var(--nav-hover); }
   .todo-done svg { width: 16px; height: 16px; }
   .todo-done.is-done { color: var(--tone-done, var(--ink)); }
+  .todo-done:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
+  /* The tick answers the press once; a redrawn done row does not play it again. */
+  .todo-done.is-ticking > svg { animation: craft-done var(--dur-moment) var(--ease-spring); }
   body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title trail" "meta trail"; align-items: center; gap: 2px 10px; width: auto; min-width: 0; height: auto; min-height: 44px; padding: 7px 8px; text-align: left; }
   .todo-title { grid-area: title; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 400; color: var(--ink); }
   .todo-meta { grid-area: meta; display: flex; flex-wrap: wrap; gap: 2px 10px; min-width: 0; font-size: 12px; color: var(--muted); }
   .todo-meta:empty { display: none; }
   .todo-meta-part--due { color: var(--ink-soft); }
   .todo-trail { grid-area: trail; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
-  .todo-row.is-closed .todo-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+  .todo-row[data-todo-status="done"] .todo-title { text-decoration: line-through; text-decoration-color: var(--faint); }
 
   .todo-review { display: flex; flex-direction: column; gap: 14px; }
   .todo-review[hidden] { display: none; }
@@ -70,13 +84,12 @@ export const TODO_STYLES = `
   .todo-batch-raw pre { margin: 4px 0 0; padding: 6px 10px; border-left: 2px solid var(--line-strong); font: inherit; font-size: 12px; color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
   .todo-candidate { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: start; gap: 4px 10px; padding: 10px 0; border-top: 1px solid var(--line); }
   .todo-candidate > .mw-check { margin-top: 3px; justify-self: center; }
-  .todo-candidate.is-decided { opacity: .62; }
   .todo-candidate-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .todo-candidate-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .todo-candidate-head strong { font-weight: 400; color: var(--ink); overflow-wrap: anywhere; }
-  .todo-candidate-kind { flex: none; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; color: var(--ink-soft); background: var(--nav-hover); }
+  .todo-candidate-kind { flex: none; padding: 0 6px; border-radius: var(--r-tag); font-size: 11px; line-height: 18px; color: var(--ink-soft); background: var(--nav-hover); }
   .todo-candidate-kind--suggestion, .todo-candidate-unverified { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
-  .todo-candidate-unverified { flex: none; padding: 0 6px; border-radius: 999px; font-size: 11px; line-height: 18px; }
+  .todo-candidate-unverified { flex: none; padding: 0 6px; border-radius: var(--r-tag); font-size: 11px; line-height: 18px; }
   .todo-candidate-why, .todo-candidate-existing, .todo-candidate-uncertain { margin: 0; font-size: 12px; color: var(--ink-soft); }
   .todo-candidate-existing--conflict, .todo-candidate-existing--maybe_done { color: var(--tone-attention, var(--ink)); }
   .todo-candidate-uncertain { color: var(--muted); }
@@ -88,12 +101,17 @@ export const TODO_STYLES = `
   .todo-candidate-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; }
   .todo-batch-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
   .todo-review-toggle[hidden] { display: none; }
-  @media (max-width: 720px), (pointer: coarse) {
+  /* A narrow pane (the frame's own width) or a touch screen: actions go under the candidate, the main one spans the row. */
+  @container plugin-stage (max-width: 720px) {
     .todo-candidate { grid-template-columns: 32px minmax(0, 1fr); }
     .todo-candidate-actions { grid-column: 2; justify-content: flex-start; }
     .todo-batch-foot .mw-btn--primary { width: 100%; justify-content: center; }
   }
-  .todo-batch { position: sticky; bottom: 8px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 8px; padding: 6px 8px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-3); }
+  @media (pointer: coarse) {
+    .todo-candidate { grid-template-columns: 32px minmax(0, 1fr); }
+    .todo-candidate-actions { grid-column: 2; justify-content: flex-start; }
+  }
+  .todo-batch { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; padding: 6px 8px; border-radius: var(--r-card, 12px); background: var(--paper); box-shadow: var(--lift-3); }
   .todo-batch[hidden] { display: none; }
   .todo-batch strong { font-weight: 400; font-size: 13px; margin-right: 6px; font-variant-numeric: tabular-nums; }
 
@@ -325,18 +343,22 @@ export const TODO_STYLES = `
   /* The fields of an organizing candidate being corrected (review). */
   .todo-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 12px; color: var(--muted); }
 
-  @media (max-width: 720px), (pointer: coarse) {
+  /* A narrow pane: views over the search, and the marks go under the name so the name keeps its width. */
+  @container plugin-stage (max-width: 720px) {
     .todo-chrome { flex-direction: column; align-items: stretch; }
     .todo-search { width: auto; flex: 1; }
-    .todo-row { grid-template-columns: 32px 44px minmax(0, 1fr); }
-    .todo-pick { opacity: 1; }
-    .todo-done { width: 44px; height: 44px; }
     body.immersive-workbench .plugin-stage-list .todo-row > .todo-entry.mw-stage-entry { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "meta" "trail"; }
     .todo-trail { justify-content: flex-start; }
     .todo-quick-meta .mw-btn--primary { width: 100%; justify-content: center; }
   }
+  /* A touch screen: the pick box always shows and the done button is a 44px target (DESIGN.md「Touch windows」). */
+  @media (pointer: coarse) {
+    .todo-row { grid-template-columns: 32px 44px minmax(0, 1fr); }
+    .todo-pick { opacity: 1; }
+    .todo-done { width: 44px; height: 44px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     .todo-pick, .todo-name, .todo-notes, .todo-state, .todo-prop, .todo-unlink, .todo-hist > summary > svg { transition: none; }
-    .todo-pop, .todo-more-menu, .todo-now, .todo-pop-scrim, .todo-more[open]::before, .todo-state.is-arriving > .mw-state-ring { animation: none; }
+    .todo-pop, .todo-more-menu, .todo-now, .todo-pop-scrim, .todo-more[open]::before, .todo-state.is-arriving > .mw-state-ring, .todo-done.is-ticking > svg { animation: none; }
   }
 `;

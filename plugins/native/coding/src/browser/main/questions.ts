@@ -1,7 +1,7 @@
 import { showFailure } from "../dom.js";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderInteractionQuestion, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { HostInteraction } from "./host.js";
 import { questionAnswered } from "./answered.js";
@@ -13,7 +13,7 @@ import { refreshState } from "./configuration.js";
 import { readCurrent } from "./read.js";
 import { draftKey, toInput } from "./helpers.js";
 
-/** A question card: the shared card the Host draws, and the Host's client bound to it. */
+/** A question card: the SDK view with the shared interaction client bound to it. */
 interface QuestionCard extends HTMLElement { ix?: HostInteraction }
 
 /** What a question card needs to answer: where it is, and what it asks. */
@@ -121,19 +121,20 @@ function bind(page: Page, card: QuestionCard, key: string, run: QuestionRun, que
 function questionCard(page: Page, block: HTMLElement, run: QuestionRun, question: PendingQuestion, key: string): QuestionCard | null {
   const cards = [...block.querySelectorAll<QuestionCard>("[data-coding-question]")];
   let form = cards.find(node => node.dataset.questionKey === key) ?? null;
-  if (form && !form.dataset.busy && question.html && form.dataset.questionDefinition !== question.html) {
+  const html = question.view && renderInteractionQuestion(question.view);
+  if (form && !form.dataset.busy && html && form.dataset.questionDefinition !== html) {
     form.ix?.destroy();
     form.remove();
     form = null;
   }
-  if (form || !question.html) return form;
+  if (form || !html) return form;
   const template = document.createElement("template");
-  template.innerHTML = question.html;
+  template.innerHTML = html;
   const made = template.content.firstElementChild;
   if (!(made instanceof HTMLElement)) return null;
   made.dataset.codingQuestion = "";
   made.dataset.questionKey = key;
-  made.dataset.questionDefinition = question.html;
+  made.dataset.questionDefinition = html;
   block.append(made);
   bind(page, made, key, run, question);
   return made;
@@ -154,8 +155,8 @@ function syncCard(_page: Page, form: HTMLElement, run: QuestionRun, question: Pe
 }
 
 /**
- * A waiting question is the shared question card the Host draws (A2); the page restores its draft, binds it with the shared client
- * and answers with what it holds. A card that can no longer be answered keeps what was written, to check.
+ * Render the localized view with the SDK, restore the draft and bind the shared client.
+ * A card that can no longer be answered keeps the person's words for review.
  */
 export function renderQuestions(page: Page, block: HTMLElement, run: QuestionRun) {
   const { s } = page, live = new Set<string>();

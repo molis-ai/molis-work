@@ -237,11 +237,12 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const inboxEntry = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db).listInboxEntries(project.project_id).find(entry => entry.subject_id === captureItem.item_id)!);
     const inboxJudgment = await call(inboxActions.evaluateJudgment.capability_id, { entry_keys: [attentionEntryKey(inboxEntry)] });
     assert.deepEqual((await call<{ items: JudgmentRecord[] }>(inboxActions.recommendations.capability_id, {})).items, inboxJudgment.judgments);
-    // The page's own view (the board) carries each entry's next judgment, read with the person's authority.
+    // Read the Inbox page with the person's own authority after each MCP change.
     const readInbox = async () => {
-      const view = await (await fetch(`${prefix}/api/board`)).json() as { stage_data: { inbox: InboxStageData } };
-      const stage = view.stage_data[builtinPluginUuid("inbox")];
-      assert.equal(stage.judgment?.name, "挑 Inbox 下一步", "the person's board uses the registered UI name after MCP configuration");
+      const response = await fetch(`${prefix}/api/stage/${builtinPluginUuid("inbox")}`);
+      assert.equal(response.status, 200);
+      const stage = (await response.json()).page.data as InboxStageData;
+      assert.equal(stage.judgment?.name, "挑 Inbox 下一步", "the Inbox page uses the registered UI name after MCP configuration");
       assert.ok(stage.entries.some(entry => entry.entry_id === inboxEntry.entry_id), "the Web projection retains the original Inbox entry");
       return stage.judgments.find(record => record.subject.id === attentionEntryKey(inboxEntry)) ?? null;
     };
@@ -254,7 +255,7 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     assert.equal(unavailableInbox.availability.reason, unavailableInbox.availability.code);
     await call(functionContextActions.configure.capability_id, configureInbox(unavailableInbox, false));
     assert.equal((await readInboxRule()).summary?.reason, "actions.binding_disabled");
-    assert.equal(await readInbox(), null, "pausing the actual binding removes current advice from the cached page");
+    assert.equal(await readInbox(), null, "pausing the actual binding removes current advice from the Inbox page");
     assert.ok(withFunctionsService(home, service => service.listJudgments()).some(record => record.judgment_id === inboxJudgment.judgments[0]!.judgment_id));
 
   } finally {

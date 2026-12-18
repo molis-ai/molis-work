@@ -1,3 +1,5 @@
+import type { InteractionQuestionView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { KeptImage } from "./images.js";
 import type {
@@ -72,7 +74,7 @@ export interface TurnView {
   readonly turn_id: string;
   readonly kind: string;
   readonly text: string;
-  readonly html?: string;
+  readonly notice?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentTurnView["notice"];
   readonly sequence?: number;
   readonly steer?: { readonly id: string; readonly key?: string };
 }
@@ -93,8 +95,7 @@ export interface PendingQuestion {
   readonly pending_id: string;
   readonly pending_revision: number;
   readonly sequence?: number;
-  /** The card the Host drew for the question. */
-  readonly html?: string;
+  readonly view?: InteractionQuestionView;
   readonly answerable?: boolean;
   readonly parked?: boolean;
   readonly unavailable_code?: import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentPendingQuestion["unavailable_code"];
@@ -176,8 +177,8 @@ export interface RunView {
   /** For developers; the person reads `stop_category` and `model_failure` (`explainFailure`). */
   readonly stop_reason?: string;
   readonly error_code?: string;
-  readonly stop_category?: import("../../timeline-words.js").FailureFacts["stop_category"];
-  readonly model_failure?: import("../../timeline-words.js").FailureFacts["model_failure"];
+  readonly stop_category?: import("../../failure-words.js").FailureFacts["stop_category"];
+  readonly model_failure?: import("../../failure-words.js").FailureFacts["model_failure"];
   readonly turns: TurnView[];
   readonly activity: ActivityView[];
   readonly awaiting_input?: readonly PendingQuestion[];
@@ -197,9 +198,8 @@ export interface RunView {
     }[];
   };
   readonly cards?: readonly RunCard[];
-  readonly next_html?: string;
-  /** The round's Skill line (SKL-11), drawn by the Host: what it used and who chose each. */
-  readonly skills_html?: string;
+  readonly next_steps?: InteractionStepRow;
+  readonly skill_picks?: readonly SkillPick[];
   readonly started_at?: string | null;
   readonly ended_at?: string | null;
   readonly code_revision?: string | null;
@@ -432,11 +432,10 @@ export interface ProgressView { readonly id: string; readonly runId: string; pre
 
 /** `GET …/report`: the report's text, and its saved version when there is one. */
 export interface ReportRead {
-  readonly html: string;
   readonly reference?: ArtifactReference | null;
   readonly version?: number;
   readonly saved_at?: string;
-  readonly report: { readonly goal?: unknown; readonly goal_source_error?: unknown };
+  readonly report: { readonly title: string; readonly run_id: string; readonly body_markdown: string; readonly goal?: unknown; readonly goal_source_error?: unknown };
 }
 
 /** Whether the saved report is the session's output. */

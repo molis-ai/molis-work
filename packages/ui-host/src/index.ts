@@ -20,7 +20,7 @@ export { UiViewRegistry } from "./view-registry.js";
 export { creatableKinds, directoryEntryEnabled, directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView } from "./directory-placement.js";
 export { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "./client-lifecycle.js";
 export { shortCallId } from "./call-id.js";
-export { createUiFailureView, createUiRequest, UI_REQUEST_CLIENT_SCRIPT } from "./request-client.js";
+export { createUiFailureView, createUiRequest, readRefusedResponse, UI_REQUEST_CLIENT_SCRIPT } from "./request-client.js";
 export type { UiFailureViewPorts, UiFetchInit, UiRequestPorts, UiReadText, UiViewDocument, UiViewElement } from "./request-client.js";
 export type { UiPlacedView, UiViewRegistryInput, UiViewRegistryManifest } from "./view-registry.js";
 
@@ -33,16 +33,10 @@ export type { UiPlacedView, UiViewRegistryInput, UiViewRegistryManifest } from "
 export class UiHost implements UiHostApi {
   private readonly contributions = new Map<string, OwnedUiContribution<unknown>>();
   private readonly slots: ReadonlyMap<string, UiSlotDescriptor>;
-  private readonly drawingAs: (owner: string, draw: () => string) => string;
 
-  /**
-   * `slots` are the places this host offers; `mountDeclared` puts a surface in the one its contribution names. `drawingAs` wraps
-   * each contribution's rendering with the plugin that owns it (the platform filled that in from the Manifest), so the page can
-   * apply that plugin's own settings to what the plugin draws and to nothing else.
-   */
-  constructor(options: { readonly slots?: readonly UiSlotDescriptor[]; readonly drawingAs?: (owner: string, draw: () => string) => string } = {}) {
+  /** `slots` are the places this host offers. Each surface declares the slot it uses. */
+  constructor(options: { readonly slots?: readonly UiSlotDescriptor[] } = {}) {
     this.slots = new Map((options.slots ?? []).map((slot) => [slot.slot_id, slot]));
-    this.drawingAs = options.drawingAs ?? ((_owner, draw) => draw());
   }
 
   register<TModel>(contribution: OwnedUiContribution<TModel>): void {
@@ -73,7 +67,7 @@ export class UiHost implements UiHostApi {
     }
     const render = contribution.render;
     if (!render) throw uiHostErrors.surface_invalid("This view is drawn in its browser frame", { key: "common.error.invalid" });
-    return this.drawingAs(contribution.descriptor.plugin_id, () => render(request as UiRenderRequest<unknown>));
+    return render(request as UiRenderRequest<unknown>);
   }
 
   mount<TModel>(request: UiMountRequest<TModel>): UiMountResult {

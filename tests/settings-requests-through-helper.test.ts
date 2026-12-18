@@ -29,7 +29,7 @@ const PROGRAMS: ReadonlyArray<readonly [string, string]> = [
   ["settings runtime plan", "browser/settings/runtime.ts"],
   ["project guidance", "browser/settings/project/guidance.ts"],
   ["plugin enable", "browser/settings/plugins/enable.ts"],
-  ["plugin settings editor", "browser/settings/editor.ts"],
+  ["plugin settings submission", "browser/plugin-frame/setting-parent.ts"],
   ["project-settings entry", "browser/settings/project/entry.ts"],
   ["project-settings identity", "browser/settings/project/identity.ts"],
   ["project-settings delete", "browser/settings/project/delete.ts"],
@@ -78,9 +78,9 @@ for (const [name, file] of PROGRAMS) {
   });
 }
 
-// W4-10 / BLIND-25: plugin-notifications only opens the market, and side-panel delegates discussion requests to the discussion client;
-// neither sends any HTTP request of its own.
+// The settings form submits to its parent frame, notifications open the market and the side panel delegates to the discussion client.
 for (const [name, file] of [
+  ["plugin settings form", "browser/settings/editor.ts"],
   ["plugin-notifications", "browser/shell/plugin-notifications.ts"],
   ["side-panel", "side-panel.ts"],
 ] as const) {

@@ -164,7 +164,7 @@ export function createNotices({
     const count = barNotices()?.querySelector<HTMLElement>("[data-bar-notices-count]");
     if (count) { count.hidden = !wanted; count.textContent = String(wanted); }
     const listedNow = [...open.map(notice => notice.notice_id), pluginWaiting].join(" ");
-    if (noticePop && !noticePop.hidden || !open.length && !pluginWaiting) seen = listedNow;
+    if ((noticePop && !noticePop.hidden && !noticeList.hidden) || (!open.length && !pluginWaiting)) seen = listedNow;
     if (you && you.dataset.dot !== "wait") { if (listedNow !== seen) you.dataset.dot = "news"; else delete you.dataset.dot; }
     session.unreadWorks = new Set(open.filter((notice) => notice.work_id && !URGENT.has(notice.kind)).map((notice) => notice.work_id!));
     session.urgentWorks = new Set(open.filter((notice) => notice.work_id && URGENT.has(notice.kind)).map((notice) => notice.work_id!));
@@ -178,9 +178,23 @@ export function createNotices({
     for (const row of objectList.querySelectorAll<HTMLElement>("[data-home-row]")) row.hidden = noticeWhat === "objects" && lookOnly !== null && !lookOnly.has(row.dataset.homeSubjectKind + ":" + row.dataset.homeSubjectId);
     for (const group of objectList.querySelectorAll<HTMLElement>("[data-home-group]")) group.hidden = [...group.querySelectorAll<HTMLElement>("[data-home-row]")].length > 0 && ![...group.querySelectorAll<HTMLElement>("[data-home-row]")].some(row => !row.hidden);
   };
-  new MutationObserver(paintLook).observe(objectList, { childList: true, subtree: true });
+  const observer = new MutationObserver(paintLook);
+  observer.observe(objectList, { childList: true, subtree: true });
+  session.signal.addEventListener("abort", () => {
+    badgeRead?.abort();
+    attentionSubjects = [];
+    notices = [];
+    lookOnly = null;
+    observer.disconnect();
+    attentionObjects?.destroy();
+    if (noticePop) noticePop.hidden = true;
+    // The account bar lives outside this island. Its next owner starts with a clean button.
+    const count = barNotices()?.querySelector<HTMLElement>("[data-bar-notices-count]");
+    if (count) { count.hidden = true; count.textContent = ""; }
+    if (you?.dataset.dot === "news") delete you.dataset.dot;
+  }, { once: true });
   const setNotices = (open: boolean, what?: string, trigger?: HTMLElement) => {
-    if (!noticePop) return;
+    if (!noticePop || session.signal.aborted) return;
     if (open) {
       noticeWhat = what || "notices"; if (noticeWhat !== "objects") lookOnly = null;
       noticeTrigger = trigger || you;
@@ -209,9 +223,11 @@ export function createNotices({
   };
   document.addEventListener("click", event => {
     if ((event.target as Element | null)?.closest?.("[data-bar-notices]")) setNotices(true, "notices", you ?? undefined);
-  });
+  }, { signal: session.signal });
   // Notices come with the page's attention read (attention.ts).
-  const loadNotices = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+  const loadNotices = () => {
+    if (!session.signal.aborted) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+  };
   let autoSeenPending: string | null = null, autoSeenFor: string | null = null, autoSeenFailures = 0, autoSeenRetryAfter = 0;
   const seeOpenWork = () => {
     if (autoSeenFor !== session.curId) { autoSeenFor = session.curId; autoSeenFailures = 0; autoSeenRetryAfter = 0; }
@@ -231,7 +247,7 @@ export function createNotices({
     }
     paintAttention();
     onProjectAttention?.(detail.board_cursor);
-  });
+  }, { signal: session.signal });
   const settleNotice = async (target: { notice_id?: string; work_id?: string }, state: "seen" | "dismissed", auto = false) => {
     if (auto) {
       if (autoSeenPending || Date.now() < autoSeenRetryAfter) return;
@@ -242,7 +258,7 @@ export function createNotices({
       if (auto && autoSeenFor === (target.work_id || "")) { autoSeenFailures = 0; autoSeenRetryAfter = 0; }
       loadNotices();
     } catch {
-      if (auto && autoSeenFor === (target.work_id || "")) {
+      if (!session.signal.aborted && auto && autoSeenFor === (target.work_id || "")) {
         autoSeenFailures += 1;
         autoSeenRetryAfter = Date.now() + Math.min(30000, 1000 * (2 ** Math.min(autoSeenFailures - 1, 5)));
         paintAttention();
@@ -259,7 +275,7 @@ export function createNotices({
       looking = true;
       lastLookAt = Date.now();
       try {
-        const result = await molisWorkRequest<{offered: boolean}>(host.route("/api/automation/recommendations/offer"), { method: "POST", body: {} });
+        const result = await molisWorkRequest<{offered: boolean}>(host.route("/api/automation/recommendations/offer"), { method: "POST", body: {}, signal: session.signal });
         if (result?.offered) loadNotices();
       } catch { /* The next look can retry without interrupting the project. */ }
       finally { looking = false; }
@@ -274,11 +290,12 @@ export function createNotices({
       if (lastLookAt > 0) void look();
     };
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("pagehide", stopOfferWatch, { once: true });
+    session.signal.addEventListener("abort", stopOfferWatch, { once: true });
+    window.addEventListener("pagehide", stopOfferWatch, { once: true, signal: session.signal });
   }
-  document.addEventListener("molis-work:attention-refresh", () => readBadge());
-  document.addEventListener("molis-work:model-ready", () => { if (session.problem && session.problem.recovery === "open_model_settings") { session.problem = null; renderer.render(); } });
-  document.addEventListener("molis-work:plugin-events", (event) => { pluginHeldSince = performance.now(); pluginWaiting = Number((event as CustomEvent<{ pending?: number }>).detail?.pending) || 0; paintAttention(); });
+  document.addEventListener("molis-work:attention-refresh", () => readBadge(), { signal: session.signal });
+  document.addEventListener("molis-work:model-ready", () => { if (session.problem && session.problem.recovery === "open_model_settings") { session.problem = null; renderer.render(); } }, { signal: session.signal });
+  document.addEventListener("molis-work:plugin-events", (event) => { pluginHeldSince = performance.now(); pluginWaiting = Number((event as CustomEvent<{ pending?: number }>).detail?.pending) || 0; paintAttention(); }, { signal: session.signal });
   const openAttention = (from: HTMLElement, only?: Subject[]) => {
     lookOnly = new Set((only || []).map(one => one.kind + ":" + one.id));
     setNotices(true, "objects", from);

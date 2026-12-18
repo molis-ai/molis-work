@@ -1,4 +1,5 @@
 import type { FormRecord, FormStatus } from "../contract.js";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { type FormPage, hasUnsaved } from "./page.js";
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Translate } from "./types.js";
@@ -17,7 +18,12 @@ export const showNote = (page: FormPage, text: string, isError: boolean, scope =
 };
 
 /** A failure on the note line as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
-export const showFailure = (page: FormPage, error: unknown, { steps, scope = "", fallback }: { steps?: UiFailureSteps; scope?: string; fallback?: string } = {}) => {
+export const showFailure = (
+  page: Pick<FormPage, "note" | "noteScope"> & { readonly host?: { readonly scope?: { readonly alive?: boolean } } },
+  error: unknown,
+  { steps, scope = "", fallback }: { steps?: UiFailureSteps; scope?: string; fallback?: string } = {},
+) => {
+  if (page.host?.scope?.alive === false || isAbort(error)) return;
   page.noteScope = scope;
   const { note } = page;
   if (!note) return;

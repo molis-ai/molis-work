@@ -7,11 +7,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { hostTextProblems, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
-import { t as uiText, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, say, activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { assertGoalsDictionaryMove, expectedGoalsDictionaryMove } from "./fixtures/goals-dictionary-move.js";
-import { pluginDocument } from "./fixtures/plugin-documents.js";
+import { frozenGoalsStage, goalParts, goalsFirstPaint } from "./fixtures/goals-stage.js";
 import * as renderers from "./workbench-renderer-fixture.js";
 import type { MolisWorkWebView } from "./workbench-renderer-fixture.js";
 
@@ -111,6 +111,8 @@ const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: 
 const SECTIONS = ["general", "guidance", "rules"] as const;
 
 type Draw = (view: GoalsGoldenView) => string;
+const parts = (view: GoalsGoldenView, id: string | undefined, selection: "current" | "archive" | "trash") =>
+  goalParts(frozenGoalsStage(view, selection, id), PROJECT.project_id, PROJECT.display_name, activeUiLocale()!);
 const pages: Record<string, Draw> = {
   "page-current": (view) => renderers.renderMolisWorkWeb(view, "V1", false, false, TOKEN),
   "page-current-decision": (view) => renderers.renderMolisWorkWeb(view, "DECIDE", false, false, TOKEN),
@@ -125,18 +127,18 @@ const pages: Record<string, Draw> = {
     const next: GoalsGoldenView = { ...view, trashed_goals: [] };
     return renderers.renderMolisWorkWeb(next, undefined, false, true, TOKEN);
   },
-  "refresh-current": (view) => renderers.renderMolisWorkRefreshFragment(view, "V1", false, false),
-  "refresh-current-none": (view) => renderers.renderMolisWorkRefreshFragment(view, undefined, false, false),
-  "refresh-archive": (view) => renderers.renderMolisWorkRefreshFragment(view, "GRAPH", true, false),
-  "refresh-trash": (view) => renderers.renderMolisWorkRefreshFragment(view, "AUTO-CONNECT", false, true),
-  "momentum-current": (view) => renderers.renderMolisWorkMomentumFragment(view, "V1", "current") ?? "(none)",
-  "momentum-archive": (view) => renderers.renderMolisWorkMomentumFragment(view, "GRAPH", "archive") ?? "(none)",
-  "momentum-missing": (view) => renderers.renderMolisWorkMomentumFragment(view, "NO-SUCH", "current") ?? "(none)",
-  "document-current": (view) => renderers.renderGoalDocumentFragment(view, "V1", "current") ?? "(none)",
-  "document-decision": (view) => renderers.renderGoalDocumentFragment(view, "DECIDE", "current") ?? "(none)",
-  "document-archive": (view) => renderers.renderGoalDocumentFragment(view, "GRAPH", "archive") ?? "(none)",
-  "document-trash": (view) => renderers.renderGoalDocumentFragment(view, "AUTO-CONNECT", "trash") ?? "(none)",
-  "document-missing": (view) => renderers.renderGoalDocumentFragment(view, "NO-SUCH", "current") ?? "(none)",
+  "refresh-current": (view) => parts(view, "V1", "current").refresh(),
+  "refresh-current-none": (view) => parts(view, undefined, "current").refresh(),
+  "refresh-archive": (view) => parts(view, "GRAPH", "archive").refresh(),
+  "refresh-trash": (view) => parts(view, "AUTO-CONNECT", "trash").refresh(),
+  "momentum-current": (view) => parts(view, "V1", "current").momentum() ?? "(none)",
+  "momentum-archive": (view) => parts(view, "GRAPH", "archive").momentum() ?? "(none)",
+  "momentum-missing": (view) => parts(view, "NO-SUCH", "current").momentum() ?? "(none)",
+  "document-current": (view) => parts(view, "V1", "current").document() ?? "(none)",
+  "document-decision": (view) => parts(view, "DECIDE", "current").document() ?? "(none)",
+  "document-archive": (view) => parts(view, "GRAPH", "archive").document() ?? "(none)",
+  "document-trash": (view) => parts(view, "AUTO-CONNECT", "trash").document() ?? "(none)",
+  "document-missing": (view) => parts(view, "NO-SUCH", "current").document() ?? "(none)",
   ...Object.fromEntries(SECTIONS.map(section => [`settings-${section}`, (view: MolisWorkWebView) => renderers.renderMolisWorkProjectSettingsHub(view, guidance, TOKEN, section)])),
   ...Object.fromEntries(SECTIONS.map(section => [`settings-${section}-embedded`, (view: MolisWorkWebView) => renderers.renderMolisWorkProjectSettingsHub(view, guidance, TOKEN, section, section)])),
 };
@@ -487,7 +489,7 @@ const pages: Record<string, Draw> = {
 // drawn (they do nothing in a browser): the 14 page-* records gain 76 characters in zh and en, the six settings records 30. Nothing
 // else moved; the 20 were recorded with MOLIS_WORK_GOLDEN_RECORD=1 and re-verified with RECORD unset.
 // Batch 113 SLIM-06 6B (Decision 70): Goals migrated out of shell DOM into the standard opaque `srcdoc` plugin frame
-// (`data-plugin-client="<plugin_uuid>"` + `<script type="application/json" data-plugin-document>`) and `pageClient` / `settingsClient`
+// (`data-plugin-client="<plugin_uuid>"` + `<script type="application/json" data-plugin-initial>`) and `pageClient` / `settingsClient`
 // were retired. Per Decision 70, the brittle whole-shell SHA-256 byte-hash lock (`golden.json`) is replaced by deterministic
 // structural + `srcdoc` isolation assertions across all 26 rendered surfaces in `zh` and `en`, while preserving 100% of the
 // RAC-2680 dictionary-move tests and FSS-36 RAC-2686 real-Chrome plural / owner-isolation tests below.
@@ -497,6 +499,7 @@ const markup = (html: string): string => html
   .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, "<style></style>")
   .replace(/<svg class="icon-sprite"[^>]*>[\s\S]*?<\/svg>/, '<svg class="icon-sprite"></svg>');
 const drawn: Record<string, string> = {};
+const stages: Record<string, string> = {};
 
 const EXPECTED_PAGE_GOALS: Readonly<Record<string, { boardView: "current" | "archive" | "trash"; goalId?: string }>> = {
   "page-current": { boardView: "current", goalId: "V1" },
@@ -529,18 +532,26 @@ for (const locale of ["zh", "en"] as const) for (const [name, draw] of Object.en
       const spec = EXPECTED_PAGE_GOALS[name]!;
       assert.doesNotMatch(whole, /<section[^>]+data-goal-canvas-shell(?=[\s>])/u, `${key}: Goals canvas never renders inline in shell DOM`);
       assert.match(whole, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("goals")}"[^>]*data-plugin-client="${builtinPluginUuid("goals")}"`, "u"), `${key}: shell mounts Goals as a standard framed plugin surface`);
-      const goalsDoc = pluginDocument(whole, builtinPluginUuid("goals"));
-      assert.ok(goalsDoc.length > 0, `${key}: inert data-plugin-document carries the Goals stage markup`);
-      assert.match(goalsDoc, /data-ui-client-root/u, `${key}: framed Goals document exposes data-ui-client-root`);
-      assert.match(goalsDoc, new RegExp(`data-board-view="${spec.boardView}"`, "u"), `${key}: framed Goals preserves board view`);
-      assert.ok(goalsDoc.includes('id="molis-work-data"'), `${key}: Goals bootstrap JSON stays inside its inert plugin document`);
+      assert.doesNotMatch(whole, /id="molis-work-data"/u, "the shell never receives the Goals bootstrap");
+      assert.match(whole, /data-plugin-initial/u, "the shell retains the frame's declared input");
+      const collection = { ...viewFor(locale) };
+      if (name === "page-archive-none") collection.archived_goals = [];
+      if (name === "page-trash-none") collection.trashed_goals = [];
+      const page = frozenGoalsStage(collection, spec.boardView, spec.goalId);
+      const mount = () => goalsFirstPaint(page, PROJECT.project_id, PROJECT.display_name, locale);
+      const first = mount();
+      const goalsDoc = stages[key] = first.html;
+      assert.equal(first.className, "goals-stage-root workspace");
+      assert.equal(first.dataset.boardView, spec.boardView);
+      assert.equal(markup(goalsDoc), markup(mount().html), `${key}: browser content is deterministic`);
+      assert.ok(goalsDoc.includes('id="molis-work-data"'), `${key}: the Goals frame owns its bootstrap`);
       if (spec.goalId) {
         assert.ok(goalsDoc.includes(`data-select-goal="${spec.goalId}" aria-pressed="true"`), `${key}: selected Goal ${spec.goalId} is pressed in framed Goals`);
       }
     } else if (name === "document-missing") {
       assert.equal(whole, "(none)", `${key}: missing Goal document fragment returns (none)`);
     } else if (name.startsWith("refresh-")) {
-      assert.match(whole, /data-board-view="(?:current|archive|trash)"/u);
+      assert.doesNotMatch(whole, /<(?:!doctype|html|head|body)\b/iu);
       assert.match(whole, /data-refresh-tree-chrome/u);
       assert.match(whole, /id="molis-work-data"/u);
     } else if (name.startsWith("momentum-")) {
@@ -559,11 +570,18 @@ test("RAC-2680: the rendered pages differ by locale and name the Goals the view 
   const zh = drawn["page-current.zh"], en = drawn["page-current.en"];
   assert.ok(zh && en, "the pages were drawn above");
   assert.notEqual(zh, en);
-  for (const html of [zh, en]) {
-    const goalsDoc = pluginDocument(html, builtinPluginUuid("goals"));
+  assert.notEqual(stages["page-current.zh"], stages["page-current.en"]);
+  for (const goalsDoc of [stages["page-current.zh"]!, stages["page-current.en"]!]) {
     assert.ok(goalsDoc.includes('data-goal-id="V1"'), "the selected Goal is in the framed Goals document");
   }
   assert.equal(Object.keys(drawn).length, 2 * Object.keys(pages).length, "every page was drawn in both locales");
+});
+
+test("the Japanese frame keeps the selected Goal and translates the creation dialog", () => {
+  const page = frozenGoalsStage(viewFor("en"), "current", "V1");
+  const { html } = goalsFirstPaint(page, PROJECT.project_id, PROJECT.display_name, "ja");
+  assert.ok(html.includes('data-goal-id="V1"'));
+  assert.ok(html.includes('data-create-submit>目標を作成</button>'));
 });
 
 // The view the pages are drawn from (`fixtures/goals-page-golden/view.json`, 210 KB) is made by `fixtures/goals-page-golden-view.ts`:
@@ -695,6 +713,6 @@ test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and
     assert.equal(wrong, missing);
     assert.deepEqual(hostTextProblems().at(-1), { code: "ui.text_missing", owner: "workbench", key: "goals.chrome.back-goal-canvas", locale });
   }
-  const drawnEnglish = drawn["page-current.en"] ?? runWithLocale("en", () => pages["page-current"]!(viewFor("en")));
-  assert.ok(pluginDocument(drawnEnglish, builtinPluginUuid("goals")).includes('aria-label="Back to Goal canvas"'), "the actual Goals contribution draws its English label inside its framed document");
+  const drawnEnglish = stages["page-current.en"] ?? goalsFirstPaint(frozenGoalsStage(viewFor("en"), "current", "V1"), PROJECT.project_id, PROJECT.display_name, "en").html;
+  assert.ok(drawnEnglish.includes('aria-label="Back to Goal canvas"'), "the actual Goals contribution draws its English label inside its framed document");
 });

@@ -300,10 +300,17 @@ test("RAC-2118 ordinary text keeps its edges: padding is trimmed, an empty size 
   assert.equal(none.job.size, "", "an empty size means no size"); await imageTerminal(client, none.job.id);
   for (const locale of ["zh", "en", "ja"] as const) {
     const localized = f.client("project-a", { locale });
-    const fields = pagePack("images", locale).messages;
-    for (const [field, label] of [["size", "images.result.size"], ["aspect_ratio", "images.result.ratio"]] as const) {
+    const messages = pagePack("images", locale).messages;
+    for (const [field, key] of [["size", "images.error.size-blank"], ["aspect_ratio", "images.error.ratio-blank"]] as const) {
+      assert.ok(messages[key], `${locale} defines ${key}`);
       await assert.rejects(localized.invoke(actions.start, { request_id: "plain-blank", connection_id: connection.id, prompt: "普通边界", [field]: "   " }),
-        { code: "images.invalid", text_key: "images.error.field-blank", text_args: { field: fields[label] } });
+        (error: unknown) => {
+          const refused = error as { code?: unknown; text_key?: unknown; text_args?: unknown };
+          assert.equal(refused.code, "images.invalid");
+          assert.equal(refused.text_key, key);
+          assert.equal(refused.text_args, undefined, "blank-field errors carry a locale-independent key with no raise-time translated args");
+          return true;
+        });
     }
   }
 });

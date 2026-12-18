@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { TODO_PLUGIN_ID } from "../contract.js";
 import type { TodoBatch, TodoCandidate, TodoItem } from "../contract.js";
 import { isoDay, pad } from "./dom.js";
@@ -70,7 +71,9 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   };
 
   const showNote = (text: string, options: NoteOptions = {}) => {
+    if (options.failure && isAbort(options.failure.error)) return;
     clearTimeout(state.noteTimer);
+    state.noteTimer = 0;
     el.note.hidden = !text;
     if (options.failure) molisWorkRequest.show(el.noteText, options.failure.error, text, options.failure.steps);
     else el.noteText.textContent = text;
@@ -80,9 +83,15 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     state.noteView = options.view || null;
     el.viewButton.hidden = !state.noteView;
     if (text && !options.failure) {
-      state.noteTimer = window.setTimeout(() => { el.note.hidden = true; state.undo = null; state.noteView = null; }, options.undo ? 12000 : 4000);
+      state.noteTimer = window.setTimeout(() => { state.noteTimer = 0; el.note.hidden = true; state.undo = null; state.noteView = null; }, options.undo ? 12000 : 4000);
     }
   };
+  host.scope.own(() => {
+    clearTimeout(state.noteTimer);
+    state.noteTimer = 0;
+    clearTimeout(state.saveTimer);
+    state.saveTimer = 0;
+  });
   const detailHint = (text: string) => {
     el.detailNote.hidden = !text;
     $("[data-todo-detail-note-text]").textContent = text;
@@ -90,6 +99,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
     $("[data-todo-reload-here]").hidden = true;
   };
   const detailFailure = (error: unknown, reload = false) => {
+    if (isAbort(error)) return;
     el.detailNote.hidden = false;
     el.detailNote.classList.add("is-error");
     $("[data-todo-reload-here]").hidden = !reload;
@@ -97,12 +107,14 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
       reload ? uiText.text("todo.error.conflict") : uiText.text("todo.error.request"));
   };
   // The shared box (host.confirmBox): with a run function the request goes out inside it and a refusal is said there.
-  const ask = (message: string, okLabel: string, run?: () => Promise<unknown>) => {
+  const ask = (message: string, okLabel: string, run?: () => Promise<unknown>, tone: "primary" | "danger" = "primary") => {
     const ok = el.confirmBox.querySelector<HTMLElement>("[data-confirm-ok]");
     const text = el.confirmBox.querySelector<HTMLElement>("[data-confirm-text]");
     if (!ok || !text) throw new Error("Todo page is missing its confirmation box");
     text.textContent = message;
     ok.textContent = okLabel;
+    ok.classList.toggle("mw-btn--danger", tone === "danger");
+    ok.classList.toggle("mw-btn--primary", tone !== "danger");
     return host.confirmBox(el.confirmBox, ok, run);
   };
 
@@ -138,6 +150,7 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
   const page = {
     host, readText, el, state, request, $, projectId, dayDiff, dayLabel, timeLabel, showNote, detailHint, detailFailure, ask,
     showFailure(error, fallback = uiText.text("todo.error.request"), steps) {
+      if (isAbort(error)) return;
       page.showNote(fallback, { failure: { error, steps } });
     },
     tellAssistant, publishContext, post, candidateOf, statusName: (status: string) => STATUS_KEYS[status] ? uiText.text(STATUS_KEYS[status]!) : status,

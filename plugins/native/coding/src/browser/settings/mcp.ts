@@ -253,5 +253,6 @@ export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTML
   document.addEventListener("visibilitychange", onVisibilityChanged);
   host.scope.own(() => document.removeEventListener("visibilitychange", onVisibilityChanged));
   transport(state);
-  void read();
+  // The first read fills both the server list above the form and its workspace selector.
+  void read().finally(() => { form.hidden = false; });
 }

@@ -69,7 +69,8 @@ async function open(t: TestContext) {
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
   const api = `/projects/${projectId}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51`;
   const source = (await client.post<{ source: { source_id: string } }>(api + "/sources/accounts", { service: "github", name: "Card source" })).source.source_id;
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
+  await pluginFrameInitScript(t, browser, OBSERVE);
+  browser.observePageClient(builtinPluginUuid("feed"), "window.pageHost=host;");
   const child = atLeast(await pluginFrameBrowser(t, browser, builtinPluginUuid("feed")));
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
   await child.waitFor("window.pageHost");

@@ -1,4 +1,5 @@
 import type { ClosedTab, Pane, Tab, TabOps, WorkspaceState } from "./tabs.js";
+import { requestTransfer } from "./spatial-transfer.js";
 
 interface ClosedEntry {
   record: ClosedTab;
@@ -117,8 +118,6 @@ export const createPluginGroups = ({
         undoLabel(record),
     );
     if (closed.length > 10) closed.shift();
-    clearTimeout(undoTimer);
-    undoTimer = setTimeout(() => apply(), UNDO_MS + 20);
     return record;
   };
   /** Something closed elsewhere in the workspace (a tab of the right side) joins the same way back; it says how it reopens. */
@@ -140,9 +139,11 @@ export const createPluginGroups = ({
   };
   const recent = () => closed.slice(-5).reverse();
   /** The way back after closing a group, at the end of the strip it was closed in: a pane's, or the right side's ("side"). */
-  const undoChip = (paneId: string) => {
+  const undoChip = (paneId: string, expire: (chip: HTMLButtonElement) => void) => {
     const last = closed.at(-1);
-    if (!last || last.until < Date.now() || last.record.paneId !== paneId) return null;
+    if (!last || last.record.paneId !== paneId) return null;
+    const remaining = last.until - Date.now();
+    if (remaining <= 0) return null;
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "tab-undo-chip";
@@ -156,6 +157,11 @@ export const createPluginGroups = ({
       event.stopPropagation();
       reopen();
     });
+    // A split or merge can move the chip to a new strip. Keep the original deadline.
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => {
+      if (chip.isConnected) expire(chip);
+    }, remaining);
     return chip;
   };
   /** The plugin tab's own menu entries. */
@@ -190,12 +196,15 @@ export const createPluginGroups = ({
     const state = getState();
     const pane = (targetPaneId && state.panes.find((candidate) => candidate.id === targetPaneId)) || ops.focused(state);
     if (pane) state.focusedPaneId = pane.id;
-    const before = { activeTabId: pane.activeTabId, viewPlugin: pane.viewPlugin };
+    const before = { activeTabId: pane.activeTabId, viewPlugin: pane.viewPlugin }, had = new Set(pane.tabs.map((tab) => tab.id));
     ops.openItem(state, plugin, itemId, title);
     pane.activeTabId = before.activeTabId;
     pane.viewPlugin = before.viewPlugin;
     apply();
     persist();
+    // The row flies into the tab it opened behind (spatial transfer, D-4 / T-28), or the one it already had.
+    const tab = pane.tabs.find((one) => !had.has(one.id)) ?? pane.tabs.find((one) => one.plugin === plugin && one.itemId === itemId);
+    if (tab) requestTransfer({ to: { kind: "tab-strip", tab_id: tab.id } });
   };
   /* ⌘/Ctrl- or middle-click on a record row (each plugin's manifest record_row, else its search_row) opens it behind;
      a list that picks several (aria-multiselectable) keeps ⌘/Ctrl-click. */

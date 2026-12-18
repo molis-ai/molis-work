@@ -247,6 +247,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
     parsed.prompts,
     (parsed.ports?.inputs ?? []).map((input) => input.port),
     parsed.methods,
+    parsed.actions,
   ));
   problems.push(...inspectSkillDeclarations(parsed.methods));
   // A role's Skills are read from the shared catalog by its rounds, under the Plugin's own grant.

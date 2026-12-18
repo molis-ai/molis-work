@@ -1,12 +1,16 @@
+import { questionEditors } from "./question-editors.js";
+import { pendingMessages } from "./pending.js";
 import { folderQuestion } from "@molis-ai/molis-work-contracts/services/assistant";
-import { askFolder, folderReceipt } from "./folders.js";
+import { folderReceipt } from "./folders.js";
 import type { RecordElement } from "./step-row.js";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type {
-  AssistantWork, AssistantWorkObject, AssistantActivity, AssistantMaterial,
+import {
+  assistantChildActivity, type AssistantWork, type AssistantWorkObject, type AssistantActivity, type AssistantMaterial,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
+import { historyFolds, searchableCode } from "./folds.js";
+import { answerSources } from "./sources.js";
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import type { createReceipts } from "./receipts.js";
@@ -14,11 +18,11 @@ import type { createReview } from "./review.js";
 import { materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText } from "./stage.js";
-import type { ReadText, Host, Session, Question, Round, View, Api, Problem, Review, Card, Put } from "./types.js";
+import type { ReadText, Host, Session, Question, Round, View, Api, Review, Card, Put } from "./types.js";
 
 interface Options {
-  paintJump: () => void;
-  reaskQuestion: (work: AssistantWork, round: Round, question: Question) => void;
+  paintJump: (state: "following" | "detached") => void;
+  reaskQuestion: (work: AssistantWork, round: Round, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
   adoptView: (id: string, view: View) => boolean;
@@ -48,7 +52,9 @@ export function createConversation({
   /* ─── Showing a thing: the side panel previews it when it is there, otherwise it opens where it lives ─── */
   // The side panel claims the request (preventDefault); unclaimed, the object opens in its own surface as before.
   // The highlighter is shared with the server and describes only the DOM operations it uses.
-  const { bindMore, growCode, paint: paintCode } = createAssistantCodeGrow(globalThis.t.text) as unknown as {
+  const folds = historyFolds();
+  const pending = pendingMessages(thread, session, readText, kit.spinner);
+  const { bindMore, growCode, paint: paintCode } = createAssistantCodeGrow(globalThis.t.text, figure => searchableCode(figure as unknown as HTMLElement)) as unknown as {
     bindMore(figure: HTMLElement): void; paint(figure: HTMLElement): void;
     growCode(kept: Element, next: Element): boolean;
   };
@@ -69,7 +75,9 @@ export function createConversation({
     root.querySelectorAll<HTMLElement>(".assistant-code:not([data-bound])").forEach((figure) => {
       figure.dataset.bound = ""; const copy = figure.querySelector<HTMLButtonElement>(".assistant-code-copy")!;
       copy.addEventListener("click", () => copyFrom(copy, () => figure.dataset.code!));
-      bindMore(figure); if (figure.dataset.paint) paintCode(figure);
+      bindMore(figure);
+      if (figure.dataset.paint) paintCode(figure);
+      else searchableCode(figure);
     });
   };
   const bindText = (root: HTMLElement) => {
@@ -83,45 +91,20 @@ export function createConversation({
   };
 
   /* ─── Rendering, updated in place so reading and focus are never disturbed ─ */
-  let follow = null; const scrollOwner = () => follow ||= window.molisFollow?.(thread, { onChange: () => paintJump() }), nearBottom = () => scrollOwner()?.state !== "detached";
+  let follow = null; const scrollOwner = () => follow ||= window.molisFollow?.(thread, { onChange: paintJump }), nearBottom = () => scrollOwner()?.state !== "detached";
 
   /* Questions, action cards and next steps come drawn by the Host (in the person's language); the page binds them with the
      shared client. A node is redrawn only when its key changes, so what the person is typing stays put. */
-  const ixClient = host.interaction, fills = new Map<string, (field: string, text: string, revision?: number) => Promise<void>>(); // fills: words from the composer into a card's draft (R4, assistant-send.ts)
   const drawn = (node: RecordElement, html: string, handlers: InteractionClientHost, key = html) => {
     if (node.ixKey === key) return node.ix!;
     node.ix?.destroy(); node.innerHTML = html || ""; node.ixKey = key;
-    node.ix = ixClient(node, handlers); node.ixBase = JSON.stringify(node.ix.read());
+    node.ix = host.interaction(node, handlers); node.ixBase = JSON.stringify(node.ix.read());
     return node.ix!;
   };
-  const renderQuestion = (card: HTMLElement, work: AssistantWork, round: Round, question: Question) => {
-    const path = "/works/" + encodeURIComponent(work.work_id), held = () => ({ pending_id: question.pending_id, values: client.read() }); let saving = 0;
-    const folder = folderQuestion(question.questions);
-    if (folder && question.answerable && work.executor.kind === "assistant" && !work.delegated_by && !work.reply_target && work.scope.project_id) {
-      void askFolder(card, JSON.stringify([question.pending_id, question.pending_revision]), folder.prompt, api, readText, async id => {
-        const next = await api(path + "/answer", "POST", { pending_id: question.pending_id, run_id: round.run_id,
-          pending_revision: question.pending_revision, ...(id ? { workspace_id: id } : { answers: [] }) });
-        if (adoptView(work.work_id, next)) poll();
-      }, cause => showWorkError(work.work_id, cause));
-      return;
-    }
-    const client = drawn(card, question.html, {
-      onAction: () => reaskQuestion(work, round, question),
-      // A half-written answer is kept with the work, so a reload or another tab finds it.
-      onChange: () => { clearTimeout(saving); saving = window.setTimeout(() => api(path + "/question-draft", "POST", held()).catch(error => { if (session.curId === work.work_id && card.isConnected) showError(error); }), 600); },
-      onSubmit: async () => {
-        const button = card.querySelector<HTMLButtonElement>("[type=submit]"); if (!button || button.dataset.loading !== undefined) return;
-        clearTimeout(saving); button.disabled = true; button.dataset.loading = ""; button.prepend(Object.assign(el("span", "mw-spinner"), { ariaHidden: "true" }));
-        try { const next = await api(path + "/answer", "POST", { ...held(), run_id: round.run_id, pending_revision: question.pending_revision }); if (adoptView(work.work_id, next)) poll(); }
-        catch (cause) { const error = cause as Problem; if (session.curId !== work.work_id) return; if (error.body?.details?.errors) client.showErrors(error.body.details.errors, { focus: true }); else showError(error); }
-        finally { button.disabled = false; delete button.dataset.loading; button.querySelector<HTMLElement>(".mw-spinner")?.remove(); }
-      },
-    }, question.pending_id + question.pending_revision + question.answerable);
-    fills.set(question.pending_id, (field, text, draft_revision) => { const now = client.read()[field]; client.write({ [field]: now ? now + " " + text : text }); clearTimeout(saving); return api<Pick<AssistantWork, "draft" | "draft_revision">>(path + "/question-draft", "POST", { ...held(), draft_revision }).then(saved => {
-      const cached = session.works.find(one => one.work_id === work.work_id);
-      if (cached && cached.draft_revision === draft_revision) { cached.draft = saved.draft; cached.draft_revision = saved.draft_revision; }
-    }); });
-  };
+  const { flushQuestions, saveRound, releaseQuestions, renderQuestion, fillFor, forgetQuestions } = questionEditors({
+    session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll,
+  });
+
   const removeReview = (card: Element) => {
     if (card.contains(document.activeElement) && input.getClientRects().length && !input.closest<HTMLElement>("[inert]")) input.focus({ preventScroll: true });
     card.remove();
@@ -203,40 +186,29 @@ export function createConversation({
   };
   const FILE_GLYPH: [RegExp, string][] = [[/\.(png|jpe?g|gif|webp|heic|svg)$/i, "image"], [/\.(csv|tsv|xlsx?)$/i, "database"], [/\.(md|markdown|txt|log)$/i, "note"],
     [/\.(js|mjs|ts|tsx|py|json|ya?ml|html?|css|sh|go|rs|java|c|cpp|sql)$/i, "code"]];
-  // A material preview is scoped to the work that was open when requested.
-  const readBack = (material: Pick<AssistantMaterial, "kind" | "title"> & Partial<AssistantMaterial>, title: string) => {
-    if (material.expired || !sidePanelHere()) return null;
-    if (material.kind === "file" && material.text) return () => sidePreview({ preview: { title, media_type: "text/plain", text: material.text } });
-    const workId = session.view?.work?.work_id, pictured = material.kind === "image";
-    if (!workId || !material.material_id || !["text", "file", "selection", "image"].includes(material.kind)) return null;
-    const path = "/works/" + encodeURIComponent(workId) + "/materials/" + encodeURIComponent(material.material_id);
-    return async () => {
-      try {
-        const { image, material: full } = await api<{ image?: { media_type: string; data: string }; material: AssistantMaterial & { original_available?: boolean; truncated?: boolean } }>(pictured ? path + "/image" : path);
-        if (session.view?.work?.work_id !== workId) return;
-        if (image) return sidePreview({ preview: { title, media_type: image.media_type, url: "data:" + image.media_type + ";base64," + image.data } });
-        if (typeof full.text !== "string") return host.showToast?.(readText("workbench.assistant-conversation.material-has-no-text-preview"));
-        sidePreview({ preview: { title, media_type: "text/plain", text: full.text, truncated: full.truncated, source_url: full.url,
-          url: full.original_available ? host.route("/api/assistant" + path + "/original") : undefined } });
-      } catch (error) { host.showToast?.(error, true); }
-    };
-  };
+  const sources = answerSources(thread, session, host, api, readText, () => scrollOwner()?.release());
+  const { readBack } = sources;
   const EXPIRED_IMAGE = "workbench.assistant-conversation.image-no-longer-kept-add-again";
   /** One thing a message carried: its kind at a glance, its name; an object opens where it lives. */
   const materialTitle = createMaterialTitle(readText);
-  const attachmentChip = (material: AssistantMaterial) => {
+  const attachmentChip = (material: AssistantMaterial, round: Round) => {
     const title = materialTitle(material);
     const icon = material.kind === "image" ? "image" : material.kind === "method" || material.kind === "capability" ? "zap" : material.kind === "selection" || material.kind === "text" ? "text"
       : material.object ? kit.objectGlyph({ subject: { kind: material.object.kind } }) : (FILE_GLYPH.find(([pattern]) => pattern.test(material.title)) || [null, "file"])[1];
     const surf = material.source && material.source.surface && material.source.surface !== "page" ? material.source.surface : "";
     const named = material.object && surf ? { subject: { kind: material.object.kind, id: material.object.id }, title: material.object.title || title, open: { surface:surf, id: material.object.id } } : null;
-    const open = named ? () => showObject(named) : readBack(material, title);
-    const chip = el(open ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
-    if (open) { (chip as HTMLButtonElement).type = "button"; chip.addEventListener("click", open); chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title })); }
+    const readable = !material.expired && material.kind !== "method" && material.kind !== "capability" && (!named || !!material.citation);
+    const chip = el(readable || named ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
+    if (readable || named) (chip as HTMLButtonElement).type = "button";
+    if (readable) sources.bind(chip, round, round.materials.indexOf(material));
+    else if (named) {
+      chip.addEventListener("click", () => showObject(named));
+      chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title }));
+    }
     const name = material.draft ? globalThis.t.text("workbench.assistant-conversation.draft", { title }) : title;
     chip.append(kit.glyph(icon), el("span", "assistant-attachment-name", material.expired ? globalThis.t.text("workbench.assistant-conversation.no-longer-valid", { title: name }) : name));
     const kindLabel = materialKindLabel(material.kind);
-    if (kindLabel) chip.title = kindLabel;
+    if (kindLabel && !readable) chip.title = kindLabel;
     if (material.expired) { chip.classList.add("is-expired"); chip.title = globalThis.t.text(EXPIRED_IMAGE); }
     return chip;
   };
@@ -252,21 +224,74 @@ export function createConversation({
     const detail = (event as CustomEvent<{ reply: string; named?: Round["skills"] }>).detail || {}, round = session.view && session.view.rounds.find(one => "assistant:" + one.run_id === detail.reply), work = getWork();
     if (!round || !work) return;
     redoWithSkills(work, round, detail.named || []);
-  });
-  const renderRound = (work: AssistantWork, round: Round) => {
+  }, { signal: session.signal });
+  const displayed = new WeakMap<HTMLElement, string>();
+  let lastBubble: { id: string; node: HTMLElement } | undefined;
+  const drawReply = (bubble: HTMLElement, round: Round, turn: Round["turns"][number], live: boolean, stable?: import("./types.js").StableReply) => {
+    const html = turn.html ?? "";
+    const same = displayed.get(bubble) === html;
+    lastBubble = { node: bubble, id: turn.turn_id };
+    if (bubble.dataset.text === turn.text && same) return false;
+    bubble.dataset.text = turn.text;
+    if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal: live && !document.hidden, grow: growCode, stable });
+    else bubble.innerHTML = html;
+    bindText(bubble);
+    if (round.materials.length) sources.markers(bubble, round);
+    displayed.set(bubble, html);
+    return true;
+  };
+  const appendReply = (work: AssistantWork, round: Round, stable: import("./types.js").StableReply) => {
+    const last = round.turns.at(-1);
+    if (!lastBubble?.node.isConnected || last?.kind !== "assistant" || last.turn_id !== lastBubble.id ||
+        lastBubble.node.dataset.replyId !== work.work_id + ":" + round.run_id + ":" + last.turn_id) return false;
+    drawReply(lastBubble.node, round, last, true, stable);
+    return true;
+  };
+  const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round"));
     const put = placer(node);
-    // A later round begins with when it began, so a long work reads as a sequence of sittings.
-    if (session.view && session.view.rounds.indexOf(round) > 0) {
+    const update = round.trigger === "subtask-update";
+    const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
+    // Automatic updates belong to the same sitting. Keep their time and
+    // origin on the section without inserting a new date and a Host bubble.
+    if (update) {
+      node.setAttribute("aria-label", round.text);
+      node.setAttribute("aria-description", when(round.started_at));
+    } else if (session.view && session.view.rounds.indexOf(round) > 0) {
       const stamp = keyed(node, "data-entry", "time", () => el("p", "assistant-round-time"));
       setText(stamp, when(round.started_at));
       put(stamp);
     }
     const entries: ({ key: string; order: number } & ({ turn: Round["turns"][number] } | { turn?: undefined; item: AssistantActivity }))[] = [];
-    round.turns.forEach((turn, index) => entries.push({ key: "t:" + turn.turn_id, order: turn.sequence ?? index, turn }));
+    const current = new Set<string>();
+    const reports = new Map<string, string[]>();
+    const children = new Set(round.activity.filter(item => item.verb === "child").map(item => item.call_id));
+    round.turns.forEach((turn, index) => {
+      if (update && turn === opening) return;
+      // Keep the verified report intact with its original activity. Reports arriving in another run stand on their own.
+      if (turn.kind === "notice" && turn.report_for && children.has(turn.report_for)) {
+        const group = reports.get(turn.report_for) ?? [];
+        group.push(turn.text);
+        reports.set(turn.report_for, group);
+        return;
+      }
+      const key = "t:" + turn.turn_id;
+      entries.push({ key, order: turn.sequence ?? index, turn });
+      current.add(key);
+      if (turn.kind === "assistant") { current.add("copy:" + turn.turn_id); current.add("sources:" + turn.turn_id); }
+      if (turn.kind === "user") { current.add("fold:" + key); current.add("receipt:" + turn.turn_id); }
+    });
+    // A corrected tail or reauthorised snapshot can be shorter. Retire the
+    // matching controls as well, before placing the retained nodes in order.
+    for (const child of [...node.children] as HTMLElement[]) {
+      const key = child.dataset.entry;
+      if (((key === "materials" && !round.folder) || key?.startsWith("sources:")) && !round.materials?.length) child.remove();
+      if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("sources:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
+    }
     const stepsShown = Boolean(round.steps && round.steps.length);
+    const activity = assistantChildActivity(round, session.view?.sdk_subtasks?.children ?? []);
     const choosingFolder = round.awaiting_input.some(question => question.answerable && folderQuestion(question.questions));
-    round.activity.forEach((item, index) => {
+    activity.forEach((item, index) => {
       if (stepsShown && item.verb === "todo" || choosingFolder && item.verb === "ask" && item.state === "started") return;
       entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item });
     });
@@ -275,34 +300,46 @@ export function createConversation({
     if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
     else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
     // What this round carried reads as a line under the person's own message; the side pane keeps the full list.
-    let carried: HTMLElement | null = null;
+    let carried: HTMLElement | null = null, sourcesChanged = false;
     if (round.folder || round.materials?.length) {
       carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
       const compositionHere = host.positions && work.scope.project_id === session.project?.id;
       const shown = (round.materials ?? []).filter(material => !material.object || !compositionHere);
-      const signature = JSON.stringify([round.folder, shown.map((material) => [material.material_id, material.title, material.draft])]);
+      const signature = JSON.stringify([round.folder, compositionHere, round.materials?.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
       if (carried.dataset.signature !== signature) {
+        sourcesChanged = carried.hasAttribute("data-signature");
         carried.dataset.signature = signature;
-        carried.replaceChildren(...shown.map(attachmentChip));
+        carried.setAttribute("aria-label", readText("workbench.assistant-source.attached"));
+        carried.replaceChildren(...shown.map(material => attachmentChip(material, round)));
         if (round.folder) carried.prepend(folderReceipt(round.folder, readText));
       }
     }
-    if (!round.turns.some((turn) => turn.kind === "user")) {
-      const own = keyed(node, "data-entry", "task", () => el("div", "assistant-msg assistant-msg--user"));
+    if (update || !round.text) {
+      if (carried) { put(carried); carried = null; }
+    } else if (!round.turns.some(turn => turn.kind === "user")) {
+      const own = keyed(node, "data-entry", "task", () => round.written_by === "host" ? el("div", "assistant-msg assistant-msg--host")
+        : pending.take(round.submission_id) ?? el("div", "assistant-msg assistant-msg--user"));
       setText(own, round.text);
       put(own);
       if (carried) { put(carried); carried = null; }
-    } else node.querySelector<HTMLElement>(':scope > [data-entry="task"]')?.remove();
-    // The steps between two messages read as one quiet line that opens to each step (assistant-process.ts). A single step stays a line of its own.
-    let run: AssistantActivity[] = [], anchor = "start", skillsPut = false;
-    const flush = () => { if (run.length) kit.proc.place(node, run, put, anchor); run = []; };
-    entries.forEach((entry) => {
+    } else {
+      const early = node.querySelector<HTMLElement>(':scope > [data-entry="task"]');
+      if (early && opening) early.dataset.entry = "t:" + opening.turn_id;
+      else early?.remove();
+    }
+    // Keep the first step's position while explanations and answers stay in
+    // their original order. Superseding a call updates its row in place.
+    const run = entries.flatMap(entry => entry.turn ? [] : [entry.item]);
+    let process: ReturnType<typeof kit.proc.place> | undefined, skillsPut = false;
+    if (run.length || !round.skills_html) node.querySelector(':scope > [data-entry="skills"]')?.remove();
+    for (const entry of entries) {
       if (entry.turn) {
-        flush(); anchor = entry.key;
         const turn = entry.turn;
-        // Words the Host wrote (a timed round, a work going on when its sub-tasks came back) are not shown as the person's; a supplement is the person's, whoever wrote the round.
+        // A supplement is the person's, even in a round the Host started.
         const kind = turn.kind === "user" ? (round.written_by === "host" && !turn.steer ? "host" : "user") : turn.kind === "assistant" ? "assistant" : "note";
-        const bubble = keyed(node, "data-entry", entry.key, () => el("div", "assistant-msg assistant-msg--" + kind));
+        const bubble = keyed(node, "data-entry", entry.key, () =>
+          (kind === "user" ? pending.take(turn.steer ? undefined : round.submission_id, turn.steer?.key) : undefined)
+          ?? el("div", "assistant-msg assistant-msg--" + kind));
         // A reply is the Assistant's own object: what the person selects in it is in hand, named by the work it belongs to.
         if (kind === "assistant") {
           const replyId = work.work_id + ":" + round.run_id + ":" + turn.turn_id;
@@ -310,62 +347,87 @@ export function createConversation({
           const reply = JSON.stringify({ plugin_id: "assistant", object: { kind: ASSISTANT_REPLY_KIND, id: replyId, title: work.title } });
           if (bubble.getAttribute("data-assistant-context") !== reply) bubble.setAttribute("data-assistant-context", reply);
         }
-        if (bubble.dataset.text !== turn.text) {
-          const had = bubble.dataset.text !== undefined; bubble.dataset.text = turn.text; // Only a reply still being written, seen arriving, shows its new words come in: never a reopen, a hidden page or the last update.
-          if (kind === "assistant") { if (window.molisStreamText) window.molisStreamText(bubble, turn.html!, { reveal: had && work.state === "running" && !document.hidden, grow: growCode }); else bubble.innerHTML = turn.html!; bindText(bubble); } else bubble.textContent = turn.text;
-        }
-        put(bubble); receipts.line(thread, node, put, turn, round);
+        let changed = false;
+        if (kind === "assistant") {
+          changed = drawReply(bubble, round, turn, live && work.state === "running");
+          if (sourcesChanged) sources.markers(bubble, round, true);
+        } else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
+        put(bubble); receipts.line(thread, node, put, turn, round, work.executor.kind);
         // The Skills this round used, one line under its first reply (SKL-11; POLISH-19: none used, no line); drawn by the Host, opened by the shell's panel.
-        if (kind === "assistant" && round.skills_html && !skillsPut) {
+        if (kind === "assistant" && !run.length && round.skills_html && !skillsPut) {
           skillsPut = true;
           const line = keyed(node, "data-entry", "skills", () => el("div", "assistant-round-skills"));
           if (line.dataset.html !== round.skills_html) { line.dataset.html = round.skills_html; line.innerHTML = round.skills_html; }
           put(line);
         }
         if (kind === "assistant") {
-          const copy = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
-            const btnEl = el("button", "assistant-copy", globalThis.t.text("common.control.copy")); btnEl.type = "button";
-            btnEl.addEventListener("click", () => copyFrom(btnEl, () => bubble.dataset.text || ""));
-            return btnEl;
+          if (round.materials.length) {
+            const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1), changed || sourcesChanged);
+            if (list) put(list);
+          }
+          // Copy, and 「…」: a reply that fell short can be kept as a question of the person's own (63-2b), 设置 › 评测 opening on what the round had.
+          const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
+            const row = el("span", "assistant-reply-keys");
+            const btnEl = el("button", "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
+            btnEl.type = "button";
+            btnEl.title = globalThis.t.text("common.control.copy");
+            btnEl.setAttribute("aria-label", btnEl.title);
+            btnEl.append(kit.glyph("copy"));
+            btnEl.addEventListener("click", () => copyFrom(btnEl, () => sources.copy(bubble)));
+            row.append(btnEl, replyMore(work.scope.project_id, work.work_id, round.run_id, kit.glyph("more")));
+            return row;
           });
-          put(copy);
+          put(keys);
         }
-        // A long message of the person's folds after a few lines; the whole of it is one click away.
-        if (kind === "user" && (turn.text.length > 240 || turn.text.split("\n").length > 6)) {
-          if (!bubble.hasAttribute("data-unfolded")) bubble.setAttribute("data-folded", "");
-          const more = keyed(node, "data-entry", "fold:" + turn.turn_id, () => {
-            const btnEl = el("button", "assistant-msg-more"); btnEl.type = "button";
-            btnEl.addEventListener("click", () => {
-              const folded = bubble.hasAttribute("data-folded");
-              bubble.toggleAttribute("data-folded", !folded); bubble.toggleAttribute("data-unfolded", folded);
-              btnEl.textContent = folded ? globalThis.t.text("workbench.assistant-conversation.collapse") : globalThis.t.text("workbench.assistant-conversation.show-all");
-            });
-            return btnEl;
-          });
-          if (!more.textContent) more.textContent = bubble.hasAttribute("data-folded") ? globalThis.t.text("workbench.assistant-conversation.show-all") : globalThis.t.text("workbench.assistant-conversation.collapse");
-          put(more);
+        if (kind === "user") {
+          const sent = session.justSent;
+          const fresh = sent?.work === work.work_id && (turn.steer ? turn.steer.key === "send." + sent.request : round.run_id === sent.run);
+          if (fresh || live) bubble.dataset.fresh = "";
+          if (!bubble.hasAttribute("data-fresh")) folds.observe(bubble);
+          const more = bubble.nextElementSibling;
+          if (more instanceof HTMLElement && more.dataset.entry === "fold:" + entry.key) put(more);
         }
         if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
-      } else run.push(entry.item);
-    });
-    flush(); kit.proc.sweep(node);
+      } else if (!process) {
+        process = kit.proc.place(node, run, put, "work", round.phase, round.skills_html, reports);
+        // The pending card is the whole interaction. Keep the original step
+        // for the receipt, and keep a group with any other activity visible.
+        process.box.hidden = run.length === 1 && entry.item.verb === "ask" && entry.item.state === "started"
+          && round.phase === "awaiting-input" && !!round.awaiting_input.length && !round.skills_html;
+      }
+    }
+    kit.proc.sweep(node);
     if (carried) put(carried);
     kit.proc.memory(node, round.memories_used, put);
-    const status = keyed(node, "data-entry", "status", () => el("p", "assistant-round-status")), phase = round.phase;
+    const status = keyed(node, "data-entry", "status", () => {
+      const row = el("p", "assistant-round-status");
+      row.append(el("span"));
+      return row;
+    });
+    const phase = round.phase, statusText = status.lastElementChild as HTMLElement;
     status.dataset.phase = phase; status.dataset.mwState = ({starting:'starting',running:'running',compacting:'running',failed:'failed',stopped:'stopped',cancelled:'cancelled',paused:'paused','reconcile-required':'verify',unknown:'verify' } as Record<string, string>)[phase] || 'idle';
     const ownStop = round.stop_reason && round.stop_reason_code !== "person" ? round.stop_reason : "";
-    const retry = (phase === "running" || phase === "starting") && round.retry_wait ? round.retry_wait : null; kit.retries.mark(status, retry);
-    setText(status, retry ? kit.retries.line(status) : phase === "running" || phase === "starting" || phase === "compacting" ? globalThis.t.text("workbench.assistant-conversation.working")
+    const active = phase === "running" || phase === "starting" || phase === "compacting";
+    const retry = active && round.retry_wait ? round.retry_wait : null;
+    const activeStep = run.some(item => item.state === "started");
+    const waiting = active && !activeStep && entries.at(-1)?.turn?.kind !== "assistant";
+    const since = waiting ? run.at(-1)?.at || round.started_at : undefined;
+    const label = globalThis.t.text("workbench.assistant-conversation.working");
+    const clock = process?.time ?? statusText;
+    if (process) kit.retries.mark(statusText, null);
+    kit.retries.mark(clock, retry, since, process ? "" : label);
+    if (process) setText(clock, retry || waiting ? kit.retries.line(clock) : "");
+    setText(statusText, active ? process || (!waiting && !retry) ? "" : kit.retries.line(statusText)
       : phase === "failed" ? (round.stop_reason ? globalThis.t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: round.stop_reason }) : globalThis.t.text("workbench.assistant-conversation.turn-did-not-finish"))
       : phase === "stopped" || phase === "cancelled" ? (ownStop || globalThis.t.text("workbench.assistant-conversation.turn-was-stopped-anything-already-done-not-undone"))
       : phase === "paused" ? globalThis.t.text("workbench.assistant-conversation.paused-click-continue-go")
       : phase === "reconcile-required" ? globalThis.t.text("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first")
       : phase === "unknown" ? globalThis.t.text("workbench.assistant-conversation.turn-s-record-cannot-be-read-its-outcome") : "");
-    status.hidden = !status.textContent;
+    status.hidden = !statusText.textContent;
     put(status);
-    const questions = round.awaiting_input || [];
-    [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !questions.some((q) => q.pending_id === card.dataset.question)) card.remove(); });
-    questions.forEach((question) => {
+    const pendingQuestions = round.awaiting_input || [];
+    [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
+    pendingQuestions.forEach((question) => {
       const card = keyed(node, "data-question", question.pending_id, () => el("div"));
       renderQuestion(card, work, round, question);
       put(card);
@@ -374,5 +436,38 @@ export function createConversation({
     return node;
   };
 
-  return { removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
+  const reset = () => {
+    if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
+    releaseQuestions();
+    receipts.release(thread); connection.reset(); sources.reset(); lastBubble = undefined; folds.reset(); session.justSent = undefined;
+  };
+  const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
+  return { reset, dispose, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fillFor, releaseQuestions, drawn, bindText };
+}
+
+/** The 「…」 under a reply, with 「存成一道题」 in it. Opening it goes to 设置 › 评测 on this reply, in the workbench's settings where it can. */
+function replyMore(projectId: string, workId: string, runId: string, glyph: Element): HTMLElement {
+  const wrap = document.createElement("span"), key = document.createElement("button"), menu = document.createElement("div");
+  wrap.className = "assistant-reply-more";
+  key.type = "button"; key.className = "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only"; key.setAttribute("aria-haspopup", "menu"); key.setAttribute("aria-expanded", "false");
+  key.title = globalThis.t.text("workbench.assistant-dock.more"); key.setAttribute("aria-label", key.title); key.append(glyph);
+  menu.className = "assistant-reply-menu"; menu.setAttribute("role", "menu"); menu.hidden = true;
+  const item = document.createElement("button");
+  item.type = "button"; item.setAttribute("role", "menuitem"); item.textContent = globalThis.t.text("workbench.settings-evaluation.save-as-question");
+  menu.append(item);
+  // A press anywhere else closes it; the page listens only while it is open.
+  const outside = (event: Event) => { if (!wrap.contains(event.target as Node)) set(false); };
+  const set = (open: boolean) => {
+    menu.hidden = !open; key.setAttribute("aria-expanded", String(open));
+    if (open) { document.addEventListener("pointerdown", outside, true); item.focus(); } else document.removeEventListener("pointerdown", outside, true);
+  };
+  key.addEventListener("click", () => set(menu.hidden));
+  menu.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); set(false); key.focus(); } });
+  item.addEventListener("click", () => {
+    set(false);
+    const href = new URL("/settings/evaluation?draft=" + encodeURIComponent([projectId, workId, runId].join(":")), location.origin).href;
+    if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);
+  });
+  wrap.append(key, menu);
+  return wrap;
 }

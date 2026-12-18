@@ -6,6 +6,7 @@ import type { ReadText, Tray } from "./types.js";
 
 export interface Starter { label: string; prompt?: string; key?: string; kind?: string; hint?: string; object_key?: string }
 interface Options {
+  signal: AbortSignal;
   readText: ReadText;
   tray: Tray;
   heading: ReturnType<typeof createHead>;
@@ -13,7 +14,7 @@ interface Options {
   input: HTMLTextAreaElement;
 }
 
-export function createStarters({ readText, tray, heading, materials, input }: Options) {
+export function createStarters({ signal, readText, tray, heading, materials, input }: Options) {
   /* Starting points for what is open (specs/archive/contextual-interaction §6.4.2): what the action directory offers for it,
      through the context row's controller — the row's own plan while something is in hand. Choosing one of those runs
      it as a click on the row would. With nothing offered, three plain questions that only fill the input. Pages do not
@@ -49,11 +50,12 @@ export function createStarters({ readText, tray, heading, materials, input }: Op
       queueMicrotask(heading.paintEmpty);
     },
   };
+  signal.addEventListener("abort", () => clearTimeout(offered.timer), { once: true });
   document.addEventListener("molis:assistant-starters", (event) => {
     const detail = (event as CustomEvent<{ request_id: string; object_key?: string; items?: Starter[] }>).detail || {};
     const items = Array.isArray(detail.items) ? detail.items.filter((item) => item && typeof item.key === "string" && typeof item.label === "string") : [];
     offered.settle(detail.request_id, typeof detail.object_key === "string" ? detail.object_key : "", items);
-  });
+  }, { signal });
   const startersFor = (): Starter[] => {
     const ctx = materials.pageCtx();
     if (!ctx) return [];

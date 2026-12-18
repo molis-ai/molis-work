@@ -11,6 +11,7 @@ import {
 import { classifyRecordKind } from "./classification.js";
 import { observationErrors } from "./errors.js";
 import { collectUnreferenced } from "./evidence.js";
+import { activeHoldSql, holdsKept } from "./hold-tables.js";
 import { readStoredSettings, retentionDaysOf, writeStoredSettings } from "./management-state.js";
 import { BLOB_STORED_BYTES_SQL, RECORD_ROW_BYTES_SQL, parseQueryTimestamp } from "./queries.js";
 
@@ -84,10 +85,6 @@ export const CLEANUP_BATCH_ROWS = 500;
 const PICK = "temp.observation_cleanup_pick";
 const DIGESTS = "temp.observation_cleanup_digests";
 
-/** An active evaluation hold covers the record (`?` = now). The records row is `records`. */
-const ACTIVE_HOLD_SQL = `EXISTS (SELECT 1 FROM evaluation_hold_records hr JOIN evaluation_holds h ON h.hold_id = hr.hold_id
-  WHERE hr.seq = records.seq AND hr.record_id = records.record_id AND (h.expires_at IS NULL OR h.expires_at > ?))`;
-
 function resetPick(db: DatabaseSync): void {
   db.exec(`CREATE TEMP TABLE IF NOT EXISTS observation_cleanup_pick (seq INTEGER PRIMARY KEY); DELETE FROM ${PICK};`);
 }
@@ -125,7 +122,6 @@ function kindOf(row: ClassifiedRow, flowOwners?: ReadonlySet<string>): Observati
 
 const CLASSIFIED_FIELDS = `seq, owner_kind, owner_id, fact, entry, audience, source_class, provider_id,
   json_extract(detail, '$.operation') AS operation`;
-const CLASSIFIED_COLUMNS = `${CLASSIFIED_FIELDS}, ${ACTIVE_HOLD_SQL} AS held`;
 
 interface ClassifiedRow {
   readonly seq: number;
@@ -153,7 +149,7 @@ function pickMatching(
   resetPick(db);
   if (!resolved.kinds.length) return { more: false };
   const scope = scopeWhere(resolved);
-  const where = `seq > ? AND ${scope.sql} AND NOT ${ACTIVE_HOLD_SQL}`;
+  const where = `seq > ? AND ${scope.sql} AND NOT ${activeHoldSql(db)}`;
   const params = [options.after ?? 0, ...scope.params, nowIso];
   if (resolved.kinds.length === OBSERVATION_RECORD_KINDS.length) {
     const picked = Number(db.prepare(`INSERT INTO ${PICK} (seq) SELECT seq FROM records WHERE ${where} ORDER BY seq LIMIT ?`)
@@ -186,7 +182,7 @@ function previewMatching(db: DatabaseSync, resolved: ResolvedCleanupScope, nowIs
   const scope = scopeWhere(resolved);
   if (resolved.kinds.length === OBSERVATION_RECORD_KINDS.length) {
     return {
-      with: `WITH scoped AS MATERIALIZED (SELECT seq, ${ACTIVE_HOLD_SQL} AS held FROM records WHERE ${scope.sql}),
+      with: `WITH scoped AS MATERIALIZED (SELECT seq, ${activeHoldSql(db)} AS held FROM records WHERE ${scope.sql}),
         picked(seq) AS (SELECT seq FROM scoped WHERE NOT held), held(seq) AS (SELECT seq FROM scoped WHERE held)`,
       params: [nowIso, ...scope.params],
     };
@@ -195,7 +191,7 @@ function previewMatching(db: DatabaseSync, resolved: ResolvedCleanupScope, nowIs
   const picked: number[] = [];
   const held: number[] = [];
   if (kindSet.size > 0) {
-    for (const raw of db.prepare(`SELECT ${CLASSIFIED_COLUMNS} FROM records WHERE ${scope.sql} ORDER BY seq`).iterate(nowIso, ...scope.params)) {
+    for (const raw of db.prepare(`SELECT ${CLASSIFIED_FIELDS}, ${activeHoldSql(db)} AS held FROM records WHERE ${scope.sql} ORDER BY seq`).iterate(nowIso, ...scope.params)) {
       const row = raw as unknown as ClassifiedRow;
       if (!kindSet.has(kindOf(row, flowOwners))) continue;
       (row.held ? held : picked).push(row.seq);
@@ -241,7 +237,7 @@ export function previewCleanup(db: DatabaseSync, input: ObservationCleanupScopeI
   const matching = { count: Number(matchingRow.count), bytes: Number(matchingRow.bytes) };
   const unrefRow = db.prepare(`${query.with} ${unreferencedBlobsSql("picked")}`).get(...query.params) as { count: number; bytes: number };
   const unref = { count: Number(unrefRow.count), bytes: Number(unrefRow.bytes) };
-  const heldSamples = Number((db.prepare(`${query.with} SELECT COUNT(DISTINCT h.sample_id) AS n
+  const heldSamples = !holdsKept(db) ? 0 : Number((db.prepare(`${query.with} SELECT COUNT(DISTINCT h.sample_id) AS n
     FROM evaluation_holds h
     JOIN evaluation_hold_records hr ON hr.hold_id = h.hold_id
     JOIN records r ON r.seq = hr.seq AND r.record_id = hr.record_id
@@ -422,7 +418,7 @@ export function enforceDiskCap(
       // Credit a shared snapshot to its final reference only. Pick the shortest oldest-first prefix
       // that frees the excess, or the whole batch when the store needs another pass.
       db.prepare(`WITH oldest AS MATERIALIZED (
-          SELECT seq, occurred_at, ${RECORD_ROW_BYTES_SQL} AS bytes FROM records WHERE NOT ${ACTIVE_HOLD_SQL}
+          SELECT seq, occurred_at, ${RECORD_ROW_BYTES_SQL} AS bytes FROM records WHERE NOT ${activeHoldSql(db)}
           ORDER BY occurred_at, seq LIMIT ?
         ), batch AS MATERIALIZED (SELECT *, row_number() OVER (ORDER BY occurred_at, seq) AS pos FROM oldest),
         released AS (

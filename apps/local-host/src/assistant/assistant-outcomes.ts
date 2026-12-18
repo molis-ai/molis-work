@@ -4,6 +4,7 @@ import { assistantWords, savedFailure } from "./assistant-saved-text.js";
 import { isDeepStrictEqual } from "node:util";
 import { type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { recordAssistantResultCard } from "./assistant-result-card.js";
+import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { isTerminalOrReconcilingAgentPhase, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -16,9 +17,9 @@ import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonA
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
-import { afterParkedAnswer, answerablePhase, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
+import { afterParkedAnswer, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
 import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
-import { titleIn, type CapabilityTitles } from "./assistant-present.js";
+import { activityLocale, activityTitles, titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -64,17 +65,17 @@ export class AssistantOutcomes {
     if (input.text !== undefined && typeof input.text !== "string") throw assistantErrors.invalid("Answer must be text", { key: "common.error.invalid" });
     const work = this.store.get(this.actorId, workId);
     const entry = this.store.permissionTransitions.holdWorkInput(workId);
-    try { return await this.answerOriginal(work, input, caller, entry.assertCurrent, execution); }
+    try { return await this.answerOriginal(work, input, caller, entry, execution); }
     finally { entry.release(); }
   }
 
-  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, assertEntry: () => void, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
+  private async answerOriginal(work: StoredWork, input: Parameters<AssistantOutcomes["answer"]>[1], caller: AssistantCaller | AssistantRoundControl, entry: ReturnType<AssistantStore["permissionTransitions"]["holdWorkInput"]>, execution?: AssistantAnswerExecution): Promise<AssistantWorkView> {
     const workId = work.work_id;
     const host = await this.ports.host();
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
     const original = assistantEndControl(this.store, work);
     const assertCurrent = () => {
-      assertEntry(); assertLifetime?.(); original.assertCurrent(); execution?.assertCurrent();
+      entry.assertCurrent(); assertLifetime?.(); original.assertCurrent(); execution?.assertCurrent();
       const current = this.store.get(this.actorId, workId);
       if (current.archived || current.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
       requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
@@ -83,25 +84,32 @@ export class AssistantOutcomes {
     if (input.workspace_id !== undefined && (work.executor.kind !== "assistant" || work.delegated_by || work.reply_target || execution
       || input.text !== undefined || input.answers || !("holdFolder" in caller) || !caller.holdFolder || caller.project_ref.project_id !== workPartition(work)))
       throw assistantErrors.scope("Choose a folder on this project's question", { key: "common.error.forbidden" });
+    const questionIn = (run: AgentRunView | undefined) => {
+      const question = run?.awaiting_input.find(item => item.pending_id === input.pending_id);
+      if (!question || run?.phase !== answerablePhase(question) ||
+        (input.pending_revision !== undefined && input.pending_revision !== question.pending_revision)) {
+        throw assistantErrors.stale("The original question is no longer open at this revision.", { key: "common.agent.question.closed" });
+      }
+      if (question.answerable === false) throw assistantErrors.state("The question cannot take an answer right now.",
+        { key: AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code ?? "unreadable"] });
+      entry.answering(run.ref.run_id, question.pending_id, question.pending_revision);
+      return question;
+    };
     if (work.executor.kind === "plugin") {
       const executor = await this.link.executorOf(work, undefined, { control: { beforeEffect, assert_authority_current: assertCurrent } });
       const run = work.executor.session_id ? (await executor.read(work.executor.session_id, 6)).runs.find(item => item.ref.run_id === input.run_id) : undefined;
-      const question = run?.awaiting_input.find(item => item.pending_id === input.pending_id);
-      if (!run || !question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
+      const pending_revision = exactRevision(input.pending_revision, questionIn(run).pending_revision);
       await beforeEffect(); execution?.handed();
-      const result = await executor.control(work.executor.session_id!, run.ref.run_id, { kind: "answer", pending_id: input.pending_id, pending_revision: exactRevision(input.pending_revision, question.pending_revision),
+      await executor.control(work.executor.session_id!, input.run_id, { kind: "answer", pending_id: input.pending_id, pending_revision,
         ...(execution ? { continue_after_answer: false } : {}),
         ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
-      if (!result.accepted) throw assistantErrors.state("Executor declined the answer", { key: "workbench.assistant.error.answer-declined" }, { answer_accepted: false });
       execution?.accepted();
       return this.link.read(workId);
     }
     if (!this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
     const adapter = host.adapter(RUNTIME);
     const run = await adapter.read({ session_id: work.session_id!, run_id: input.run_id });
-    const question = run.awaiting_input.find(item => item.pending_id === input.pending_id);
-    // A late answer to a question that is already closed or replaced starts nothing; one parked at a restart ends its round.
-    if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
+    const question = questionIn(run);
     const requested = folderQuestion(question.questions);
     const folder = input.workspace_id === undefined ? undefined : (() => {
       if (!requested || !question.answerable || !("holdFolder" in caller) || !caller.holdFolder)
@@ -216,14 +224,14 @@ export class AssistantOutcomes {
    * restart it is read again from the current catalog rather than showing internal identifiers.
    */
   async capabilityTitles(work: StoredWork): Promise<CapabilityTitles | undefined> {
-    const known = this.titles.get(ownerOf(work));
+    const known = this.titles.get(activityLocale(work));
     if (known) return known;
     try {
       const authority = await this.ports.authority(work);
       if (!authority.actions) return undefined;
       const views = await (await authority.actions(RUNTIME)).discover();
-      const titles: CapabilityTitles = new Map(views.map(view => [view.capability_id, { title: view.action.title, provider: view.provider.title }]));
-      this.titles.set(ownerOf(work), titles);
+      const titles = await activityTitles(this.ports, work, views);
+      this.titles.set(activityLocale(work), titles);
       return titles;
     } catch { return undefined; }
   }

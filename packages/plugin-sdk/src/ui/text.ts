@@ -135,7 +135,7 @@ export function ownerFormatLocale(owner: string, locale: string | null): string 
 export const format: UiFormatTool = {
   date: (at: string, style: TextDateStyle, options?: TextDateOptions) => formatted(`format.date("${at.slice(0, 40)}")`, at, (locale, problem) => formatDate(at, style, locale, { ...options, problem })),
   number: (value: number, style?: TextNumberStyle) => formatted("format.number", String(value), (locale) => formatNumber(value, locale, style)),
-  list: Object.assign((items: readonly string[]) => formatted("format.list", items.join(" "), (locale) => formatList(items, locale)),
+  list: /* @__PURE__ */ Object.assign((items: readonly string[]) => formatted("format.list", items.join(" "), (locale) => formatList(items, locale)),
     { text: (items: readonly string[]) => formattedText("format.list", items.join(" "), (locale) => formatList(items, locale)) }),
 };
 

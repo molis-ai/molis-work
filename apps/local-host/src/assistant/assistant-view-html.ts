@@ -1,4 +1,3 @@
-import { folderQuestion } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -23,17 +22,19 @@ import { activeLocale } from "../web-locale.js";
 const DRAWN_TEXT_CHARS = 4 * 1024 * 1024;
 const drawnText = new Map<string, string>();
 let drawnChars = 0;
-function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsKey: string, say: (text: string, values?: Record<string, string | number>) => string): string {
+type SourceMaterials = AssistantWorkView["rounds"][number]["materials"];
+function replyHtml(text: string, objects: AssistantWorkView["objects"], objectsKey: string, say: (text: string, values?: Record<string, string | number>) => string, materials?: SourceMaterials): string {
   const locale = activeLocale();
-  if (!locale) return assistantTextHtml(text, objects, say);
-  const key = `${locale}\0${objectsKey}\0${text}`;
+  if (!locale) return assistantTextHtml(text, objects, say, materials);
+  const sources = materials?.some(item => item.citation) ? JSON.stringify(materials.map(item => item.citation && [item.title, item.citation])) : "";
+  const key = `${locale}\0${objectsKey}\0${sources}\0${text}`;
   const drawn = drawnText.get(key);
   if (drawn !== undefined) {
     drawnText.delete(key);
     drawnText.set(key, drawn);
     return drawn;
   }
-  const html = assistantTextHtml(text, objects, say);
+  const html = assistantTextHtml(text, objects, say, materials);
   const size = key.length + html.length;
   if (size > DRAWN_TEXT_CHARS) return html;
   drawnText.set(key, html);
@@ -82,6 +83,7 @@ export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note
   ];
   // A restored answer belongs to the person. The strip may focus its card, never submit a replacement.
   const waitingQuestions = view.rounds.flatMap(round => round.awaiting_input)
+    .filter(question => question.answerable !== false)
     .map(question => Object.hasOwn(drafts, question.pending_id) ? { ...question, answerable: false } : question);
   const steps = interactionNextSteps(waitingQuestions, view.cards,
     view.reviews.map(review => ({ review_id: review.review_id, title: readAssistantReviewWords(assistantReviewDisplay(review)?.summary ?? [review.summary], uiSay.text) })),
@@ -107,24 +109,7 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
   for (const candidate of [body, (body as { view?: unknown } | null)?.view]) {
     if (isView(candidate)) {
       const drafts = ports.drafts(candidate.work.work_id);
-      for (const round of candidate.rounds) {
-        const words = composerQuestion(round.awaiting_input.filter(item => !folderQuestion(item.questions)));
-        // A closed question is asked again by a new round of the Assistant's own; an executor plugin's work has questions of the plugin's own.
-        const reask = candidate.work.executor.kind !== "plugin";
-        for (const question of round.awaiting_input) Object.assign(question, { html: agentQuestionHtml(question, ports.say, drafts[question.pending_id], undefined, reask), ...(question !== words?.question ? {} : words.field ? { draft_from_composer: words.field } : { from_composer: true }) });
-      }
-      // The Skills each round used, one line with its reply (SKL-11). A round that used none says nothing (POLISH-19): a Skill for
-      // the next round is chosen from the input's own menu. The page opens the shell's panel from the line's buttons.
-      for (const round of candidate.rounds) {
-        if (round.skills?.length) Object.assign(round, { skills_html: renderSkillLine({ picks: round.skills, round: round.run_id, words: {
-          used: ports.say("workbench.skill-picks.used"), auto: ports.say("workbench.skill-picks.auto"), named: ports.say("workbench.skill-picks.named"),
-          none: ports.say("workbench.skill-picks.none"), choose: ports.say("workbench.skill-picks.choose") } }) });
-      }
-      const objectsKey = JSON.stringify(candidate.objects);
-      for (const round of candidate.rounds) for (const turn of round.turns) {
-        if (turn.kind === "notice" && !turn.text && turn.notice) turn.text = ports.say(NOTICE[turn.notice]);
-        if (turn.kind === "assistant") Object.assign(turn, { html: replyHtml(turn.text, candidate.objects, objectsKey, ports.say) });
-      }
+      drawAssistantRounds(candidate.rounds, candidate.objects, ports.say, drafts, candidate.work.executor.kind !== "plugin");
       for (const review of candidate.reviews) Object.assign(review, { html: assistantReviewHtml(review, ports.say, assistantReviewDisplay(review)) });
       candidate.cards.forEach(drawCard);
       // The work's delivery note (receipts 3e-2a), worked out once for the row's outcome step and for the note itself: drawn here, placed after the rounds by the page; empty when there is none.
@@ -134,4 +119,30 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
   }
   const card = isCard(body) ? body : (body as { card?: unknown } | null)?.card;
   if (isCard(card)) drawCard(card);
+}
+
+/** Every page uses the same renderer. Object buttons index one snapshot's
+ * object list, so a page without that list renders those names as text. */
+export function drawAssistantRounds(rounds: AssistantWorkView["rounds"], objects: AssistantWorkView["objects"],
+  say: Parameters<typeof replyHtml>[3], drafts: Record<string, InteractionValues>, reask: boolean) {
+  const objectsKey = JSON.stringify(objects);
+  for (const round of rounds) {
+    const words = composerQuestion(round.awaiting_input);
+    for (const question of round.awaiting_input) Object.assign(question, {
+      html: agentQuestionHtml(question, say, drafts[question.pending_id], undefined, reask && question.unavailable_code === "closed"),
+      ...(question !== words?.question ? {} : words.field ? { draft_from_composer: words.field } : { from_composer: true }),
+    });
+    if (round.skills?.length) Object.assign(round, { skills_html: renderSkillLine({ picks: round.skills, round: round.run_id, words: {
+      used: say("workbench.skill-picks.used"), auto: say("workbench.skill-picks.auto"), named: say("workbench.skill-picks.named"),
+      none: say("workbench.skill-picks.none"), choose: say("workbench.skill-picks.choose") } }) });
+    for (const turn of round.turns) drawAssistantTurn(turn, objects, say, objectsKey, round.materials);
+  }
+}
+
+/** Ordinary reads and streamed turn replacements use the same escaping, link and language rules. */
+export function drawAssistantTurn(turn: AssistantWorkView["rounds"][number]["turns"][number], objects: AssistantWorkView["objects"],
+  say: Parameters<typeof replyHtml>[3], objectsKey = JSON.stringify(objects), materials?: SourceMaterials) {
+  if (turn.kind === "notice" && !turn.text && turn.notice) turn.text = say(NOTICE[turn.notice]);
+  if (turn.kind === "assistant") Object.assign(turn, { html: replyHtml(turn.text, objects, objectsKey, say, materials) });
+  return turn;
 }

@@ -30,8 +30,17 @@ export function pageMessages(port: MessagePort, scope: FrameScope, pluginId: str
     if (side && ["molis:side-ready", "molis:side-context-command"].includes(message.type)) {
       if (parent !== window) parent.postMessage(message, location.origin);
     } else if (message.type === "molis:side-open") {
-      if (side && parent !== window) parent.postMessage(message, location.origin);
-      else if (scope.visible) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: message }));
+      // Never forward `close` from a framed page; a view may only close itself via `close-side` / `molis:side-close` (S-30).
+      const { tab, view, target, focus } = message as { tab?: unknown; view?: unknown; target?: unknown; focus?: unknown };
+      const clean: UiPageMessage = {
+        type: "molis:side-open",
+        ...(typeof tab === "string" || tab === null ? { tab } : {}),
+        ...(typeof view === "string" ? { view } : {}),
+        ...(target !== undefined ? { target } : {}),
+        ...(typeof focus === "boolean" ? { focus } : {}),
+      };
+      if (side && parent !== window) parent.postMessage(clean, location.origin);
+      else if (scope.visible) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: clean }));
     } else if (!side && message.type === "molis:side-context-result") {
       if (scope.visible) root.dispatchEvent(new CustomEvent("molis:side-context-result", { bubbles: true, detail: message }));
     }

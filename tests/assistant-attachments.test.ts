@@ -3,7 +3,8 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { ActionError, defineSubjectContextAction, subjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import test from "node:test";
 
@@ -21,13 +22,14 @@ import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
+import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-composer-materials.js";
 import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
-import { formatSentMaterialBlock } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
+import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -56,6 +58,130 @@ test("the same file reads in the page language while what the model reads stays 
       assert.ok(text.includes(`"${name}":${value}`), text);
     }
   }
+});
+
+test("CUI-11: only supplied editions get destinations, regardless of page claims, names, pasted markers or newlines", () => {
+  const raw = "计划未变\r\n\r\n不含撤回的记录。\r另见附页。";
+  const original = { title: "上线复盘", material_id: "picked", explicit: true, kind: "text" as const, text: raw };
+  const materials = sourceMaterials([
+    { ...original, citation: { anchor: "#claim", lines: 1 } }, { ...original, material_id: "old", truncated: true },
+    { ...original, reading: { source: "search-snippet", excerpt: true } },
+    { ...original, source: { surface: "sessions" } }, { ...original, text: undefined },
+  ]);
+  const [current, prior] = materials;
+  assert.notEqual(current!.citation!.anchor, "#claim");
+  assert.notEqual(current!.citation!.anchor, prior!.citation!.anchor);
+  assert.equal(current!.citation!.lines, 4);
+  assert.deepEqual(materials.slice(2).map(item => item.citation), [undefined, undefined, undefined]);
+  for (const [i, material] of [current!, prior!].entries()) {
+    const block = formatSentMaterialBlock(material);
+    const split = block.text.indexOf("\n\n");
+    assert.equal(block.text.slice(split + 2), raw);
+    const head = JSON.parse(block.text.slice(0, split));
+    assert.equal(head.content, i === 0 ? "provided" : "excerpt");
+    assert.deepEqual(head.cite, { first_line: material.citation!.anchor + "-L1", lines: 4 });
+  }
+});
+
+test("CUI-11: reopening the second of two identical material ids uses its own round and checks its owner again", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  t.after(() => store.close());
+  const work = store.create({ actor_id: "web-user", title: "Sources", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const material = { material_id: "shared", kind: "text" as const, explicit: true, title: "复盘" };
+  let allowed = true;
+  const access = new AssistantMaterialAccess(store, "web-user", undefined, async (parent, item) => {
+    assert.equal(parent.work_id, work.work_id);
+    assert.equal(item.object?.version, "V2");
+    if (!allowed) throw new ActionError("actions.denied", "Read access has ended");
+  });
+  for (const id of ["old", "second", "part"]) {
+    const source = id === "old" ? { ...material, text: "one" } : { ...material, text: "two", object: { kind: "test", id: "doc", version: "V2" },
+      reading: { source: "subject-owner" as const, reader: { capability_id: "fixture.doc.read", provider_id: "fixture", kind: "plugin" as const }, excerpt: id === "part" } };
+    store.addRound(work.work_id, { run_id: id, text: id, materials: [source], context: null, started_at: new Date().toISOString() });
+  }
+  const read = (runId?: string) => access.material(work.work_id, material.material_id, { runId });
+  assert.equal((await read("second")).text, "two");
+  assert.ok(!(await read("second")).truncated);
+  assert.equal((await read("part")).truncated, true, "the original reader returned only part of this source");
+  assert.equal((await read("old")).text, "one");
+  await assert.rejects(read(), { code: "assistant.stale", text_key: "workbench.assistant.error.source-ambiguous" });
+  await assert.rejects(read("unknown"), { code: "assistant.not_found" });
+  allowed = false;
+  await assert.rejects(read("second"), { code: "actions.denied" });
+  assert.equal((await read("old")).text, "one");
+});
+
+test("CUI-11: an identical object in another installation cannot stand in for the selected source", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  t.after(() => store.close());
+  const work = store.create({ actor_id: "web-user", title: "Sources", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const subject = { kind: "note", id: "shared" };
+  const entry = (provider_id: string, plugin_install_id: string, capability_id = "fixture.notes.read"): ActionView => ({
+    ...defineSubjectContextAction(capability_id, subject.kind, "Notes", ["notes:read"]),
+    provider: { kind: "plugin", plugin_id: "notes", provider_id, plugin_install_id, title: "Notes" }, availability: { available: true },
+  });
+  const owner = entry("providerA", "original");
+  let views = [owner], content = "周五上线", lastSignal: AbortSignal | undefined;
+  const calls: string[] = [];
+  const ports = {
+    personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
+    scopeActions: async (_work: unknown, _decision?: unknown, signal?: AbortSignal) => ({
+      async discover() { return views; },
+      async invoke(ref: { provider_id: string }) {
+        calls.push(ref.provider_id); lastSignal = signal;
+        return subjectContext({ subject, revision: "r1", title: "上线复盘", content });
+      },
+    }),
+  };
+  const service = new AssistantService(store, ports, "web-user");
+  const materials = await readComposerMaterials([{ material_id: "picked", kind: "object", title: "复盘", explicit: true,
+    reference: { material: { subject, pin: { mode: "current", read_revision: "r1" } } } }], work, ports);
+  const header = JSON.parse(formatSentMaterialBlock(materials[0]!).text.split("\n\n")[0]!);
+  assert.deepEqual(header.reading, { source: "subject-owner", excerpt: false });
+  store.addRound(work.work_id, { run_id: "sent", text: "why", materials, context: null, started_at: new Date().toISOString() });
+  const controller = new AbortController();
+  const read = () => service.materialAccess.material(work.work_id, "picked", { runId: "sent", signal: controller.signal });
+  for (const other of [entry("providerB", "copy"), entry("providerA", "replacement"), entry("providerA", "original", "fixture.notes.other")]) {
+    views = [other];
+    await assert.rejects(read(), { code: "assistant.scope" });
+  }
+  views = [owner, entry("providerB", "copy")];
+  assert.equal((await read()).text, content);
+  assert.deepEqual(calls, ["providerA", "providerA"]);
+  assert.equal(lastSignal, controller.signal);
+  content = "周四上线";
+  await assert.rejects(read(), { code: "assistant.stale", text_key: "workbench.assistant-source.changed" });
+  controller.abort();
+  await assert.rejects(read(), { name: "AbortError" });
+  assert.equal(calls.length, 3);
+});
+
+test("CUI-11: file reads skip plugin discovery and abort with their original preview", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  t.after(() => store.close());
+  const work = store.create({ actor_id: "web-user", title: "Sources", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const controller = new AbortController(), started = Promise.withResolvers<void>();
+  const subject = { kind: "workspace_file", id: "work:notes.txt" }, pin = { mode: "current" as const, read_revision: "v" };
+  const ref = { subject, pin };
+  const ports: ConstructorParameters<typeof AssistantService>[1] = {
+    personalSpace, pages: async () => ["home"], host: async () => { throw new Error("unused"); }, authority: async () => { throw new Error("unused"); },
+    scopeActions: async () => { throw new Error("directory not needed for files"); },
+    async readMaterial(_scope, reference, signal) {
+      if (signal) {
+        assert.equal(signal, controller.signal);
+        started.resolve();
+        await new Promise<void>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      return { ref: reference, state: "ok", comparable: true, read_revision: "v", title: "notes.txt", text: "only here" };
+    },
+  };
+  const service = new AssistantService(store, ports, "web-user");
+  const materials = await readComposerMaterials([{ material_id: "file", kind: "object", title: "notes.txt", explicit: true, reference: { material: ref } }], work, ports);
+  store.addRound(work.work_id, { run_id: "one", text: "summarise", materials, context: null, started_at: new Date().toISOString() });
+  const preview = service.materialAccess.material(work.work_id, "file", { runId: "one", signal: controller.signal });
+  await Promise.race([started.promise, preview.then(() => assert.fail("the preview finished without its signal"))]);
+  controller.abort();
+  await assert.rejects(preview, { name: "AbortError" });
 });
 
 test("web material source URLs survive round storage independently of localized or misleading text", async () => {
@@ -165,7 +291,7 @@ test("a picture the person brings is kept by the platform's attachments and show
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-images-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));
@@ -289,10 +415,21 @@ test("a picture the person brings is kept by the platform's attachments and show
     const forged = "0".repeat(64);
     await assert.rejects(service.send({ text: "看这个", request_id: "image-send-4", scope: personalPartition.project_id, materials: [{ ...material,
       image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), { code: "assistant.invalid", text_key: "workbench.assistant.error.image-gone", text_args: { title: material.title } });
+    // Cancelling an in-flight preview must not claim that the original image was deleted.
+    const cancelled = AbortSignal.abort();
+    await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id, sent.run_id, cancelled),
+      error => error === cancelled.reason);
+    const temporary = new Error("Storage busy");
+    const interrupted = new AssistantMaterialAccess(store, "web-user", { ...attachments, async read() { throw temporary; } });
+    await assert.rejects(interrupted.materialImage(sent.work.work_id, material.material_id, sent.run_id), error => error === temporary);
     // Bytes gone from the store: the work says so, and asking for it gives the way out instead of a picture.
     await rm(join(home, "conversation-attachments", "blobs", createHash("sha256").update(image).digest("hex")));
     assert.equal(((await service.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, true);
-    await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found" && error.text_key === "workbench.assistant-conversation.image-no-longer-kept-add-again");
+    await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found"
+      && error.text_key === "workbench.assistant-conversation.image-no-longer-kept-add-again"
+      && /重新添加/.test(localizeActionErrorResponse(error, "zh").body.error)
+      && /image/i.test(localizeActionErrorResponse(error, "en").body.error)
+      && /画像/.test(localizeActionErrorResponse(error, "ja").body.error));
 
     // P2: a blank document rejected for empty text cleans up its unreferenced orphan blob immediately.
     const blankDoc = Buffer.from("   \n\t  ", "utf8");
@@ -372,14 +509,14 @@ test("assistant attachments client factory advertises HEIC/HEIF in accept and cl
   const createAttachments = assistantModule("attachments").createAttachments as (deps: {
     readText: (key: string) => string;
     api: () => Promise<unknown>;
-  }) => { accept: string; upload: (file: { name: string; type: string; size: number }) => Promise<{ state: string; reason?: string }> };
+  }) => { accept: string; upload: (file: { name: string; type: string; size: number }, signal: AbortSignal) => Promise<{ state: string; reason?: string }> };
   const client = createAttachments({ readText: key => key, api: async () => ({}) });
   const acceptTokens = client.accept.split(",");
   for (const token of [".heic", ".heif", "image/heic", "image/heif"]) {
     assert.ok(acceptTokens.includes(token), `expected accept list to include ${token}, got: ${client.accept}`);
   }
   // A .heic image passes `refused()` as an image (does not fail with unsupported-file refusal) and enters image transcoding.
-  const result = await client.upload({ name: "photo.heic", type: "image/heic", size: 128 });
+  const result = await client.upload({ name: "photo.heic", type: "image/heic", size: 128 }, new AbortController().signal);
   assert.notEqual(result.reason, "workbench.assistant-attachments.only-text-documents-images-can-be-read");
 });
 
@@ -405,7 +542,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     api: (path: string, method: string, body: { name: string; data: string }) => Promise<unknown>;
   }) => {
     accept: string;
-    upload: (file: File | { name: string; type: string; size: number }) => Promise<{ state: string; reason?: string; ref?: string; title?: string }>;
+    upload: (file: File | { name: string; type: string; size: number }, signal: AbortSignal) => Promise<{ state: string; reason?: string; ref?: string; title?: string }>;
     material: (ref: string) => { kind: string; title: string; text?: string } | null;
   };
   const client = createAttachments({
@@ -423,16 +560,22 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     },
   });
 
+  const upload = (file: Parameters<typeof client.upload>[0]) => client.upload(file, new AbortController().signal);
+  const stopped = new AbortController();
+  stopped.abort();
+  await assert.rejects(client.upload(new File(["data"], "stopped.pdf"), stopped.signal), { name: "AbortError" });
+  assert.equal(uploaded.length, 0, "a discarded attachment does not start a read");
+
   // 1. Dragged OOXML & PDF without file.type post to /attachments as documents; >25 MB fails pre-upload.
   for (const docName of ["spec.docx", "budget.xlsx", "review.pptx", "paper.pdf"]) {
     uploaded.length = 0;
-    const res = await client.upload(new File([new Uint8Array([1, 2, 3, 4])], docName, { type: "" }));
+    const res = await upload(new File([new Uint8Array([1, 2, 3, 4])], docName, { type: "" }));
     assert.equal(res.state, "attached", `${docName} with empty file.type attaches`);
     assert.equal(uploaded.length, 1, `${docName} sent to Host /attachments`);
     assert.equal(client.material(res.ref!)?.kind, "file", `${docName} treated as document, not image`);
   }
   const oversizedDoc = { name: "huge.docx", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1 };
-  assert.deepEqual(structuredClone(await client.upload(oversizedDoc)), {
+  assert.deepEqual(structuredClone(await upload(oversizedDoc)), {
     state: "failed",
     reason: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need",
   });
@@ -440,14 +583,14 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   // 2. Legacy spreadsheets and legacy office documents/presentations without file.type keep exact guidance keys.
   for (const sheetName of ["legacy.xls", "macro.xlsm", "table.ods", "apple.numbers"]) {
     assert.deepEqual(
-      structuredClone(await client.upload(new File([new Uint8Array(4)], sheetName, { type: "" }))),
+      structuredClone(await upload(new File([new Uint8Array(4)], sheetName, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" },
       sheetName,
     );
   }
   for (const officeName of ["legacy.doc", "macro.docm", "deck.ppt", "slides.odp", "talk.key", "writer.odt", "memo.rtf", "essay.pages"]) {
     assert.deepEqual(
-      structuredClone(await client.upload(new File([new Uint8Array(4)], officeName, { type: "" }))),
+      structuredClone(await upload(new File([new Uint8Array(4)], officeName, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" },
       officeName,
     );
@@ -456,19 +599,19 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   // 3. Images without file.type: PNG/JPG/JPEG/GIF/WebP <= 5 MB attach directly; > 5 MB and HEIC/BMP/TIFF enter shrink() with exact failure keys.
   for (const imgName of ["shot.png", "photo.jpg", "photo.jpeg", "anim.gif", "hero.webp"]) {
     uploaded.length = 0;
-    const res = await client.upload(new File([new Uint8Array(8)], imgName, { type: "" }));
+    const res = await upload(new File([new Uint8Array(8)], imgName, { type: "" }));
     assert.equal(res.state, "attached", `${imgName} attaches directly`);
     assert.equal(uploaded.length, 1);
     assert.equal(client.material(res.ref!)?.kind, "image", `${imgName} stored as image`);
   }
   const oversizedPng = { name: "big.png", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.image_bytes + 1 };
-  assert.deepEqual(structuredClone(await client.upload(oversizedPng)), {
+  assert.deepEqual(structuredClone(await upload(oversizedPng)), {
     state: "failed",
     reason: "workbench.assistant-attachments.image-still-over-5-mb",
   });
   for (const nonDirectImg of ["raw.heic", "raw.heif", "scan.tiff", "bitmap.bmp", "vector.svg"]) {
     assert.deepEqual(
-      structuredClone(await client.upload(new File([new Uint8Array(8)], nonDirectImg, { type: "" }))),
+      structuredClone(await upload(new File([new Uint8Array(8)], nonDirectImg, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" },
       nonDirectImg,
     );
@@ -478,7 +621,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   for (const codeName of ["app.ts", "view.tsx", "comp.jsx", "main.py", "lib.rs", "cmd.go", "Main.java", "App.kt", "query.sql", "data.tsv", "events.jsonl", "README.md", "config.yaml", "Cargo.toml"]) {
     uploaded.length = 0;
     const body = `// content of ${codeName}`;
-    const res = await client.upload(new File([body], codeName, { type: "" }));
+    const res = await upload(new File([body], codeName, { type: "" }));
     assert.equal(res.state, "attached", `${codeName} attaches as text`);
     assert.equal(uploaded.length, 0, `${codeName} read locally without /attachments upload`);
     assert.equal(client.material(res.ref!)?.text, body);
@@ -487,7 +630,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   // 5. Unsupported binary / prototype-property suffixes fail pre-upload with the unsupported key.
   for (const unsupported of ["bundle.zip", "audio.mp3", "installer.exe", "proto.constructor"]) {
     assert.deepEqual(
-      structuredClone(await client.upload(new File([new Uint8Array(8)], unsupported, { type: "" }))),
+      structuredClone(await upload(new File([new Uint8Array(8)], unsupported, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.only-text-documents-images-can-be-read" },
       unsupported,
     );

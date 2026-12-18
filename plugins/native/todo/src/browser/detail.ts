@@ -1,4 +1,4 @@
-import { setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, setHtmlIfChanged, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
@@ -81,9 +81,12 @@ export function installDetail(page: TodoPage): void {
   // The note about what just happened shows over the open todo too: beside it the list may be out of sight.
   const toast = page.$("[data-todo-toast]"), listNote = page.showNote;
   let toastTimer = 0;
+  page.host?.scope?.own?.(() => { clearTimeout(toastTimer); toastTimer = 0; });
   page.showNote = (text, options = {}) => {
+    if (options.failure && isAbort(options.failure.error)) return;
     listNote(text, options);
     clearTimeout(toastTimer);
+    toastTimer = 0;
     toast.hidden = !text || el.workspace.hidden;
     const words = page.$("[data-todo-toast-text]");
     toast.firstElementChild?.classList.toggle("is-error", Boolean(options.failure));
@@ -93,7 +96,7 @@ export function installDetail(page: TodoPage): void {
       return;
     }
     words.textContent = text;
-    if (text) toastTimer = window.setTimeout(() => { toast.hidden = true; }, options.undo ? 12000 : 4000);
+    if (text) toastTimer = window.setTimeout(() => { toastTimer = 0; toast.hidden = true; }, options.undo ? 12000 : 4000);
   };
 
   const fillEditor = (item: TodoItem) => {
@@ -135,7 +138,7 @@ export function installDetail(page: TodoPage): void {
     renderWorks(page);
     page.detailHint("");
     page.paintSave();
-    el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach((row) => row.classList.toggle("is-selected", row.dataset.todoRow === item.id));
+    el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]").forEach((row) => row.classList.toggle("is-current", row.dataset.todoRow === item.id));
   };
 
   let opening = 0, historyDepth = 0;
@@ -303,7 +306,7 @@ export function installDetail(page: TodoPage): void {
     page.closePop();
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
-    el.rowsEl.querySelectorAll(".is-selected").forEach((row) => row.classList.remove("is-selected"));
+    el.rowsEl.querySelectorAll(".is-current").forEach((row) => row.classList.remove("is-current"));
     page.publishContext();
   };
   page.closeDetail = async () => {
@@ -322,7 +325,7 @@ export function installDetail(page: TodoPage): void {
       if (status === "waiting") page.field("waiting.who").focus();
       if (status === "done") arrive(page.$<HTMLElement>('[data-todo-pop-open="status"]'));
     }
-    const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${id}"]`);
+    const row = el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(id)}"]`);
     if (status === "done" && row && typeof window.molisCraft?.celebrate === "function") window.molisCraft.celebrate(row);
   };
   page.material = (item) => todoMaterial(page, item);

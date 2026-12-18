@@ -61,6 +61,9 @@ export const riskManifest: PluginManifest = {
         ],
       }],
     },
+    // A risk's row on the overview (browser/overview.ts): ⌘/Ctrl- or middle-click opens that risk in its own tab behind, and in a
+    // risk's own tab another row opens there too; the view takes the object by id (`accepts_objects`, `molis-work:select-item`).
+    record_row: { selector: "[data-risk-row][data-risk-id]", id_dataset: "riskId" },
     contributions: [RISK_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "overview", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "风险", title_text: { key: "risk.view.overview" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", hue: "orange",

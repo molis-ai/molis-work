@@ -1,6 +1,6 @@
 import { toastFailure } from "../failure-toast.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { PLUGIN_ROUTE_OWNER_HEADER, UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
@@ -22,7 +22,7 @@ import { frameRequests } from "./fetch.js";
 import { frameDocument, framePage } from "./document.js";
 import { frameTerminal } from "./terminal.js";
 import { handoffPageFiles, nativeFileInvoke } from "./native-files.js";
-import { readFrameData, readPageDocument } from "./view.js";
+import { readFrameData, replyPageData } from "./view.js";
 import { copyFromPage } from "./clipboard.js";
 import { frameAssistantContext, writeFrameStorage } from "./frame-writes.js";
 import { frameContext } from "./context.js";
@@ -44,30 +44,13 @@ import { createFrameInteractionGate, type FrameGestureCheck } from "./interactio
 import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 import { frameEnvironment } from "./appearance.js";
 import { displayedLanguage, frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
+import { saveSetting } from "./setting-parent.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
 import { pageComposerSourcePicker } from "./composer-source-picker.js";
 import { pageToolbarActions } from "./toolbar-actions.js";
+import { pageTransfer } from "./transfer.js";
 
 const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
-
-function hasShellSessionMeta(html: string): boolean {
-  return new DOMParser().parseFromString(html, "text/html").querySelector('meta[name="molis-work-page-session"]') !== null;
-}
-
-/** Extract only this plugin's own embedded document from a shell page response, never shell credentials or sibling surfaces. */
-function extractOwnPluginDocument(shellHtml: string, surfaceId: string): string | null {
-  const parsed = new DOMParser().parseFromString(shellHtml, "text/html");
-  const escaped = CSS.escape(surfaceId);
-  const script = parsed.querySelector(`[data-work-surface="${escaped}"] > script[data-plugin-document]`)?.textContent;
-  if (script) {
-    try {
-      const decoded: unknown = JSON.parse(script);
-      if (typeof decoded === "string" && !hasShellSessionMeta(decoded)) return decoded;
-    } catch { return null; }
-  }
-  const srcdoc = parsed.querySelector(`iframe[data-plugin-frame="${escaped}"]`)?.getAttribute("srcdoc");
-  return typeof srcdoc === "string" && srcdoc.length > 0 && !hasShellSessionMeta(srcdoc) ? srcdoc : null;
-}
 
 function stored(prefix: string): FrameConfig["storage"] {
   const storage: FrameConfig["storage"] = { localStorage: {}, sessionStorage: {} };
@@ -404,7 +387,7 @@ function bindFrameDocument(frame: HTMLIFrameElement, scope: FrameScope, document
 
 async function openFrameGrant(root: HTMLElement, pack: Pick<FramePack, "plugin_id" | "view_id" | "projection" | "authorization">, scope: FrameScope, route: (path: string) => string,
   mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount | null, leaving: () => Extract<FrameUp, {type: "on-closing"}>["action"]) {
-  const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } & Pick<FramePack, "pageRoutes" | "fragmentRoutes"> }>(
+  const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } & Pick<FramePack, "pageRoutes"> }>(
     pack.projection, { control: true, headers: { accept: "application/json" }, signal: scope.signal }) : null;
   if (pack.projection && (!projected?.authorization?.page_id || !projected.authorization.storage_scope
     || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
@@ -480,7 +463,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const mount = trustedMount(root, pack.plugin_id);
   const slot = embeddedView(root);
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
-  const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
   // A single pane can reuse this frame across tabs. A preview shares the tab of the surface around it.
   const placeKey = () => {
     if (task) return `task:${pack.plugin_id}/${root.dataset.pluginContribution}`;
@@ -499,8 +481,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const { grant, page } = staticFrame
     ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
     : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
-  const pageRoutes = page?.pageRoutes ?? pack.pageRoutes, fragmentRoutes = page?.fragmentRoutes ?? pack.fragmentRoutes;
+  const pageRoutes = page?.pageRoutes ?? pack.pageRoutes;
   const content = framePage(root);
+  const editor = staticFrame && settingsSlot && content?.editor?.identity.plugin_id === pack.plugin_id ? content.editor : undefined;
   const clientModule = staticFrame ? undefined : content?.module
     ? new URL("/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js", location.origin).href
     : codeClientModule(page ?? host.page?.() ?? null);
@@ -535,7 +518,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const flush = () => new Promise<boolean>((resolve, reject) => {
     scope.assertCurrent();
     draftsPrepared = false;
-    if (staticFrame || !childConnected) {
+    if (!childConnected || (staticFrame && !editor)) {
       resolve(false);
       return;
     }
@@ -544,12 +527,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   });
   scope.own(transition.page(root, flush, () => scope.dispose(), () => { draftsPrepared = false; flushes.clear(); port.postMessage({type: "draft-resume"}); }));
   scope.own(() => { for (const pending of flushes.values()) pending.reject(new Error("View closed")); flushes.clear(); });
-  const documentReads = new Map<number, AbortController>();
-  const cancelDocuments = () => { for (const controller of documentReads.values()) controller.abort(); documentReads.clear(); };
-  scope.own(cancelDocuments);
-  const fragmentReads = new Map<number, AbortController>();
-  const cancelFragments = () => { for (const controller of fragmentReads.values()) controller.abort(); fragmentReads.clear(); };
-  scope.own(cancelFragments);
+  const pageReads = new Map<number, AbortController>();
+  const cancelPageReads = () => { for (const controller of pageReads.values()) controller.abort(); pageReads.clear(); };
+  scope.own(cancelPageReads);
   let navigatedOwn = false;
   const ownLocalPath = () => {
     if (slot || root.closest("[data-surface-host]")) return "";
@@ -571,13 +551,12 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   let childReady = false;
   const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body =>
-    molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady);
+    molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady, Boolean(editor));
   const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
   const interactionGate = createFrameInteractionGate({ frame, port, scope });
   const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);
   const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
   const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
-  const modal = pageModal(scope, frame);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route, placeKey, host.mountObject);
   const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
   let childExpanded: string | null = null;
@@ -619,6 +598,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       () => { port.postMessage({ type: "refresh-revoke" } satisfies FrameDown); embed.revoke(); }, error => {
       if (scope.alive) toastFailure(error);
     });
+  const modal = pageModal(scope, frame, visible);
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // The page's framed areas share one trusted layer and the same visibility and press checks.
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
@@ -632,7 +612,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const packageInstall = pagePackageInstall(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title,
     surface => location.assign(route("") + "/?openSurface=" + encodeURIComponent(surface)), () => returns.link(new URL(route("/settings/plugins"), location.origin)));
   const state = () => {
-    const shown = visible(); reviews.sync(shown);
+    const shown = visible();
+    reviews.sync(shown);
+    modal.sync(shown);
     environment.publishState(shown);
     refresh.setVisible(shown);
   };
@@ -643,7 +625,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (own) setSurfaceState(root, "failed");
     readyReject(error);
   };
-  const connectionSlot = pageConnectionSlot(port, scope, frame, root, grant.page_id, route, uiText.text);
+  const connectionSlot = pageConnectionSlot(port, scope, frame, grant.page_id, route);
   const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text, interactionGate.consume);
   const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
   const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
@@ -651,10 +633,15 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
   const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
   const assets = pageFrameAssets(port, scope, root, frame);
+  const project = (page: UiPageData) => {
+    assets.project(page);
+    return connectionSlot.project(page);
+  };
   const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
   const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
   const tasks = taskMessages(root, frame, host, pack, scope, port,
     grant.page_id, route, task);
+  const transfer = pageTransfer(port, scope, frame, pack.plugin_id);
   port.onmessage = (event: MessageEvent<FrameUp>) => {
     const message = event.data;
     if (!scope.alive || !message || typeof message.type !== "string") return;
@@ -669,6 +656,30 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     // Preserve the last already-submitted unsaved declaration before the child's FIFO flush acknowledgement.
     if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
+    if (message.type === "page-data-cancel") { pageReads.get(message.id)?.abort(); pageReads.delete(message.id); return; }
+    if (message.type === "read-page-data") {
+      if (!Number.isSafeInteger(message.id) || message.id <= 0 || pageReads.has(message.id)) return;
+      // A cancelled account change leaves this page alive. Settle its refresh without starting a read.
+      if (transition.preparing) {
+        port.postMessage({ type: "page-data", id: message.id, error: { message: uiText.text("common.error.cancelled") } } satisfies FrameDown);
+        return;
+      }
+      const controller = new AbortController(); pageReads.set(message.id, controller);
+      void replyPageData(port, message.id, root, route, grant.page_id, scope, project, message.object, controller.signal, message.input)
+        .finally(() => { if (pageReads.get(message.id) === controller) pageReads.delete(message.id); });
+      return;
+    }
+    // A cached form waits for the reply to re-enable Save, even if it just left the screen.
+    if (message.type === "setting-submit") {
+      if (!editor) return;
+      const reply = (result: Extract<FrameDown, { type: "setting-saved" }>["result"]) => {
+        if (scope.alive) port.postMessage({ type: "setting-saved", key: message.key, result } satisfies FrameDown);
+      };
+      if (transition.preparing || !root.isConnected || !visible()) reply({ error: uiText.text("common.error.cancelled") });
+      else if (!interactionGate.consume(message.credential)) reply({ error: editor.form.invalid });
+      else void saveSetting(editor, message, businessScope).then(reply);
+      return;
+    }
     if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
     if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret, message.claimId); return; }
     if (message.type === "shelf-settings-invoke") {
@@ -692,8 +703,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       if (pack.plugin_id === "system.shelf" && settingsSlot) window.dispatchEvent(new CustomEvent("molis:shelf-refresh"));
       return;
     }
-    if (message.type === "document-cancel") { documentReads.get(message.id)?.abort(); documentReads.delete(message.id); return; }
-    if (message.type === "page-fragment-cancel") { fragmentReads.get(message.id)?.abort(); fragmentReads.delete(message.id); return; }
     if (message.type === "frame-assets-list" || message.type === "frame-assets-resolve" || message.type === "frame-assets-drag" || message.type === "frame-assets-read-block" || message.type === "frame-assets-cancel") {
       void frameAssetsConsumer(message);
       return;
@@ -755,7 +764,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     }
     if (message.type === "context-intake") { makeIntake(message); return; }
     if (message.type === "presentation") { presentation(message); return; }
-    if (message.type === "modal") { modal(message.open); return; }
+    if (message.type.startsWith("transfer-")) { transfer(message); return; }
+    if (message.type === "modal") { modal.report(message.open); return; }
     if (message.type === "interaction") {
       if (scope.visible) {
         const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
@@ -817,77 +827,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       const dest = target.pathname + target.search + target.hash;
       if (message.push) history.pushState(history.state, "", dest);
       else history.replaceState(history.state, "", dest);
-      return;
-    }
-    if (message.type === "read-page-fragment") {
-      const id = message.id;
-      if (!Number.isSafeInteger(id) || id <= 0 || fragmentReads.has(id)) return;
-      const fragmentTarget = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), fragmentRoutes) : null;
-      const pageTarget = !fragmentTarget && typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
-      const target = fragmentTarget ?? pageTarget;
-      if (!target) {
-        if (scope.alive) port.postMessage({ type: "page-fragment-result", id, error: "View unavailable" } satisfies FrameDown);
-        return;
-      }
-      const controller = new AbortController();
-      fragmentReads.set(id, controller);
-      void (async () => {
-        try {
-          const signal = AbortSignal.any([scope.signal, controller.signal]);
-          await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
-          scope.assertCurrent(signal);
-          const response = await molisWorkRequest<Response>(target.pathname + target.search, { as: "response", scope, signal });
-          // C-10: a declared path can also match another owner's route. Only the responding A2 handler identifies the owner.
-          if (response.redirected || response.headers.get(PLUGIN_ROUTE_OWNER_HEADER) !== pack.plugin_id) {
-            await response.body?.cancel();
-            throw new Error("View unavailable");
-          }
-          const rawText = await response.text();
-          let body: unknown = null;
-          if (!response.ok) { try { body = rawText ? JSON.parse(rawText) : null; } catch { body = null; } }
-          await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
-          scope.assertCurrent(signal);
-          let ok = response.ok;
-          let status = response.status;
-          let text = rawText;
-          if (pageTarget) {
-            if (response.ok) {
-              const extracted = extractOwnPluginDocument(rawText, pack.id);
-              if (extracted === null) {
-                ok = false;
-                status = 404;
-                text = "";
-                body = null;
-              } else {
-                text = extracted;
-              }
-            } else {
-              text = "";
-            }
-          } else if (hasShellSessionMeta(rawText)) {
-            ok = false;
-            status = 403;
-            text = "";
-            body = null;
-          }
-          if (scope.alive && !controller.signal.aborted) {
-            port.postMessage({ type: "page-fragment-result", id, result: { ok, status, text, body } } satisfies FrameDown);
-          }
-        } catch (error) {
-          if (scope.alive && !controller.signal.aborted) {
-            port.postMessage({ type: "page-fragment-result", id, error: error instanceof Error ? error.message : "View unavailable" } satisfies FrameDown);
-          }
-        } finally {
-          if (fragmentReads.get(id) === controller) fragmentReads.delete(id);
-        }
-      })();
-      return;
-    }
-    if (message.type === "read-document") {
-      if (!Number.isSafeInteger(message.id) || message.id <= 0 || documentReads.has(message.id)) return;
-      const controller = new AbortController(); documentReads.set(message.id, controller);
-      void readPageDocument(port, message.id, root, route, grant.page_id, scope, assets.project, message.object, controller.signal, message.input)
-        .finally(() => { if (documentReads.get(message.id) === controller) documentReads.delete(message.id); });
       return;
     }
     if (message.type === "copy") { void copyFromPage(port, message, interactionGate.consume); return; }
@@ -967,36 +906,49 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     frame.contentWindow?.focus();
     port.postMessage({ type: "focus" } satisfies FrameDown);
   });
+  // A selection sent with the focus waits in the child until the focus reaches it (child.ts). The handoff ends when the focus here
+  // goes to anything else, as the interaction credential reads it: then the child gives the page its selection without the focus.
+  let handing = false;
+  const handoffEnded = () => {
+    if (!handing || document.activeElement === frame) return;
+    handing = false;
+    port.postMessage({ type: "focus-left" } satisfies FrameDown);
+  };
+  scope.listen(document, "focusin", handoffEnded);
+  scope.listen(window, "focus", handoffEnded);
   scope.listen(root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
     const active = document.activeElement;
     // Never steal focus from an open popover/dialog or active shell chrome (tab strip, tab menu, directory pane, assistant, side panel) when a deferred frame finishes mounting.
+    // A bar circle that only holds the focus for the place just chosen from its panel (`data-focus-holding`, bar-menus.ts) is not in use.
     const busyShell = Boolean(document.querySelector(":popover-open, dialog[open]"))
       || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
-        && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], #shell-directory-pane, [data-work-bar], [data-side-panel]"));
+        && !active.hasAttribute("data-focus-holding") && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], #shell-directory-pane, [data-work-bar], [data-side-panel]"));
     const ownPane = root.closest<HTMLElement>("[data-tab-pane]");
+    handing = false;
     if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
+      handing = document.activeElement === frame;
     }
     // A selection can unhide this frame and ask it to focus a row in the same turn.
     if (stateChanges.takeRecords().length) state();
-    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey() } satisfies FrameDown);
+    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey(), ...(handing ? { focus: true as const } : {}) } satisfies FrameDown);
   });
   scope.observe(new MutationObserver(() => {
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
   bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content), channel.port2, async () => ({
-    initial: content?.query ? assets.project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : undefined,
-    ...(staticFrame ? { static: true } : {}),
+    initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : content?.initial,
+    ...(staticFrame ? { static: true, settingsForm: editor?.form } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
-    teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
+    teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
     search: slot ? "" : location.search, origin: location.origin,
-    pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
+    pluginId: pack.plugin_id, bundle: pack.bundle, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow,
     nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
-      ? { language: displayedLanguage(), owner: pack.plugin_id, packs: [] }
+      ? { language: displayedLanguage(), owner: pack.plugin_id, packs: editor?.words ?? [] }
       : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),

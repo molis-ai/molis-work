@@ -17,7 +17,7 @@ import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
 import { roundCatalogResult, roundPointers } from "./fixtures/round-parts.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -76,7 +76,7 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     },
   ];
   let turn = 0, compactions = 0;
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     // A growing installed directory can trigger real compaction between tool calls. The compactor keeps the passage the next step needs:
     // the round's capability directory before the search, the search result after it. It must still reach the next foreground turn.
@@ -101,7 +101,13 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     assert.equal(done.work.state, "completed", JSON.stringify(done.rounds.at(-1)?.activity));
     const steps = done.rounds[0]!.activity;
     assert.deepEqual(steps.filter(item => item.verb === "compact").map(item => item.state), Array(compactions).fill("completed"));
-    assert.deepEqual(steps.filter(item => item.verb !== "compact").map(item => `${item.verb}:${item.state}`), ["read-round-text:completed", "lookup:completed", "read:completed", "read:completed"]);
+    const actions = steps.filter(item => item.verb !== "compact");
+    assert.deepEqual(actions.map(item => [item.verb, item.state, item.read_material_id, item.capability_id]), [
+      ["read", "completed", "capabilities", undefined],
+      ["lookup", "completed", undefined, undefined],
+      ["read", "completed", undefined, "search.query"],
+      ["read", "completed", undefined, "form.subject.read"],
+    ]);
     assert.equal(done.reviews.length, 0, "searching and reading ask the person nothing");
     assert.equal(requests.length, script.length);
   } finally {

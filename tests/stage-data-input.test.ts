@@ -1,20 +1,17 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // T-116 (PG-060, RAC-2681): the GET pages a plugin answers are declared in its Manifest as data (`ui.page_routes`) and matched by one
 // matcher the Host runs over every plugin's declarations; a plugin's stage is given of the request exactly the parameters it names in
-// `stage_data.input` (`StagePageModel.request`) and nothing else: not a parameter the route does not declare, not the raw path or query,
+// `stage_data.input` (`UiPageData.request`) and nothing else: not a parameter the route does not declare, not the raw path or query,
 // not a value over the length limit (it is refused, never cut).
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { readFileSync } from "node:fs";
 import { UI_PAGE_ROUTE_PARAM_LIMIT, type UiPageRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PAGE_ROUTE_LIMITS, parsePluginManifest, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams } from "@molis-ai/molis-work-plugin-sdk";
-import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { BUILTIN_PLUGIN_CATALOG, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { createLocalHostWorkbenchRenderer, declaredStageRequests } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_CATALOG, renderStagePage, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
+import { declaredStageRequests } from "@molis-ai/molis-work-app-local-host";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues, declarationRefusal } from "./fixtures/declaration-manifest.js";
 
-type Part = Record<string, unknown>;
 
 const routesOf = (page_routes: unknown): Record<string, unknown> => declarationManifest({ ui: { contributions: [], page_routes } });
 const readAction = () => ({ capability_id: "notes.snapshot", operation: "query", action: {
@@ -46,6 +43,8 @@ const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, 
   { rule: "more routes than the limit", manifest: routesOf(Array.from({ length: PAGE_ROUTE_LIMITS.routes + 1 }, (_, i) => ({ route_id: `r${i}`, path: `/r${i}` }))),
     expected: `ui.page_routes 最多 ${PAGE_ROUTE_LIMITS.routes} 条` },
   { rule: "page_routes that is not an array", manifest: routesOf("/items"), expected: "ui.page_routes 必须为数组" },
+  { rule: "a deep link cannot register a separate document", manifest: routesOf([{ route_id: "item", path: "/item", kind: "fragment" }]),
+    expected: "页面路由 item 含有不支持的字段" },
   { rule: "a cold picker may start with an explicit filter", manifest: stageManifest(undefined, [], { read_input: ["view"], frame_assets: { view: "current" } }), expected: "" },
   { rule: "a picker cannot forward undeclared fields", manifest: stageManifest(undefined, [], { read_input: ["view"], frame_assets: { account: "A" } }), expected: "stage_data.frame_assets" },
   { rule: "a picker uses string values", manifest: stageManifest(undefined, [], { read_input: ["view"], frame_assets: { view: 2 } }), expected: "stage_data.frame_assets" },
@@ -85,10 +84,10 @@ const url = (path: string) => new URL(path, "http://fixture.test");
 const match = (path: string) => { const { pathname, searchParams } = url(path); return matchPageRoute(ROUTES, pathname, searchParams); };
 
 test("RAC-2681 the matcher gives the route's declared parameters, decoded once, and nothing else of the request", () => {
-  assert.deepEqual(match("/"), { route_id: "home", kind: "page", params: {} });
-  assert.deepEqual(match("/notes/a%252Fb?tab=files&q="), { route_id: "note", kind: "page", params: { note_id: "a%2Fb", tab: "files", q: "" } });
-  assert.deepEqual(match("/notes/one/edit"), { route_id: "note-edit", kind: "page", params: { note_id: "one" } });
-  assert.deepEqual(match("/notes/one"), { route_id: "note", kind: "page", params: { note_id: "one" } }, "a query parameter the request does not carry is not in params");
+  assert.deepEqual(match("/"), { route_id: "home", params: {} });
+  assert.deepEqual(match("/notes/a%252Fb?tab=files&q="), { route_id: "note", params: { note_id: "a%2Fb", tab: "files", q: "" } });
+  assert.deepEqual(match("/notes/one/edit"), { route_id: "note-edit", params: { note_id: "one" } });
+  assert.deepEqual(match("/notes/one"), { route_id: "note", params: { note_id: "one" } }, "a query parameter the request does not carry is not in params");
   // The shape decides the route, the first declared one winning when two shapes fit (a parameter segment is one non-empty segment).
   assert.equal(match("/notes/new")?.route_id, "note", "the first declared route that fits is the one");
   for (const path of ["/notes", "/notes/", "/notes/a/b", "/notes/a/edit/more", "/other", "/api/notes/a", "/notes//edit"]) assert.equal(match(path), null, path);
@@ -97,22 +96,22 @@ test("RAC-2681 the matcher gives the route's declared parameters, decoded once, 
 
 test("RAC-2681 an undeclared query or path parameter, a one-time key and the raw request never reach the match", () => {
   const found = match("/notes/one?tab=files&secret=x&control_token=t&idempotency_key=k&project=p&__proto__=z&note_id=other");
-  assert.deepEqual(found, { route_id: "note", kind: "page", params: { note_id: "one", tab: "files" } });
+  assert.deepEqual(found, { route_id: "note", params: { note_id: "one", tab: "files" } });
   assert.deepEqual(Object.keys(found!.params).sort(), ["note_id", "tab"]);
-  assert.deepEqual(Object.keys(found!).sort(), ["kind", "params", "route_id"], "no path, query or search of the request is carried along");
+  assert.deepEqual(Object.keys(found!).sort(), ["params", "route_id"], "no path, query or search of the request is carried along");
 });
 
 test("RAC-2681 a declared parameter over the limit is refused with the route's rejection, never cut", () => {
   const atLimit = "n".repeat(UI_PAGE_ROUTE_PARAM_LIMIT), over = "n".repeat(UI_PAGE_ROUTE_PARAM_LIMIT + 1);
-  assert.deepEqual(match("/notes/" + atLimit), { route_id: "note", kind: "page", params: { note_id: atLimit } });
-  assert.deepEqual(match("/notes/" + over), { route_id: "note", kind: "page", params: {}, rejected: { param: "note_id", reason: "too_long" } });
-  assert.deepEqual(match("/notes/one?tab=" + over), { route_id: "note", kind: "page", params: { note_id: "one" }, rejected: { param: "tab", reason: "too_long" } });
+  assert.deepEqual(match("/notes/" + atLimit), { route_id: "note", params: { note_id: atLimit } });
+  assert.deepEqual(match("/notes/" + over), { route_id: "note", params: {}, rejected: { param: "note_id", reason: "too_long" } });
+  assert.deepEqual(match("/notes/one?tab=" + over), { route_id: "note", params: { note_id: "one" }, rejected: { param: "tab", reason: "too_long" } });
   // The limit counts characters, not UTF-16 units: a limit's worth of astral characters is accepted, one more is refused whole.
   const emoji = "😀".repeat(UI_PAGE_ROUTE_PARAM_LIMIT);
   assert.equal(match("/notes/" + encodeURIComponent(emoji))?.rejected, undefined);
   assert.equal(match("/notes/" + encodeURIComponent(emoji + "😀"))?.rejected?.reason, "too_long");
   // Not valid percent-encoding is a refusal too, not an exception.
-  assert.deepEqual(match("/notes/%zz"), { route_id: "note", kind: "page", params: {}, rejected: { param: "note_id", reason: "encoding" } });
+  assert.deepEqual(match("/notes/%zz"), { route_id: "note", params: {}, rejected: { param: "note_id", reason: "encoding" } });
 });
 
 test("RAC-2681 each plugin's declarations are matched by one matcher; the first plugin whose route fits answers", () => {
@@ -120,8 +119,8 @@ test("RAC-2681 each plugin's declarations are matched by one matcher; the first 
     { plugin_uuid: "d7db6376-de4c-4f13-893b-2177927d04d7", ui: { contributions: [], page_routes: [{ route_id: "b", path: "/b/:id" }] } },
     { plugin_uuid: "bde697e5-322f-46ad-976b-f0b6b482ad3a", ui: { contributions: [] } }];
   const ask = (path: string) => matchDeclaredPageRoute(manifests, path, new URLSearchParams());
-  assert.deepEqual(ask("/b/7"), { plugin_id: "d7db6376-de4c-4f13-893b-2177927d04d7", route_id: "b", kind: "page", params: { id: "7" } });
-  assert.deepEqual(ask("/a/1"), { plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", route_id: "a", kind: "page", params: { id: "1" } });
+  assert.deepEqual(ask("/b/7"), { plugin_id: "d7db6376-de4c-4f13-893b-2177927d04d7", route_id: "b", params: { id: "7" } });
+  assert.deepEqual(ask("/a/1"), { plugin_id: "da9ed3d0-5705-43d6-9da9-23e0def9df67", route_id: "a", params: { id: "1" } });
   assert.equal(ask("/c/1"), null);
 });
 
@@ -167,18 +166,23 @@ test("RAC-2681 the Manifest refuses a stage input that names a parameter no rout
   assert.deepEqual(pageRouteProblems(manifest), ["视图 " + manifest.ui.views.find(view => view.stage_data)!.view_id + " 的 stage_data.input 指向 secret，本 Manifest 的 page_routes 没有这个参数"]);
 });
 
-const baseView = JSON.parse(readFileSync(new URL("fixtures/goals-page-golden/view.json", import.meta.url), "utf8")) as MolisWorkWebView;
+function openingData({ registration, manifest }: ReturnType<typeof registrationNaming>, stage_request?: MolisWorkWebView["stage_request"]) {
+  const { html } = renderStagePage(manifest, registration.workbench.contributions[0]!, {
+    stage_request, hasClient: true, title: "Schedule", stage_data: { [manifest.plugin_uuid]: { tasks: ["private"] } },
+  });
+  const payload = /<script type="application\/json" data-plugin-initial>([^<]*)<\/script>/.exec(html);
+  assert.ok(payload);
+  return JSON.parse(payload[1]!);
+}
 
-test("RAC-2681 the stage model carries `request` only when the view has one for that plugin, and leaves a stage that names none as it was", () => {
-  const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
-  const view: MolisWorkWebView = { ...baseView, shown_plugins: [builtinPluginUuid("schedule")], stage_data: { [builtinPluginUuid("schedule")]: { tasks: [] } } };
-  const plain = renderer.declaredStageModel(builtinPluginUuid("schedule"), view) as unknown as Part;
-  assert.equal("request" in plain, false, "no request without a declared input");
-  assert.deepEqual(plain.data, { tasks: [] });
-  const asked = renderer.declaredStageModel(builtinPluginUuid("schedule"), { ...view, stage_request: { [builtinPluginUuid("schedule")]: { task_id: "t1" }, [builtinPluginUuid("feed")]: { x: "y" } } }) as unknown as Part;
-  assert.deepEqual(asked.request, { task_id: "t1" }, "only this plugin's own request");
-  assert.deepEqual(asked.data, { tasks: [] });
-  assert.equal("request" in (renderer.declaredStageModel(builtinPluginUuid("schedule"), { ...view, stage_request: { [builtinPluginUuid("feed")]: { x: "y" } } }) as unknown as Part), false);
+test("RAC-2681 the frame receives its own request. Stage data stays behind the authorized read", () => {
+  const schedule = registrationNaming(["task_id"]);
+  const foreign = { [builtinPluginUuid("feed")]: { x: "y" } };
+  assert.equal("request" in openingData(schedule), false);
+  const asked = openingData(schedule, { [schedule.manifest.plugin_uuid]: { task_id: "t1" }, ...foreign });
+  assert.deepEqual(asked.request, { task_id: "t1" });
+  assert.equal("data" in asked, false);
+  assert.equal("request" in openingData(schedule, foreign), false);
 });
 
 // RAC-2681: explicit declarations cannot turn identity or transport fields into page data.
@@ -213,18 +217,14 @@ for (const name of ["actor_id", "project_id", "install_id", "idempotency_key", "
   });
 }
 
-test("RAC-2681 ordinary declared parameters reach the real stage model through the Host projection", () => {
+test("RAC-2681 ordinary declared parameters reach the browser frame through the Host projection", () => {
   const { registration, manifest } = registrationNaming(["task_id", "tab"]);
   assert.equal(parsePluginManifest(manifest).plugin_uuid, manifest.plugin_uuid);
   const match = matchDeclaredPageRoute([manifest], "/tasks/t1", new URLSearchParams("tab=files&actor_id=untrusted"));
   assert.ok(match);
   const stage_request = declaredStageRequests([builtinPluginUuid("schedule")], { ...match, manifest });
   assert.deepEqual(stage_request, { [builtinPluginUuid("schedule")]: { task_id: "t1", tab: "files" } });
-  const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
-  const model = renderer.declaredStageModel(builtinPluginUuid("schedule"), { ...baseView, shown_plugins: [builtinPluginUuid("schedule")],
-    stage_data: { [builtinPluginUuid("schedule")]: { tasks: [] } }, stage_request }) as unknown as Part;
-  assert.deepEqual(model.request, { task_id: "t1", tab: "files" });
-  assert.deepEqual(model.data, { tasks: [] });
+  assert.deepEqual(openingData({ registration, manifest }, stage_request).request, { task_id: "t1", tab: "files" });
 });
 
 // RAC-2681 / RAC-2682: route constants choose the collection without accepting a request override.

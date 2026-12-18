@@ -184,7 +184,7 @@ export const GOAL_CANVAS_STYLES = `
      column already carries the state, and a capsule around each name made seventeen boxes of one list. The button that opens the
      Goal lies over those words in the same cell, so the row is as tall as one line and the name sits on the state's line. */
   .tree-presentation-name { display: grid; align-items: center; flex: 1; min-inline-size: 0; > * { grid-area: 1 / 1; min-inline-size: 0; } .mw-presentation { pointer-events: none; } }
-  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 13px; white-space: nowrap; }
+  body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag { display: flex; align-items: center; inline-size: 100%; gap: 8px; padding-inline: 0; background: none; box-shadow: none; font-size: 13px; white-space: nowrap; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__owner { display: none; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-presentation__tag > strong { flex: 0 1 auto; min-inline-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .goal-stage-list .tree-presentation-name .mw-status { display: none; padding: 0; background: none; box-shadow: none; }
@@ -390,7 +390,7 @@ export const GOAL_CANVAS_STYLES = `
       .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary, .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { height: 44px; min-height: 44px; }
     }
   }
-  .goal-canvas-viewport { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 36%, transparent) .9px, transparent 1px); background-size: 22px 22px; }
+  .goal-canvas-viewport { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 36%, transparent) .9px, transparent 1px); background-size: 22px 22px; }
   .goal-canvas-viewport.is-panning { cursor: grabbing; user-select: none; }
   .goal-canvas-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
   .goal-canvas-edges { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
@@ -451,7 +451,7 @@ export const GOAL_CANVAS_STYLES = `
   /* A phone-width stage fits one row by giving way on the secondary controls, not on New Goal's words: the view switch
      shows its state by the pressed fill alone, and the icon-only controls narrow to 38px (still 44px tall to touch). */
   @container plugin-stage (max-width: 440px) {
-    body.immersive-workbench [data-goal-stage-chrome] { gap: 4px; }
+    body.immersive-workbench [data-goal-stage-chrome] { inset-inline: 0; margin-inline: auto; max-width: 100%; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] .tree-create { padding: 0 10px 0 8px; gap: 4px; }
     body.immersive-workbench [data-goal-stage-chrome] :is(.tree-chrome, .tree-tools) { gap: 4px; }
     body.immersive-workbench .goal-board-switch > .mw-toggle[aria-pressed="true"] > .goal-board-switch-label { display: none; }

@@ -9,6 +9,9 @@ import type { PluginUuid } from "./plugin-identity.js";
  * through the platform.
  */
 
+/** A reference as an object of its project: what a Goal, a discussion or the mainline relates to, whichever version it points at now. */
+export const PUSH_REFERENCE_KIND = "push_reference";
+
 /** One version published from the personal space. `lineage_id` names the original without saying which it is (R9). */
 export interface PushPublication {
   readonly lineage_id: string;

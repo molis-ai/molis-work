@@ -44,7 +44,7 @@ export function probePlugin(name = "probe", writes = false) {
     return found;
   };
   const stage = { descriptor: { contribution_id: view, kind: "embedded" as const, label: name,
-    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] }, render: () => `<section>${name}</section>` };
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] } };
   /** The instance; `extra` adds to what it offers (an action the test declares in the Manifest). */
   const definition = (extra: (all: typeof actions) => PluginContribution = () => ({})): PluginDefinition => ({ manifest,
     event_types: [{ event_type_id: changed, type_version: 1, validate: payload => payload }],

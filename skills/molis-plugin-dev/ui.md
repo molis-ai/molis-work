@@ -8,6 +8,40 @@ Start with one real record and the task it supports. A reader can open an articl
 
 Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
 
+## Mount the page
+
+List the contribution ID in `ui.contributions` and reference it from `ui.views`. Return each `UiPageContribution` once in the `views` array from `start`. Its only field is `descriptor`. The host supplies `plugin_id`. This path needs no `ui:register` grant. For the main page use `kind: "primary-page"` and a `workbench` surface targeting `workbench.main`. The surface format `"declarative-html"` describes the mount. Keep page markup and event handlers in the browser module.
+
+The frame calls the default export of `client.mjs` with a `UiPluginClientHost`. Keep `host.root` in place. On the first `stage` view, or the first `navigator` if there is no `stage`, `stage_data.action` can name a single-version `query` with effect `read` and audience `user`. For example, if it returns a person's saved title as `{ title }`, the first paint can be this small.
+
+```js
+export default function mount(host) {
+  const heading = document.createElement("h1")
+  heading.textContent = host.view.initial.data.title
+  host.root.replaceChildren(heading)
+}
+```
+
+On the main surface, reuse the first result. The workbench reads its directory separately through the declared directory query. Refresh with `host.view.readData({ signal })`. Add `input: { cursor }` for a later page if `stage_data.read_input` lists `cursor`. Declare route parameters in `stage_data.input`. For an object, declare `stage_data.object_action` and pass `object: { id, surface }`. Each read returns `UiPageData`. Check `host.scope.assertCurrent(signal)` and the current selection before applying results. See the [notes client](../../examples/plugin-sample/client.mjs) for pagination, errors and focus recovery.
+
+A side view uses `host.invokeAction` for its own authorized reads, as in the notes checklist. Settings receive their own initial data. Keep the frame's installation, project and permissions under host control.
+
+Studio’s [sandbox preview](../../horizontal/plugin-studio/src/sandbox-preview-html.ts) provides `host.root`, sandbox actions and limited refresh events. It lacks `host.view`, `host.mount` and `host.scope`. Check initial data, grants and lifecycle on an installed copy in an isolated Home.
+
+## Settings pages
+
+Declare a `settings` view and a `settings-page` contribution with a surface targeting `workbench.settings`. The browser loads the same module as for other views, including for a plugin with no main view. Branch on `host.mount?.target_slot_id === "workbench.settings"` and draw into `host.root`. Read the current project from `host.view.initial.settings?.project`. The host calls `settings_data.action` with `{}` and supplies its result as `host.view.initial.data`. Use the same read-only query rules as for `stage_data.action`. Use the page scope for listeners. Check a direct link, a click in Settings, reopening, and disabling while open.
+
+Use `settings_overview` for rows that can be shown without running plugin code. Give titles, row names and hints as text references. Before project selection or while disabled, the SDK can draw the overview without a page grant or plugin code. The active page may reuse `renderSettingsOverview(settings)`. Request `settings_runtimes: true` only if the page needs the runtime list.
+
+For ordinary fields without a custom page, declare `settings_entries`. The workbench mounts the editor in an isolated frame and submits changes against the selected installation, layer and revision. This editor runs without plugin scripts, plugin styles or a page grant.
+
+## Opening a dialog
+
+A start form names its action's `intake.start.open.view_id` and `panel`. Declare that panel as a `workbench.overlay` surface on the same contribution as the view. Handle `molis-work:select-item` on the mounted root and read `event.detail.panel`. Open the dialog in the existing main frame and focus its first field. The panel has no separate mount. Escape closes it and returns focus. Only a confirmed submit calls the action.
+
+Use `await host.view.openTask({ id })` to open another record of this view in the task float. The strings identify the record and confer no authority. In the separately authorized frame, read `host.view.task.input` on mount and use `host.scope.own(host.view.task.subscribe(show))` for subsequent opens. Call `host.view.task.close()` to return. Keep a stable `id` on the opening control for focus restoration.
+
 ## Optional directory
 
 Keep the main view usable with the directory closed. Use `renderSelectionBar` for batch actions and `renderDirectoryRow` for a list inside your own page where they fit. Layout modes are renderer options. A plugin can place its own controls where the task calls for them.
@@ -24,9 +58,16 @@ Use this only when another surface needs to show a plugin-owned object.
 2. Supply the values reader with `definePresentationValuesAction` and `bindPresentationValuesHandler` from the SDK. Return only permitted fields for requested objects. Keep unavailable data out of the response and include `read_at` for stale values. Reference registered actions, preparing inputs via `input_from` and limiting visibility via `when` as needed. A rendered control carries no authority to execute.
 3. A receiving contribution declares `slots[].accepts_forms` in order from simple to rich. Check `validatePresentationDeclaration` and `presentationFormFields` from the SDK's `/presentation` export. Inspect the fallback when a requested representation is unavailable. Check the actual host slot and action path, including loss of access. In developer mode, compare against `/__ui/catalog?section=presentation-forms`.
 
+## Actions and Skills on composed surfaces
+
+A surface composed for the person can offer your actions and Skills with no further declaration. An action qualifies when it is available, its `audiences` include both `user` and `agent`, and it is not a query with an `input_type`, which marks a read for one platform protocol. A Skill qualifies while it is enabled and the person can name it.
+
+A model chooses by `title`, `description`, `effect` and `subject_kinds`. Say what the action does and to which object. Leave `agent` out of an action that only your own page calls.
+
 ## Keep the frame contract
 
 - The host provides `molis-work-plugin-base.css`, `mw-*` controls and theme variables in the lazy `srcdoc` frame. Import UI helpers from the SDK. Never import the internal design system or UI host packages. Size the view to its container, including narrow and side slots.
+- **Browser-rendered pages & stage data.** Declare a read-only `user` query in `ui.views[].stage_data` (`action`, optional `object_action`, `input`/`read_input`, and `context: ["creatable_kinds", "artifacts"]`) and render inside `client.mjs` from `host.view.initial` (`data`, `context`) using `mountPluginStage` and `escapeHtml`, rather than returning HTML from a server-side `render()` hook. Refresh or paginate in place with `await host.view.readData({ input, object, signal })` (checking `host.scope.assertCurrent(signal)` before painting and passing failures to `molisWorkRequest.show` / `stepOf(error)`). See [Stage data](../../docs/platform/PLUGIN-DEVELOPMENT.md#舞台的数据).
 - Escape dynamic text and attributes with `escapeHtml` when composing HTML. Pass ordinary unescaped text to helpers that escape labels themselves. Supply only trusted markup to HTML slots. Keep state in the owning plugin and communicate through the host bridge.
 - Refresh in place. Preserve focus, selection, scroll, composition and drafts (avoid losing post-submit typing or prompting resend once a write is confirmed). Use the page draft store and `formDraft` for submit-only fields, or `saveOnDraftFlush` for an editor's pending save through `@molis-ai/molis-work-plugin-sdk/page-drafts`. Scope drafts to the right object and test reload and language changes.
 - Keep required confirmation for irreversible or external effects. For a destructive action use `await host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })`. Cancel means no write. For a reversible change with real undo use `host.showToast(message, { undo })`. Use host UI for dialogs, never `window.confirm`, `alert` or `prompt`.
@@ -56,6 +97,24 @@ Show a failure with `molisWorkRequest.show(target, error, fallback, steps)` (or 
 Call the returned `close()` before replacing the target or removing the slot. This also keeps a late failure from replacing the next view. If the current target cannot open, show the error in that slot and keep the surrounding page usable.
 
 For a host control, keep using `host.packageInstall(place, { bundle }, { signal })`, `host.connectionNeed(place, target, { signal })`, `host.view.surfaceSlot(place, { slot_id, subjects })` for a declared slot, or `host.reviews.show(place, query, { signal })`. Leave the element empty. The host tracks its position, draws the controls and handles confirmation. No measurement loop or synthetic click is needed. Abort the request or dispose the slot when finished. A cancellation or an unknown outcome must never trigger an automatic resubmission.
+
+## Show where something went
+
+When something leaves one place for another, the workbench shows it going there. You write nothing for moves through the platform: placing or converting an object, `openBeside`, `openBehind`, `molis:side-open`, handing material to the Assistant, the Shelf, a matter. They fly from the card the person pressed once the platform confirms the change. Mark what counts as one card with `data-mw-transfer-source`; add `data-mw-transfer-title` when its first words are not its name.
+
+Use `host.transfer` only for a move the platform does not make for you: your own write that puts an item in another plugin, a result bound to a plugin downstream, your own composer taking something in, a card crossing your board.
+
+```js
+const { item } = await host.invokeAction({ capability_id: "com.example.notes.notes.file" }, { id });
+// Only after the write succeeded; never for a failure or a cancel.
+host.transfer.send({ from: card, to: { kind: "plugin", plugin_id: item.plugin_id } });
+// Something came in: from a place in the workbench to an element of this page.
+host.transfer.pull({ from: { kind: "shelf" }, to: composer, snapshot: { title: item.title } });
+// A precise place others may land on (`anchor_id: "inbox"`); release it with the element.
+host.scope.own(host.transfer.registerAnchor("inbox", column));
+```
+
+It is a picture, never the record: it returns at once, never throws, and shows nothing with reduced motion, in a hidden page or with no such place on screen, so keep saying what happened in your own words. Do not draw flights inside your frame, open a private channel for them, or call it for navigation, paging or refreshes. The shell draws at most four at once, joins repeats into one with a count, and limits each frame to four a second.
 
 ## Side view lifecycle
 

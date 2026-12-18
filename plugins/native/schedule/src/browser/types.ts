@@ -2,10 +2,10 @@ import type { UiClientScope, UiClientTranslate, UiPageView, UiPluginClientHost }
 
 export type Translate = UiClientTranslate;
 
-/** What the workbench hands Schedule's client: the shared host fields it uses, the shell's document read, and confirm dialog. */
-export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "confirm" | "onRefresh" | "pluginRoute" | "pluginId"> {
-  readonly view: Pick<UiPageView<HTMLElement>, "readDocument">;
-  readonly scope: Pick<UiClientScope, "signal">;
+/** What the workbench hands Schedule's client: the shared host fields it uses, its stage data and confirm dialog. */
+export interface ScheduleHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "confirm" | "onRefresh" | "pluginRoute" | "pluginId"> {
+  readonly view: Pick<UiPageView<HTMLElement>, "initial" | "readData">;
+  mountPluginClient(root: HTMLElement): UiClientScope | null;
 }
 
 /** Which kind of row is open: a conversation task, or an alarm another plugin registered (and the operations on it). */

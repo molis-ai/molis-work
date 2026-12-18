@@ -13,15 +13,22 @@ import {
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
+  type EvaluationExperimentDecideInput,
+  type EvaluationExperimentListOutput,
+  type EvaluationExperimentRecordInput,
+  type EvaluationExperimentView,
   type EvaluationHumanReview,
   type EvaluationMetricsSummarizeInput,
   type EvaluationMetricsSummary,
   type EvaluationReviewRecordInput,
   type EvaluationReviewRecordOutput,
+  type EvaluationRoundDetail,
+  type EvaluationRoundListOutput,
   type EvaluationRunComparison,
   type EvaluationRunExecuteInput,
   type EvaluationRunListOutput,
   type EvaluationRunView,
+  type EvaluationSampleDraft,
   type EvaluationSampleInput,
   type EvaluationSampleListOutput,
   type EvaluationSamplePutOutput,
@@ -31,9 +38,13 @@ import {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { OBSERVATION_SERVICE_PREFIXES } from "@molis-ai/molis-work-contracts/services/observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
+import { EVALUATION_BANK, EVALUATION_BANK_TITLES } from "./bank/index.js";
+import type { EvaluationBench } from "./bench.js";
 import { compareEvaluationRuns, summarizeEvaluationMetrics } from "./comparison-and-metrics.js";
+import { draftSample } from "./draft.js";
 import { evaluationErrors } from "./errors.js";
 import {
+  assertEvaluationUse,
   commitEvaluationSampleHold,
   readSampleHold,
   releaseEvaluationSampleHolds,
@@ -41,7 +52,10 @@ import {
   sampleHoldTarget,
   summarizeRunEvidence,
 } from "./observation-bridge.js";
+import { scoreExperiment } from "./experiments.js";
+import type { EvaluationJudge } from "./judge.js";
 import type { EvaluationReplayScenario } from "./replay.js";
+import { EvaluationRounds } from "./rounds.js";
 import { isPluginDeliveryRole } from "./rules.js";
 import { executeSampleEvaluationRun } from "./run-executor.js";
 import { EvaluationStore, normalizeMetricsWindow } from "./store.js";
@@ -54,6 +68,15 @@ export interface EvaluationServiceOptions {
   readonly clientFor: (caller: ActionCallContext) => ActionClient;
   readonly runInReplayScope?: <T>(fn: () => Promise<T>, replayId: string) => Promise<T>;
   readonly now?: () => Date;
+  /** The Home's judging model as it is set now; undefined when there is none. */
+  readonly judge?: () => EvaluationJudge | undefined;
+  /** Where the Assistant does a question's task. Without it only samples about existing records can be run. */
+  readonly bench?: () => EvaluationBench | undefined;
+  /** The local person as a round acts for them once the call that started it is over; `signal` ends with the round. */
+  readonly person?: (signal: AbortSignal) => Promise<ActionCallContext>;
+  readonly platformVersion?: string;
+  /** A round got further, or ended. */
+  readonly onRoundChanged?: () => void;
 }
 
 function assertPersonCaller(caller: ActionCallContext): void {
@@ -115,6 +138,8 @@ function validateDeliverySources(input: EvaluationSampleInput): void {
   }
 }
 
+const left = (unreadable: number) => unreadable ? { unreadable_rows: unreadable } : {};
+
 function validateMetricsWindow(input: EvaluationMetricsSummarizeInput): EvaluationMetricsSummarizeInput {
   return normalizeMetricsWindow(input);
 }
@@ -124,9 +149,19 @@ export class EvaluationService {
   private readonly collectingRuns = new Set<EvaluationSampleView>();
   private readonly sampleWrites = new Map<string, Promise<void>>();
   private readonly scenarios = new Map<string, EvaluationReplayScenario>();
+  private readonly rounds: EvaluationRounds;
 
   constructor(private readonly options: EvaluationServiceOptions) {
     this.store = new EvaluationStore(options.home);
+    this.rounds = new EvaluationRounds({
+      store: this.store, bank: EVALUATION_BANK, titles: EVALUATION_BANK_TITLES, bench: () => options.bench?.(), nowIso: () => this.nowIso(), platformVersion: () => options.platformVersion ?? "unknown",
+      doQuestion: async (input, signal) => {
+        if (!options.person) throw evaluationErrors.bench_unavailable("No one to do a round for", { key: "workbench.evaluation.error.bench-unavailable" });
+        const caller = await options.person(signal);
+        return await options.clientFor(caller).invoke(caller, evaluationActions.runsExecute, input) as EvaluationRunView;
+      },
+      changed: options.onRoundChanged,
+    });
   }
 
   registerReplayScenario(id: string, scenario: EvaluationReplayScenario): () => void {
@@ -243,8 +278,8 @@ export class EvaluationService {
       : [];
     // The first beforeEffect is the commit point for release + delete. Rechecking after the release would strand the
     // sample without its hold if the caller cancelled in between; a cancelled call therefore stops before either write.
-    if (pending.versions.length) {
-      this.store.removeSample(input.sample_id, input.version);
+    if (pending.versions.length || input.delete_runs) {
+      this.store.removeSample(input.sample_id, input.version, input.delete_runs);
       for (const sample of this.collectingRuns) {
         if (sample.sample_id === input.sample_id && pending.versions.includes(sample.version)) this.collectingRuns.delete(sample);
       }
@@ -271,7 +306,7 @@ export class EvaluationService {
     const origin = originOf(caller, evaluationActions.runsExecute);
     const { runView, outcomeCounts, holdRecordIds } = await executeSampleEvaluationRun({
       caller, origin, clientFor: this.options.clientFor, sample, input, scenarios: this.scenarios,
-      runInReplayScope: this.options.runInReplayScope, nowIso: () => this.nowIso(),
+      runInReplayScope: this.options.runInReplayScope, nowIso: () => this.nowIso(), judge: this.options.judge?.(), bench: this.options.bench?.(),
     });
     return this.writeSample(sample.sample_id, async () => {
       const checkSample = () => {
@@ -301,12 +336,39 @@ export class EvaluationService {
       reviewer_actor_id: caller.actor_id,
       verdict: input.verdict,
       ...(input.stage ? { stage: input.stage } : {}),
-      rationale: input.rationale,
+      rationale: input.rationale ?? "",
       cited_record_ids: input.cited_record_ids ?? [],
       created_at: this.nowIso(),
     };
     const updated = this.store.appendReview(review);
     return { review, run: updated };
+  }
+
+  /** Scored once, from what the runs hold now: later clean-up or a new judge does not change what this change was decided on. */
+  async recordExperiment(caller: ActionExecutionContext, input: EvaluationExperimentRecordInput): Promise<EvaluationExperimentView> {
+    assertPersonCaller(caller);
+    const score = scoreExperiment(this.store.getRuns(input.baseline_run_ids), this.store.getRuns(input.candidate_run_ids));
+    await caller.beforeEffect();
+    caller.signal?.throwIfAborted();
+    const view: EvaluationExperimentView = {
+      experiment_id: `evalexp-${randomUUID()}`, title: input.title, hypothesis: input.hypothesis, changes: input.changes, project_id: input.project_id ?? null,
+      baseline_run_ids: input.baseline_run_ids, candidate_run_ids: input.candidate_run_ids, ...score, decision: "undecided", created_at: this.nowIso(),
+    };
+    this.store.putExperiment(view);
+    return view;
+  }
+
+  async decideExperiment(caller: ActionExecutionContext, input: EvaluationExperimentDecideInput): Promise<EvaluationExperimentView> {
+    assertPersonCaller(caller);
+    if (input.decision === "kept" && !input.note && !this.store.getExperiment(input.experiment_id).gate.admitted) {
+      throw evaluationErrors.experiment_note_required("Keeping a change the gate did not admit needs a note", { key: "workbench.evaluation.error.note-required" });
+    }
+    await caller.beforeEffect();
+    caller.signal?.throwIfAborted();
+    const { decision_note: _, ...held } = this.store.getExperiment(input.experiment_id);
+    const view: EvaluationExperimentView = { ...held, decision: input.decision, decided_at: this.nowIso(), ...(input.note ? { decision_note: input.note } : {}) };
+    this.store.putExperiment(view);
+    return view;
   }
 
   actions(): {
@@ -317,7 +379,8 @@ export class EvaluationService {
       defineAction(evaluationActions.samplesPut, (caller, input) => this.putSample(caller, input)),
       defineAction(evaluationActions.samplesList, (caller, input): EvaluationSampleListOutput => {
         assertPersonCaller(caller);
-        return { samples: this.store.listSamples(input) };
+        const { items, unreadable } = this.store.listSamples(input);
+        return { samples: items, ...(input.with_results ? { results: this.store.lastResults(items) } : {}), ...left(unreadable) };
       }),
       defineAction(evaluationActions.samplesRemove, (caller, input) => this.removeSample(caller, input)),
       defineAction(evaluationActions.runsExecute, (caller, input) => this.executeRun(caller, input)),
@@ -330,7 +393,7 @@ export class EvaluationService {
       defineAction(evaluationActions.runsList, (caller, input): EvaluationRunListOutput => {
         assertPersonCaller(caller);
         const page = this.store.listRuns(caller.actor_id, input);
-        return { runs: page.items, next_cursor: page.next_cursor };
+        return { runs: page.items, next_cursor: page.next_cursor, ...left(page.unreadable) };
       }),
       defineAction(evaluationActions.runsCompare, (caller, input): EvaluationRunComparison => {
         assertPersonCaller(caller);
@@ -344,16 +407,58 @@ export class EvaluationService {
       defineAction(evaluationActions.metricsSummarize, async (caller, input): Promise<EvaluationMetricsSummary> => {
         assertPersonCaller(caller);
         const normalized = validateMetricsWindow(input);
-        const { runs, sampleCount } = this.store.queryRunsForMetrics(normalized);
+        const { runs, sampleCount, unreadable } = this.store.queryRunsForMetrics(normalized);
         const nested = retainActionAuthority(caller, originOf(caller, evaluationActions.metricsSummarize));
-        const evidence = await summarizeRunEvidence(this.options.clientFor(caller), nested, runs.map(run => run.view));
-        return summarizeEvaluationMetrics(normalized, runs, sampleCount, evidence);
+        const evidence = await summarizeRunEvidence(this.options.clientFor(caller), nested, runs.flatMap(run => run.view.answer ? [] : [run.view]));
+        return { ...summarizeEvaluationMetrics(normalized, runs, sampleCount, evidence), ...left(unreadable) };
       }),
+      defineAction(evaluationActions.experimentsRecord, (caller, input) => this.recordExperiment(caller, input)),
+      defineAction(evaluationActions.experimentsDecide, (caller, input) => this.decideExperiment(caller, input)),
+      defineAction(evaluationActions.experimentsList, (caller, input): EvaluationExperimentListOutput => {
+        assertPersonCaller(caller);
+        const page = this.store.listExperiments(caller.actor_id, input);
+        return { experiments: page.items, next_cursor: page.next_cursor, ...left(page.unreadable) };
+      }),
+      ...this.roundActions(),
     ];
     return {
       definitions: bound.map((item) => item.definition as ActionDefinition),
       handlers: bound.map((item) => item.handler),
     };
+  }
+
+  private roundActions() {
+    // A write: the person, still present, and asked right before it happens.
+    const writing = async <T>(caller: ActionExecutionContext, act: () => Promise<T>): Promise<T> => {
+      assertPersonCaller(caller);
+      await caller.beforeEffect();
+      caller.signal?.throwIfAborted();
+      return act();
+    };
+    return [
+      defineAction(evaluationActions.roundsStart, (caller, input) => writing(caller, async () => {
+        await assertEvaluationUse(this.options.clientFor(caller), retainActionAuthority(caller, originOf(caller, evaluationActions.roundsStart)));
+        return this.rounds.start(input);
+      })),
+      defineAction(evaluationActions.roundsStop, (caller, input) => writing(caller, () => this.rounds.stop(input.round_id))),
+      defineAction(evaluationActions.roundsResume, (caller, input) => writing(caller, async () => {
+        await assertEvaluationUse(this.options.clientFor(caller), retainActionAuthority(caller, originOf(caller, evaluationActions.roundsResume)));
+        return this.rounds.resume(input.round_id);
+      })),
+      defineAction(evaluationActions.roundsGet, (caller, input): EvaluationRoundDetail => {
+        assertPersonCaller(caller);
+        return this.rounds.get(input.round_id, input.against);
+      }),
+      defineAction(evaluationActions.roundsList, (caller, input): EvaluationRoundListOutput => {
+        assertPersonCaller(caller);
+        const page = this.rounds.list(caller.actor_id, input);
+        return { rounds: page.items, next_cursor: page.next_cursor, ...left(page.unreadable) };
+      }),
+      defineAction(evaluationActions.samplesDraft, (caller, input): Promise<EvaluationSampleDraft> => {
+        assertPersonCaller(caller);
+        return draftSample(this.options.clientFor, retainActionAuthority(caller, originOf(caller, evaluationActions.samplesDraft)), input);
+      }),
+    ];
   }
 
   provider(): ActionProviderRegistration {
@@ -373,7 +478,8 @@ export class EvaluationService {
     }
   }
 
-  close(): void {
+  async close(): Promise<void> {
+    await this.rounds.close();
     this.store.close();
   }
 }

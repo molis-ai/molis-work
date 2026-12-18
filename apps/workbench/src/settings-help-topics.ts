@@ -36,6 +36,10 @@ const SETTINGS_HELP = {
     title: "workbench.settings-help.memory.title", what: "workbench.settings-help.memory.what",
     how: "workbench.settings-help.memory.how", scope: "workbench.settings-help.memory.scope",
   },
+  evaluation: {
+    title: "workbench.settings-help.evaluation.title", what: "workbench.settings-help.evaluation.what",
+    how: "workbench.settings-help.evaluation.how", scope: "workbench.settings-help.evaluation.scope",
+  },
   "work-records": {
     title: "workbench.settings-help.work-records.title", what: "workbench.settings-help.work-records.what",
     how: "workbench.settings-help.work-records.how", scope: "workbench.settings-help.work-records.scope",

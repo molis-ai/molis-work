@@ -1,7 +1,7 @@
 import { isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { renderInteractionOperation, type InteractionField } from "@molis-ai/molis-work-design-system";
+import { renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
 import { actionCardView, wallClockIn } from "@molis-ai/molis-work-plugin-sdk";
 import { say as stored } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { StoredCard } from "./assistant-store.js";
@@ -25,6 +25,8 @@ const STATUS: Partial<Record<AssistantCard["status"], string>> = {
   "needs-input": "workbench.assistant-card-view.status-needs-input",
 };
 
+
+const canPrepare = (card: AssistantCard) => card.status === "ready" || card.status === "needs-input" || card.status === "failed";
 
 /** The weekday beside a day, as the page's client writes it while the person types. */
 const WEEKDAYS = ["workbench.assistant-card-view.sun", "workbench.assistant-card-view.mon", "workbench.assistant-card-view.tue", "workbench.assistant-card-view.wed", "workbench.assistant-card-view.thu", "workbench.assistant-card-view.fri", "workbench.assistant-card-view.sat"] as const;
@@ -59,8 +61,8 @@ function cardField(field: AssistantCard["fields"][number], question: string | un
  * its keeper can make one (`redo`; the Assistant can, a plugin's round card cannot); one whose outcome was never confirmed offers only
  * putting it away.
  */
-export function assistantCardHtml(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string, zone?: string, redo = true): string {
-  const open = card.status === "ready" || card.status === "needs-input" || card.status === "failed";
+export function assistantCardView(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string, zone?: string, redo = true): InteractionOperationView {
+  const open = canPrepare(card);
   const asked = (key: string) => card.missing.find(item => item.field === key)?.question;
   const editable = open ? card.fields.filter(field => field.editable) : [];
   const shown = card.fields.filter(field => !editable.includes(field));
@@ -72,12 +74,8 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
     : card.status === "unknown" ? [dismiss] : [];
   const origin = card.from ? say("workbench.assistant-card-view.title-page", { title: card.from.title || card.from.surface })
     + (card.source_object?.title ? ` · ${say("workbench.assistant-card-view.selected-title", { title: card.source_object.title })}` : "") : "";
-  // A result that left a connection to finish gets the platform's connection card under it (ASC-69); the page fills it from the
-  // request's real state, and until then, or when it cannot be drawn, the result's own 「继续接入」 link stays the way on.
-  const pending = result?.pending_connection ? '<div class="mw-platform-area connection-need-area assistant-connection-need" data-assistant-connection hidden></div>' : "";
   const adoption = card.capability_id === automationAdoptionActions.adopt.capability_id;
-  const confirmation = open && adoption ? adoptionConfirmation(card, say) : "";
-  return renderInteractionOperation({
+  return {
     id: card.card_id, kicker: open ? say("workbench.assistant-card-view.ready-run") : say("workbench.assistant-card-view.action"), state: CARD_RING[card.status], title: card.title,
     // The badge names one of the five effects. A value outside them (a card stored before 113 W1-d held `write` or `irreversible`; the
     // development Home is rebuilt, not migrated) draws no badge rather than a blank word; running the card reads the action's own effect anyway.
@@ -96,7 +94,18 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
         // 继续接入 names what the settings must make true, so the way back waits for it (specs/draft-and-return §4, R4): never read from the address.
         ...(!adoption && result.pending_connection ? { return_setup: result.pending_connection.authorization_id } : {}) }] } : {}) } } : {}),
     ...(card.status === "stale" && redo ? { recovery: [{ id: "redo", label: say("workbench.assistant-card-view.ask-assistant-prepare-again-latest-state") }] } : {}),
-  }) + confirmation + pending;
+  };
+}
+
+/** The Assistant additionally binds its own adoption dialog and connection area. */
+export function assistantCardHtml(...args: Parameters<typeof assistantCardView>): string {
+  const [card, say] = args, view = assistantCardView(...args);
+  const result = card.status === "done" ? card.presentation : undefined;
+  // A result that left a connection to finish gets the platform's connection card under it (ASC-69); the page fills it from the
+  // request's real state, and until then, or when it cannot be drawn, the result's own 「继续接入」 link stays the way on.
+  const pending = result?.pending_connection ? '<div class="mw-platform-area connection-need-area assistant-connection-need" data-assistant-connection hidden></div>' : "";
+  const confirm = card.capability_id === automationAdoptionActions.adopt.capability_id && canPrepare(card);
+  return renderInteractionOperation(view) + (confirm ? adoptionConfirmation(card, say) : "") + pending;
 }
 
 function adoptionConfirmation(card: AssistantCard, say: (text: string, values?: Record<string, string | number>) => string): string {

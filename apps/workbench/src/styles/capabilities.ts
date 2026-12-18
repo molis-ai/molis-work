@@ -95,7 +95,6 @@ export const CAPABILITIES_STYLES = `
     .capability-filters label { flex: 1 1 40%; }
     .capability-filters :is(input, select, button) { min-height: 44px; max-width: none; }
     .capability-browser { display: block; overflow: auto; }
-    .capability-index { border: 0; }
     .capability-empty { display: none; }
     .capability-library.has-selection .capability-empty { display: block; }
     .capability-library.has-selection :is(.capability-index, .capability-heading) { display: none; }

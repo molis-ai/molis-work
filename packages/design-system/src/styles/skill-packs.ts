@@ -80,7 +80,7 @@ export const SKILL_PACK_STYLES = `
   .mw-list-detail__detail > .mw-list-detail__back { display: none; justify-self: start; }
   @container mw-list-detail (max-width: 640px) {
     .mw-list-detail__body { grid-template-columns: minmax(0, 1fr); }
-    .mw-list-detail__detail { padding: 0; border-left: 0; }
+    .mw-list-detail__detail { padding: 0; }
     .mw-list-detail:not([data-detail]) .mw-list-detail__detail { display: none; }
     .mw-list-detail[data-detail] .mw-list-detail__list { display: none; }
     .mw-list-detail__detail > .mw-list-detail__back { display: inline-flex; }

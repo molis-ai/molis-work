@@ -18,7 +18,7 @@ import { isHomePluginStoreRefusal, openHomePluginStore } from "./home-plugin-sto
 import { hostLog } from "./host-log.js";
 import { inPluginChangeRound } from "./plugin-manifest-changes.js";
 import { partitionReachesPlugin, pluginReachDirectory } from "./effective-plugin-manifests.js";
-import { forgetInstalledPackageEntry, readInstalledPackageEntries } from "./partition-installed-entries.js";
+import { forgetInstalledPackageEntry, partitionInstallationIds, readInstalledPackageEntries } from "./partition-installed-entries.js";
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -218,13 +218,11 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
 
 /**
  * The plugins whose installation is this Home's and whose lifecycle each partition keeps: not Home plugins, though in the same install
- * table. Read from the install table when no host runs the Home's partitions.
+ * table. Read from the install table's rows alone, building no entry, when no host runs the Home's partitions.
  */
 export function perPartitionPlugins(home: string): ReadonlySet<string> {
   const host = existingPartitionPluginHost(home);
-  if (host) return host.partitionPlugins();
-  const read = readInstalledPackageEntries(canonical(home), undefined);
-  return new Set(read.unchanged ? [] : read.entries.keys());
+  return host ? host.partitionPlugins() : partitionInstallationIds(canonical(home));
 }
 
 /** A restore replaced the Home's files: every partition's libraries are read into the overview again on its next open, and nothing starts. */

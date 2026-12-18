@@ -1,5 +1,6 @@
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { declaresOnly } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { readInstalledManifest, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/home-extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
@@ -9,10 +10,32 @@ import { installedLocalAccess } from "./installed-local-access.js";
 import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import type { PartitionPluginEntry } from "./plugin-platform.js";
 import { installedPackage } from "./plugin-package-store.js";
+import { isPreinstalledRecord, isWithdrawnRecord } from "./preinstalled-packages.js";
 
-/** An installation every partition may run: one with a package (preinstalled or kept in the Home) that is not uninstalled, off or quarantined. */
-const isAvailablePackage = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
-  hasPackage(record) && isAvailableInstallState(record);
+/**
+ * An installation every partition runs an entry for: one with a package that is not uninstalled. A package the release preinstalls keeps its
+ * entry while its Home row is off or quarantined, as every plugin the partitions run did before it came from the list: the partition's
+ * supervisor holds it stopped and is where it is enabled, restarted or released again. A person's package off or quarantined has none: the
+ * installed-package host brings it back (R8, C-09).
+ */
+const isPartitionInstallation = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
+  hasPackage(record) && (isPreinstalledRecord(record) ? record.state !== "uninstalled" : isAvailableInstallState(record));
+
+/**
+ * The plugins of `home` whose lifecycle each partition keeps, read from its install rows alone, without building an entry: every installation
+ * a partition runs an entry for whose Manifest (as its row keeps it) declares code, unless the release that installed it no longer ships it.
+ */
+export function partitionInstallationIds(home: string): ReadonlySet<string> {
+  try {
+    return withReadOnlyHomePluginStore(home, db => new Set(pluginInstallRecords(db).list()
+      .filter(record => isPartitionInstallation(record) && !isWithdrawnRecord(record))
+      .filter(record => { const manifest = readInstalledManifest(db, record); return manifest !== null && !declaresOnly(manifest); })
+      .map(record => record.plugin_id))) ?? new Set();
+  } catch (error) {
+    if (isHomePluginStoreRefusal(error)) return new Set();
+    throw error;
+  }
+}
 
 /**
  * The entry a partition runs an installation from, the one way for every plugin (129-6 ②): its package as the installation names it
@@ -38,7 +61,7 @@ export function installedPartitionEntry(record: PluginInstanceRecord & { readonl
  * application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost.
  */
 export function standaloneInstalledEntries(installDb: PluginRuntimeDatabase, scopeKey: string): PartitionPluginEntry[] {
-  return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id).filter(isAvailablePackage)
+  return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id).filter(isPartitionInstallation)
     .flatMap(record => installedPartitionEntry(record, { host: () => standaloneExtensionHost(scopeKey) }) ?? []);
 }
 
@@ -59,7 +82,7 @@ function readAvailablePackageSnapshot(home: string, previousStamp: string | null
   try {
     const result = withReadOnlyHomePluginStore(home, (db, stamp) => ({
       stamp,
-      records: stamp === previousStamp ? [] : pluginInstallRecords(db).list().filter(isAvailablePackage),
+      records: stamp === previousStamp ? [] : pluginInstallRecords(db).list().filter(isPartitionInstallation),
     }));
     return result ?? { stamp: null, records: [] };
   } catch (error) {

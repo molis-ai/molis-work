@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import { installPreview } from "./preview.js";
@@ -67,8 +67,11 @@ export function installImages(page: IssuesPage): void {
       try { await entry.saved; } finally { state.images = entry.value ?? []; }
     } finally { if (scope.alive) page.paint(); }
   };
-  page.shots = (items, editable) => items.map((image, index) => '<figure><button type="button" data-preview><img src="' + esc(image.data_url) + '" alt="' + esc(image.name) + '"></button>'
-    + (editable ? '<button type="button" class="mw-btn" data-remove="' + index + '" aria-label="' + esc(t.text("issues.shots.remove")) + '">×</button>' : "") + "</figure>").join("");
+  // Which picture a remove button takes is its place among the thumbnails at the moment it is pressed, so removing one never renumbers the rest.
+  const removeLabel = () => esc(t.text("issues.shots.remove"));
+  page.shots = (items, editable) => items.map((image) => '<figure><button type="button" data-preview><img src="' + esc(image.data_url) + '" alt="' + esc(image.name) + '"></button>'
+    + (editable ? '<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-remove aria-label="' + removeLabel() + '" title="' + removeLabel() + '">' + icon("x") + "</button>" : "")
+    + "</figure>").join("");
   const tip = (form: HTMLFormElement, text = "", error = false) => {
     const box = required<HTMLElement>(form, "[data-issue-tip]");
     box.textContent = text;
@@ -81,12 +84,31 @@ export function installImages(page: IssuesPage): void {
     molisWorkRequest.show(box, error, t.text("issues.shots.draft-unsaved"));
   };
   const counted = (form: HTMLFormElement, items: IssueImage[]) => tip(form, items.length ? t.text("issues.shots.counted", { count: items.length }) : "");
+  // The thumbnails shown in each box: drawn again only when the pictures differ, so one taken out in place (and its neighbours
+  // closing up) is not drawn over by the draft's own answer.
+  const drawn = new WeakMap<HTMLElement, IssueImage[]>();
+  const same = (a: readonly IssueImage[], b: readonly IssueImage[]) => a.length === b.length && a.every((image, index) => image.name === b[index]!.name && image.data_url === b[index]!.data_url);
+  const draw = (box: HTMLElement, items: IssueImage[]) => {
+    const before = drawn.get(box);
+    drawn.set(box, items);
+    if (!before || !same(before, items) || box.childElementCount !== items.length) box.innerHTML = page.shots(items, true);
+  };
   page.paint = () => {
-    $("thumbs").innerHTML = page.shots(state.images, true);
-    $("edit-shots").innerHTML = page.shots(state.edits, true);
+    draw($("thumbs"), state.images);
+    draw($("edit-shots"), state.edits);
     counted(composer, state.images);
     counted(editor, state.edits);
     page.ready();
+  };
+  /** The thumbnail leaves at once and its neighbours close up (`molisReflow`); the keyboard stays on the next one, else the picture button. */
+  const takeOut = (figure: HTMLElement, rest: IssueImage[]) => {
+    const box = figure.parentElement!, form = figure.closest("form");
+    const next = (figure.nextElementSibling ?? figure.previousElementSibling)?.querySelector<HTMLElement>("[data-remove]");
+    const hadFocus = figure.contains(document.activeElement);
+    const change = () => { figure.remove(); drawn.set(box, rest); };
+    if (window.molisReflow) window.molisReflow(box, change); else change();
+    if (form) counted(form, rest);
+    if (hadFocus) (next ?? form?.querySelector<HTMLElement>("[data-issue-pick]"))?.focus();
   };
 
   let restored: Promise<void> = Promise.resolve();
@@ -140,12 +162,20 @@ export function installImages(page: IssuesPage): void {
     const button = (event.target as Element).closest("button");
     if (!button) return;
     if (button.hasAttribute("data-issue-pick")) { target = button.closest("form") ?? composer; files.click(); }
-    else if (button.dataset.remove) {
-      const index = Number(button.dataset.remove), form = button.closest("form");
-      if (form === editor) state.edits = state.edits.filter((_, at) => at !== index);
-      else { const removed = state.images[index]; await page.pictures((items) => items.filter((image) => image !== removed)); }
-      page.paint();
-      form?.querySelector<HTMLElement>("[data-issue-pick]")?.focus();
+    else if (button.hasAttribute("data-remove")) {
+      const figure = button.closest("figure"), form = button.closest("form");
+      if (!figure?.parentElement) return;
+      const index = [...figure.parentElement.children].indexOf(figure);
+      if (form === editor) {
+        state.edits = state.edits.filter((_, at) => at !== index);
+        takeOut(figure, state.edits);
+        page.paint();
+        return;
+      }
+      // The draft is changed by the picture, not by its place: another view may have changed the draft meanwhile.
+      const removed = state.images[index];
+      takeOut(figure, state.images.filter((image) => image !== removed));
+      await page.pictures((items) => items.filter((image) => image !== removed));
     }
   }));
   // The composer's words and pictures come back together; sending waits for both (`state.restoring`). The words come back with an

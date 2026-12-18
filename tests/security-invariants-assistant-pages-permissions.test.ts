@@ -20,7 +20,7 @@ import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { watchSettlements } from "./fixtures/settlements.js";
 import { largeDelegation } from "./fixtures/large-delegation.js";
@@ -54,7 +54,7 @@ async function until<T>(label: string, check: () => T | undefined | Promise<T | 
 async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []) {
   const home = await mkdtemp(join(tmpdir(), "molis-pages-permission-"));
   // The scripted model is a provider on 127.0.0.1: the runtime sends model requests over its own socket, never through
-  // `globalThis.fetch`. The Home's own background model work (the ending review, knowledge organization) is answered
+  // `globalThis.fetch`. The Home's own background model work (a title, knowledge organization) is answered
   // without spending a scripted turn.
   const steps: Array<() => Response | Promise<Response>> = [];
   const model = createServer(async (request, response) => {

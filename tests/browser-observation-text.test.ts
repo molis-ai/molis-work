@@ -11,7 +11,7 @@ import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contract
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { observeSurface, surfaceContext } from "./fixtures/surface-target.js";
 import { browserTransport } from "./fixtures/surface-transport.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -125,7 +125,7 @@ test("a read-only Agent round can follow a browser observation reference through
   const f = await fixture(t), root = await mkdtemp(join(tmpdir(), "browser-observation-agent-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   let turn = 0, restored = "", absent = "";
-  const endpoint = await loopbackModel(t, answeringEndingReviews(text => cogniaScriptedResponse(undefined, text), async (_url, init: RequestInit) => {
+  const endpoint = await loopbackModel(t, answeringTitles(text => cogniaScriptedResponse(undefined, text), async (_url, init: RequestInit) => {
     type Block = { type: string; content: string };
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw) as { tools: { name: string }[]; messages: { content: Block[] | string }[] };

@@ -579,7 +579,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);
-    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json"]) {
+    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md"]) {
       mkdirSync(dirname(join(repositorySample, file)), { recursive: true });
       writeFileSync(join(repositorySample, file), readFileSync(join(root, "examples/plugin-sample", file)));
     }

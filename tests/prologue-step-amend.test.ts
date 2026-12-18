@@ -1,4 +1,3 @@
-import { reviewAnswer } from "./fixtures/ending-review.js";
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
@@ -30,7 +29,7 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const snapshot = compactionAnswer(body);
-    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
+    if (snapshot !== undefined) return response(snapshot);
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system);
@@ -106,7 +105,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const snapshot = compactionAnswer(body);
-    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
+    if (snapshot !== undefined) return response(snapshot);
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
@@ -176,7 +175,7 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion small and rising,
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const snapshot = compactionAnswer(body);
-    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
+    if (snapshot !== undefined) return response(snapshot);
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1];

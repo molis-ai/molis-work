@@ -92,6 +92,11 @@ export default definePlugin({
         })),
         // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
         ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
+        // The helper's run has a goal, so it goes on until `helper.check` says it is reached: a reply that only claims the note is sent back.
+        bindActionHandler(definition("helper.run"), async ({ request }) => {
+          const { session, phase } = await services.agents.run({ role_id: "helper", title: t.text("notes.helper.title"), task: request, goal: request, report_action: definition("helper.write").capability_id });
+          return { session, phase };
+        }),
       ],
       async onDue(delivery, dueContext) {
         dueContext.beforeEffect();
@@ -134,6 +139,14 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     storage.set("notes", JSON.stringify(state));
     return outcome;
   };
+  const add = async (context, titleOf) => {
+    const note = await write(context, state => {
+      const created = { id: "note-" + (state.revision + 1), title: titleOf(state), bindings: [] };
+      state.notes.push(created);
+      return created;
+    });
+    return { note: { id: note.id, title: note.title } };
+  };
   const find = (state, id) => {
     const note = state.notes.find(item => item.id === id);
     if (!note) throw noteErrors.not_found("Sample note not found", { key: "notes.error.note-missing" });
@@ -157,14 +170,10 @@ function sampleNotes(storage, projectDatabase, pluginId) {
       const state = read(), note = find(state, input.subject_id);
       return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input, caller);
     },
-    "notes.create": async context => {
-      const note = await write(context, state => {
-        const created = { id: "note-" + (state.revision + 1), title: t.text("notes.note.title", { number: state.notes.length + 1 }), bindings: [] };
-        state.notes.push(created);
-        return created;
-      });
-      return { note: { id: note.id, title: note.title } };
-    },
+    "notes.create": context => add(context, state => t.text("notes.note.title", { number: state.notes.length + 1 })),
+    "helper.write": (context, input) => add(context, () => input.title),
+    // The plugin's own say on the helper's goal (`agent.conversation_board`), from what it keeps, never from what the model said.
+    "helper.check": () => ({ status: read().notes.length ? "met" : "continue" }),
     // 「挂到…」: another object hung on one of the sample's notes, in the platform's relation shape (`definePlacementRelationAction`):
     // both ends are subjects, and each part answers what the object is attached to after the call. Nothing of that object is copied.
     "attach.bind": async (context, input) => {

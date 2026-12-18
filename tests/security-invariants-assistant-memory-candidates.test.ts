@@ -32,7 +32,7 @@ for (const decision of ["accept", "discard"] as const) {
     const text = "交付时先列出已完成事项，再列出待处理问题";
     await connectorAssistantModel(t, home.home, (_body, turn) => turn === 1
       ? { name: "suggest-memory", input: { text, scope: "personal", why: "以后交付时使用", applies: "交付答复时" } }
-      : "已整理，记忆建议等待你决定。", undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+      : "已整理，记忆建议等待你决定。", home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
     const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text, request_id: randomUUID() });
     await untilSetup(async () => {
       const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });

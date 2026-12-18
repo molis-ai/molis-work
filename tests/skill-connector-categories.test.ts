@@ -153,7 +153,7 @@ for (const delivery of ["opening", "supplement", "after-run"] as const) test(`SC
     if (turn === 10) return ask(body, sorted.toReversed());
     if (turn === 5 || turn === 8) return read(beta.record.connection_id);
     return "已整理 Team B 的事项。";
-  }, undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+  }, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
   const actualReads: string[] = [];
   oauthNetwork(t, (input, init) => {
     assert.equal(new URL(input).hostname, "api.linear.app");

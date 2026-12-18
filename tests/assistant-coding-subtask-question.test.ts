@@ -6,7 +6,6 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { AssistantSendResult, AssistantSubtaskBinding, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 
 async function until<T>(read: () => Promise<T | undefined>, label: string): Promise<T> {
   const deadline = Date.now() + 20_000;
@@ -23,8 +22,6 @@ for (const scenario of ["live", "parked", "stop parent", "refused take-back"] as
   const resumeStarted = Promise.withResolvers<void>(), nextReply = Promise.withResolvers<void>();
   t.after(() => { childReply.resolve(); nextReply.resolve(); });
   const f = await codingProductHost(t, async request => {
-    const review = endingReviewAnswer(request, () => []);
-    if (review) return reply(undefined, review);
     if (resumed) { resumeStarted.resolve(); await nextReply.promise; return reply(undefined, "未调整会议。"); }
     if (!coding) {
       if (!delegated) { delegated = true; return reply({ name: "delegate-work", input: { title: "Confirm duration", brief: "确认时长再交回", acceptance: "明确时长" } }); }

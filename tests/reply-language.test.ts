@@ -14,7 +14,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, ty
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -59,7 +59,7 @@ function modelReply(text = "好的。", tool?: string): Response {
 async function assistantOn(t: TestContext, answer: (request: { system: unknown; messages: unknown }, count: number) => Response | Promise<Response> = () => modelReply()) {
   const defer = closing(t), home = await tempHome(defer);
   const requests: Array<{ system: unknown; messages: unknown }> = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => modelReply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => modelReply(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { system: unknown; messages: unknown };
     requests.push(request);
     return answer(request, requests.length);

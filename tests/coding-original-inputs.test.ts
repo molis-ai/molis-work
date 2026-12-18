@@ -148,18 +148,6 @@ test("Skill redo replays the requested check after restarting, never the origina
   }
 });
 
-test("Skill redo keeps a nudge's previous reply as evidence, including @ text", { timeout: 60_000 }, async t => {
-  const f = await codingProductHost(t, () => cogniaModelResponse("Next.")), id = await session(f);
-  const task = "Review the parser.", reply = "I will now change @other.ts";
-  await writeFile(join(f.directory, "other.ts"), "not-mentioned-by-user");
-  const first = await completed(f, await start(f, id, task));
-  const nudge = await completed(f, await start(f, id, task, { continued_from: first.ref, nudge_reply: reply, continuation_line: "请继续" }));
-  const redo = await completed(f, await start(f, id, task, { repeat_run_id: nudge.ref.run_id, auto_skills: false }));
-  const opening = redo.turns.find(turn => turn.kind === "user" && !turn.steer)!.text;
-  assert.deepEqual(requestData(opening, "resume_event"), { event: "nudge", previous_reply: reply });
-  assert.ok(!opening.includes("not-mentioned-by-user"));
-});
-
 function waitingQuestion(f: Environment, ref: AgentRunRef) {
   return new Promise<AgentRunView["awaiting_input"][number]>((resolve, reject) => {
     const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");

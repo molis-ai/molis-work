@@ -1,7 +1,7 @@
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { AutosaveState } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { WorkflowLink } from "../model.js";
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { copy, ico, motion, uid } from "./dom.js";
+import { HOVER, copy, motion, uid } from "./dom.js";
 import { drawFlow } from "./flow.js";
 import { drawList } from "./list.js";
 import { emitCtx, showFlow } from "./nav.js";
@@ -14,8 +14,6 @@ import { toast } from "./toast.js";
 import type { Chain, Edit, Flow, Patch, SaveAnswer } from "./types.js";
 
 const uiText = globalThis.t;
-
-type SaveMode = "error" | "unsaved" | "saved" | "saving";
 
 const draftId = (page: WorkflowsPage) => stateKey(page) + ":drafts";
 const configured = (link: WorkflowLink) => link.kind !== "function"
@@ -54,18 +52,17 @@ export function adoptFlow(page: WorkflowsPage, row: Flow): Flow {
   return edit.flow;
 }
 
-export function paintSave(page: WorkflowsPage, mode?: SaveMode) {
-  const { ui, root, view } = page;
-  const edit = ui.workflow && page.edits.get(ui.workflow.workflow_id);
-  const state: SaveMode = mode || (edit?.error ? "error" : edit?.pending ? "unsaved" : "saved");
-  const el = root.dataset.wfMode === "workflow" ? view.querySelector<HTMLElement>("[data-wf-save-state]") : null;
-  if (!el) return;
-  el.dataset.state = state; el.dataset.mwState = state === "error" ? "failed" : state;
-  if (state === "error" && edit) {
+/** The save line beside the title: nothing at rest, then unsaved, saving (past 250ms), saved (a flash that fades) or failed. */
+function paintSave(page: WorkflowsPage, el: HTMLElement, id: string, state: AutosaveState, error?: unknown) {
+  el.dataset.state = state;
+  if (state === "idle") { el.removeAttribute("data-mw-state"); el.replaceChildren(); return; }
+  el.dataset.mwState = state === "error" ? "failed" : state === "dirty" ? "unsaved" : state;
+  if (state === "error") {
+    const edit = page.edits.get(id);
     const retry = () => retrySave(page);
-    const check = () => { void showFlow(page, edit.flow.workflow_id).catch(page.failure); };
-    molisWorkRequest.show(el, edit.error, uiText.text("workflows.save.failed"), { retry, retry_save: retry, check_result: check });
-    const step = stepOf(edit.error);
+    const check = () => { void showFlow(page, id).catch(page.failure); };
+    molisWorkRequest.show(el, error ?? edit?.error, uiText.text("workflows.save.failed"), { retry, retry_save: retry, check_result: check });
+    const step = stepOf(error ?? edit?.error);
     if (step !== "retry" && step !== "retry_save") {
       const button = document.createElement("button");
       button.type = "button"; button.className = "mw-btn mw-btn--link"; button.dataset.wfAction = "retry-save";
@@ -74,9 +71,44 @@ export function paintSave(page: WorkflowsPage, mode?: SaveMode) {
     }
     return;
   }
-  el.innerHTML = state === "saving" ? `<span class="mw-spinner" aria-hidden="true"></span><span>${esc(uiText.text("workflows.save.saving"))}</span>` : state === "unsaved" ? esc(uiText.text("workflows.save.unsaved")) : `${ico("check")}<span>${esc(uiText.text("workflows.save.saved"))}</span>`;
+  const words = document.createElement("span");
+  words.textContent = uiText.text(state === "saving" ? "workflows.save.saving" : state === "dirty" ? "workflows.save.unsaved" : "workflows.save.saved");
+  el.replaceChildren(words);
 }
 
+/**
+ * The open editor's save line follows the platform's five states (`window.molisAutosave`, UXP-03): a save is "the changes waiting
+ * out their delay, sent, and every write queued before it answered"; it fails when this workflow kept an error (its draft stays).
+ */
+export function watchSave(page: WorkflowsPage) {
+  const flow = page.ui.workflow, el = page.view.querySelector<HTMLElement>(".wf-editor [data-wf-save-state]");
+  if (!flow || !el) return;
+  const id = flow.workflow_id;
+  page.autosave?.controller.dispose();
+  page.autosave = null;
+  const controller = window.molisAutosave?.(el, async () => {
+    flushSave(page);
+    await page.queue;
+    const error = page.edits.get(id)?.error;
+    if (error) throw error;
+  }, {
+    // The page's own delay (`debounce`) sends a change first; this only says the change is waiting.
+    debounceMs: 1000,
+    onStateChange: (state, error) => { if (el.isConnected) paintSave(page, el, id, state, error); },
+  });
+  if (!controller) return;
+  page.autosave = { id, controller };
+  const edit = page.edits.get(id);
+  if (edit?.error || edit?.pending || [...page.pendingEdits.values()].some(pending => pending.flow.workflow_id === id)) void controller.flush();
+}
+
+/** Lets the save line go with its editor. */
+export function unwatchSave(page: WorkflowsPage) {
+  page.autosave?.controller.dispose();
+  page.autosave = null;
+}
+
+/** Sends the changes waiting out their delay now. */
 /** Sends the changes waiting out their delay now. */
 export function flushSave(page: WorkflowsPage) {
   const waiting = [...page.pendingEdits.values()]; page.pendingEdits.clear();
@@ -87,6 +119,7 @@ export function debounce(page: WorkflowsPage, flow: Flow, patch: Patch, field: s
   clearTimeout(page.pendingEdits.get(field)?.timer);
   const edit = { flow, patch: copy(patch), timer: setTimeout(() => { page.pendingEdits.delete(field); saveFlow(page, edit.patch, flow); }, delay) };
   page.pendingEdits.set(field, edit);
+  if (page.autosave?.id === flow.workflow_id) page.autosave.controller.markDirty();
 }
 
 export function undo(page: WorkflowsPage) {
@@ -113,11 +146,11 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
   if (!edit.error) edit.pending += 1;
   if (ui.workflow === flow) {
     drawFlow(page); drawList(page);
-    if (patch.announce) toast(page, patch.announce, { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
-    else if (lost > 0) toast(page, uiText.text("workflows.toast.back-to-manual", { count: lost }), { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
+    if (patch.announce) toast(page, patch.announce, () => undo(page));
+    else if (lost > 0) toast(page, uiText.text("workflows.toast.back-to-manual", { count: lost }), () => undo(page));
   }
-  if (edit.error) { if (ui.workflow === flow) paintSave(page); return; }
-  clearTimeout(page.saveId); page.saveId = setTimeout(() => { if (ui.workflow === flow && edit.pending) paintSave(page, "saving"); }, 260);
+  const saving = () => { if (page.autosave?.id === flow.workflow_id) void page.autosave.controller.flush(); };
+  if (edit.error) { saving(); return; }
   page.queue = page.queue.then(async () => {
     try {
       if (edit.error) return;
@@ -127,7 +160,7 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
         const prior = answer.previous;
         page.undos.push({ id: flow.workflow_id, ...(body.title !== undefined ? { title: prior.title } : {}),
           ...(body.chain ? { chain: copy({ stations: prior.stations, links: prior.links }) } : {}) });
-        toast(page, uiText.text("workflows.toast.other-edit"), { label: uiText.text("workflows.toast.undo"), run: () => undo(page) });
+        toast(page, uiText.text("workflows.toast.other-edit"), () => undo(page));
         if (edit.pending === 1 && !page.pendingEdits.size) {
           Object.assign(flow, answer.workflow);
           drawFlow(page);
@@ -144,10 +177,11 @@ export function saveFlow(page: WorkflowsPage, patch: Patch, flow: Flow | null = 
       if (ui.workflow === flow) drawFlow(page);
     } finally {
       edit.pending -= 1; retain(page);
-      if (ui.workflow === flow) { clearTimeout(page.saveId); paintSave(page); emitCtx(page); }
+      if (ui.workflow === flow) emitCtx(page);
       void settle(page);
     }
   });
+  saving();
 }
 
 export function retrySave(page: WorkflowsPage) {
@@ -163,8 +197,8 @@ export async function removeAt(page: WorkflowsPage, index: number, { keyboard = 
   const { ui, view, root } = page;
   const flow = ui.workflow; if (!flow) return;
   const station = flow.stations[index]!;
-  const leaving = motion(view.querySelector(`[data-wf-chain] [data-wf-station="${index}"]`), [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.88)" }], { duration: 130, fill: "forwards" });
-  if (leaving) await Promise.race([leaving.finished.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, 180))]);
+  const leaving = motion(view.querySelector(`[data-wf-chain] [data-wf-station="${index}"]`), [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.88)" }], { duration: HOVER, fill: "forwards" });
+  if (leaving) await Promise.race([leaving.finished.catch(() => undefined), new Promise((resolve) => setTimeout(resolve, HOVER() + 50))]);
   if (ui.workflow !== flow || root.dataset.wfMode !== "workflow") return;
   const at = flow.stations.findIndex((item) => item.station_id === station.station_id);
   if (at < 0) return;

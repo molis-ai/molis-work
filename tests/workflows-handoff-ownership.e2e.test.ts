@@ -16,6 +16,7 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
+import { pageText } from "./fixtures/page-text.js";
 
 async function handoffs(t: TestContext) {
   const browser = await openWorkflowsBrowser(t, { open: false, chrome });
@@ -307,7 +308,8 @@ test("QEA-63 · a judgment's actual refusal stays on the stopped step without cl
   const chain = { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [{ kind: "judgment", title_template: "", body_template: "", instructions: "",
     judgment: { capability_id: judge.definition.capability_id, provider_id: "handoff-ownership" }, pass: ["pass"] }] };
   await replaceA(b, chain);
-  await b.frame.evaluate(`(() => { window.__handoffToasts = []; const toast = document.querySelector('[data-wf-toast]'); new MutationObserver(() => window.__handoffToasts.push(toast.textContent)).observe(toast, { childList: true, subtree: true }); })()`);
+  // Its notices are the workbench's toasts (91B-2), so the workbench's page is the one watched.
+  await b.evaluate(`(() => { window.__handoffToasts = []; new MutationObserver(() => { const toast = document.querySelector('[data-toast], [data-molis-host-toast]'); if (toast) window.__handoffToasts.push(toast.textContent); }).observe(document.body, { childList: true, subtree: true, characterData: true }); })()`);
   await b.frame.click("[data-wf-action=continue]");
   await b.frame.waitFor("document.querySelector('.wf-run__status')?.dataset.mwState === 'stopped'");
   const stopped = b.current(0);
@@ -315,7 +317,7 @@ test("QEA-63 · a judgment's actual refusal stays on the stopped step without cl
   assert.equal(judged, 1); assert.equal(b.pages.list().length, 0);
   assert.equal(await b.frame.evaluate("document.querySelector('.wf-vstep.is-selected')?.dataset.wfStep"), "0");
   assert.match(await b.frame.evaluate<string>("document.querySelector('[data-wf-handoff]').innerText"), /hold/);
-  assert.equal(await b.frame.evaluate("window.__handoffToasts.some(text => /已交给|已执行/.test(text))"), false);
+  assert.equal(await b.evaluate("window.__handoffToasts.some(text => /已交给|已执行/.test(text))"), false);
   await reviewState(b, "held-judgment", "[data-wf-handoff]");
   allow = true; await replaceA(b, chain);
   await b.frame.click("[data-wf-action=continue]"); await b.frame.waitFor("document.querySelector('.wf-run__status')?.dataset.mwState === 'done'");
@@ -417,4 +419,76 @@ test("a late starting list cannot own the next workflow, and an empty search can
   await filter("B7");
   await b.frame.waitFor("window.__startPosts.length");
   assert.deepEqual(await b.frame.evaluate("window.__startPosts"), [{ path: `${b.path}/${b.flows[1]!.workflow_id}/instances`, body: { item_id: "B7" } }]);
+});
+
+test("91B-2 Workflows: notices are the workbench's, a finished run is celebrated and steps back, the save line rests silent, a row opens behind", { timeout: 120_000 }, async t => {
+  const b = await handoffs(t);
+  const words = pageText("zh", "workflows");
+  const flow = b.flows[0]!.workflow_id, run = b.runs[0]!.instance_id;
+  await b.evaluate(`(() => { window.__wfToasts = []; new MutationObserver(() => { const toast = document.querySelector('[data-toast], [data-molis-host-toast]'); if (toast?.textContent) window.__wfToasts.push(toast.textContent); }).observe(document.body, { childList: true, subtree: true, characterData: true }); })()`);
+  await b.frame.evaluate(`(() => { window.__wfCelebrated = 0; new MutationObserver(records => { for (const record of records) if (record.target.matches('.wf-run__status') && record.target.hasAttribute('data-craft-celebrate')) window.__wfCelebrated++; }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-craft-celebrate'] }); })()`);
+
+  // The person's own handoff takes the run to its end: the workbench says where it went, and the status is celebrated once.
+  await b.frame.click("[data-wf-action=continue]");
+  await b.frame.waitFor("document.querySelector('[data-wf-manual]')");
+  await b.frame.click("[data-wf-action=handoff-submit]");
+  await b.frame.waitFor("document.querySelector('.wf-run__status')?.dataset.mwState === 'done'");
+  await b.frame.waitFor("window.__wfCelebrated === 1");
+  await b.waitFor(`window.__wfToasts.some(text => text.includes(${JSON.stringify(words("workflows.toast.handed-to", { next: "Pages" }))}))`);
+  assert.equal(await b.frame.evaluate("document.querySelector('.mw-toast:not([data-failure-toast])')"), null, "the page draws no toast of its own");
+
+  // Back on the workflow: the run that went to its end steps back and still opens; the one still under way does not.
+  await b.frame.click("[data-wf-action=back-to-flow]");
+  await b.frame.waitFor(`document.querySelector('[data-wf-open-instance="${run}"]')?.hasAttribute('data-dimmed')`);
+  // At rest the save line says nothing.
+  const line = "document.querySelector('.wf-editor [data-wf-save-state]')";
+  assert.deepEqual(await b.frame.evaluate(`[${line}.dataset.autosaveState, ${line}.textContent]`), ["idle", ""]);
+  await b.frame.evaluate(`(() => { window.__wfSave = []; const el = ${line}; new MutationObserver(() => window.__wfSave.push(el.dataset.autosaveState)).observe(el, { attributes: true, attributeFilter: ['data-autosave-state'] }); })()`);
+  const rename = (title: string) => b.frame.evaluate(`(() => { const input = document.querySelector('[data-wf-title]'); input.value = ${JSON.stringify(title)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await rename("A 改了名字");
+  await b.frame.waitFor("window.__wfSave.includes('saved')");
+  assert.equal(await b.frame.evaluate("window.__wfSave[0]"), "dirty", "a change waiting out its delay reads as unsaved first");
+  await b.frame.waitFor(`${line}.dataset.autosaveState === 'idle' && ${line}.textContent === ''`);
+  assert.equal(b.saved(flow).title, "A 改了名字");
+
+  // A save that fails stays in red with its retry; retrying saves the same edit.
+  await b.frame.evaluate(`(() => {
+    const original = window.molisWorkRequest; window.__wfRefuse = true;
+    window.molisWorkRequest = Object.assign(async (url, init = {}) => {
+      const path = new URL(String(url), 'http://plugin.invalid').pathname;
+      if (window.__wfRefuse && init.method === 'POST' && path.endsWith('/${flow}')) { window.__wfRefuse = false; throw new Error('refused once'); }
+      return original(url, init);
+    }, original);
+  })()`);
+  await rename("A 第二个名字");
+  await b.frame.waitFor(`${line}.dataset.autosaveState === 'error' && ${line}.querySelector('[data-wf-action=retry-save]')`);
+  assert.equal(b.saved(flow).title, "A 改了名字");
+  await b.frame.click(".wf-editor [data-wf-action=retry-save]");
+  await b.frame.waitFor(`${line}.dataset.autosaveState === 'saved'`);
+  assert.equal(b.saved(flow).title, "A 第二个名字");
+
+  // Taking a station out is said on the workbench's toast, and its 撤销 puts the station back.
+  await b.frame.evaluate(`document.querySelector('[data-wf-chain] [data-wf-station="1"] [data-wf-action=remove]').click()`);
+  await b.frame.waitFor("document.querySelectorAll('[data-wf-chain] [data-wf-station]').length === 1");
+  await b.waitFor(`document.querySelector('[data-toast], [data-molis-host-toast]')?.textContent.includes(${JSON.stringify(words("workflows.toast.removed", { plugin: "Pages" }))}) && document.querySelector('[data-toast-action]')`);
+  await b.click("[data-toast-action]");
+  await b.frame.waitFor("document.querySelectorAll('[data-wf-chain] [data-wf-station]').length === 2");
+  await b.frame.waitFor(`${line}.dataset.autosaveState === 'saved' || ${line}.dataset.autosaveState === 'idle'`);
+  assert.equal(b.saved(flow).stations.length, 2);
+
+  // Starting a run is one concrete verb.
+  await b.frame.click("[data-wf-action=start]");
+  await b.frame.waitFor("document.querySelector('[data-wf-dialog]')?.open");
+  assert.equal(await b.frame.evaluate("document.querySelector('[data-wf-dialog-submit]').textContent.trim()"), words("workflows.run.start-run"));
+  await b.frame.click("[data-wf-action=dialog-close]");
+
+  // ⌘/Ctrl on a row of the list (its record_row) opens that workflow in a tab behind, named by its title; the list stays.
+  await b.directory();
+  const other = b.flows[1]!;
+  await b.frame.evaluate(`document.querySelector('[data-wf-open="${other.workflow_id}"]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))`);
+  const tab = `document.querySelector('[data-tab-kind=item][data-item-id="${other.workflow_id}"]')`;
+  await b.waitFor(tab);
+  assert.equal(await b.evaluate(`${tab}.classList.contains('is-active')`), false);
+  assert.match(await b.evaluate<string>(`${tab}.textContent`), new RegExp(other.title));
+  assert.equal(await b.frame.evaluate("document.querySelector('[data-workflows=workbench]').dataset.wfMode"), "list");
 });

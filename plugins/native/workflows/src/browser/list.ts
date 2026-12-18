@@ -5,7 +5,6 @@ import { ico, kindName } from "./dom.js";
 import type { WorkflowsPage } from "./page.js";
 import type { StationInfo } from "./types.js";
 import { label } from "./state.js";
-import { tint } from "./chain.js";
 
 const uiText = globalThis.t;
 
@@ -15,7 +14,7 @@ export function chainText(page: WorkflowsPage, chain: WorkflowChain) {
   return chain.stations.map((station, index) => {
     const link = chain.links[index - 1];
     return (index ? `<i class="wf-mini-link" data-kind="${link!.kind}">${esc(kindName(link!.kind))}</i>` : "")
-      + `<b style="--station-tint:${tint(station.plugin)}">${esc(label(page, station))}</b>`;
+      + `<b>${esc(label(page, station))}</b>`;
   }).join("");
 }
 
@@ -60,9 +59,11 @@ export function drawList(page: WorkflowsPage) {
     : `<nav class="mw-dir__list wf-rows" aria-label="${esc(uiText.text("workflows.page.title"))}">` + ui.workflows.map((flow) => {
       const selected = ui.workflow?.workflow_id === flow.workflow_id;
       const runs = flow.instance_count ? uiText.text("workflows.list.run-count", { count: flow.instance_count }) + (flow.active_count ? " · " + uiText.text("workflows.list.active-count", { count: flow.active_count }) : "") : uiText.text("workflows.list.not-run");
-      const live = flow.active_count ? `<i class="wf-row__live" title="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></i>` : "";
-      return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}"${selected ? ' aria-current="page"' : ""}>`
-        + `<span class="wf-row__title"><span>${esc(flow.title || uiText.text("workflows.flow.untitled"))}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
+      // A run under way shows as the platform's state ring beside the name (the count says how many where there is room for it).
+      const live = flow.active_count ? `<span class="wf-row__live" data-mw-state="doing" role="img" aria-label="${esc(uiText.text("workflows.list.active-count", { count: flow.active_count }))}"></span>` : "";
+      const title = flow.title || uiText.text("workflows.flow.untitled");
+      return `<button type="button" class="wf-row directory-list-row${selected ? " is-selected" : ""}" data-wf-open="${esc(flow.workflow_id)}" data-frame-asset-title="${esc(title)}"${selected ? ' aria-current="page"' : ""}>`
+        + `<span class="wf-row__title"><span>${esc(title)}</span>${live}</span><span class="wf-row__chain" data-overflow-fade>${chainText(page, flow)}</span><span class="wf-row__meta">${esc(runs)}</span></button>`;
     }).join("") + "</nav>" + (ui.listCursor ? moreHtml("more-flows") : "");
   // A reread with nothing new keeps the very rows on screen, so a press under way when a refresh notice lands still ends on its button.
   const focus = document.activeElement;

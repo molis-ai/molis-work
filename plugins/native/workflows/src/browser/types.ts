@@ -6,7 +6,7 @@ import type { WorkflowStationInfo, WorkflowInstance, WorkflowStepSummary, Workfl
 export type { WorkflowPayload, WorkflowStartItem };
 
 /** What the workbench hands the Workflows client: the shared host fields it uses, and the shell's view for an embedded step. */
-export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "returns" | "scope" | "onRefresh"> {
+export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "returns" | "scope" | "onRefresh" | "showToast"> {
   readonly view: Pick<UiPageView<HTMLElement>, "embed">;
 }
 

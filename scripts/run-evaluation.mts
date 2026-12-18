@@ -5,6 +5,8 @@
  *   pnpm eval:run --verify-reproducible             run twice in two fresh scratch Homes and assert identical verdicts, stages, unknowns & metrics
  *   pnpm eval:run --mode live                       run against Gemini series (`gemini-2.5-flash` by default; skips cleanly without GEMINI_API_KEY)
  *   pnpm eval:run --mode live --model gemini-2.5-pro --require-live --json <out.json>
+ *   pnpm eval:run --questions all|board|report|tool|proof [--times 3]
+ *                                                   do the shipped questions as the settings page does: one round, each in a Home of its own
  *
  * Safety invariants:
  *   - Strictly refuses `~/.molis-work`, any directory inside it, or any directory containing it (exit 2 before touching disk).
@@ -24,6 +26,7 @@ import {
   withIsolatedEvaluationHome,
 } from "./evaluation/home-guard.mjs";
 import { runCanonicalEvaluationInHome, type EvaluationSuiteReport } from "./evaluation/runner.mjs";
+import { isQuestionsScope, renderQuestions, runQuestionsInHome, type QuestionsScope } from "./evaluation/questions.mjs";
 import {
   DEFAULT_GEMINI_API_FORMAT,
   DEFAULT_GEMINI_BASE_URL,
@@ -34,7 +37,7 @@ const USAGE = [
   "usage:",
   "  pnpm eval:run [--mode stand-in|live] [--verify-reproducible] [--home <scratch-dir>] [--keep-home]",
   `                [--model <id>] [--base-url <url>] [--api-format openai-chat-completions|anthropic-messages]`,
-  "                [--require-live] [--json <file>]",
+  "                [--require-live] [--json <file>] [--questions all|board|report|tool|proof] [--times <n>]",
   `defaults: --mode stand-in, --model ${DEFAULT_GEMINI_MODEL_ID}, --base-url ${DEFAULT_GEMINI_BASE_URL}, --api-format ${DEFAULT_GEMINI_API_FORMAT}`,
   "exit codes: 0 passed (or live skipped without key), 1 evaluation expectation or reproducibility mismatch, 2 invalid usage / refused Home.",
 ].join("\n");
@@ -50,9 +53,11 @@ interface ParsedCliOptions {
   readonly requireLive: boolean;
   readonly jsonFile?: string;
   readonly help: boolean;
+  readonly questions?: QuestionsScope;
+  readonly times: number;
 }
 
-const VALUE_FLAGS = new Set(["mode", "home", "model", "base-url", "api-format", "json"]);
+const VALUE_FLAGS = new Set(["mode", "home", "model", "base-url", "api-format", "json", "questions", "times"]);
 const BOOLEAN_FLAGS = new Set(["verify-reproducible", "keep-home", "require-live", "help"]);
 
 function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
@@ -94,6 +99,9 @@ function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
   if (formatRaw !== "openai-chat-completions" && formatRaw !== "anthropic-messages") {
     throw new EvaluationCliUsageError(`--api-format 只接受 openai-chat-completions 或 anthropic-messages（收到：${formatRaw}）`);
   }
+  const questions = values.get("questions"), times = Number(values.get("times") ?? 1);
+  if (questions !== undefined && !isQuestionsScope(questions)) throw new EvaluationCliUsageError(`--questions 只接受 all、board、report、tool 或 proof（收到：${questions}）`);
+  if (!Number.isInteger(times) || times < 1) throw new EvaluationCliUsageError(`--times 要是正整数（收到：${values.get("times")}）`);
   if (flags.has("verify-reproducible") && values.has("home")) {
     throw new EvaluationCliUsageError("--verify-reproducible 需要在两个独立临时目录运行，不能同时固定单个 --home");
   }
@@ -109,6 +117,8 @@ function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
     requireLive: flags.has("require-live"),
     ...(values.get("json") ? { jsonFile: resolve(values.get("json")!) } : {}),
     help: flags.has("help"),
+    ...(questions ? { questions } : {}),
+    times,
   };
 }
 
@@ -172,6 +182,18 @@ async function executeCli(argv: readonly string[]): Promise<number> {
     apiFormat: options.apiFormat,
     ...(inlineApiKey ? { apiKey: inlineApiKey } : {}),
   } as const;
+
+  if (options.questions) {
+    const done = await withIsolatedEvaluationHome({ ...(options.requestedHome ? { requestedHome: options.requestedHome } : {}), keepHome: options.keepHome },
+      home => runQuestionsInHome(home, modelConfig, options.questions!, options.times));
+    const shown = redactEvaluationValue(done.result, { home: done.home, secrets: inlineApiKey ? [inlineApiKey] : [] });
+    process.stdout.write(renderQuestions(shown));
+    if (options.jsonFile) {
+      mkdirSync(dirname(options.jsonFile), { recursive: true });
+      writeFileSync(options.jsonFile, JSON.stringify(shown, null, 2) + "\n", "utf8");
+    }
+    return shown.round.state === "completed" ? 0 : 1;
+  }
 
   const first = await withIsolatedEvaluationHome(
     { ...(options.requestedHome ? { requestedHome: options.requestedHome } : {}), keepHome: options.keepHome },

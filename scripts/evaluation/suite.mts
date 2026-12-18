@@ -112,7 +112,7 @@ export function buildCanonicalEvaluationSuite(ids: SuiteContextIds): readonly Ca
               evaluator_version: "2.0.0",
               rubric: "核对本轮回复是否按原请求包含「留存豁免」与「隔离回放」两个词语。",
               required_facts: ["agent.reply"],
-              required_evidence_terms: ["留存豁免", "隔离回放"],
+              points: [{ point_id: "retention", requirement: "提到样本留存豁免" }, { point_id: "replay", requirement: "提到隔离回放" }],
               evidence_source: { fact: "agent.reply", role: "reply" },
             },
           },

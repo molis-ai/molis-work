@@ -1,4 +1,5 @@
 import { SCHEDULE_NATIVE_PLUGIN_ROUTES } from "./schedule-direct-actions.js";
+import { readFileSync } from "node:fs";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -63,17 +64,16 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   assert.equal(opened, "feed");
   assert.equal(reloads, 0);
   // A failed stage refresh keeps the page and says so; it never falls back to a full reload.
-  for (const factory of [feedWorkbench.clientFactory!, inboxWorkbench.clientFactory!]) {
+  for (const [factory, read] of [[feedWorkbench.clientFactory!, "readDocument"], [readFileSync(inboxWorkbench.clientFactory as URL, "utf8"), "readData"]] as const) {
     assert.doesNotMatch(factory, /location\.reload\(/);
-    assert.match(factory, /readDocument/);
+    assert.ok(factory.includes(read));
     // The toast is the shared request helper's error (with its 诊断编号 when the call left a row, W3-10), marked as a failure
     // (it carries the failure glyph, DESIGN.md → Toasts); the request names what could not be refreshed.
     assert.match(factory, /showToast/);
   }
 });
 
-test("Inbox fragment and Schedule isolated view refresh retain their presentation boundaries", () => {
-  // Refresh uses the same declared page read as opening. The browser exercise covers a second page and a subsequent update.
+test("Inbox and Schedule isolated view refresh retain their presentation boundaries", () => {
   assert.ok(!(inboxManifest.routes ?? []).some((route) => route.route_id === "inbox.workbench"));
   assert.ok((inboxManifest.routes ?? []).every((route) => route.path.startsWith("/")));
   assert.equal(inboxWorkbench.clientMounts, "surfaces");

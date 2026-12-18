@@ -153,7 +153,8 @@ test("Host uses configured model transport and never fabricates text on failure"
   });
   assert.equal(hostCompleteText({ env: {} }), undefined);
   assert.equal(typeof assistantModule("island").createAssistant, "function");
-  assert.equal(typeof new Function("return (" + inboxWorkbench.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");
+  const inboxClient = await import(inboxWorkbench.clientFactory!.href);
+  assert.equal(typeof inboxClient.default, "function");
 });
 
 test("Multi-material document retains every source and a project-scoped return link", async () => {

@@ -1,4 +1,4 @@
-import { renderInboxWorkbench } from "../plugins/native/inbox/dist/browser/workbench.js";
+import { inboxPrimitives, renderInboxDetail, renderInboxWorkbench } from "../plugins/native/inbox/dist/browser/workbench.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, pluginPagesFor, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, pluginPagesFor, projectActionAvailability, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -62,9 +62,14 @@ test("inbox rows stay in tab order when selection changes", () => {
   }));
   assert.deepEqual(rows.map(row => row.tabIndex), [0, 0], "both visible rows render as native tab stops");
   const document = Object.assign(new EventTarget(), { documentElement: {} });
+  const details = new Map(["first", "second"].map(id => [id, { dataset: { inboxDetail: id }, hidden: true }]));
   const root = Object.assign(new EventTarget(), {
     dataset: {}, isConnected: true, ownerDocument: document,
-    querySelector: () => null, querySelectorAll: (selector: string) => (selector === "[data-inbox-row]" ? rows : []),
+    querySelector: (selector: string) => {
+      const match = selector.match(/^\[data-inbox-detail="([^"]+)"\]$/);
+      return match ? details.get(match[1]!) ?? null : null;
+    },
+    querySelectorAll: (selector: string) => (selector === "[data-inbox-row]" ? rows : selector === "[data-inbox-detail]" ? [...details.values()] : []),
   });
   const factory = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + pageClientScript("inbox") + ")", {
     AbortController, DOMException, document, CSS: { escape: (value: string) => value },
@@ -78,6 +83,99 @@ test("inbox rows stay in tab order when selection changes", () => {
   root.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId: "first" } }));
   assert.deepEqual(rows.map(row => row.attributes.get("aria-selected")), ["true", "false"]);
   assert.deepEqual(rows.map(row => row.tabIndex), [0, 0], "selection keeps every visible row in Tab order");
+});
+
+test("inbox client reports unreadable stale items, ignores non-DOMException AbortError, and escapes/localizes detail markup", async () => {
+  const packs = chinesePagePacks("inbox");
+  const baseEntry = {
+    entry_id: "entry-1", entry_key: "entry-1", revision: 1,
+    subject_type: 'feed_item" data-injected="1' as InboxActionEntry["subject_type"],
+    subject_id: "item-1", reason: "manual" as const, status: "open" as const,
+    kind_label: "Inbox", source_label: "Feed", title: "Entry 1", reason_label: "Manual",
+    relation_label: "Feed", next_action: "Read", status_label: "Open",
+    updated_at: "2026-09-22T00:00:00.000Z", available: true, open: null,
+    attention_rank: 2, suggested_behavior_ids: [] as string[],
+  };
+  const builtin = registeredBuiltinText(inboxManifest)!;
+  const localizedReader = {
+    ...builtin,
+    pack: (locale: string) => {
+      const pack = builtin.pack(locale);
+      return pack ? { ...pack, messages: { ...pack.messages, "inbox.directory.name": "Localized Inbox Name" } } : null;
+    },
+  };
+  const detailHtml = runWithLocale("zh", () => runWithRegisteredText(localizedReader, () =>
+    renderInboxDetail(baseEntry, { ...inboxPrimitives, icon: () => "", formatDate: value => value }, "zh"),
+  ));
+  assert.match(detailHtml, /data-inbox-subject-type="feed_item&quot; data-injected=&quot;1"/u);
+  assert.doesNotMatch(detailHtml, /data-injected="1"/u);
+  assert.match(detailHtml, /aria-label="Localized Inbox Name"/u, "owner chip display name comes from inbox.directory.name");
+
+  const document = Object.assign(new EventTarget(), { documentElement: { lang: "zh" } });
+  const workspace = { hidden: true };
+  const details = new Map([["entry-1", { dataset: { inboxDetail: "entry-1" }, hidden: true }]]);
+  const root = Object.assign(new EventTarget(), {
+    dataset: {} as Record<string, string>, isConnected: true, ownerDocument: document,
+    querySelector: (selector: string) => {
+      if (selector === "[data-inbox-stage-workspace]") return workspace;
+      const match = selector.match(/^\[data-inbox-detail="([^"]+)"\]$/);
+      return match ? details.get(match[1]!) ?? null : null;
+    },
+    querySelectorAll: (selector: string) => (selector === "[data-inbox-detail]" ? [...details.values()] : []),
+  });
+  const unreadable: Array<unknown> = [];
+  root.addEventListener("molis-work:item-unreadable", event => {
+    unreadable.push((event as CustomEvent<{ itemId?: unknown }>).detail?.itemId);
+  });
+  const toasts: Array<{ message: string; isError: boolean }> = [];
+  let onRefreshHandler: ((event: { signal: AbortSignal; target?: unknown }) => Promise<void>) | undefined;
+  let readOutcome: () => Promise<unknown> = async () => ({ data: { entries: [], subjects: [], judgments: [] } });
+  const factory = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + pageClientScript("inbox") + ")", {
+    AbortController, AbortSignal, CustomEvent, DOMException, document, CSS: { escape: (value: string) => value },
+    sessionStorage: { getItem: () => null, setItem() {} },
+    molisWorkRequest: Object.assign(async () => ({ items: [], next_cursor: null }), {
+      text: (failure: unknown) => failure instanceof Error ? failure.message : String(failure),
+      show: () => {},
+    }),
+  });
+  factory({
+    view: {
+      initial: { data: { entries: [], subjects: [], judgments: [] } },
+      readData: () => readOutcome(),
+      surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }),
+    },
+    root,
+    scope: {
+      alive: true, visible: true, signal: new AbortController().signal,
+      assertCurrent() {}, own() {}, frame() {},
+      whenVisible(start: (signal: AbortSignal) => void) { start(new AbortController().signal); },
+    },
+    onRefresh(handler: (event: { signal: AbortSignal; target?: unknown }) => Promise<void>) { onRefreshHandler = handler; return () => {}; },
+    route: (path: string) => path, pluginRoute: (path: string) => path,
+    showToast(message: string, isError: boolean) { toasts.push({ message, isError }); },
+  });
+
+  const staleEvent = new CustomEvent("molis-work:select-item", { cancelable: true, detail: { itemId: "missing-entry" } });
+  root.dispatchEvent(staleEvent);
+  assert.equal(staleEvent.defaultPrevented, true);
+  assert.deepEqual(unreadable, ["missing-entry"]);
+  assert.equal(root.dataset.expanded, "false", "stale select-item must not expand an empty detail pane");
+  assert.equal(workspace.hidden, true);
+
+  assert.ok(onRefreshHandler);
+  readOutcome = async () => {
+    const cancelled = new Error("cancelled");
+    cancelled.name = "AbortError";
+    (cancelled as Error & { code?: string }).code = "actions.cancelled";
+    throw cancelled;
+  };
+  await onRefreshHandler({ signal: new AbortController().signal });
+  assert.deepEqual(toasts, [], "plain AbortError (e.g. actions.cancelled) must be ignored via isAbort");
+
+  readOutcome = async () => { throw new Error("server failed"); };
+  await onRefreshHandler({ signal: new AbortController().signal });
+  assert.equal(toasts.length, 1, "genuine failures still report a toast");
+  assert.equal(toasts[0]?.isError, true);
 });
 
 test("Inbox plugin lists Attention entries, completes without deleting the Feed Item", async (t) => {

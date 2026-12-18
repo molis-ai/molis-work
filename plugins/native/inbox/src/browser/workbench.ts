@@ -99,15 +99,15 @@ export function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): 
 }
 
 const inboxObject = { ...inboxPresentation.objects[0], owner: INBOX_PLUGIN_ID, owner_prefix: INBOX_TEXT_PREFIX };
-const inboxOwner = { name: "Inbox", icon: "inbox", hue: presentationOwnerHue(INBOX_PLUGIN_ID) } as const;
 
 export function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives, locale: string | null): string {
   const openAction = openButton(entry, p);
   const origin = inboxOrigin(entry);
   const ownTitle = entry.available && isActiveInboxStatus(entry.status) ? renderPresentationForm(inboxObject, "chip", {
-    locale, ownerDisplay: inboxOwner, read: { state: "ok", values: { title: entry.title, status: entry.status } },
+    locale, ownerDisplay: { name: uiText.text("inbox.directory.name"), icon: "inbox", hue: presentationOwnerHue(INBOX_PLUGIN_ID) },
+    read: { state: "ok", values: { title: entry.title, status: entry.status } },
   }) : "";
-  return `<article class="mw-detail mw-detail--attention mw-reference-detail inbox-reference-detail" data-inbox-detail="${p.escape(entry.entry_key)}" data-inbox-subject-type="${entry.subject_type}" hidden>
+  return `<article class="mw-detail mw-detail--attention mw-reference-detail inbox-reference-detail" data-inbox-detail="${p.escape(entry.entry_key)}" data-inbox-subject-type="${p.escape(entry.subject_type)}" hidden>
     <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-inbox-collapse aria-label="${uiText("inbox.ui.back-inbox-list")}" title="${uiText("inbox.ui.back-inbox-list")}">${p.icon("chevron-right")}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--attention">${p.escape(entry.kind_label)}</span><span class="mw-status mw-status--quiet">${p.escape(entry.source_label)}</span><span class="mw-status mw-status--${entry.status === "open" ? "attention" : entry.status === "in_progress" ? "progress" : entry.status === "done" ? "done" : "quiet"}" data-mw-state="${entry.status === "open" ? "answer" : entry.status === "in_progress" ? "doing" : entry.status === "done" ? "done" : "cancelled"}">${p.escape(entry.status_label)}</span></div></header>
     <header class="mw-detail-header"><h1${ownTitle ? ' class="mw-sr-only"' : ""}>${p.escape(entry.title)}</h1>${ownTitle ? `<div class="inbox-object-title" aria-hidden="true">${ownTitle}</div>` : ""}</header>
     <div class="mw-reference-footer inbox-reference-footer">${renderNextSuggestion(entry, p)}<div class="mw-detail-actions">${openAction}${entry.open?.kind === "feed" && entry.available && isActiveInboxStatus(entry.status) ? renderMaterialActions(entry, p) : ""}${todoButton(entry, p)}${resultActions(entry, p)}</div><p class="mw-action-status" data-inbox-action-status role="status" hidden></p></div>

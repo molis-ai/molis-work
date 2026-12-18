@@ -376,7 +376,7 @@ test("inbox detail title uses full detail width and its rules load on demand", (
   const shared = renderMolisWorkWorkbenchStylesheet();
   assert.doesNotMatch(shared, /\[data-inbox-workbench\]/, `Inbox-only rules load on demand in /assets/molis-work-plugins/${builtinPluginUuid("inbox")}.css`);
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-reference-detail > \.mw-detail-header h1 \{ width: 100%; max-width: none; \}/);
+  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-col > h1 \{ width: 100%; max-width: none; \}/);
 });
 
 test("modifier enter submits the focused enabled button and leaves other dialogs on the plain request", () => {

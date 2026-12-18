@@ -12,7 +12,7 @@
     "inbox.error.no-handoff-content": "This item has no text to hand off.",
     "inbox.error.entry-handled": "This item has been handled. Open the original record for details.",
     "inbox.error.entry-changed": "This item just changed. Refresh to see the latest version.",
-    "inbox.error.reopen-required": "Reopen any completed or ignored items first.",
+    "inbox.error.reopen-required": "Reopen any handled or ignored items first.",
     "inbox.error.reopen-unavailable": "The plugin that manages the original message is disabled. Inbox can’t check whether you can reopen this item.",
     "inbox.error.restore-message": "The original message was ignored. Restore it before reopening this item.",
     "inbox.error.generator-unavailable": "No plugin in this project can generate documents right now.",
@@ -47,10 +47,10 @@
     "inbox.projection.added-manually": "Added manually",
     "inbox.projection.added-rule-rule": "Added by rule “{rule}”",
     "inbox.projection.artifact-capture-failed": "Artifact capture failed",
-    "inbox.projection.artifact-capture-failed-original-message-stays-feed-retry": "Couldn’t save as an artifact. The original message is still in Feed — retry syncing or complete this item.",
+    "inbox.projection.artifact-capture-failed-original-message-stays-feed-retry": "Couldn’t save as an artifact. The original message is still in Feed — retry syncing or mark this item as handled.",
     "inbox.projection.can-reopen-original-object-remains": "You can reopen it anytime; the original item stays safe.",
     "inbox.projection.check-source-configuration-authorization-pull-scope-then-sync": "Check the source settings, authorization, or pull scope, then sync again.",
-    "inbox.projection.completed": "Completed",
+    "inbox.projection.completed": "Handled",
     "inbox.projection.finish-decision-goals-inbox-does-not-embed-form": "Finish the decision in Goals. Inbox doesn’t embed decision forms.",
     "inbox.projection.handed-over-workflow": "Handed over by a workflow",
     "inbox.projection.ignored": "Ignored",
@@ -64,7 +64,7 @@
     "inbox.projection.molis-work-waiting-decision": "Molis Work is waiting for your decision",
     "inbox.projection.needs-you": "Needs you",
     "inbox.projection.open": "Open",
-    "inbox.projection.open-handle-original-message-complete-ignore-attention-reference": "Open the original message to handle it, or complete or ignore this item directly.",
+    "inbox.projection.open-handle-original-message-complete-ignore-attention-reference": "Open the original message to handle it, or mark this item as handled or ignore it.",
     "inbox.projection.rule-rule-needs-human-review": "Rule “{rule}” needs your review",
     "inbox.projection.source-needs-manual-recovery": "Source needs manual recovery",
     "inbox.projection.working": "Working",
@@ -72,26 +72,21 @@
     "inbox.ui.close": "Close",
     "inbox.ui.continue-later": "Continue later",
     "inbox.ui.create-document": "Create a document",
-    "inbox.ui.current-state": "Current state",
     "inbox.ui.decision-history": "Decision history",
     "inbox.ui.document-title": "Document title",
-    "inbox.ui.done": "Done",
     "inbox.ui.evaluate-again": "Evaluate again",
     "inbox.ui.based-on-earlier-version": "Based on an earlier version",
     "inbox.ui.example-write-ai-product-observation-separating-facts-inferences": "For example: write an AI product observation separating facts, inferences, and open questions, with sources.",
     "inbox.ui.generate-document": "Generate document",
     "inbox.ui.handling-task-configuration": "Task settings",
-    "inbox.ui.history": "History",
     "inbox.ui.ignore": "Ignore",
     "inbox.ui.instructions": "Instructions",
     "inbox.ui.judgment-incomplete-review-manually-retry": "Judgment didn’t finish. Review manually or try again.",
     "inbox.ui.make-todo": "Make a todo",
     "inbox.ui.mark-handled": "Mark as handled",
     "inbox.ui.next": "Next",
-    "inbox.ui.no-completed-ignored-items": "No completed or ignored items",
     "inbox.ui.no-rule-selected": "No rule connected yet",
     "inbox.ui.nothing-needs-attention-right-now": "Nothing needs your attention right now",
-    "inbox.ui.open": "Open",
     "inbox.ui.open-goal": "Open Goal",
     "inbox.ui.original-feed-item-unavailable": "Original Feed item unavailable",
     "inbox.ui.original-goal-unavailable": "Original Goal unavailable",
@@ -109,7 +104,7 @@
     "inbox.ui.suggested-next-step": "Suggested next step",
     "inbox.ui.verify-first": "Verify first",
     "inbox.ui.view-original-message": "View original message",
-    "inbox.ui.why-entered-inbox": "Why it entered Inbox",
+    "inbox.ui.why-entered-inbox": "Why it’s here",
     "inbox.ui.write-materials-pages": "Write from materials in Pages",
     "inbox.presentation.artifact_out_failed": "Delivery failed",
     "inbox.presentation.empty": "No pending items",
@@ -125,9 +120,9 @@
     "inbox.ui.configure-judgment-rule": "Configure judgment rule",
     "inbox.ui.update-suggestions-first-20-open-items": "Update suggestions for the first 20 open items",
     "inbox.help.title": "Inbox",
-    "inbox.help.what": "Gathers items and next-step suggestions that genuinely wait on your decision, moving finished items to History so the main list stays calm.",
+    "inbox.help.what": "Gathers items and next-step suggestions that genuinely wait on your decision, moving handled items to Handled so the main list stays calm.",
     "inbox.help.example-1": "Review items from Feed or the assistant and choose to act, defer, or ignore",
-    "inbox.help.example-2": "Open History to revisit handled items and their original sources",
+    "inbox.help.example-2": "Switch to Handled to revisit handled items and their original sources",
     "inbox.help.scope": "Runs a follow-up action only when you choose it; ignoring an item never deletes the underlying source material.",
     "inbox.help.advanced-summary": "Recommendations and rules",
     "inbox.help.advanced": "Works manually even without a judgment rule connected; stays quiet when nothing awaits your attention.",
@@ -196,6 +191,60 @@
     "inbox.work-event.fact-state": "Status",
     "inbox.work-event.fact-attached": "Attached to",
     "inbox.ui.partial-load": "Some sources could not be read. Refresh your inbox later.",
-    "inbox.ui.source-recovery": "Source “{source}” needs manual recovery."
+    "inbox.ui.source-recovery": "Source “{source}” needs manual recovery.",
+    "inbox.ui.views-label": "Show by status",
+    "inbox.ui.view-all": "All",
+    "inbox.ui.search": "Search Inbox",
+    "inbox.ui.search-clear": "Clear search",
+    "inbox.empty.view-title": "Nothing in {view} yet",
+    "inbox.empty.search-title": "Nothing in {view} matches “{query}”",
+    "inbox.empty.elsewhere": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{view} has {count} match.",
+        "other": "{view} has {count} matches."
+      }
+    },
+    "inbox.empty.go-view": "See {count} in {view}",
+    "inbox.empty.back-view": "Back to {view}",
+    "inbox.row.mark-handled": "Mark as handled: {title}",
+    "inbox.row.reopen": "Reopen: {title}",
+    "inbox.note.done": "Handled “{title}”",
+    "inbox.note.dismissed": "Ignored “{title}”",
+    "inbox.note.reopened": "Reopened “{title}”",
+    "inbox.note.done-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Handled {count} item",
+        "other": "Handled {count} items"
+      }
+    },
+    "inbox.note.dismissed-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Ignored {count} item",
+        "other": "Ignored {count} items"
+      }
+    },
+    "inbox.note.reopened-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Reopened {count} item",
+        "other": "Reopened {count} items"
+      }
+    },
+    "inbox.note.failed-count": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item couldn’t be updated: {reason}",
+        "other": "{count} items couldn’t be updated: {reason}"
+      }
+    },
+    "inbox.batch.label": "Selected items",
+    "inbox.batch.count": "{count} selected",
+    "inbox.batch.clear": "Clear selection",
+    "inbox.pager.previous": "Previous item",
+    "inbox.pager.next": "Next item",
+    "inbox.pager.position": "Item {index} of {total}"
   }
 }

@@ -177,6 +177,8 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
   const inboxEntry = '[data-inbox-row][data-inbox-entry-key=\"' + attentionEntryKey(entry) + '\"]';
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === ${JSON.stringify(status)}`);
+  // A handled or ignored entry is listed under its own view.
+  await inbox.click(`[data-inbox-view=${JSON.stringify(status)}]`);
   await inbox.click(inboxEntry);
   await inbox.click('[data-inbox-detail="' + attentionEntryKey(entry) + '"] [data-inbox-action="open"]');
   await inbox.waitFor(`document.querySelector(${JSON.stringify(inboxEntry)})?.dataset.inboxStatus === "open"`);

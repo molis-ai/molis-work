@@ -1,14 +1,19 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
-import { inboxStageBody } from "./workbench.js";
+import { inboxStageBody, type InboxView } from "./workbench.js";
 import { affectedEntryKeys, patchInboxEntries, replaceInboxStage } from "./refresh.js";
+import { inView, keyOf, type InboxHost, type InboxPage } from "./page.js";
+import { installViews } from "./views.js";
+import { installSelect } from "./select.js";
+import { installHandle } from "./handle.js";
+
+export type { InboxHost } from "./page.js";
 
 const uiText = globalThis.t;
 
-export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "view" | "openItem" | "openPlugin" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
 interface ComposeDraft {
   entry_keys: string[];
   title: string;
@@ -31,12 +36,13 @@ export function inboxClient(host: InboxHost): void {
   const { root, scope } = host;
   const routePrefix = host.route("/").replace(/\/$/u, "");
   const draw = (page: typeof host.view.initial) => inboxStageBody(page, routePrefix, root.ownerDocument.documentElement.lang);
-  Object.assign(root.dataset, { inboxWorkbench: "", inboxDirectory: "", inboxStageShell: "", expanded: "false", inboxCurrentFilter: "active" });
+  Object.assign(root.dataset, { inboxWorkbench: "", inboxDirectory: "", inboxStageShell: "", expanded: "false", inboxShowing: "open" });
   root.innerHTML = draw(host.view.initial);
   const q = <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => within.querySelector<T>(selector);
   const all = <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => [...within.querySelectorAll<T>(selector)];
   const listen = (type: string, listener: EventListener) => { root.addEventListener(type, listener); scope.own(() => root.removeEventListener(type, listener)); };
-  let epoch = 0, reads = new AbortController(), visibleSignal = scope.signal, selected = "", composeBusy = false;
+  let epoch = 0, reads = new AbortController(), visibleSignal = scope.signal, composeBusy = false;
+  const state: InboxPage["state"] = { view: "open", query: "", picked: new Set(), selected: "" };
   const change = () => { epoch++; reads.abort(); reads = new AbortController(); };
   const guard = () => { const current = epoch; return () => { scope.assertCurrent(); if (!scope.visible || current !== epoch || !root.isConnected) throw new DOMException("View changed", "AbortError"); }; };
   const api = async <T>(path: string, method: "GET" | "POST" = "GET", body?: unknown, signal?: AbortSignal): Promise<T> => {
@@ -44,7 +50,7 @@ export function inboxClient(host: InboxHost): void {
     const result = await molisWorkRequest<T>(host.pluginRoute(path), { scope, signal: signal ? AbortSignal.any([reads.signal, signal]) : reads.signal, method, body });
     signal?.throwIfAborted(); check(); return result;
   };
-  const error = (error: unknown, node?: HTMLElement | null) => { if (!scope.visible || !scope.alive || error instanceof DOMException && error.name === "AbortError") return; if (node?.isConnected) { node.hidden = false; molisWorkRequest.show(node, error); } else host.showToast(molisWorkRequest.text(error), true); };
+  const error = (error: unknown, node?: HTMLElement | null) => { if (!scope.visible || !scope.alive || error instanceof DOMException && error.name === "AbortError") return; if (node?.isConnected) { node.hidden = false; molisWorkRequest.show(node, error); } else host.showToast(molisWorkRequest.text(error), { tone: "error" }); };
   const storageKey = "molis-inbox-compose:" + host.route("/");
   let draft: ComposeDraft = { entry_keys: [], title: "", instructions: "", request_id: "" };
   try { draft = { ...draft, ...JSON.parse(sessionStorage.getItem(storageKey) || "{}") }; } catch { /* No saved compose draft. */ }
@@ -64,6 +70,7 @@ export function inboxClient(host: InboxHost): void {
     saveDraft();
   };
   const expand = (open: boolean) => { root.dataset.expanded = String(open); const area = q("[data-inbox-stage-workspace]"); if (area) area.hidden = !open; };
+  const detailOf = (key: string) => q('[data-inbox-detail="' + CSS.escape(key) + '"]');
   let origin: { element: HTMLElement; dispose(): void } | undefined;
   const releaseOrigin = () => { origin?.dispose(); origin = undefined; };
   const showOrigin = (id: string) => {
@@ -74,9 +81,23 @@ export function inboxClient(host: InboxHost): void {
     if (!element || !kind || !subject || !scope.visible) return;
     const mount = host.view.surfaceSlot(element, { slot_id: INBOX_ORIGIN_SLOT, subjects: [{ kind, id: subject }] });
     origin = { element, dispose: mount.dispose };
-    void mount.ready.catch(() => { /* The existing source control remains available independently. */ });
+    // The original's card opens the message; while it cannot be shown, the page's own button does.
+    void mount.ready.catch(() => { const fallback = q("[data-inbox-open-feed]", element.closest("[data-inbox-detail]") ?? root); if (fallback && origin?.element === element) fallback.hidden = false; });
   };
-  const collapse = () => { releaseOrigin(); if (selected) change(); selected = ""; expand(false); all("[data-inbox-row]").forEach(row => { row.classList.remove("is-selected"); row.setAttribute("aria-selected", "false"); }); all("[data-inbox-detail],[data-inbox-detail-empty]").forEach(node => node.hidden = true); };
+  const rows = () => all("[data-inbox-rows] [data-inbox-row]");
+  const rowOf = (key: string) => q('[data-inbox-rows] [data-inbox-row][data-inbox-entry-key="' + CSS.escape(key) + '"]');
+  /** The open entry's row is marked current (not selected: in this list, selected means picked). */
+  const paintCurrent = () => { for (const row of rows()) row.classList.toggle("is-current", keyOf(row) === state.selected); };
+  const collapse = (focusRow = false) => {
+    releaseOrigin(); if (state.selected) change();
+    const was = state.selected;
+    state.selected = ""; expand(false);
+    all("[data-inbox-detail]").forEach(node => node.hidden = true);
+    paintCurrent(); page.applyView();
+    if (!focusRow) return;
+    const row = was ? rowOf(was) : null;
+    (row && !row.hidden ? row : page.shownRows()[0] ?? q("[data-inbox-empty-go]:not([hidden])") ?? q('[data-inbox-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
+  };
   const openPage = (id: string, title: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); const surface = host.surfaceFor("pages_document"); if (surface) host.openItem(surface, id, title || uiText.text("inbox.client.research-draft")); };
   const resultRow = (result: InboxPagesResult, titles: ReadonlyMap<string, string>) => {
     const row = document.createElement("div"), text = document.createElement("span"), button = document.createElement("button"); row.className = "inbox-compose-result"; row.dataset.inboxComposeRequest = result.request_id;
@@ -105,27 +126,28 @@ export function inboxClient(host: InboxHost): void {
     const check = guard();
     const load = async () => {
       signal?.throwIfAborted(); check();
+      const selected = state.selected;
       const composer = q<HTMLDialogElement>("[data-inbox-compose]")?.open;
       const section = selected && q('[data-inbox-entry-results="' + CSS.escape(selected) + '"]');
       if (!composer && (!section || affected && !affected.includes(selected))) return;
       const keys = composer ? affected : [selected];
       const query = new URLSearchParams();
       for (const key of keys ?? []) query.append("entry_key", key);
-      const rows: InboxPagesResult[] = [];
+      const found: InboxPagesResult[] = [];
       let cursor: string | null = null;
       do {
         if (cursor !== null) query.set("cursor", cursor);
         const page: Page<InboxPagesResult> = await api("/pages" + (query.size ? "?" + query : ""), "GET", undefined, signal);
         signal?.throwIfAborted(); check();
-        for (const row of page.items) rows.push(row);
+        for (const row of page.items) found.push(row);
         cursor = page.next_cursor;
       } while (cursor !== null);
       const matches = (result: InboxPagesResult) => !keys || result.entry_keys.some(key => keys.includes(key));
       for (const [id, result] of receipts) if (matches(result)) receipts.delete(id);
-      for (const result of rows) receipts.set(result.request_id, result);
+      for (const result of found) receipts.set(result.request_id, result);
       const ordered = [...receipts.values()].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.request_id.localeCompare(b.request_id));
-      const titles = new Map(all("[data-inbox-row]").map(row => [row.dataset.inboxEntryKey!, row.querySelector("strong")?.textContent ?? ""]));
-      const draw = (area: HTMLElement, shown: InboxPagesResult[]) => {
+      const titles = new Map(rows().map(row => [keyOf(row), row.dataset.frameAssetTitle ?? ""]));
+      const paint = (area: HTMLElement, shown: InboxPagesResult[]) => {
         const existing = new Map(all("[data-inbox-compose-request]", area).map(row => [row.dataset.inboxComposeRequest!, row]));
         let next: ChildNode | null = area.firstChild;
         for (const result of shown) {
@@ -138,20 +160,23 @@ export function inboxClient(host: InboxHost): void {
         while (next) { const old = next; next = old.nextSibling; old.remove(); }
       };
       const area = composer && q("[data-inbox-compose-results]");
-      if (area) draw(area, ordered);
-      if (section && (!keys || keys.includes(selected))) draw(section, ordered.filter(result => result.entry_keys.includes(selected)));
+      if (area) paint(area, ordered);
+      if (section && (!keys || keys.includes(selected))) paint(section, ordered.filter(result => result.entry_keys.includes(selected)));
     };
     const pending = resultReads.then(load);
     resultReads = pending.catch(() => {});
     return pending;
   };
   const showSelection = (id: string) => {
-    all("[data-inbox-row]").forEach(row => { const active = row.dataset.inboxEntryKey === id; row.classList.toggle("is-selected", active); row.setAttribute("aria-selected", String(active)); });
-    all("[data-inbox-detail]").forEach(detail => detail.hidden = detail.dataset.inboxDetail !== id); const empty = q("[data-inbox-detail-empty]"); if (empty) empty.hidden = true; expand(true);
+    all("[data-inbox-detail]").forEach(detail => detail.hidden = detail.dataset.inboxDetail !== id);
+    expand(true); paintCurrent(); page.applyView();
     showOrigin(id);
   };
-  const select = (id: string) => {
-    if (id !== selected) change(); selected = id; showSelection(id);
+  const open = (id: string, focus = false) => {
+    if (!detailOf(id)) return;
+    if (id !== state.selected) change();
+    state.selected = id; showSelection(id);
+    if (focus) q("h1", detailOf(id)!)?.focus({ preventScroll: true });
     const check = guard(); void results().catch(failure => { try { check(); error(failure, q('[data-inbox-entry-results="' + CSS.escape(id) + '"]')); } catch { /* A newer entry owns the reader. */ } });
   };
   let stageReads = Promise.resolve();
@@ -178,27 +203,38 @@ export function inboxClient(host: InboxHost): void {
       }
       signal.throwIfAborted(); scope.assertCurrent(signal);
       const list = q("[data-inbox-list]"), scroll = list?.scrollTop ?? 0;
+      const selected = state.selected;
       const detailSelector = '[data-inbox-detail="' + CSS.escape(selected) + '"]';
       const history = q(detailSelector + " [data-inbox-entry-results]");
       const mountedOrigin = origin?.element;
-      const detailScroll = q(detailSelector)?.scrollTop ?? 0, bodyScroll = q(detailSelector + " .mw-reference-body")?.scrollTop ?? 0;
-      const groupOfSelection = () => selected && q('[data-inbox-row][data-inbox-entry-key="' + CSS.escape(selected) + '"]')?.closest<HTMLElement>("[data-inbox-stage-group]")?.dataset.inboxStageGroup;
-      const group = groupOfSelection();
+      const detailScroll = q(detailSelector + " .inbox-scroll")?.scrollTop ?? 0;
+      // The keyboard stays where it was: on the same row (or its mark), or in the open page, when they are drawn again.
+      const active = document.activeElement;
+      const focusRow = active?.closest<HTMLElement>("[data-inbox-rows] [data-inbox-row]"), focusMark = Boolean(active?.matches("[data-inbox-done]"));
+      const focusDetail = Boolean(active?.closest("[data-inbox-detail]"));
       apply();
+      // The open entry stays open through a refresh, whatever happened to it: its page is drawn again around the same original.
       if (selected && (!keys || keys.includes(selected))) {
-        if (group && groupOfSelection() === group) {
+        if (detailOf(selected)) {
           if (history) q(detailSelector + " [data-inbox-entry-results]")?.replaceWith(history);
           const nextOrigin = q(detailSelector + " [data-inbox-origin-slot]");
           if (mountedOrigin && nextOrigin && mountedOrigin.dataset.originKind === nextOrigin.dataset.originKind && mountedOrigin.dataset.originId === nextOrigin.dataset.originId) {
             nextOrigin.replaceWith(mountedOrigin);
           }
           showSelection(selected);
-          const detail = q(detailSelector), body = q(detailSelector + " .mw-reference-body");
-          if (detail) detail.scrollTop = detailScroll;
-          if (body) body.scrollTop = bodyScroll;
+          const scroller = q(detailSelector + " .inbox-scroll");
+          if (scroller) scroller.scrollTop = detailScroll;
         } else collapse();
+      } else {
+        paintCurrent(); page.applyView();
       }
+      page.paintPicks();
       if (list) list.scrollTop = scroll;
+      if (active && !active.isConnected) {
+        const row = focusRow && rowOf(keyOf(focusRow));
+        const target = row && !row.hidden ? (focusMark ? q("[data-inbox-done]", row) : row) : focusDetail && state.selected ? q("h1", detailOf(state.selected)!) : null;
+        target?.focus({ preventScroll: true });
+      }
       if (q<HTMLDialogElement>("[data-inbox-compose]")?.open) updateMaterials();
       try { await results(keys, signal); }
       catch (failure) {
@@ -210,12 +246,37 @@ export function inboxClient(host: InboxHost): void {
     stageReads = pending.catch(() => {});
     return pending;
   };
+  const page: InboxPage = {
+    host, root, state, q, all, rows, rowOf,
+    shownRows: () => rows().filter(row => !row.hidden),
+    write: async (key: string, status: AttentionStatus, revision?: number) => {
+      const { entry } = await molisWorkRequest<{ entry: { revision: number; status: AttentionStatus } }>(host.pluginRoute("/entries/" + encodeURIComponent(key) + "/status"),
+        { scope, method: "POST", body: { status, ...(revision && revision > 0 ? { seen_revision: revision } : {}) } });
+      return entry;
+    },
+    // The host leaves the page that made a change out of its own broadcast: the rows this page changed are read here.
+    refreshEntries: (keys) => refresh({ signal: visibleSignal, target: { subjects: keys.map(id => ({ kind: "inbox_entry", id })) } }),
+    open, collapse,
+    applyView: () => {}, setView: () => {}, paintPicks: () => {},
+    toggleRow: async () => {}, handleDetail: async () => {}, batch: async () => {},
+  };
+  installViews(page);
+  installSelect(page);
+  installHandle(page);
+  page.applyView();
+  page.paintPicks();
+  /** 「上一条」「下一条」 in the reading page: the rows the list shows, in its order. */
+  const step = (by: number) => {
+    const shown = page.shownRows(), at = shown.findIndex(row => keyOf(row) === state.selected);
+    const next = at < 0 ? undefined : shown[at + by];
+    if (next) open(keyOf(next), true);
+  };
   const updateMaterials = () => {
     const materials = q("[data-inbox-compose-materials]");
     if (!materials) return;
     const existing = new Map(all<HTMLInputElement>('input[name="entry_key"]', materials).map(input => [input.value, input]));
     for (const row of all('[data-inbox-row][data-inbox-material]')) {
-      const key = row.dataset.inboxEntryKey!;
+      const key = keyOf(row);
       let input = existing.get(key);
       if (!input) {
         const label = document.createElement("label");
@@ -225,7 +286,7 @@ export function inboxClient(host: InboxHost): void {
         label.append(input, document.createElement("span")); materials.append(label);
       }
       input.checked = draft.entry_keys.includes(key); input.disabled = composeBusy;
-      input.nextElementSibling!.textContent = row.querySelector("strong")?.textContent || key;
+      input.nextElementSibling!.textContent = row.dataset.frameAssetTitle || key;
       existing.delete(key);
     }
     for (const [key, input] of existing) if (!draft.entry_keys.includes(key)) input.closest("label")?.remove();
@@ -247,20 +308,53 @@ export function inboxClient(host: InboxHost): void {
     }
     const check = guard(); void results().catch(failure => { try { check(); error(failure, q("[data-inbox-compose-status]", form)); } catch { /* The composer is no longer current. */ } });
   };
+  /** The next-step rule's suggestions for the first 20 entries still waiting, from the 「···」 menu or again for one entry. */
+  const evaluate = async (button: HTMLButtonElement) => {
+    const check = guard(), one = button.dataset.inboxEvaluate;
+    const keys = one ? [one] : rows().filter(row => inView(row.dataset.inboxStatus, "open")).slice(0, 20).map(keyOf);
+    if (!one) q<HTMLDetailsElement>(".inbox-more")?.removeAttribute("open");
+    try {
+      await window.molisBusy!(button, async () => {
+        await api("/judgment/evaluate", "POST", { entry_keys: keys });
+        check();
+        await page.refreshEntries(keys);
+      });
+      check();
+      if (!one) host.showToast(uiText.text("inbox.client.suggestions-updated-review-each-item-choose-its-next"));
+    } catch (failure) { try { check(); error(failure, one ? q("[data-inbox-action-status]", button.closest("[data-inbox-detail]") ?? root) : null); } catch { /* A new entry or hidden mount owns the UI. */ } }
+    finally { if (scope.alive) page.applyView(); }
+  };
   const off = host.onRefresh?.(({ signal, target }) => refresh({ signal, target }).catch(failure => { if (!signal.aborted) error(failure); }));
   if (off) scope.own(off);
-  listen("molis-work:select-item", event => { const detail = (event as CustomEvent<{ itemId?: string | null }>).detail; if (typeof detail?.itemId === "string") { event.preventDefault(); select(detail.itemId); } else if (detail?.itemId === null) collapse(); });
+  listen("molis-work:select-item", event => { const detail = (event as CustomEvent<{ itemId?: string | null }>).detail; if (typeof detail?.itemId === "string") { event.preventDefault(); open(detail.itemId); } else if (detail?.itemId === null) collapse(); });
   listen("input", event => {
     if (event.target instanceof Element && event.target.closest("[data-inbox-compose]")) {
       remember(event.target.matches('textarea[name="instructions"]'));
     }
   });
   listen("cancel", () => remember());
+  // Esc in the reading page goes back to the list, with the keyboard on the row that was open; a layer over it closes first.
+  listen("keydown", raw => {
+    const event = raw as KeyboardEvent;
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !state.selected) return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (!target?.closest("[data-inbox-stage-workspace]") || target.closest("input, textarea, select, [contenteditable=true], dialog")) return;
+    event.preventDefault();
+    collapse(true);
+  });
   listen("click", event => {
-    const target = event.target instanceof Element ? event.target : null; if (!target) return;
+    const target = event.target instanceof Element ? event.target : null; if (!target || target.closest("[data-inbox-rows], [data-inbox-batch]")) return;
     void (async () => {
-      const settings = target.closest("[data-inbox-functions]"); if (settings) { const link = document.createElement("a"); link.setAttribute("href", "/settings/judgment-rules?project=" + encodeURIComponent(document.body.dataset.projectId || "")); root.append(link); link.click(); link.remove(); return; }
-      if (target.closest("[data-inbox-collapse]")) { collapse(); return; }
+      const settings = target.closest("[data-inbox-functions]"); if (settings) { q<HTMLDetailsElement>(".inbox-more")?.removeAttribute("open"); const link = document.createElement("a"); link.setAttribute("href", "/settings/judgment-rules?project=" + encodeURIComponent(document.body.dataset.projectId || "")); root.append(link); link.click(); link.remove(); return; }
+      if (target.closest("[data-inbox-collapse]")) { collapse(true); return; }
+      const stepper = target.closest<HTMLButtonElement>("[data-inbox-step]"); if (stepper) { step(Number(stepper.dataset.inboxStep)); return; }
+      const view = target.closest<HTMLElement>("[data-inbox-view], [data-inbox-empty-go]");
+      if (view) {
+        page.setView((view.dataset.inboxView ?? view.dataset.inboxGoView) as InboxView);
+        // The way out of an empty view goes with it; the keyboard lands on what the view now shows.
+        if (view.matches("[data-inbox-empty-go]")) (page.shownRows()[0] ?? q('[data-inbox-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
+        return;
+      }
       const source = target.closest<HTMLElement>("[data-feed-task-config-open]"); if (source?.dataset.feedTaskConfigOpen) { host.openPlugin(FEED_PLUGIN_ID, source.dataset.feedTaskConfigOpen, "settings"); return; }
       const original = target.closest<HTMLElement>("[data-inbox-open-original]");
       if (original?.dataset.inboxOpenOriginal && original.dataset.originalId) { host.openItem(original.dataset.inboxOpenOriginal, original.dataset.originalId); return; }
@@ -277,40 +371,10 @@ export function inboxClient(host: InboxHost): void {
         return;
       }
       if (target.closest("[data-inbox-compose-close]")) { remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
-      const action = target.closest<HTMLButtonElement>("[data-inbox-action],[data-inbox-evaluate]");
-      if (action) {
-        if (action.disabled) return;
-        const check = guard(), evaluate = action.hasAttribute("data-inbox-evaluate");
-        const status = evaluate ? q("[data-inbox-evaluate-status]") : q("[data-inbox-action-status]", action.closest("[data-inbox-detail]") || root);
-        action.disabled = true; action.setAttribute("aria-busy", "true");
-        try {
-          let keys: string[];
-          if (evaluate) {
-            keys = action.dataset.inboxEvaluate ? [action.dataset.inboxEvaluate] : all('[data-inbox-row][data-inbox-status="open"],[data-inbox-row][data-inbox-status="in_progress"]').slice(0, 20).map(row => row.dataset.inboxEntryKey!);
-            await api("/judgment/evaluate", "POST", { entry_keys: keys });
-          } else {
-            keys = [action.dataset.inboxEntryKey!];
-            const revision = Number(action.dataset.inboxRevision);
-            await api("/entries/" + encodeURIComponent(keys[0]!) + "/status", "POST", { status: action.dataset.inboxAction, ...(revision > 0 && { seen_revision: revision }) });
-          }
-          check();
-          // The host omits the originating page from broadcast delivery. Update the rows this click addressed.
-          await refresh({ signal: visibleSignal, target: { subjects: keys.map(id => ({ kind: "inbox_entry", id })) } });
-          if (evaluate) {
-            check();
-            const notice = q("[data-inbox-evaluate-status]");
-            if (notice) { notice.textContent = uiText.text("inbox.client.suggestions-updated-review-each-item-choose-its-next"); notice.closest("details")?.setAttribute("open", ""); }
-          }
-        } catch (failure) { try { check(); error(failure, status); } catch { /* A new entry or hidden mount owns the UI. */ } }
-        finally {
-          if (scope.alive && scope.visible && action.isConnected) {
-            action.removeAttribute("aria-busy");
-            action.disabled = action.hasAttribute("data-rule-available") && (action.dataset.ruleAvailable !== "true" || !q('[data-inbox-stage-group="active"] [data-inbox-row]'));
-          }
-        }
-        return;
-      }
-      const row = target.closest<HTMLElement>("[data-inbox-row]"); if (row) select(row.dataset.inboxEntryKey!);
+      const evaluator = target.closest<HTMLButtonElement>("[data-inbox-evaluate]");
+      if (evaluator) { if (!evaluator.disabled) await evaluate(evaluator); return; }
+      const action = target.closest<HTMLButtonElement>("[data-inbox-action]");
+      if (action && !action.disabled) await page.handleDetail(action);
     })().catch(failure => error(failure));
   });
   listen("submit", event => {

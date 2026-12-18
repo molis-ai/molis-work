@@ -135,7 +135,7 @@ const stage = define<InboxStageData>()("inbox.stage.read", "读取 Inbox 舞台"
 export const inboxActions = {
   stage: { ...stage, action: { ...stage.action, audiences: ["user"] } },
   offers: defineSubjectOffersAction("inbox.actions.prepare", ["inbox_entry"], "Inbox 可用动作", ["inbox:read"], [
-    { offer_id: "inbox.done", title: "做完了", action: { capability_id: "inbox.entry.status" } },
+    { offer_id: "inbox.done", title: "标记已处理", action: { capability_id: "inbox.entry.status" } },
     { offer_id: "inbox.dismiss", title: "忽略", action: { capability_id: "inbox.entry.status" } },
     { offer_id: "inbox.pages", title: "整理成文稿", action: { capability_id: "inbox.pages.generate" } },
   ]),
@@ -219,7 +219,7 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       if (!entry) throw new ActionError("actions.subject_unavailable", "Inbox entry not found", { text_key: "inbox.error.entry-not-found" });
       if (entry.status !== "open" && entry.status !== "in_progress") return { offers: [] };
       const model = modelReadsAction(caller);
-      const offers: SubjectActionOffer[] = ([["done", model ? "Mark done" : "做完了"], ["dismissed", model ? "Dismiss" : "忽略"]] as const).map(([status, title]) => ({
+      const offers: SubjectActionOffer[] = ([["done", model ? "Mark as handled" : "标记已处理"], ["dismissed", model ? "Dismiss" : "忽略"]] as const).map(([status, title]) => ({
         offer_id: status === "done" ? "inbox.done" : "inbox.dismiss", title,
         action: { capability_id: inboxActions.setStatus.capability_id },
         input: { entry_key: entry.entry_key, status },

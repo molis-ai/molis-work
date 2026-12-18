@@ -1,6 +1,6 @@
 {
   "revision": "96a193710a9ff14dcdaa4ca76a5c4f15a8c4b49b",
-  "generatedAt": "2026-12-18T09:15:36Z",
+  "generatedAt": "2026-12-18T09:26:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10207,6 +10207,10 @@
     {
       "number": 3383,
       "title": "fix(workbench): 项目主页在旁边打开后刷新，标签和分屏不再丢"
+    },
+    {
+      "number": 3408,
+      "title": "chore(prologue): 换包到官方 main 5e258a0b0d，流式用量只增不减（MiniMax 输入不再记成 0）"
     }
   ]
 }

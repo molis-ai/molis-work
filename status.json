@@ -1,6 +1,6 @@
 {
   "revision": "ccdce1b76ed0284ae88617f4c605f64f33820c8f",
-  "generatedAt": "2026-12-18T19:35:21Z",
+  "generatedAt": "2026-12-18T19:40:48Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -10239,6 +10239,14 @@
     {
       "number": 3457,
       "title": "fix(workbench,design-system,plugin-studio): harden frame focus, S-30 side-open, epoch reset, modal inert, NUX queue, and preview origin"
+    },
+    {
+      "number": 3458,
+      "title": "62-4B-1d · 活动类别"
+    },
+    {
+      "number": 3459,
+      "title": "fix(local-host,agent-host): close remaining pluginRefusalDoor & platformClient vouching gaps"
     }
   ]
 }

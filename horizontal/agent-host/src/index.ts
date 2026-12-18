@@ -20,6 +20,7 @@ export { dispatchParts, modelDispatch } from "./model-dispatch.js";
 export {readSavedAgentHistory,savedAgentHistoryView,type PrologueSavedHistoryPort,type SavedHistoryOwner} from './adapters/prologue-saved-history.js';
 import { trustedOriginalInput } from "./original-inputs.js";
 import { attachedImages } from "./run-images.js";
+import { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
 import { subagentExecution } from "./subagent-authority.js";
 import { agentErrors } from "./errors.js";
 import { onDemandTextMaterial, planTextMaterial, parseAgentRunBudget } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -80,6 +81,7 @@ export { hostSupplement, supplementMaterial } from "./supplement-context.js";
 export { JUDGMENT_ANSWER, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment, type AgentJudgmentQuestion, type AgentJudgmentRequest, type AgentJudgmentResult } from "./judgment.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { attachedImages } from "./run-images.js";
+export { withPickedMaterials, type AgentMaterialReaders } from "./start-materials.js";
 export { presentToolReview, reviewField, reviewPresentation, reviewText, type ReviewWord, type ReviewWords } from "./review-presentation.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./round-skills.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
@@ -224,6 +226,11 @@ export interface AgentStartAuthority {
    * platform's material service. Absent: the caller cannot bring pictures.
    */
   attachmentImage?(ref: import("@molis-ai/molis-work-contracts/platform/project-materials").MaterialRef): Promise<{ media_type: string; bytes: Uint8Array }>;
+  /**
+   * Reads the person's picks for the round (`AgentStartInput.materials`) as the caller itself reads them: its own call, grants and
+   * installation, never the round's and never wider. Absent: the caller cannot bring picks, and a start with any is refused.
+   */
+  materialReaders?: AgentMaterialReaders;
   /** Current runtime grants, resolved by Host; selecting a tool grants nothing. */
   /** The trusted guard must run again at dispatch, including after the Host queue. */
   /**
@@ -463,6 +470,8 @@ export class AgentHost implements AgentHostApi {
     const disposeDispatch = () => { if (!disposed) { disposed = true; originalDispose?.(); } };
     try {
     request = { ...request, original_input: trustedOriginalInput(request, authority.original_input), continued_from: request.continued_from && structuredClone(request.continued_from), budget: parseAgentRunBudget(request.budget), execution_plan: freezeExecutionPlan(request) };
+    // The person's picks are read now, under the caller's own authority, and join its materials where it put them.
+    request = await withPickedMaterials(request, authority.materialReaders, authority.revocationSignal);
     // What runs is the registered prompt as the person left it: their version when they edited it, otherwise the
     // default. Same id either way — the frozen record says which, and no text widens what the role may do.
     const callId = authority.call_id;

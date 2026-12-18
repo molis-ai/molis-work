@@ -209,6 +209,14 @@
     "workbench.agent-host.error.effort-invalid": "Choose Quick, Balanced, or Deep for reasoning effort.",
     "workbench.agent-host.error.effort-unsupported": "The message wasn’t sent. Check that {model} supports adjustable reasoning effort in model settings, or send without choosing a level.",
     "workbench.agent-host.error.role-no-folder": "This role does not use a folder. Clear the folder selection or choose another role.",
+    "workbench.agent-host.error.material-unreadable": "Can’t read “{title}”. Remove it or select it again.",
+    "workbench.agent-host.error.materials-unreadable": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Can’t read {count} item: “{title}”. Remove it or select it again.",
+        "other": "Can’t read {count} items, including “{title}”. Remove those items or select them again."
+      }
+    },
     "workbench.agent-host.error.material-duplicate": "The same material was selected more than once. Keep just one copy.",
     "workbench.agent-host.error.images-invalid": "Some images are duplicates or can’t be read. Select the images again.",
     "workbench.agent-host.error.images-unsupported": "This conversation can’t send images to the model. Remove the images and try again.",

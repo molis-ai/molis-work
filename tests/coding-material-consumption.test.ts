@@ -54,9 +54,12 @@ test("Coding actually consumes the version Shelf saved into project knowledge af
   assert.ok(states.body.states.some(row => row.kind === "artifact" && row.id === artifactSubjectId(pinned.body.reference)), JSON.stringify(states.body));
   const kept = await call(project.project_id, "/api/knowledge/exclude", { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, excluded: true });
   assert.equal(kept.status, 200, JSON.stringify(kept.body));
-  const keptRun = await call<{ code: string; text_key: string; text_args: { title: string } }>(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, start);
+  // The Host reads the pick as Coding's own call (62-4B-1a), so the refusal is the Host's, naming the pick and why.
+  const keptRun = await call<{ code: string; text_key: string; text_args: { title: string }; details: { failed_materials: Array<{ index: number; title: string; failure_kind: string }> } }>(
+    project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, start);
   assert.equal(keptRun.status, 400);
-  assert.deepEqual([keptRun.body.code, keptRun.body.text_key, keptRun.body.text_args.title], ["coding.material_unreadable", "coding.error.material-unreadable", "notes"]);
+  assert.deepEqual([keptRun.body.code, keptRun.body.text_key, keptRun.body.text_args.title], ["agent.material_unreadable", "workbench.agent-host.error.material-unreadable", "notes"]);
+  assert.deepEqual(keptRun.body.details.failed_materials.map(item => [item.index, item.title, item.failure_kind]), [[0, "notes", "forbidden"]]);
   assert.equal(rounds().length, 1);
   // P1-20 (plugins-08 zero-compat): legacy `{ recorded: { kind, id }, title }` material entries are rejected cleanly;
   // only exact `MaterialRef` selections are accepted.

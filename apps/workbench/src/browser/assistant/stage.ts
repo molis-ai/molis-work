@@ -61,17 +61,19 @@ export function measureDock(bar: HTMLElement, titlebar?: Element | null) {
 
 /** A departing row no longer takes space or clicks. Animate only a still
  * available row being put away, never a removed file or an obsolete action. */
-export function dockRow(row: HTMLElement) {
+export function dockRow(row: HTMLElement, settled: (draw: () => void) => void) {
   let leaving: Animation | undefined;
   const finish = () => {
+    const exit = leaving;
     leaving = undefined;
+    exit?.cancel();
     row.hidden = true;
     row.inert = false;
     delete row.dataset.leaving;
   };
   return (visible: boolean, putAway = false) => {
     if (visible || !putAway) {
-      if (leaving) { leaving.cancel(); finish(); }
+      if (leaving) finish();
       row.hidden = !visible;
       return;
     }
@@ -79,8 +81,8 @@ export function dockRow(row: HTMLElement) {
     if (!row.animate || document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
     row.dataset.leaving = "";
     row.inert = true;
-    const exit = leaving = row.animate({ opacity: [1, 0] }, { duration: motionDuration("--dur-press"), easing: motionCurve() });
-    exit.onfinish = exit.oncancel = () => { if (leaving === exit) finish(); };
+    const exit = leaving = row.animate({ opacity: [1, 0] }, { duration: motionDuration("--dur-press"), easing: motionCurve(), fill: "forwards" });
+    exit.onfinish = exit.oncancel = () => settled(() => { if (leaving === exit) finish(); });
   };
 }
 

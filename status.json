@@ -1,11 +1,11 @@
 {
   "revision": "f773557ede0662aa18aa00a880b99c09610c5d72",
-  "generatedAt": "2026-12-18T11:45:06Z",
+  "generatedAt": "2026-12-18T11:50:29Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
+    "active": 5,
     "next": 3,
-    "ready": 4,
+    "ready": 3,
     "design": 12,
     "check": 0,
     "paused": 1
@@ -15,6 +15,7 @@
       "91-4",
       "91B-2",
       "111-3b",
+      "128-3",
       "129-2"
     ],
     "next": [
@@ -25,8 +26,7 @@
     "ready": [
       "62-4B-1",
       "91-3",
-      "91B-3",
-      "128-3"
+      "91B-3"
     ],
     "design": [
       "118-1",
@@ -6630,15 +6630,19 @@
       "batch": "128",
       "title": "AI 跨插件协作也能看到物件去向",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3412"
+      ],
+      "openPrs": [
+        "3412"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3412 lane/128-3-transfer-hint",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

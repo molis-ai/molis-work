@@ -59,8 +59,15 @@ export function pageTransfer(port: MessagePort, scope: FrameScope, frame: HTMLIF
   scope.own(() => { release?.(); for (const answer of asked.values()) answer(null); asked.clear(); });
   return (message: FrameUp) => {
     const shell = globalThis.molisSpatialTransfer;
-    // Pressed in this frame: true only while the person is in it (the page's own word is not enough).
-    if (message.type === "transfer-pressed") { if (shell && self.visible() && document.activeElement === frame) shell.touched(self); }
+    // Pressed in this frame: true only once the person is in it (the page's own word is not enough). The press and the focus it
+    // moves reach the page by different ways (across processes on some platforms), so a focus still on its way is waited for a moment.
+    if (message.type === "transfer-pressed") {
+      if (!shell || !self.visible()) return;
+      if (document.activeElement === frame) { shell.touched(self); return; }
+      const take = () => { clearTimeout(late); if (self.visible()) shell.touched(self); };
+      const late = setTimeout(() => frame.removeEventListener("focus", take), ANSWER_MS);
+      frame.addEventListener("focus", take, { once: true });
+    }
     else if (message.type === "transfer-anchor-set") {
       if (typeof message.anchor !== "string" || !message.anchor || message.anchor.length > 200) return;
       if (message.on && places.size < 200) places.add(message.anchor); else if (!message.on) places.delete(message.anchor);

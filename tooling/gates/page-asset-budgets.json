@@ -15,6 +15,7 @@
       "maxBytes": 750000,
       "assets": [
         "/assets/molis-work-arrival.css",
+        "/assets/molis-work-arrival.js",
         "/assets/molis-work-chooser-search.js",
         "/assets/ui-skin/folio-1.css"
       ]
@@ -33,7 +34,7 @@
       ]
     },
     "pluginFrame": {
-      "maxBytes": 1000000,
+      "maxBytes": 975000,
       "assets": [
         "/assets/molis-work-plugin-base.css",
         "/assets/mw-chevron.svg",

@@ -3,7 +3,7 @@ import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/pla
 import { PLATFORM_RECEIVE_STATION, type OwnedTextRef, type UiViewGroup, type UiViewHue } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PLATFORM_SURFACE_CLIENT_PATHS } from "./platform-client-paths.js";
+import { PLATFORM_SURFACE_CLIENT_PATHS, PLATFORM_SURFACE_SEARCH_ROWS } from "./platform-client-paths.js";
 export { PLATFORM_SURFACE_CLIENT_PATHS } from "./platform-client-paths.js";
 
 interface Navigation {
@@ -52,7 +52,7 @@ export const PLATFORM_SURFACES = [
   {
     id: "characters", provider_id: CHARACTER_PLUGIN_ID, mount: "settings", accepts_objects: false,
     client: { path: PLATFORM_SURFACE_CLIENT_PATHS.characters },
-    search_row: { selector: "[data-character-id]", attribute: "characterId" },
+    search_row: PLATFORM_SURFACE_SEARCH_ROWS.characters,
     scope: "project", prefixes: ["/api/platform/characters"], access: "person-action",
   },
   {
@@ -61,7 +61,7 @@ export const PLATFORM_SURFACES = [
       label: { owner: "workbench", key: "workbench.sessions.navigation-name" },
       hint: { owner: "workbench", key: "workbench.sessions.navigation-hint" } },
     client: { path: PLATFORM_SURFACE_CLIENT_PATHS.sessions },
-    search_row: { selector: "[data-session-key]", attribute: "sessionKey" },
+    search_row: PLATFORM_SURFACE_SEARCH_ROWS.sessions,
     scope: "project-or-home", prefixes: ["/api/sessions"], access: "local-owner",
   },
   {

@@ -16,7 +16,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import { platformSearchRows } from "../../search-rows.js";
 import { anchorRect } from "./anchor.js";
 import { openReference } from "../publishing/references.js";
-import { PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
+import { PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { placeOfObject, requestTransfer } from "./spatial-transfer.js";
 
 type FollowUp = { label: string; primary?: boolean; run(): void };

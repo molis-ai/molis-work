@@ -11,9 +11,9 @@ export const levelLabel = (level: RiskLevel) => globalThis.t.text(LEVEL_WORD[lev
 export const axisLabel = (axis: keyof typeof AXIS_WORD) => globalThis.t.text(AXIS_WORD[axis]);
 
 /**
- * A risk's status as a state ring that stands still: none of them is work running. An open risk is not yet handled (idle), one being
- * mitigated is in hand (`doing`, the still ring of the running family), an accepted one is left as it is. Amber is kept for what waits
- * on the person (DESIGN.md「Palette」), which an open risk does not by itself.
+ * A risk's status on the state ring. None of them is work running, so none spins: an open risk is not yet handled (idle), one being
+ * mitigated is in hand (`doing`, the still ring of the running family), an accepted one is held as it is (paused). Amber is kept for
+ * what waits on the person (DESIGN.md「Palette」), which an open risk does not by itself.
  */
 const STATUS_MARK: Record<RiskStatus, { tone: "idle" | "progress" | "hold" | "done"; state: "idle" | "doing" | "paused" | "done" }> = {
   open: { tone: "idle", state: "idle" }, mitigating: { tone: "progress", state: "doing" },

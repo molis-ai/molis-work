@@ -1149,6 +1149,7 @@ test("91B-2 Risk UI: a review round that ends while its risk is open is marked o
   review = ended("2026-12-01T09:05:00.000Z", true);
   await again();
   assert.deepEqual(marks, ["ask:true"], "a conclusion that asks for the person's look rings once on the result");
+  assert.ok(section.outerHTML.includes("data-rk-result"), "the redrawn review section carries the result the ring is put on");
   await again();
   assert.deepEqual(marks, ["ask:true"], "reading the same conclusion again marks nothing");
   review = ended("2026-12-08T09:05:00.000Z", false);

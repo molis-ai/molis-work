@@ -13,7 +13,7 @@ export const riskPresentationActions = [values, overview] as const;
 
 /**
  * How a risk shows in rows, cards and the home page (batch 15 presentation): its status on the state ring, its seriousness in words.
- * The rings stand still (a risk being mitigated is in hand, not running work) and none asks for the person: as on the page (browser/parts.ts).
+ * No ring spins (a risk being mitigated is in hand, not running work) and none asks for the person: as on the page (browser/parts.ts).
  */
 export const riskPresentation = {
   objects: [{

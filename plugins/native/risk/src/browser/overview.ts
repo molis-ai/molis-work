@@ -121,8 +121,9 @@ function body(page: RiskPage): string {
   const { state } = page;
   // A filter being changed keeps its bar where it was (and the focus on the control), only the list below waits.
   if (state.loading) return (barShown(page) ? filterBar(page, null) : "") + loading();
+  // Not read keeps the bar: a risk can still be recorded, and a filter that may be the cause can still be changed.
   if (state.overviewError) {
-    return renderAlert({ tone: "danger", title: globalThis.t.text("risk.overview.failed"), attrs: { "data-rk-failure": "overview" } });
+    return filterBar(page, null) + renderAlert({ tone: "danger", title: globalThis.t.text("risk.overview.failed"), attrs: { "data-rk-failure": "overview" } });
   }
   if (!barShown(page)) {
     return renderEmpty({ icon: "shield", title: globalThis.t.text("risk.empty.title"), body: globalThis.t.text("risk.empty.body"), action: act(globalThis.t.text("risk.action.new"), "new", { variant: "primary", icon: "plus" }) });
@@ -139,5 +140,6 @@ function body(page: RiskPage): string {
 }
 
 export function renderOverview(page: RiskPage): string {
-  return `<div class="rk-overview">${body(page)}</div>`;
+  // The page's name for assistive technology only: the tab already shows it, so it is not drawn a second time.
+  return `<div class="rk-overview"><h2 class="mw-sr-only">${esc(globalThis.t.text("risk.overview.title"))}</h2>${body(page)}</div>`;
 }

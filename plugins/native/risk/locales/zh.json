@@ -156,6 +156,7 @@
     "risk.review.scheduled-at": "已安排在 {when} 复查",
     "risk.review.time": "几点",
     "risk.review.time-invalid": "时间按 9:30 这样写",
+    "risk.review.time-past": "这个时间已经过了，换一个晚一点的",
     "risk.review.title": "复查",
     "risk.review.unavailable": "复查暂时用不了",
     "risk.review.unavailable-body": "复查由 Schedule 执行。当前项目未启用 Schedule，或你暂时没有访问权限，无法确认是否还留有复查任务。",

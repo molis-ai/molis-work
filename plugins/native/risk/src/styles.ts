@@ -55,7 +55,7 @@ export const RISK_STYLES = `
 .rk-actions--end{justify-content:flex-end}
 .rk-anchor{position:relative;display:inline-flex}
 .rk-pop{position:absolute;top:calc(100% + 4px);left:0;z-index:5;min-width:220px;scroll-margin:16px}
-.rk-side .rk-pop,.rk-compact .rk-pop{left:auto;right:0}
+.rk-sec__head .rk-pop{left:auto;right:0}
 .rk-pop--form{width:min(320px,80vw)}
 .rk-pop--form form{display:flex;flex-direction:column;gap:6px}
 .rk-status-btn{gap:4px}
@@ -78,7 +78,7 @@ export const RISK_STYLES = `
 .rk-link__slot{flex:1;min-width:0;display:block;min-height:40px}
 .rk-found{list-style:none;margin:4px 0 0;padding:0;max-height:240px;overflow:auto}
 .rk-found:empty{display:none}
-.rk-found__item{display:flex;align-items:center;min-height:40px;padding:4px 8px;border-radius:var(--r-row);cursor:pointer}
+.rk-found__item{display:flex;align-items:center;min-height:44px;padding:4px 8px;border-radius:var(--r-row);cursor:pointer}
 .rk-found__item:hover{background:var(--nav-hover)}
 .rk-found__item:focus-visible{outline:var(--focus-stroke);outline-offset:-2px}
 .rk-found__item[aria-disabled=true]{cursor:default;background:transparent}
@@ -93,7 +93,7 @@ export const RISK_STYLES = `
 .rk-review-focus{margin:0;font-size:var(--type-body-size,13px)}
 .rk-review-focus .rk-label{display:inline;margin-right:6px}
 .rk-review-form .rk-calendar{width:100%}
-.rk-review-form .mw-calendar__day:disabled{color:var(--faint);cursor:default}
+.rk-review-form .rk-calendar .mw-calendar__day:disabled{color:var(--faint);background:transparent;cursor:default}
 .rk-review-time{display:flex;align-items:center;gap:8px}
 .rk-review-time .rk-label{margin:0}
 .rk-review-time input{width:72px;font-variant-numeric:tabular-nums}
@@ -103,6 +103,7 @@ export const RISK_STYLES = `
 .rk-result__head .rk-label{margin:0}
 .rk-toasts{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;pointer-events:none}
 .rk-toasts>*{pointer-events:auto}
+@media (pointer:coarse){.rk-chip__clear{width:44px;height:44px;margin:-10px -2px -10px 0}}
 @container plugin-stage (max-width:959px){.rk-two{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"facts" "main" "side"}}
 @container plugin-stage (max-width:760px){.rk{padding:16px 16px 48px}}
 @container plugin-stage (max-width:600px){.rk-form__row{grid-template-columns:minmax(0,1fr)}}

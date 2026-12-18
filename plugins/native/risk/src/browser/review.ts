@@ -68,9 +68,9 @@ export function settleCalendar(calendar: HTMLElement, pick: ReviewPick): void {
   for (const cell of days) {
     const day = cell.dataset.date ?? "", button = cell.querySelector<HTMLButtonElement>(".mw-calendar__day");
     if (!button) continue;
-    button.setAttribute("aria-label", globalThis.format.date(day, "weekday-month-day"));
+    button.setAttribute("aria-label", globalThis.format.date(day, "date"));
     button.setAttribute("aria-pressed", String(day === pick.day));
-    button.disabled = day < today;
+    button.disabled = pastDay(day);
     button.tabIndex = -1;
   }
   const open = days.filter(cell => !cell.querySelector<HTMLButtonElement>(".mw-calendar__day")?.disabled && !cell.classList.contains("mw-calendar__outside"));
@@ -78,6 +78,9 @@ export function settleCalendar(calendar: HTMLElement, pick: ReviewPick): void {
   const stop = first?.querySelector<HTMLButtonElement>(".mw-calendar__day");
   if (stop) stop.tabIndex = 0;
 }
+
+/** A day already gone by, which Schedule would refuse. */
+export const pastDay = (day: string) => day < localDate();
 
 /** The day `step` days from `day`, and the month it falls in. */
 export function stepDay(day: string, step: number): { day: string; year: number; month: number } {

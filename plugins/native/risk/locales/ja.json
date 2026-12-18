@@ -156,6 +156,7 @@
     "risk.review.scheduled-at": "{when} に見直しを予定しました",
     "risk.review.time": "時刻",
     "risk.review.time-invalid": "時刻は 9:30 のように入力してください",
+    "risk.review.time-past": "その時刻はすでに過ぎています。もっと後の時刻を選んでください",
     "risk.review.title": "定期見直し",
     "risk.review.unavailable": "見直し機能は現在利用できません",
     "risk.review.unavailable-body": "レビューは Schedule で実行されます。このプロジェクトで Schedule が無効かアクセス権がないため、レビューの予定が残っているか確認できません。",

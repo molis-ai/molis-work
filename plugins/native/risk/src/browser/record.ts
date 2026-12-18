@@ -116,6 +116,6 @@ export function renderRecord(page: RiskPage): string {
   const main = page.state.editing ? body(page, risk) : `${body(page, risk)}${activity(page, page.state.record!.events, risk)}`;
   const side = `${linkSection(page, risk)}${renderReview(page, risk)}`;
   return back + renderFrame({ title: risk.title, description: globalThis.t.text("risk.record.updated", { when: when(risk.updated_at) }),
-    panel: `${banner(risk)}<div class="rk-two"><div class="rk-col rk-main">${main}</div><div class="rk-col rk-facts">${facts(page, risk)}</div><aside class="rk-col rk-side">${side}</aside></div>`,
+    panel: `${banner(risk)}<div class="rk-two"><div class="rk-col rk-facts">${facts(page, risk)}</div><div class="rk-col rk-main">${main}</div><aside class="rk-col rk-side">${side}</aside></div>`,
     className: "rk-frame" });
 }

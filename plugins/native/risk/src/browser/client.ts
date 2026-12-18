@@ -8,7 +8,7 @@ import { loadOverview, renderOverview } from "./overview.js";
 import { failureWords, isPermission, riskPage } from "./page.js";
 import { statusLabel } from "./parts.js";
 import { renderRecord } from "./record.js";
-import { clock, customAt, renderReview, reviewAt, reviewCalendar, reviewPick, settleCalendar, stepDay } from "./review.js";
+import { clock, customAt, pastDay, renderReview, reviewAt, reviewCalendar, reviewPick, settleCalendar, stepDay } from "./review.js";
 import type { ReviewPick, RiskEvent, RiskHost, RiskLevel, RiskLink, RiskPage, RiskRecord, RiskReview, RiskStatus } from "./types.js";
 
 /**
@@ -119,6 +119,8 @@ function updateReviewSection(page: RiskPage): void {
   if (section && record) {
     section.outerHTML = renderReview(page, record.risk);
     showReadFailure(page);
+    const calendar = page.body.querySelector<HTMLElement>("[data-rk-calendar]");
+    if (calendar && page.state.reviewPick) settleCalendar(calendar, page.state.reviewPick);
   }
 }
 
@@ -250,6 +252,8 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
     if (!page.state.reviewPick?.day) { page.toast(globalThis.t.text("risk.review.pick-day"), true); return; }
     if (!time) { page.toast(globalThis.t.text("risk.review.time-invalid"), true); typed?.focus(); return; }
     at = customAt(page.state.reviewPick.day, time);
+    // Today at a time already gone by: said here, as Schedule would refuse it.
+    if (at && Date.parse(at) <= Date.now()) { page.toast(globalThis.t.text("risk.review.time-past"), true); typed?.focus(); return; }
   } else at = reviewAt(Number(days));
   if (!at) { page.toast(globalThis.t.text("risk.review.pick-time"), true); return; }
   const focus = ((form.elements.namedItem("focus") as HTMLInputElement | null)?.value ?? "").trim();
@@ -439,7 +443,10 @@ function repaintCalendar(page: RiskPage, pick: ReviewPick, focus?: string): void
   const next = page.body.querySelector<HTMLElement>("[data-rk-calendar]");
   if (!next) return;
   settleCalendar(next, pick);
-  if (focus) next.querySelector<HTMLButtonElement>(`td[data-date="${CSS.escape(focus)}"] .mw-calendar__day`)?.focus();
+  const day = focus ? next.querySelector<HTMLButtonElement>(`td[data-date="${CSS.escape(focus)}"] .mw-calendar__day`) : null;
+  if (!day) return;
+  for (const other of next.querySelectorAll<HTMLButtonElement>(".mw-calendar__day")) other.tabIndex = other === day ? 0 : -1;
+  day.focus();
 }
 
 /** A click in the calendar: a month back or forward, or a day picked (a day of the next or last month shows that month). */
@@ -460,15 +467,23 @@ function onCalendar(page: RiskPage, target: Element): void {
   repaintCalendar(page, pick, day);
 }
 
-/** Arrow keys walk the days (a week up or down), into the month before or after as they need to. */
+/**
+ * Arrow keys walk the days (a week up or down), into the month before or after as they need to; the day reached takes the Tab stop.
+ * A day gone by is not walked onto. With a modifier held the key is not the calendar's.
+ */
 function onCalendarKey(page: RiskPage, key: KeyboardEvent): boolean {
   const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
   const pick = page.state.reviewPick, from = (key.target as Element).closest<HTMLElement>("[data-rk-calendar] td[data-date]")?.dataset.date;
-  if (!pick || !from || !(key.key in steps)) return false;
+  if (!pick || !from || !(key.key in steps) || key.altKey || key.ctrlKey || key.metaKey || key.shiftKey) return false;
   key.preventDefault();
   const to = stepDay(from, steps[key.key]!);
+  if (pastDay(to.day)) return true;
   const shown = page.body.querySelector<HTMLButtonElement>(`[data-rk-calendar] td[data-date="${CSS.escape(to.day)}"]:not(.mw-calendar__outside) .mw-calendar__day`);
-  if (shown) { shown.focus(); return true; }
+  if (shown) {
+    for (const day of page.body.querySelectorAll<HTMLButtonElement>("[data-rk-calendar] .mw-calendar__day")) day.tabIndex = day === shown ? 0 : -1;
+    shown.focus();
+    return true;
+  }
   Object.assign(pick, { year: to.year, month: to.month });
   repaintCalendar(page, pick, to.day);
   return true;
@@ -514,6 +529,13 @@ export function mountRisk(host: RiskHost): void {
     const target = key.target as HTMLElement;
     if ((key.key === "Enter" || key.key === " ") && target.matches("[data-rk-open], li[data-rk-act]")) { key.preventDefault(); target.click(); return; }
     if (onCalendarKey(page, key)) return;
+    // Enter in the picker's fields submits the picked day and time: the form's default button is its first preset, which it is not.
+    if (key.key === "Enter" && !key.isComposing && target.matches("[data-rk-form=review] input")) {
+      key.preventDefault();
+      const form = target.closest<HTMLFormElement>("form");
+      form?.requestSubmit(form.querySelector<HTMLButtonElement>("button[value=custom]"));
+      return;
+    }
     if (key.key === "Escape" && page.state.pop) {
       // The popover closes and the focus goes back to what opened it.
       key.preventDefault();

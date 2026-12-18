@@ -68,9 +68,11 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await open();
   await stage.waitFor("document.querySelectorAll('[data-risk-row]').length === 3");
 
-  // Nothing on the list is running work, the page has one primary action, and the accepted risk steps back while the others do not.
+  // Nothing on the list is running work: open is not yet handled, mitigating is in hand (the still ring), accepted is held. The page
+  // has one primary action, and the accepted risk steps back while the others do not.
   const spinning = "[...document.querySelectorAll('svg[data-ring-family=running]')].filter(ring => ring.dataset.mwState !== 'doing' && ring.checkVisibility()).length";
   assert.equal(await stage.evaluate(spinning), 0);
+  assert.deepEqual(await stage.evaluate("[...document.querySelectorAll('.rk-group > .rk-h svg[data-mw-state]')].map(ring => ring.dataset.mwState)"), ["idle", "doing", "paused"]);
   assert.equal(await stage.evaluate("[...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility()).length"), 1);
   assert.deepEqual(await stage.evaluate("[...document.querySelectorAll('[data-risk-row]')].map(row => [row.dataset.riskId, row.hasAttribute('data-dimmed')])"),
     [["r-open", false], ["r-mitigating", false], ["r-accepted", true]]);
@@ -87,25 +89,42 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await stage.click("[data-rk-section=review] [data-rk-act=pop]");
   await stage.waitFor("document.querySelector('[data-rk-calendar]')?.checkVisibility()");
   assert.equal(await stage.evaluate("document.querySelectorAll('input[type=date], input[type=time], input[type=datetime-local]').length"), 0);
+  assert.equal(await stage.evaluate("(() => { const pop = document.querySelector('.rk-pop').getBoundingClientRect(), page = document.querySelector('.rk').getBoundingClientRect(); return pop.left >= page.left && pop.right <= page.right; })()"), true,
+    "the picker opens inside the page, nothing of it cut off");
   const today = await stage.evaluate<string>("(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })()");
   const tomorrow = await stage.evaluate<string>("(() => { const d = new Date(); d.setDate(d.getDate() + 1); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })()");
   assert.equal(await stage.evaluate(`[...document.querySelectorAll('[data-rk-calendar] td[data-date]')].every(cell => cell.querySelector('button').disabled === (cell.dataset.date < ${JSON.stringify(today)}))`), true);
   await stage.evaluate("document.querySelector('[data-rk-calendar] .mw-calendar__day[tabindex=\"0\"]').focus()");
   assert.equal(await stage.evaluate("document.activeElement.closest('td').dataset.date"), today);
-  await press("ArrowRight", "ArrowRight", 39);
-  await stage.waitFor(`document.activeElement?.closest('td')?.dataset.date === ${JSON.stringify(tomorrow)}`);
+  const picked = (day: string) => stage.waitFor(`document.querySelector('[data-rk-calendar] td[data-date="${day}"] .mw-calendar__day')?.getAttribute('aria-pressed') === 'true'`);
   await press(" ", "Space", 32);
-  await stage.waitFor(`document.querySelector('[data-rk-calendar] td[data-date="${tomorrow}"] .mw-calendar__day')?.getAttribute('aria-pressed') === 'true'`);
+  await picked(today);
 
-  // A time that is not one is said and nothing is scheduled; a real one schedules the review, shown as waiting, not running.
+  // A time already gone by today, or one that is not a time, is said, and nothing is scheduled; the picker keeps what was picked.
   const typeTime = (value: string) => stage.evaluate(`(() => { const box = document.querySelector('#rk-review-time'); box.value = ${JSON.stringify(value)};
     box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  const unscheduled = async () => {
+    await stage.waitFor("document.activeElement?.id === 'rk-review-time'");
+    assert.ok(await stage.evaluate("document.querySelector('[data-rk-calendar]')?.checkVisibility() && !document.querySelector('[data-rk-section=review] .rk-review')"));
+    await stage.evaluate("document.querySelector('[data-rk-calendar] .mw-calendar__day[tabindex=\"0\"]').focus()");
+  };
+  await typeTime("00:00");
+  await stage.click("[data-rk-form=review] button[value=custom]");
+  await unscheduled();
+  await press("ArrowRight", "ArrowRight", 39);
+  await stage.waitFor(`document.activeElement?.closest('td')?.dataset.date === ${JSON.stringify(tomorrow)}`);
+  assert.equal(await stage.evaluate("document.activeElement.tabIndex"), 0, "the day reached takes the Tab stop");
+  await press(" ", "Space", 32);
+  await picked(tomorrow);
   await typeTime("7pm");
   await stage.click("[data-rk-form=review] button[value=custom]");
-  await stage.waitFor("document.activeElement?.id === 'rk-review-time'");
-  assert.ok(await stage.evaluate("document.querySelector('[data-rk-calendar]')?.checkVisibility()"), "the picker stays open with what was picked");
+  await unscheduled();
+
+  // Enter in the time field schedules the picked day at that time (not the first preset), shown as waiting, not running.
   await typeTime("1430");
-  await stage.click("[data-rk-form=review] button[value=custom]");
+  await stage.evaluate("document.querySelector('#rk-review-time').focus()");
+  await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }, sessionId);
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }, sessionId);
   await stage.waitFor("document.querySelector('[data-rk-section=review] .rk-review [data-mw-state]')?.dataset.mwState === 'ready'");
   assert.match(await stage.evaluate<string>("document.querySelector('.rk-review-at').textContent"), /14:30/u);
   assert.equal(await stage.evaluate(spinning), 0);

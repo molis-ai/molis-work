@@ -260,7 +260,7 @@ export type FrameDown =
   | { type: "frame-assets-result"; id: number; assets?: UiSerializedFrameAsset[]; asset?: UiSerializedFrameAsset | null; block?: UiFrameBlock; error?: string }
   | { type: "project-review-result"; id: number; result?: UiProjectReviewResponse; error?: string; status?: number }
   | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
-  | { type: "setting-saved"; key: string; result: { value: unknown; revision: string; source: import("@molis-ai/molis-work-contracts/platform/settings").SettingSource } | { error: string; callId?: string } }
+  | { type: "setting-saved"; key: string; result: { value: unknown; revision: string; source: import("@molis-ai/molis-work-contracts/platform/settings").SettingSource } | ({ error: string } & Partial<Pick<UiRequestFailure, "callId" | "recovery">>) }
   | { type: "shelf-settings-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }

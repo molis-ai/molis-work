@@ -506,7 +506,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       return true;
     }
     // A direct settings address has already picked a workbench. Its plugin page belongs to that project.
-    if (projectId && settingsRow(section)?.dataset.settingsPluginPage !== undefined) url.searchParams.set("project", projectId);
+    if (!fromPage && projectId && settingsRow(section)?.dataset.settingsPluginPage !== undefined) url.searchParams.set("project", projectId);
     // A page without a row (全部能力, 调用记录) opens under another's row but keeps what it reads itself.
     const page = pathname.replace(/^\/settings\//, "").split("/")[0];
     void globalSettings.loadSection(
@@ -672,7 +672,10 @@ export function showSettingsPanel(body: HTMLElement, pool: HTMLElement | null, n
   const hadPanel = [...body.children].some((child) => child !== node && child.matches("[data-settings-panel]"));
   [...body.children].forEach((child) => {
     if (child === node || child.matches("[data-settings-return-bar]")) return;
-    if (child.matches("[data-work-surface]") && pool) {
+    // A declarative settings form has no page grant or plugin client. Keep its inputs with the cached panel.
+    if (child.querySelector("[data-settings-editor] > iframe[data-plugin-frame]")) {
+      (child as HTMLElement).hidden = true;
+    } else if (child.matches("[data-work-surface]") && pool) {
       (child as HTMLElement).hidden = true;
       pool.append(child);
     } else child.remove();

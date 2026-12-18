@@ -424,7 +424,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 设置页需要额外地址参数时，在该 view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`。外壳转交地址时只保留默认 `project` 和当前导航声明的参数、片段；query 名为 `[A-Za-z0-9_-]{1,32}`，hash 为 `#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}`，各至多 8 项且不重复。`project`、`settings`、`settingsPath`、`embed` 属于外壳，不能声明；非法声明由 SDK 解析拒绝。`plugin`、`q`、`filter`、`format`、`section` 并非通用设置入口控制名，可由自己的设置页显式声明。
 
-[宿主](../../apps/local-host/src/web-catalog-settings.ts)根据 Manifest 发现设置页。核对从设置列表进入和直接打开链接时的 `project`。只需通用设置项时可声明 `settings_entries`。工作台在隔离框里展示表单，按声明的项目、安装实例和设置层级提交变更。表单不加载插件脚本或样式，也不发放页面授权。设置页的组织方式见[设计指南](../design/DESIGN.md#surfaces)。
+[宿主](../../apps/local-host/src/web-catalog-settings.ts)根据 Manifest 发现设置页。从工作台设置目录进入时默认使用当前项目。从设置页内的链接切换项目时，以链接的 `project` 为准，省略它可回到项目选择。工作台所在项目保持不变。只需通用设置项时可声明 `settings_entries`。工作台在隔离框里展示表单，按声明的项目、安装实例和设置层级提交变更。表单不加载插件脚本或样式，也不发放页面授权。切换设置分区会保留表单的未保存输入，离开工作台前参与草稿检查。移除设置入口时一并释放表单。设置页的组织方式见[设计指南](../design/DESIGN.md#surfaces)。
 
 ### 舞台的数据
 

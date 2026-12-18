@@ -264,6 +264,12 @@ export function createPanes(
     if (tab) return tab.kind === "system" ? null : tab.id;
     return pane.id + ":view";
   };
+  // Reparenting with append would reload the form's iframe and erase its unsaved inputs.
+  const moveCover = (parent: HTMLElement, cover: Element) => {
+    if (cover.querySelector("[data-settings-editor]")) {
+      (parent as HTMLElement & { moveBefore(node: Node, before: Node | null): void }).moveBefore(cover, null);
+    } else parent.append(cover);
+  };
   const apply = (opening?: Pane) => {
     if (workspace.applying) {
       workspace.applyQueued = true;
@@ -287,11 +293,11 @@ export function createPanes(
         if (workspace.exclusiveEl) {
           workspace.exclusiveEl.hidden = false;
           [...workspace.exclusiveEl.children].forEach((child) => {
-            if (child !== node) workspace.pool.append(child);
+            if (child !== node) moveCover(workspace.pool, child);
           });
           if (node) {
             // Moving a node drops the focus and the scroll place inside it, so one already here stays where it is.
-            if (node.parentElement !== workspace.exclusiveEl) workspace.exclusiveEl.append(node);
+            if (node.parentElement !== workspace.exclusiveEl) moveCover(workspace.exclusiveEl, node);
             node.hidden = false;
           }
         }
@@ -312,7 +318,7 @@ export function createPanes(
       workspace.root.removeAttribute("data-exclusive");
       if (workspace.exclusiveEl) {
         workspace.exclusiveEl.hidden = true;
-        [...workspace.exclusiveEl.children].forEach((child) => workspace.pool.append(child));
+        [...workspace.exclusiveEl.children].forEach((child) => moveCover(workspace.pool, child));
       }
       // However the cover went away (a tab, the bar, history), its category column goes with it.
       workspace.places.leaveCoverDirectory();

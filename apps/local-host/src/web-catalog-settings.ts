@@ -346,7 +346,7 @@ function settingsEditor(
   if (!common) throw new ActionError("actions.unavailable", "Settings language unavailable", { text_key: "common.error.unavailable" });
   return {
     words: projectTextPacks(common, locale, true, true).map(pack => ({ ...pack,
-      messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => key.startsWith("common.request-client."))) })),
+      messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => key.startsWith("common.request-client.") || key.startsWith("common.recovery."))) })),
     identity: {
       plugin_id: plugin.plugin_id, scope: plugin.scope, project_id: projectId,
       plugin_install_id: plugin.record.install_id, installation_generation: plugin.record.installation_generation,

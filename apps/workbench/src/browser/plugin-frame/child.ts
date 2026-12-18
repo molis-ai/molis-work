@@ -72,6 +72,15 @@ function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStora
   };
 }
 
+function installFrameFailures(copy: (text: string) => Promise<void>) {
+  const view = createUiFailureView({
+    createElement: tag => document.createElement(tag), readText: uiText.text, copy,
+    setTimeout: (callback, ms) => setTimeout(callback, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>),
+  });
+  view.install(document);
+  return view;
+}
+
 /** The opaque child receives public presentation data and one capability port, never owner credentials. */
 export async function startChild(port: MessagePort, config: FrameConfig): Promise<void> {
   hardenFramePort(port);
@@ -93,7 +102,12 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
     if (!scope) throw new Error("Cannot mount plugin document");
     const credentials = installChildInteractionWallet(port, scope, { claimSecret: config.interactionClaimSecret });
-    if (settingsSlot && config.settingsForm) mountSettingsForm(root, config.settingsForm, port, scope, credentials.take);
+    childNavigation(port, scope, config, () => null);
+    if (settingsSlot && config.settingsForm) {
+      childDrafts(port, scope);
+      const view = installFrameFailures(childCopy(port, scope, credentials.take));
+      mountSettingsForm(root, config.settingsForm, port, scope, credentials.take, view.show);
+    }
     const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
     port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
       const message = event.data;
@@ -125,10 +139,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   globalThis.fetch = fetchThroughPort;
   const syncStorage = bindStorage(port, config);
   const call = createUiRequest({ fetch: fetchThroughPort, origin: config.origin, token: () => "", newKey: () => crypto.randomUUID(), readText: uiText.text }, UI_HOST_CLIENT_CODES);
-  const view = createUiFailureView({ createElement: tag => document.createElement(tag), readText: uiText.text,
-    copy: text => copyText(text),
-    setTimeout: (callback, ms) => setTimeout(callback, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
-  view.install(document);
+  const view = installFrameFailures(text => copyText(text));
   globalThis.molisWorkRequest = Object.assign(call, {
     text: view.text,
     show: view.show,

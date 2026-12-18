@@ -517,7 +517,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const flush = () => new Promise<boolean>((resolve, reject) => {
     scope.assertCurrent();
     draftsPrepared = false;
-    if (staticFrame || !childConnected) {
+    if (!childConnected || (staticFrame && !editor)) {
       resolve(false);
       return;
     }
@@ -550,7 +550,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   let childReady = false;
   const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady });
   const drafts = pageDrafts(port, scope, storagePrefix, grant.team_drafts ? body =>
-    molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady);
+    molisWorkRequest(route('/api/host/plugin-page-drafts'), {body, scope, headers: {'x-molis-context-page': grant.page_id}}) : undefined), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady, Boolean(editor));
   const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
   const interactionGate = createFrameInteractionGate({ frame, port, scope });
   const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);

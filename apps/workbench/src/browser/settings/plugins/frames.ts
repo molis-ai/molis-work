@@ -117,7 +117,7 @@ export function install(surfaces: [string, FramePack][], lifecycle: () => Mount)
                 s.own(() => {
                   if (mountedByRoot.get(frameRoot)?.dispose) mountedByRoot.delete(frameRoot);
                 });
-                if (frameRoot.closest("[data-work-surface]")) {
+                if (frameRoot.closest("[data-work-surface]") && !frameRoot.hasAttribute("data-settings-editor")) {
                   s.whenVisible(() => () => {
                     if (!disposed) disposeFrames(container);
                   });

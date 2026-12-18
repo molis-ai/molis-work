@@ -916,6 +916,125 @@ test("a project's settings directory opens and saves its installed form, without
   } finally { await browser.close(); }
 });
 
+test("a local settings form keeps typed changes across the directory and reports them before leaving", sandboxTimeout, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Draft settings");
+  const client = f.host.actionClient(project.reference), caller = sandboxPerson(project.project_id);
+  const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle: partitionSettingsPackage("Hello") }) as { preview_id: string };
+  await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  const browser = await ChromeHarness.start(f.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1280, 900);
+    await page.command("Page.enable");
+    const frame = await settingsFrame(t, browser, page);
+    const pluginId = "c12e38b9-1e8a-468f-8803-e192fc65db15";
+    const menu = '[data-settings-form-owner="' + pluginId + '"]';
+    const editors = "document.querySelectorAll('[data-settings-editor] iframe[data-plugin-frame]')";
+    const appearance = '[data-directory-panel=settings] [data-settings-section=appearance]';
+    const field = "[data-plugin-setting-editor] [name=value]";
+    const value = `document.querySelector('${field}')?.value`;
+    await page.command("Page.navigate", { url: f.origin + "/projects/" + project.project_id + "/?settings=appearance" });
+    await page.wait(`document.querySelector('${menu}')?.checkVisibility()`);
+    await page.click(menu);
+    await frame.waitFor(`${value} === 'Hello'`);
+    const opened = await frame.frameId();
+    await frame.click(field);
+    await page.command("Input.insertText", { text: "保留 <编辑>" });
+    const draft = await frame.evaluate<string>(value);
+    assert.ok(draft.includes("保留 <编辑>"));
+    const flush = () => page.evaluate(`(async () => {
+      const transition = globalThis.molisWorkAccountTransition;
+      try { return await transition.prepare('reload'); } finally { transition.resume(); }
+    })()`);
+    assert.equal(await flush(), true);
+    await frame.waitFor("!document.body.inert");
+    await page.click(appearance);
+    await page.wait("document.querySelector('[data-ui-language-options]')?.checkVisibility()");
+    await page.click("[data-cover-close]");
+    await page.wait("document.body.dataset.desktopSurface !== 'settings'");
+    await page.click("[data-bar-you]");
+    await page.click("#mw-account-menu [data-directory-open=settings]");
+    await page.wait(`document.querySelector('${menu}')?.checkVisibility()`);
+    await page.click(menu);
+    await frame.waitFor(value);
+    assert.equal(await frame.evaluate(value), draft, "closing and reopening settings retains unsaved input");
+    await page.click(appearance);
+    await page.wait("document.querySelector('[data-ui-language-options]')?.checkVisibility()");
+    const language = await page.evaluate<string>("document.documentElement.lang");
+    await page.click('[data-ui-language-options] a[data-ui-language="' + (language === "en" ? "ja" : "en") + '"]');
+    await page.click("dialog[data-page-dialog=confirm][open] button[type=button]");
+    assert.equal(await page.evaluate("document.documentElement.lang"), language);
+    await page.wait("!globalThis.molisWorkAccountTransition.preparing");
+    await page.click(menu);
+    await frame.waitFor(value);
+    assert.equal(await frame.frameId(), opened);
+    assert.equal(await frame.evaluate(value), draft);
+    const side = "document.querySelector('[data-side-panel]').hidden";
+    // The shortcut toggles existing blocks. An empty side has nothing to show.
+    await page.click("[data-side-tool=discussion]");
+    await page.wait("!" + side);
+    await frame.click(field);
+    await frame.waitFor(`document.activeElement.matches('${field}')`);
+    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "\\", code: "Backslash", modifiers: process.platform === "darwin" ? 4 : 2 });
+    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "\\", code: "Backslash" });
+    await page.wait(side);
+    const press = async (key: "Escape" | "Tab") => {
+      for (const type of ["keyDown", "keyUp"]) {
+        await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Tab" ? 9 : 27 });
+      }
+    };
+    const post = Promise.withResolvers<string>();
+    const stop = browser.on("Fetch.requestPaused", event => post.resolve(String(event.requestId)));
+    const apply = "[data-plugin-setting-editor] [type=submit]";
+    await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/settings/plugin-entries/write" }] });
+    try {
+      await frame.click(apply);
+      const requestId = await post.promise;
+      await frame.waitFor(`document.querySelector('${apply}').disabled`);
+      await press("Escape");
+      assert.equal(await page.evaluate("document.body.dataset.desktopSurface"), "settings");
+      const failure = { error: "Reconnect before saving", code: "fixture.offline", recovery: "reconnect",
+        call_id: "a3bb70df-d8df-48a4-8243-7b431fd529cb" };
+      await page.command("Fetch.fulfillRequest", { requestId, responseCode: 503,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(failure)).toString("base64") });
+      const link = "document.querySelector('[data-plugin-setting-editor] output a[data-molis-failure-step=reconnect]')";
+      await frame.waitFor(`${link}?.checkVisibility()`);
+      assert.equal(await frame.evaluate(link + ".getAttribute('href')"), "/settings/connectors");
+      assert.equal(await frame.evaluate(link + ".innerText"), await page.evaluate("globalThis.t.text('common.recovery.reconnect')"));
+      assert.equal(await frame.evaluate(value), draft);
+    } finally {
+      stop();
+      await page.command("Fetch.disable");
+    }
+    await frame.click(apply);
+    const saved = await page.evaluate<string>("globalThis.t.text('workbench.settings.plugin-value-saved')");
+    await frame.waitFor("document.querySelector('[data-plugin-setting-editor] output')?.innerText === " + JSON.stringify(saved));
+    assert.equal(await flush(), false);
+    await frame.click(field);
+    await press("Escape");
+    await press("Tab");
+    await frame.waitFor('document.activeElement.matches("[type=submit]")');
+    await press("Escape");
+    await page.wait("document.body.dataset.desktopSurface !== 'settings'");
+    await page.wait('document.activeElement.matches(".tab-item-trigger[aria-selected=true]") && document.activeElement.checkVisibility()');
+    await page.click("[data-bar-you]");
+    await page.click("#mw-account-menu [data-directory-open=settings]");
+    await page.wait(`document.querySelector('${menu}')?.checkVisibility()`);
+    await page.click(menu);
+    await frame.waitFor(`${value} === ${JSON.stringify(draft)}`);
+    await page.click(appearance);
+    await page.wait("document.querySelector('[data-ui-language-options]')?.checkVisibility()");
+    assert.equal(await page.evaluate(editors + ".length"), 1);
+    assert.equal(await page.evaluate(editors + "[0].checkVisibility()"), false);
+    const disabled = await f.request("/projects/" + project.project_id + "/api/plugin-trust/installed/disable",
+      { method: "POST", body: { plugin_id: pluginId } });
+    assert.equal(disabled.status, 200);
+    await page.wait(`!document.querySelector('${menu}') && ${editors}.length === 0`);
+  } finally { await browser.close(); }
+});
+
 // 44C-01/02 PSD-04 (batch 109-3): two publishers can no longer hold the same plugin id side by side (one installation per plugin in a Home), so
 // what the same-id case proved, settings that one place writes never showing in another, now holds between partitions: one installation runs
 // in two projects, and each project's settings page reads and writes that project's own values, with its own revision, across a restart.

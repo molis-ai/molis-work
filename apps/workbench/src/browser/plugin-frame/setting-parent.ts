@@ -1,3 +1,4 @@
+import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SettingsValues } from "@molis-ai/molis-work-contracts/platform/settings";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SettingsEditor } from "../../settings-editor.js";
@@ -19,8 +20,8 @@ export async function saveSetting(editor: SettingsEditor, message: Submit, scope
       const saved = response.values.find(item => item.key === key);
       if (saved?.state === "ok") return { value: saved.value, source: saved.source, revision: saved.layer_revisions?.[field.layer] ?? saved.revision };
     } catch (error) {
-      const callId = (error as { callId?: string }).callId;
-      return { error: molisWorkRequest.text(error), callId };
+      const { callId, recovery } = error as { callId?: string | null; recovery?: unknown };
+      return { error: molisWorkRequest.text(error), callId, recovery: isActionRecovery(recovery) ? recovery : undefined };
     }
   }
   return { error: t.text("workbench.settings.plugin-value-unavailable") };

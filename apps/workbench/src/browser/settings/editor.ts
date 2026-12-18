@@ -1,6 +1,5 @@
-import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
-import { childCopy } from "../plugin-frame/clipboard.js";
-import { t, escapeHtml, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { UiFailureView } from "@molis-ai/molis-work-contracts/platform/ui";
+import { escapeHtml, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SettingsEditor } from "../../settings-editor.js";
 import type { FrameDown, FrameScope, FrameUp } from "../plugin-frame/types.js";
 import type { TakeInteractionCredential } from "../plugin-frame/interaction-credential.js";
@@ -30,11 +29,9 @@ function settingRow({ title, key, hint, field }: Entry, form: Form) {
   })}</form>`;
 }
 
-export function mountSettingsForm(root: HTMLElement, data: Form, port: MessagePort, scope: FrameScope, take: TakeInteractionCredential) {
+export function mountSettingsForm(root: HTMLElement, data: Form, port: MessagePort, scope: FrameScope,
+  take: TakeInteractionCredential, show: UiFailureView["show"]) {
   root.innerHTML = renderSettingsSection({ title: data.title, body: data.rows.map(entry => settingRow(entry, data)).join(""), className: "settings-section" });
-  const failures = createUiFailureView({ createElement: tag => document.createElement(tag), readText: t.text,
-    copy: childCopy(port, scope, take), setTimeout, clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
-  failures.install(document);
   const pending = new Map<string, (reply: Saved) => void>();
   scope.listen(port, "message", event => {
     const message = (event as MessageEvent<FrameDown>).data;
@@ -46,7 +43,7 @@ export function mountSettingsForm(root: HTMLElement, data: Form, port: MessagePo
   scope.listen(root, "submit", event => {
     event.preventDefault();
     if (!(event.target instanceof HTMLFormElement)) return;
-    void submitSetting(event.target, data, failures.show, change => new Promise(resolve => {
+    void submitSetting(event.target, data, show, change => new Promise(resolve => {
       pending.set(change.key, resolve);
       port.postMessage({ type: "setting-submit", ...change, credential: take() } satisfies FrameUp);
     }));
@@ -69,7 +66,7 @@ export async function submitSetting(form: HTMLFormElement, data: Pick<Form, "sou
           ? JSON.parse(field.dataset.original)
           : submitted;
     const saved = await save({ key: form.dataset.pluginSettingKey!, revision: form.dataset.pluginSettingRevision!, value });
-    if ("error" in saved) { show(output, Object.assign(new Error(saved.error), { callId: saved.callId })); return; }
+    if ("error" in saved) { show(output, Object.assign(new Error(saved.error), { callId: saved.callId, recovery: saved.recovery })); return; }
     form.dataset.pluginSettingRevision = saved.revision;
     form.querySelector("[data-plugin-setting-source]")!.textContent = data.sources[saved.source];
     const unchanged = (field.type === "checkbox" ? (field as HTMLInputElement).checked : field.value) === submitted;

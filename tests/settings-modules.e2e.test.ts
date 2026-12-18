@@ -214,6 +214,40 @@ test("an idle settings overview needs neither a plugin module nor a grant, then 
   } finally { await browser.close(); }
 });
 
+test("a plugin page can change the selected settings project inside the workbench", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const owner = builtinPluginUuid("coding");
+  const first = await home.createProject("Violet", [owner]);
+  const other = await home.createProject("Marigold", [owner]);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const surface = `[data-settings-surface="${owner}"]`;
+    const frame = await pluginFrameBrowser(t, driver, owner, undefined, surface + " iframe[data-plugin-frame]");
+    const projectLine = "document.querySelector('[data-coding-project-line]')?.innerText";
+    // The link replaces its own frame. Wait for the destination, since the source document is gone after release.
+    const follow = async (selector: string) => {
+      const point = { ...await frame.point(selector), button: "left", clickCount: 1 };
+      await page.command("Input.dispatchMouseEvent", { type: "mousePressed", ...point });
+      await page.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...point });
+    };
+    const settings = "/settings/" + owner;
+    const prefix = "/projects/" + first.project_id + "/";
+    await page.command("Page.navigate", { url: home.origin + prefix + "?settingsPath=" + encodeURIComponent(settings) });
+    await frame.waitFor(`${projectLine}?.includes("Violet")`);
+    await follow(`[data-coding-mcp-settings] a[href="${settings}"]`);
+    const choice = `a[href="${settings}?project=${encodeURIComponent(other.project_id)}"]`;
+    await frame.waitFor(`document.querySelector('${choice}')?.checkVisibility()`);
+    await follow(choice);
+    await frame.waitFor(`${projectLine}?.includes("Marigold")`);
+    assert.equal(await page.evaluate("location.pathname"), prefix);
+  } finally { await browser.close(); }
+});
+
 test("RAC-763 RAC-768 Shelf settings load their sheet only in their frame, directly and in a project", async t => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
   const home = await openTestHome(t);

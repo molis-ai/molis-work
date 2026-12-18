@@ -572,6 +572,15 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; transition-delay: 0ms; }
   ${ASSIST} .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
   ${ASSIST} .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
+  /* Copy and 「…」 under a reply, side by side; the menu opens under its key (63-2b: 存成一道题). */
+  ${ASSIST} .assistant-reply-keys { display: flex; gap: 4px; align-self: flex-start; margin: -6px 0 0 -6px; }
+  ${ASSIST} .assistant-reply-keys .assistant-copy { margin: 0; }
+  ${ASSIST} .assistant-reply-more { position: relative; display: inline-flex; }
+  ${ASSIST} .assistant-reply-more:has([aria-expanded=true]) .assistant-copy { opacity: 1; }
+  ${ASSIST} .assistant-reply-menu { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; display: grid; min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--paper); box-shadow: var(--shadow-pop, 0 8px 24px rgb(0 0 0 / .14)); }
+  ${ASSIST} .assistant-reply-menu[hidden] { display: none; }
+  ${ASSIST} .assistant-reply-menu button { min-height: 32px; padding: 0 10px; border: 0; border-radius: var(--r-row); background: none; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  ${ASSIST} .assistant-reply-menu button:is(:hover, :focus-visible) { background: var(--nav-hover); }
   @media (hover: none) { ${ASSIST} .assistant-copy { opacity: 1; } }
   /* A later round opens with when it began. */
   ${ASSIST} .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }

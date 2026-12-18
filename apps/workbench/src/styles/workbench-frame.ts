@@ -111,6 +111,8 @@ ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);l
 ${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
 /* Settings have their own list in the same place, in the same quiet words. */
 ${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
+/* The list is as long as its rows and the column scrolls it: the panel's own clip would cut the last rows off a short window. */
+${PAGE} .settings-directory>.desktop-directory-panel{flex:none;overflow:visible}
 ${PAGE} .settings-directory .settings-scope-switch{margin:0 0 8px -8px;width:calc(100% + 8px)}
 ${PAGE} .settings-directory .settings-nav-filter{margin-left:-8px;padding:0 0 6px}
 ${PAGE} .settings-directory .settings-directory-nav{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin:0;overflow:visible}

@@ -165,5 +165,11 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]): 
  */
 export function preinstalledReplacement(current: PluginInstanceRecord, manifest: PluginManifest, packageDigest: string, entrypoint: string, at: string): PluginInstanceRecord {
   return { ...current, publisher_id: manifest.publisher?.publisher_id ?? "", package_digest: packageDigest, manifest_digest: pluginManifestDigest(manifest),
-    selected_entrypoint: entrypoint, grants: installationGrants(manifest), updated_at: at };
+    selected_entrypoint: entrypoint, grants: installationGrants(manifest), updated_at: at, package_source: "release" };
+}
+
+/** A record with its `package_source` as the package it now runs: `release` for the release's listed package, none for any other. */
+export function withPackageSource(record: PluginInstanceRecord, listed: boolean): PluginInstanceRecord {
+  const { package_source: _previous, ...rest } = record;
+  return listed ? { ...rest, package_source: "release" } : rest;
 }

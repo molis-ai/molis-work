@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginOwners } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest, type PluginOwners } from "@molis-ai/molis-work-plugin-runtime";
 
 /** The package digest a test's release lists for a UUID when the definition given carries none: fixed, so a copy matches it too. */
 export const listedDigest = (pluginId: string): string => createHash("sha256").update(`listed:${pluginId}`).digest("hex");
@@ -14,19 +14,25 @@ export function listedPackage<Definition extends PluginDefinition>(definition: D
 }
 
 /**
- * What a test's Host build owns: a release list of preinstalled packages, one per definition given (its UUID and package digest, as
- * `listedPackage` marks it), and the platform's own ids named. Nothing a definition says about itself makes it listed. `list` adds one
- * later, as a release ships another package; `unlist` takes one out, as a release that no longer ships it.
+ * What a test's Host build owns: a release list of preinstalled packages, one per definition given (its UUID, its package digest as
+ * `listedPackage` marks it, and its Manifest), and the platform's own ids named. Nothing a definition says about itself makes it listed.
+ * `list` adds one later, as a release ships another package; `unlist` takes one out, as a release that no longer ships it.
  */
 export function ownersOf(definitions: readonly Pick<PluginDefinition, "manifest" | "package_digest">[] = [], options: { ids?: Iterable<string>; ruleKeys?: ReadonlyMap<string, string>; textPrefixes?: ReadonlyMap<string, string | null> } = {}): PluginOwners & { readonly ids: Set<string>; list(definition: Pick<PluginDefinition, "manifest" | "package_digest">): void; unlist(pluginId: string): void } {
-  const packages = new Map<string, string>(), ids = new Set<string>(options.ids ?? []);
+  const packages = new Map<string, { readonly digest: string; readonly manifest: PluginDefinition["manifest"] }>(), ids = new Set<string>(options.ids ?? []);
   const list = (definition: Pick<PluginDefinition, "manifest" | "package_digest">) => {
-    packages.set(definition.manifest.plugin_uuid, definition.package_digest ?? listedDigest(definition.manifest.plugin_uuid));
+    packages.set(definition.manifest.plugin_uuid, { digest: definition.package_digest ?? listedDigest(definition.manifest.plugin_uuid), manifest: definition.manifest });
   };
   definitions.forEach(list);
   return {
     ids,
-    preinstalled: { has: pluginId => packages.has(pluginId), matches: (pluginId, digest) => packages.get(pluginId) === digest },
+    preinstalled: {
+      has: pluginId => packages.has(pluginId),
+      matches: (pluginId, digest, manifestDigest) => {
+        const listed = packages.get(pluginId);
+        return listed?.digest === digest && pluginManifestDigest(listed.manifest) === manifestDigest;
+      },
+    },
     ruleKeyOwners: () => options.ruleKeys ?? new Map(),
     textPrefixOwners: () => options.textPrefixes ?? new Map(),
     list,

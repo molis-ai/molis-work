@@ -140,8 +140,8 @@ test("129-6 a person's install of a listed package holds what the person gave; t
   });
 
 // Every permission without asking is for the package the release lists for its UUID. Another package of that UUID is not the release's,
-// whoever made its definition (S-34, S-75): it is refused, with grants or without, and the supervisor records nothing.
-test("129-6 another package of a preinstalled UUID is never installed, by the release or the person, and the supervisor records nothing",
+// whoever made its definition (S-34, S-75): it is refused, with grants or without, and the Runtime keeps no record of it.
+test("129-6 another package of a preinstalled UUID is never installed, by the release or the person, and the Runtime keeps no record of it",
   () => {
     const listed = listedBuild([CORE, EXTRA], "a"), other = { ...listed, package_digest: "f".repeat(64) };
     const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: ownersOf([listed]) });

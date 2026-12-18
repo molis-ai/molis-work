@@ -488,8 +488,9 @@ export class PluginInstallService {
   }
 
   /**
-   * An installed code package's saved package is read again for each listing, so one that can no longer be read (`plugin.package_invalid`) is
-   * shown with that recovery code instead of its permissions.
+   * An installed code package's package is read again for each listing, the one way (`installedPackage`), so one that can no longer be read
+   * (`plugin.package_invalid`, `plugin.package_missing`) or that the release no longer ships (`plugin.package_withdrawn`) is shown with that
+   * recovery code instead of its permissions.
    */
   private views(entries: InstalledPluginEntry[], locale?: string): PluginInstalledView[] {
     const targetLocale = locale ?? activeLocale();
@@ -500,7 +501,7 @@ export class PluginInstallService {
         return { ...entry, localePacks: registeredInstallationText(record), iconDataUris: build ? preinstalledIcons(build) : undefined };
       }
       try {
-        const { localePacks, iconDataUris } = this.ports.packages.load(record.plugin_id, record.package_digest).packaged;
+        const { localePacks, iconDataUris } = this.ports.packages.installed(record).packaged;
         return { ...entry, localePacks, iconDataUris };
       } catch (error) {
         if (!manifest || declaresOnly(manifest)) return entry;

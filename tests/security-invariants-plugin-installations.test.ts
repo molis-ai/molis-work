@@ -33,6 +33,9 @@ import m_route_grants_test from "node:test";
 import type { PluginDefinition as m_route_grants_PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { partitionInstallation as m_route_grants_partitionInstallation, serveHomeRuntime as m_route_grants_serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { preinstalled, preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
+import { preinstallPlan as m_reconcile_plan } from "@molis-ai/molis-work-app-local-host";
+import { pluginManifestDigest as m_reconcile_digest, UNINSTALL_PENDING as m_reconcile_pending } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginInstanceRecord as m_reconcile_Record } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonly permissionService?: true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "plugin-installations-")), file = join(directory, "project.db");
@@ -290,3 +293,28 @@ for (const scope of ["personal", "project"] as const) {
   });
 }
 }
+
+// 129-6 ②: reconciling the release's list with a Home's install table, worked out from the list and the rows alone (`preinstallPlan`).
+const m_reconcile_manifest = (plugin_uuid: string): PluginManifest => ({ plugin_uuid, name: "Listed", entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } });
+const m_reconcile_entry = (plugin_uuid: string, digest: string) => ({ plugin_uuid, package_digest: digest.repeat(64), manifest: m_reconcile_manifest(plugin_uuid),
+  manifest_digest: m_reconcile_digest(m_reconcile_manifest(plugin_uuid)) });
+const m_reconcile_row = (plugin_id: string, extra: Partial<m_reconcile_Record> = {}): m_reconcile_Record => ({
+  install_id: plugin_id, installation_generation: "g", plugin_id, publisher_id: "", manifest_digest: m_reconcile_digest(m_reconcile_manifest(plugin_id)), deployment: "local",
+  selected_entrypoint: "./index.mjs", grants: [], execution: "sandbox", state: "installed", recovery_count: 0, last_error_code: null,
+  installed_at: "2026-12-18T00:00:00.000Z", updated_at: "2026-12-18T00:00:00.000Z", uninstalled_at: null, retain_private_data: true, package_source: "release", ...extra,
+});
+const m_reconcile_kinds = (steps: ReturnType<typeof m_reconcile_plan>) => steps.map(step => [step.kind, "entry" in step ? step.entry.plugin_uuid : step.record.plugin_id]);
+const m_reconcile_A = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a01", m_reconcile_B = "1d2c7a52-4ab6-4b8b-9a4f-0d7c1f6f0a02";
+
+test("129-6 S-34 what the person uninstalled stays uninstalled across releases, an unfinished uninstall included", () => {
+  const list = [m_reconcile_entry(m_reconcile_A, "a"), m_reconcile_entry(m_reconcile_B, "b")];
+  const rows = [m_reconcile_row(m_reconcile_A, { state: "uninstalled", package_digest: "0".repeat(64) }),
+    m_reconcile_row(m_reconcile_B, { state: "uninstalled", last_error_code: m_reconcile_pending })];
+  assert.deepEqual(m_reconcile_kinds(m_reconcile_plan(list, rows)), [["uninstalled", m_reconcile_A], ["uninstalled", m_reconcile_B]]);
+});
+
+test("129-6 S-75 a package on a UUID a later release ships, which no release's list installed, is someone else's: it is never replaced", () => {
+  const steps = m_reconcile_plan([m_reconcile_entry(m_reconcile_A, "a")], [m_reconcile_row(m_reconcile_A, { package_digest: "f".repeat(64), package_source: undefined })]);
+  assert.deepEqual(m_reconcile_kinds(steps), [["conflict", m_reconcile_A]]);
+});

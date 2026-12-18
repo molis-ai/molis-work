@@ -62,7 +62,7 @@ test("RAC-741 S-80 runtime.scope home never runs in the Host's process, a preins
   // 129-6 ②: the release's own package of a personal-space plugin runs in the extension process like any other; nothing runs it in the Host.
   const listed = listedPackage(definition(manifest({ scope: "home" }))), owners = ownersOf([listed]);
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners }).install({ definition: { ...listed, execution: "host" }, deployment: "local", grants: [] }),
-    (error: unknown) => error instanceof ActionError && (error.code === "plugin.in_process_denied" || error.code === "plugin.id_namespace_conflict"));
+    code("plugin.in_process_denied"));
   assert.equal(new PluginRuntime(undefined, undefined, { owners }).installPreinstalled(listed).install.state, "installed");
   // A project plugin is not asked: it writes no runtime.
   assert.equal(runtimeOf().install({ definition: definition(manifest(undefined)), deployment: "local", grants: [] }).install.state, "installed");
@@ -74,10 +74,9 @@ test("RAC-960 S-34 a sandboxed package may write runtime.scope home; on a preins
   const listed = listedPackage(sandboxed(manifest({ scope: "home" }))), owners = ownersOf([listed]);
   assert.equal(new PluginRuntime(undefined, undefined, { owners }).installPreinstalled(listed).install.package_digest, listed.package_digest);
   // Another package of the UUID, or the listed digest claimed in the Host's process, is not the release's (S-34), leaving no record.
-  for (const other of [{ ...listed, package_digest: "0".repeat(64) }, { ...listed, execution: undefined }] as PluginDefinition[]) {
+  for (const [other, refusal] of [[{ ...listed, package_digest: "0".repeat(64) }, "plugin.id_namespace_conflict"], [{ ...listed, execution: undefined }, "plugin.in_process_denied"]] as [PluginDefinition, string][]) {
     const runtime = new PluginRuntime(undefined, undefined, { owners });
-    assert.throws(() => runtime.install({ definition: other, deployment: "local", grants: [] }),
-      (error: unknown) => error instanceof ActionError && (error.code === "plugin.id_namespace_conflict" || error.code === "plugin.in_process_denied"));
+    assert.throws(() => runtime.install({ definition: other, deployment: "local", grants: [] }), code(refusal));
     assert.throws(() => runtime.installPreinstalled(other), code("plugin.id_namespace_conflict"));
     assert.deepEqual(runtime.list(), []);
   }

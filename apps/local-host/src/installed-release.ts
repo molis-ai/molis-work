@@ -7,7 +7,7 @@ import type { PluginAgentBody, PluginInstanceRecord, PluginManifest } from '@mol
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { UNINSTALL_PENDING, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import type { ContentPackage } from '@molis-ai/molis-work-plugin-sdk';
-import { PREINSTALLED_PACKAGES } from './preinstalled-packages.js';
+import { isPreinstalledRecord } from './preinstalled-packages.js';
 
 /** Trusted Host completion inside the existing install/upgrade compensation window. */
 export interface InstalledPackageControl {
@@ -60,9 +60,8 @@ export const hasPackage = (record: { readonly package_digest?: string } | null |
  * installation answers no here and keeps those paths of the application's own plugins; a withdrawn one (its package no longer listed)
  * answers yes, and reads as a stored package that is missing.
  */
-export function hasStoredPackage(record: { readonly plugin_id?: string; readonly package_digest?: string } | null | undefined): record is { readonly package_digest: string } {
-  if (typeof record?.package_digest !== 'string' || record.package_digest.length === 0) return false;
-  return record.plugin_id === undefined || !PREINSTALLED_PACKAGES.matches(record.plugin_id, record.package_digest);
+export function hasStoredPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): record is Pick<PluginInstanceRecord, 'plugin_id' | 'manifest_digest'> & { readonly package_digest: string } {
+  return hasPackage(record) && !isPreinstalledRecord(record);
 }
 
 /** R8, C-09: a withdrawn or quarantined installation cannot be reached through an old partition membership. */

@@ -9,7 +9,7 @@ import { isCodePackage, isContentPackage, readKeptPackage, type KeptPackage } fr
 import type { InstalledRelease } from './installed-release.js';
 import { pluginInstallRecords } from './plugin-install-records.js';
 import { withReadOnlyHomePluginStore } from './home-plugin-store.js';
-import { preinstalledEntryOf, preinstalledFile, preinstalledRelease } from './preinstalled-packages.js';
+import { preinstalledEntryOf, preinstalledFile, preinstalledPackageOf, preinstalledRelease } from './preinstalled-packages.js';
 
 export const BUNDLE_FILE = 'bundle.json';
 type StoredPackageIdentity = Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'>;
@@ -59,27 +59,22 @@ function frozen<T>(value: T): T {
   return value;
 }
 
-/** Whether a Home's store has ever kept a package of this UUID (`plugin-packages/<uuid>/`): only an install from a package file writes one. */
-export function keepsPackagesOf(home: string, pluginId: string): boolean {
-  if (!isPluginUuid(pluginId)) return false;
-  return lstatSync(join(resolveHomeDirectory(home), 'plugin-packages', pluginId), { throwIfNoEntry: false })?.isDirectory() === true;
-}
-
 const listedRefusal = () => pluginErrors.package_invalid('A preinstalled package is part of the application', { key: 'workbench.plugin-package.error.built-in' });
 
 /**
- * The package an installation runs, found the one way (129-6): a (UUID, digest) the release lists is read from the application's folder
- * (`preinstalledRelease`); any other is the Home's stored package. A row whose package is in neither fails its plugin alone: when the Home
- * never kept a package of that UUID, the release that brought it no longer ships it (`plugin.package_withdrawn`), and its data stays until
- * the person uninstalls it. Without a Home (a standalone library) only the application's folder is read.
+ * The package an installation runs, found the one way (129-6): a row running a package the release lists is read from the application's
+ * folder (`preinstalledRelease`); any other from the Home's store. A row whose package is in neither fails its plugin alone: a row the
+ * release's list installed (`package_source: "release"`) whose package this release no longer lists is withdrawn
+ * (`plugin.package_withdrawn`), and its data stays until the person uninstalls it; a Home package that is gone is missing
+ * (`plugin.package_missing`). Without a Home (a standalone library) only the application's folder is read.
  */
-export function installedPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'>, options: { readonly home?: string } = {}): InstalledRelease {
+export function installedPackage(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>, options: { readonly home?: string } = {}): InstalledRelease {
   const entry = preinstalledEntryOf(record);
   if (entry) return preinstalledRelease(entry);
-  if (!record.package_digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
-  if (options.home === undefined || !keepsPackagesOf(options.home, record.plugin_id)) {
+  if (record.package_digest && record.package_source === 'release') {
     throw pluginErrors.package_withdrawn('The release no longer ships this package', { key: 'workbench.plugin-package.error.withdrawn' });
   }
+  if (!record.package_digest || options.home === undefined) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
   return new PluginPackageStore(options.home).load(record.plugin_id, record.package_digest);
 }
 
@@ -117,7 +112,7 @@ export class PluginPackageStore {
   /** Never a listed package: the application's folder is not written, and nothing of it is copied into a Home. */
   save(bundle: PluginPackageBundle, pkg: KeptPackage): InstalledRelease {
     const digest = pluginPackageDigest(bundle.payload), id = pkg.manifest.plugin_uuid;
-    if (preinstalledEntryOf({ plugin_id: id, package_digest: digest })) throw listedRefusal();
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     mkdirSync(this.home, { recursive: true, mode: 0o700 });
     const directory = this.directory(id, digest);
     const fresh = !lstatSync(directory, { throwIfNoEntry: false });
@@ -133,7 +128,7 @@ export class PluginPackageStore {
   }
 
   discard(id: string, digest: string): void {
-    if (preinstalledEntryOf({ plugin_id: id, package_digest: digest })) throw listedRefusal();
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     const directory = this.directory(id, digest);
     checkedPackages.delete(join(directory, BUNDLE_FILE));
     rmSync(directory, { recursive: true, force: true });
@@ -181,7 +176,7 @@ export class PluginPackageStore {
 
   load(id: string, digest = this.record(id)?.package_digest): InstalledRelease {
     if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
-    const entry = preinstalledEntryOf({ plugin_id: id, package_digest: digest });
+    const entry = preinstalledPackageOf(id, digest);
     if (entry) return preinstalledRelease(entry);
     const { pkg, directory, publishedAt } = this.read(id, digest);
     return packagedRelease(pkg, directory, publishedAt, digest);
@@ -193,7 +188,12 @@ export class PluginPackageStore {
   }
 
   packageForControl(record: PluginInstanceRecord | undefined): InstalledRelease | undefined {
-    return record?.package_digest ? installedPackage(record, { home: this.home }) : undefined;
+    return record?.package_digest ? this.installed(record) : undefined;
+  }
+
+  /** The package an installation of this Home runs, found the one way (`installedPackage`). */
+  installed(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>): InstalledRelease {
+    return installedPackage(record, { home: this.home });
   }
 
   /** Public declarations and words come from the same verified package, even before its activation exists. */
@@ -225,14 +225,14 @@ export class PluginPackageStore {
 
   keptText(id: string, digest: string | undefined): string {
     if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
-    if (preinstalledEntryOf({ plugin_id: id, package_digest: digest })) throw listedRefusal();
+    if (preinstalledPackageOf(id, digest)) throw listedRefusal();
     return JSON.stringify(this.read(id, digest).bundle);
   }
 
   skillResource(pluginId: string, skillId: string, resourcePath: string): Uint8Array {
     const digest = this.record(pluginId)?.package_digest;
     if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
-    const entry = preinstalledEntryOf({ plugin_id: pluginId, package_digest: digest });
+    const entry = preinstalledPackageOf(pluginId, digest);
     if (entry) {
       if (!entry.manifest.methods?.some(skill => skill.skill_id === skillId && skill.resources?.some(resource => resource.path === resourcePath))) {
         throw pluginErrors.package_invalid("Skill resource is not declared", { key: "common.error.invalid" });

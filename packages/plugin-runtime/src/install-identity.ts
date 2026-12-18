@@ -3,13 +3,14 @@ import type { PluginDefinition, PluginInstanceRecord, PluginManifest } from "@mo
 import type { PluginConsentGrant } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertConsentsDeclared } from "./consent-rules.js";
+import { pluginManifestDigest } from "./identity.js";
 import { definitionOrigin } from "./platform-definitions.js";
 
 // Who an install may say it is (S-75, batch 113 X-1a). A plugin is its `plugin_uuid` (W1-c): a UUID has no dotted path, so no id sits
 // under another and only an exact match collides. There are no trust tiers: the one question is whether the code is the owner of what
-// it names. A UUID the release preinstalls runs only the package the release's list names for it (129-6, S-34): a (UUID, package digest)
-// pair from the application's own list, run in the extension process, never anything a Manifest, a package, a caller's input or a stored
-// record says. The platform's own ids are no plugin's.
+// it names. A UUID the release preinstalls runs only the package the release's list names for it (129-6, S-34): its UUID, package digest
+// and Manifest digest from the application's own list, run in the extension process, never anything a Manifest, a package, a caller's
+// input or a stored record says. The platform's own ids are no plugin's.
 
 /**
  * What the Host's build owns. A Runtime is always given one (a Host shipping no plugin gives empty ones). It is a construction option of
@@ -19,7 +20,7 @@ export interface PluginOwners {
   /** The ids of the platform's own parts (its surfaces, Shelf, system Skill packs): no plugin's, whatever it carries. */
   readonly ids: ReadonlySet<string>;
   /** The release's list of preinstalled packages (129-6): a UUID it names runs only its listed package, in the extension process. */
-  readonly preinstalled: ReleasePackages;
+  readonly preinstalled: PreinstalledPackages;
   /** Each default-rule key the Host's build declares, with the `plugin_uuid` (or Host provider) that declares it. */
   ruleKeyOwners(): ReadonlyMap<string, string>;
   /** Each word prefix the platform keys its own words with, with the `plugin_uuid` of the surface that owns it, or `null` for the platform's shared words. */
@@ -45,13 +46,24 @@ export interface ReleasePackages {
   matches(pluginId: string, digest: string): boolean;
 }
 
+/** The release's list of preinstalled packages (`PluginOwners.preinstalled`, 129-6): by UUID, package digest and Manifest digest. */
+export interface PreinstalledPackages {
+  /** Whether the release preinstalls a package with this UUID. */
+  has(pluginId: string): boolean;
+  /** Whether the release lists this package for this UUID: these package bytes, declared by this Manifest (`pluginManifestDigest`). */
+  matches(pluginId: string, packageDigest: string, manifestDigest: string): boolean;
+}
+
 /** No package of the release (a Runtime that installs no bundled package). */
 const NO_RELEASE_PACKAGES: ReleasePackages = { has: () => false, matches: () => false };
 
-/** Whether a definition is the package the release's list names for its UUID, run in the extension process (129-6, S-34). */
+/**
+ * Whether a definition is the package the release's list names for its UUID, run in the extension process (129-6, S-34): its UUID,
+ * package digest and Manifest are the list's, so no copy pairs a listed digest with another Manifest.
+ */
 export const isListedDefinition = (owners: Pick<PluginOwners, "preinstalled">, definition: PluginDefinition): boolean =>
-  definition.execution === "sandbox" && definition.package_digest !== undefined
-  && owners.preinstalled.matches(definition.manifest.plugin_uuid, definition.package_digest);
+  definition.execution === "sandbox" && definition.package_digest !== undefined && owners.preinstalled.has(definition.manifest.plugin_uuid)
+  && owners.preinstalled.matches(definition.manifest.plugin_uuid, definition.package_digest, pluginManifestDigest(definition.manifest));
 
 /**
  * Checks who an install says it is (S-75.2, S-reserved-host-prefix). A UUID

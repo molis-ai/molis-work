@@ -1,16 +1,20 @@
-import type { PluginDefinition, PluginLifecycleReceipt } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginLifecycleReceipt, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginManifestDigest, PluginRuntime, preinstallConsents, type PluginConsentLedger, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { HOST_CODE_OWNERS, PREINSTALLED_LIST, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 
 /**
  * A test's stand-in for a plugin the release preinstalls (129-6 ②). The Runtime asks only who a definition is: the package the release's
- * list names for its UUID, run in the extension process. `preinstalled` marks the very definition object so (its code still runs in this
- * process, as the test wrote it), so whatever the test keyed by that object stays the same; a frozen one is copied, so use what it answers.
+ * list names for its UUID (its bytes and its Manifest), run in the extension process. `preinstalled` marks the very definition object so
+ * (its code still runs in this process, as the test wrote it), so whatever the test keyed by that object stays the same; a frozen one is
+ * copied, so use what it answers. A stand-in whose Manifest is not the one listed is listed in its place in this test process, as a
+ * release that shipped it would list it (the list is read once per process): a later stand-in of the same UUID takes its place again.
  * A definition whose UUID the release does not preinstall is left as it is: it installs like any other plugin.
  */
 export function preinstalled<Definition extends PluginDefinition>(definition: Definition): Definition {
-  const listed = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === definition.manifest.plugin_uuid);
+  const listed = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === definition.manifest.plugin_uuid) as { manifest: PluginManifest; manifest_digest: string; readonly package_digest: string } | undefined;
   if (!listed) return definition;
+  const manifestDigest = pluginManifestDigest(definition.manifest);
+  if (manifestDigest !== listed.manifest_digest) Object.assign(listed, { manifest: definition.manifest, manifest_digest: manifestDigest });
   const marks = { execution: "sandbox", package_digest: listed.package_digest } as const;
   return Object.isExtensible(definition) ? Object.assign(definition, marks) : { ...definition, ...marks };
 }

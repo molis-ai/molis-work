@@ -22,6 +22,7 @@ import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/mol
 import { recordBuildMemberPermissions } from "../apps/local-host/dist/permission-host.js";
 import { projectMembership } from "../apps/local-host/dist/project-action-availability.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { inPluginChangeRound, pluginChanged } from "../apps/local-host/dist/plugin-manifest-changes.js";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
@@ -384,10 +385,11 @@ for (const changed of ["membership reversed", "uninstalled", "reinstalled"] as c
 test("SPC-C08 a blocked plugin stays unavailable and is reported without failing the project page", async t => {
   // The release's list as this process read it: Schedule's package, here declaring a capability nothing provides (before the Home opens,
   // so its installation is reconciled with this Manifest).
-  const entry = PREINSTALLED_LIST.find(item => item.plugin_uuid === SCHEDULE_PLUGIN_ID)! as { manifest: PluginManifest };
-  const original = entry.manifest;
-  entry.manifest = { ...original, requires: [{ capability_id: "test.missing.provider", reason: "Missing test dependency" }] };
-  t.after(() => { entry.manifest = original; });
+  const entry = PREINSTALLED_LIST.find(item => item.plugin_uuid === SCHEDULE_PLUGIN_ID)! as { manifest: PluginManifest; manifest_digest: string };
+  const original = { manifest: entry.manifest, manifest_digest: entry.manifest_digest };
+  entry.manifest = { ...original.manifest, requires: [{ capability_id: "test.missing.provider", reason: "Missing test dependency" }] };
+  entry.manifest_digest = pluginManifestDigest(entry.manifest);
+  t.after(() => { Object.assign(entry, original); });
   beforeStart(t, schedule, () => { assert.fail("an unresolved dependency must prevent activation"); });
   const f = await projectRefreshFixture(t, "Blocked dependency");
   await f.setMember(builtinPluginUuid("schedule"), false);

@@ -6,7 +6,7 @@ import { lifecycleGuarded, type LifecycleGuardedRepository } from "./lifecycle-m
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertPresentationAdmitted, installationGrants, normalizeGrants, prepareInstallationData, preinstalledReplacement, assertStartable, replacementRecord, type PresentationAdmission } from "./install-rules.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertPresentationAdmitted, installationGrants, normalizeGrants, prepareInstallationData, preinstalledReplacement, assertStartable, replacementRecord, withPackageSource, type PresentationAdmission } from "./install-rules.js";
 import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, isListedDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 import { preinstallConsents } from "./consent-rules.js";
 import { InstallLocks } from "./install-locks.js";
@@ -173,7 +173,7 @@ export class PluginRuntime implements PluginRuntimeApi {
           install_id: installId, installation_generation: randomUUID(), plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher?.publisher_id ?? "",
           package_digest: definition.package_digest!, manifest_digest: digest, deployment: "local", selected_entrypoint: selectedEntrypoint(manifest, "local"),
           grants: installationGrants(manifest), execution: "sandbox", state: "installed", recovery_count: 0, last_error_code: null,
-          installed_at: now, updated_at: now, uninstalled_at: null, retain_private_data: true,
+          installed_at: now, updated_at: now, uninstalled_at: null, retain_private_data: true, package_source: "release",
         }, manifest);
     this.repository.saveFrom(current, record, manifest);
     recordInstallConsents(this.options.consents, record, "host_build", preinstallConsents(manifest, id => this.options.owners.preinstalled.has(id)), now);
@@ -234,6 +234,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       // it again only by declaring owner files.
       ...manifest.owner_files !== undefined || (current?.state === "uninstalled" && current.retain_private_data && current.holds_owner_files === true)
         ? { holds_owner_files: true } : {},
+      ...isListedDefinition(this.options.owners, input.definition) ? { package_source: "release" as const } : {},
     };
     this.repository.saveFrom(current, record, manifest);
     return this.receipt("install", record, false);
@@ -272,10 +273,10 @@ export class PluginRuntime implements PluginRuntimeApi {
         ? (await this.stopOnce(input.install_id), requireInstall(this.repository, input.install_id))
         : current;
       input.assertCurrent?.();
-      const upgraded = this.claimingOwnerFiles({
+      const upgraded = this.claimingOwnerFiles(withPackageSource({
         ...replacementRecord(stopped, target, { deployment, entrypoint, grants: targetGrants, disabled: current.state === "disabled", at: this.now() }),
         package_digest: input.definition.package_digest,
-      }, target);
+      }, isListedDefinition(this.options.owners, input.definition)), target);
       this.register(input.definition);
       this.repository.saveFrom(stopped, upgraded, target);
       const receipt = current.state === "disabled" ? this.receipt("start", upgraded, false)

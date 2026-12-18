@@ -33,16 +33,16 @@ test("RAC-380 nothing a plugin writes makes it the release's package", () => {
 
 test("RAC-380 a UUID the release preinstalls runs only the package its list names, in the extension process", () => {
   const listed = listedPackage(definition(manifest())), owners = ownersOf([listed]);
-  const refused = [
-    definition(manifest()), // the same Manifest, in the Host's process
-    definition(manifest(), "sandbox"), // in the extension process with no package
-    { ...definition(manifest(), "sandbox"), package_digest: "a".repeat(64) }, // another package of the UUID
-    { ...listed, execution: undefined }, // the listed digest, in the Host's process
+  // Each refused with its one code: not the listed package of the UUID, or a package claimed in the Host's process.
+  const refused: readonly [unknown, string][] = [
+    [definition(manifest()), "plugin.id_namespace_conflict"], // the same Manifest, in the Host's process
+    [definition(manifest(), "sandbox"), "plugin.id_namespace_conflict"], // in the extension process with no package
+    [{ ...definition(manifest(), "sandbox"), package_digest: "a".repeat(64) }, "plugin.id_namespace_conflict"], // another package of the UUID
+    [{ ...listed, execution: undefined }, "plugin.in_process_denied"], // the listed digest, in the Host's process
   ];
-  for (const candidate of refused) {
+  for (const [candidate, refusal] of refused) {
     const runtime = new PluginRuntime(undefined, undefined, { owners });
-    assert.throws(() => runtime.install({ definition: candidate as PluginDefinition, deployment: "local", grants: [] }),
-      (error: unknown) => error instanceof ActionError && (error.code === "plugin.id_namespace_conflict" || error.code === "plugin.in_process_denied"));
+    assert.throws(() => runtime.install({ definition: candidate as PluginDefinition, deployment: "local", grants: [] }), code(refusal));
     assert.throws(() => runtime.installPreinstalled(candidate as PluginDefinition), code("plugin.id_namespace_conflict"));
     assert.equal(runtime.list().length, 0, "the refusal leaves no record");
   }

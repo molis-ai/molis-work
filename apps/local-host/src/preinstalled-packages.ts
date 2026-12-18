@@ -3,8 +3,9 @@
  * (`scripts/build-builtin-plugins.mjs`) checks each with the Host's own package reader, then unpacks its files under
  * `dist/preinstalled-plugins/<plugin_uuid>/<package_digest>/` and lists it, with its Manifest, in `preinstalled.json`. They are part of the
  * application, like the Host's own code: the Host reads a file of one when it needs it (its code, one language's words, a body), and never
- * copies one into a Home. The list is the one answer to whether a package is the application's own (S-34, S-75): a (UUID, package digest)
- * it names, nothing a Manifest, a package, a caller or a stored record says. A Home installs the listed packages like any other
+ * copies one into a Home. The list is the one answer to whether a package is the application's own (S-34, S-75): a UUID, package digest
+ * and Manifest digest it names, nothing a Manifest, a package, a caller or a stored record says. The runtime does not check the files
+ * under `<uuid>/<digest>/` against the digest: they are trusted as the application's own files are, from the installed application. A Home installs the listed packages like any other
  * (`preinstall-reconcile.ts`); a damaged package fails its own plugin alone.
  */
 import { createHash } from 'node:crypto';
@@ -13,7 +14,7 @@ import { join } from 'node:path';
 import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import { freezeCatalogActions } from '@molis-ai/molis-work-kernel';
-import { assertPluginPackagePath, freezeCatalogManifest, pluginLocaleReader, type PluginLocaleReader, type ReleasePackages } from '@molis-ai/molis-work-plugin-runtime';
+import { assertPluginPackagePath, freezeBuiltManifest, pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader, type PreinstalledPackages } from '@molis-ai/molis-work-plugin-runtime';
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
 import { hostLog } from './host-log.js';
@@ -29,6 +30,8 @@ export interface PreinstalledEntry {
   readonly package_digest: string;
   /** The package's Manifest, the same as its `manifest.json`: reading it here opens no package. */
   readonly manifest: PluginManifest;
+  /** The Manifest's digest (`pluginManifestDigest`), computed once by the build so a Host does not compute it at each launch. */
+  readonly manifest_digest: string;
   /** The build's check of the Manifest's action schemas (`checkCatalogActionSchemas`), so a Host does not compile them again. */
   readonly checked_schemas: string;
   /**
@@ -39,7 +42,7 @@ export interface PreinstalledEntry {
 }
 
 /** What the Host keeps of a listed package: the list's own check of its schemas is used once, when the Manifest is frozen. */
-export type PreinstalledDeclaration = Pick<PreinstalledEntry, 'plugin_uuid' | 'package_digest' | 'manifest' | 'icon_data_uris'>;
+export type PreinstalledDeclaration = Pick<PreinstalledEntry, 'plugin_uuid' | 'package_digest' | 'manifest' | 'manifest_digest' | 'icon_data_uris'>;
 
 /** The release's list as its file holds it. A build always writes it; a missing list is a broken build, not an empty release. */
 function readPreinstalledList(): readonly PreinstalledEntry[] {
@@ -47,37 +50,53 @@ function readPreinstalledList(): readonly PreinstalledEntry[] {
 }
 
 /**
- * The release's list, read once per process: each Manifest frozen with the build's check of its action schemas, so a Host does not compile
- * them again. Nothing changes it while the process runs; an update is seen by the next launch.
+ * The release's list, read once per process: each Manifest frozen with the build's digest of it and its check of its action schemas, so a
+ * Host computes and compiles neither again. Nothing changes it while the process runs; an update is seen by the next launch.
  */
 export const PREINSTALLED_LIST: readonly PreinstalledDeclaration[] = readPreinstalledList().map(({ checked_schemas, ...entry }) => {
-  freezeCatalogManifest(entry.manifest);
+  freezeBuiltManifest(entry.manifest, entry.manifest_digest);
   if (entry.manifest.actions) freezeCatalogActions(entry.manifest.actions, checked_schemas);
   return entry;
 });
 
 const listed = new Map(PREINSTALLED_LIST.map(entry => [entry.plugin_uuid, entry]));
 
-/** The release's list as a Runtime asks it (`PluginOwners.preinstalled`): which UUIDs it ships, and the one package of each. */
-export const PREINSTALLED_PACKAGES: ReleasePackages = {
+/** The release's list as a Runtime asks it (`PluginOwners.preinstalled`): which UUIDs it ships, and the one package and Manifest of each. */
+export const PREINSTALLED_PACKAGES: PreinstalledPackages = {
   has: pluginId => listed.has(pluginId),
-  matches: (pluginId, digest) => listed.get(pluginId)?.package_digest === digest,
+  matches: (pluginId, packageDigest, manifestDigest) => {
+    const entry = listed.get(pluginId);
+    return entry?.package_digest === packageDigest && entry.manifest_digest === manifestDigest;
+  },
 };
 
-/** The listed package an installation runs, when its (UUID, package digest) is one the release lists. */
-export function preinstalledEntryOf(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'> | null | undefined): PreinstalledDeclaration | undefined {
-  const entry = record ? listed.get(record.plugin_id) : undefined;
-  return entry && record?.package_digest === entry.package_digest ? entry : undefined;
+/** The listed package with these bytes (`package_digest`): a package file of it is the application's, not one a Home keeps. */
+export function preinstalledPackageOf(pluginId: string, packageDigest: string): PreinstalledDeclaration | undefined {
+  const entry = listed.get(pluginId);
+  return entry?.package_digest === packageDigest ? entry : undefined;
 }
 
-/** Whether an installation runs a package this release lists (S-34): decided by its (UUID, digest) and the list alone. */
-export const isPreinstalledRecord = (record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'> | null | undefined): boolean =>
+/** The listed package an installation runs, when its UUID, package digest and Manifest digest are the ones the release lists. */
+export function preinstalledEntryOf(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): PreinstalledDeclaration | undefined {
+  const entry = record ? listed.get(record.plugin_id) : undefined;
+  return entry && record?.package_digest === entry.package_digest && record.manifest_digest === entry.manifest_digest ? entry : undefined;
+}
+
+/** Whether an installation runs a package this release lists (S-34): decided by its row's digests and the list alone. */
+export const isPreinstalledRecord = (record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest'> | null | undefined): boolean =>
   preinstalledEntryOf(record) !== undefined;
 
-/** Whether a definition is a listed package, run in the extension process (S-75): its UUID and package digest are a pair the list names. */
+/**
+ * Whether an installation the release's list installed (`package_source: "release"`) runs a package this release no longer lists: withdrawn,
+ * its data kept until the person uninstalls it (`plugin.package_withdrawn`).
+ */
+export const isWithdrawnRecord = (record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest' | 'manifest_digest' | 'package_source'>): boolean =>
+  record.package_source === 'release' && !isPreinstalledRecord(record);
+
+/** Whether a definition is a listed package, run in the extension process (S-75): its UUID, package digest and Manifest are the list's. */
 export const isPreinstalledDefinition = (definition: Pick<PluginDefinition, 'manifest' | 'package_digest' | 'execution'>): boolean =>
-  definition.execution === 'sandbox' && definition.package_digest !== undefined
-  && PREINSTALLED_PACKAGES.matches(definition.manifest.plugin_uuid, definition.package_digest);
+  definition.execution === 'sandbox' && definition.package_digest !== undefined && listed.has(definition.manifest.plugin_uuid)
+  && PREINSTALLED_PACKAGES.matches(definition.manifest.plugin_uuid, definition.package_digest, pluginManifestDigest(definition.manifest));
 
 /** The folder a listed package is unpacked in. */
 export function preinstalledDirectory(entry: PreinstalledDeclaration): string {

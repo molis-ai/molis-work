@@ -29,7 +29,9 @@ import { hostLog } from "../host-log.js";
 import { connectorMcpProviderId } from "../local-provider-permissions.js";
 import { type IntegrationRegistry, type McpServiceOwner, homeIntegrationRegistry } from "../integration-registry.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "../plugin-registry.js";
-import { PREINSTALLED_PACKAGES } from "../preinstalled-packages.js";
+import { isPreinstalledRecord } from "../preinstalled-packages.js";
+import { withReadOnlyHomePluginStore } from "../home-plugin-store.js";
+import { readPluginRuntimeRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { PRODUCT_VERSION } from "../product-version.js";
 import { publicAddress, sendPublicHttpsResponse } from "../public-https.js";
 import { assertConnectorCredentialVault, MCP_CALLBACK as CALLBACK, mcpOAuthOrigins } from "./install-auth.js";
@@ -184,7 +186,10 @@ let originalMcpContributions: ReadonlyMap<string, OriginalMcpContribution> | und
  * must run the package the release lists for its UUID (129-6 ②), and declare the method as that package does.
  */
 export function productMcpClientEligible(serviceId: string, owner: McpServiceOwner | undefined): boolean {
-  if (!owner?.package_digest || !PREINSTALLED_PACKAGES.matches(owner.plugin_id, owner.package_digest)) return false;
+  if (!owner?.home) return false;
+  // Read here, only where a product client is chosen: the owner's row in its Home must run the listed package of its UUID.
+  const record = withReadOnlyHomePluginStore(owner.home, db => readPluginRuntimeRecord(db, owner.install_id));
+  if (record?.plugin_id !== owner.plugin_id || !isPreinstalledRecord(record)) return false;
   return originalMcpClient(serviceId, owner.plugin_id, mcpDeclarationFingerprint(owner.method));
 }
 

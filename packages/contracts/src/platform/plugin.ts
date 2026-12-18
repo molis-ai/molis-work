@@ -78,6 +78,13 @@ export interface PluginInstanceRecord {
    * Runtime clears this flag after an explicit data discard removes the directory from the Home and its partitions (S-64).
    */
   holds_owner_files?: boolean;
+  /**
+   * Where the installation's package is read (129-6 ②): `release` when it was a package the application's preinstalled list named as it
+   * was installed, read from the application's folder and never kept in the Home; absent for a package the Home keeps. Written by the
+   * Runtime from the list, never from a Manifest or a caller. A `release` row whose package the running release no longer lists is
+   * withdrawn (`plugin.package_withdrawn`); a Home package that went missing stays `plugin.package_missing`.
+   */
+  package_source?: "release";
 }
 
 /** Bind a source to the current connection and settings without restarting the plugin. */

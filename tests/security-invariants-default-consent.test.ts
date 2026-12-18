@@ -166,10 +166,11 @@ test("RAC-389-T4-SWITCH S-78 a bound default follows the source UUID through an 
   bindDeclaredDefaults(platform, DEMO_PROJECT_ID, "tester");
   assert.deepEqual([port(platform, "text")?.source, port(platform, "text")?.origin], [{ source_plugin_id: FILES, source_port: "before" }, "default"]);
 
+  let current = await restart([source, reader]);
+  // Another author's content for the same source UUID, as a later release lists it: the person confirms the replacement (decision 70),
+  // then the Host restarts.
   const replacement: PluginDefinition = preinstalled({ ...snapshotSourcePlugin(), manifest: { ...source.definition.manifest,
     publisher: { ...source.definition.manifest.publisher, publisher_id: "Another author" } } });
-  // Another author's content for the same source UUID: the person confirms the replacement (decision 70), then the Host restarts.
-  let current = await restart([source, reader]);
   await current.supervisor.upgrade(FILES, replacement);
   current = await restart([{ ...source, definition: replacement }, reader]);
   assert.equal(current.supervisor.state(FILES)?.status, "running");

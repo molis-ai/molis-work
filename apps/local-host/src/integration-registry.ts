@@ -16,8 +16,7 @@ import {
   type SourcePresentation,
   type SourcePresentationInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { currentPluginInvocation, readPluginRuntimeRecord, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { isPreinstalledDefinition } from "./preinstalled-packages.js";
 import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
@@ -62,8 +61,8 @@ export interface McpServiceOwner {
   readonly install_id: string;
   readonly installation_generation: string;
   readonly method: PluginMcpMethodDeclaration;
-  /** The package the owner's installation runs in the Home now (its install row), when there is one: a product client asks it is the release's. */
-  readonly package_digest?: string;
+  /** The Home whose install table says which package the owner's installation runs (a product client asks it is the release's). */
+  readonly home?: string;
 }
 
 /** A package's instance in one partition: what it contributes, whether it still runs as the installation recorded, and what that installation holds. */
@@ -186,9 +185,7 @@ export class IntegrationRegistry {
     const service = this.connectionService(serviceId);
     const method = service?.declaration.auth.methods.find(declaredMcpMethod);
     if (!service || !method) return undefined;
-    const owner = this.authOwner(service);
-    const digest = this.home ? withReadOnlyHomePluginStore(this.home, db => readPluginRuntimeRecord(db, owner.install_id)?.package_digest) : undefined;
-    return { ...owner, method, ...(digest ? { package_digest: digest } : {}) };
+    return { ...this.authOwner(service), method, ...(this.home ? { home: this.home } : {}) };
   }
 
   private authOwner({ owner: plugin_id, generation, installId }: RegisteredConnectionService) {

@@ -86,6 +86,18 @@ test("RAC-399 S-75 S-reserved-host-prefix a UUID the release preinstalls refuses
   assert.equal(install(h.runtime, "ec816a07-64a6-4a90-a5d1-0df59fc85458", "someone").install.state, "installed");
 });
 
+test("129-6 S-75 a definition with the listed UUID and package digest but another Manifest is not the release's package", () => {
+  const shipped = "d816edfb-1ff5-4964-bb10-5e9ffe1f0617", owners = ownersOf(), h = observed(owners);
+  const listed = listedPackage(definition(manifest(shipped, "host-label")));
+  owners.list(listed);
+  // The list names the Manifest as well as the bytes: a copy that pairs the listed digest with another Manifest is refused, by a person's
+  // install and by the release's, before anything is written.
+  const other = { ...listed, manifest: { ...manifest(shipped, "host-label"), name: "Another plugin" } };
+  h.refused(() => h.runtime.install({ definition: other, deployment: "local", grants: [] }));
+  h.refused(() => h.runtime.installPreinstalled(other));
+  assert.equal(h.runtime.installPreinstalled(listed).install.state, "installed");
+});
+
 test("PSD-04 S-reserved-host-prefix no package installs under the platform's own prefix system., not even one a release would list", () => {
   const owners = ownersOf(), h = observed(owners);
   // 44B: the platform's own parts are `system.*`, which the Host mounts itself (Shelf, `shelf-part.ts`) and never installs; no package

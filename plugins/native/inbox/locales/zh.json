@@ -215,6 +215,7 @@
     "inbox.batch.clear": "取消选择",
     "inbox.pager.previous": "上一条",
     "inbox.pager.next": "下一条",
-    "inbox.pager.position": "第 {index} 条，共 {total} 条"
+    "inbox.pager.position": "第 {index} 条，共 {total} 条",
+    "inbox.note.partial": "{done}；另有 {count} 条没能更新：{reason}"
   }
 }

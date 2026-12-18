@@ -211,6 +211,7 @@ export function inboxClient(host: InboxHost): void {
       // The keyboard stays where it was: on the same row (or its mark), or in the open page, when they are drawn again.
       const active = document.activeElement;
       const focusRow = active?.closest<HTMLElement>("[data-inbox-rows] [data-inbox-row]"), focusMark = Boolean(active?.matches("[data-inbox-done]"));
+      const focusAt = focusRow ? page.shownRows().indexOf(focusRow) : -1;
       const focusDetail = Boolean(active?.closest("[data-inbox-detail]"));
       apply();
       // The open entry stays open through a refresh, whatever happened to it: its page is drawn again around the same original.
@@ -230,9 +231,13 @@ export function inboxClient(host: InboxHost): void {
       }
       page.paintPicks();
       if (list) list.scrollTop = scroll;
-      if (active && !active.isConnected) {
-        const row = focusRow && rowOf(keyOf(focusRow));
-        const target = row && !row.hidden ? (focusMark ? q("[data-inbox-done]", row) : row) : focusDetail && state.selected ? q("h1", detailOf(state.selected)!) : null;
+      if (active && (!active.isConnected || active.closest("[hidden]"))) {
+        const row = focusRow && rowOf(keyOf(focusRow)), shown = page.shownRows();
+        // The same row, else the one now at its place; the open page's title; or the way out of a view left empty.
+        const target = row && !row.hidden ? (focusMark ? q("[data-inbox-done]", row) : row)
+          : focusDetail && state.selected ? q("h1", detailOf(state.selected)!)
+          : focusRow ? shown[Math.max(0, Math.min(focusAt, shown.length - 1))] ?? q("[data-inbox-empty]:not([hidden]) [data-inbox-empty-go]:not([hidden])") ?? q('[data-inbox-view][aria-pressed="true"]')
+          : null;
         target?.focus({ preventScroll: true });
       }
       if (q<HTMLDialogElement>("[data-inbox-compose]")?.open) updateMaterials();

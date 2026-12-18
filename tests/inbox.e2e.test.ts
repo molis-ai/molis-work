@@ -11,7 +11,7 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
-test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 600_000 }, async t => {  const step = (name: string) => console.log("STEP", name, new Date().toISOString());
+test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {
   // An empty goal board, no sample goals: this project holds only the Feed messages below.
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], chrome });
   if (!b) return;
@@ -61,14 +61,12 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   const order = await shownTitles();
   const [first, second] = order;
 
-  step('「待处理」 by default');
   // 「待处理」 by default; every view says how many it holds; one list box, one Tab stop.
   assert.deepEqual([...order].sort(), seeded.filter(([, status]) => status === "open").map(([title]) => title).sort());
   assert.equal(await counts(), "待处理4 已处理1 已忽略1 全部6");
   assert.deepEqual(await evaluate("[document.querySelector('[data-inbox-rows]').getAttribute('role'), document.querySelector('[data-inbox-rows]').getAttribute('aria-multiselectable')]"), ["listbox", "true"]);
   await waitFor("[...document.querySelectorAll('[data-inbox-row]')].filter(row => !row.hidden && row.tabIndex === 0).length === 1");
 
-  step('A search counts i');
   // A search counts in every view; finding nothing here says where it is and goes there.
   await search("发票");
   await waitFor("!document.querySelector('[data-inbox-empty]').hidden");
@@ -84,7 +82,6 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await click("[data-inbox-view=open]");
   await waitFor(`document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 4`);
 
-  step('Picking: Space');
   // Picking: Space, Shift+↓, ⌘/Ctrl+A, Esc; picking writes nothing.
   await evaluate("document.querySelector('[data-inbox-row]:not([hidden])').focus()");
   await press(" ", "Space", 32);
@@ -97,7 +94,6 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor("document.querySelector('[data-inbox-batch]').hidden && !document.querySelector('[data-inbox-row][aria-selected=true]')");
   assert.equal(handled(first), "open");
 
-  step("The row's mark:");
   // The row's mark: → reaches it, Enter handles the entry; the row leaves 「待处理」 with the keyboard on the next one's mark.
   await evaluate("document.querySelector('[data-inbox-row]:not([hidden])').focus()");
   await press("ArrowRight", "ArrowRight", 39);
@@ -114,7 +110,6 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   assert.deepEqual(await shownTitles(), order);
   assert.equal(handled(first), "open");
 
-  step('The reading page:');
   // The reading page: 1 / 4; its one primary is handling, at the foot under the text. (撤销 was pressed in the workbench: the
   // keyboard comes back into the page with a press there.)
   await click("[data-inbox-view=open]");
@@ -131,18 +126,15 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
       detail.querySelector('[data-inbox-action=dismissed]').classList.contains('mw-btn--secondary')];
   })()`), [["done"], true, true, true]);
   assert.equal(await evaluate("document.activeElement?.tagName"), "H1");
-  step('Handling it opens');
   // Handling it opens the next one waiting, in the same view; 撤销 brings back the page of the one handled.
   await click(`${detail} [data-inbox-action=done]`);
-  await waitFor(openDetail(second));
-  assert.equal(await evaluate("document.querySelector('[data-inbox-position]').textContent"), "1 / 3");
+  await waitFor(`${openDetail(second)} && document.querySelector('[data-inbox-position]').textContent === '1 / 3'`);
   assert.equal(handled(first), "done");
   await toastSays(`已处理「${first}」`);
   await b.click("[data-toast-action]");
   await waitFor(`${openDetail(first)} && document.querySelector('[data-inbox-position]').textContent === '1 / 4'`);
   assert.equal(handled(first), "open");
 
-  step('Inbox refuses:');
   // Inbox refuses: nothing moves, the page says why, and the entry still waits.
   const pattern = { patterns: [{ urlPattern: "*/entries/*/status*" }] };
   await command("Fetch.enable", pattern, sessionId);
@@ -162,15 +154,13 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
     await frameCommand("Fetch.disable", {});
   }
 
-  step('Esc goes back');
   // Esc goes back to the list, onto the row that was open.
   await evaluate(`document.querySelector('${detail} h1').focus()`);
   await press("Escape", "Escape", 27);
   await waitFor("document.querySelector('[data-inbox-stage-workspace]').hidden");
   assert.equal(await focused(), first);
-  step('「全部」 says');
   // 「全部」 says which rows were handled or ignored; they step back and keep their marks.
   await click("[data-inbox-view=all]");
   await waitFor("document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 6");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-inbox-row][data-dimmed] .inbox-closed-tag')].map(tag => tag.checkVisibility() && tag.textContent)"), ["已处理", "已忽略"]);
+  assert.deepEqual((await evaluate<string[]>("[...document.querySelectorAll('[data-inbox-row][data-dimmed] .inbox-closed-tag')].map(tag => tag.checkVisibility() && tag.textContent)")).sort(), ["已处理", "已忽略"].sort());
 });

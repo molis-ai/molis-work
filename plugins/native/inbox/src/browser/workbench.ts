@@ -113,7 +113,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
         <span class="mw-empty__mark">${p.icon("inbox")}</span>
         <strong data-inbox-empty-title>${empty ? p.escape(empty.title) : ""}</strong>
         <p data-inbox-empty-text hidden></p>
-        <div class="inbox-empty-acts">
+        <div class="mw-empty__actions inbox-empty-acts">
           <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-inbox-search-clear hidden>${uiText("inbox.ui.search-clear")}</button>
           <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-inbox-empty-go${empty?.go ? ` data-inbox-go-view="${empty.go.view}"` : " hidden"}>${empty?.go ? p.escape(empty.go.words) : ""}</button>
         </div>
@@ -132,7 +132,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
     <div class="plugin-stage-workspace inbox-detail" data-inbox-stage-workspace hidden>
       <header class="inbox-bar">
         <button class="mw-btn mw-btn--ghost mw-btn--sm inbox-back" type="button" data-inbox-collapse title="${uiText("inbox.ui.back-inbox-list")}">${p.icon("chevron-left")}<span>${uiText("inbox.directory.name")}</span></button>
-        <div class="inbox-pager" data-inbox-pager hidden>
+        <div class="inbox-pager" data-inbox-pager role="group" hidden>
           <button class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" type="button" data-inbox-step="-1" aria-label="${uiText("inbox.pager.previous")}" title="${uiText("inbox.pager.previous")}">${p.icon("chevron-up")}</button>
           <span class="mw-num" data-inbox-position></span>
           <button class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" type="button" data-inbox-step="1" aria-label="${uiText("inbox.pager.next")}" title="${uiText("inbox.pager.next")}">${p.icon("chevron-down")}</button>
@@ -173,7 +173,8 @@ function renderMore(model: InboxUiModel, p: InboxUiPrimitives): string {
   </details>`;
 }
 
-const rowId = (part: string, entry: InboxUiEntry) => `inbox-${part}-${entry.entry_key}`;
+/** An id for a part of an entry's row or page: the key is the owner's, so it is encoded to stay one id token. */
+const rowId = (part: string, entry: InboxUiEntry) => `inbox-${part}-${encodeURIComponent(entry.entry_key)}`;
 
 /**
  * One entry as an option of the list (a multi-select listbox): its mark, which handles it (or opens it again), and what it is.

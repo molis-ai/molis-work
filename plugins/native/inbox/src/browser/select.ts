@@ -109,6 +109,15 @@ export function installSelect(page: InboxPage): void {
     }
   }, { signal });
 
+  // Esc on the bar lets go of the picks too, and the keyboard goes back to the list.
+  page.q("[data-inbox-batch]")?.addEventListener("keydown", (raw) => {
+    const event = raw as KeyboardEvent;
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || !state.picked.size) return;
+    event.preventDefault();
+    const first = [...state.picked].map(key => page.rowOf(key)).find(row => row && !row.hidden);
+    clear();
+    (first ?? page.shownRows()[0])?.focus();
+  }, { signal });
   page.q("[data-inbox-batch]")?.addEventListener("click", (event) => {
     const button = targetOf(event)?.closest<HTMLButtonElement>("[data-inbox-batch-action]");
     if (!button) return;

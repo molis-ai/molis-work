@@ -36,9 +36,10 @@ export function installHandle(page: InboxPage): void {
   const offerUndo = (changes: readonly Change[], failed?: { count: number; error: unknown }) => {
     const [one, many] = NOTE[changes[0]?.to ?? "done"]!;
     const done = changes.length === 1 ? uiText.text(one, { title: changes[0]!.title }) : changes.length ? uiText.text(many, { count: changes.length }) : "";
-    const refused = failed ? uiText.text("inbox.note.failed-count", { count: failed.count, reason: molisWorkRequest.text(failed.error) }) : "";
+    const reason = failed ? molisWorkRequest.text(failed.error) : "";
+    const words = !failed ? done : done ? uiText.text("inbox.note.partial", { done, count: failed.count, reason }) : uiText.text("inbox.note.failed-count", { count: failed.count, reason });
     const undo = changes.length ? () => { void takeBack(changes); } : undefined;
-    host.showToast([done, refused].filter(Boolean).join(" "), { ...(failed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
+    host.showToast(words, { ...(failed ? { tone: "error" as const } : {}), ...(undo ? { undo } : {}) });
   };
 
   /**
@@ -50,10 +51,14 @@ export function installHandle(page: InboxPage): void {
     const restored: string[] = [];
     let refused: unknown;
     for (const change of changes) {
+      // Only what is still as this change left it is taken back: a later change, here or elsewhere, stands.
+      if (inFlight.has(change.key) || page.rowOf(change.key)?.dataset.inboxStatus !== change.to) continue;
+      inFlight.add(change.key);
       try {
         await page.write(change.key, back(change), change.revision);
         restored.push(change.key);
       } catch (error) { refused ??= error; }
+      finally { inFlight.delete(change.key); }
     }
     try { await page.refreshEntries(changes.map(change => change.key)); } catch (error) { failure(error); }
     if (restored.length === 1 && state.selected) page.open(restored[0]!, true);
@@ -69,12 +74,28 @@ export function installHandle(page: InboxPage): void {
     mark.title = label;
     if (active) row.removeAttribute("data-dimmed"); else row.setAttribute("data-dimmed", "");
   };
+  /** Inbox has the change: the row says its new status, so the views, counts and pager follow it before the entry is read again. */
+  const settle = (row: HTMLElement | null, status: AttentionStatus) => {
+    if (!row) return;
+    row.dataset.inboxStatus = status;
+    const mark = row.querySelector<HTMLElement>("[data-inbox-done]");
+    if (mark) paintMark(row, mark, status);
+  };
+  /** Where the keyboard goes when what held it went away: the row now at that place in the list, else the way out of an empty view. */
+  const land = (at: number) => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.isConnected && active !== document.body && !active.closest("[hidden]") && !(active as HTMLButtonElement).disabled) return;
+    const shown = page.shownRows();
+    (shown[Math.max(0, Math.min(at, shown.length - 1))] ?? page.q("[data-inbox-empty]:not([hidden]) [data-inbox-empty-go]:not([hidden])") ?? page.q('[data-inbox-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
+  };
 
-  /** The rows go; their neighbours close up; the keyboard stays in the list, on the row that took the place of the one it was on. */
+  /**
+   * The rows (already marked with their new status) leave the view after the mark has been seen; their neighbours close up, and the
+   * keyboard goes to the row that took the place of the one it was on (to its mark, if it was on a mark).
+   */
   const stepOut = async (rows: readonly HTMLElement[]) => {
-    if (!still()) await pause(motionDuration("--dur-arrive", 320));
-    const going = rows.filter(row => row.isConnected);
-    if (!going.length) return;
+    // Where the keyboard was is read before the pause, in case a refresh in the meantime already took the rows out.
+    const going = rows.filter(row => row.isConnected && !row.hidden);
     const shown = page.shownRows();
     const active = document.activeElement;
     const holder = going.find(row => active instanceof HTMLElement && row.contains(active));
@@ -82,16 +103,15 @@ export function installHandle(page: InboxPage): void {
     const at = holder ? shown.indexOf(holder) : -1;
     const following = holder ? [...shown.slice(at + 1), ...shown.slice(0, at).reverse()].find(row => !going.includes(row)) : undefined;
     const list = page.q("[data-inbox-rows]")!;
+    if (!still()) await pause(motionDuration("--dur-arrive", 320));
+    // The rows say their new status already: drawing the view again hides them and counts them where they now belong.
     const change = () => {
-      for (const row of going) row.remove();
+      page.applyView();
       if (!holder) return;
-      const next = following ? (onMark ? following.querySelector<HTMLElement>("[data-inbox-done]") : following)
-        : page.q<HTMLElement>('[data-inbox-view][aria-pressed="true"]');
-      next?.focus({ preventScroll: true });
+      const next = following ? (onMark ? following.querySelector<HTMLElement>("[data-inbox-done]") : following) : null;
+      if (next?.isConnected && !next.closest("[hidden]")) next.focus({ preventScroll: true }); else land(at);
     };
     if (window.molisReflow && !still()) window.molisReflow(list, change); else change();
-    // The counts say what the list now shows, before the entries are read again.
-    page.applyView();
     await settled(list);
   };
 
@@ -114,8 +134,9 @@ export function installHandle(page: InboxPage): void {
         failure(error);
         return;
       }
+      settle(row, to);
       if (to === "done" && !still()) window.molisCraft?.celebrate(mark);
-      if (!inView(to, state.view)) await stepOut([row]);
+      if (!inView(to, state.view)) await stepOut([row]); else page.applyView();
       await page.refreshEntries([key]).catch(failure);
       offerUndo([{ key, title, from, to, revision }]);
     } finally {
@@ -151,8 +172,11 @@ export function installHandle(page: InboxPage): void {
       return;
     } finally { inFlight.delete(key); }
     // Read before the list changes: the next entry still waiting after this one, in this view.
-    const next = to !== "open" && state.selected === key ? nextWaiting(key) : "";
-    if (to !== "open" && state.selected === key) {
+    const advance = to !== "open" && state.selected === key;
+    const next = advance ? nextWaiting(key) : "";
+    settle(row, to);
+    page.applyView();
+    if (advance) {
       if (next) page.open(next, true); else page.collapse(true);
     }
     await page.refreshEntries([key]).catch(failure);
@@ -162,26 +186,34 @@ export function installHandle(page: InboxPage): void {
   page.batch = async (action, button) => {
     const to = action as AttentionStatus;
     if (!["done", "dismissed", "open"].includes(to)) return;
-    const rows = [...state.picked].flatMap(key => page.rowOf(key) ?? []).filter(row => to === "open" ? !isActive(row.dataset.inboxStatus) : isActive(row.dataset.inboxStatus));
+    const rows = [...state.picked].flatMap(key => page.rowOf(key) ?? [])
+      .filter(row => !inFlight.has(keyOf(row)) && (to === "open" ? !isActive(row.dataset.inboxStatus) : isActive(row.dataset.inboxStatus)));
     if (!rows.length) return;
+    // Where the keyboard comes back to once the bar has gone: the place of the first row acted on.
+    const at = Math.max(0, page.shownRows().indexOf(rows[0]!));
     const changes: Change[] = [];
     let refused: { count: number; error: unknown } | undefined;
-    await window.molisBusy!(button, async () => {
-      for (const row of rows) {
-        const key = keyOf(row), from = row.dataset.inboxStatus as AttentionStatus;
-        try {
-          const { revision } = await page.write(key, to, Number(row.dataset.inboxRevision));
-          changes.push({ key, title: titleOf(row), from, to, revision });
-        } catch (error) {
-          if (isAbort(error)) throw error;
-          refused = { count: (refused?.count ?? 0) + 1, error: refused?.error ?? error };
+    for (const row of rows) inFlight.add(keyOf(row));
+    try {
+      await window.molisBusy!(button, async () => {
+        for (const row of rows) {
+          const key = keyOf(row), from = row.dataset.inboxStatus as AttentionStatus;
+          try {
+            const { revision } = await page.write(key, to, Number(row.dataset.inboxRevision));
+            changes.push({ key, title: titleOf(row), from, to, revision });
+            settle(row, to);
+          } catch (error) {
+            if (isAbort(error)) throw error;
+            refused = { count: (refused?.count ?? 0) + 1, error: refused?.error ?? error };
+          }
         }
-      }
-    }).catch(failure);
+      }).catch(failure);
+    } finally { for (const row of rows) inFlight.delete(keyOf(row)); }
     for (const change of changes) state.picked.delete(change.key);
     page.paintPicks();
     const leaving = changes.flatMap(change => inView(to, state.view) ? [] : page.rowOf(change.key) ?? []);
-    if (leaving.length) await stepOut(leaving);
+    if (leaving.length) await stepOut(leaving); else page.applyView();
+    land(at);
     if (changes.length) await page.refreshEntries(changes.map(change => change.key)).catch(failure);
     if (changes.length || refused) offerUndo(changes, refused);
   };

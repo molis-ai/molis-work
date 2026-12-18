@@ -215,6 +215,7 @@
     "inbox.batch.clear": "選択を解除",
     "inbox.pager.previous": "前の項目",
     "inbox.pager.next": "次の項目",
-    "inbox.pager.position": "{total} 件中 {index} 件目"
+    "inbox.pager.position": "{total} 件中 {index} 件目",
+    "inbox.note.partial": "{done}。ほかに {count} 件を更新できませんでした：{reason}"
   }
 }

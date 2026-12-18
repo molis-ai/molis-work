@@ -245,6 +245,13 @@
     "inbox.batch.clear": "Clear selection",
     "inbox.pager.previous": "Previous item",
     "inbox.pager.next": "Next item",
-    "inbox.pager.position": "Item {index} of {total}"
+    "inbox.pager.position": "Item {index} of {total}",
+    "inbox.note.partial": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{done}. {count} more couldn’t be updated: {reason}",
+        "other": "{done}. {count} more couldn’t be updated: {reason}"
+      }
+    }
   }
 }

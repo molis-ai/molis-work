@@ -39,7 +39,7 @@ export function installViews(page: InboxPage): void {
     pager.hidden = at < 0;
     if (at < 0) return;
     position.textContent = `${at + 1} / ${shown.length}`;
-    position.setAttribute("aria-label", uiText.text("inbox.pager.position", { index: at + 1, total: shown.length }));
+    pager.setAttribute("aria-label", uiText.text("inbox.pager.position", { index: at + 1, total: shown.length }));
     const [back, next] = page.all<HTMLButtonElement>("[data-inbox-step]", pager);
     if (back) back.disabled = at === 0;
     if (next) next.disabled = at === shown.length - 1;

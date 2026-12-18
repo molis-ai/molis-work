@@ -43,12 +43,12 @@ export const INBOX_STYLES = `
   [data-inbox-showing="all"] .inbox-closed-tag { display: inline-flex; }
   /* The slot the frame draws its drag handle over (into a Goals work frame), in the gutter left of the row: shown while the row is
      pointed at or has the keyboard, and kept while the pointer is on the handle itself (select.ts). */
-  .inbox-drag { position: absolute; top: 50%; left: -22px; width: 20px; height: 20px; transform: translateY(-50%); visibility: hidden; }
+  .inbox-drag { position: absolute; top: 50%; left: -20px; width: 20px; height: 20px; transform: translateY(-50%); visibility: hidden; }
   .inbox-row:is(:hover, :focus-within, .is-handle) > .inbox-drag { visibility: visible; }
 
-  .inbox-empty.mw-empty { justify-items: center; max-width: none; text-align: center; padding: 96px 16px 16px; }
-  .inbox-empty p { margin: 0; font-size: 13px; color: var(--ink-soft); }
-  .inbox-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
+  /* The platform's centred empty state, in this page's column: it takes the room left under the views, not a whole page more. */
+  body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] .inbox-list > .inbox-empty.mw-empty { flex: 1 0 auto; min-height: 0; padding: 64px 16px 32px; }
+  .inbox-empty-acts { display: flex; flex-wrap: wrap; justify-content: center; }
   .inbox-empty-acts:not(:has(> :not([hidden]))) { display: none; }
 
   /* The foot of the list: the bar for the picked rows stays in view while the list scrolls and takes no room above the rows. */
@@ -102,7 +102,7 @@ export const INBOX_STYLES = `
     .inbox-done { width: 44px; height: 44px; }
     body.immersive-workbench .plugin-stage-list .inbox-row > .inbox-entry.mw-stage-entry { padding-left: 2px; }
     .inbox-drag { display: none; }
-    .inbox-empty.mw-empty { padding-top: 64px; }
+    body.immersive-workbench .plugin-stage-shell[data-inbox-workbench] .inbox-list > .inbox-empty.mw-empty { padding-top: 32px; }
   }
   @container inbox-detail (max-width: 680px) {
     .inbox-col { padding: 4px 16px 24px; }

@@ -1,6 +1,6 @@
 {
   "revision": "6dbe7192e18593d6e4292c0fb6525df11aec341b",
-  "generatedAt": "2026-12-18T18:52:43Z",
+  "generatedAt": "2026-12-18T18:58:38Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -5031,19 +5031,21 @@
       "batch": "91",
       "title": "Coding 任务板、流式过程与长会话回看",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
-        "3331"
+        "3331",
+        "3435"
       ],
       "openPrs": [
-        "3331"
+        "3331",
+        "3435"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3331 lane/91-4-coding",
+      "note": "开放 PR：#3331 lane/91-4-coding、#3435 lane/91-4-a-stream",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],
@@ -10169,6 +10171,14 @@
     {
       "number": 3432,
       "title": "fix(roadmap): cache merged PR numbers in board sync and harden CLI exit codes"
+    },
+    {
+      "number": 3433,
+      "title": "62-4B-1f · 任务板每步记录补上文件回执"
+    },
+    {
+      "number": 3438,
+      "title": "62-4B-1e · material-recent 移到唯一调用方旁边"
     }
   ]
 }

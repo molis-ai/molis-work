@@ -14,7 +14,7 @@ import type { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 import { sendLocalWebRefusal } from "./web-http.js";
 import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
 import { renderProjectRuntimeStages, stageErrorsOf } from "./project-plugin-stages.js";
-import { builtinMarketDirectory, mergePluginDirectories } from "./plugin-directory.js";
+import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 import { molisWorkOnboardingStatus } from "./onboarding.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
@@ -91,7 +91,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins);
   return { ...view, ...(forms.length ? { dynamic_plugin_settings: forms } : {}),
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
-    plugin_directory: mergePluginDirectories(installed.map(item => item.directory), stages.directory, view.plugin_directory ?? [], builtinMarketDirectory(homeDirectory)) };
+    plugin_directory: mergePluginDirectories(installed.map(item => item.directory), stages.directory, view.plugin_directory ?? [], pagePluginDirectory(homeDirectory)) };
 }
 
 /** Platform project page and project settings HTTP dispatcher; imports no plugin package (PEQ-03). */

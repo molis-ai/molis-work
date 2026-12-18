@@ -157,6 +157,29 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     finish();
   };
   const flown = new WeakSet<Delivery>();
+  let syncing: Promise<boolean> | null = null;
+  const sync = () => {
+    const next = host.changed().then(
+      () => true,
+      () => false,
+    );
+    syncing = next;
+    void next.finally(() => {
+      if (syncing === next) syncing = null;
+    });
+    return next;
+  };
+  const settleAfterSync = (round: Delivery[], refreshed: Promise<boolean>) => {
+    const missingItems = round.filter((one) => one.state === "missing").map((one) => one.item);
+    void refreshed.then((ok) => {
+      if (!ok || host.isOpen() || step !== "sent" || deliveries !== round) return;
+      const ready = missingItems.length
+        ? missingItems.every((item) => stuck().some((one) => sameSubject(one.subject, item)))
+        : round.some((one) => one.state === "refused" && toPublish.has(one.item));
+      if (!ready) return;
+      settle();
+    });
+  };
   const finish = () => {
     const lost = deliveries.some(({ state }) => state === "unknown"),
       left = missing(),
@@ -166,9 +189,12 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     arrived.forEach((one) => flown.add(one));
     if (arrived.length && root.isConnected) requestTransfer({ from: root, to: { kind: "project-switcher" }, count: arrived.length });
     become(lost ? "unknown" : "sent");
-    if (!lost) void host.changed();
+    const refreshed = lost ? null : sync();
     if (host.isOpen()) return;
-    if (!lost) settle();
+    if (!lost) {
+      if (left) settleAfterSync(deliveries, refreshed!);
+      else settle();
+    }
     if (lost || left)
       host.showToast(lost ? t.text("workbench.publishing.no-answer") : t.text("workbench.publishing.missing-n", { n: left }), {
         action: { label: t.text("workbench.publishing.look"), onClick: () => host.reopen() },
@@ -445,7 +471,7 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
           })
           // Closed meanwhile, this round is over and the circle is at the next one.
           .then(() => (deliveries === round ? become("sent") : undefined))
-          .then(host.changed);
+          .then(() => void sync());
       }
       case "done":
         return host.close();
@@ -496,7 +522,10 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     closed() {
       looking?.abort();
       asked = "";
-      if (step === "sent") settle();
+      if (step === "sent") {
+        if (missing() && syncing) settleAfterSync(deliveries, syncing);
+        else settle();
+      }
     },
   };
 }

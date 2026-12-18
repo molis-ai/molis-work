@@ -77,7 +77,7 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
   const lifetime = new AbortController(), { signal } = lifetime;
   let mine: Set<string> | undefined, reading: Promise<void> | undefined, turning: Promise<void> | undefined, saving = false;
   /** The place chosen in this field; it stays chosen also where the browser keeps nothing. */
-  let sentAs = unsaved().sent?.id, picked: string | undefined;
+  let sentAs = unsaved().sent?.id, picked: string | undefined, submittingTo: string | undefined;
 
   const tell = (words = "") => {
     delete note.dataset.tone;
@@ -111,7 +111,7 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
     group.append(...off.map(option));
     to.replaceChildren(...list.filter(place => place.on).map(option), ...(off.length ? [group] : []));
     const last = stored(LAST), known = (plugin?: string | null) => list.find(place => place.plugin === plugin);
-    to.value = (known(picked) ?? known(last) ?? list.find(place => place.on) ?? list[0])?.plugin ?? "";
+    to.value = (known(submittingTo) ?? known(picked) ?? known(last) ?? list.find(place => place.on) ?? list[0])?.plugin ?? "";
   };
   /** The place the next sentence goes to is still off: said before it is turned on by saving. */
   const hint = () => {
@@ -173,6 +173,7 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
     saving = true;
     text.readOnly = to.disabled = true;
     form.setAttribute("aria-busy", "true");
+    submittingTo = to.value || undefined;
     try {
       await load();
       await turning;
@@ -183,6 +184,7 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
       if (unsaved().text.trim() !== words) { tell(); return; }
       const before = unsaved().sent;
       const sent = before?.plugin === place.plugin && before.words === words ? before : { id: newRequestId(), plugin: place.plugin, words };
+      picked = place.plugin;
       store(LAST, place.plugin);
       keep({ text: unsaved().text, sent });
       const made = await api.create({ focus: focusOf(words), intake_id: place.intake, plugin_id: place.plugin, request_id: sent.id });
@@ -198,6 +200,7 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
       if (UNSURE.includes((error as { code?: string }).code ?? "")) fail(t.text("workbench.jot.unsure"));
       else fail(t.text("workbench.jot.kept"), error);
     } finally {
+      submittingTo = undefined;
       saving = text.readOnly = to.disabled = false;
       form.removeAttribute("aria-busy");
       show();

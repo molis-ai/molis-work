@@ -1,4 +1,4 @@
-// Generate static imports so the worker bundle never traverses the filesystem.
+// Generate static imports so the Manifests never traverse the filesystem. Workers import their own service's actions (src/plugin.ts).
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 
 const names = readdirSync("src/services").sort().filter(name => existsSync(`src/services/${name}/actions.ts`));

@@ -209,7 +209,7 @@ test("FSS-60 the words leave with the session even when something released befor
   const manifest = { ...probe.definition.manifest, permissions: [{ permission: "ui:register", reason: "Registers a page of its own" }],
     ui: { ...probe.definition.manifest.ui, contributions: [...probe.definition.manifest.ui.contributions, extra] } };
   const definition: PluginDefinition = { manifest, async start(context) {
-    context.services!.ui.register({ descriptor: { contribution_id: extra, kind: "primary-page", label: "Extra", slots: [] }, render: () => "<p>extra</p>" });
+    context.services!.ui.register({ descriptor: { contribution_id: extra, kind: "primary-page", label: "Extra", slots: [] } });
     return probe.definition.start(context);
   } };
   // Taking the page back throws, as a defect in any release before the words would (#1976 review ② item 3).

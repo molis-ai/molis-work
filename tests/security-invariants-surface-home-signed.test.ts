@@ -86,7 +86,7 @@ test("S-surface-composition a Home form click follows the running descriptor and
     return { views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [], surfaces: [
       { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "editor", target_slot_id: "workbench.overlay", format: "declarative-html" },
-    ] }, render: () => "" }], actions: [
+    ] } }], actions: [
       { capability_id: "fixture.notes.overview", handle: () => ({ summary, start, items: [], next_cursor: null }) },
       { capability_id: PACKAGE_ACTIONS.list, handle: () => [] },
       { capability_id: PACKAGE_ACTIONS.add, handle() { assert.fail("opening the editor invoked the write"); } },

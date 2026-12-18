@@ -161,14 +161,14 @@ export function createLocalWebAssets(ports: {
     let packs = BUILTIN_PLUGIN_WORKBENCH;
     if (isPluginUuid(id) && !packs.some(pack => pack.plugin_uuid === id)) {
       if (!declaresPlugin?.(id)) return false;
-      // Only the Host's empty page and stylesheet are static. A package's own module is served by its pinned installation.
-      packs = [{ plugin_uuid: id, contributions: [], clientFactory: "() => undefined", stylesheet: renderMolisWorkInstalledPluginStylesheet() }];
+      // Only the shared stylesheet is static. A package's module is served by its pinned installation.
+      packs = [{ plugin_uuid: id, contributions: [], stylesheet: renderMolisWorkInstalledPluginStylesheet() }];
     }
     const key = pathname.endsWith(".woff2") ? pathname : currentLocale() + ":" + pathname;
     let asset = workbenchAssets.get(key);
     if (!asset) {
       const client = plugin?.[2] === "js" ? pluginWorkbenchClientAsset(plugin[1]!, packs) : null;
-      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory instanceof URL);
+      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory);
       const styles = plugin?.[2] === "css" ? pluginFrameServedStylesheet(plugin[1]!, packs) : null;
       const settingsClient = settingsClientAsset(pathname);
       const loaded = settingsClient ? { body: settingsClient, contentType: "text/javascript; charset=utf-8" } : client ? { body: client, contentType: "text/javascript; charset=utf-8", ...(module ? { compact: true } : {}) } : styles ? { body: styles, contentType: "text/css; charset=utf-8" } : pathname === "/assets/molis-work-workbench.css"

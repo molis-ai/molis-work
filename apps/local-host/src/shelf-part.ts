@@ -178,7 +178,7 @@ export class ShelfPart {
         if (!active) return;
         const pages = pluginPagesFor(homeDirectory), live = pages.refreshOwner(manifest.plugin_uuid, null);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
-      }, active: () => active && !this.closed, draw: draw => runWithPluginText(context, draw) });
+      }, active: () => active && !this.closed });
       releases.push(() => ui.dispose());
       // Shelf's files are the Home's `plugin-files/system.shelf/` (S-64), its Manifest's `owner_files`.
       const ownerFiles = pluginOwnerFilesFor({ home: { directory: homeDirectory }, project_id: null }, definition, { install_id: record.install_id, installation_generation: record.installation_generation, requireGrant: authorize }, assertActive);

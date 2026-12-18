@@ -47,7 +47,6 @@ test("RAC-2092 PCL-01 SLIM-06 Goals runs in an opaque srcdoc frame via clientFac
   }
   const script = workbenchClientSource(), client = goals.clientFactory!;
   assert.ok(client instanceof URL);
-  assert.equal(goals.clientMounts, undefined);
   const [entry] = goals.contributions!;
   assert.deepEqual(goals.contributions?.map(row => row.descriptor.contribution_id), registration.manifest.ui.contributions);
   assert.deepEqual(registration.manifest.ui.views?.map(view => view.contribution_id), [entry!.descriptor.contribution_id, entry!.descriptor.contribution_id]);

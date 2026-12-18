@@ -58,7 +58,6 @@ import { servicesUntilStopped } from "./plugin-stopped-services.js";
 import { pluginTerminalFor } from "./plugin-terminal-service.js";
 import { createVcsWriteClient, pluginVcsFor, pluginVcsInstall } from "./plugin-vcs-service.js";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
-import { runWithPluginText } from "./web-locale.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 
 /** What the executor keeps of one started Plugin until it stops. */
@@ -100,7 +99,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
         const live = pages.refreshOwner(context.plugin_id, options.project_id);
         if (live) pages.events.invalidate(live.owner, target, commandFromPluginPage(currentPluginInvocation()?.caller ?? {}, context.plugin_id)?.origin_page);
       }
-    }, active: () => active, draw: draw => runWithPluginText(context, draw) });
+    }, active: () => active });
   let disposeArtifacts = () => {};
   let library: OpenedPluginDatabase | undefined;
   let background: ReturnType<typeof pluginBackgroundFor>, agents: ReturnType<typeof pluginAgentsFor>;

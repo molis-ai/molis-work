@@ -535,12 +535,12 @@ export interface UiMountResult {
 }
 
 /** A plugin page returns its descriptor. Its browser client draws into host.root. */
-export interface UiPageContribution<TModel = unknown> {
+export interface UiPageContribution {
   readonly descriptor: UiContributionDeclaration;
-  render?(request: UiRenderRequest<TModel>): string;
 }
 
-export interface UiContribution<TModel = unknown> extends UiPageContribution<TModel> {
+/** Only the platform's own surfaces can be drawn by the workbench. */
+export interface UiContribution<TModel = unknown> extends UiPageContribution {
   render(request: UiRenderRequest<TModel>): string;
 }
 
@@ -551,7 +551,7 @@ export interface OwnedUiContribution<TModel = unknown> {
 }
 
 /** The registration the platform makes for `pluginId`, the plugin its trusted Manifest names. Callers refuse a declaration that names an owner (`declaresOwner`) first. */
-export function ownedContribution<TModel>(contribution: UiPageContribution<TModel>, pluginId: string): OwnedUiContribution<TModel> {
+export function ownedContribution<TModel>(contribution: UiContribution<TModel>, pluginId: string): OwnedUiContribution<TModel> {
   return { descriptor: { ...contribution.descriptor, plugin_id: pluginId }, render: contribution.render };
 }
 

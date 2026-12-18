@@ -4,7 +4,6 @@ import { execFile } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { Script } from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { transformSync } from 'esbuild';
 import {captureHostLog, type HostLogEntry, existingPartitionPluginHost, MolisWorkLocalHost, HOST_SURFACE_REGISTRATIONS, personalRuntimeSyncAuthority, personalDocumentRegistrations, discoverRuntimeSyncCollections, molisWorkHostProjectReference, PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions} from '@molis-ai/molis-work-app-local-host';
@@ -20,11 +19,10 @@ import {openMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {personalSyncFixture} from './fixtures/personal-sync-coordinator.js';
 import {syncOwnerPair} from './fixtures/runtime-personal-sync.js';
 
-test('every registered browser factory parses after composing its shared helpers',()=>{
+test('every registered browser entry parses as a standalone module',()=>{
  for(const entry of BUILTIN_PLUGIN_CATALOG){
   const script=entry.workbench.clientFactory;
   if (script instanceof URL) transformSync(readFileSync(script, 'utf8'), { format: 'esm' });
-  else if (script) new Script('('+script+')',{filename:entry.manifest.plugin_uuid});
  }
 });
 

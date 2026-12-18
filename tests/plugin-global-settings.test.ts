@@ -1147,7 +1147,7 @@ test("P2-13: settings plugin-entries refusal (L549) and ambiguous settings slug 
     ];
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace(
       "views: []",
-      `views: [${viewsCode.map(descriptor => `{ descriptor: ${JSON.stringify(descriptor)}, render: () => "<p>ok</p>" }`).join(", ")}]`,
+      `views: [${viewsCode.map(descriptor => `{ descriptor: ${JSON.stringify(descriptor)} }`).join(", ")}]`,
     );
   }, { pluginId, name: "Multi Settings" });
 

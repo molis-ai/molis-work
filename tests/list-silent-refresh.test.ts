@@ -66,7 +66,7 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
 test("Inbox and Schedule isolated view refresh retain their presentation boundaries", () => {
   assert.ok(!(inboxManifest.routes ?? []).some((route) => route.route_id === "inbox.workbench"));
   assert.ok((inboxManifest.routes ?? []).every((route) => route.path.startsWith("/")));
-  assert.equal(inboxWorkbench.clientMounts, "surfaces");
+  assert.ok(inboxWorkbench.contributions.some(({ descriptor }) => descriptor.surfaces?.some(item => item.target_slot_id === "workbench.main")));
   assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.workbench"));
   assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
   assert.equal(stageDataAction(scheduleManifest)?.capability_id, scheduleActions.list.capability_id);

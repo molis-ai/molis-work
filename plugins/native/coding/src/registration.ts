@@ -17,6 +17,5 @@ export const workbench: PluginWorkbenchRegistration = {
   order: 20,
   contributions: [codingUiContribution, codingSettingsContribution],
   clientFactory: new URL("./client.mjs", import.meta.url),
-  clientMounts: "surfaces",
   stylesheet: CODING_STYLES,
 };

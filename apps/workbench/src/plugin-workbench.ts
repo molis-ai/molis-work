@@ -1,13 +1,14 @@
 import { readFileSync } from "node:fs";
-import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { HostSurfaceRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import {
   declaresOwner,
   ownedContribution,
   type OwnedUiContribution,
+  type UiContribution,
   type PluginFrameStyleFeature,
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
-import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
+import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { drawCatalogText } from "./plugin-text.js";
 import {
   CHART_STYLES,
@@ -36,13 +37,12 @@ import { MORE_STYLES } from "./styles/workbench.js";
 import { PLACEMENT_LINKED_STYLES } from "./styles/placement.js";
 import { SURFACE_LANGUAGE_STYLES } from "./styles/surface-language.js";
 
-export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistration, "order" | "contributions"> {
+export interface BuiltinPluginWorkbenchPack extends Omit<HostSurfaceRegistration["workbench"], "order" | "contributions"> {
   readonly plugin_uuid: string;
   /** The contributions as the platform registers them: each owned by the plugin its catalog entry's Manifest names (PG-098), never by what the contribution says. */
   readonly contributions: readonly OwnedUiContribution[];
 }
 
-const SHIPPED_REGISTRATIONS: ReadonlySet<HostSurfaceRegistration> = new Set(WORKBENCH_SURFACE_CATALOG);
 
 /**
  * Derive the registered UI and assets from the same entries used by the Host catalog. The shipped list (the default) carries the built-in
@@ -50,15 +50,16 @@ const SHIPPED_REGISTRATIONS: ReadonlySet<HostSurfaceRegistration> = new Set(WORK
  */
 export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG): BuiltinPluginWorkbenchPack[] {
   return [...catalog].sort((a, b) => a.workbench.order - b.workbench.order).map(entry => {
-    const { manifest, workbench: { order: _order, contributions, ...pack } } = entry;
-    return { ...pack, plugin_uuid: manifest.plugin_uuid, contributions: contributions.map(contribution => {
+    const { manifest, workbench: { contributions, stylesheet, clientFactory } } = entry;
+    const platform = HOST_FRAMED_SURFACES.includes(entry);
+    const pack = platform ? { platformClient: entry.workbench.platformClient } : { clientFactory };
+    return { ...pack, stylesheet, plugin_uuid: manifest.plugin_uuid, contributions: contributions.map(contribution => {
       if (declaresOwner(contribution.descriptor)) {
         throw new Error(`${manifest.plugin_uuid}: contribution ${contribution.descriptor.contribution_id} names its own plugin_id; the platform fills it from the Manifest, so remove plugin_id`);
       }
-      const owned = ownedContribution(contribution, manifest.plugin_uuid);
-      // Only a shipped registration can enter the Host's bound packaged text scope.
-      const render = owned.render;
-      return render && SHIPPED_REGISTRATIONS.has(entry) ? { ...owned, render: request => drawCatalogText(manifest, () => render(request)) } : owned;
+      if (!platform) return { descriptor: { ...contribution.descriptor, plugin_id: manifest.plugin_uuid } };
+      const owned = ownedContribution(contribution as UiContribution, manifest.plugin_uuid);
+      return { ...owned, render: request => drawCatalogText(manifest, () => owned.render!(request)) };
     }) };
   });
 }
@@ -129,19 +130,19 @@ export function pluginSettingsStyleLinks(contributionId: string, packs: readonly
 }
 
 /** A surface's client: the bundle that carries its factory and its own stylesheet (C-10 frame isolation). */
-export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly factory?: string; readonly module?: boolean }
+export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly module?: boolean }
 
 /** Every surface with a client, each pointing at the one bundle that serves it. */
 export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): PluginSurfaceClient[] {
   return packs.flatMap((pack) => {
-    if (!pack.clientFactory) return [];
+    if (!pack.clientFactory && !pack.platformClient) return [];
     return [{
       id: pack.plugin_uuid,
       plugin_id: pack.plugin_uuid,
       bundle: pack.plugin_uuid,
       assets: [],
       styles: framedStyles(pack, packs),
-      ...(typeof pack.clientFactory === "string" ? { factory: pack.clientFactory } : { module: true }),
+      module: Boolean(pack.clientFactory),
     }];
   });
 }
@@ -160,6 +161,6 @@ const register = readFileSync(new URL("../dist/plugin-register.js", import.meta.
 /** Fixed-build client assets derived from the same registration as styles and UI: one per bundle. */
 export function pluginWorkbenchClientAsset(id: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string | null {
   const pack = packs.find(pack => pack.plugin_uuid === id);
-  if (pack?.clientFactory instanceof URL) return readFileSync(pack.clientFactory, "utf8");
-  return pack?.clientFactory ? `;${register}(${JSON.stringify(id)}, ${pack.clientFactory});` : null;
+  if (pack?.clientFactory) return readFileSync(pack.clientFactory, "utf8");
+  return pack?.platformClient ? `;${register}(${JSON.stringify(id)}, ${pack.platformClient});` : null;
 }

@@ -195,7 +195,7 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [contribution_id], views: [{ view_id: "notes", slot: "navigator", title: "Fragment notes", contribution_id,
     creates: { station: "fragment-notes", title: "Fragment note" } } as never] } };
   probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: { contribution_id, kind: "embedded", label: "Fragment notes", slots: [],
-    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] }, render: () => "<section>Fragment notes</section>" }] });
+    surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } }] });
   const { host, scheduled, actions, base } = await servedHome(t, { pluginFixtures: { project: [probe.definition] } });
   // A Host fixture runs in every partition without being added to the project. A project offers a view's `creates` only for a plugin it
   // shows, and a fixture cannot be added to it, so the creation entry the Home fixture contributed is not asserted here any more (batch

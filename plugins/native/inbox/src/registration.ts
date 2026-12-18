@@ -14,7 +14,7 @@ export const registration: PluginRegistration = {
 
 /** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
 export const workbench: PluginWorkbenchRegistration = {
-  clientFactory: new URL("./client.mjs", import.meta.url), clientMounts: "surfaces",
+  clientFactory: new URL("./client.mjs", import.meta.url),
   order: 6,
   contributions: [inboxUiContribution],
   stylesheet: INBOX_STYLES,

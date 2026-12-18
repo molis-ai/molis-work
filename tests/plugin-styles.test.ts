@@ -55,7 +55,7 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
   let servedTotal = 0;
   for (const pack of packs.filter((one) => one.stylesheet)) {
     const id = pack.plugin_uuid;
-    assert.ok(pack.clientFactory, `${id}: every plugin with a stylesheet runs in a frame with a clientFactory`);
+    assert.ok(pack.clientFactory || pack.platformClient, `${id}: every plugin with a stylesheet has a frame client`);
     const own = pluginOnDemandStylesheet(id, packs);
     assert.equal(own, pack.stylesheet, `${id}: on-demand sheet is the plugin's full stylesheet`);
     assert.equal(workbenchSheet.includes(pack.stylesheet!.trim()), false, `${id}: plugin stylesheet is not injected into molis-work-workbench.css`);
@@ -351,7 +351,7 @@ test("102-1 PEQ plugin-base stylesheet ships all core SDK primitives and plugin-
   const sharedOnlyPack: BuiltinPluginWorkbenchPack = {
     plugin_uuid: "acme-shared-only",
     contributions: [],
-    clientFactory: "() => {}",
+    clientFactory: new URL("./fixtures/future-client.mjs", import.meta.url),
     stylesheet: "@keyframes acme-spin { from { opacity: 0; } to { opacity: 1; } } .pc-acme-note { color: var(--ink); }",
   };
   const sharedOnlyServed = pluginFrameServedStylesheet("acme-shared-only", [sharedOnlyPack]);

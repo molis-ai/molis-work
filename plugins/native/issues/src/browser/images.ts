@@ -172,9 +172,10 @@ export function installImages(page: IssuesPage): void {
         page.paint();
         return;
       }
-      // The draft is changed by the picture, not by its place: another view may have changed the draft meanwhile.
-      const removed = state.images[index];
-      takeOut(figure, state.images.filter((image) => image !== removed));
+      // The picture is the one shown there (an earlier removal may still be on its way to the draft), and the draft is changed by
+      // the picture, not by its place: another view may have changed the draft meanwhile.
+      const shown = drawn.get(figure.parentElement) ?? state.images, removed = shown[index];
+      takeOut(figure, shown.filter((image) => image !== removed));
       await page.pictures((items) => items.filter((image) => image !== removed));
     }
   }));

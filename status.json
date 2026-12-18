@@ -1,6 +1,6 @@
 {
   "revision": "aea4666a90dcc3e4ce6df4c0e3079c97934e1171",
-  "generatedAt": "2026-12-18T08:52:46Z",
+  "generatedAt": "2026-12-18T09:01:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -5110,17 +5110,19 @@
         "3388",
         "3400",
         "3401",
-        "3405"
+        "3405",
+        "3406"
       ],
       "openPrs": [
         "3388",
         "3400",
         "3401",
-        "3405"
+        "3405",
+        "3406"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3388 lane/91b-2-todo、#3400 lane/91b-2-issues、#3401 lane/91b-2-risk、#3405 lane/91b-2-workflows",
+      "note": "开放 PR：#3388 lane/91b-2-todo、#3400 lane/91b-2-issues、#3401 lane/91b-2-risk、#3405 lane/91b-2-workflows、#3406 lane/91b-2-work-brief",
       "waiting": [],
       "partial": [
         "129-2"

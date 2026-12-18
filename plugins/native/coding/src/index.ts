@@ -39,15 +39,6 @@ export {
   codingUiDescriptor,
   codingSettingsContribution,
   codingSettingsDescriptor,
-  renderCodingIdentity,
-  renderCodingReport,
-  renderCodingUsage,
-  renderPendingReviewCard,
-  type CodingPendingReview,
-  type CodingIdentityModel,
-  type CodingReportModel,
-  type CodingUsageModel,
-  type CodingReviewCardModel,
 } from "./ui.js";
 export {
   CODING_ARTIFACT_TYPES,

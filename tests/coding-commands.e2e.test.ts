@@ -52,7 +52,7 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
     if (!proposedInit && raw.includes("在工作区根目录起草一份 AGENTS.md")) {
       proposedInit = true;
       res.end(turn("", { path: "AGENTS.md", text: instructions }));
-    } else res.end(turn("补好了。"));
+    } else res.end(turn("**补好了**。<script>bad()</script>"));
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));
   t.after(async () => { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
@@ -151,6 +151,10 @@ test("Coding A1 A2 B35-R7 the / menu sends the exact prompt and /init writes onl
   await owner.waitFor(`!document.querySelector(${JSON.stringify(`${CODING_COMPOSER} [data-composer-chip]`)})`, 30_000);
   await waitFor(`document.querySelector('.coding-turn[data-kind=user]')?.textContent.includes('给文件补测试')`, 60_000);
   assert.ok(calls.some(raw => raw.includes(JSON.stringify(filled).slice(1, -1))), "the model is given the command's prompt");
+
+  // PG062-07: the installed browser entry renders Markdown from the live answer.
+  await waitFor(`document.querySelector('.coding-turn[data-kind=assistant] strong')?.textContent==='补好了'`, 60_000);
+  assert.equal(await evaluate(`document.querySelector('.coding-turn[data-kind=assistant] script')===null`), true);
 
   // ⌫ in an empty box takes a chosen command off again.
   await type("");

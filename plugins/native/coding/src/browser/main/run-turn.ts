@@ -1,4 +1,5 @@
 import { contentHtml, setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { turnHtml } from "../rich-text.js";
 import { el } from "../dom.js";
 import { paintable } from "./boundary.js";
 import { enrichCode, linkedText } from "./code.js";
@@ -13,16 +14,18 @@ function renderKeyOf(turn: TurnView, run: RunView): string {
   return (titleReply === undefined ? "" : "title-draft-reply|") + turn.text;
 }
 
-/** Puts a turn's words in its node: a writer split as its own card, otherwise the Host's HTML (streamed while it is being written). */
+/** Puts a turn's words in its node: a writer split as its own card, otherwise sanitized Markdown (streamed while it is being written). */
 function drawText(page: Page, node: HTMLElement, run: RunView, turn: TurnView, writing: boolean) {
   const { s } = page, { growCode, writerDirectories } = page.refs;
   if (writerDirectories.renderTurn(node, run, turn)) return;
-  if (turn.html && window.molisStreamText) {
-    window.molisStreamText(node, contentHtml(turn.html, node.ownerDocument), { reveal: s.renderedText.has(node) && turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(paintable(kept), paintable(next)) });
+  const opening = Boolean(run.round?.digest) && run.turns.find(item => item.kind === "user" && !item.steer) === turn;
+  const html = turnHtml(turn, opening);
+  if (html && window.molisStreamText) {
+    window.molisStreamText(node, contentHtml(html, node.ownerDocument), { reveal: s.renderedText.has(node) && turn.kind === "assistant" && writing && !document.hidden, grow: (kept, next) => kept instanceof HTMLElement && next instanceof HTMLElement && growCode(paintable(kept), paintable(next)) });
   } else {
-    setContentHtml(node, turn.html || "");
+    setContentHtml(node, html);
   }
-  if (!turn.html) linkedText(node, turn.text);
+  if (!html) linkedText(node, turn.text);
 }
 
 /**

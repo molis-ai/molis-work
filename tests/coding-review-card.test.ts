@@ -6,8 +6,8 @@ import test from "node:test";
 import {
   renderPendingReviewCard as drawPendingReviewCard,
   type CodingPendingReview,
-  type CodingUiPrimitives,
-} from "@molis-ai/molis-work-plugin-coding";
+} from "../plugins/native/coding/dist/browser/cards.js";
+import type { CodingUiPrimitives } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

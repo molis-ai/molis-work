@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
-import { createContext, runInContext } from "node:vm";
+import { createContext, runInContext, runInNewContext } from "node:vm";
 import { workbench } from "@molis-ai/molis-work-plugin-coding/registration";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 
-/** Load the same module URL the catalog registers. */
+/** Evaluate the compiled entry in its own browser context. Markdown imports allocate an element on load. */
 export async function loadCodingClient() {
   assert.ok(workbench.clientFactory instanceof URL);
-  const client = await import(workbench.clientFactory.href);
-  assert.equal(typeof client.default, "function");
-  return client.default;
+  const factory = runInNewContext(pageClientScript("coding"), { document: { createElement: () => ({}) } });
+  assert.equal(typeof factory, "function");
+  return factory;
 }
 
 /** Capture the first write of the browser module before any read of live sessions. Real interactions run in the frame tests. */
@@ -23,7 +23,7 @@ export function codingFirstPaint(projectId: string, data: unknown, locale = "zh"
     set innerHTML(value: string) { html = value; throw painted; }
   }
   const root = new Root();
-  const context = createContext({ HTMLElement: Root, document: { documentElement: { lang: locale } }, window: {} });
+  const context = createContext({ HTMLElement: Root, document: { createElement: () => ({}), documentElement: { lang: locale } }, window: {} });
   runInContext(pageTextScript(locale, "coding"), context);
   const factory = runInContext(pageClientScript("coding"), context);
   try {

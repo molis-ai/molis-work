@@ -1,6 +1,7 @@
 import { showFailure } from "../dom.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { reportHtml } from "../rich-text.js";
 import { enrichCode } from "./code.js";
 import type { Page } from "./page.js";
 import { api, sessionPath } from "./request.js";
@@ -64,7 +65,7 @@ function openReader(page: Page, save: boolean) {
 /** The report's text and what can be done with it, once read. */
 function drawReport(page: Page, result: ReportRead, save: boolean, id: string, runId: string, ticket: number) {
   const { q } = page;
-  setContentHtml(q("[data-coding-report-body]"), result.html);
+  setContentHtml(q("[data-coding-report-body]"), reportHtml(result.report));
   enrichCode(page, q("[data-coding-report-body]"));
   q("[data-coding-report-status]").textContent = result.reference ? uiText.text("coding.report.saved", { version: result.version!, at: result.saved_at ?? "" }) : uiText.text("coding.report.unsaved");
   q<HTMLButtonElement>("[data-coding-report-save]").disabled = Boolean(result.reference);

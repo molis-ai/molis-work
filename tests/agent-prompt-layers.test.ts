@@ -13,7 +13,8 @@ import {
   type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentFrozenRole, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, WORK_POLICIES, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest, projectCodingIdentity, renderCodingIdentity as drawCodingIdentity } from "@molis-ai/molis-work-plugin-coding";
+import { renderCodingIdentity as drawCodingIdentity } from "../plugins/native/coding/dist/browser/cards.js";
+import { codingAgentManifest, projectCodingIdentity } from "@molis-ai/molis-work-plugin-coding";
 
 const renderCodingIdentity: typeof drawCodingIdentity = (...args) => withPageText("zh", ["coding"], () => drawCodingIdentity(...args));
 

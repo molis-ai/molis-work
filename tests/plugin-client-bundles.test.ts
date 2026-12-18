@@ -350,7 +350,7 @@ test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => 
   assert.equal("CODING_CLIENT_FACTORY_SCRIPT" in coding, false);
   assert.equal("CODING_SETTINGS_CLIENT_SCRIPT" in coding, false);
   assert.equal("CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT" in coding, false);
-  const factory = runInNewContext(pageClientScript("coding"), { HTMLElement: class {} });
+  const factory = runInNewContext(pageClientScript("coding"), { HTMLElement: class {}, document: { createElement: () => ({}) } });
   assert.doesNotThrow(() => factory({ root: null, mountPluginClient: () => assert.fail("mounted without its root") }));
 });
 

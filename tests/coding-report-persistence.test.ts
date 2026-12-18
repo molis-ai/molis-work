@@ -7,10 +7,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { CODING_REPORT_TYPE, codingReportPreview } from "@molis-ai/molis-work-plugin-coding";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { reportHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
+import { CODING_REPORT_TYPE, codingManifest, codingReportPreview } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, agentTextMaterialContent, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+
+function shownReport(body: { report: Parameters<typeof reportHtml>[0] }) {
+  assert.ok(!("html" in body));
+  return runWithLocale("zh", () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, () => reportHtml(body.report)));
+}
 
 // specs/ai-interaction-experience AC-09 (Coding's report): the report opens from its fixed versions, with or without a runtime.
 test("AC-09: formal report routes freeze real Artifact versions, distinguish missing/failed evidence, and reopen without a runtime", async () => {
@@ -83,7 +89,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     assert.match(preview.body.report.body_markdown, /用量不完整或含估算/);
     assert.match(preview.body.report.body_markdown, /输出已截断/);
     assert.equal(preview.body.report.ended_at, null, "reconciled interrupted runs keep unknown original end time");
-    assert.doesNotMatch(preview.body.html, /<script>|<img src=x/);
+    assert.doesNotMatch(shownReport(preview.body), /<script>|<img src=x/);
     assert.equal(preview.body.report.frozen.directory, undefined);
     assert.match(preview.body.report.body_markdown, /未指定单独角色/);
     // The role as the Host pinned it for the round: a member of this project at its own version, built on the original's.
@@ -97,7 +103,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     assert.equal(api.query.getLineVersion(DEMO_PROJECT_ID, "coding-report:app:failed", 1)!.version_uuid, saved.reference.version_uuid);
     assert.deepEqual(saved.report.frozen.character, run.frozen.character);
     assert.match(saved.report.body_markdown, /旧角色/); assert.match(saved.report.body_markdown, /保存时间：2026-09-21T00:00:00Z/);
-    assert.doesNotMatch(saved.html, /<script>/);
+    assert.doesNotMatch(shownReport(saved), /<script>/);
     run.frozen.character.instructions = "来源改变后的新要求";
 
     assert.equal(api.query.listArtifacts(DEMO_PROJECT_ID, { artifact_type_id: CODING_REPORT_TYPE }).length, 1);
@@ -177,7 +183,7 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
   try {
     const res = await fetch(`http://127.0.0.1:${address.port}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/app/runs/r1/report`, {
       method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    const saved = await res.json() as { report: { body_markdown: string }; html: string; reference: { version_uuid: string } };
+    const saved = await res.json() as { report: Parameters<typeof reportHtml>[0]; reference: { version_uuid: string } };
     assert.equal(res.status, 200);
     const body = saved.report.body_markdown, section = body.slice(body.indexOf("## 补充要求"), body.indexOf("## 模型答复"));
     // RCPT-341: one entry per supplement, from the ledger's state.
@@ -199,9 +205,10 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
     // RCPT-342: what the person or the model wrote stays inside its quote, so it cannot speak as the report.
     assert.deepEqual(ownLines(body).filter(line => line.startsWith("## 执行状态")), ["## 执行状态"], "RCPT-342 an injected heading stays quoted");
     assert.equal(ownLines(body).some(line => line.includes("本轮已通过验收") || line.includes("onerror")), false);
-    assert.equal(saved.html.match(/<h2[^>]*>执行状态<\/h2>/gu)?.length, 1, "RCPT-342 on the page it is not a heading");
-    assert.doesNotMatch(saved.html, /<img/u, "RCPT-342 on the page it is escaped");
-    assert.match(saved.html, /&lt;img src=x onerror=/u);
+    const drawn = shownReport(saved);
+    assert.equal(drawn.match(/<h2[^>]*>执行状态<\/h2>/gu)?.length, 1, "RCPT-342 on the page it is not a heading");
+    assert.doesNotMatch(drawn, /<img/u, "RCPT-342 on the page it is escaped");
+    assert.match(drawn, /&lt;img src=x onerror=/u);
     // RCPT-343: given to a later model, the report is a material (a data resource with its source), and inside it the
     // same words are still quoted.
     const record = api.query.getArtifactVersion(DEMO_PROJECT_ID, saved.reference);

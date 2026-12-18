@@ -72,7 +72,7 @@ export interface TurnView {
   readonly turn_id: string;
   readonly kind: string;
   readonly text: string;
-  readonly html?: string;
+  readonly notice?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentTurnView["notice"];
   readonly sequence?: number;
   readonly steer?: { readonly id: string; readonly key?: string };
 }
@@ -432,11 +432,10 @@ export interface ProgressView { readonly id: string; readonly runId: string; pre
 
 /** `GET …/report`: the report's text, and its saved version when there is one. */
 export interface ReportRead {
-  readonly html: string;
   readonly reference?: ArtifactReference | null;
   readonly version?: number;
   readonly saved_at?: string;
-  readonly report: { readonly goal?: unknown; readonly goal_source_error?: unknown };
+  readonly report: { readonly title: string; readonly run_id: string; readonly body_markdown: string; readonly goal?: unknown; readonly goal_source_error?: unknown };
 }
 
 /** Whether the saved report is the session's output. */

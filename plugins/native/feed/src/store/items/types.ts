@@ -14,6 +14,11 @@ export interface FeedAttentionPort {
     list(projectId: string): AttentionEntryRecord[];
     get(projectId: string, entryId: string): AttentionEntryRecord;
     findForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string): AttentionEntryRecord[];
+    /**
+     * The subject's entries as the person sees them: what they did in the Inbox (done, in progress) laid over Feed's own rows, the
+     * platform's merged read. It reads what is committed, so it is read before the current write touches those entries.
+     */
+    seenForSubject(projectId: string, subjectType: AttentionSubjectType, subjectId: string): AttentionEntryRecord[];
   };
   readonly commands: {
     create(input: Omit<CreateAttentionEntryInput, "owner_plugin_uuid">): { entry: AttentionEntryRecord; created: boolean };

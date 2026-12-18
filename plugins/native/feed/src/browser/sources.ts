@@ -77,6 +77,8 @@ function reflectSourceBusy(page: FeedPage, dialog: HTMLElement): void {
   const busy = dialog.hasAttribute("aria-busy");
   page.all<HTMLButtonElement>(SOURCE_OPERATION_BUTTONS, dialog).forEach(control => control.disabled = busy);
   page.all("[data-feed-task-config],[data-feed-add-form],[data-feed-add-account]", dialog).forEach(area => area.inert = busy);
+  // Saving and discarding stay off while a source's settings hold nothing changed.
+  if (!busy) page.all<HTMLElement>("[data-source-settings]", dialog).forEach(reflectSettingsEdits);
 }
 
 /** The source form owns one in-flight operation; its lifetime also clears busy UI on a view change. */
@@ -87,7 +89,7 @@ function beginSourceOperation(page: FeedPage, button: HTMLButtonElement) {
   button.disabled = true; if (area) area.inert = true; dialog?.setAttribute("aria-busy", "true");
   const controls = dialog ? page.all<HTMLButtonElement>(SOURCE_OPERATION_BUTTONS, dialog) : [];
   const disabled = new Map(controls.map(control => [control, control === button ? false : control.disabled])); if (dialog) reflectSourceBusy(page, dialog);
-  const release = page.pending(() => { if (button.isConnected) button.disabled = false; if (dialog?.isConnected) { dialog.removeAttribute("aria-busy"); reflectSourceBusy(page, dialog); page.all<HTMLButtonElement>(SOURCE_OPERATION_BUTTONS, dialog).forEach(control => control.disabled = disabled.get(control) ?? false); } if (area?.isConnected) area.inert = inert; });
+  const release = page.pending(() => { if (button.isConnected) button.disabled = false; if (dialog?.isConnected) { dialog.removeAttribute("aria-busy"); reflectSourceBusy(page, dialog); page.all<HTMLButtonElement>(SOURCE_OPERATION_BUTTONS, dialog).forEach(control => control.disabled = disabled.get(control) ?? false); } if (area?.isConnected) area.inert = inert; page.all<HTMLElement>("[data-source-settings]").forEach(reflectSettingsEdits); });
   return { area: area || dialog, release };
 }
 

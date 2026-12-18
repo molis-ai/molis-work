@@ -5,7 +5,8 @@ import { FEED_ITEM_PROVIDERS } from "../../contract/feed.js";
  *
  * An ignored item keeps where it was when it was ignored, so ignoring can be undone exactly: `ignored_from` is the disposition it left
  * and `ignored_attention_json` the Inbox entries the ignoring closed, as `FeedIgnoredAttention` rows. Only an ignored item carries them.
- * One ignored on a device that sent no such column (a sync copy keeps a missing column's default) says nothing, and comes back to Feed.
+ * One ignored on a device that sent no such column (a sync copy fills it from this device, else with its default) may say nothing,
+ * and then comes back to Feed; a copy's row that is not ignored is written saying nothing (`replication.ts`).
  */
 export const FEED_ITEMS_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS feed_items (

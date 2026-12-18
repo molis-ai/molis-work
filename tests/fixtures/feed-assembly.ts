@@ -169,6 +169,9 @@ export function ownedFeedPartitionAttention(
       },
       findForSubject: (projectId, subjectType, subjectId) =>
         (feedDb.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
+      // No Inbox runs here, so nobody's handling lies over Feed's rows.
+      seenForSubject: (projectId, subjectType, subjectId) =>
+        (feedDb.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
     },
     commands: {
       create: input => create(input.project_id, {

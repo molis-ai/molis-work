@@ -695,8 +695,10 @@ test("91B-2 a source's settings read the same in the Feed page's panel and on th
   const titles = (html: string) => [...html.matchAll(/<header class="mw-settings-section__head"><h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]);
   assert.deepEqual(titles(panel), ["来源资料", "拉取计划", "运行", "移除来源"]);
   assert.deepEqual(titles(page), ["来源资料", "拉取计划", "运行", "移除来源", "最近来自这个来源"], "the page adds what the source brought in lately");
+  // The settings, without the rule page and the add flow that share the panel and are hidden while the settings show.
+  const settingsOf = (html: string) => html.slice(html.indexOf('<div class="feed-source-settings"'), html.includes('data-feed-config-section="rules"') ? html.indexOf('data-feed-config-section="rules"') : html.length);
   for (const html of [panel, page]) {
-    assert.equal(html.match(/mw-btn--primary/g)?.length, 1, "one primary on the screen: the one save");
+    assert.equal(settingsOf(html).match(/mw-btn--primary/g)?.length, 1, "one primary on the screen: the one save");
     assert.match(html, /<button class="mw-btn mw-btn--primary" type="button" data-source-config-save data-source-id="source-a" disabled>保存来源设置<\/button>/);
     assert.doesNotMatch(html, /data-source-schedule-save|data-source-detail-tab|data-feed-config-submit/, "no second save and no tabs");
     const frequency = html.slice(html.indexOf("<select class=\"mw-select\" data-source-schedule-frequency"), html.indexOf("</select>", html.indexOf("data-source-schedule-frequency")));

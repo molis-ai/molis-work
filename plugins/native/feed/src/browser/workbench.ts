@@ -277,13 +277,13 @@ function renderSourceSettings(source: FeedUiSource, model: FeedUiModel): string 
   const connector = source.sync_kind === "github" || source.sync_kind === "gmail" || source.sync_kind === "connector";
   const run = renderSettingsSection({ title: uiText.text("feed.ui.run-section"), body: renderSettingRow({ name: uiText.text("feed.ui.pull-now"),
     hint: uiText.text("feed.ui.last-next-pull", { last: source.last_fetch_label, next: source.next_fetch_label }),
-    ...source.protocol_status ? { detail: `<span>${uiText("feed.ui.conditional-request")}：${p.escape(source.protocol_status)}</span>` } : {},
+    ...source.protocol_status ? { detail: `<span>${uiText("feed.ui.conditional-request-status", { status: source.protocol_status })}</span>` } : {},
     control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-runtime-action="sync" data-source-id="${id}"${canSync ? "" : " disabled"}>${uiText("feed.ui.pull-now")}</button>` })
     + renderSettingRow({ name: uiText.text(source.enabled ? "feed.ui.pause-source" : "feed.ui.resume-source"), hint: uiText.text(source.enabled ? "feed.ui.pause-source-hint" : "feed.ui.resume-source-hint"),
       control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-runtime-action="${source.enabled ? "pause" : "resume"}" data-source-id="${id}">${uiText(source.enabled ? "feed.ui.pause-source" : "feed.ui.resume-source")}</button>` })
     + (connector ? renderSettingRow({ name: uiText.text("feed.ui.disconnect-account"), hint: uiText.text("feed.ui.disconnect-account-hint"),
       control: `<button class="mw-btn mw-btn--secondary" type="button" data-source-runtime-action="disconnect" data-source-id="${id}">${uiText("feed.ui.disconnect-account")}</button>` }) : "")
-    + `<h3 class="mw-settings-subhead">${uiText("feed.ui.last-pull")}</h3><div class="mw-settings-section__block feed-source-runs">${renderSourceRuns(source, p)}</div>` });
+    + `<p class="mw-settings-subhead">${uiText("feed.ui.last-pull")}</p><div class="mw-settings-section__block feed-source-runs">${renderSourceRuns(source, p)}</div>` });
   const remove = renderSettingsSection({ title: uiText.text("feed.ui.remove-source"), className: "feed-source-remove", body: renderSettingRow({ name: uiText.text("feed.ui.keep-local-history"),
     hint: uiText.text("feed.ui.pulling-stops-messages-already-collected-their-history-kept"),
     control: `<button class="mw-btn mw-btn--danger-outline" type="button" data-source-delete="retain_history" data-source-id="${id}">${uiText("feed.ui.delete-source-keep-history")}</button>` })

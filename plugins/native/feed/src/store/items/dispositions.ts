@@ -32,8 +32,10 @@ export class FeedDispositions {
       }
       const at = this.records.now().toISOString();
       if (disposition === "archived") {
-        // Where the item was is kept with it, so undoing the ignoring puts it back exactly: its destination and the Inbox entries this closes.
-        const closed: FeedIgnoredAttention[] = activeAttention(this.attention, projectId, itemId)
+        // Where the item was is kept with it, so undoing the ignoring puts it back exactly: its destination and the Inbox entries that were
+        // still waiting for the person, as they saw them (one they marked done in the Inbox stays done, one they started stays started).
+        const closed: FeedIgnoredAttention[] = this.attention.query.seenForSubject(projectId, "feed_item", itemId)
+          .filter(entry => entry.status === "open" || entry.status === "in_progress")
           .map(entry => ({ entry_id: entry.entry_id, reason: entry.reason, status: entry.status as FeedIgnoredAttention["status"], detail: entry.detail }));
         this.records.db.run(`
           UPDATE feed_items

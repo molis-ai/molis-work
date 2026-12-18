@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { DEMO_PROJECT_ID, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createFeedItemHandlers, feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
-import { feedContentReplicationDefinition } from "@molis-ai/molis-work-plugin-feed/store";
-import { seedDemoGoals } from "./fixtures/demo-seed.js";
+import { feedContentReplicationDefinition, FeedModule, fromProjectConnection, type FeedAttentionPort } from "@molis-ai/molis-work-plugin-feed/store";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
+import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
 type SourceRecord = Parameters<FeedApp["ingestItem"]>[0]["source"];
@@ -19,10 +19,10 @@ type SourceRecord = Parameters<FeedApp["ingestItem"]>[0]["source"];
  * seeded project serves every case; each case brings its own message.
  */
 let shared: { feed: FeedApp; undo: (itemId: string) => Promise<{ item: { disposition: string } }>; store: LocalProjectDatabase; directory: string } | undefined;
-before(async () => {
+before(() => {
   const directory = mkdtempSync(join(tmpdir(), "feed-ignore-undo-"));
   const databasePath = join(directory, "molis-work.sqlite");
-  await seedDemoGoals(databasePath);
+  seedDemoBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
   const feed = createLocalFeedApplication(store.db);
   const handler = createFeedItemHandlers(feed, DEMO_PROJECT_ID, { inboxActive: () => false })
@@ -153,6 +153,25 @@ test("a promotion that lands after the message was ignored is what undoing bring
   });
 });
 
+test("ignoring keeps the Inbox entries as the person saw them there: one they finished in the Inbox is not brought back by undoing", async () => {
+  source(shared!.feed);
+  const feedDb = feedDatabaseOf(shared!.store.db);
+  const own = ownedFeedPartitionAttention(feedDb);
+  let finished = "";
+  // The Inbox lays the person's handling over Feed's rows (the platform's merged read); here they marked one entry done there.
+  const attention: FeedAttentionPort = { ...own, query: { ...own.query, seenForSubject: (projectId, type, id) => own.query.seenForSubject(projectId, type, id)
+    .map(entry => entry.entry_id === finished ? { ...entry, status: "done" as const } : entry) } };
+  const module = new FeedModule(fromProjectConnection(feedDb), attention, { ledger: { get: () => null, list: () => [], put: () => assert.fail("no Goal here"), remove: () => null } });
+  const item = module.commands.ingest({ project_id: DEMO_PROJECT_ID, source_id: "src-undo", source_kind: "workflow", source_label: "S", external_id: "handled",
+    title: "Handled in the Inbox", summary: "", occurred_at: new Date().toISOString(), attention: false }).item;
+  finished = attention.commands.ensureFeedItem(DEMO_PROJECT_ID, item.item_id, "manual").entry.entry_id;
+  const waiting = attention.commands.ensureFeedItem(DEMO_PROJECT_ID, item.item_id, "source_rule").entry.entry_id;
+  module.commands.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
+  module.commands.undoIgnore(DEMO_PROJECT_ID, item.item_id);
+  const status = (entryId: string) => own.query.get(DEMO_PROJECT_ID, entryId).status;
+  assert.deepEqual([status(finished), status(waiting)], ["dismissed", "open"], "the finished one stays closed; the waiting one waits again");
+});
+
 test("恢复到 Feed still brings an ignored message back to Feed, and undo leaves a message that is not ignored as it is", async () => {
   await withFeed(async (feed, undo) => {
     const item = ingest(feed, "restore");
@@ -177,11 +196,13 @@ test("a copy of Feed's items says where an ignored item was only on an ignored i
   const rows = (item: Record<string, unknown>) => ({ feed_items: [item], feed_materials: [], feed_item_events: [] });
   const kept = JSON.stringify([{ entry_id: "e1", reason: "manual", status: "in_progress", detail: {} }]);
   definition.validate(rows(row({ ignored_attention_json: kept })), "p");
-  definition.validate(rows(row({ disposition: "inbox", ignored_from: null })), "p");
-  // A copy from a device that sent no such column keeps the default: ignored, with nowhere recorded.
+  // A copy from a device that sent no such column: ignored with nowhere recorded, which comes back to Feed.
   definition.validate(rows(row({ ignored_from: null })), "p");
-  for (const wrong of [row({ disposition: "saved" }), row({ ignored_from: "archived" }), row({ disposition: "inbox", ignored_from: null, ignored_attention_json: kept }),
+  for (const wrong of [row({ ignored_from: "archived" }), row({ ignored_attention_json: "{}" }),
     row({ ignored_attention_json: JSON.stringify([{ entry_id: "e1", reason: "manual", status: "dismissed", detail: {} }]) })]) {
     assert.throws(() => definition.validate(rows(wrong), "p"), { code: "feed.request_invalid" });
   }
+  // A row that is not ignored there, filled with what this device held while it was ignored here, is written saying nothing.
+  const restored = definition.restore!(rows(row({ disposition: "saved", ignored_attention_json: kept })), rows(row({ ignored_attention_json: kept })), "p");
+  assert.deepEqual([restored.feed_items![0]!.disposition, restored.feed_items![0]!.ignored_from, restored.feed_items![0]!.ignored_attention_json], ["saved", null, "[]"]);
 });

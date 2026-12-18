@@ -430,11 +430,6 @@ body.immersive-workbench .feed-source-tabs:not(:has(button:not([hidden]) ~ butto
 body.immersive-workbench .feed-source-tabs button { transition: color var(--dur-hover) var(--ease-quint), border-color var(--dur-move) var(--ease-quint); }
 body.immersive-workbench .feed-source-tabs button:hover:not([aria-current]) { color: var(--ink-soft); border-bottom-color: var(--line-strong); }
 .feed-task-dialog-shell { display: flex; flex-direction: column; max-height: calc(100dvh - 50px); }
-.feed-task-dialog-shell > header { display: flex; align-items: start; justify-content: space-between; gap: 16px; padding: 24px 24px 16px; border-bottom: 1px solid var(--line); }
-.feed-task-dialog-shell h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
-.feed-task-dialog-shell header p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
-.feed-task-dialog-body { overflow-y: auto; min-height: 0; padding: 16px 24px 24px; }
-.feed-task-dialog-shell > footer { display: flex; gap: 8px; justify-content: end; border-top: 1px solid var(--line); padding: 12px 24px; }
 [data-feed-source-choices] { display: flex; flex-direction: column; gap: 1px; margin: 0; padding: 0; border: 0; }
 .feed-source-choice__mark { display: grid; place-items: center; width: 16px; height: 16px; color: var(--muted); }
 .feed-source-choice__mark svg { width: 14px; height: 14px; }
@@ -452,7 +447,6 @@ body.immersive-workbench .feed-source-tabs button:hover:not([aria-current]) { co
 }
 @container plugin-stage (max-width: 640px) {
   .feed-task-dialog-shell { max-height: calc(100dvh - 18px); }
-  .feed-task-dialog-shell > header, .feed-task-dialog-body { padding: 16px; }
 }
 /* Feed's own rules that the shared sheets used to hold (BL-b44-feed-home-dir-and-styles): the same selectors and values, now
    in Feed's sheet. Its filter panel and source rail float like the platform's menus, so they take the menu surface, motion and

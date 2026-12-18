@@ -10,7 +10,8 @@ const validContentRef=(ref:string)=>evidence.test(ref)||researchRef.test(ref);
 const itemColumns='item_id source_id signal_id signal_revision kind title summary body source_kind source_label provider external_id url origin_status priority tags_json author disposition ignored_from ignored_attention_json read_at revision source_created_at source_updated_at imported_at updated_at'.split(' ');
 const materialColumns='material_id item_id canonical_url title source_name published_at preview content_hash content_ref content_available content_type character_count captured_at provenance_json imported_at updated_at'.split(' ');
 /**
- * Only saved messages/materials/dispositions and fixed history. No Provider/Listener/Attention or execution facts.
+ * Only saved messages/materials/dispositions and fixed history. No Provider/Listener/Attention or execution facts: an ignored item names
+ * the Inbox entries ignoring closed (`ignored_attention_json`), Feed's own, so undoing it puts them back; the entries travel on their own.
  * The check is the shape and the types; a title or summary is as long as this device stored it (no business length).
  */
 export function feedContentReplicationDefinition():ProjectReplicaDefinition{
@@ -21,15 +22,17 @@ export function feedContentReplicationDefinition():ProjectReplicaDefinition{
  ],journalTypes:[],receiptOperations:[],sequenceFields:[],validate,
  // A copy may lack the column (decision 105): its rows keep this device's value, whose body is already here.
  contentRefs(rows){return [...new Set(rows.feed_materials!.flatMap(r=>typeof r.content_ref==='string'&&evidence.test(r.content_ref)?[r.content_ref]:[]))].sort();},
- restore(rows,local){const previous=new Map(local.feed_items!.map(r=>[r.item_id,r]));return {...rows,feed_items:rows.feed_items!.map(r=>{const old=previous.get(r.item_id);if(!old)return r;const revision=Math.max(Number(r.revision),Number(old.revision)+1);if(!Number.isSafeInteger(revision))invalid();return {...r,revision};})};},
+ // Only an ignored item says where it was: a copy from a version without those columns keeps this device's values on its rows
+ // (decision 105), so a row that is not ignored there is written saying nothing.
+ restore(rows,local){const previous=new Map(local.feed_items!.map(r=>[r.item_id,r]));return {...rows,feed_items:rows.feed_items!.map(r=>r.disposition==='archived'?r:{...r,ignored_from:null,ignored_attention_json:'[]'}).map(r=>{const old=previous.get(r.item_id);if(!old)return r;const revision=Math.max(Number(r.revision),Number(old.revision)+1);if(!Number.isSafeInteger(revision))invalid();return {...r,revision};})};},
  };
 }
-/** Where an ignored item was (schema.ts): a destination and the Inbox entries ignoring closed, on an ignored item and on no other. */
+/** Where an ignored item was (schema.ts): a destination and the Inbox entries ignoring closed. Any other row's are cleared by `restore`. */
 function ignoredShape(r:ProjectReplicaRow):void{
- const ignored=r.disposition==='archived';
- if(r.ignored_from!==null&&(!ignored||!['inbox','saved','promoted'].includes(String(r.ignored_from))))invalid();
+ if(r.disposition!=='archived')return;
+ if(r.ignored_from!==null&&!['inbox','saved','promoted'].includes(String(r.ignored_from)))invalid();
  const kept:unknown=JSON.parse(String(r.ignored_attention_json));
- if(!Array.isArray(kept)||!ignored&&kept.length)invalid();
+ if(!Array.isArray(kept))invalid();
  for(const e of kept as unknown[]){const o=e as Record<string,unknown>;if(!o||typeof o!=='object'||Array.isArray(o)||!id(o.entry_id)||!id(o.reason)||!['open','in_progress'].includes(String(o.status))||!o.detail||typeof o.detail!=='object'||Array.isArray(o.detail))invalid();}
 }
 function jsonObject(value:unknown):void{const v=JSON.parse(String(value));if(!v||typeof v!=='object'||Array.isArray(v))invalid();}

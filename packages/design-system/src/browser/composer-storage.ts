@@ -1,6 +1,7 @@
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { ComposerDraftAdapter, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { composerDraft, composerDraftKey, staleComposerDrafts } from "../composer-rules.js";
+import { editedInput } from "../unsaved-inputs.js";
 import type { Composer, EditorSnapshot } from "./composer-state.js";
 
 function owner(root: HTMLElement, options: ComposerOptions) {
@@ -64,8 +65,9 @@ const roots = new WeakMap<HTMLElement, { local: Map<string, Kept>; owned: WeakMa
 
 /** The loader owns the slot from the first edit. The lazy program receives
  * this exact slot. Files and selection never enter persistent storage. */
-export function composerMemory(root: HTMLElement, options: ComposerOptions) {
+export function composerMemory(root: HTMLElement, options: ComposerOptions, field: HTMLTextAreaElement | null) {
   let here = roots.get(root);
+  const first = !here;
   if (!here) roots.set(root, here = { local: new Map(), owned: new WeakMap() });
   const key = owner(root, options);
   const prior = typeof key === "string" ? here.local.get(key) : key && here.owned.get(key);
@@ -76,6 +78,9 @@ export function composerMemory(root: HTMLElement, options: ComposerOptions) {
   }
   const { local } = here, document = root.ownerDocument;
   const edits = composerEdits(document, key, state);
+  // Only the first mount owns edits made in the server-rendered field. A later
+  // mount of this root can be a different conversation or a different recipient.
+  if (first && key && field && editedInput(field)) edits.save(field.value);
   // The document sweep removes stored drafts. Retire their in-memory owners
   // before teardown can flush a pending edit back into the removed installation.
   function onRemoval(signal: AbortSignal, close: () => void) {

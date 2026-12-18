@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/commands 发布和读取；每一版有自己的 `version_uuid`，成果库以外一律用它引用；`artifact_id`（成果线）和 `version`（第几版）只用于显示和分组。插件自己存的版本在这里只有索引行，从主人重建。内容服务保存规范化的 opaque JSON 或经存储端口验证的外部内容引用。
+ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/commands 发布和读取；每一版有自己的 `version_uuid`，成果库以外一律用它引用；`artifact_id`（成果线）和 `version`（第几版）只用于显示和分组。成果库的每一版都是指向正文的引用：插件自己存的版本在这里只有索引行，从主人重建；本人导入的文件和从工作资产包还原的版本，正文由成果库自己放在 Home 的存放处。只有过程项在行里存规范化的 opaque JSON。
 
 ## 从哪里读代码
 
@@ -20,6 +20,9 @@ ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/
 | [src/repository.ts](src/repository.ts) | 记录与查询 |
 | [src/replication.ts](src/replication.ts) | 个人空间内嵌固定版本的可移植协议、校验与原子恢复 |
 | [src/replication-journal.ts](src/replication-journal.ts) | owner 选择业务表与稳定标识，Host 注入通用事务队列操作 |
+| [src/library-bodies.ts](src/library-bodies.ts) | 成果库自存的正文和超过 6 MB 的导入原件：资产编号（`libraryBodyUuid`、`libraryOriginalUuid`）、资产该怎么登记，以及同一成果线的写入轮流来 |
+| [src/owner-versions.ts](src/owner-versions.ts) | 主人自存版本的索引行：从主人的固定版本算出登记内容与成果线编号，从主人重建、不同步 |
+| [src/sync-content.ts](src/sync-content.ts) | 成果库同步的编码：成果线带着成果库自存的正文和大原件作附件，读出时核对摘要和大小，收到时先存正文再写行 |
 
 可对照现有调用方 [plugins/native/goals/src/plugin.ts](../../plugins/native/goals/src/plugin.ts) 阅读装配方式。
 
@@ -27,7 +30,7 @@ ArtifactsModule（成果库）与 ProcessItemsModule（过程项）通过 query/
 
 导入回执的 `text_available` 只由本次固定版本的正文推导。原件保存成功可以没有正文（音视频只保存原件，不转写正文）；消费者必须据此判断是否读到正文。失败后重试仍走同一导入、同正文版本复用（QEA-27/28）。
 
-`artifacts.import.file/external` 的 `warnings` 为绑定了 Workbench 词包的 `OwnedTextRef[]`，页面在显示时翻译。导入的固定成果现在写 schema 2，payload 只存键与参数。已有 schema 1 保留原 payload 和内容摘要，可继续预览、下载及交给声明支持的插件。本人重导旧来源会追加 schema 2，随后相同的当前格式可复用。验收见 [QEA-79/80](../../specs/quality-experience-audit/spec.md#第三十四批导入警告按显示语言呈现固定版本保留原文qf-15)。
+`artifacts.import.file/external` 的 `warnings` 为绑定了 Workbench 词包的 `OwnedTextRef[]`，页面在显示时翻译。导入的固定成果写 `IMPORTED_DOCUMENT_SCHEMA_VERSION`（1），正文里的警告只存键与参数。开发前阶段没有旧格式要兼容。验收见 [QEA-79/80](../../specs/quality-experience-audit/spec.md#第三十四批导入警告按显示语言呈现固定版本保留原文qf-15)。
 
 平台不解释 Plugin 自定义 payload，也不凭旧字符串虚构 Artifact。个人范围是默认路径，Team 共享需要授权；缺少兼容消费者时仍可作为 opaque 数据读取。
 

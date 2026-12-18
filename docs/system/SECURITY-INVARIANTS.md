@@ -35,6 +35,8 @@ Manifest 顶层及安全块（`databases`、`owner_files`、`permissions`、`loc
 
 桌面起本机服务时先清空环境，只放回 `runtime_env.rs` 里 `ALLOWED` 这一份白名单。App 启动时带着的密钥和加载代码的变量不会传给服务（C-06）。[S-desktop-host-environment](security-invariants/S-desktop-host-environment.md)
 
+固定版本、正文与发布（第 111 批）：插件自存的固定版本只经平台写，插件自己的 SQL 碰不到 `molis_fixed_versions`，见 [S-fixed-versions](security-invariants/S-fixed-versions.md)；Home 存放处的正文按资产 UUID 只写一次，读取先经统一权限服务（C-11），见 [S-asset-bytes](security-invariants/S-asset-bytes.md)；项目能读个人空间的哪一版只以个人空间的去向记录为准，随项目同步来的引用不产生授权，见 [S-publishing](security-invariants/S-publishing.md)。
+
 每条不变量独立放在 [security-invariants/](security-invariants/)。旧 ID 保留；新增使用 `S-<语义名称>.md`，例如 `S-plugin-route-origin.md`，不再争用连续编号。文件里保留一行五列记录；修改只触及该不变量的文件。跨边界同一事实仍须共同评审，不能通过拆文件放宽断言。
 
 查阅完整表：运行 `node scripts/gates/security-invariants.mjs --report`（直接读这些记录，不提交第二份总表）。

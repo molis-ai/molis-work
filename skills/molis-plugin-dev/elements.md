@@ -89,7 +89,7 @@ Only `local_refs` is optional. Use entries such as `{ path: "/folder_id", on_pus
 
 ### Example: a note with an editable copy
 
-Use the same Manifest and `start` code in Studio, a packaged plugin, or a bundled one. The Host supplies the active partition and identifies the plugin by its `plugin_uuid`. For an object with a JSON snapshot, the SDK builds the existing artifact actions and their references together.
+Use the same Manifest and `start` code in a packaged plugin or a bundled one. The Host supplies the active partition and identifies the plugin by its `plugin_uuid`. For an object with a JSON snapshot, the SDK builds the existing artifact actions and their references together. Studio's isolated test sandbox gives a plugin only `services.ui` and `services.database`, so this code cannot fix or publish there. Try fixing with `molis-work plugin dev`, which runs in its own development Home, and publishing by packing and installing the plugin into an isolated Home; `examples/plugin-sample` shows a plugin that fixes with `services.fixedVersions.fix`.
 
 ```ts
 import { definePublishedKind } from "@molis-ai/molis-work-plugin-sdk";
@@ -131,3 +131,5 @@ Here `notes.get` reads the current partition and reports a missing note with the
 Keep the snapshot independent of the original. Include only portable content, omit local bindings and credentials, and preserve the order of child records. The Host compares content, assigns an ordinal and version UUID, and authorizes reads in the target. The same save request supplies the same `copyId`. Use it as the new primary key or as the request key for your existing creation operation. A retry must leave subsequent edits intact. For binary assets or an existing artifact type, use the individual actions above with `fixedVersions.open(versionUuid)` or `fixedVersions.readJson(versionUuid, artifactTypeId)`. A blob handle cannot outlive the call.
 
 For moves and copies, use `defineObjectExportAction` and `defineObjectPutAction` (`molis.placement.export.*` and `molis.placement.put.*`). Keep them out of `push`.
+
+To read another plugin's version, declare its type in `artifacts.consumes` and `artifact:read`, then use `services.artifacts.read` for the record, `services.artifacts.content` for the body and `services.artifacts.listConsumable` to list what you may take.

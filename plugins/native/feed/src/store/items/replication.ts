@@ -7,7 +7,7 @@ const nullableText=(v:unknown)=>v===null||typeof v==='string';
 const evidence=/^molis-work-evidence\/sha256\/[a-f0-9]{64}$/;
 const researchRef=/^research:\S+$/;
 const validContentRef=(ref:string)=>evidence.test(ref)||researchRef.test(ref);
-const itemColumns='item_id source_id signal_id signal_revision kind title summary body source_kind source_label provider external_id url origin_status priority tags_json author disposition read_at revision source_created_at source_updated_at imported_at updated_at'.split(' ');
+const itemColumns='item_id source_id signal_id signal_revision kind title summary body source_kind source_label provider external_id url origin_status priority tags_json author disposition ignored_from ignored_attention_json read_at revision source_created_at source_updated_at imported_at updated_at'.split(' ');
 const materialColumns='material_id item_id canonical_url title source_name published_at preview content_hash content_ref content_available content_type character_count captured_at provenance_json imported_at updated_at'.split(' ');
 /**
  * Only saved messages/materials/dispositions and fixed history. No Provider/Listener/Attention or execution facts.
@@ -24,6 +24,14 @@ export function feedContentReplicationDefinition():ProjectReplicaDefinition{
  restore(rows,local){const previous=new Map(local.feed_items!.map(r=>[r.item_id,r]));return {...rows,feed_items:rows.feed_items!.map(r=>{const old=previous.get(r.item_id);if(!old)return r;const revision=Math.max(Number(r.revision),Number(old.revision)+1);if(!Number.isSafeInteger(revision))invalid();return {...r,revision};})};},
  };
 }
+/** Where an ignored item was (schema.ts): a destination and the Inbox entries ignoring closed, on an ignored item and on no other. */
+function ignoredShape(r:ProjectReplicaRow):void{
+ const ignored=r.disposition==='archived';
+ if(r.ignored_from!==null&&(!ignored||!['inbox','saved','promoted'].includes(String(r.ignored_from))))invalid();
+ const kept:unknown=JSON.parse(String(r.ignored_attention_json));
+ if(!Array.isArray(kept)||!ignored&&kept.length)invalid();
+ for(const e of kept as unknown[]){const o=e as Record<string,unknown>;if(!o||typeof o!=='object'||Array.isArray(o)||!id(o.entry_id)||!id(o.reason)||!['open','in_progress'].includes(String(o.status))||!o.detail||typeof o.detail!=='object'||Array.isArray(o.detail))invalid();}
+}
 function jsonObject(value:unknown):void{const v=JSON.parse(String(value));if(!v||typeof v!=='object'||Array.isArray(v))invalid();}
 function strings(row:ProjectReplicaRow,keys:readonly string[]):void{if(keys.some(k=>typeof row[k]!=='string'))invalid();}
 function validate(rows:ProjectReplicaRows):void{
@@ -34,6 +42,7 @@ function validate(rows:ProjectReplicaRows):void{
   if(!id(r.item_id)||items.has(String(r.item_id))||!dispositions.includes(String(r.disposition))||!Number.isSafeInteger(r.revision)||Number(r.revision)<1||['source_id','signal_id','body','external_id','url','author'].some(k=>!nullableText(r[k]))||['source_created_at','source_updated_at'].some(k=>r[k]!==null&&!date(r[k]))||['imported_at','updated_at'].some(k=>!date(r[k]))||r.read_at!==null&&!date(r.read_at))invalid();
   if(r.signal_id===null?r.signal_revision!==null:!Number.isSafeInteger(r.signal_revision)||Number(r.signal_revision)<1)invalid();
   const tags:unknown=JSON.parse(String(r.tags_json));if(!Array.isArray(tags)||tags.some(v=>typeof v!=='string'))invalid();
+  ignoredShape(r);
   if(r.source_id!==null&&r.external_id!==null){const key=JSON.stringify([r.source_id,r.external_id]);if(dedupe.has(key))invalid();dedupe.add(key);}
   if(r.signal_id!==null){if(signals.has(String(r.signal_id)))invalid();signals.add(String(r.signal_id));}items.set(String(r.item_id),r);
  }

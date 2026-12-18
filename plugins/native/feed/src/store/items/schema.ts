@@ -1,6 +1,12 @@
 import { FEED_ITEM_PROVIDERS } from "../../contract/feed.js";
 
-/** The Feed tables, as one current schema; the host composes them into the project database baseline. */
+/**
+ * The Feed tables, as one current schema; the host composes them into the project database baseline.
+ *
+ * An ignored item keeps where it was when it was ignored, so ignoring can be undone exactly: `ignored_from` is the disposition it left
+ * and `ignored_attention_json` the Inbox entries the ignoring closed, as `FeedIgnoredAttention` rows. Only an ignored item carries them.
+ * One ignored on a device that sent no such column (a sync copy keeps a missing column's default) says nothing, and comes back to Feed.
+ */
 export const FEED_ITEMS_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS feed_items (
       item_id TEXT NOT NULL,
@@ -21,13 +27,16 @@ export const FEED_ITEMS_SCHEMA_SQL = `
       tags_json TEXT NOT NULL DEFAULT '[]',
       author TEXT,
       disposition TEXT NOT NULL CHECK (disposition IN ('inbox', 'saved', 'promoted', 'archived')),
+      ignored_from TEXT CHECK (ignored_from IN ('inbox', 'saved', 'promoted')),
+      ignored_attention_json TEXT NOT NULL DEFAULT '[]',
       read_at TEXT,
       revision INTEGER NOT NULL DEFAULT 1,
       source_created_at TEXT,
       source_updated_at TEXT,
       imported_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      PRIMARY KEY (item_id)
+      PRIMARY KEY (item_id),
+      CHECK (disposition = 'archived' OR (ignored_from IS NULL AND ignored_attention_json = '[]'))
     );
     CREATE INDEX IF NOT EXISTS feed_items_project_updated_idx
       ON feed_items(disposition, source_updated_at DESC);

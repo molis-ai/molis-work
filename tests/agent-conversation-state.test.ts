@@ -194,6 +194,16 @@ test("a conversation set to ask before each next step starts it only after the p
   assert.equal((await adapter.conversation!.read(c.session)).goal?.state, "met");
 });
 
+test("one yes covers what the round takes up after that finished step: it is not asked again for the same one", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), () => openTask("send", "发出去"), () => openTask("check", "核对名单"), () => "都开好了。"]);
+  await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const run = await c.start("开始吧");
+  const review = await until(() => c.queue.list("project", "pending")[0]);
+  await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" });
+  assert.equal((await ended(c.at.adapter, run)).phase, "completed");
+  assert.equal(c.queue.list("project").filter(row => row.document.kind === "step-continuation").length, 1, "asked once");
+});
+
 test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {
   // The coordinator hands its second step to a child role, whose character is offered to it by id.
   const handOut = (seen: string) => ({ name: "dispatch-subagent", input: { idempotencyKey: "send", instruction: "发出去", character: /molis-child-[0-9a-f-]{36}/.exec(seen)![0] } });

@@ -382,7 +382,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
           const session = await deps.runtime.sessions.open(index.ref);
           if (!session || session.state === "purged") continue;
           await end(ref);
-          await deps.conversationBoards.remove(index.ref.id);
+          if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
         }
         for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
         await deps.conversationBoards.removeProject(projectId);

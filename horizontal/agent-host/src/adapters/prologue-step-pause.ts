@@ -38,6 +38,8 @@ async function nextStep(boards: ConversationBoards, index: SessionIndex, input: 
 export function registerStepPause(deps: { readonly runtime: Runtime; readonly index: Pick<SessionIndexStore, "read">; readonly conversationBoards: ConversationBoards;
   readonly state: Pick<RoundState, "heldSteps" | "activeRuns">; readonly queue: AgentReviewQueue }): void {
   const { runtime, index, conversationBoards, state, queue } = deps;
+  // Per round, the finished step the person said yes after: what the round takes up next under that yes is not asked again.
+  const approved = new Map<string, string>();
   const ask = async (saved: SessionIndex, run: AgentRunRef, document: AgentStepContinuationReviewDocument) => {
     const active = state.activeRuns.get(run.run_id), signal = active?.signal;
     if (!active || !signal) return false;
@@ -63,7 +65,13 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
     const run = { session_id: saved.ref.id, run_id: origin!.run! }, held = () => ({ kind: "deny" as const, why: toolReply(TOOL_PROMPTS.stepHeld, state.activeRuns.get(run.run_id)?.selectPrompt) });
     if (state.heldSteps.has(run.run_id)) return held();
     const step = await nextStep(conversationBoards, saved, input as Parameters<typeof nextStep>[2]);
-    if (!step || await ask(saved, run, step)) return { kind: "allow" };
+    const after = step?.finished?.cell_id;
+    if (!step || !after || approved.get(run.run_id) === after) return { kind: "allow" };
+    if (await ask(saved, run, step)) {
+      approved.set(run.run_id, after);
+      state.activeRuns.get(run.run_id)?.signal?.addEventListener("abort", () => approved.delete(run.run_id), { once: true });
+      return { kind: "allow" };
+    }
     state.heldSteps.add(run.run_id);
     return held();
   } });

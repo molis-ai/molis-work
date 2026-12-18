@@ -13,24 +13,33 @@ export interface FramePageSource {
   readonly assets?: Readonly<Record<string, string>>;
 }
 
-/**
- * The sheets a framed plugin brings (PG-070) are linked at the head of its page, so they come in the frame after the workbench sheet
- * its document already links and before any rule of the page itself. The frame's policy allows sheets from /assets/.
- */
-function framePayload(content: string | FramePageSource, bundle: string, features: readonly string[], markRoot: boolean): string {
-  const client = pluginSurfaceClients().find(client => client.id === bundle);
-  const sheets = client?.styles ?? [bundle];
-  const styles = [...features.map(name => "feature-" + name), ...sheets];
-  if (typeof content !== "string") {
-    return `<script type="application/json" data-plugin-initial>${JSON.stringify({ ...content, styles, module: client?.module }).replaceAll("<", "\\u003c")}</script>`;
-  }
-  const links = styles.map(name => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(name)}.css">`).join("");
-  const html = markRoot ? content.replace(/^(\s*<[a-z][a-z0-9-]*)\b/u, "$1 data-ui-client-root") : content;
-  return `<script type="application/json" data-plugin-document>${JSON.stringify(links + html).replaceAll("<", "\\u003c")}</script>`;
+interface FrameSurface {
+  readonly id: string;
+  readonly title: string;
+  readonly hidden?: boolean;
+  readonly pluginId?: string;
+  readonly bundle?: string;
+  readonly mount?: UiClientMount;
+  readonly producer?: string;
+  readonly installed?: { readonly owner: string; readonly page: string };
+  readonly help?: UiHelpDeclaration;
+  readonly settings?: { readonly routePrefix: string; readonly styleFeatures?: readonly string[]; readonly static?: boolean };
 }
 
-/** Package data stays inert in the shell. Only the authorized frame receives the page's own initial data. */
-export function renderPluginFrameSurface(content: string | FramePageSource, id: string, title: string, hidden = true, settings = false, bundle = id, mount?: UiClientMount, pluginId?: string, producer?: string, integrated = false, installed?: { readonly owner: string; readonly page: string }, help?: UiHelpDeclaration, settingsFrame?: { readonly routePrefix?: string; readonly styleFeatures?: readonly string[]; readonly static?: boolean }): string {
+/** Plugins only ever receive an empty client root and their declared page data. */
+export function renderPluginFrameSurface(surface: FrameSurface, source: FramePageSource = {}): string {
+  return frameSurface(surface, source);
+}
+
+/** Only the workbench’s own framed tools and settings have markup in the parent. */
+export function renderPlatformFrameSurface(surface: FrameSurface, markup: string): string {
+  return frameSurface(surface, {}, markup);
+}
+
+function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ?? id, mount, producer, installed, help, settings }: FrameSurface,
+  source: FramePageSource, platformMarkup?: string): string {
+  const client = pluginSurfaceClients().find(client => client.id === bundle);
+  const styles = [...(settings?.styleFeatures ?? []).map(name => "feature-" + name), ...(client?.styles ?? [bundle])];
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const metadata = mount
     ? ` data-plugin-client="${escapeHtml(bundle)}" data-plugin-owner="${escapeHtml(pluginId ?? "")}" data-plugin-contribution="${escapeHtml(mount.contribution_id)}" data-plugin-surface="${escapeHtml(mount.surface)}" data-plugin-slot="${escapeHtml(mount.target_slot_id)}"${producer ? ` data-plugin-producer="${escapeHtml(producer)}"` : ""}`
@@ -39,14 +48,17 @@ export function renderPluginFrameSurface(content: string | FramePageSource, id: 
       : "";
   const stageId = installed ? ` id="installed-plugin-stage-${escapeHtml(id)}"` : "";
   const installedSource = installed ? `${stageId} data-installed-plugin="${escapeHtml(installed.owner)}" data-plugin-page-source="${escapeHtml(installed.page)}"` : "";
-  const settingsAttrs = settingsSlot
-    ? `${settingsFrame?.routePrefix !== undefined ? ` data-settings-route-prefix="${escapeHtml(settingsFrame.routePrefix)}"` : ""}${settingsFrame?.static ? ' data-plugin-static="true"' : ""}`
-    : "";
+  const settingsAttrs = settings
+    ? ` data-settings-route-prefix="${escapeHtml(settings.routePrefix)}"${settings.static ? ' data-plugin-static="true"' : ""}` : "";
   const resolvedHelp = help ?? (!settingsSlot && !installed ? WORKBENCH_SURFACE_CATALOG.find(entry => entry.manifest.plugin_uuid === pluginId)?.manifest.ui.help : undefined);
   const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${JSON.stringify(resolvedHelp).replaceAll("<", "\\u003c")}</script>` : "";
-  const payload = framePayload(content, bundle, settingsFrame?.styleFeatures ?? [], Boolean(mount && !integrated));
+  const markup = mount && platformMarkup !== undefined
+    ? platformMarkup.replace(/^(\\s*<[a-z][a-z0-9-]*)\\b/u, "$1 data-ui-client-root") : platformMarkup;
+  const payload = markup === undefined
+    ? `<script type="application/json" data-plugin-initial>${JSON.stringify({ ...source, styles, module: client?.module }).replaceAll("<", "\\u003c")}</script>`
+    : `<script type="application/json" data-platform-content>${JSON.stringify({ markup, styles }).replaceAll("<", "\\u003c")}</script>`;
   const surfaceAttr = settingsSlot ? `data-settings-surface="${escapeHtml(id)}"` : `data-work-surface="${escapeHtml(id)}"`;
-  return `<section class="desktop-work-surface plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${integrated ? " data-plugin-integrated" : ""}${!settingsSlot && settings ? ` data-settings-page="${escapeHtml(id)}"` : ""}${settingsSlot ? "" : " data-deferred-surface"}${hidden ? " hidden" : ""}>${payload}${helpNode}</section>`;
+  return `<section class="desktop-work-surface plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${settingsSlot ? "" : " data-deferred-surface"}${hidden ? " hidden" : ""}>${payload}${helpNode}</section>`;
 }
 
 let client: string | undefined;

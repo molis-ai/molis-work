@@ -9,7 +9,7 @@ import type { UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { packageManifest } from "./fixtures/code-package.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
 
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5, T-401): the parts of a Home package's stage that need
 // no sandbox, so they run on Linux CI as well. `home-plugin-stage-navigation.test.ts` installs a signed package and runs it in the macOS
@@ -29,13 +29,10 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   assert.match(stage, new RegExp(`data-work-surface="${pluginId}" data-work-surface-label="Notes &amp; &lt;Tasks&gt;"`, "u"));
   assert.ok(stage.includes(`data-installed-plugin="${pluginId}" data-plugin-page-source="/projects/p/plugins/${pluginId}?frame=workbench&amp;installation=${encodeURIComponent(JSON.stringify(installation))}" data-deferred-surface hidden`));
   assert.doesNotMatch(stage, /<iframe\b/u, "the package is loaded when its surface opens");
-  assert.deepEqual(pluginDocuments(stage), [
-    '<link rel="stylesheet" href="/assets/molis-work-plugins/' + pluginId + '.css"><main class="installed-plugin-page" data-installed-plugin="' + pluginId + '"></main>',
-  ]);
-  const content = "<p>Declared project page</p>";
-  const page = installedStageSection({ pluginId, label: "Notes", prefix: "/projects/p", installation, html: content });
-  assert.ok(!page.includes(content));
-  assert.ok(pluginDocuments(page)[0]?.includes('data-installed-plugin="' + pluginId + '">' + content + '</main>'));
+  assert.deepEqual(platformDocuments(stage), []);
+  const source = /data-plugin-initial>(.*?)<\/script>/su.exec(stage);
+  assert.ok(source);
+  assert.deepEqual(JSON.parse(source[1]!), { styles: [pluginId] });
   // Two packages installed in the Home and a third supplied by the project.
   const pkg = (id: string, name: string, marks: Partial<PluginDirectoryEntry>, glyph?: string): PluginDirectoryEntry => ({ plugin_id: id, name, ...marks,
     ui: { views: [{ view_id: "app", slot: "stage", title: name, ...glyph ? { icon: glyph } : {} }] } } as PluginDirectoryEntry);

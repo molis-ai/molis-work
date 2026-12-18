@@ -186,5 +186,7 @@ test("S-47 side documents use the resolved partition view and frame, including a
       mount: { contribution_id: view.contribution_id, surface: "capture", target_slot_id: "workbench.side" } }; } }));
   assert.ok(bundled?.includes('data-plugin-surface="capture"'));
   assert.ok(!bundled.includes("data-plugin-document"));
+  assert.ok(!bundled.includes("data-platform-content"));
+  assert.ok(bundled.includes("data-plugin-initial"));
   assert.ok(bundled.includes('data-plugin-producer="test-activation"'));
 });

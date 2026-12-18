@@ -13,90 +13,15 @@ export function framePage(root: HTMLElement): FramePage | undefined {
   return source ? JSON.parse(source.textContent) : undefined;
 }
 
-export function frameDocumentMarkup(root: HTMLElement): string | null {
-  const html: unknown = JSON.parse(root.querySelector(":scope > script[data-plugin-document]")?.textContent ?? "null");
-  return typeof html === "string" ? html : null;
+interface PlatformContent {
+  readonly markup: string;
+  readonly styles: readonly string[];
 }
 
-const LEADING_LINK_PREFIX = /^\s*<link(?=\s|>|\/)/i;
-
-/** Quote-aware leading `<link ...>` attribute parser so `>` or `rel=` inside another attribute value never misparses. */
-function parseLeadingLinkTag(content: string, start: number): { full: string; attrs: Map<string, string>; end: number } | null {
-  const slice = content.slice(start);
-  const prefix = LEADING_LINK_PREFIX.exec(slice);
-  if (!prefix) return null;
-  let i = start + slice.indexOf("<") + 5;
-  const attrs = new Map<string, string>();
-  while (i < content.length) {
-    while (i < content.length && /\s/.test(content[i]!)) i += 1;
-    if (i >= content.length) return null;
-    if (content[i] === ">") return { full: content.slice(start, i + 1), attrs, end: i + 1 };
-    if (content[i] === "/" && content[i + 1] === ">") return { full: content.slice(start, i + 2), attrs, end: i + 2 };
-    if (content[i] === "/") {
-      i += 1;
-      continue;
-    }
-    const nameStart = i;
-    while (i < content.length && !/[\s=/>]/.test(content[i]!)) i += 1;
-    const name = content.slice(nameStart, i).toLowerCase();
-    while (i < content.length && /\s/.test(content[i]!)) i += 1;
-    let value = "";
-    if (content[i] === "=") {
-      i += 1;
-      while (i < content.length && /\s/.test(content[i]!)) i += 1;
-      const q = content[i];
-      if (q === "\"" || q === "'") {
-        i += 1;
-        const valStart = i;
-        while (i < content.length && content[i] !== q) i += 1;
-        if (i >= content.length) return null;
-        value = content.slice(valStart, i);
-        i += 1;
-      } else {
-        const valStart = i;
-        while (i < content.length && !/[\s>]/.test(content[i]!)) i += 1;
-        value = content.slice(valStart, i);
-      }
-    }
-    if (name && !attrs.has(name)) attrs.set(name, value);
-  }
-  return null;
-}
-
-/**
- * Hoist contiguous leading same-origin `/assets/` plugin stylesheet `<link>` tags into `<head>` (102-1).
- * Only inspects leading `<link>` tags (as prepended by `renderPluginFrameSurface`), never body text or embedded JSON,
- * parses real HTML attributes (ignoring `data-rel`/`data-href` or values quoted inside other attributes), and rejects credentials.
- */
-export function extractHeadStyleLinks(content: string, origin: string): { headLinks: string; bodyContent: string } {
-  const headLinks: string[] = [];
-  let cursor = 0;
-  let keptLeading = "";
-  while (cursor < content.length) {
-    const found = parseLeadingLinkTag(content, cursor);
-    if (!found) break;
-    const { full, attrs, end } = found;
-    cursor = end;
-    const rel = attrs.get("rel")?.trim().toLowerCase();
-    const rawHref = attrs.get("href")?.trim();
-    if (rel !== "stylesheet" || !rawHref) {
-      keptLeading += full;
-      continue;
-    }
-    let resolved: URL;
-    try {
-      resolved = new URL(rawHref, origin);
-    } catch {
-      keptLeading += full;
-      continue;
-    }
-    if (resolved.origin !== origin || resolved.username || resolved.password || !resolved.pathname.startsWith("/assets/")) {
-      keptLeading += full;
-      continue;
-    }
-    headLinks.push(`<link rel="stylesheet" href="${escape(resolved.href)}">`);
-  }
-  return { headLinks: headLinks.join(""), bodyContent: keptLeading + content.slice(cursor) };
+function platformContent(root: HTMLElement): PlatformContent {
+  const source = root.querySelector(":scope > script[data-platform-content]");
+  if (!source) throw new Error("Missing frame content");
+  return JSON.parse(source.textContent);
 }
 
 /**
@@ -118,15 +43,14 @@ export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "as
 export function frameDocument(root: HTMLElement, pack: FramePack, challenge: string, appearance?: AppearanceProjection, module?: string, page?: FramePage): string {
   const origin = location.origin;
   const script = origin + "/assets/molis-work-plugin-frame.js", policy = framePolicy(origin, pack, module);
-  const content = page ? undefined : frameDocumentMarkup(root);
-  if (content === null) throw new Error("Missing plugin document");
   const helpJson = root.querySelector(":scope > script[data-plugin-help]")?.textContent?.trim();
   const helpTag = helpJson ? `<script type="application/json" data-mw-help-declaration>${helpJson.replaceAll("<", "\\u003c")}</script>` : "";
   const settingsSlot = root.dataset.pluginSlot === "workbench.settings";
-  const { headLinks, bodyContent } = content !== undefined ? extractHeadStyleLinks(content, origin) : {
-    headLinks: page!.styles.map(name => `<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/${encodeURIComponent(name)}.css">`).join(""),
-    bodyContent: `<section data-ui-client-root data-work-surface="${escape(pack.id)}"${settingsSlot ? "" : ' class="desktop-work-surface plugin-stage-shell"'}></section>`,
-  };
+  const { styles, markup } = page ? {
+    styles: page.styles,
+    markup: `<section data-ui-client-root data-work-surface="${escape(pack.id)}"${settingsSlot ? "" : ' class="desktop-work-surface plugin-stage-shell"'}></section>`,
+  } : platformContent(root);
+  const headLinks = styles.map(name => `<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/${encodeURIComponent(name)}.css">`).join("");
   const dataset = document.documentElement.dataset;
   const device = [["theme", dataset.theme], ["resolved-theme", dataset.resolvedTheme], ["density", dataset.density],
     ["terminal-theme", dataset.terminalTheme], ["resolved-terminal-theme", dataset.resolvedTerminalTheme], ["window-active", dataset.windowActive]];
@@ -146,5 +70,5 @@ export function frameDocument(root: HTMLElement, pack: FramePack, challenge: str
   return '<!doctype html><html lang="' + escape(document.documentElement.lang) + '"' + attributes + '><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'
     + escape(policy) + '"><meta name="molis-work-frame-parent" content="' + escape(origin) + '"><meta name="molis-work-frame-mount" content="' + escape(challenge)
     + '"><link rel="stylesheet" href="' + origin + '/assets/molis-work-plugin-base.css">' + sheet + '<style>' + baseCss + '</style>' + featureLinks + headLinks + '</head><body class="' + (settingsSlot ? 'settings-page project-preferences-page' : 'immersive-workbench') + '">'
-    + (document.querySelector("svg.icon-sprite")?.outerHTML ?? "") + bodyContent + helpTag + '<script src="' + script + '"></script></body></html>';
+    + (document.querySelector("svg.icon-sprite")?.outerHTML ?? "") + markup + helpTag + '<script src="' + script + '"></script></body></html>';
 }

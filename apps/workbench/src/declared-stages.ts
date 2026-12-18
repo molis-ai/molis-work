@@ -8,7 +8,7 @@ import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces
 import { renderWorkbenchContribution, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { drawCatalogText } from "./plugin-text.js";
-import { renderPluginFrameSurface } from "./plugin-frame.js";
+import { renderPlatformFrameSurface, renderPluginFrameSurface } from "./plugin-frame.js";
 
 export { stageOpeningView };
 
@@ -125,10 +125,13 @@ export function renderStagePage(manifest: PluginManifest, contribution: UiPageCo
     prior.add(surface);
     const mount = { contribution_id, surface, target_slot_id: descriptor.target_slot_id };
     const installed = options.projection ? { owner, page: options.projection } : undefined;
-    const html = renderPluginFrameSurface({ request: options.stage_request?.[owner], query: Boolean(stageDataAction(manifest)),
-      assets: surface === "workbench" ? stageOpeningView(manifest)?.stage_data?.frame_assets : undefined },
-      surface === "workbench" ? owner : `${owner}:${surface}`, title, true, false, owner, mount, owner,
-      options.producer, false, installed, manifest.ui.help);
+    const html = renderPluginFrameSurface({
+      id: surface === "workbench" ? owner : `${owner}:${surface}`, title, pluginId: owner,
+      mount, producer: options.producer, installed, help: manifest.ui.help,
+    }, {
+      request: options.stage_request?.[owner], query: Boolean(stageDataAction(manifest)),
+      assets: surface === "workbench" ? stageOpeningView(manifest)?.stage_data?.frame_assets : undefined,
+    });
     surfaces.push({ contribution_id, surface });
     const parts = surface === "workbench" && options.page_owner === owner ? routePresentation(options.stage_data?.[owner]) : undefined;
     if (parts) page = { owner, html, parts };
@@ -148,8 +151,10 @@ function platformStage(entry: HostSurfaceRegistration, contribution: UiPageContr
     surfaces.push({ contribution_id, surface });
     const body = renderWorkbenchContribution(contribution_id, surface, { primitives: { text: uiText } });
     if (!body.trim()) continue;
-    main.push(renderPluginFrameSurface(body, owner, drawCatalogText(entry.manifest, resolve => pluginNameWords(entry.manifest, resolve).name),
-      true, false, owner, undefined, owner, undefined, false, undefined, entry.manifest.ui.help));
+    main.push(renderPlatformFrameSurface({
+      id: owner, pluginId: owner, help: entry.manifest.ui.help,
+      title: drawCatalogText(entry.manifest, resolve => pluginNameWords(entry.manifest, resolve).name),
+    }, body));
   }
   return { html: main.join(""), surfaces, page: undefined };
 }

@@ -63,8 +63,11 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     if (!surface) return null;
     mount = { contribution_id: view.contribution_id, surface: surface.surface_id, target_slot_id: surface.target_slot_id };
   }
-  const framed = renderPluginFrameSurface({}, view.plugin_id, view.title, false, false, surfaceClient.bundle, mount,
-    view.plugin_id, source?.producer, false, source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
+  const framed = renderPluginFrameSurface({
+    id: view.plugin_id, title: view.title, hidden: false, bundle: surfaceClient.bundle, mount,
+    pluginId: view.plugin_id, producer: source?.producer,
+    installed: source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined,
+  });
   const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient,
     placeKey: sideViewPlaceKey(view.plugin_id, view.view_id) } };
   return renderWorkbenchDocument({

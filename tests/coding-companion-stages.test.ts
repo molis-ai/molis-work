@@ -91,7 +91,7 @@ function withContribution(state: State, change: (pluginId: string, real: unknown
 async function openedCoding(html: readonly string[], store: LocalProjectDatabase, state: State) {
   const stage = stageOf(html, builtinPluginUuid("coding"));
   assert.match(stage, /data-plugin-initial/);
-  assert.doesNotMatch(stage, /data-plugin-document|data-coding-workbench|data-companion=|data-git-browser|data-git-results/);
+  assert.doesNotMatch(stage, /data-plugin-document|data-platform-content|data-coding-workbench|data-companion=|data-git-browser|data-git-results/);
   const content = await codingStageContent(state, { projectId: DEMO_PROJECT_ID, actorId: "web-user", actions: pluginActions(store, DEMO_PROJECT_ID) });
   assert.ok(content);
   assert.match(content, /class="coding-layout"/);
@@ -122,7 +122,7 @@ test("RAC-434 Git and Diff each get an isolated, deferred browser module, includ
       assert.ok(stage.includes('data-plugin-owner="' + surface + '"'));
       assert.match(stage, /data-plugin-slot="workbench.main"/);
       assert.match(stage, /data-deferred-surface hidden/);
-      assert.doesNotMatch(stage, /data-plugin-document|data-coding-companion|data-git-browser/);
+      assert.doesNotMatch(stage, /data-plugin-document|data-platform-content|data-coding-companion|data-git-browser/);
       const source = /<script type="application\/json" data-plugin-initial>([\s\S]*?)<\/script>/u.exec(stage);
       assert.ok(source);
       assert.equal(JSON.parse(source[1]!).module, true);

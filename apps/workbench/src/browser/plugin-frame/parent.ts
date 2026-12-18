@@ -461,7 +461,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const mount = trustedMount(root, pack.plugin_id);
   const slot = embeddedView(root);
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
-  const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
   // A single pane can reuse this frame across tabs. A preview shares the tab of the surface around it.
   const placeKey = () => {
     if (task) return `task:${pack.plugin_id}/${root.dataset.pluginContribution}`;
@@ -923,7 +922,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : content?.initial,
     ...(staticFrame ? { static: true } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
-    teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
+    teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
     search: slot ? "" : location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow,

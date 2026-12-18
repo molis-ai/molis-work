@@ -64,9 +64,9 @@ const renderShelfSettings = (model: Parameters<typeof renderShelfSettingsDocumen
 /** Decodes the inert JSON payload of an opaque srcdoc plugin settings frame (C-05/C-10). */
 function framedSettingsDocument(page: string): string {
   assert.match(page, /data-plugin-slot="workbench\.settings"/, "plugin settings render inside an opaque srcdoc settings slot");
-  const match = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(page);
+  const match = /<script type="application\/json" data-platform-content>([\s\S]*?)<\/script>/u.exec(page);
   assert.ok(match?.[1], "settings frame carries inert JSON document payload");
-  return JSON.parse(match[1]) as string;
+  return JSON.parse(match[1]).markup as string;
 }
 
 const primitives = {

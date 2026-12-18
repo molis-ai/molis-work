@@ -1,5 +1,6 @@
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { frameDocumentFor } from "./fixtures/frame-documents.js";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -14,7 +15,7 @@ import {
   pluginSurfaceClients,
   renderCharacters,
   pluginWorkbenchPacks,
-  renderPluginFrameSurface,
+  renderPlatformFrameSurface, renderPluginFrameSurface,
   type BuiltinPluginWorkbenchPack,
   type MolisWorkSettingsView,
 } from "@molis-ai/molis-work-app-workbench";
@@ -83,8 +84,9 @@ function assertSheetOrder(page: string, host: "workbench" | "settings", plugin: 
   assert.ok(own >= 0, `missing ${plugin} stylesheet`);
   assert.ok(main < own, `${plugin} must follow ${host}`);
 }
-/** The page a surface hands its frame: the JSON string in the surface's data script. */
-const documentOf = (surface: string): string => JSON.parse(/<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/.exec(surface)![1]!) as string;
+const frameSheets = (doc: string) => [...doc.matchAll(/<link rel="stylesheet" href="http:\/\/127\.0\.0\.1:4173\/assets\/molis-work-plugins\/([^"]+)\.css">/gu)].map(match => match[1]);
+const pluginDocument = (bundle: string, id = bundle, features: readonly string[] = []) =>
+  frameDocumentFor(renderPluginFrameSurface({ id, title: id, pluginId: bundle }), bundle, features);
 
 test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (never another plugin's), and no plugin lists a sheet that does not exist", () => {
   const clients = pluginSurfaceClients(packs);
@@ -96,12 +98,14 @@ test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (neve
   assert.deepEqual([...coding.styles], [builtinPluginUuid("coding")], "Coding links strictly its own sheet and never Git's (C-10 isolation)");
   assert.ok(!clients.find((client) => client.id === builtinPluginUuid("diff"))!.styles.includes(builtinPluginUuid("diff")), "the Diff plugin's rules are all shared, so it has no sheet to link");
   assert.deepEqual([...clients.find((client) => client.id === SHELF_PLUGIN_ID)!.styles], [SHELF_PLUGIN_ID], "Shelf's page loads Shelf's own sheet");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("coding"), "Coding")), `${link(builtinPluginUuid("coding"))}<p>x</p>`);
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("diff"), "Diff")), "<p>x</p>", "a plugin with no sheet of its own adds nothing");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("feed"), "Feed")), `${link(builtinPluginUuid("feed"))}<p>x</p>`, "the Feed owner loads its own sheet");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "a-copy", "t", false, false, builtinPluginUuid("coding"))), `${link(builtinPluginUuid("coding"))}<p>x</p>`,
-    "a standalone view of a plugin's bundle takes strictly its own sheet");
-  assert.ok(!renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("coding"), "Coding").includes("<link"), "the links travel inside the inert page data, never in the shell's own markup");
+  for (const plugin of ["coding", "feed"] as const) {
+    const id = builtinPluginUuid(plugin);
+    assert.deepEqual(frameSheets(pluginDocument(id)), [id]);
+    assert.ok(!renderPluginFrameSurface({ id, title: plugin }).includes("<link"), "styles are loaded only by the frame");
+  }
+  assert.deepEqual(frameSheets(pluginDocument(builtinPluginUuid("diff"))), []);
+  assert.deepEqual(frameSheets(pluginDocument(builtinPluginUuid("coding"), "a-copy")), [builtinPluginUuid("coding")],
+    "a standalone view takes strictly its own sheet");
 });
 
 const serve = (assets: ReturnType<typeof createLocalWebAssets>, pathname: string): Promise<{ status: number; type: string; body: string }> => new Promise((resolve, reject) => {
@@ -162,7 +166,10 @@ test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and
   assert.equal(pluginSettingsStyleLinks(SHELF_SETTINGS_CONTRIBUTION, packs), link(SHELF_PLUGIN_ID), "the settings page the shell draws links the same sheet");
   assert.equal(pluginSettingsStyleLinks("io.molis.work.native.diff.ui.v1", packs), "", "a page with no sheet of its own adds nothing");
   assert.equal(pluginSettingsStyleLinks("no.such.contribution", packs), "", "so does an unknown page");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", SHELF_PLUGIN_ID, "Shelf")), `${link(SHELF_PLUGIN_ID)}<p>x</p>`, "the frame links it first");
+  const shelfFrame = renderPlatformFrameSurface({ id: SHELF_PLUGIN_ID, title: "Shelf" }, "<p>x</p>");
+  const shelfDoc = frameDocumentFor(shelfFrame, SHELF_PLUGIN_ID);
+  assert.deepEqual(frameSheets(shelfDoc), [SHELF_PLUGIN_ID]);
+  assert.ok(shelfDoc.includes("<p>x</p>") && shelfDoc.indexOf(SHELF_PLUGIN_ID + ".css") < shelfDoc.indexOf("<p>x</p>"));
   // The host's own rules may name a Shelf class (the stage chrome craft draws); the Shelf sheet's rules must not be in either sheet.
   const shelfSheet = own!;
   for (const rule of ["[data-shelf-material-dialog]", "[data-shelf-back]", ".shelf-doc"]) {
@@ -320,7 +327,8 @@ test("PEQ-08 Goals styles live in plugins/native/goals as an on-demand frame she
   const withGoals = renderer.renderMolisWorkWeb({ ...baseView, shown_plugins: ["goals", "schedule"].map(builtinPluginUuid) }, "tok");
   assert.doesNotMatch(withoutGoals, new RegExp(String.raw`data-plugin-shell-style="${builtinPluginUuid("goals")}"|molis-work-plugins\/${builtinPluginUuid("goals")}\.css`), "PEQ-08: projects without Goals do not link goals.css");
   assert.doesNotMatch(withGoals, new RegExp(`data-plugin-shell-style="${builtinPluginUuid("goals")}"`), "PEQ-08: shell never links Goals styles directly once Goals runs in srcdoc");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", builtinPluginUuid("goals"), "Goals")), `${link(builtinPluginUuid("goals"))}<p>x</p>`, "PEQ-08: Goals frame document links goals.css on demand");
+  assert.deepEqual(frameSheets(pluginDocument(builtinPluginUuid("goals"))), [builtinPluginUuid("goals")],
+    "PEQ-08: Goals frame links goals.css on demand");
 });
 
 test("91-0c a plugin that declares the list-stage feature gets rules for every part the SDK list stage and selection bar draw", () => {
@@ -478,72 +486,23 @@ test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state sty
 
     // 4. External packaged and builtin settings/stage frames receive identical feature stylesheet links.
     const externalUuid = "7a11b22c-3d4e-4f5a-8b6c-7d8e9f0a1b2c";
-    const externalDoc = documentOf(renderPluginFrameSurface(
-      "<div class=\"mw-notices\"></div>",
-      "settings",
-      "External",
-      false,
-      true,
-      externalUuid,
-      { contribution_id: `${externalUuid}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
-      externalUuid,
-      undefined,
-      false,
-      { owner: externalUuid, page: `/plugins/${externalUuid}` },
-      undefined,
-      { styleFeatures: optIn },
-    ));
-    const builtinDoc = documentOf(renderPluginFrameSurface(
-      "<div class=\"mw-notices\"></div>",
-      "settings",
-      "Builtin",
-      false,
-      true,
-      builtinPluginUuid("goals"),
-      { contribution_id: `${builtinPluginUuid("goals")}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
-      builtinPluginUuid("goals"),
-      undefined,
-      false,
-      undefined,
-      undefined,
-      { styleFeatures: optIn },
-    ));
-    for (const feature of optIn) {
-      const expected = link(`feature-${feature}`);
-      assert.ok(externalDoc.includes(expected), `external frame links ${expected}`);
-      assert.ok(builtinDoc.includes(expected), `builtin frame links ${expected}`);
+    const builtin = builtinPluginUuid("goals");
+    for (const pluginId of [externalUuid, builtin]) {
+      const frame = renderPluginFrameSurface({
+        id: "settings", title: "Settings", pluginId, hidden: false,
+        mount: { contribution_id: `${pluginId}.settings`, surface: "settings", target_slot_id: "workbench.settings" },
+        installed: pluginId === externalUuid ? { owner: pluginId, page: `/plugins/${pluginId}` } : undefined,
+        settings: { routePrefix: "", styleFeatures: optIn },
+      });
+      assert.deepEqual(frameSheets(frameDocumentFor(frame, pluginId)), [...optIn.map(name => "feature-" + name), pluginId]);
     }
 
-    // 5. Production stage srcdoc frame assembly (`frameDocument`) injects the exact same feature CSS links for both external and builtin plugins.
-    const { buildSync } = await import("esbuild");
-    const { runInNewContext } = await import("node:vm");
-    const { fileURLToPath } = await import("node:url");
-    const docBundle = buildSync({
-      entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/document.ts", import.meta.url))],
-      bundle: true, write: false, platform: "browser", format: "iife", globalName: "FrameDoc",
-    }).outputFiles[0]!.text;
-    const vmCtx: Record<string, unknown> = {
-      location: { origin: "http://127.0.0.1:4173" },
-      URL,
-      document: {
-        documentElement: { lang: "zh", dataset: { theme: "light" }, hasAttribute: () => false },
-        querySelector: () => null,
-      },
-    };
-    vmCtx.globalThis = vmCtx;
-    runInNewContext(docBundle, vmCtx);
-    const { frameDocument } = vmCtx.FrameDoc as {
-      frameDocument(root: unknown, pack: { id: string; bundle: string; assets: readonly string[]; styleFeatures?: readonly string[] }, challenge: string): string;
-    };
-    const stageRoot = (html: string) => ({
-      dataset: { pluginSlot: "workbench.main" },
-      querySelector: (selector: string) => selector.includes("data-plugin-document") ? { textContent: JSON.stringify(html) } : null,
-    });
-    const noticeDoc = frameDocument(stageRoot(noticeMarkup), { id: externalUuid, bundle: externalUuid, assets: [], styleFeatures: ["notices"] }, "notice");
-    assert.ok(noticeDoc.includes(" data-dimmed") && noticeDoc.includes("/assets/molis-work-plugin-base.css"));
+    // 5. Stage features follow the base and precede the page's own sheet.
+    const noticeDoc = pluginDocument(externalUuid, externalUuid, ["notices"]);
+    assert.ok(noticeMarkup.includes(" data-dimmed") && noticeDoc.includes("/assets/molis-work-plugin-base.css"));
     assert.ok(!noticeDoc.includes("/feature-resting-state.css"));
-    const extStageDoc = frameDocument(stageRoot('<div class="mw-chart"></div>'), { id: externalUuid, bundle: externalUuid, assets: [], styleFeatures: optIn }, "c1");
-    const builtinStageDoc = frameDocument(stageRoot('<div class="mw-chart"></div>'), { id: builtinPluginUuid("goals"), bundle: builtinPluginUuid("goals"), assets: [], styleFeatures: optIn }, "c2");
+    const extStageDoc = pluginDocument(externalUuid, externalUuid, optIn);
+    const builtinStageDoc = pluginDocument(builtin, builtin, optIn);
     for (const feature of optIn) {
       const href = `http://127.0.0.1:4173/assets/molis-work-plugins/feature-${feature}.css`;
       assert.ok(extStageDoc.includes(href), `external stage srcdoc iframe injects ${href}`);

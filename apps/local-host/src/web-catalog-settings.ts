@@ -6,7 +6,7 @@ import { projectPluginJudge } from "./project-action-availability.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
 import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { manifestSettingsViews, platformSettingsAt, renderCharacters, renderPluginFrameSurface, renderPlatformSettingsContribution } from "@molis-ai/molis-work-app-workbench";
+import { manifestSettingsViews, platformSettingsAt, renderCharacters, renderPlatformFrameSurface, renderPluginFrameSurface, renderPlatformSettingsContribution } from "@molis-ai/molis-work-app-workbench";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { runtimePanelView } from "./project-plugin-stages.js";
 import { pluginSettingsContext } from "./plugin-settings-context.js";
@@ -679,11 +679,11 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       primitives: { escape: escapeHtml, text: readText },
     };
     const pluginKey = platformSettings.plugin_id;
-    plugin_settings_html = renderPluginFrameSurface(
-      renderPlatformSettingsContribution(platformSettings.contribution_id, model), pluginKey, platformSettings.label, false, true, pluginKey,
-      { contribution_id: platformSettings.contribution_id, surface: platformSettings.view_id, target_slot_id: "workbench.settings" },
-      pluginKey, undefined, false, undefined, undefined, { routePrefix: "", styleFeatures: platformPage.manifest.ui.style_features },
-    );
+    plugin_settings_html = renderPlatformFrameSurface({
+      id: pluginKey, title: platformSettings.label, hidden: false, pluginId: pluginKey,
+      mount: { contribution_id: platformSettings.contribution_id, surface: platformSettings.view_id, target_slot_id: "workbench.settings" },
+      settings: { routePrefix: "", styleFeatures: platformPage.manifest.ui.style_features },
+    }, renderPlatformSettingsContribution(platformSettings.contribution_id, model));
     sectionId = platformSettings.section_id;
   } else if (inactive) {
     const { plugin_id: pluginId, label, isHomeScoped, record, supervisorState, recoveryError } = inactive;
@@ -695,9 +695,11 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       const { manifest, view, words } = inactive.preview;
       const settings = pluginSettingsContext(manifest, view, words, disabledInProject ? [] : projects, null,
         view.settings_runtimes ? await agentRuntimes() : []);
-      preview = renderPluginFrameSurface({ initial: { settings } }, view.section_id, label, false, true, pluginId,
-        { contribution_id: view.contribution_id, surface: view.view_id, target_slot_id: "workbench.settings" },
-        pluginId, undefined, false, undefined, undefined, { routePrefix: "", static: true, styleFeatures: manifest.ui.style_features });
+      preview = renderPluginFrameSurface({
+        id: view.section_id, title: label, hidden: false, pluginId,
+        mount: { contribution_id: view.contribution_id, surface: view.view_id, target_slot_id: "workbench.settings" },
+        settings: { routePrefix: "", static: true, styleFeatures: manifest.ui.style_features },
+      }, { initial: { settings } });
     }
     if (!effectiveContextProject && preview) {
       plugin_settings_html = preview;
@@ -766,11 +768,11 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     const prefix = effectiveContextProject ? "/projects/" + encodeURIComponent(effectiveContextProject.project_id) : "";
     const installed = owner.packaged ? { owner: target.plugin_id,
       page: installedStagePath(prefix, target.plugin_id, owner.installation) + "&settings=" + encodeURIComponent(target.view.view_id) } : undefined;
-    plugin_settings_html = renderPluginFrameSurface(
-      { initial: { settings, data: data as UiPageData["data"] } }, target.section_id, target.label, false, true, target.plugin_id,
-      mount, target.plugin_id, owner.producer, false, installed, target.manifest.ui.help,
-      { routePrefix: prefix, styleFeatures: target.manifest.ui.style_features },
-    );
+    plugin_settings_html = renderPluginFrameSurface({
+      id: target.section_id, title: target.label, hidden: false, pluginId: target.plugin_id,
+      mount, producer: owner.producer, installed, help: target.manifest.ui.help,
+      settings: { routePrefix: prefix, styleFeatures: target.manifest.ui.style_features },
+    }, { initial: { settings, data: data as UiPageData["data"] } });
     sectionId = target.section_id;
   } else {
     const target = dynamicTarget!;

@@ -2,7 +2,7 @@ import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, pluginMarketCards, railEntries, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, pluginMarketCards, railEntries, renderPlatformFrameSurface, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
@@ -112,22 +112,15 @@ test("VUX-55 VUX-58: every native built-in plugin manifest declares valid biling
 });
 
 test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help and third-party manifest.ui.help flows through renderStagePage", () => {
-  const installedHtml = renderPluginFrameSurface(
-    '<main class="as-preview-page"></main>',
-    "app-1",
-    "Generated App",
-    true,
-    false,
-    BUILDER_PLUGIN_ID,
-    undefined,
-    undefined,
-    undefined,
-    false,
-    { owner: "studio.demo", page: "/projects/p/plugins/studio.demo?frame=workbench" },
-  );
+  const installedHtml = renderPluginFrameSurface({
+    id: "app-1", title: "Generated App", bundle: BUILDER_PLUGIN_ID,
+    installed: { owner: "studio.demo", page: "/projects/p/plugins/studio.demo?frame=workbench" },
+  });
   assert.doesNotMatch(installedHtml, /data-plugin-help|data-mw-help-declaration/u, "installed plugin frame must not inherit plugin-builder ui.help");
   // 47-1 C: the studio is the platform's framed surface, not a catalog plugin, and its own frame still carries the help its Manifest declares.
-  const studioHtml = renderPluginFrameSurface('<main class="as-page"></main>', BUILDER_PLUGIN_ID, "Plugin Studio", true, false, BUILDER_PLUGIN_ID, undefined, studio.manifest.plugin_uuid);
+  const studioHtml = renderPlatformFrameSurface({
+    id: BUILDER_PLUGIN_ID, title: "Plugin Studio", pluginId: studio.manifest.plugin_uuid,
+  }, '<main class="as-page"></main>');
   assert.match(studioHtml, /<script type="application\/json" data-plugin-help>/u, "the studio frame carries its declared help");
   assert.ok(studioHtml.includes(JSON.stringify(studio.manifest.ui.help).replaceAll("<", "\\u003c")), "the help is the studio Manifest's own");
 

@@ -1,12 +1,10 @@
 import type { MolisWorkWebView, PreparedStageView } from "./page-view.js";
 import { escapeHtml, renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
-import { renderPluginFrameSurface } from "./plugin-frame.js";
 import { renderMaterialsStage } from "./materials-stage.js";
 import { renderUnavailablePluginStage, type UnavailablePluginStage } from "./unavailable-plugin-stage.js";
-import { pluginSurfaceClients, deferredSurfaceClients } from "./plugin-workbench.js";
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
-import { directorySettingsNavItems, listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
+import { directorySettingsNavItems } from "./plugin-settings-catalog.js";
 import type { UiRenderRequest, WorkbenchDocumentRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 
 import type { PluginIconName as PageIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -33,13 +31,6 @@ function projectSideTabs(enabled: readonly string[], routePrefix: string, direct
   return [...home, ...sideEntries(enabled, directory).filter(side => !home.some(tab => tab.key === `${side.plugin_id}/${side.view_id}`))
     .map(side => pluginSideTab(side, `${routePrefix}/side/${encodeURIComponent(side.plugin_id)}/${encodeURIComponent(side.view_id)}`))];
 }
-function stagedFrameSource(view: WorkbenchShellPageView, id: string) {
-  const drawn = view.plugin_stage_views?.[`project:${id}`];
-  const descriptor = drawn?.descriptor;
-  const main = descriptor?.surfaces?.find(surface => surface.surface_id === "workbench" && surface.target_slot_id === "workbench.main");
-  if (!drawn?.producer || !descriptor || !main) return null;
-  return { producer: drawn.producer, mount: { contribution_id: descriptor.contribution_id, surface: main.surface_id, target_slot_id: main.target_slot_id } };
-}
 
 function projectedPageText(view: WorkbenchShellPageView, packsFor: ProjectSettingsPagePorts["catalogTextPacks"]): string {
   const pages = Object.entries(view.plugin_stage_views ?? {}).flatMap(([slot, source]) =>
@@ -55,20 +46,9 @@ function projectedPageText(view: WorkbenchShellPageView, packsFor: ProjectSettin
   return renderInlinePageText(pages);
 }
 
-function deferredSurfaces(enabledPlugins: readonly string[], view: WorkbenchShellPageView, directory: PluginDirectory) {
-  const deferredIds = new Set(deferredSurfaceClients().map(client => client.id));
-  const isolatedIds = new Set(pluginSurfaceClients().map(client => client.id));
-  const summaries = pluginStageSummaries(directory), titles = pluginTabTitles(directory);
-  const defer = (html: string): string => {
-    if (html.includes("data-plugin-client=")) return html;
-    const match = html.match(/^(\s*<([a-z][a-z0-9-]*)\b[^>]*data-work-surface="([^"]+)"[^>]*>)([\s\S]*)(<\/\2>\s*)$/);
-    if (!match || !deferredIds.has(match[3]!)) return html;
-    if (!isolatedIds.has(match[3]!)) return match[1]!.replace(/>$/, ' data-deferred-surface>') + '<template data-deferred-content>' + match[4] + '</template>' + match[5];
-    const id = match[3]!, entry = WORKBENCH_SURFACE_CATALOG.find(plugin => plugin.manifest.plugin_uuid === id);
-    const source = entry && stagedFrameSource(view, entry.manifest.plugin_uuid), settings = listPluginSettingsNavItems(enabledPlugins).some(item => item.section_id === id);
-    return renderPluginFrameSurface(html, id, (titles[id] ?? entry?.manifest.name ?? uiText.text("workbench.immersive-shell.plugin")), true, settings, id, source?.mount, entry?.manifest.plugin_uuid, source?.producer, Boolean(source));
-  };
-  return (html: string): string => defer(html).replace(/^(\s*<[a-z][^>]*\bdata-work-surface="([^"]+)"[^>]*)(>)/u,
+function describeSurfaces(directory: PluginDirectory) {
+  const summaries = pluginStageSummaries(directory);
+  return (html: string): string => html.replace(/^(\s*<[a-z][^>]*\bdata-work-surface="([^"]+)"[^>]*)(>)/u,
     (tag, start: string, id: string, close: string) => Object.hasOwn(summaries, id) ? `${start} data-work-surface-description="${escapeHtml(summaries[id]!.summary)}"${close}` : tag);
 }
 
@@ -213,7 +193,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins, dynamicSettings)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
   const settingsSurfaces = `${renderSettingsWorkSurface(primitives, `${view.route_prefix || ""}/?settings=appearance`,
     appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project) : ""}`;
-  const defer = deferredSurfaces(enabledPlugins, view, directory);
+  const describe = describeSurfaces(directory);
   const sideTabs = projectSideTabs(enabledPlugins, view.route_prefix, directory);
   return `
   ${renderIconSprite()}
@@ -231,13 +211,13 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
           <div class="tab-workspace-exclusive" data-tab-exclusive hidden></div>
           <div class="tab-workspace-pool" data-surface-pool hidden>
             ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id, view.first_run)}
-            ${page?.html ? defer(page.html) : ""}
+            ${page?.html ? describe(page.html) : ""}
             <section class="desktop-work-surface immersive-artifact-surface plugin-stage-shell" data-work-surface="artifacts" data-work-surface-label="${uiText("workbench.artifacts.navigation-name")}" data-artifact-stage-shell data-expanded="false" hidden><div class="plugin-stage-list mw-stage-tree" data-artifact-directory></div><div class="plugin-stage-workspace" data-artifact-stage-workspace hidden><div data-artifact-detail></div></div>${renderHelpDeclarationScript(workbenchSurfaceHelpDeclaration("artifacts"))}</section>
             ${view.project ? renderMaterialsStage() : ""}${renderSessionsStage(view.project?.project_id)}
             <section class="desktop-work-surface immersive-market" data-work-surface="market" data-work-surface-label="${uiText("workbench.shell-page-renderer.plugin-market")}" hidden>${renderPluginMarket(primitives, directory)}</section>
             ${settingsSurfaces}
-            ${(view.unavailable_plugin_stages ?? []).map(stage => renderUnavailablePluginStage(stage, readText)).join("")}${(view.plugin_stages ?? []).map(defer).join("")}
-            ${declared.html.map(defer).join("")}
+            ${(view.unavailable_plugin_stages ?? []).map(stage => renderUnavailablePluginStage(stage, readText)).join("")}${(view.plugin_stages ?? []).map(describe).join("")}
+            ${declared.html.map(describe).join("")}
           </div>
         </div>
       </div>

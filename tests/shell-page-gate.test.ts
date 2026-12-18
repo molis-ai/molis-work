@@ -1,6 +1,7 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { projectFrameContent } from "./fixtures/project-frame-content.js";
+import { platformDocuments } from "./fixtures/frame-documents.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -67,11 +68,8 @@ const exceptionOf = (address: string) => EXCEPTIONS.find(([pattern]) => pattern.
 /** The local addresses a page links to: href attributes and GET forms, without fragments and data or file endpoints. */
 function localLinks(html: string, base: string, origin: string): string[] {
   const found = new Set<string>();
-  // Isolated content is serialized, inert markup until the Host mounts its frame. Crawl those same links too.
-  for (const match of html.matchAll(/<script\b[^>]*\bdata-plugin-document(?:="[^"]*")?[^>]*>([\s\S]*?)<\/script>/g)) {
-    const content: unknown = JSON.parse(match[1]!);
-    assert.equal(typeof content, "string");
-    for (const link of localLinks(content as string, base, origin)) found.add(link);
+  for (const content of platformDocuments(html)) {
+    for (const link of localLinks(content, base, origin)) found.add(link);
   }
   const add = (raw: string) => {
     if (!raw || raw.startsWith("#") || raw.startsWith("__") || /^(?:javascript|data|blob|mailto):/i.test(raw) || raw.includes("${") || raw.includes("' +")) return;

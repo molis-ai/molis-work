@@ -29,7 +29,7 @@ import { CHARACTER_PLUGIN_ID } from "@molis-ai/molis-work-contracts/modules/char
 import { readCurrentRole, resolveRoleCharacter } from "./characters-host.js";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
-import { projectPrompts } from "./project-guidance-actions.js";
+import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, actionErrorFromAvailability, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -137,9 +137,12 @@ export interface AgentHostComposition {
 export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
   const permissions = options.localHost.permissions?.service;
   if (!permissions) throw new ActionError("actions.unavailable", "Agent Host requires the permissions service", { text_key: "common.error.unavailable" });
+  const projectReference = options.projectReference;
   const agentHost = new AgentHost({
     prompts: options.prompts,
     permissions,
+    // Every round's project layer, read for the round's own project whoever starts it.
+    ...(projectReference ? { projectGuidance: async (projectId: string) => projectGuidanceEntries(options.localHost, await projectReference(projectId)) } : {}),
   });
 
   const reviewChanged = (request: AgentReviewRequest) => {
@@ -549,7 +552,6 @@ async function startAuthority(
     },
     ...(takesRoles ? { resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice),
       readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version) } : {}),
-    project_prompts: await projectPrompts(localHost, { project_id: runtime.project_id, storage_key: runtime.store.path }),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
     memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, task, plugin_id: pluginId,
       ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context?.character ? { character: context.character } : {}),

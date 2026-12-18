@@ -6,10 +6,9 @@ import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/taskboard-prompt
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
-import { PROJECT_GUIDANCE } from "@molis-ai/molis-work-module-projects";
-import { declaredPrompts, agentPrompt, allowedEditor, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { declaredPrompts, agentPrompt, allowedEditor, guidanceEntry, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import { DatabaseSync } from "node:sqlite";
-import { PROMPT_TABLES_SQL, PromptRegister, fillPrompt, promptHash, replyLanguageLine, REPLY_LANGUAGE } from "@molis-ai/molis-work-service-prompts";
+import { PROJECT_GUIDANCE, PROMPT_TABLES_SQL, PromptRegister, fillPrompt, promptHash, replyLanguageLine, REPLY_LANGUAGE, type ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -39,7 +38,9 @@ const { createRuntime, createConservativeCounter } = await import(requireSdk.res
 /** The fixture model's window: each round's text budget for the Skills it picks comes from it (D-15). */
 const WINDOW = 64_000;
 
-async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"], prompts?: PromptRegister) {
+async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"], prompts?: PromptRegister,
+  guidance: readonly ProjectGuidancePromptEntry[] = []) {
+  const projectGuidance = async () => guidance;
   const root = await realpath(await mkdtemp(join(tmpdir(), "molis-sai-")));
   const requests: Wire[] = [], errors: unknown[] = [];
   const server = createServer(async (request, response) => {
@@ -59,7 +60,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
-  let adapter = await make(), host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts }); host.register(adapter);
+  let adapter = await make(), host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts, projectGuidance }); host.register(adapter);
   const until = async (done: () => boolean | Promise<boolean>) => {
     for (const deadline = Date.now() + 25_000; !await done();) {
       if (errors.length) throw errors[0];
@@ -69,7 +70,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
     }
   };
   return { root, requests, errors, until, get adapter() { return adapter; }, get host() { return host; },
-    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts }); host.register(adapter); },
+    async reopen() { await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); host = new AgentHost({ reviews: queue, prompts: prompts ?? declaredPrompts, projectGuidance }); host.register(adapter); },
     async close() { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
 }
 
@@ -208,13 +209,13 @@ for (const gateway of [false, true]) test(`${gateway ? "gateway" : "folder"} chi
     }
     return reply(undefined, "Parent done.");
   }, { holdWorkspaceDirectory: async (project, path) => project === owner.project_id && path === directory
-    ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined }, register);
+    ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined }, register, [guidanceEntry("Project rule.")]);
   try {
     directory = await realpath(f.root);
     const place = gateway ? { action_gateway: true as const } : { directory: { canonical_path: directory, realpath_verified: true as const } };
     const session = await f.adapter.createSession({ ...owner, role_id: "parent", title: "Count prompts" });
     const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Delegate twice." },
-      { manifest, prompts: [...prompts, appendix], project_prompts: [resolvedPrompt(PROJECT_GUIDANCE.prompt_id, "Project rule.", { owner_id: PROJECT_GUIDANCE.owner_id })], reply_language: { locale: "en", name: "English" },
+      { manifest, prompts: [...prompts, appendix], reply_language: { locale: "en", name: "English" },
         authorizedDirectories: gateway ? [] : [directory], actions: async () => client });
     const list = () => f.adapter.subagents!.list(parent.ref);
     await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");

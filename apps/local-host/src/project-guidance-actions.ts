@@ -1,11 +1,9 @@
 import type { MolisWorkLocalHost } from "./project-host.js";
-import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { createProjectGuidance, PROJECT_GUIDANCE } from "@molis-ai/molis-work-module-projects";
+import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceEntryRecord, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
@@ -52,13 +50,11 @@ export async function readProjectGuidance(client: ActionClient, reference: Local
   return await client.invoke(caller, { ...a.read, provider_id }, {}) as ProjectGuidanceView;
 }
 
-/** Shared by plugin rounds and the Assistant. With no active guidance (or no permission), omit the entire layer.
- * Only the frame is registered. The frozen content hash identifies the project document, not a prompt edit. */
-export async function projectPrompts(localHost: Pick<MolisWorkLocalHost, "actionClient">, reference: LocalHostProjectReference): Promise<AgentPromptText[]> {
-  let view: ProjectGuidanceView;
-  try { view = await readProjectGuidance(localHost.actionClient(reference), reference); }
+/**
+ * The project's confirmed guidance, for the project layer of every round (`AgentProjectGuidance`): the Agent Host reads it for the
+ * round's own project, whoever starts the round. A refusal leaves the round without the layer.
+ */
+export async function projectGuidanceEntries(localHost: Pick<MolisWorkLocalHost, "actionClient">, reference: LocalHostProjectReference): Promise<ProjectGuidanceEntryRecord[]> {
+  try { return (await readProjectGuidance(localHost.actionClient(reference), reference)).entries; }
   catch { return []; }
-  if (!view.entries.length) return [];
-  const { owner_id, prompt_id } = PROJECT_GUIDANCE;
-  return [{ owner_id, prompt_id, hash: promptHash(view.runtime_prompt_prefix), layer: "project", body: view.runtime_prompt_prefix }];
 }

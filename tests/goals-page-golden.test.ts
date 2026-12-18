@@ -107,7 +107,7 @@ function viewFor(locale: "zh" | "en"): GoalsGoldenView {
   const localized = (goal: GoalsGoldenView["goals"][number]) => ({ ...goal, ...englishWords[goal.goal.goal_id] });
   return { ...view, goals: view.goals.map(localized), archived_goals: view.archived_goals.map(localized), trashed_goals: view.trashed_goals.map(localized) };
 }
-const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" };
+const guidance = { entries: [], inactive_entries: [], proposals: [], revisions: [] };
 const SECTIONS = ["general", "guidance", "rules"] as const;
 
 type Draw = (view: GoalsGoldenView) => string;

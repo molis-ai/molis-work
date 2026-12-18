@@ -1,4 +1,4 @@
-import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
+import { PROJECT_GUIDANCE, projectGuidancePrompt, promptHash, replyLanguageLine, type ProjectGuidancePromptEntry } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit, type ChildParent } from "./child-role-tools.js";
@@ -48,8 +48,27 @@ export function missingRuntimeCapabilities(adapter: AgentRuntimeAdapter, tools: 
   return runtimeCapabilitiesFor(tools).filter(capability => adapter.descriptor.capabilities[capability] === "unsupported");
 }
 
+/**
+ * The Host's read of a project's confirmed guidance, as the person on this machine reads it. A project that has stated none, or whose
+ * read the Host refused, gives no entries, and its rounds start without a project layer.
+ */
+export type AgentProjectGuidance = (project_id: string) => Promise<readonly ProjectGuidancePromptEntry[]>;
+
+/**
+ * The project layer of a round: the confirmed entries inside the registered frame, rendered by the one renderer so its bytes are the
+ * same in every round of the project. Its hash is the content's, naming the project document; the frame's use is charged with the
+ * round's prompts. None when the project has stated none, which is different from stating an empty one.
+ */
+export function projectLayer(entries: readonly ProjectGuidancePromptEntry[]): AgentPromptText[] {
+  if (!entries.length) return [];
+  const body = projectGuidancePrompt(entries);
+  return [{ owner_id: PROJECT_GUIDANCE.owner_id, prompt_id: PROJECT_GUIDANCE.prompt_id, hash: promptHash(body), layer: "project", body }];
+}
+
 /** The round's prompts once the Host resolved them: each body is the one in force. */
-export interface PromptAuthority extends Pick<AgentStartAuthority, "manifest" | "project_prompts" | "reply_language"> {
+export interface PromptAuthority extends Pick<AgentStartAuthority, "manifest" | "reply_language"> {
+  /** The project layer (`projectLayer`), read by the Agent Host itself for the round's project. */
+  project_prompts?: readonly AgentPromptText[];
   prompts?: readonly AgentPromptText[];
   policies?: readonly AgentPromptText[];
   follows?: ReadonlySet<string>;

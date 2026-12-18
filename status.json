@@ -1,6 +1,6 @@
 {
   "revision": "6dbe7192e18593d6e4292c0fb6525df11aec341b",
-  "generatedAt": "2026-12-18T19:06:02Z",
+  "generatedAt": "2026-12-18T19:06:29Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -5119,15 +5119,17 @@
         "3410",
         "3421",
         "3423",
-        "3427"
+        "3427",
+        "3446"
       ],
       "openPrs": [
         "3423",
-        "3427"
+        "3427",
+        "3446"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3423 lane/91b-2-goals、#3427 lane/91b-2-inbox。此前Feed 已交付（列表留在文章旁修左栏空白、收起行只写来源与标题并同步已读环、阅读页上平台版心去二层卡、忽略即时生效走宿主提示可撤销并接 molisReflow、搜索防抖、mw-select、data-dimmed、去越界琥珀、视口 @media 改容器查询）。91B-2 其余插件另有 PR。",
+      "note": "开放 PR：#3423 lane/91b-2-goals、#3427 lane/91b-2-inbox、#3446 lane/91b-2-list-split。此前Feed 已交付（列表留在文章旁修左栏空白、收起行只写来源与标题并同步已读环、阅读页上平台版心去二层卡、忽略即时生效走宿主提示可撤销并接 molisReflow、搜索防抖、mw-select、data-dimmed、去越界琥珀、视口 @media 改容器查询）。91B-2 其余插件另有 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],

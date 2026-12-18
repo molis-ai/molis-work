@@ -75,7 +75,8 @@ export async function readCodingExecutionReport(context: PluginStartContext, ses
   if (!read || read.session_id !== sessionId || read.run_id !== runId) {
     throw codingErrors.invalid("Saved report belongs to another session or run", { key: "coding.server.report-mismatch" });
   }
-  return { report, reference, version: artifact.version, saved_at: artifact.created_at };
+  // When and which version, as Coding fixed it: the same answer the save gave.
+  return { report, reference, version: kept.ordinal, saved_at: kept.fixed_at };
 }
 
 /** How the round ended, as the report's status says it. */

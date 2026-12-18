@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginProcessItemInput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, ProcessItemsModule, createPluginArtifactOperations } from "@molis-ai/molis-work-module-artifacts";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -41,8 +42,8 @@ function harness() {
   const authorized: string[] = [];
   let author: string | undefined;
   let callerCurrent = true;
-  const operations = (declaration = manifest(), actor_id = ACTOR, project_id = DEMO_PROJECT_ID) => createPluginArtifactOperations({
-    api, process, manifest: declaration, actor_id, project_id, author: () => author, assertInput: assertActionInput,
+  const operations = (declaration = manifest(), actor_id = ACTOR, project_id = DEMO_PROJECT_ID, keptContent?: (version: ArtifactVersionRecord) => Promise<unknown>) => createPluginArtifactOperations({
+    api, process, manifest: declaration, actor_id, project_id, author: () => author, assertInput: assertActionInput, ...(keptContent ? { keptContent } : {}),
     assertCallerCurrent() { if (!callerCurrent) throw new ActionError("actions.forbidden", "Caller revoked"); },
     authorize(permission) {
       authorized.push(permission);
@@ -371,16 +372,31 @@ test("W5-01-D1-04: factory options mutation cannot change the bound actor, proje
   } finally { rig.close(); other.close(); }
 });
 
-test("a version another plugin keeps itself is no input yet: it is not offered, and reading it says why instead of handing over nothing", () => {
+// Batch 111-3b: a version another plugin keeps itself is an input like any other. Its record has no content, so the content is read from its
+// owner, as this plugin, under the same rules as a version the library stores: the type is consumed, the version is usable, the grant holds.
+test("a version another plugin keeps itself is offered to a plugin that consumes its type, and its content comes from its owner", async () => {
   const rig = harness();
   try {
     const keeper = "4f8f3e0e-1f7a-4c8e-9a43-0c6b9b1b2a10", version_uuid = randomUUID();
     rig.api.commands.reconcileOwnerVersions(DEMO_PROJECT_ID, { plugin_id: keeper, binding_signature: keeper }, { versions: [{ version_uuid, object_kind: "doc", object_id: "doc-1", ordinal: 1,
       source_revision: "1", artifact_type_id: TYPE, schema_version: 1, title: "Kept", media_type: "application/json", sha256: "a".repeat(64), size: 10,
       fixed_at: "2026-12-11T00:00:00.000Z", fixed_by: ACTOR, withdrawn_at: null, local_refs_json: null }] });
-    assert.equal(rig.api.query.getArtifactVersion(DEMO_PROJECT_ID, { version_uuid })?.title, "Kept", "the library lists it");
-    const ops = rig.operations();
-    assert.deepEqual(ops.client.listConsumable(), []);
-    assert.throws(() => ops.client.read({ version_uuid }), (error: unknown) => incompatible(error) && (error as ActionError).details?.reason === "content_kept_by_owner");
+    const asked: string[] = [];
+    const ops = rig.operations(undefined, undefined, undefined, async version => { asked.push(version.version_uuid); return { text: "from the owner" }; });
+    assert.deepEqual(ops.client.listConsumable().map(row => row.version_uuid), [version_uuid], "it is offered");
+    assert.equal(ops.client.read({ version_uuid })?.version_uuid, version_uuid, "its record is read as any other");
+    assert.deepEqual(await ops.client.content({ version_uuid }), { text: "from the owner" });
+    assert.deepEqual(asked, [version_uuid], "the content was asked of its owner, once");
+    // Without the owner's reader the record says nothing of its content: it is refused, never handed over empty.
+    await assert.rejects(rig.operations().client.content({ version_uuid }), (error: unknown) => incompatible(error));
+    // A type the plugin does not consume is refused before its owner is asked.
+    const declared = manifest(), other = rig.operations({ ...declared, artifacts: { ...declared.artifacts, consumes: [] } }, undefined, undefined, async version => { asked.push(version.version_uuid); return null; });
+    await assert.rejects(other.client.content({ version_uuid }), (error: unknown) => incompatible(error));
+    assert.deepEqual(asked, [version_uuid]);
+    // A version the library stores itself is answered from its record.
+    rig.api.commands.registerVersion({ ...artifact("stored-1"), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, producer: { plugin_id: keeper, binding_signature: keeper } });
+    const stored = rig.api.query.latestArtifactVersion(DEMO_PROJECT_ID, "stored-1")!;
+    assert.deepEqual(await ops.client.content({ version_uuid: stored.version_uuid }), stored.payload);
+    assert.deepEqual(asked, [version_uuid]);
   } finally { rig.close(); }
 });

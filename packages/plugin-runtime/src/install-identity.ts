@@ -54,7 +54,7 @@ export const isListedDefinition = (owners: Pick<PluginOwners, "preinstalled">, d
   && owners.preinstalled.matches(definition.manifest.plugin_uuid, definition.package_digest);
 
 /**
- * Checks who an install says it is (S-75.2, S-reserved-host-prefix) and answers whether it is a package the release preinstalls. A UUID
+ * Checks who an install says it is (S-75.2, S-reserved-host-prefix). A UUID
  * the release's list names runs only that list's package for it, in the extension process; no code takes one under the platform's `system.`
  * prefix or a platform part's id, nor one the release's bundled folder carries unless it is that folder's package (`release`, P-13)
  * (`plugin.id_namespace_conflict`). Code runs in the Host's process only if the Host's code admitted that very definition
@@ -63,15 +63,14 @@ export const isListedDefinition = (owners: Pick<PluginOwners, "preinstalled">, d
 export function assertInstallIdentity(
   input: { readonly definition: PluginDefinition; readonly consents?: readonly PluginConsentGrant[] },
   owners: PluginOwners, inProcess?: InProcessAdmission, release: ReleasePackages = NO_RELEASE_PACKAGES, approvedDigest?: string,
-): { readonly preinstalled: boolean } {
+): void {
   const { definition } = input, manifest = definition.manifest, id = manifest.plugin_uuid;
   assertConsentsDeclared(manifest, input.consents ?? []);
   if (definition.package_digest !== undefined && definition.execution !== "sandbox") {
     throw pluginErrors.in_process_denied("Installed packages must run in the extension process", { key: "common.error.invalid" });
   }
   assertIdUnowned(id, owners);
-  const preinstalled = owners.preinstalled.has(id);
-  if (preinstalled && !isListedDefinition(owners, definition)) {
+  if (owners.preinstalled.has(id) && !isListedDefinition(owners, definition)) {
     throw pluginErrors.id_namespace_conflict(`Only the release's own package of plugin ${id} can run`, { key: "workbench.plugin-runtime.error.already-included" });
   }
   // A bundled UUID is first installed from the release directory. Later starts select the bytes in its approved install row.
@@ -85,7 +84,6 @@ export function assertInstallIdentity(
   if (manifest.runtime?.scope === "home" && definition.execution !== "sandbox") {
     throw pluginErrors.home_scope_unavailable("Home packages must run in the extension process", { key: "common.error.invalid" });
   }
-  return { preinstalled };
 }
 
 /**

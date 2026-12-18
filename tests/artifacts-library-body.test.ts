@@ -249,6 +249,11 @@ test("a read for a bundle (bytes_up_to) hands out a body that is not JSON and an
   type Read = ArtifactBrowserView & { content_base64?: string; original_base64?: string; withheld_bytes?: number };
   const read = (version_uuid: string, more: Record<string, unknown>) => invoke<Read>(artifactsActions.read.capability_id, { reference: { version_uuid }, ...more });
   const bundled = await read(fixed.version_uuid, { with_content: true, bytes_up_to: 1024 });
+  // An Agent or a workflow reads content as content: never a bundle's base64.
+  for (const audience of ["agent", "workflow"] as const) {
+    await assert.rejects(invoke(artifactsActions.read.capability_id, { reference: { version_uuid: fixed.version_uuid }, with_content: true, bytes_up_to: 1024 },
+      { ...person, audience }), { code: "actions.forbidden" });
+  }
   assert.deepEqual([bundled.selected?.payload, bundled.content_base64, bundled.withheld_bytes], [null, Buffer.from(picture).toString("base64"), undefined]);
   const held = await read(fixed.version_uuid, { with_content: true, bytes_up_to: picture.byteLength - 1 });
   assert.deepEqual([held.selected?.version_uuid, held.content_base64, held.withheld_bytes], [fixed.version_uuid, undefined, picture.byteLength]);

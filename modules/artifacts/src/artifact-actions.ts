@@ -292,6 +292,11 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     }),
     bindActionHandler(artifactsActions.read, async (input, caller) => {
       const selection = readArtifactSelection(ports.artifacts.query, ports.projectId, input.reference, input.supported_types);
+      // Bodies as base64 are for a work-assets bundle (the person's export, carried by the continuity client over MCP): an Agent or a workflow
+      // reads content as content, never a bundle's worth of base64 in its context.
+      if (input.bytes_up_to !== undefined && (caller.audience === "agent" || caller.audience === "workflow")) {
+        throw new ActionError("actions.forbidden", "Bundle bytes are read by people and MCP clients only", { text_key: "common.error.forbidden" });
+      }
       if (input.bytes_up_to !== undefined) return { ...selection, ...await withKeptBytes(ports, selection.selected, caller, Math.min(input.bytes_up_to, WORK_ASSET_VERSION_MAX_BYTES)) };
       return { ...selection, selected: await (input.with_content ? withKeptContent : withLibraryBody)(ports, selection.selected, caller) };
     }),

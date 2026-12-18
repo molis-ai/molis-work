@@ -81,6 +81,8 @@ export class EvaluationRounds {
   async start(input: EvaluationRoundStartInput): Promise<EvaluationRoundView> {
     const bench = this.benchOrRefuse();
     const model = await bench.resolveModel(input.model);
+    // A judge's model that is not set up would leave every point unjudged: refused before anything is done.
+    if (input.judge?.model) await bench.resolveModel(input.judge.model);
     this.refuseSecond();
     const questions = this.questionsOf(input.scope);
     if (!questions.length) throw evaluationErrors.invalid("No question to do", { key: "workbench.evaluation.error.no-questions" });
@@ -98,7 +100,9 @@ export class EvaluationRounds {
   async resume(roundId: string): Promise<EvaluationRoundView> {
     const held = this.rounds.get(roundId);
     if (this.live.has(roundId) || held.state === "completed") return this.view(held);
-    await this.benchOrRefuse().resolveModel(held.model);
+    const bench = this.benchOrRefuse();
+    await bench.resolveModel(held.model);
+    if (held.judge?.model) await bench.resolveModel(held.judge.model);
     this.refuseSecond();
     const { stopped_by: _, ...rest } = held, round: StoredRound = { ...rest, state: "running", ended_at: null };
     this.rounds.put(round);

@@ -2,6 +2,7 @@ import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/moli
 import { hasStoredPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
 import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { TEXT_MODEL_API_FORMATS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
@@ -88,6 +89,21 @@ async function projectDirectory(host: MolisWorkLocalHost, project: WebSettingsPr
  * lists the pages). A page that needs nothing of its own has no entry; the settings route asks the opened page's and no other's.
  */
 export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPage, SettingsPageData>>> = {
+  // 评测 mounts the evaluation the first time its page opens (BLIND-26), and opens on the reply it was asked to make a question of.
+  evaluation: async ({ ctx: { localHost, url, composition, serverOptions: { homeDirectory } } }) => {
+    localHost.mountEvaluation();
+    const draft = url.searchParams.get("draft");
+    // The text models a round can be done with: an enabled text provider that has a key or needs none. The one the Assistant uses when none is
+    // named (`resolveConfiguration`) is marked; a round started on 「默认模型」 names none and gets that one.
+    const models = await composition.withCatalog({ homeDirectory }, catalog => {
+      const first = catalog.models.resolveConfiguration();
+      return catalog.models.list()
+        .filter(provider => provider.enabled && TEXT_MODEL_API_FORMATS.includes(provider.api_format) && (provider.auth_mode === "none" || Boolean(provider.credential_ref)))
+        .flatMap(provider => provider.models.filter(model => model.enabled).map(model => ({ provider_id: provider.provider_id, provider_name: provider.display_name, model_id: model.model_id,
+          ...(provider.provider_id === first?.provider.provider_id && model.model_id === first.model.model_id ? { default: true } : {}) })));
+    });
+    return { evaluation_models: models, ...(draft ? { evaluation_draft: draft } : {}) };
+  },
   authorizations: ({ ctx: { url } }) => url.searchParams.get("view") === "project-rules" ? { show_project_approval_rules: true } : {},
   characters: charactersSettings,
   projects: async ({ctx: {serverOptions: {homeDirectory}}}) => ({

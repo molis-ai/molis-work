@@ -121,6 +121,8 @@ const BROWSER_BUNDLES = [
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/kit/loader.ts"], outfile: "dist/kit-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/work-records/entry.ts"], outfile: "dist/work-records-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/work-records/loader.ts"], outfile: "dist/work-records-loader.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/evaluation/entry.ts"], outfile: "dist/evaluation-client.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/browser/evaluation/loader.ts"], outfile: "dist/evaluation-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/entry.ts"], outfile: "dist/characters-client.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/characters/loader.ts"], outfile: "dist/characters-loader.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/sessions/entry.ts"], outfile: "dist/sessions-client.js" },
@@ -259,6 +261,8 @@ writeFileSync(kit, compactClientScript(readFileSync(kit, "utf8")));
 writeFileSync(new URL("../dist/capabilities-client.js", import.meta.url), compactClientScript(capabilitiesClientSource()));
 const workRecords = new URL("../dist/work-records-client.js", import.meta.url);
 writeFileSync(workRecords, compactClientScript(readFileSync(workRecords, "utf8")));
+const evaluationClient = new URL("../dist/evaluation-client.js", import.meta.url);
+writeFileSync(evaluationClient, compactClientScript(readFileSync(evaluationClient, "utf8")));
 const sessions = new URL("../dist/sessions-client.js", import.meta.url);
 writeFileSync(sessions, compactClientScript(readFileSync(sessions, "utf8")));
 const memorySettings = new URL("../dist/settings-memory-client.js", import.meta.url);

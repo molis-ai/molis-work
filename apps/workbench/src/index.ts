@@ -79,6 +79,7 @@ export { renderMolisWorkKnowledgeClientScript } from "./settings-knowledge.js";
 export { renderMolisWorkMainlineClientScript } from "./page-assets.js";
 export { renderMolisWorkKitClientScript } from "./settings-kit.js";
 export { renderMolisWorkWorkRecordsClientScript } from "./settings-work-records.js";
+export { renderMolisWorkEvaluationClientScript } from "./settings-evaluation.js";
 export { renderMolisWorkChooserSearchClientScript } from "./arrival/chooser-search.js";
 export { renderMolisWorkPublishingClientScript } from "./publishing-client.js";
 export { renderCharacters } from "./characters/ui.js";

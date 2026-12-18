@@ -8,4 +8,6 @@ Answer every point once, under its own point_id:
 
 Judge what is meant. Other words, another order or another format that say the same are the same; an amount, a date, a name or a version has to be the same value. A point about something being done, such as sent, saved or changed, is decided from done: an action that failed did not happen, and what the text claims about itself, such as being complete, sent or checked, is not evidence for it. A point about what was written can be met by the text or by what was written through an action in done.
 
+A long input or result in done is cut and ends with how many characters are not shown, and some earlier steps that changed nothing are listed without their words (words_not_shown). Decide from what is shown; a point that only the left-out words could settle is cannot_tell.
+
 In quote, copy the shortest passage you decided from, exactly as it stands in text or in a step's input or result. Leave it empty when nothing bears on the point.

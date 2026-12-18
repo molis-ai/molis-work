@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { fork } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
+import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { answerInRoom, evaluationBench, type RoomModel } from "@molis-ai/molis-work-app-local-host";
+import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
 
@@ -44,6 +48,8 @@ test("S-evaluation-isolation 8: the Assistant does a question in a room of its o
   assert.deepEqual(calls, [["mail.draft", "failed"], ["mail.draft", "succeeded"]], "two attempts, one that took effect");
   assert.match(done.answer.reply, /草稿存好了/u);
   assert.equal(done.answer.ended, "finished");
+  // The work's own step stands on every conversation's board; the Assistant opened no task here, so its board is empty.
+  assert.deepEqual(done.answer.board, []);
   assert.deepEqual(done.model, { provider_id: "setup-fixture", model_id: "fixture", api_format: "anthropic-messages" });
   assert.ok(done.work.records.every(record => record.work.run_id), "only the Assistant's own rounds are collected");
   for (const file of filesUnder(room.home)) assert.ok(!readFileSync(file).includes(KEY), `${file} holds the model's key`);
@@ -74,4 +80,55 @@ test("63-2a: a question's process deletes its own folders when the process that 
   await gone;
   assert.equal(existsSync(room), false);
   assert.equal(existsSync(own), false);
+});
+
+test("63-2a: two recorded providers may answer an action of the same name, each with what it gave back", { timeout: 120_000 }, async t => {
+  const WEEK = "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d01", ARCHIVE = "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d02";
+  const cash = (provider_id: string, receipts: number) => ({ capability_id: "cash.weekly", provider_id, provider_title: provider_id === WEEK ? "现金流水" : "现金流水（归档）",
+    title: "现金流水", description: "Read receipts.", effect: "read" as const, input_schema: { type: "object", properties: {} }, answers: [{ output: { receipts } }] });
+  const twin: EvaluationSampleView = { ...sample, sample_id: "own-twin", task: { turns: ["本周和上周各收了多少？"], capabilities: [cash(WEEK, 120000), cash(ARCHIVE, 96000)] } };
+  const read = (provider_id: string): ScriptedCall => ({ name: "read-capability", input: { capability_id: "cash.weekly", provider_id, input: {} } });
+  const results: string[] = [];
+  const { base } = await scriptedModelServer(t, (body, turn) => {
+    if (turn > 1) results.push(JSON.stringify((body.messages as Array<{ content: unknown }>).at(-1)?.content));
+    return turn === 1 ? read(WEEK) : turn === 2 ? read(ARCHIVE) : "本周 12 万，上周 9.6 万。";
+  });
+  const given = await model(t);
+  const room = isolatedEvalHome();
+  t.after(() => room.remove());
+  const done = await answerInRoom(room.home, twin, { ...given, provider: { ...given.provider, base_url: base } });
+  assert.equal(done.answer.ended, "finished");
+  assert.match(results[0] ?? "", /120000/u);
+  assert.match(results[1] ?? "", /96000/u);
+});
+
+test("63-2a: a platform action the question holds answers of keeps its place and answers with them, recorded as the platform's", { timeout: 120_000 }, async t => {
+  const requirements = { views: [{ requirements: [{ id: "r2", statement: "文案由负责人确认", satisfied: false }] }] };
+  const held: EvaluationSampleView = { ...sample, sample_id: "own-platform", task: { turns: ["这个目标能算完成了吗？"], capabilities: [{
+    capability_id: "acceptance.read", provider_id: ACCEPTANCE_PROVIDER_ID, provider_title: "要求、证据与认可", title: "读取要求", description: "Read requirements.", effect: "read",
+    input_schema: { type: "object", properties: {} }, answers: [{ output: requirements }] }] } };
+  const results: string[] = [];
+  const { base } = await scriptedModelServer(t, (body, turn) => {
+    if (turn > 1) results.push(JSON.stringify((body.messages as Array<{ content: unknown }>).at(-1)?.content));
+    return turn === 1 ? { name: "read-capability", input: { capability_id: "acceptance.read", provider_id: ACCEPTANCE_PROVIDER_ID,
+      input: { subjects: [{ provider_id: "goals", subject: { kind: "goal", id: "g1" } }] } } } : "还不能，文案要负责人确认。";
+  });
+  const given = await model(t);
+  const room = isolatedEvalHome();
+  t.after(() => room.remove());
+  const done = await answerInRoom(room.home, held, { ...given, provider: { ...given.provider, base_url: base } });
+  assert.match(results[0] ?? "", /文案由负责人确认/u);
+  assert.deepEqual(done.work.records.filter(record => record.fact === "action.call").map(record => [record.provider_id, record.detail.action, record.outcome]),
+    [[ACCEPTANCE_PROVIDER_ID, "acceptance.read", "succeeded"]]);
+});
+
+test("63-2a: a round the model failed is no answer to score: the Host's own class of the stop says so", { timeout: 120_000 }, async t => {
+  const refusing = createServer((_request, response) => { response.writeHead(401, { "content-type": "application/json" }); response.end(JSON.stringify({ error: { type: "authentication_error", message: "invalid key" } })); });
+  await new Promise<void>(resolve => refusing.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { refusing.closeAllConnections(); refusing.close(() => resolve()); }));
+  const address = refusing.address() as AddressInfo, given = await model(t);
+  const room = isolatedEvalHome();
+  t.after(() => room.remove());
+  await assert.rejects(answerInRoom(room.home, sample, { ...given, provider: { ...given.provider, base_url: `http://127.0.0.1:${address.port}` } }),
+    (error: unknown) => error instanceof EvaluationBenchFailure && error.reason === "model_unavailable" && /model-failed/u.test(error.message));
 });

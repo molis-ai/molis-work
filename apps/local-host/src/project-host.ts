@@ -167,6 +167,8 @@ export interface MolisWorkLocalHostOptions {
    * scripts pass `true`. Without it a deleted project's evaluation rows still go with the Home's observation block.
    */
   evaluation?: boolean;
+  /** An evaluation room's alone: the platform actions whose answers a question holds (`LocalHostOptions.recordedAnswer`). */
+  recordedAnswer?: LocalHostOptions<MolisWorkProjectRuntime>["recordedAnswer"];
   /**
    * While this Host never binds a catalog, every plugin the app ships counts as a member of its partitions. Only for a Host whose Home
    * never has a catalog, so nothing there was ever switched off and C-09 is not at stake: a test's, the one that seeds a demo project in a
@@ -300,6 +302,7 @@ export class MolisWorkLocalHost {
       assertProjectAvailable: projectId => { if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, projectId); },
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
+      ...(options.recordedAnswer ? { recordedAnswer: options.recordedAnswer } : {}),
       pluginPermits: actionPermission(() => this.permissions?.service),
       inputAuthority: (caller, definition, provider, input) => {
         const document = documentAuthority(caller, definition, provider, input);

@@ -120,6 +120,7 @@ export { homeProjectOwners } from "./project-deleted-owners.js";
 export { closeHomeEvaluation, evaluationForHome } from "./evaluation/host.js";
 export { answerInRoom, type RoomModel } from "./evaluation/room.js";
 export { evaluationBench } from "./evaluation/bench.js";
+export { evaluationJudge } from "./evaluation/judge.js";
 export { ownerLabel } from "./web-project-deletion.js";
 export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,

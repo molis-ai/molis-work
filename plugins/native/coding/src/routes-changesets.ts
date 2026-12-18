@@ -8,14 +8,15 @@ import { codingDraft } from "./drafts.js";
 import { runGoalContext } from "./goal-context.js";
 import { artifactReferenceOf } from "./materials.js";
 import { codingReportSteps } from "./report-steps.js";
-import { codingReportEntry, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport } from "./report.js";
+import { codingReportEntry, codingReportKept, createCodingExecutionReport, keepCodingReport, readCodingExecutionReport, type CodingSavedReport } from "./report.js";
+import { codingRouteActions } from "./route-actions.js";
 import { type CodingActivation, selected } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
 import { sessionTitleFor } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
-import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingErrors, codingText } from "./words.js";
 import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
@@ -63,9 +64,16 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
 };
 const reportRoute = (a: CodingActivation, save: boolean) => a.route(save ? "coding.save-report" : "coding.read-report", async (request, _api, execution, beforeWrite) =>
   roundReport(a, selected(a, request, execution), text(request.params.runId, "coding.field.run"), save, beforeWrite, request.query?.fixed === "1", queryReference(request.query)));
+/**
+ * A round's fixed report, for a route that runs outside a declared action: its body is read through Coding's own `coding.reports.read` for the
+ * caller, as reading kept bytes takes a call made for someone (S-asset-bytes). Null when the round has none.
+ */
+export const savedRoundReport = async (a: CodingActivation, request: PluginRouteRequest, sessionId: string, runId: string): Promise<CodingSavedReport | null> =>
+  codingReportKept(a.context, sessionId, runId) ? await a.context.services!.actions!.invoke(codingRouteActions["coding.read-report"]!.definition,
+    { session_id: sessionId, run_id: runId, fixed: true }, request.execution) as CodingSavedReport : null;
 const reportOutput = (a: CodingActivation, write: boolean) => a.route(write ? "coding.select-report-output" : "coding.report-output", async (request, _api, execution) => {
   const session = selected(a, request, execution);
-  const saved = await readCodingExecutionReport(a.context, session.session_id, text(request.params.runId, "coding.field.run"));
+  const saved = await savedRoundReport(a, request, session.session_id, text(request.params.runId, "coding.field.run"));
   if (!saved) throw codingErrors.invalid("Selecting report output requires a fixed report", { key: "coding.server.report-save-first" });
   const outputs = a.context.services!.outputs!;
   if (write) {

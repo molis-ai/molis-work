@@ -3,9 +3,9 @@ import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { homePrompts, LocalHost, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID, registerHostCode } from "@molis-ai/molis-work-app-local-host";
-import { acquireStorageOwner, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { homePrompts, LocalHost, LocalProjectDatabase, createPluginPlatform, openHomePluginStore, partitionPluginScope, installHostUiText, registeredBuiltinText, runWithLocale, seedDemoBoard, DEMO_PROJECT_ID, registerHostCode, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { projectDirectories, withoutRoles } from "./plugin-actions.js";
 import { parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -33,9 +33,11 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   ownRoles?: true } = {}) {
   installHostUiText();
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-sdk-regression-"))), file = join(home, "project.db");
-  const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
+  // One Host holds the Home, as in the product: the provider catalog is written under its storage owner, and reading a saved report
+  // back asks its permission service (S-asset-bytes).
+  const resident = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const withCatalog: NonNullable<Parameters<typeof seedConfiguredModels>[3]> = (catalogOptions, operation) =>
-    withMolisWorkProjectCatalog({ ...catalogOptions, storageOwner }, operation);
+    resident.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog(catalogOptions, operation);
   // The model Coding lists comes from the Home's provider catalog through `services.model` (PG-047), as it does in the Host.
   await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }], undefined, withCatalog);
   seedDemoBoard(file);
@@ -78,7 +80,7 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
     installDatabase: installs.db, partitionScope });
   await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"], localePacks: () => registeredBuiltinText(codingManifest) }, ...(options.extraPlugins ?? [])]);
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
-    await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); releaseHeldHomeSqlite(home); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
+    await local.close(); permits.close(); await adapter.close(); await resident.close(); store.close(); installs.db.close(); releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const call = (path: string, body?: unknown, method = body === undefined ? "GET" : "POST") => runWithLocale("zh", () =>
     router.dispatch({ method, pathname: prefix + path, actor_id: "web-user", ...(body === undefined ? {} : { body }) }));

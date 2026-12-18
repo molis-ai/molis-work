@@ -65,6 +65,11 @@ export const keepCodingReport = (context: PluginStartContext, report: CodingExec
   title: report.title, content: { json: JSON.parse(JSON.stringify(report)) } });
 
 /** The fixed report of one round, or null. The 成果库 is asked for its record too, so an archived report is refused, never saved over. */
+/** Whether a round has a fixed report: its record only, which Coding may read outside a call (its body is read in one, `coding.reports.read`). */
+export function codingReportKept(context: PluginStartContext, sessionId: string, runId: string): boolean {
+  return codingFixedVersions(context).list(REPORT_OBJECT, sessionId).some(version => version.source_revision === runId);
+}
+
 export async function readCodingExecutionReport(context: PluginStartContext, sessionId: string, runId: string, pinned?: ArtifactReference): Promise<CodingSavedReport | null> {
   const versions = codingFixedVersions(context);
   const kept = pinned ? versions.get(pinned.version_uuid) : versions.list(REPORT_OBJECT, sessionId).find(version => version.source_revision === runId);

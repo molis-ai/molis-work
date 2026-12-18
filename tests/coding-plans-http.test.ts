@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ServerResponse } from "node:http";
 import { serveNativeHttp } from "./fixtures/native-http.js";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, closeHomeExtensionHost, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, closeHomeExtensionHost, handleProjectPluginHttp, openProjectVersionStores, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ProcessItemsModule, createProcessItemReplication } from "@molis-ai/molis-work-module-artifacts";
 import { agentHostCapabilities as agent, type AgentStartRequest, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -86,6 +86,8 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
   const home = mkdtempSync(join(tmpdir(), "coding-plans-")), dbPath = join(home, "board.db");
   let activeHome = home;
   await seedConfiguredModels(home); seedDemoBoard(dbPath); let store = new LocalProjectDatabase(dbPath);
+  // Reading a saved report back asks the Home's permission service, as every Host has one (S-asset-bytes).
+  const resident = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const sessions = codingSessions(home, DEMO_PROJECT_ID);
   for (const id of ["app", "other"]) { await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: id, runtime_id: "prologue", at: new Date().toISOString() }); await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `sdk-${id}`, new Date().toISOString()); }
   const content = { title: "修复运费边界", steps: [{ title: "核对 shipping.mjs", acceptance: "10000 分免运费，9999 分收 500 分" }], blockers: "", change_reason: "" };
@@ -421,6 +423,7 @@ test("Plan formal routes preserve confirmed revisions, reject stale/blocked/fore
     try { await server.close(); await server.release(store); }
     finally {
       store.close();
+      await resident.close();
       await closeHomeExtensionHost(home);
       rmSync(home, { recursive: true, force: true });
     }

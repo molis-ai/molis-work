@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { safeExternalHref, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { feedItemBody } from "./item-hydration.js";
 import { OWNED_TEXT_REF_SCHEMA, type UiFrameReading } from "@molis-ai/molis-work-contracts/platform/ui";
 import { earlierRunsInput, feedPageInput, routePage } from "./page-input.js";
@@ -133,10 +133,11 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
       ]);
       await caller.beforeEffect();
       const { materials, ...item } = hydrated;
+      const href = safeExternalHref(item.url);
       const frame_reading: UiFrameReading = {
         body: feedItemBody(hydrated), source: item.source_label || item.source_kind, time: item.source_updated_at ?? item.source_created_at ?? "",
         empty: uiText.text("feed.ui.message-has-no-displayable-body"),
-        ...(item.url ? { original: { href: item.url, label: uiText.text("feed.ui.open-original") } } : {}),
+        ...(href ? { original: { href, label: uiText.text("feed.ui.open-original") } } : {}),
       };
       return { frame_reading, materials: { items: materials, next_cursor: detail.next_cursor }, item: { ...item, suggested_behavior_ids: recommendations.find(row => row.item_id === item.item_id)?.suggested_behavior_ids ?? [] },
         inbox_active: entries.some(entry => entry.subject_type === "feed_item" && entry.subject_id === item.item_id && (entry.status === "open" || entry.status === "in_progress")), promote_available };

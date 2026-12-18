@@ -189,12 +189,7 @@ test("out-rule CRUD rejects an empty match and can disable a rule", async () => 
       occurredAt: "2026-09-15T00:00:00.000Z",
       attention: false,
     });
-    assert.equal(
-      data.app.artifacts.query.listArtifacts(DEMO_PROJECT_ID, {
-        artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID,
-      }).length,
-      0,
-    );
+    assert.deepEqual(data.captured, [], "a rule that is off captures nothing");
     data.feed.outRules.delete(DEMO_PROJECT_ID, rule.rule_id);
     assert.equal(data.feed.outRules.list(DEMO_PROJECT_ID).length, 0);
     const rules = data.feed.outRules;

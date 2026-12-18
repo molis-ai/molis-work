@@ -301,7 +301,7 @@ test("RAC-510 a message that could not be kept stays and is reported once, with 
   // An error without a code (a TypeError of the content, a SQLite error) is the message's failed capture too.
   fault = new TypeError("not JSON");
   const other = await f.receive("b", "Launch uncapturable");
-  assert.deepEqual(f.failures().at(-1), [other.item.item_id, "open", ["feed_artifact_register_failed"]]);
+  assert.deepEqual(f.failures().filter(([id]) => id === other.item.item_id), [[other.item.item_id, "open", ["feed_artifact_register_failed"]]]);
 });
 
 test("a message the person ignored is not put back in the Inbox to report a failed capture", async t => {

@@ -98,6 +98,24 @@ Call the returned `close()` before replacing the target or removing the slot. Th
 
 For a host control, keep using `host.packageInstall(place, { bundle }, { signal })`, `host.connectionNeed(place, target, { signal })`, `host.view.surfaceSlot(place, { slot_id, subjects })` for a declared slot, or `host.reviews.show(place, query, { signal })`. Leave the element empty. The host tracks its position, draws the controls and handles confirmation. No measurement loop or synthetic click is needed. Abort the request or dispose the slot when finished. A cancellation or an unknown outcome must never trigger an automatic resubmission.
 
+## Show where something went
+
+When something leaves one place for another, the workbench shows it going there. You write nothing for moves through the platform: placing or converting an object, `openBeside`, `openBehind`, `molis:side-open`, handing material to the Assistant, the Shelf, a matter. They fly from the card the person pressed once the platform confirms the change. Mark what counts as one card with `data-mw-transfer-source`; add `data-mw-transfer-title` when its first words are not its name.
+
+Use `host.transfer` only for a move the platform does not make for you: your own write that puts an item in another plugin, a result bound to a plugin downstream, your own composer taking something in, a card crossing your board.
+
+```js
+const { item } = await host.invokeAction({ capability_id: "com.example.notes.notes.file" }, { id });
+// Only after the write succeeded; never for a failure or a cancel.
+host.transfer.send({ from: card, to: { kind: "plugin", plugin_id: item.plugin_id } });
+// Something came in: from a place in the workbench to an element of this page.
+host.transfer.pull({ from: { kind: "shelf" }, to: composer, snapshot: { title: item.title } });
+// A precise place others may land on (`anchor_id: "inbox"`); release it with the element.
+host.scope.own(host.transfer.registerAnchor("inbox", column));
+```
+
+It is a picture, never the record: it returns at once, never throws, and shows nothing with reduced motion, in a hidden page or with no such place on screen, so keep saying what happened in your own words. Do not draw flights inside your frame, open a private channel for them, or call it for navigation, paging or refreshes. The shell draws at most four at once, joins repeats into one with a count, and limits each frame to four a second.
+
 ## Side view lifecycle
 
 After [declaring the side view](elements.md#side-views), let the host display it. For example, a button in your main view can call `host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/checklist" })`. Keep a regular tool's selection when the person changes the main view. Work within `host.root` and leave the outer document to the host.

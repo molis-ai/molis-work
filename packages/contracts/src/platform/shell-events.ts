@@ -1,5 +1,6 @@
 import type { ActionSubject } from "./action-subject.js";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshPolicy } from "./refresh.js";
+import type { UiTransferHint } from "./ui-transfer.js";
 
 /**
  * Platform state a shell page shows: the Home's appearance, the sync status, connection authorizations (a login a page is
@@ -32,6 +33,11 @@ export type ShellEventFrame =
    * Carries nothing beyond the topic.
    */
   | { readonly seq: number; readonly kind: "platform"; readonly partition_id: null; readonly topic: PlatformShellTopic }
+  /**
+   * One plugin's output just reached another in this partition, for a page that shows them (spatial transfer, T-25). Plugin ids
+   * only, never what moved; nothing is read again because of it, it is never replayed, and a page that misses it misses nothing.
+   */
+  | { readonly seq: number; readonly kind: "transfer_hint"; readonly partition_id: string; readonly hint: UiTransferHint }
   /**
    * Replay could not bridge a disconnect. Deliver { trigger: "invalidated" } without a target only to visible surfaces
    * with a registered onRefresh handler. Aggregates mark revisioned slices dirty and check them when next opened.

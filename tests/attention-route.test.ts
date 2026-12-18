@@ -282,6 +282,34 @@ test("91-2: hints for a page that is not reading are not queued; once it reads i
   assert.equal(written.length, 3, "after the reset, hints flow again");
 });
 
+test("STF-10 C-11 a transfer hint reaches only readable partitions, is never replayed, and one dropped for a slow page asks for no reading again", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t, { host: { overviewProjectAccess: (caller, id) => caller.actor_id === LOCAL_PERSON_ACTOR_ID && id === first } });
+  const first: string = (await home.createProject("First")).project_id, second = (await home.createProject("Second")).project_id;
+  const bus = pluginPagesFor(home.home).events, hint = { from: { kind: "plugin", plugin_id: PAGES_PLUGIN_ID }, to: { kind: "plugin", plugin_id: builtinPluginUuid("todo") } } as const;
+  const cursor = bus.cursor;
+  bus.transferHint(first, hint); bus.directory(first);
+  const control = new AbortController(); t.after(() => control.abort());
+  const response = await fetch(home.origin + "/api/events", { signal: control.signal,
+    headers: { origin: home.origin, "x-molis-work-control-token": home.controlToken, "last-event-id": cursor } });
+  bus.transferHint(second, hint); bus.transferHint(first, hint); bus.directory(first);
+  const frames = await shellFramesThrough(response, Number(bus.cursor.split(":")[1]));
+  assert.deepEqual(frames.filter(frame => frame.kind !== "attention").map(frame => [frame.kind, "partition_id" in frame ? frame.partition_id : null]),
+    [["directory", first], ["transfer_hint", first], ["directory", first]], "the one before the page came is not shown late, the other project's is not sent");
+  const sent = frames.find(frame => frame.kind === "transfer_hint")!;
+  assert.deepEqual(Object.keys(sent).sort(), ["hint", "kind", "partition_id", "seq"], "ids only: nothing of what moved");
+
+  const request = new IncomingMessage(new Socket()), slow = new ServerResponse(request), written: string[] = [];
+  let full = false, push!: (frame: ShellEventFrame) => void;
+  Object.defineProperty(slow, "writableNeedDrain", { get: () => full });
+  slow.write = ((data: string) => { written.push(data); return true; }) as typeof slow.write;
+  slow.flushHeaders = () => {};
+  serveShellEvents(request, slow, { subscribe(_cursor, listener) { push = frame => listener(frame, () => true, "fixture:" + frame.seq); return () => {}; } }, () => true);
+  full = true;
+  push({ seq: 1, kind: "transfer_hint", partition_id: first, hint });
+  full = false; slow.emit("drain");
+  assert.deepEqual(written, [], "no reset for a picture");
+});
+
 async function serveAttentionStream(t: TestContext, events: Parameters<typeof serveShellEvents>[2]) {
   const server = createServer((request, response) => serveShellEvents(request, response, events, () => true));
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

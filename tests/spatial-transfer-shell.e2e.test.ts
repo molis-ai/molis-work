@@ -3,8 +3,9 @@ import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 
-const PLUGIN = builtinPluginUuid("feed");
+const PLUGIN = builtinPluginUuid("feed"), OTHER = builtinPluginUuid("todo"), ABSENT = builtinPluginUuid("risk");
 
 // Every flight that starts is held at its first frame so the test can read where it starts and where it goes; `__land()` ends them.
 const HOLD_FLIGHTS = `(() => {
@@ -41,8 +42,8 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator, 'webdriver', { get: () => false })" }, sessionId);
   // The page's own script reaches the frames' documents on some platforms (macOS) and not on others (Linux CI): set it there too
   // where it has not been, or the frame's design system rests and its catch is never drawn.
-  await pluginFrameInitScript(t, browser, `if (navigator.webdriver) Object.defineProperty(navigator, "webdriver", { get: () => false });
-    window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, value) { target[key] = key === ${JSON.stringify(PLUGIN)} ? host => { window.pageHost = host; return value(host); } : value; return true; } });`);
+  await pluginFrameInitScript(t, browser, `if (navigator.webdriver) Object.defineProperty(navigator, "webdriver", { get: () => false });`);
+  browser.observePageClient(PLUGIN, "window.pageHost = host;");
   await setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home' && !!globalThis.molisSpatialTransfer && !!document.querySelector('body > .mw-transfer-stage')");
@@ -210,4 +211,31 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   assert.match((await under(pressed.to)) ?? "", new RegExp(`data-plugin="${PLUGIN}"|data-plugin-frame="${PLUGIN}"`), `into the pane opened beside (${await under(pressed.to)})`);
   await evaluate("window.__land()");
   await frame.evaluate("window.releaseDrop()");
+
+  // STF-10: what nobody pressed. A step of the conversation asks with a place to start from (T-23), and flies as a chip with its words.
+  await evaluate(`document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: {
+    from: { kind: "plugin", plugin_id: ${JSON.stringify(PLUGIN)} }, to: { kind: "assistant-composer" }, snapshot: { title: "Feed · 读一条" } } }))`);
+  await waitFor("window.__flights.length === 1");
+  const step = await last();
+  assert.equal(step.title, "Feed · 读一条");
+  assert.match((await under(step.from)) ?? "", new RegExp(PLUGIN), `out of the plugin's page (${await under(step.from)})`);
+  assert.match((await under(step.to)) ?? "", /data-assistant-composer/, "into the conversation's input");
+  await evaluate("window.__land()");
+  // One plugin's output reached another (T-25), heard on the shell's own stream. Another project's, one from a plugin that is nowhere
+  // on screen and one to a plugin that is nowhere on screen fly nothing; between two that are, with one in front, it flies.
+  await click("[data-bar-menu=plugins]");
+  await click(`[data-bar-panel=plugins] [data-work-surface-open="${OTHER}"]`);
+  await waitFor(`[...document.querySelectorAll('[data-work-surface][data-plugin-owner="${OTHER}"]')].some(one => one.getClientRects().length)`);
+  const events = pluginPagesFor(browser.homeDirectory).events;
+  const moved = (from: string, to: string, project = projectId) => events.transferHint(project, { from: { kind: "plugin", plugin_id: from }, to: { kind: "plugin", plugin_id: to } });
+  moved(PLUGIN, OTHER, "another-project"); moved(ABSENT, OTHER); moved(PLUGIN, ABSENT);
+  moved(PLUGIN, OTHER);
+  await waitFor("window.__flights.length > 0");
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(await evaluate("window.__flights.length"), 1, "only the move between two plugins on screen flies");
+  const flowed = await last();
+  assert.equal(flowed.title, "Feed", "under the name of the plugin it left");
+  assert.match((await under(flowed.to)) ?? "", new RegExp(OTHER), `into the plugin it reached (${await under(flowed.to)})`);
+  assert.match((await under(flowed.from)) ?? "", new RegExp(PLUGIN), `from the one it came from (${await under(flowed.from)})`);
+  await evaluate("window.__land()");
 });

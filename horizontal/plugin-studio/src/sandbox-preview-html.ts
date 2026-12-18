@@ -45,6 +45,7 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
   ].join("; ");
   const lang = escapeHtml(options.lang);
   const boot = {
+    origin,
     challenge: options.challenge,
     clientUrl: fullClient.href,
     buildUuid: options.buildUuid,
@@ -61,10 +62,10 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     + `const pending=new Map(),refreshHandlers=new Set();`
     + `function callSandbox(reference,input){return new Promise((resolve,reject)=>{if(!port){reject(new Error("Sandbox preview channel is not connected."));return;}const id=++seq;pending.set(id,{resolve,reject});const capability_id=typeof reference==="string"?reference:reference?.capability_id;port.postMessage({type:"invoke",id,capability_id,input:input??{}});});}`
     + `const sandboxHost={root,pluginId:BOOT.pluginUuid,buildUuid:BOOT.buildUuid,invokeAction:callSandbox,invoke:callSandbox,onRefresh(fn){if(typeof fn!=="function")return()=>{};refreshHandlers.add(fn);return()=>refreshHandlers.delete(fn);},showToast(message,tone){port?.postMessage({type:"toast",message:String(message??""),tone:tone??"info"});}};`
-    + `window.addEventListener("message",async(event)=>{if(!event.isTrusted||port)return;const data=event.data;if(!data||data.type!=="studio-sandbox-init"||data.challenge!==BOOT.challenge||!event.ports?.[0])return;port=event.ports[0];port.onmessage=(msg)=>{const d=msg.data;if(!d)return;if(d.type==="invoke-result"){const entry=pending.get(d.id);if(!entry)return;pending.delete(d.id);if(d.ok){if(Array.isArray(d.invalidated)&&d.invalidated.length){for(const fn of refreshHandlers){try{fn({invalidated:d.invalidated});}catch{}}}entry.resolve(d.output);}else{const err=new Error(d.error?.text||"Sandbox action failed");err.code=d.error?.code||"action-failed";entry.reject(err);}}else if(d.type==="refresh"){for(const fn of refreshHandlers){try{fn(d.detail??{});}catch{}}}};port.start();`
+    + `window.addEventListener("message",async(event)=>{if(!event.isTrusted||port||event.source!==window.parent||event.origin!==BOOT.origin)return;const data=event.data;if(!data||data.type!=="studio-sandbox-init"||data.challenge!==BOOT.challenge||!event.ports?.[0])return;port=event.ports[0];port.onmessage=(msg)=>{const d=msg.data;if(!d)return;if(d.type==="invoke-result"){const entry=pending.get(d.id);if(!entry)return;pending.delete(d.id);if(d.ok){if(Array.isArray(d.invalidated)&&d.invalidated.length){for(const fn of refreshHandlers){try{fn({invalidated:d.invalidated});}catch{}}}entry.resolve(d.output);}else{const err=new Error(d.error?.text||"Sandbox action failed");err.code=d.error?.code||"action-failed";entry.reject(err);}}else if(d.type==="refresh"){for(const fn of refreshHandlers){try{fn(d.detail??{});}catch{}}}};port.start();`
     + `try{const {default:mount}=await import(BOOT.clientUrl);const mounted=typeof mount==="function";`
     + `if(mounted){await mount(sandboxHost);}port.postMessage({type:"ready",mounted});}`
     + `catch(error){const message=error instanceof Error?error.message:String(error);const stack=error instanceof Error&&error.stack?error.stack:"";port.postMessage({type:"error",message,stack});}});`
-    + `window.parent.postMessage({type:"studio-sandbox-boot",challenge:BOOT.challenge},"*");`
+    + `window.parent.postMessage({type:"studio-sandbox-boot",challenge:BOOT.challenge},BOOT.origin);`
     + `</script></body></html>`;
 }

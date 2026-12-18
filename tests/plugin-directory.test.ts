@@ -11,8 +11,9 @@ import type { PersonIntake } from "@molis-ai/molis-work-contracts/platform/actio
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
   DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, ensureProjectPlugins, mergePluginDirectories, openProjectVersionStores, projectPluginPlatform, projectPluginPlatforms, pluginPackageText,
-  releaseProjectPlugins, runningPluginDirectory, runWithLocale, runWithRegisteredText, seedDemoBoard, BUILTIN_PLUGIN_IDS,
+  installHostUiText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, runWithLocale, runWithRegisteredText, seedDemoBoard, BUILTIN_PLUGIN_IDS,
 } from "@molis-ai/molis-work-app-local-host";
+import { keptPluginDeclarations } from "../apps/local-host/dist/plugin-directory.js";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
   BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, clientPluginDirectory, hostSurfaceDirectory,
@@ -26,6 +27,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderGoalDocumentFragment, renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { homeWithWordedPackage, listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";
 
 /**
  * A station whose blank `create` is one of 「从目标新建…」's kinds and, with `start`, the home's starting point too: what a view's `creates`
@@ -461,4 +463,26 @@ test("RAC-707 U1 a stage tab falls back to the first navigator's icon and still 
 // Characters is the Host's Settings › 角色, not a plugin with a tab of its own.
 test("Characters has no tab in the client directory", () => {
   assert.equal(clientPluginDirectory(builtinPluginDirectory()).find(entry => entry.id === "characters"), undefined);
+});
+
+// 129-6 ③: the market and the directory ask one question of every plugin — which package does its installation run — and read its
+// words there, whether the release preinstalled it or a person installed it (decision 97: words belong to their owner).
+nodeTest("129-6 the market reads a preinstalled plugin and an installed package alike, release order first, then by install time", async t => {
+  installHostUiText();
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!;
+  const kept = keptPluginDeclarations(fixture.home);
+  for (const locale of WORDED_LOCALES) {
+    const directory = runWithLocale(locale, () => pagePluginDirectory(fixture.home));
+    for (const [manifest, expected] of [[todo.manifest, listedWord(todo.manifest, locale, "todo.directory.name")], [fixture.manifest, fixture.word(locale, "worded.name")]] as const) {
+      assert.equal(directory.find(entry => entry.plugin_id === manifest.plugin_uuid)?.name, expected, `${locale}: ${manifest.plugin_uuid} in the market`);
+      const declaration = kept(manifest.plugin_uuid);
+      assert.equal(declaration?.manifest.plugin_uuid, manifest.plugin_uuid);
+      assert.equal(declaration?.text?.pack(locale)?.messages[(manifest.name_text as { key: string }).key], expected, `${locale}: ${manifest.plugin_uuid} kept words`);
+    }
+  }
+  const order = pagePluginDirectory(fixture.home).map(entry => entry.plugin_id);
+  const listed = order.filter(id => PREINSTALLED_LIST.some(entry => entry.plugin_uuid === id));
+  assert.deepEqual(listed, PREINSTALLED_LIST.map(entry => entry.plugin_uuid).filter(id => listed.includes(id)), "the release's plugins in its list's order");
+  assert.ok(order.indexOf(fixture.manifest.plugin_uuid) > order.indexOf(listed.at(-1)!), "a plugin a person installed comes after them");
 });

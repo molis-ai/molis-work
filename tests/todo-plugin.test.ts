@@ -19,7 +19,7 @@ import {
   todoActions as actions,
   todoOrganizeActions,
 } from "@molis-ai/molis-work-plugin-todo";
-import { runWithLocale, homeAgentDefinitions, homeStores, type HostCompleteText, builtinMarketDirectory } from "@molis-ai/molis-work-app-local-host";
+import { runWithLocale, homeAgentDefinitions, homeStores, type HostCompleteText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -30,7 +30,7 @@ import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 test("UPP-04 Todo is a plugin of each partition like any other: on the rail after Goals, listed in the market, its library in the partition and none in the Home", () => runWithLocale("zh", () => {
   assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid)).map(entry => [entry.surface, entry.label, entry.glyph]),
     [[builtinPluginUuid("goals"), "Goals", "target"], [builtinPluginUuid("todo"), "待办", "list"], [builtinPluginUuid("inbox"), "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"]]);
-  assert.ok(pluginMarketCards(builtinMarketDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
+  assert.ok(pluginMarketCards(pagePluginDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
   assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
 }));

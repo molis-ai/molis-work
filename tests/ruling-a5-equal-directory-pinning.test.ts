@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  builtinMarketDirectory, defaultNavigationPinSeed, installHostUiText,
+  pagePluginDirectory, defaultNavigationPinSeed, installHostUiText,
   pinNavigationPlugin, readNavigationPins, readStoredNavigationPins,
   reorderNavigationPins, seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
 } from "@molis-ai/molis-work-app-local-host";
@@ -48,7 +48,7 @@ function tileHtml(html: string, id: string): string {
 
 test("Ruling A5: PluginDirectoryEntry and RailEntry carry zero `chosen` runtime privilege across all producers", () => {
   const builtinDir = builtinPluginDirectory();
-  const marketDir = builtinMarketDirectory();
+  const marketDir = pagePluginDirectory();
   const hostDir = hostSurfaceDirectory();
   for (const dir of [builtinDir, marketDir, hostDir, sanitizePluginDirectory(builtinDir)]) {
     assert.ok(dir.length > 0);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MolisWorkLocalHost, builtinMarketDirectory, installHostUiText, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, pagePluginDirectory, installHostUiText, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 import { clientPluginDirectory, pluginDirectoryFor, railEntries, renderStagePage, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
 import type { UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
@@ -53,7 +53,7 @@ test("RAC-2620.1 SCS-11 installed stages defer the exact installation, and only 
   assert.equal(entry(local)?.group, null, "a package a project runs is not the person's own");
   const plus = clientPluginDirectory(directory);
   assert.ok([notes, books, local].every(id => plus.some(entry => entry.id === id && !("personal" in entry))));
-  assert.ok(builtinMarketDirectory().every(entry => !("personal" in entry)));
+  assert.ok(pagePluginDirectory().every(entry => !("personal" in entry)));
 });
 
 test("BL-912 U1 an external package's tab uses its opening Manifest view and carries the individual retention preferences", () => {
@@ -123,7 +123,7 @@ test("RAC-2621.5 a Home whose plugin library breaks refuses reads of the install
     try {
       library.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("corrupt-row", "{not-json");
       assert.throws(() => readHomePluginInstallations(first.home), SyntaxError, "the library really is unreadable now");
-      assert.ok(builtinMarketDirectory().length > 0);
+      assert.ok(pagePluginDirectory().length > 0);
     } finally { library.prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-row"); library.close(); }
   } finally { await host.close(); }
 });

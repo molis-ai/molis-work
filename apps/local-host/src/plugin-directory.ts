@@ -1,13 +1,14 @@
 import { type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { directoryWordResolver, drawPluginText, pluginPackageText } from "./ui-text-provider.js";
+import { declarationText, directoryWordResolver, platformSurfaceText, pluginPackageText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, buildRegistration } from "./plugin-registry.js";
-import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedProjectPlugins, shippedDeclaration } from "./effective-plugin-manifests.js";
-import { activationMatchesInstallation } from "./installed-stage-identity.js";
+import { projectCompanions, type ProjectPluginDeclaration } from "./plugin-registry.js";
+import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedPluginDeclarations, installedProjectPlugins, projectPluginCatalog, type PluginDeclaration } from "./effective-plugin-manifests.js";
+import { activationMatchesInstallation, installedManifestMatches } from "./installed-stage-identity.js";
 import { isPersonalScopePackage } from "./installed-release.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
+import { installedDeclaration } from "./plugin-package-store.js";
+import { isPreinstalledRecord, PREINSTALLED_LIST, preinstalledRow } from "./preinstalled-packages.js";
 
 /** What the directory reads of a Runtime's supervisor: which plugins it holds enabled, how each one is doing, and its Manifest. */
 export interface DirectorySource {
@@ -18,6 +19,9 @@ export interface DirectorySource {
   icons?(pluginId: string): Readonly<Record<string, string>> | undefined;
 }
 
+/** The row an installation is read as: its own, or, for a declaration with no row yet, the row a listed package becomes. */
+const installationRow = (entry: Pick<PluginDeclaration, "plugin_id" | "record">) => entry.record ?? preinstalledRow(entry.plugin_id);
+
 /**
  * The plugins one Runtime runs, as the shell reads them (W5-06 余项 2): the declarations of each enabled plugin's Manifest. A
  * plugin the person turned off, one that was uninstalled or whose consent was withdrawn (not enabled), and one the Runtime
@@ -25,7 +29,8 @@ export interface DirectorySource {
  * restarted. Read per page, so the next read after any of those has no entry for it.
  *
  * Every plugin's marks come from its
- * declarations and the installed plugins that can supply its ports, including ones not running here.
+ * declarations and the installed plugins that can supply its ports, including ones not running here. Its words are the running
+ * release's, else its installation's package's, the same for every plugin; an installation's entry is its installed Manifest's.
  * A platform part the Runtime hosts (Shelf, 44B PR2b) is not in it: the shell frames it from its own surface list in every project.
  */
 export function runningPluginDirectory(source: DirectorySource, home?: string): PluginDirectoryEntry[] {
@@ -38,20 +43,17 @@ export function runningPluginDirectory(source: DirectorySource, home?: string): 
     if (installation?.record && (producer ? !activationMatchesInstallation(installation.record, producer) : state.status === "running")) return [];
     const manifest = producer ? producer.manifest : installation?.record ? installation.manifest : source.manifest(pluginId);
     if (!manifest || manifest.plugin_uuid !== pluginId || hostedPart(manifest)) return [];
-    const builtin = installation?.preinstalled ? buildRegistration(manifest as PluginManifest) : undefined;
-    if (installation && (!installation.manifest || installation.preinstalled && !builtin)) return [];
-    return [{ manifest, producer, builtin }];
+    const row = installation && installationRow(installation);
+    if (installation && (!installation.manifest || !row || !installedManifestMatches(row, manifest as PluginManifest))) return [];
+    return [{ manifest, producer, installation }];
   });
   const catalog = new Map<string, ProjectPluginDeclaration>([...installations].flatMap(([id, entry]) => entry.manifest ? [[id, { manifest: entry.manifest }] as const] : []));
   for (const { manifest } of runningEntries) catalog.set(manifest.plugin_uuid, { manifest });
   const declarations = [...catalog.values()];
-  const packages = home ? new PluginPackageStore(home) : undefined;
-  return runningEntries.map(({ manifest, producer, builtin }) => {
-    const record = installations.get(manifest.plugin_uuid)?.record;
-    const reader = (producer && pluginTextReader(producer.activation)) ?? (builtin ? pluginPackageText(builtin.manifest)
-      : record && packages?.installedDeclaration(record)?.localePacks);
+  return runningEntries.map(({ manifest, producer, installation }) => {
+    const reader = (producer && pluginTextReader(producer.activation)) ?? (installation ? declarationText(installation, home) : null);
     return { plugin_id: manifest.plugin_uuid, ...pluginDirectoryMarks(manifest.plugin_uuid, manifest, declarations),
-      ...projectDirectoryWords(manifest, directoryWordResolver(reader ?? null), source.icons?.(manifest.plugin_uuid)) };
+      ...projectDirectoryWords(manifest, directoryWordResolver(reader), source.icons?.(manifest.plugin_uuid)) };
   });
 }
 
@@ -65,70 +67,51 @@ export function pluginDirectoryMarks(id: string, manifest: Pick<PluginManifest, 
     ...(companions.length ? { companions, requires: projectCompanions(id, catalog, "required") } : {}) };
 }
 
-/**
- * The built-ins as the market lists them, with the same marks as a running one: the directory a page is drawn with ends with these, so
- * a built-in no Runtime here runs stays one to add, and the shell reads what it adds along or locks from the Host, never from its own copy.
- */
-export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
-  const installed = installedProjectPlugins(home);
-  const catalog = installed.flatMap(({ manifest }) => manifest ? [{ manifest }] : []);
-  const bundled = new Set(installed.filter(entry => entry.preinstalled).map(entry => entry.plugin_id));
-  return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => bundled.has(entry.manifest.plugin_uuid)).map(entry => ({ plugin_id: entry.manifest.plugin_uuid,
-    ...pluginDirectoryMarks(entry.manifest.plugin_uuid, entry.manifest, catalog), ...drawPluginText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
-}
-
-/** The partition's current declarations, including installed plugins that have no bundle in the shell. */
+/** The effective partition declarations as a page's directory: the live release's words, else its installation's package's. */
 export function effectivePageDirectory(projectId: string | undefined, home?: string): PluginDirectoryEntry[] {
-  const installations = new Map(installedProjectPlugins(home).map(entry => [entry.plugin_id, entry]));
-  const packages = home ? new PluginPackageStore(home) : undefined;
   return effectivePluginManifests(projectId, home).filter(manifest => !hostedPart(manifest)).map(manifest => {
-    const builtin = buildRegistration(manifest);
-    const record = installations.get(manifest.plugin_uuid)?.record;
-    const reader = effectiveManifestText(manifest)
-      ?? (builtin ? pluginPackageText(builtin.manifest) : record && packages?.installedDeclaration(record)?.localePacks)
-      ?? null;
-    const words = builtin
-      ? drawPluginText(builtin.manifest, resolve => projectDirectoryWords(manifest, resolve))
-      : projectDirectoryWords(manifest, directoryWordResolver(reader));
+    const reader = effectiveManifestText(manifest, home) ?? pluginPackageText(manifest, home);
     return { plugin_id: manifest.plugin_uuid,
-      ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...words };
+      ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...projectDirectoryWords(manifest, directoryWordResolver(reader)) };
   });
 }
 
-/** The directory a Home's pages read (the project list's as well as each project's): shipped and installed plugins alike. */
+const RELEASE_ORDER = new Map(PREINSTALLED_LIST.map((entry, index) => [entry.plugin_uuid, index]));
+/** Where a plugin stands in the release's list: only while its installation runs the listed package (or has no row yet). */
+const releasePosition = (entry: PluginDeclaration) =>
+  (entry.record ? isPreinstalledRecord(entry.record) : true) ? RELEASE_ORDER.get(entry.plugin_id) ?? Infinity : Infinity;
+
+/**
+ * The directory a Home's pages read (the project list's as well as each project's) and the market lists: every plugin the Home has
+ * installed, preinstalled or installed by a person alike, with the same marks, and words from its installation's package. The release's
+ * plugins come first in the order its list gives them, then the rest by when they were installed (user decision 2026-12-18). One that
+ * was uninstalled is not listed. With no Home, the release's plugins as their rows will be.
+ */
 export function pagePluginDirectory(home?: string): PluginDirectoryEntry[] {
-  const builtins = builtinMarketDirectory(home);
-  if (!home) return builtins;
-  const installed = installedProjectPlugins(home);
-  const catalog = installed.flatMap(({ manifest }) => manifest ? [{ manifest }] : []);
-  const packages = new PluginPackageStore(home);
-  const seen = new Set(builtins.map(entry => entry.plugin_id));
-  const external: PluginDirectoryEntry[] = [];
-  for (const entry of installed) {
-    if (entry.preinstalled || !entry.manifest || seen.has(entry.plugin_id) || hostedPart(entry.manifest)) continue;
-    if (entry.record?.state === "uninstalled") continue;
-    const reader = entry.record ? packages.installedDeclaration(entry.record)?.localePacks ?? null : null;
-    external.push({
-      plugin_id: entry.plugin_id,
-      ...pluginDirectoryMarks(entry.plugin_id, entry.manifest, catalog),
-      ...projectDirectoryWords(entry.manifest, directoryWordResolver(reader)),
-    });
-  }
-  return [...builtins, ...external];
+  const catalog = projectPluginCatalog(home);
+  const declared = home ? [...homeInstallationDirectory(home).values()] : installedPluginDeclarations();
+  return declared
+    .filter((entry): entry is PluginDeclaration & { manifest: PluginManifest } => entry.source === "installed" && !!entry.manifest
+      && !hostedPart(entry.manifest) && entry.record?.state !== "uninstalled")
+    .sort((left, right) => (releasePosition(left) - releasePosition(right))
+      || (left.record?.installed_at ?? "").localeCompare(right.record?.installed_at ?? "") || left.plugin_id.localeCompare(right.plugin_id))
+    .map(entry => ({ plugin_id: entry.plugin_id, ...pluginDirectoryMarks(entry.plugin_id, entry.manifest, catalog),
+      ...projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home))) }));
 }
 
 /**
  * Looks up the declaration and words of a plugin whose data is still here: a library can outlive the running plugin, so both are read together
- * without starting it. None when neither the build nor a kept package declares that UUID.
+ * without starting it, from the package its installation runs (a platform part's from its own files). None when no package of an
+ * installation declares that UUID.
  */
 export function keptPluginDeclarations(home: string): (pluginId: string) => { readonly manifest: PluginManifest; readonly text: PluginTextReader | null } | undefined {
-  const installations = homeInstallationDirectory(home), packages = new PluginPackageStore(home);
+  const installations = homeInstallationDirectory(home);
   return pluginId => {
     const entry = installations.get(pluginId);
-    const shipped = shippedDeclaration(entry);
-    const release = !shipped && entry?.record && entry.manifest ? packages.installedDeclaration(entry.record) : undefined;
-    const manifest = shipped ? entry?.manifest : release?.manifest;
-    return manifest && { manifest, text: release?.localePacks ?? pluginPackageText(manifest) };
+    if (!entry?.manifest) return undefined;
+    if (entry.source === "builtin") return { manifest: entry.manifest, text: platformSurfaceText(entry.manifest) };
+    const row = installationRow(entry), release = row && installedDeclaration(row, { home });
+    return release && { manifest: release.manifest, text: release.localePacks };
   };
 }
 

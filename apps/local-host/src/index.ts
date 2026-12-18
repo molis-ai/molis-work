@@ -308,7 +308,7 @@ export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type Part
 export { openHomePluginStore } from "./home-plugin-store.js";
 export { readHomePluginInstallations } from "./effective-plugin-manifests.js";
 export { announceConnectionChanged } from "./connection-change-events.js";
-export { builtinMarketDirectory, mergePluginDirectories, runningPluginDirectory, type DirectorySource } from "./plugin-directory.js";
+export { mergePluginDirectories, pagePluginDirectory, runningPluginDirectory, type DirectorySource } from "./plugin-directory.js";
 export { runningPluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 export { observeReviewSettlements, reviewSettlementForwarder, type AgentWritePlaces, type ObserveReviewSettlements, type ReviewSettlement } from "./review-settlement-events.js";
 export { agentContinuationStarts, continuationForwarder, type AgentContinuationStarts, type ContinuationStartHost, type ObserveContinuations } from "./agent-continuation-starts.js";

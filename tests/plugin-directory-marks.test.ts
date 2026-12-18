@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS, builtinMarketDirectory, installHostUiText, runningPluginDirectory, type DirectorySource } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS, pagePluginDirectory, installHostUiText, runningPluginDirectory, type DirectorySource } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 
@@ -12,7 +12,7 @@ installHostUiText();
 // page only reads them, and what the page sends back is never read as one of them.
 
 test("RAC-711 the Host marks each built-in from its own registration: what it brings along, and 常开 only from what this Home agreed to", () => {
-  const market = builtinMarketDirectory();
+  const market = pagePluginDirectory();
   assert.deepEqual(market.map(entry => entry.plugin_id), PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid), "every built-in, in the registration's order");
   assert.ok(market.every(entry => !Object.hasOwn(entry, "personal")), "the market exposes the current member contract");
   for (const entry of market) {

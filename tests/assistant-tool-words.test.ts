@@ -5,7 +5,7 @@ import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/
 import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
-import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
+import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type ToolFailureRecords, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
 import { runStreamState } from "../horizontal/agent-host/dist/adapters/prologue-stream.js";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/internal-ids.js";
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
@@ -165,21 +165,25 @@ test("a successful desktop action reads as operating an app, and the same browse
 
 // User 2026-10-23 ⑤: a refused step carries what sort of failure it was and which fields broke which rule, never values.
 // Decision 90: the sort comes from the code the Host stored under the call id when it refused, never from searching its words.
-function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "change-reversible", hostCode?: string) {
+function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "change-reversible", recorded?: ToolFailureRecords[string]) {
   const state = emptyPrologueStreamState();
   for (const event of [{ type: "tool-call", call: { id: "c", name, input: {} } },
     { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode }] as PrologueEvent[]) applyRunEvent(state, event, "2026-10-10T00:00:00.000Z");
-  applyToolFailures(state.activity, hostCode ? { c: { code: hostCode } } : {});
+  applyToolFailures(state.activity, recorded ? { c: recorded } : {});
   return presentActivity(state.activity, undefined)[0]!;
 }
-const hostRefused = (code: string, words: string) => refusedStep(`HOST_RESPONSE_INVALID: ${code}: ${words}`, "HOST_RESPONSE_INVALID", "change-reversible", code);
+const hostRefused = (code: string, words: string) => refusedStep(`HOST_RESPONSE_INVALID: ${code}: ${words}`, "HOST_RESPONSE_INVALID", "change-reversible", { code });
 
 test("a refused step is classified from the code recorded with it, with the fields a contract refusal named", () => {
-  const hookBlocked = refusedStep('EFFECT_NOT_AUTHORIZED: Hook "molis-action-gateway-pages" blocked "change-reversible": actions.input_invalid: 输入不符合能力合同：/ additionalProperties, /title type. Nothing was executed.', "EFFECT_NOT_AUTHORIZED", "change-reversible", "actions.input_invalid");
-  assert.deepEqual([hookBlocked.error_code, hookBlocked.reason, hookBlocked.failure],
-    ["actions.input_invalid", undefined, { kind: "invalid", fields: [{ path: "/", rule: "additionalProperties" }, { path: "/title", rule: "type" }] }],
+  // The validator's own words still arrive in the runtime's text; the fields are read from the record the Host stored, never from these.
+  const blocked = 'EFFECT_NOT_AUTHORIZED: Hook "molis-action-gateway-pages" blocked "change-reversible": actions.input_invalid: Action input failed validation: / additionalProperties, /title type. Nothing was executed.';
+  const fields = [{ path: "/", rule: "additionalProperties" }, { path: "/title", rule: "type" }];
+  const hookBlocked = refusedStep(blocked, "EFFECT_NOT_AUTHORIZED", "change-reversible", { code: "actions.input_invalid", fields });
+  assert.deepEqual([hookBlocked.error_code, hookBlocked.reason, hookBlocked.failure], ["actions.input_invalid", undefined, { kind: "invalid", fields }],
     "an input the Host's check refused before anyone was asked is a plain failure the round can correct, not a permission problem");
   assert.equal(hookBlocked.detail?.includes("Hook"), true, "the text itself is kept for the fold");
+  assert.deepEqual(refusedStep(blocked, "EFFECT_NOT_AUTHORIZED", "change-reversible", { code: "actions.input_invalid" }).failure, { kind: "invalid" },
+    "with no fields recorded, none are read out of the words");
   assert.deepEqual(hostRefused("actions.forbidden", "不能这样做").failure, { kind: "forbidden" });
   assert.deepEqual(refusedStep("TOOL_ARGUMENTS_INVALID: 输入不符合能力合同。The input must be a JSON value matching this schema: {\"type\":\"object\"}", "TOOL_ARGUMENTS_INVALID").failure, { kind: "invalid" });
   const owners = hostRefused("todo.item_locked", "这条待办正被别人改");

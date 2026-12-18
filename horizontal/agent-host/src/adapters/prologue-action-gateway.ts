@@ -19,6 +19,7 @@ import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-co
 import { agentErrors } from "../errors.js";
 import { presentToolReview, reviewField, reviewText, type ToolReviewField } from "../review-presentation.js";
 import type { AgentActionClient, AgentActionOffer, AgentDelegatedWork, AgentFrozenRole, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ToolFailureRecords } from "./prologue-stream.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import { actionClientFailure, modelActionFailure, runActionTool, toolFeedback, unavailableAction, UnknownSkillHandle, type ActionToolExecution, type RoundReadResults } from "./prologue-action-invocation.js";
 import { accountPostQuery, actionDescription, actionReads, identityKey, offeredKey, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
@@ -286,8 +287,26 @@ async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: Act
   return createPrologueError("TOOL_ARGUMENTS_INVALID", `${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}. ${feedback("objectFields")}`);
 }
 
-/** Records the code the Host refused a call with, by SDK call id, before the refusal crosses the runtime as words. */
-export type GatewayRefusalRecorder = (callId: string | undefined, code: string, kind?: ActionError["kind"]) => Promise<void>;
+/** Records what the Host refused a call with (`refusalOf`), by SDK call id, before the refusal crosses the runtime as words. */
+export type GatewayRefusalRecorder = (callId: string | undefined, refusal: ToolFailureRecords[string]) => Promise<void>;
+
+/**
+ * For an input its contract refused, the fields the platform's validator recorded (`details.fields`, at most three). An owner may raise the
+ * same code with details of its own, so only well-formed entries count.
+ */
+function refusedFields(error: ActionError): AgentToolActivity["error_fields"] {
+  const fields = error.code === "actions.input_invalid" ? error.details?.fields : undefined;
+  return Array.isArray(fields) ? fields.flatMap((field: unknown) => {
+    const { path, rule } = (field ?? {}) as { path?: unknown; rule?: unknown };
+    return typeof path === "string" && typeof rule === "string" ? [{ path, rule }] : [];
+  }).slice(0, 3) : undefined;
+}
+
+/** What the Host records of an error it refused a call with: the code and sort, and for a refused input which fields broke which rule. */
+export function refusalOf(error: ActionError): ToolFailureRecords[string] {
+  const fields = refusedFields(error);
+  return { code: error.code, ...(error.kind ? { kind: error.kind } : {}), ...(fields?.length ? { fields } : {}) };
+}
 
 function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {
   return async call => {
@@ -296,7 +315,7 @@ function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSig
       if (error instanceof ActionError) {
         const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
         // The runtime carries only its own code; the Host's is stored first so the step never has to be read back from these words.
-        if (!missing) await refused?.(call.callId, error.code, error.kind).catch(() => undefined);
+        if (!missing) await refused?.(call.callId, refusalOf(error)).catch(() => undefined);
         // Only an unkeyed external owner supplies feedback for a valid input. Bound the model reply at the SDK exit.
         const reply = modelActionFailure(error);
         const why = error.code === "actions.input_invalid" && !error.text_key
@@ -754,8 +773,8 @@ export function capabilityInput(view: ActionView, input: unknown): unknown {
   return input !== undefined ? input : schema.type === "object" ? {} : schema.type === "array" && schema.maxItems === 0 ? [] : input;
 }
 
-/** A gateway refusal: its code as a field, and the words the model reads (code first). */
-export interface GatewayRefusal { code: string; why: string }
+/** A gateway refusal: its code as a field, the fields a refused input broke, and the words the model reads (code first). */
+export interface GatewayRefusal { code: string; why: string; fields?: AgentToolActivity["error_fields"] }
 const refusal = (code: string, message: string): GatewayRefusal => ({ code, why: modelActionFailure({ code, message }) });
 
 /**
@@ -817,8 +836,9 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
     }, sent) : undefined;
     const named = at && found !== undefined ? ` ${JSON.stringify(at)} — ${feedback("sent", { kind: Array.isArray(found) ? "array" : typeof found })} ${cutCharacters(JSON.stringify(found), 120)}.` : "";
     const received = placement ?? `(${feedback("sent", { kind })}: ${excerpt}).${named}`;
-    return refusal("actions.input_invalid",
-      `${feedback("invalidInput")} ${received} ${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}`);
+    const fields = cause instanceof ActionError ? refusedFields(cause) : undefined;
+    return { ...refusal("actions.input_invalid",
+      `${feedback("invalidInput")} ${received} ${feedback("schema")}: ${JSON.stringify(actionSchemaForModel(view.action.input_schema))}`), ...(fields?.length ? { fields } : {}) };
   }
   return null;
 }

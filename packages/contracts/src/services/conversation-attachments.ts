@@ -4,6 +4,16 @@ import type { MaterialRef } from "../platform/material-ref.js";
 
 /** How much of a material the platform could read. */
 export type MaterialCoverageStatus = "sufficient" | "partial" | "insufficient";
+
+export const CONVERSATION_ATTACHMENT_LIMITS = {
+  /** A picture: what the model providers take in one image. */
+  image_bytes: 5 * 1024 * 1024,
+  /** A document read for its text (PDF, Office, text, a picture's words). */
+  document_bytes: 25 * 1024 * 1024,
+  /** A name as the person sees it. */
+  title_chars: 200,
+} as const;
+
 /** The pictures a model can be shown, recognised by their bytes, not by a name or a declared type. */
 export const CONVERSATION_ATTACHMENT_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"] as const;
 export type ConversationAttachmentImageType = (typeof CONVERSATION_ATTACHMENT_IMAGE_TYPES)[number];

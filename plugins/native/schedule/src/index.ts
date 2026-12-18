@@ -29,8 +29,8 @@ export {
   scheduleActions,
   type ScheduleActionPorts,
   type ScheduleTaskReadiness,
+  type ScheduleListPage,
 } from "./actions.js";
-export { SCHEDULE_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { SCHEDULE_STYLES } from "./styles.js";
 export {
   SCHEDULE_PLUGIN_ID,

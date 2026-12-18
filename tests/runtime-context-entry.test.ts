@@ -104,9 +104,10 @@ test("context handlers preserve a denied binding and hold the catalog open throu
       createError: (code, message, details) => new ActionError(code, message, { details }),
       readGuidance: async () => {
         calls.push("guidance");
-        const guidance = await actions.invoke(projectGuidanceActions.read, {});
+        const guidance = await actions.invoke(projectGuidanceActions.read, {}) as { entries: Parameters<typeof projectGuidancePrompt>[0] };
         if (failGuidance) throw new Error("guidance unavailable");
-        return guidance;
+        // As the Host gives it: the guidance as read, and the text rendered by the one renderer every round's project layer uses.
+        return { guidance, runtime_prompt_prefix: projectGuidancePrompt(guidance.entries) } as never;
       },
       // Each plugin's own resume summary (batch 44 C7); Goals is the one in this project that declares one.
       readResumeSections: async () => {

@@ -9,6 +9,7 @@ import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-
 import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
+import { withBody } from "./fixtures/artifacts.js";
 
 // specs/project-knowledge §9: what Shelf saves into a project is an imported document there, saved through the 成果库's own import
 // as the confirming person; the project's agents find and read it like any other piece (Coding's side: tests/coding-materials-http.test.ts).
@@ -53,7 +54,9 @@ test("Shelf saves the confirmed full text into project knowledge, a new version 
   const first = documents().getArtifactVersion(project.project_id, save.body.reference)!;
   assert.equal(first.artifact_type_id, IMPORTED_DOCUMENT_TYPE);
   assert.deepEqual(save.body.reference, { version_uuid: first.version_uuid });
-  assert.ok(JSON.stringify(first.payload).includes("末尾不能被预览截断") && !JSON.stringify(first.payload).includes("伪造正文"));
+  // The 成果库 keeps the saved document's body itself (batch 111-3b).
+  const firstBody = withBody(home, first).payload;
+  assert.ok(JSON.stringify(firstBody).includes("末尾不能被预览截断") && !JSON.stringify(firstBody).includes("伪造正文"));
   assert.deepEqual((await request(path, { expected_fingerprint: preview.body.fingerprint })).body.reference, save.body.reference);
 
   // Another project gets its own document.
@@ -76,7 +79,7 @@ test("Shelf saves the confirmed full text into project knowledge, a new version 
   const saved2 = await request(path, { expected_fingerprint: second.body.fingerprint });
   assert.deepEqual([saved2.status, saved2.body.version], [200, 2]);
   assert.notEqual(saved2.body.reference.version_uuid, first.version_uuid);
-  const afterEdit = documents().getArtifactVersion(project.project_id, saved2.body.reference)!.payload as { content: string };
+  const afterEdit = withBody(home, documents().getArtifactVersion(project.project_id, saved2.body.reference))!.payload as { content: string };
   assert.ok(afterEdit.content === changed, "the entire edit makes it to project knowledge");
   await new Promise<void>(resolve => server.close(() => resolve()));
   server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token }); origin = await listen();

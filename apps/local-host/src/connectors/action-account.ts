@@ -185,7 +185,7 @@ export function resolveActionAccount(home: string, caller: ActionCallContext, de
   const nextPath = jsonPost?.cursor_path && position() ? jsonPost.cursor_path : undefined;
   const path = send?.path ?? nextPath ?? post?.path;
   const target = path ? actionTarget(path, fields, origin, id) : undefined;
-  const file = send?.upload && selectedUpload(home, caller, direct, fields[send.upload.field], stores);
+  const file = send?.upload && selectedUpload(home, caller, direct, fields[send.upload.field], stores, () => permissions);
   if (target && send?.upload && file) {
     delete target.content[send.upload.field];
     const part = send.upload.metadata_part;

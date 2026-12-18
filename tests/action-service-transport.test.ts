@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { libraryOriginalUuid } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { homeIntegrationRegistry, withConnectorConnections, createPluginConnectionsPort, pluginSlotScope } from "@molis-ai/molis-work-app-local-host";
 import type { ActionAccount, ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -222,6 +226,24 @@ test("a person uploads the imported Artifact original, without substituting extr
   assert.deepEqual(sent, []);
   await call("google-drive.file.upload", { file: { version_uuid } });
   assert.deepEqual(sent, ["https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"]);
+});
+
+test("a person uploads an imported original over 6 MB from the 成果库's own asset of that version, and nothing when it is missing", async t => {
+  const { home, token, call, person, project } = await setup(t);
+  token("google-drive");
+  // The person's own import of a file the Host was given (S-55): over 6 MB, it is kept as the version's own asset (batch 111-3b).
+  const original = "x".repeat(6_000_001), path = join(home, "big.bin");
+  await writeFile(path, original);
+  const { version_uuid, artifact_id } = await call("artifacts.import.file", { source: "file", filename: "big.bin", original_file: { filename: "big.bin", mime: "application/octet-stream" } },
+    { ...person, original_file: { path, install_id: "system.artifacts" } }) as { version_uuid: string; artifact_id: string };
+  const asset = libraryOriginalUuid(project.project_id, version_uuid), kept = openAssetBlobStore(home).record(asset);
+  assert.deepEqual(kept && [kept.owner, kept.object_id, kept.size], ["system.artifacts", artifact_id, original.length]);
+  const sent = oauthNetwork(t, (_url, init) => driveUpload(init, "big.bin", original));
+  await call("google-drive.file.upload", { file: { version_uuid } });
+  assert.deepEqual(sent, ["https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart"]);
+  openAssetBlobStore(home).release("system.artifacts", [asset]);
+  await assert.rejects(call("google-drive.file.upload", { file: { version_uuid } }), { code: "actions.subject_unavailable" });
+  assert.equal(sent.length, 1, "a missing original sends nothing");
 });
 
 test("application tokens stay at the Host, including query credentials, scope refusals and reflected answers", async t => {

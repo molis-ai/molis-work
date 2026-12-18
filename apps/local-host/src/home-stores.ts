@@ -9,7 +9,6 @@ import { HOME_SECURITY_DIRNAME, type HomeStore, type HomeStoreRegistry } from "@
 import { KNOWLEDGE_HOME_TABLES } from "@molis-ai/molis-work-service-knowledge";
 import { NATIVE_SESSION_FILE } from "./personal-native-session.js";
 import { APPEARANCE_HOME_TABLES, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
-import { ARTIFACTS_HOME_STORE } from "@molis-ai/molis-work-module-artifacts";
 import { charactersStore } from "./characters-store.js";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { MAINLINE_HOME_TABLES } from "@molis-ai/molis-work-service-mainline";
@@ -101,7 +100,6 @@ export function homeStores(homeDirectory?: string): HomeStoreRegistry {
     ...owned("apps/local-host", ...at("spaces", "storage-space.json", "plugin-packages", NATIVE_SESSION_FILE)),
     ...owned("apps/local-host/src/installer", ...at("backups")),
     ...owned("apps/local-host", CONTEXT_ONBOARDING_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_STORE),
-    ...owned("modules/artifacts", ARTIFACTS_HOME_STORE),
     // The 4 unified Home SQLite blocks: `home/home.db`, `observation/observation.db`, `search/search.db`, `sync/sync.db` (SLIM-05).
     ...owned("packages/storage", ...at(...HOME_BLOCKS, ASSET_BLOBS_DIRECTORY)),
     ...owned("horizontal/memory", MEMORY_FORGETTING_HOME_STORE),

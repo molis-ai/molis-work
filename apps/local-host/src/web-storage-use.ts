@@ -4,7 +4,6 @@ import { dirname, join } from "node:path";
 import type { WebPartitionStorageUse, WebPluginStorageUse, WebStorageUse } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid, PLUGIN_LIBRARIES_DIRECTORY, pluginLibraryPath } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { artifactOriginalsDirectory } from "@molis-ai/molis-work-module-artifacts";
 import { partitionRoot, projectOutputDirectoryPath } from "@molis-ai/molis-work-module-projects";
 import { ASSET_BLOBS_DIRECTORY, ASSET_STAGING_DIRECTORY, openAssetBlobStore, OWNER_FILES_DIRECTORY, ownerFilesBase } from "@molis-ai/molis-work-storage";
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
@@ -82,8 +81,9 @@ export async function measureStorageUse(home: string, partitions: ReturnType<typ
         fixed: fixedBytes(kept.filter(row => row.owner === pluginId)),
       });
     }
-    // The Assistant is no plugin and keeps what it was given, whichever project the work is in, under the personal space.
-    const rest = sum(await measure("folder", [root, artifactOriginalsDirectory(home, id)]), await broughtTo(pluginId => !isPluginUuid(pluginId)));
+    // The Assistant is no plugin and keeps what it was given, whichever project the work is in, under the personal space. The 成果库's own
+    // bodies and big originals are assets (batch 111-3b), counted from their rows below.
+    const rest = sum(await measure("folder", [root]), await broughtTo(pluginId => !isPluginUuid(pluginId)));
     measured.push({
       partition_id: id, title, personal: isPersonalSpace({ project_id: id }), recycled, plugins,
       // Where the plugins' folders cannot be listed, what is theirs and what is the platform's cannot be told apart.

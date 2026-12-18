@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ArtifactsModule, createArtifactsSchema, ProcessItemsModule, type ArtifactsSqliteDatabase, ARTIFACTS_PROVIDER_ID, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -10,7 +13,7 @@ import { artifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifa
 import { artifactsActions, createArtifactActionHandlers, importArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { LocalProjectDatabase, openProjectVersionStores, type ProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
+import { eventCursorOf, libraryAssets, pinnedArtifact } from "./fixtures/artifacts.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -99,8 +102,11 @@ test("the team-shared rule is unchanged: a shared 成果 stays with the actor th
 });
 
 // Re-importing a document: the same source is one line of snapshots, so the person's re-import goes on after a workflow's.
+// Where these imports keep their bodies (batch 111-3b).
+const assetHome = mkdtempSync(join(tmpdir(), "molis-artifact-owner-"));
+after(() => rmSync(assetHome, { recursive: true, force: true }));
 const importPorts = (artifacts: ArtifactsModule | ProjectVersionStores["artifacts"], actorId: string, content: () => string) => ({
-  projectId: "p", actorId, ownerActorId: person, routePrefix: "/projects/p", artifacts: artifacts as ArtifactsModule,
+  projectId: "p", actorId, ownerActorId: person, routePrefix: "/projects/p", artifacts: artifacts as ArtifactsModule, assets: libraryAssets(assetHome),
   readHtml: () => ({ title: "", content: "" }),
   externalSources: ["notion"],
   readExternal: async () => ({ source: "notion" as const, source_id: "notion-page-1", source_url: "https://notion.so/x", title: "Roadmap", content: content(), format: "markdown" as const, warnings: [], connection_id: "c1" }) });

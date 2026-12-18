@@ -40,9 +40,9 @@ export function isImportedDocumentVersion(artifact: Pick<FixedVersionRecord, "ar
 }
 
 /**
- * `data_base64`: the original's bytes, kept inline in the version (up to 6 MB). `stored`: a bigger original, kept in the 成果库's own
- * store and read through the 成果库 (its file route, or the Host's reader); `text` then is the text read out of it, for a reader
- * that continues from text. Both are current shapes, chosen by the original's size (onboarding limits, 2026-10-22).
+ * `data_base64`: the original's bytes, kept in the version's body (up to 6 MB). `stored`: a bigger original, kept as the 成果库's own asset
+ * for the version and read through the 成果库 (its file route, or the Host's reader); `text` then is the text read out of it, for a reader
+ * that continues from text. Both are current shapes, chosen by the original's size (onboarding limits, 2026-10-22; batch 111-3b).
  */
 export interface ImportedDocumentFile { filename: string; mime: string; data_base64?: string; stored?: { sha256: string; size_bytes: number }; text?: string }
 /**

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { keepCodingReport } from "./fixtures/coding-kept-report.js";
-import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { pinnedArtifact, withBody } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { homePermissionServiceNow } from "../apps/local-host/dist/home-side.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
@@ -93,7 +93,8 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   // Saved into the project's knowledge as an imported document with the edited copy's text (specs/project-knowledge §9).
   const published=await request(materialPath,{expected_fingerprint:material.body.fingerprint}); assert.equal(published.status,200,JSON.stringify(published.body));
   const saved=library.artifacts.query.getArtifactVersion(projectId,published.body.reference)!;
-  assert.equal(saved.artifact_type_id,'io.molis.work.document'); assert.ok(JSON.stringify(saved.payload).includes('只改 Shelf 副本，来源保持。'));
+  // The 成果库 keeps the import's body itself (batch 111-3b): the row is a reference to it.
+  assert.equal(saved.artifact_type_id,'io.molis.work.document'); assert.ok(JSON.stringify(withBody(home,saved).payload).includes('只改 Shelf 副本，来源保持。'));
   const restarted=openTestShelfStore(home); assert.deepEqual(restarted.readFile(item.item_id).item.artifact_source,item.artifact_source);
   await shelf.hide(item.item_id); assert.equal((await request(path,confirmation)).body.item.item_id,item.item_id); assert.equal((await shelf.snapshot()).materials.find(i=>i.item_id===item.item_id)?.hidden,false);
   await new Promise<void>(resolve=>server.close(()=>resolve()));

@@ -4,7 +4,7 @@ import { openProjectVersionStores } from './project-version-stores.js';
 import type { SyncCatalogReader } from './personal-runtime-sync-authority.js';
 import {cachedSyncCatalog, projectSyncCatalog} from './project-sync-catalog.js';
 import {
-  createArtifactReplication, createProcessItemReplication, mergeFixedVersionExtras, splitFixedVersionBundle, createArtifactSyncContent,
+  ARTIFACTS_PLUGIN_ID, createArtifactReplication, createProcessItemReplication, mergeFixedVersionExtras, splitFixedVersionBundle, createArtifactSyncContent,
   type FixedVersionExtras, type LibraryBodyStore,
 } from '@molis-ai/molis-work-module-artifacts';
 import { createSyncConflictState, createSyncJsonContent, splitFields } from '@molis-ai/molis-work-plugin-sdk';
@@ -156,16 +156,18 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     check();
     if (!present) throw errors.version_sync_unavailable('Waiting for project catalog sync', { key: 'workbench.personal.error.project-pending' });
   };
-  // The bodies the 成果库 keeps itself (111-3b) arrive with their line and are kept before it, in its project, under the same fence as the row.
+  // The bodies the 成果库 keeps itself (111-3b), and the originals over the inline size they name, arrive with their line and are kept before
+  // it, in its project, under the same fence as the row.
   const assets = openAssetBlobStore(home);
   const bodies: LibraryBodyStore = {
     record: uuid => assets.record(uuid),
     stream: uuid => assets.stream(uuid),
     put: (input, write) => assets.put(input, { beforeEffect: async () => { await write.beforeEffect(); await awaitPartition(input.partition_id); } }),
+    release: uuids => { assets.release(ARTIFACTS_PLUGIN_ID, uuids); },
   };
   const registration: SyncRegistration = {
     locate:key=>objectLink(decode(key)[0]!,{surface:'artifacts',id:decode(key)[2]!}),selection: declared.selection, restoreTier: 'version-store', dependencies: [], title: declared.title,
-    content: library ? createArtifactSyncContent(spaceId,{ home, authorize: check, bodies }) : createSyncJsonContent({ spaceId, authorize: check }),
+    content: library ? createArtifactSyncContent(spaceId,{ authorize: check, bodies }) : createSyncJsonContent({ spaceId, authorize: check }),
     async refresh() {
       check();
       refreshed = await withCatalog({ homeDirectory: home }, readProjects);

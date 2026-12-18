@@ -109,9 +109,10 @@ export function matchArtifactBrowserRoute(pathname: string): ArtifactBrowserRout
 const INLINE_IMAGE = /^image\/(?:png|jpeg|gif|webp|avif)$/u;
 
 /**
- * An imported version's file (specs/artifact-positioning A3): the original bytes when one was kept inline, else the text it was
- * read into; an original kept in the 成果库's store (`stored`, over 6 MB) has no bytes here, its reader is the Host's
- * (`openArtifactOriginal`), and `text` is what was read out of it. Null when the version is not an available imported document.
+ * An imported version's file (specs/artifact-positioning A3): the original bytes when the body holds them, else the text it was read
+ * into; an original kept as the 成果库's own asset (`stored`, over 6 MB) has no bytes here, its reader is the Host's
+ * (`openLibraryOriginal`), and `text` is what was read out of it. Null when the version is not an available imported document, or its
+ * body was not read.
  */
 export function importedFileOf(artifact: ArtifactVersionRecord | null): { filename: string; mime: string; inline: boolean } & (
   { bytes: Buffer; stored?: undefined } | { stored: { sha256: string; size_bytes: number }; text: string }) | null {

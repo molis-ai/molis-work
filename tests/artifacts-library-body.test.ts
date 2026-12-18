@@ -12,7 +12,8 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import { versionBodyJson } from "@molis-ai/molis-work-app-local-host";
+import { artifactLinkKinds, versionBodyJson } from "@molis-ai/molis-work-app-local-host";
+import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import {
   ARTIFACT_ACTIONS, ARTIFACT_PRODUCER, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ArtifactsModule, ProcessItemsModule, artifactReplicationJournalSql,
@@ -212,7 +213,10 @@ test("each reader of one library-kept version hands out its body, as it does an 
   assert.equal(started.body, TEXT);
   const preview = await invoke<FileContent>(artifactsActions.preview.capability_id, { artifact: read.selected });
   assert.deepEqual([preview.media_type, preview.data], ["text/markdown", TEXT]);
-  await assert.rejects(invoke(artifactsActions.preview.capability_id, { artifact: stored }), { code: "artifacts.unavailable" }, "a record handed over without its body previews nothing");
+  // A record handed over without its body (a plugin's, from `services.artifacts.read`) previews from this version's body, read for the caller.
+  assert.deepEqual(await invoke<FileContent>(artifactsActions.preview.capability_id, { artifact: stored }), preview);
+  await assert.rejects(invoke(artifactsActions.preview.capability_id, { artifact: { ...stored, version_uuid: randomUUID() } }), { code: "artifacts.unavailable" },
+    "one that names no version here previews nothing");
   // The 成果库's page shows the body as it shows an inline one's, and the asset UUID as nothing.
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -230,6 +234,35 @@ test("each reader of one library-kept version hands out its body, as it does an 
   const unread = createPluginArtifactOperations({ api: lib.artifacts, process: lib.process, manifest, project_id: PROJECT, actor_id: "person", assertInput: assertActionInput,
     assertCallerCurrent: () => {}, authorize: () => {} });
   await assert.rejects(unread.client.content(reference), { code: "artifacts.plugin_incompatible", text_key: "workbench.artifacts.error.version-unavailable" }, "never handed over empty");
+});
+
+test("an imported document a Goal delivered is embedded with its body, one whose body is missing says it is unavailable, and an input reads none", async t => {
+  const { keep, lib, reader } = await rig(t);
+  const ledger = createContextLedger(lib.db, { authorize: () => true });
+  const actions = new ActionService();
+  actions.registerProvider({
+    provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: PROJECT },
+    definitions: ARTIFACT_ACTIONS,
+    handlers: createArtifactActionHandlers({ projectId: PROJECT, artifacts: lib.artifacts, ledger: ledger.query, linkKinds: artifactLinkKinds(), importSources: () => ({}),
+      keptContent: (artifact, caller) => versionBodyJson(reader, caller, artifact),
+      importDocument: async () => { throw new Error("read-only fixture"); }, openProjectReference: async () => { throw new Error("must not fetch a file"); } }),
+  });
+  const delivered = await keep(DOCUMENT, { artifact_id: "delivered" }), input = await keep(DOCUMENT, { artifact_id: "input" });
+  const version_uuid = randomUUID(), body = libraryBodyOf({ project_id: PROJECT, version_uuid, artifact_id: "missing" }, DOCUMENT);
+  const missing = lib.artifacts.commands.registerVersion(documentRegistration(body.content, { artifact_id: "missing", version_uuid })).artifact;
+  const at = { actor_id: "person", scope: { kind: "personal" as const, id: PROJECT } };
+  for (const [type, version] of [["goal.output", delivered], ["goal.output", missing], ["goal.input", input]] as const) {
+    ledger.commands.put(at, { key: `${type}:G1:${version.version_uuid}`, type, cause: "reason",
+      source: { module: "plugins", plugin_id: goalsManifest.plugin_uuid, object_type: "goal", id: "G1", version: null, scope: at.scope },
+      target: { module: "artifacts", id: version.version_uuid, version: null, scope: at.scope } });
+  }
+  const { embeds } = await actions.invoke(person, { capability_id: artifactsActions.subjectEmbeds.capability_id, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: "G1" }) as
+    { embeds: Array<{ relationship: string; view: ArtifactBrowserView }> };
+  const shown = (version: ArtifactVersionRecord) => embeds.find(embed => embed.view.requested?.version_uuid === version.version_uuid)!;
+  assert.deepEqual(shown(delivered).view.selected?.payload, DOCUMENT, "the Goal page shows what it delivered");
+  assert.deepEqual([shown(missing).view.selected?.payload, shown(missing).view.compatibility?.reason], [null, "artifact_unavailable"],
+    "a body that cannot be read is said to be unavailable, never shown as an empty document, and the others still show");
+  assert.equal(shown(input).view.selected?.payload, null, "an input shows its title and state, so its body is not read");
 });
 
 test("a library-kept body that is missing is the version being unavailable, never empty content, and search still finds it by title", async t => {

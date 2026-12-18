@@ -7504,7 +7504,6 @@
     "workbench.project-brief.yesterday": "Yesterday",
     "workbench.project-brief.yesterday-time": "Yesterday {time}",
     "workbench.project-deletion-service.close-running-terminals-project-before-deleting": "Close the running terminals in this project before deleting it.",
-    "workbench.project-deletion.artifact-originals": "Large original files kept in Results",
     "workbench.project-deletion.assistant": "Assistant works in this project",
     "workbench.project-deletion.character-runs": "Roles in this project, its default role and the runs of characters in it",
     "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key": "Confirm project deletion and provide a valid deletion request key.",

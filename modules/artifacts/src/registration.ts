@@ -163,6 +163,14 @@ function assetUuidOf(value: unknown): string {
   return value;
 }
 
+/**
+ * The UUID a version the 成果库 stores itself is registered under, when the registration names none: its line, version and content's digest. A
+ * library-kept version names its body by this UUID before it is registered (an import puts the body first), so the import works it out here.
+ */
+export function libraryVersionUuid(artifactId: string, version: number, digest: string): string {
+  return derivedVersionUuid(true, artifactId, version, digest);
+}
+
 function derivedVersionUuid(library: boolean, artifactId: string, version: number, digest: string): string {
   const hex = createHash("sha256").update(`molis.stored-version\0${library ? "library" : "internal"}\0${artifactId}\0${version}\0${digest}`).digest("hex");
   return uuidFromDigest(hex);

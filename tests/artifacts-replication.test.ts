@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {ASSET_BLOBS_HOME_TABLES,openAssetBlobStore,registerHomeTables} from '@molis-ai/molis-work-storage';
 import {ArtifactsModule,importArtifactDocument,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent,libraryBodyOf,libraryBodyUuid,mergeFixedVersionExtras,splitFixedVersionBundle,type ArtifactsSqliteDatabase} from '@molis-ai/molis-work-module-artifacts';
+import {libraryAssets} from './fixtures/artifacts.js';
 
 // The asset store's table, as the Host's list registers it (`apps/local-host/src/home-stores.ts`), for the library-kept bodies below.
 registerHomeTables(ASSET_BLOBS_HOME_TABLES);
@@ -101,9 +102,12 @@ test('the same file imported on different dates converges without masking a diff
   const projectId = 'project-shared', actorId = 'user-alice';
   const now = () => new Date().toISOString();
   const a = fixture(t, projectId, now), b = fixture(t, projectId, now), c = fixture(t, projectId, now);
+  // One store stands for the three devices' own: the same file saved anywhere is the same body under the same UUID.
+  const home = await mkdtemp(join(tmpdir(), 'molis-import-converge-'));
+  t.after(() => rm(home, { recursive: true, force: true }));
   const save = (artifacts: ArtifactsModule, content: string) => importArtifactDocument(
     { source: 'file', filename: 'report.txt', source_id: 'report', content },
-    { projectId, actorId, ownerActorId: actorId, artifacts, routePrefix: '/projects/current',
+    { projectId, actorId, ownerActorId: actorId, artifacts, routePrefix: '/projects/current', assets: libraryAssets(home),
       readExternal: async () => assert.fail('unexpected external read'), readHtml: () => assert.fail('unexpected HTML') },
   );
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-09-30T00:00:00.000Z') });

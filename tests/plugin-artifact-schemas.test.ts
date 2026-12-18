@@ -4,9 +4,6 @@ import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
 import test from "node:test";
 import * as module from "@molis-ai/molis-work-module-artifacts";
 import { catalogProblems, homeStores } from "@molis-ai/molis-work-app-local-host";
@@ -56,10 +53,10 @@ test("form, presentation and dataset promotion return a version UUID independent
   }
 });
 
-test("RAC-2344 Artifact originals remain registered for Home snapshot and purge under their Module owner", () => {
-  const stores = homeStores().stores.filter(store => store.path === "artifacts");
-  assert.equal(stores.length, 1);
-  assert.equal(stores[0]!.owner, "modules/artifacts");
+test("RAC-2344 the 成果库 keeps no Home folder of its own: its bodies and big originals are Home assets, snapshotted and purged with them", () => {
+  const stores = homeStores().stores;
+  assert.deepEqual(stores.filter(store => store.path === "artifacts"), [], "batch 111-3b: the originals folder is gone");
+  assert.equal(stores.find(store => store.path === "blobs")?.owner, "packages/storage");
 });
 
 test("RAC-2342: platform Artifact UI has no Plugin Manifest or registration; the Module serves the actions and the Host declares the type", () => {
@@ -79,7 +76,6 @@ test("RAC-2342: the Module keeps all 18 actions and the platform provider and pr
   assert.equal(module.ARTIFACTS_PROVIDER_TITLE, "成果");
   assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", binding_signature: "official-artifacts-binding" });
   assert.equal(module.ARTIFACTS_PLUGIN_ID, "system.artifacts");
-  assert.deepEqual(module.ARTIFACTS_HOME_STORE, { path: "artifacts" });
   const version_uuid = "1de46e12-502c-4534-a71a-4e200aab62dc";
   const url = module.artifactVersionPath({ version_uuid });
   assert.equal(url, "/artifacts/versions/1de46e12-502c-4534-a71a-4e200aab62dc");
@@ -90,32 +86,6 @@ test("RAC-2342: the Module keeps all 18 actions and the platform provider and pr
     assert.equal(valid(result), false, action.capability_id);
     assert.equal(valid({ ...result, version_uuid: "a b" }), false);
   }
-});
-
-test("RAC-2344 RAC-414: the module's project deletion removes the originals it wrote and preserves another project's originals", async () => {
-  const home = await mkdtemp(join(tmpdir(), "artifact-original-owner-"));
-  // A dot exercises the project-id encoding used by the original-file owners.
-  const projectId = "a2b.project", otherProjectId = "a2b.keep";
-  const content = Buffer.from("Original bytes for the deleted project\n");
-  const otherContent = Buffer.from("Original bytes for the retained project\n");
-  try {
-    const source = join(home, "original.txt"), otherSource = join(home, "other-original.txt");
-    await writeFile(source, content);
-    await writeFile(otherSource, otherContent);
-    const original = await module.storeArtifactOriginal(home, projectId, source);
-    const otherOriginal = await module.storeArtifactOriginal(home, otherProjectId, otherSource);
-    const originalPath = module.artifactOriginalPath(home, projectId, original.sha256);
-    const otherPath = module.artifactOriginalPath(home, otherProjectId, otherOriginal.sha256);
-    const directory = dirname(originalPath);
-    assert.equal(original.size_bytes, content.length);
-    assert.ok(original.size_bytes > 0);
-    assert.notEqual(directory, dirname(otherPath));
-    assert.deepEqual(await readFile(originalPath), content);
-    assert.deepEqual(await readFile(otherPath), otherContent);
-    await module.artifactsProjectData.purge!(home, projectId);
-    await assert.rejects(access(directory), { code: "ENOENT" });
-    assert.deepEqual(await readFile(otherPath), otherContent);
-  } finally { await rm(home, { recursive: true, force: true }); }
 });
 
 test("RAC-2342: the Host and generated registry import no retired 成果库 Plugin code", () => {

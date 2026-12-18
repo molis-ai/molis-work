@@ -30,11 +30,11 @@ test("RAC-2519 a registration outside the builtin catalog mounts its declared su
   const contribution: UiContribution = { descriptor: { contribution_id, kind: "primary-page", label: "External owner", slots: [], surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
-  ] }, render: request => request.surface === "overlays" ? "" : `<main data-work-surface="${id}">Own workbench</main>` };
+  ] }, render: () => `<main data-work-surface="${id}">Own workbench</main>` };
   const mounted = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { hasClient: true, clientMounts: "surfaces" } });
   assert.match(mounted.html, /data-plugin-owner="2c468bb5-40a1-4081-8b8b-a58af00cffaa".*data-plugin-contribution="2c468bb5-40a1-4081-8b8b-a58af00cffaa\.stage".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
   assert.match(mounted.html.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "main surfaces retain their existing deferred visibility");
-  assert.equal(mounted.overlays, "", "empty optional surfaces never mount a second frame");
+  assert.deepEqual(mounted.surfaces.map(item => item.surface), ["workbench"]);
   assert.match(mounted.html, /data-plugin-document/);
   const old = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { hasClient: true } });
   assert.match(old.html, /data-plugin-document/, "every main plugin stage renders inside an opaque plugin frame");
@@ -96,7 +96,7 @@ test("T405-FULL-15: the shell applies the same project's saved directory width b
     ["current", 820, { [key + ":current"]: 'unreadable' }, undefined],
     ["current", 820, {}, undefined],
   ] as const) {
-    const page = { owner: "home", html: "", parts: { collection }, before_global_search: "", after_global_search: "" };
+    const page = { owner: "home", html: "", parts: { collection } };
     const html = renderMolisWorkWeb({ ...emptyView(), shown_plugins: [], page_stage: page });
     // The pre-paint script receives the project and collection separately and builds its key at runtime.
     const stylesheet = html.indexOf('rel="stylesheet"');

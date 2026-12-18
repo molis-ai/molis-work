@@ -206,7 +206,7 @@ test("T-116 a page is mounted only on its own plugin's contributions: another pl
   assert.throws(() => host.mountDeclared({ contribution_id: foreign.contribution_id, surface: "no-such-surface", model: {} }), code("ui_host.surface_invalid"));
 });
 
-test("RAC-2682 page parts are a synchronous snapshot and overlays belong to the same contribution", () => {
+test("RAC-2682 a page publishes a snapshot without rendering its dialogs in the workbench", () => {
   const seen: string[] = [], value = { text: "original" };
   let retained: StagePagePublisher | undefined;
   const contribution: UiContribution<{ page?: StagePagePublisher }> = {
@@ -218,20 +218,16 @@ test("RAC-2682 page parts are a synchronous snapshot and overlays belong to the 
       seen.push(surface);
       if (surface === "workbench") {
         retained = model.page;
-        model.page?.publish({ title: "Original", bootstrap: { id: "data", value }, overlays: { before_global_search: "dialog" } });
+        model.page?.publish({ title: "Original", bootstrap: { id: "data", value } });
       } else assert.equal(model.page, undefined, "overlays cannot publish another page result");
       return `<section>${surface}</section>`;
     },
   };
   const rendered = renderStagePage(contribution, {}, "probe", true);
-  assert.deepEqual(seen, ["workbench", "dialog"]);
-  assert.equal(rendered.page?.before_global_search, "<section>dialog</section>");
+  assert.deepEqual(seen, ["workbench"]);
   retained!.publish({ title: "Too late" }); value.text = "mutated";
   assert.equal(rendered.page?.parts.title, "Original");
   assert.deepEqual(rendered.page?.parts.bootstrap?.value, { text: "original" });
-  assert.throws(() => renderStagePage({ ...contribution, render({ model }) {
-    (model as { page?: { publish(v: unknown): void } }).page?.publish({ overlays: { before_global_search: "foreign-dialog" } }); return "main";
-  } }, {}, "probe", true), /Page overlay is not declared/);
 });
 
 test("W5-06 C-10 every surface a Workbench contribution declares names a slot the Workbench host offers (no cross-plugin HTML slots)", () => {

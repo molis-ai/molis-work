@@ -428,7 +428,9 @@ The person’s project page can collect a full `source_context` from each visibl
 
 在 `stage_data.context` 中声明 `"creatable_kinds"`、`"artifacts"` 后，页面可从 `host.view.initial.context` 和刷新结果的 `context` 读取当前项目支持的创建类型和关联成果。需要成果时，查询返回 `artifact_subject_id`，用 `renderSubjectArtifacts(context.artifacts)` 在框内展示固定版本。卡片显示正文和来源文字，点标题或查看版本进入工作台中的对应版本，文件预览和下载由成果库提供。每次读取都要有插件当前的成果读取授权，拒绝时 `unavailable` 提供提示。文件原件、存储路径和无关版本不随卡片下发。
 
-首页的表单起点由动作的 `intake.start.open` 声明。将 `view_id` 指向入口视图，`panel` 指向该贡献声明的 `workbench.overlay` 表面。工作台核对动作、视图、表面和安装实例，向主框发送面板选择。插件在自己的页面打开弹层、管理焦点和关闭后的恢复。
+首页的表单起点由动作的 `intake.start.open` 声明。将 `view_id` 指向入口视图，`panel` 指向该贡献声明的 `workbench.overlay` 表面。工作台核对动作、视图、表面和安装实例，向主框发送面板选择。插件在自己的页面打开弹层、管理焦点和关闭后的恢复。监听根节点的 `molis-work:select-item`，按 `event.detail.panel` 在同一框内打开并聚焦表单。Esc 收起，确认提交才发起写入。
+
+需要在任务浮窗中打开本页的另一条记录时，用 `await host.view.openTask({ id })` 传入定位用的字符串。浮窗独立授权，只能打开当前贡献。页面首次挂载时，从 `host.view.task.input` 读取这次定位。用 `host.scope.own(host.view.task.subscribe(show))` 接收复用浮窗时的新定位。在浮窗中调用 `host.view.task.close()` 或按 Esc 关闭。让打开浮窗的控件使用稳定的 `id`，便于关闭后恢复焦点。
 
 从首页打开记录时，工作台核对当前安装和对象读取器返回的 `open.surface`。默认主区会收到 `molis-work:select-item` 的 `detail.itemId`，记录标题用作标签名。指向同一贡献声明的其他主区时，目标框从 `detail.view` 取得记录 ID。页面就绪后再聚焦对应记录。工作台把焦点交给框的那次选择，要等框真正拿到焦点才送到页面（浏览器不让没拿到焦点的隔离框用脚本移动焦点），页面在 `select-item` 里直接 `focus()` 即可；焦点在送到前去了别处，选择照常送到，只是不带焦点。
 

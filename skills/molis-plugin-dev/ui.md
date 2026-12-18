@@ -14,6 +14,12 @@ Declare a `settings` view and a `settings-page` contribution with a surface targ
 
 Use `settings_overview` for rows that can be shown without running plugin code. Give titles, row names and hints as text references. The SDK draws the overview with no page grant before a project is chosen. The active page may reuse `renderSettingsOverview(settings)`. Request `settings_runtimes: true` only if the page needs the runtime list.
 
+## Opening a dialog
+
+A start form names its action's `intake.start.open.view_id` and `panel`. Declare that panel as a `workbench.overlay` surface on the same contribution as the view. Handle `molis-work:select-item` on the mounted root and read `event.detail.panel`. Open the dialog in the existing frame and focus its first field. Escape closes it and returns focus. Only a confirmed submit calls the action.
+
+Use `await host.view.openTask({ id })` to open another record of this view in the task float. The strings identify the record and confer no authority. In the separately authorized frame, read `host.view.task.input` on mount and use `host.scope.own(host.view.task.subscribe(show))` for subsequent opens. Call `host.view.task.close()` to return. Keep a stable `id` on the opening control for focus restoration.
+
 ## Optional directory
 
 Keep the main view usable with the directory closed. Use `renderSelectionBar` for batch actions and `renderDirectoryRow` for a list inside your own page where they fit. Layout modes are renderer options. A plugin can place its own controls where the task calls for them.

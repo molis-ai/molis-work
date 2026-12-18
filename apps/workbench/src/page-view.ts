@@ -34,7 +34,6 @@ export interface MolisWorkWebView {
   /** Request-local views retain the actual running owner selected before its single data read. */
   plugin_stage_views?: Readonly<Record<string, PreparedStageView | null>>;
   plugin_stage_surfaces?: ReadonlyArray<Pick<UiRenderRequest, "contribution_id" | "surface">>;
-  plugin_overlays?: readonly string[];
   /**
    * The declarations of the plugins the Host's Runtimes run in this project, read from their Manifests for this page: built-in
    * and installed at run time alike (W5-06 余项 2). Absent means a page drawn with no Runtime, which reads the built-in catalog's.

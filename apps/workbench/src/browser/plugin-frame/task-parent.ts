@@ -17,7 +17,7 @@ export function pageTaskFloat(options: {
   mount(root: HTMLElement, context: TaskFrameContext): Promise<TaskFrame>;
 }) {
   const { root, frame, scope, port, pageId, route } = options, owner = {};
-  let cached: TaskFrame | undefined, intent = 0, latest: Readonly<Record<string, string>> = {};
+  let cached: TaskFrame | undefined, intent = 0, mountedFor = 0, latest: Readonly<Record<string, string>> = {};
   const denied = (error: unknown) => Boolean(error && typeof error === "object" && "status" in error && [401, 403, 404].includes(Number(error.status)));
   scope.own(() => { intent++; forgetTaskFloatContent(owner); });
   scope.whenVisible(() => () => { intent++; closeTaskFloatContent(owner); });
@@ -36,7 +36,7 @@ export function pageTaskFloat(options: {
     try {
       if (!scope.visible || !root.dataset.pluginContribution || !validStageInput(message.input)) throw new Error("Task view unavailable");
       latest = input;
-      const view = await openTaskFloatContent(owner, async (holder, navigation) => {
+      await openTaskFloatContent(owner, async (holder, navigation) => {
         const content = holder.ownerDocument.createElement("div");
         for (const key of ["pluginClient", "pluginContribution", "pluginSurface", "pluginSlot", "pluginOwner", "pluginProducer", "pluginIntegrated"] as const)
           if (root.dataset[key] !== undefined) content.dataset[key] = root.dataset[key];
@@ -52,11 +52,12 @@ export function pageTaskFloat(options: {
           if (!projected || cached !== projected || !projected.scope.alive) return;
           navigation.close(true);
         };
-        projected = await options.mount(content, { input: () => latest, close: leave });
+        // A second open can arrive during mount. Record the selection actually sent with the initial frame.
+        projected = await options.mount(content, { input() { mountedFor = intent; return latest; }, close: leave });
         if (!scope.alive || !holder.isConnected) { projected.scope.dispose(); throw new DOMException("Task view closed", "AbortError"); }
         cached = projected;
         const mounted = projected;
-        return { projected: mounted, destroy() { if (cached === mounted) cached = undefined; mounted.scope.dispose(); content.remove(); } };
+        return { destroy() { if (cached === mounted) cached = undefined; mounted.scope.dispose(); content.remove(); } };
       }, {
         onClose: returnFocus => { intent++; if (scope.alive && scope.visible && returnFocus) { frame.focus(); port.postMessage({ type: "task-return-focus", id: message.id } satisfies FrameDown); } },
         async prepare(signal) {
@@ -68,9 +69,12 @@ export function pageTaskFloat(options: {
             current(signal);
           }
         },
-        async beforeShow(signal) { await checkSource(signal); cached?.taskInput(input); },
+        async beforeShow(signal) {
+          await checkSource(signal);
+          if (mountedFor !== token) cached?.taskInput(input);
+        },
       });
-      current(); view.projected.taskInput(input);
+      current();
       port.postMessage({ type: "task-opened", id: message.id } satisfies FrameDown);
     } catch (error) {
       if (scope.alive) port.postMessage({ type: "task-opened", id: message.id, error: error instanceof Error ? error.message : "Task view unavailable" } satisfies FrameDown);

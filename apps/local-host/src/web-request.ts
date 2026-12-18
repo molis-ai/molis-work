@@ -277,7 +277,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     if (scope === "page") return setStageErrors(view, prepared.errors);
     const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner, directory: view.plugin_directory,
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
-    return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_overlays: partitionStages.overlays,
+    return setStageErrors({ ...view, plugin_stages: partitionStages.html,
       plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);
   };
 }

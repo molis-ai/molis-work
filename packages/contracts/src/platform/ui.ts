@@ -170,6 +170,7 @@ export interface UiPageView<Element = unknown> {
   openTask(input: Readonly<Record<string, string>>): Promise<void>;
   /** Present only in a shell-created task projection. Its composer stays separate from the main input. */
   readonly task?: {
+    /** Read the current selection here on mount. The subscription reports subsequent opens. */
     readonly input: Readonly<Record<string, string>>;
     subscribe(listener: (input: Readonly<Record<string, string>>) => void): () => void;
     close(): void;
@@ -439,8 +440,6 @@ export interface StagePagePresentation {
   /** An item directly addressed by this matched page route (e.g. `/goals/:id`), opened in its owner's tab on initial load. */
   readonly address_item?: { readonly item_id: string; readonly title?: string; readonly view?: string };
   readonly bootstrap?: { readonly id: string; readonly value: unknown };
-  /** Surface ids of this same contribution, both targeting workbench.overlay. */
-  readonly overlays?: { readonly before_global_search?: string; readonly after_global_search?: string };
 }
 
 export interface StagePagePublisher {

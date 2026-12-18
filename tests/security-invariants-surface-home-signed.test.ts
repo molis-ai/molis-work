@@ -324,8 +324,8 @@ test("P1-10 external packaged plugin parity: secondary workbench.main surface, p
       'open: { surface: "detail-board", id: note.id }',
     );
     source = source.replace(
-      'return { views: [{ descriptor, render: () => "" }],',
-      `return { views: [{ descriptor, render: () => "" }, { descriptor: { contribution_id: ${JSON.stringify(settingsContribution)}, kind: "settings-page", label: "External Notes Settings", surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] } }],`,
+      'return { views: [{ descriptor }],',
+      `return { views: [{ descriptor }, { descriptor: { contribution_id: ${JSON.stringify(settingsContribution)}, kind: "settings-page", label: "External Notes Settings", surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] } }],`,
     );
     assert.ok(source.includes('"surface_id":"detail-board"'), "test fixture includes secondary workbench.main surface");
     assert.ok(source.includes('open: { surface: "detail-board"'), "test fixture opens secondary workbench.main surface");

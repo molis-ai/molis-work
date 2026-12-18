@@ -98,7 +98,6 @@ export interface WorkbenchShellPageView {
   /** Host-owned failures are not plugin HTML and cannot request a page grant. */
   unavailable_plugin_stages?: readonly UnavailablePluginStage[];
   plugin_stage_surfaces?: ReadonlyArray<Pick<UiRenderRequest, "contribution_id" | "surface">>;
-  plugin_overlays?: readonly string[];
   /**
    * The declarations of the plugins the Host's Runtimes run in this project, read from their Manifests for this page: built-in
    * and installed at run time alike (W5-06 余项 2). Absent means a page drawn with no Runtime, which reads the built-in catalog's.
@@ -251,13 +250,10 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
         projects: renderProjectPanel(view.project ?? null, projectOptions, "__PROJECT_INDEX__", !!view.first_run),
         personal: renderPersonalMenuItems(primitives, !!appearance),
       } })}
-      ${[...(view.plugin_overlays ?? []), ...declared.overlays].join("")}
       ${renderRuntimePlanDialog({ readText, icon })}${renderSessionsOverlays()}
     </main>
   </div>
-  ${page?.before_global_search ?? ""}
   ${renderGlobalSearchOverlay(primitives)}
-  ${page?.after_global_search ?? ""}
   <div class="mw-toast toast" data-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
   ${bootstrap ? `<script id="${escapeHtml(bootstrap.id)}" type="application/json">${JSON.stringify(bootstrap.value).replaceAll("<", "\\u003c")}</script>` : ""}
   <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}`;

@@ -86,7 +86,7 @@ async function projectPluginStages(ports: ProjectPluginSurfacePorts, view: Molis
   const runtime = renderProjectRuntimeStages(record, ports.store, { routePrefix: view.route_prefix, shown: view.shown_plugins ?? [...configuration.plugins],
     drawn: view.plugin_stage_surfaces ?? [], views: view.plugin_stage_views, page_owner: view.page_owner, model: projectPluginId => model(projectPluginId, stageView),
     ...(ports.homeDirectory ? { homeDirectory: ports.homeDirectory } : {}) });
-  return { html: runtime.html, overlays: runtime.overlays, surfaces: runtime.surfaces, unavailable: runtime.unavailable, page: runtime.page,
+  return { html: runtime.html, surfaces: runtime.surfaces, unavailable: runtime.unavailable, page: runtime.page,
     directory };
 }
 
@@ -102,7 +102,6 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
     translate: (value: string) => value, routePrefix: view.route_prefix };
   const builtin = await projectPluginStages(surfacePorts, view, input.configuration, input.stageModel);
   view = { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...builtin.html], plugin_stage_surfaces: [...(view.plugin_stage_surfaces ?? []), ...builtin.surfaces],
-    plugin_overlays: [...(view.plugin_overlays ?? []), ...builtin.overlays],
     ...(builtin.page ? { page_stage: builtin.page } : {}),
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...builtin.unavailable] };
   const installed = await installedPluginStages({ store, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,
@@ -117,7 +116,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
     const body = renderOwnedPageSurface(owner, main.surface, input.stageModel(key, view), view.stage_data?.[key], view.stage_request?.[key] ?? {});
     view = { ...view, page_stage: { owner: key, parts: { open_stage: true, title: pageItem.label },
       html: installedStageSection({ pluginId: key, label: pageItem.label,
-        prefix: view.route_prefix, installation: owner.installation, html: body }), before_global_search: "", after_global_search: "" } };
+        prefix: view.route_prefix, installation: owner.installation, html: body }) } };
   }
   const hasFrame = (id: string) => view.plugin_stage_views?.[`project:${id}`]?.projection;
   const forms = await projectSettingForms(store, input.projectId, view.shown_plugins ?? input.configuration.plugins);

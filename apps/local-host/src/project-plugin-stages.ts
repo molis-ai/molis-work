@@ -62,7 +62,7 @@ export function renderPartitionPluginStages(
   entries: readonly StageEntry[],
   options: { page_owner?: string; directory?: PluginDirectory; model(projectPluginId: string): unknown; views?: Readonly<Record<string, PreparedStageView | null>> },
 ) {
-  const html: string[] = [], overlays: string[] = [];
+  const html: string[] = [];
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [], unavailable: UnavailablePluginStage[] = [];
   let page: RenderedStagePage | undefined;
   for (const entry of entries) {
@@ -74,13 +74,12 @@ export function renderPartitionPluginStages(
           title: options.directory?.find(item => item.plugin_id === entry.manifest.plugin_uuid)?.name, client: entry.workbench });
       if (result.page) page = result.page;
       if (result.html) html.push(result.html);
-      if (result.overlays) overlays.push(result.overlays);
       surfaces.push(...result.surfaces);
     } catch (error) {
       hostLog.warn("plugins", "partition_stage_render_failed", error, { plugin_id: entry.manifest.plugin_uuid });
     }
   }
-  return { html, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
+  return { html, surfaces, unavailable, ...(page ? { page } : {}) };
 }
 
 /**
@@ -92,7 +91,7 @@ export function renderPartitionPluginStages(
 export function renderProjectRuntimeStages(state: ProjectPluginState, store: LocalProjectDatabase,
   options: ProjectRuntimeStageOptions) {
   const runs = new Set(state.plugins ?? []), shown = new Set(options.shown);
-  const html: string[] = [], overlays: string[] = [];
+  const html: string[] = [];
   const surfaces: Array<Pick<UiRenderRequest, "contribution_id" | "surface">> = [];
   let page: RenderedStagePage | undefined;
   const unavailable: UnavailablePluginStage[] = [];
@@ -110,11 +109,10 @@ export function renderProjectRuntimeStages(state: ProjectPluginState, store: Loc
     if ("html" in stage) {
       if (stage.page) page = stage.page;
       if (stage.html) html.push(stage.html);
-      if (stage.overlays) overlays.push(stage.overlays);
       surfaces.push(...stage.surfaces);
     } else unavailable.push(stage);
   }
-  return { html, overlays, surfaces, unavailable, ...(page ? { page } : {}) };
+  return { html, surfaces, unavailable, ...(page ? { page } : {}) };
 }
 
 function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, entry: StageEntry,

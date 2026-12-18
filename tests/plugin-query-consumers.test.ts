@@ -229,11 +229,10 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [owner(selected)] } });
   const one = await project("Owner surfaces"), base = `/projects/${one.project_id}`, path = `${base}/api/stage/${id}`;
   const page = await request(base); assert.equal(page.status, 200); const html = await page.text();
-  const expected = ["workbench", "source-workbench", "overlay"];
+  const expected = ["workbench", "source-workbench"];
   assert.deepEqual(draws.map(draw => draw.surface), expected); assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
-  const framed = new Set(["workbench", "source-workbench"]);
   for (const surface of expected) {
-    const marker = framed.has(surface) ? `data-owner-probe=\\"${surface}\\"` : `data-owner-probe="${surface}"`;
+    const marker = `data-owner-probe=\\"${surface}\\"`;
     assert.equal(html.split(marker).length - 1, 1, surface);
   }
   assert.equal(new Set(draws.map(draw => (draw.model as StagePageModel).data)).size, 1, "all surfaces use the one stage read result");

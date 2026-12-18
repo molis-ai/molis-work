@@ -325,12 +325,11 @@ test("RAC-2508 finite automatic surfaces share one model, skip already drawn pai
   ] }, render(request: { surface: string; model: unknown }) { assert.equal((request.model as typeof model).data, data); calls.push(request.surface); return `<div data-surface="${request.surface}"></div>`; } };
   const selected = { ...manifest, ui: { ...manifest.ui, views: [{ view_id: "stage", title: "Stage", slot: "stage" as const, stage_surfaces: ["workbench", "source-workbench"] }] } };
   const result = renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected });
-  assert.deepEqual(calls, ["workbench", "source-workbench", "overlay"]);
+  assert.deepEqual(calls, ["workbench", "source-workbench"]);
   assert.deepEqual(result.surfaces.map(row => row.surface), calls);
-  assert.match(result.overlays, /data-surface="overlay"/);
   calls.length = 0;
   renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected, rendered: [{ contribution_id: "surface-owner", surface: "workbench" }] });
-  assert.deepEqual(calls, ["source-workbench", "overlay"]);
+  assert.deepEqual(calls, ["source-workbench"]);
   calls.length = 0;
   assert.throws(() => renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: { ...selected, ui: { ...selected.ui,
     views: [{ ...selected.ui.views[0]!, stage_surfaces: ["workbench", "overlay"] }] } } }), /Stage main surface/);

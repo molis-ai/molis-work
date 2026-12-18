@@ -252,6 +252,53 @@ async function otherWindow(t: TestContext, browser: SendBrowser) {
   return first;
 }
 
+test("CUI-18: an edit made before the chooser starts survives editor loading and a lost send response", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const { waitFor, evaluate, command, sessionId } = browser;
+  const barrier = await sendBarrier(browser, [
+    { urlPattern: "*/assets/molis-work-arrival.js", requestStage: "Response" },
+    { urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" },
+    { urlPattern: "*/api/assistant/send", requestStage: "Response" },
+  ]);
+  try {
+    const loading = browser.reloadPage(), startup = await barrier.next();
+    await waitFor(`${field} && !window.molisComposer`);
+    await evaluate(`${field}.focus()`);
+    await command("Input.insertText", { text: a }, sessionId);
+    // Queue the WebKit events together so a slow script download cannot change their timestamps.
+    await evaluate(`(() => {
+      const f = ${field};
+      f.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      window.candidateReturn = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      window.candidateBreak = new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
+    })()`);
+    await evaluate(`${field}.setSelectionRange(1, 4, "backward")`);
+    await barrier.release(startup);
+    const editor = await barrier.next();
+    await waitFor(`window.molisComposer && !window.molisComposerProgram && !document.querySelector('${send}').disabled`);
+    assert.deepEqual(await evaluate(`(f => [f.dispatchEvent(window.candidateReturn), f.dispatchEvent(window.candidateBreak),
+      document.querySelector('${send}').disabled])(${field})`), [false, false, false], "confirming the candidate cannot queue a send or add a line");
+    assert.deepEqual(await evaluate(`(f => [f.value, f === document.activeElement, f.selectionStart, f.selectionEnd, f.selectionDirection])(${field})`),
+      [a, true, 1, 4, "backward"]);
+    await browser.click(send);
+    await barrier.release(editor); await loading;
+    const reply = await barrier.next();
+    assert.equal(reply.responseStatusCode, 200);
+    assert.equal(JSON.parse(reply.request.postData!).text, a);
+    await barrier.drop(reply);
+    await waitFor(`document.querySelector('${check}')`);
+  } finally { await barrier.close(); }
+  await browser.reloadPage();
+  const notice = "[data-assistant-composer] [data-composer-notice]";
+  await waitFor(`document.querySelector('${notice}')`);
+  assert.equal(await evaluate(`${field}.value`), a);
+  await browser.click(notice);
+  await waitFor(`${CURRENT_WORK} && ${field}.value === ""`);
+  const view = await waitWork(browser, await evaluate<string>(CURRENT_WORK), work => work.work.state === "completed");
+  assert.deepEqual(view.rounds.map(round => round.text), [a]);
+  assert.equal(browser.model!.requests.length, 1);
+});
+
 test("CUI-18: handing a saved edit to the loaded composer preserves another window's newer draft", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
   const second = await otherWindow(t, browser);

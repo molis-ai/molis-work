@@ -1,7 +1,8 @@
+import { composerComposition } from "../composer-composition.js";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { composerMemory } from "./composer-storage.js";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { COMPOSER_ASSET, composerComposition, composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
+import { COMPOSER_ASSET, composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
 
 /**
  * `window.molisComposer`, as every page has it (in `workbench.js` and in the plugin frame's own script): the composer's program is
@@ -40,11 +41,11 @@ function statusLine(root: HTMLElement, message: string) {
 function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHandle {
   pending.get(root)?.();
   const ready = globalThis.molisComposerProgram;
-  const memory = composerMemory(root, options);
+  const field = root.querySelector<HTMLTextAreaElement>(".mw-composer__input");
+  const memory = composerMemory(root, options, field);
   if (ready) return ready(root, options, memory).handle;
   const { state, edits } = memory;
-  let handle: ComposerHandle | null = null, gone = false, edited: string | undefined;
-  const field = root.querySelector<HTMLTextAreaElement>(".mw-composer__input");
+  let handle: ComposerHandle | null = null, gone = false, edited = edits.edited ? field?.value : undefined;
   const first = new AbortController(), listener = { signal: first.signal };
   const composition = field ? composerComposition(field, first.signal) : undefined;
   // Keep a press with the visible edit until the ordinary sender can check it.
@@ -61,6 +62,7 @@ function molisComposer(root: HTMLElement, options: ComposerOptions): ComposerHan
     intent = null; line?.remove(); line = undefined;
     if (button) button.disabled = failed || !edited?.trim() || !!field?.disabled || !!state.waitingFiles?.length;
   };
+  if (edited !== undefined) reset();
   const press = (key: Key) => {
     if (!button || button.disabled || !edited || field?.disabled) return;
     intent = { key, context: options.sendContext?.() };

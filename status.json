@@ -1,6 +1,6 @@
 {
   "revision": "3c1fd8a1ae88b39f96244589dff5ade861646b86",
-  "generatedAt": "2026-12-18T06:20:52Z",
+  "generatedAt": "2026-12-18T06:42:02Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -3753,8 +3753,8 @@
       "batch": "62",
       "title": "长期目标、任务板、运行中补充和逐步确认",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -10253,7 +10253,7 @@
     },
     {
       "number": 3396,
-      "title": "fix(63-2a): 任务板上对话自己那一步不算助理开的任务"
+      "title": "fix(63-2a): 评测数任务板时不算对话自己那一步，录制能力可以同名"
     },
     {
       "number": 3398,

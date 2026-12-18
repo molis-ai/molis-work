@@ -1,6 +1,6 @@
 {
   "revision": "518802be074ea4d3e736f46c4ec473bd9789bcc7",
-  "generatedAt": "2026-12-18T10:00:18Z",
+  "generatedAt": "2026-12-18T10:01:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -10215,6 +10215,10 @@
     {
       "number": 3409,
       "title": "fix(assistant,schedule): 窄屏任务页签完整露出，检索读单条任务不再重读整张列表（main 回绿）"
+    },
+    {
+      "number": 3411,
+      "title": "91-3 · 横屏滚动设置目录时给底栏圆钮留出完整空间"
     }
   ]
 }

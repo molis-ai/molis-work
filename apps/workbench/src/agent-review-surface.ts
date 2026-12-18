@@ -4,6 +4,8 @@ import type {
   AgentReviewDocument,
   AgentReviewRow,
   AgentReviewStatus,
+  AgentReviewWords,
+  AgentToolReviewField,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -23,6 +25,16 @@ import { reviewChecks } from "./agent-review-checks.js";
 const ownedText = (value: unknown): value is OwnedTextRef => typeof value === "object" && value !== null
   && (typeof (value as { literal?: unknown }).literal === "string" || typeof (value as { owner?: unknown }).owner === "string" && typeof (value as { key?: unknown }).key === "string");
 const fileMode = (value: unknown) => value === "100644" || value === "100755";
+/** The Host's words on its own card: pieces of data shown as they are, or its words read in the viewer's language. */
+const reviewWords = (value: unknown): value is AgentReviewWords => Array.isArray(value) && value.every(word => typeof word === "string" || ownedText(word));
+const wordsHtml = (words: AgentReviewWords, escape: (text: string) => string) => words.map(word => typeof word === "string" ? escape(word) : say(word)).join("");
+const wordsText = (words: AgentReviewWords) => words.map(word => typeof word === "string" ? word : say.text(word)).join("");
+const toolField = (field: unknown): field is AgentToolReviewField => typeof field === "object" && field !== null
+  && typeof (field as { key?: unknown }).key === "string" && reviewWords((field as { label_text?: unknown }).label_text)
+  && (typeof (field as { value?: unknown }).value === "string" ? (field as { value_text?: unknown }).value_text === undefined || reviewWords((field as { value_text?: unknown }).value_text)
+    : (field as { value?: unknown }).value === undefined && reviewWords((field as { value_text?: unknown }).value_text));
+/** Other conversations under way on the same file, each in the Host's words, in one sentence. */
+const concurrentText = (sessions: readonly AgentReviewWords[]) => uiText.text("workbench.agent-review.concurrent", { sessions: listArg(sessions.map(wordsText)) });
 /** A card field: the plugin's label with either data shown as it is (`value`) or the plugin's own words for it (`value_text`). */
 const reviewField = (field: unknown): field is PluginReviewField => typeof field === "object" && field !== null && ownedText((field as { label_text?: unknown }).label_text)
   && (typeof (field as { value?: unknown }).value === "string" ? (field as { value_text?: unknown }).value_text === undefined
@@ -284,7 +296,7 @@ export function isReviewDocumentReadable(document: AgentReviewDocument, change?:
       && (document.after_write_check === undefined || typeof document.after_write_check?.display_name === "string" && Number.isSafeInteger(document.after_write_check.version))
       && (document.grants === undefined || typeof document.grants.network === "boolean" && Array.isArray(document.grants.paths)
         && document.grants.paths.every(grant => typeof grant.path === "string" && (grant.access === "read" || grant.access === "write")));
-    case "tool-operation": return typeof document.summary === "string" && Array.isArray(document.fields)
+    case "tool-operation": return reviewWords(document.summary_text) && Array.isArray(document.fields) && document.fields.every(toolField)
       && (document.plugin_review === undefined || Boolean(document.plugin_review && typeof document.plugin_review.kind === "string"
         && typeof document.plugin_review.title === "string" && Array.isArray(document.plugin_review.fields)
         && document.plugin_review.fields.every(field => field && typeof field.label === "string" && typeof field.value === "string")));
@@ -425,7 +437,8 @@ function deckQuestion(row: AgentReviewRow, p: AgentReviewPrimitives): string {
   }
   if (document.kind === "command" && isReviewDocumentReadable(document)) return `${verb("workbench.agent-review.deck-verb-run")} ${code(reviewLabel(row))}`;
   if (document.kind === "mcp" && isReviewDocumentReadable(document)) return `${verb("workbench.agent-review.deck-verb-call")} ${code(document.tool)}`;
-  if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return p.escape(document.plugin_review?.title || document.summary || reviewLabel(row));
+  if (document.kind === "tool-operation" && isReviewDocumentReadable(document)) return document.plugin_review?.title ? p.escape(document.plugin_review.title)
+    : document.summary_text.length ? wordsHtml(document.summary_text, p.escape) : p.escape(reviewLabel(row));
   return p.escape(reviewLabel(row));
 }
 
@@ -493,7 +506,7 @@ function renderDeckCard(row: AgentReviewRow, question: string, hidden: boolean, 
   const blocked = !row.decisions.approve.available && (readable || document.kind !== "text-edit") ? `<p class="agent-review-error">${say(row.decisions.approve.reason)}</p>` : "";
   const notes = [
     !readable ? `<p class="agent-review-error" role="alert">${word(document.kind === "text-edit" ? "workbench.agent-review.change-unavailable" : "workbench.agent-review.unreadable")}</p>` : "",
-    document.kind === "text-edit" && document.concurrent?.length ? `<p class="agent-review-concurrent" role="note">${p.escape(uiText.text("workbench.agent-review.concurrent", { sessions: listArg(document.concurrent) }))}</p>` : "",
+    document.kind === "text-edit" && document.concurrent_text?.length ? `<p class="agent-review-concurrent" role="note">${p.escape(concurrentText(document.concurrent_text))}</p>` : "",
     document.kind === "command" && readable && leakedMarkup([document.command, ...document.args].join(" ")) ? `<p class="agent-review-warning" role="note">${word("workbench.agent-review.leaked-markup", { example: "</arg…>, <item>" })}</p>` : "",
   ].join("");
   const more = renderButton({ variant: "ghost", icon: "chevron-down", label: uiText.text(document.kind === "text-edit" ? "workbench.agent-review.deck-more-diff" : "workbench.agent-review.deck-more-detail"),
@@ -550,7 +563,8 @@ export function reviewSourceSummary(row: Pick<AgentReviewRow, "request" | "recei
   const decided = receipt && (receipt.status === "approved" || receipt.status === "rejected");
   return {
     id: row.request.review_id, project_id: row.request.project_id,
-    title: row.request.document.kind === "tool-operation" && row.request.document.summary ? row.request.document.summary : reviewLabel(row),
+    title: row.request.document.kind === "tool-operation" && reviewWords(row.request.document.summary_text) && row.request.document.summary_text.length
+      ? wordsText(row.request.document.summary_text) : reviewLabel(row),
     phase: reviewMark(row, phase).label,
     decision: decided ? uiText.text(receipt.status === "approved" ? "workbench.authorization.review-approved" : "workbench.authorization.review-rejected") : null,
     source: decided ? uiText.text(source ? SOURCE_WORD[source.kind] : "workbench.agent-review.source-unrecorded") : null,
@@ -667,7 +681,7 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       return `<div class="agent-review-doc" data-agent-review-kind="text-edit">
         <p class="agent-review-file"><span class="agent-review-target">${p.escape(document.target_path)}</span>${document.exists ? "" : `<span class="agent-review-tag">${p.escape(uiText.text("workbench.agent-review.new-file"))}</span>`}<span class="agent-review-count" data-added>+${diff.added}</span><span class="agent-review-count" data-removed>−${diff.removed}</span></p>
         ${document.workspace_path ? `<p class="agent-review-meta">${p.escape(document.workspace_path)}</p>` : ""}
-        ${document.concurrent?.length ? `<p class="agent-review-concurrent" role="note">${p.escape(uiText.text("workbench.agent-review.concurrent", { sessions: listArg(document.concurrent) }))}</p>` : ""}
+        ${document.concurrent_text?.length ? `<p class="agent-review-concurrent" role="note">${p.escape(concurrentText(document.concurrent_text))}</p>` : ""}
         ${shown.checks ? "" : checks.html}${diff.html}
         ${asWritten ? `<details class="mw-disclosure agent-review-as-written" data-review-detail="as-written"><summary>${p.escape(uiText.text("workbench.agent-review.checks-as-written"))}</summary>${asWritten}</details>` : ""}
         <details class="agent-review-before" data-review-detail="before"><summary>${p.escape(uiText.text("workbench.agent-review.before-full"))}</summary><pre>${p.escape(document.before_text ?? uiText.text("workbench.agent-review.before-no-file"))}</pre></details>
@@ -697,7 +711,8 @@ export function renderAgentReviewDocument(document: AgentReviewDocument, p: Pick
       // Which field holds the exact arguments is its key, set by the Host; its label is only for reading.
       const isExact = (field: { key?: string }) => field.key === "exact-arguments";
       const exact = document.fields.filter(isExact), readable = document.fields.filter(field => !isExact(field));
-      return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}<p class="agent-review-meta">${p.escape(document.summary)}</p>${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${p.escape(field.label)}</dt><dd>${p.escape(field.value)}</dd>`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value)}</pre></details>`).join("")}</div>`;
+      return `<div class="agent-review-doc" data-agent-review-kind="tool-operation">${ownerCard}<p class="agent-review-meta">${wordsHtml(document.summary_text, p.escape)}</p>${readable.length ? `<dl class="agent-review-fields">${readable.map(field => `<dt>${wordsHtml(field.label_text, p.escape)}</dt>${field.value_text
+        ? `<dd>${wordsHtml(field.value_text, p.escape)}</dd>` : `<dd translate="no">${p.escape(field.value)}</dd>`}`).join("")}</dl>` : ""}${exact.map(field => `<details class="agent-review-bounds" data-review-detail="arguments"><summary>${p.escape(uiText.text("workbench.agent-review.arguments"))}</summary><pre>${p.escape(field.value ?? "")}</pre></details>`).join("")}</div>`;
     }
     case "mcp": return `<div class="agent-review-doc" data-agent-review-kind="mcp"><p>${p.escape(document.server + " · " + document.tool)}</p><pre translate="no">${p.escape(document.arguments_json)}</pre></div>`;
     case "rewind": return `<div class="agent-review-doc" data-agent-review-kind="rewind">

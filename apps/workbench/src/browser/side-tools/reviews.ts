@@ -1,4 +1,4 @@
-import type { AgentReviewRow, AgentToolOperationReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentReviewRow, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 export type SurfaceReview = AgentReviewRow & { request: { document: AgentToolOperationReviewDocument } };
 
@@ -16,3 +16,11 @@ export function surfaceReviews(rows: AgentReviewRow[], field: "site" | "app"): S
     );
   });
 }
+
+/** The Host's words on a review, read in the page's language: data pieces as they are. */
+export const reviewWordsText = (words: AgentReviewWords): string =>
+  words.map((word) => (typeof word === "string" ? word : globalThis.say.text(word))).join("");
+
+/** A field's value as a person reads it: its words when it has some, else the data itself. */
+export const reviewFieldText = (field: AgentToolReviewField): string =>
+  field.value_text ? reviewWordsText(field.value_text) : (field.value ?? "");

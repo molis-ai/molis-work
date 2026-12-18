@@ -43,7 +43,7 @@ import { workReference } from "../apps/local-host/dist/assistant/assistant-servi
 import { projectPrompts } from "../apps/local-host/dist/project-guidance-actions.js";
 import { actionKey } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gateway-feedback.js";
-import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
+import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, inputFields } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { observeRoundCatalog, roundEvent, roundMaterial, roundParts, roundPointers } from "./fixtures/round-parts.js";
@@ -616,7 +616,7 @@ test("CPK-07: the activity table names only Agent tools — by the tool set's na
 test("approval values use the page language for lists, including nested fields", () => {
   const tags = ["A, B", "C"];
   for (const locale of ["en", "zh", "ja"] as const) inAssistantPage(locale, () => {
-    const fields = readableInput({}, { tags, details: { tags } });
+    const fields = inputFields({}, { tags, details: { tags } });
     assert.deepEqual(fields.map(field => field.value), [format.list.text(tags), format.list.text(tags)]);
   });
 });
@@ -636,8 +636,9 @@ test("activity and review read in the person's terms", () => {
     { call_id: "d", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: This effect is denied; only an authorized effect may be dispatched. Policy blocked it: the decision was \"rule-ask\"", error_code: "EFFECT_NOT_AUTHORIZED", ended_by: "person-declined", at: null },
     { call_id: "c", name: "change-capability", target: "fixture.notes.write", state: "failed", summary: "change-capability · EFFECT_NOT_AUTHORIZED", output: "EFFECT_NOT_AUTHORIZED: Hook \"h\" blocked \"change-capability\": actions.input_invalid: 输入不符合能力合同：/text type", error_code: "actions.input_invalid", at: null },
   ] as never, titles).map(item => [item.call_id, item.reason ?? null, item.detail?.slice(0, 20)]), [["d", "declined", "This effect is denie"], ["c", null, "Hook \"h\" blocked \"ch"]]);
-  assert.deepEqual(readableInput({ properties: { title: { title: "标题" } } }, { title: "Q4", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Line one" }] }, { type: "paragraph", content: [{ type: "text", text: "Line two" }] }] } }),
-    [{ label: "标题", value: "Q4" }, { label: "正文", value: "Line one\nLine two" }]);
+  assert.deepEqual(inputFields({ properties: { title: { title: "标题" } } }, { title: "Q4", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Line one" }] }, { type: "paragraph", content: [{ type: "text", text: "Line two" }] }] } }),
+    [{ key: "title", label_text: ["标题"], value: "Q4", subject: true },
+      { key: "body", label_text: [{ owner: "workbench", key: "workbench.assistant-review.field.body" }], value: "Line one\nLine two" }]);
 });
 
 test("the Assistant combines its folder reads with the gateway and still checks each grant", { timeout: 30_000 }, async t => {

@@ -387,7 +387,7 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
   const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
     read: async () => pending,
-    async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary: "Original request", fields: [] }; },
+    async document() { await hold("document"); return { kind: "tool-operation", tool: "surface-act", summary_text: ["Original request"], fields: [] }; },
     async reference() { await hold("reference"); return { owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "original", version: "version" }; },
     async approvalAuthority() { await hold("authority"); return { beforeEffect() {}, assertCurrent() {} }; },
     canAnswer: () => active,
@@ -409,7 +409,7 @@ test("Decision 70: an open approval pending waits without wall-clock expiry refu
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
     read: async () => pending,
-    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary: "Wait for person", fields: [] }),
+    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary_text: ["Wait for person"], fields: [] }),
     reference: async () => ({ owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "prologue:open-wait", version: "version" }),
     approvalAuthority: async () => ({ beforeEffect() {}, assertCurrent() {} }),
     canAnswer: () => true,

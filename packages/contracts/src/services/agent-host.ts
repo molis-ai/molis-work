@@ -128,6 +128,8 @@ export type {
   AgentCommandReviewDocument,
   AgentCommandGrants,
   AgentToolOperationReviewDocument,
+  AgentToolReviewField,
+  AgentReviewWords,
   AgentMcpReviewDocument,
   AgentRewindReviewDocument,
   AgentStepContinuationReviewDocument,

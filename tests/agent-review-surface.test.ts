@@ -166,7 +166,7 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
   const documents: AgentReviewRow["request"]["document"][] = [
     row().request.document,
     { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false },
-    { kind: "tool-operation", tool: "dispatch-subagent", summary: "派出一个子任务", fields: [] },
+    { kind: "tool-operation", tool: "dispatch-subagent", summary_text: ["派出一个子任务"], fields: [] },
     { kind: "mcp", server: "docs", tool: "search", arguments_json: "{}" },
   ];
   for (const plugin_id of ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "95ab007d-0860-4293-a1ae-8e8c24434b7d"]) {

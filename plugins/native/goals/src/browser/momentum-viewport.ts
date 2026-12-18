@@ -151,17 +151,21 @@ export function momentumViewport(host: ViewportHost) {
     const view = viewport();
     if (!view || view.dataset.bound) return;
     view.dataset.bound = "true";
-    // Keep keyboard navigation in the same camera that survives opening and closing a Goal.
+    // Reveal keyboard and restored focus, without moving a node under a pressed pointer.
     view.addEventListener("focusin", (event) => {
       const target = elementOf(event);
-      if (isExpanded() || !target?.matches(":focus-visible") || !target.closest("[data-graph-node]")) return;
+      if (isExpanded() || !target?.closest("[data-graph-node]") || target.matches(":active")) return;
       const bounds = view.getBoundingClientRect();
       const rect = target.getBoundingClientRect();
-      const panX = rect.left < bounds.left || rect.right > bounds.right;
-      const panY = rect.top < bounds.top || rect.bottom > bounds.bottom;
-      if (!panX && !panY) return;
-      if (panX) camera.x += (bounds.left + bounds.right - rect.left - rect.right) / 2;
-      if (panY) camera.y += (bounds.top + bounds.bottom - rect.top - rect.bottom) / 2;
+      const dx = rect.left < bounds.left || rect.right > bounds.right
+        ? (bounds.left + bounds.right - rect.left - rect.right) / 2 : 0;
+      const tools = graphElement()?.querySelector(".goal-canvas-tools > div")?.getBoundingClientRect();
+      const bottom = tools && rect.right + dx > tools.left && rect.left + dx < tools.right ? tools.top : bounds.bottom;
+      const dy = rect.top < bounds.top || rect.bottom > bottom
+        ? (bounds.top + bottom - rect.top - rect.bottom) / 2 : 0;
+      if (!dx && !dy) return;
+      camera.x += dx;
+      camera.y += dy;
       autoFit = false;
       drawGoalGraph();
       queueSave();

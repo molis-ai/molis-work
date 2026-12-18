@@ -1,6 +1,6 @@
 import { type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { directoryWordResolver, drawRegisteredText, registeredBuiltinText } from "./ui-text-provider.js";
+import { directoryWordResolver, drawPluginText, pluginPackageText } from "./ui-text-provider.js";
 import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, buildRegistration } from "./plugin-registry.js";
 import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedProjectPlugins, shippedDeclaration } from "./effective-plugin-manifests.js";
@@ -48,7 +48,7 @@ export function runningPluginDirectory(source: DirectorySource, home?: string): 
   const packages = home ? new PluginPackageStore(home) : undefined;
   return runningEntries.map(({ manifest, producer, builtin }) => {
     const record = installations.get(manifest.plugin_uuid)?.record;
-    const reader = (producer && pluginTextReader(producer.activation)) ?? (builtin ? registeredBuiltinText(builtin.manifest)
+    const reader = (producer && pluginTextReader(producer.activation)) ?? (builtin ? pluginPackageText(builtin.manifest)
       : record && packages?.installedDeclaration(record)?.localePacks);
     return { plugin_id: manifest.plugin_uuid, ...pluginDirectoryMarks(manifest.plugin_uuid, manifest, declarations),
       ...projectDirectoryWords(manifest, directoryWordResolver(reader ?? null), source.icons?.(manifest.plugin_uuid)) };
@@ -74,7 +74,7 @@ export function builtinMarketDirectory(home?: string): PluginDirectoryEntry[] {
   const catalog = installed.flatMap(({ manifest }) => manifest ? [{ manifest }] : []);
   const bundled = new Set(installed.filter(entry => entry.preinstalled).map(entry => entry.plugin_id));
   return PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => bundled.has(entry.manifest.plugin_uuid)).map(entry => ({ plugin_id: entry.manifest.plugin_uuid,
-    ...pluginDirectoryMarks(entry.manifest.plugin_uuid, entry.manifest, catalog), ...drawRegisteredText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
+    ...pluginDirectoryMarks(entry.manifest.plugin_uuid, entry.manifest, catalog), ...drawPluginText(entry.manifest, resolve => projectDirectoryWords(entry.manifest, resolve)) }));
 }
 
 /** The partition's current declarations, including installed plugins that have no bundle in the shell. */
@@ -85,10 +85,10 @@ export function effectivePageDirectory(projectId: string | undefined, home?: str
     const builtin = buildRegistration(manifest);
     const record = installations.get(manifest.plugin_uuid)?.record;
     const reader = effectiveManifestText(manifest)
-      ?? (builtin ? registeredBuiltinText(builtin.manifest) : record && packages?.installedDeclaration(record)?.localePacks)
+      ?? (builtin ? pluginPackageText(builtin.manifest) : record && packages?.installedDeclaration(record)?.localePacks)
       ?? null;
     const words = builtin
-      ? drawRegisteredText(builtin.manifest, resolve => projectDirectoryWords(manifest, resolve))
+      ? drawPluginText(builtin.manifest, resolve => projectDirectoryWords(manifest, resolve))
       : projectDirectoryWords(manifest, directoryWordResolver(reader));
     return { plugin_id: manifest.plugin_uuid,
       ...(isPersonalScopePackage(manifest) ? { home: true as const } : {}), ...words };
@@ -128,7 +128,7 @@ export function keptPluginDeclarations(home: string): (pluginId: string) => { re
     const shipped = shippedDeclaration(entry);
     const release = !shipped && entry?.record && entry.manifest ? packages.installedDeclaration(entry.record) : undefined;
     const manifest = shipped ? entry?.manifest : release?.manifest;
-    return manifest && { manifest, text: release?.localePacks ?? registeredBuiltinText(manifest) };
+    return manifest && { manifest, text: release?.localePacks ?? pluginPackageText(manifest) };
   };
 }
 

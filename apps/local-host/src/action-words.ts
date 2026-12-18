@@ -4,9 +4,11 @@ import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/function
 import { sceneConfigurationActions, type ActionView, type ActionSceneDefinition, type ActionSceneDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { providerTextOwner, resolveManifestText, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { actionProviderReaders, manifestWordResolver, registeredBuiltinText, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
+import { actionProviderReaders, manifestWordResolver, resolveActionProviderTitle, workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 import { SYSTEM_LIBRARY_WORDS } from "./system-action-words.js";
-import { shippedParts } from "./plugin-registry.js";
+import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
+import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { activeLocale, currentLocale } from "./web-locale.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { ActionCallRecord } from "./action-call-log.js";
@@ -16,8 +18,9 @@ export type ActionLocaleReaders = Pick<ReadonlyMap<string, PluginTextReader | nu
 };
 
 /** A consumer supplies the labels for its configurable targets and its default judgment.
- * Match the declaration's own identities. Never parse its title, version or instructions. */
-function sceneLabels(project: ActionLocaleReaders | undefined) {
+ * Match the declaration's own identities. Never parse its title, version or instructions. The declarations are the platform's parts and
+ * the Home's installations, the same for every plugin, and the project's running releases over them. */
+function sceneLabels(project: ActionLocaleReaders | undefined, home: string | undefined) {
   type Operation = keyof ReturnType<typeof sceneConfigurationActions>;
   const configuration = new Map<string, { owner: string; scene: ActionSceneDefinition; op: Operation }>();
   const rules = new Map<string, { owner: string; declaration: ActionSceneDefaultRule } | null>();
@@ -38,7 +41,8 @@ function sceneLabels(project: ActionLocaleReaders | undefined) {
       }
     }
   };
-  for (const { manifest } of shippedParts()) {
+  const declared = [...HOST_SURFACE_REGISTRATIONS.map(({ manifest }) => manifest), ...installedPluginDeclarations(home).flatMap(({ manifest }) => manifest ? [manifest] : [])];
+  for (const manifest of declared) {
     if (project?.get(manifest.plugin_uuid) === undefined) remember(manifest);
   }
   for (const manifest of project?.scenes ?? []) remember(manifest);
@@ -88,13 +92,8 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
       if (kind === "system") {
         reader = workbenchPlatformText;
       } else if (kind === "plugin" && plugin_id) {
-        // Host-built Runtime definitions use their Manifest ID as provider ID; installed packages read from project/Home release packs.
-        const manifest = provider_id === plugin_id
-          ? shippedParts().find(entry => entry.manifest.plugin_uuid === plugin_id)?.manifest
-          : undefined;
-        reader = manifest
-          ? registeredBuiltinText(manifest)
-          : options.projectReaders?.get(plugin_id) ?? readerForOwner(plugin_id);
+        // The project's running release first, then the package the plugin's installation runs, the same for every plugin.
+        reader = readerForOwner(plugin_id);
       }
       readers.set(identity, reader);
     }
@@ -109,7 +108,7 @@ export function resolveActionLibraryWords<T extends Omit<ActionView, "availabili
     if (description) descriptions.set(view, resolveManifestText(owner, view.action.description, description, resolve));
     const rule = ruleFunctionKey({ provider_id, capability_id: view.capability_id });
     if (view.capability_id.startsWith("scenes.") || (rule && !title)) {
-      const scene = (sceneFor ??= sceneLabels(options.projectReaders))(view, rule);
+      const scene = (sceneFor ??= sceneLabels(options.projectReaders, options.homeDirectory ?? options.host?.shelf?.homeDirectory ?? scopedMolisWorkHome()))(view, rule);
       const source = scene && readerForOwner(scene.owner);
       if (scene && source) {
         const lookup = manifestWordResolver(source, locale);

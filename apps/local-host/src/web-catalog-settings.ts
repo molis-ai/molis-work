@@ -21,7 +21,6 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { capabilitiesView } from "./web-capabilities.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedPluginDeclarations } from "./effective-plugin-manifests.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
 import { runningInstallationMatches } from "./installed-stage-identity.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
@@ -45,7 +44,7 @@ import { connectorSettingsView } from "./web-connector-settings.js";
 import { webSearchSettingsView } from "./web-search-http.js";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { pluginTextForOwner } from "@molis-ai/molis-work-ui-host";
-import { projectTextPacks, manifestWordResolver, registeredBuiltinText, registeredInstallationText } from "./ui-text-provider.js";
+import { declarationText, installationText, projectTextPacks, manifestWordResolver } from "./ui-text-provider.js";
 import { activeLocale, currentLocale, inLanguagePreview, readText } from "./web-locale.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import type { LocalWebComposition } from "./web-composition.js";
@@ -323,9 +322,7 @@ async function runningSettingsPlugins(store: LocalProjectDatabase, projectId: st
       if (!shownInProject(record.plugin_id, scope)) continue;
       registered.add(record.install_id);
       const release = hasStoredPackage(record) ? installedHost?.releaseFor(record.plugin_id) : undefined;
-      const localePacks = hasStoredPackage(record)
-        ? release?.packaged.localePacks ?? null
-        : registeredInstallationText(record);
+      const localePacks = installationText(record);
       const hasClient = Boolean(release?.packaged.code?.clientSha256);
       register(manifest, scope, record, platform, () => platform.runtime.get(record.install_id), localePacks, hasClient);
     }
@@ -486,7 +483,6 @@ async function findInactiveSettingsPlugin(
   slug: string,
 ): Promise<InactiveSettingsPlugin | null> {
   const locale = activeLocale() ?? currentLocale();
-  const packages = new PluginPackageStore(homeDirectory);
   const declarations = installedPluginDeclarations(homeDirectory);
   const projectParticipation = contextProject ? await composition.withCatalog({ homeDirectory }, catalog => {
     const shown = new Set(catalog.projectPluginMembershipWithRevision(contextProject.project_id).plugins);
@@ -501,11 +497,7 @@ async function findInactiveSettingsPlugin(
     const { manifest } = entry;
     const isHomeScoped = manifest.runtime?.scope === "home";
     if (!isHomeScoped && !contextProject && !manifest.ui.views?.some(view => view.settings_overview)) continue;
-    let localePacks: PluginLocaleReader | null = null;
-    if (entry.record && hasStoredPackage(entry.record)) {
-      try { localePacks = packages.installedDeclaration(entry.record)?.localePacks ?? null; }
-      catch { localePacks = null; }
-    } else localePacks = registeredBuiltinText(manifest);
+    const localePacks = declarationText(entry, homeDirectory);
     const resolve = manifestWordResolver(localePacks, locale);
     const scope: "home" | "project" = isHomeScoped ? "home" : "project";
     const settingsViews = manifestSettingsViews(manifest, { resolveText: resolve });

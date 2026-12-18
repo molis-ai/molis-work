@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import * as view from "@molis-ai/molis-work-plugin-goals/page";
 
 installHostUiText();
-const text = registeredBuiltinText(goalsManifest);
+const text = pluginPackageText(goalsManifest);
 assert.ok(text);
 
 export const withGoalLocale = <T>(tag: string, draw: () => T): T => runWithLocale(tag, () => runWithRegisteredText(text, draw));

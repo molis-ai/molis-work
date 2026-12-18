@@ -44,10 +44,10 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { openTestShelfFiles, openTestShelfStore } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
-import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 
-const shelfWords = registeredBuiltinText(shelfManifest);
+const shelfWords = pluginPackageText(shelfManifest);
 assert.ok(shelfWords);
 const drawShelf = <T>(draw: () => T, locale = "zh"): T => runWithLocale(locale, () => runWithRegisteredText(shelfWords, draw));
 const renderShelfWorkbench = (view: ShelfListModel) => drawShelf(() => drawShelfWorkbench(view));

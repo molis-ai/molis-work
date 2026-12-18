@@ -19,7 +19,7 @@ import { raisePluginWithdrawnNotices } from "./assistant/assistant-plugin-notice
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { hostLog } from "./host-log.js";
 import { pluginChanged } from "./plugin-manifest-changes.js";
-import { directoryWordResolver, registeredInstallationText } from "./ui-text-provider.js";
+import { directoryWordResolver, installationText } from "./ui-text-provider.js";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { PREINSTALLED_LIST, type PreinstalledDeclaration } from "./preinstalled-packages.js";
@@ -106,7 +106,7 @@ export function ensurePreinstalled(target: PreinstallTarget, changed?: { marked(
       else if (step.kind === "withdrawn") {
         // The `{plugin}` slot: the plugin's own name, from the Manifest it was installed with, in its words where they can still be read.
         const manifest = readInstalledManifest(target.db, step.record);
-        withdrawn.push({ plugin_id: pluginId, plugin: manifest ? pluginNameWords(manifest, directoryWordResolver(home ? registeredInstallationText(step.record, home) : null)).name : pluginId });
+        withdrawn.push({ plugin_id: pluginId, plugin: manifest ? pluginNameWords(manifest, directoryWordResolver(home ? installationText(step.record, home) : null)).name : pluginId });
       }
     } catch (error) {
       hostLog.warn("plugins", "preinstall_failed", error, { plugin_id: pluginId, step: step.kind });

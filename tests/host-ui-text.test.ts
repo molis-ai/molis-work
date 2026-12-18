@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiPageContribution, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
-import { PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_PLUGIN_REGISTRATIONS, pluginPackageText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, definitionOrigin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -30,7 +30,7 @@ const PROBE = "workbench";
 test("the Host can read every declared language from the build and never lends it to a different declaration", () => {
   for (const { manifest } of PLATFORM_PLUGIN_REGISTRATIONS) {
     if (!manifest.ui.locales) continue;
-    const reader = registeredBuiltinText(manifest);
+    const reader = pluginPackageText(manifest);
     assert.ok(reader, manifest.plugin_uuid);
     for (const tag of manifest.ui.locales.available) {
       const words = reader.pack(tag);
@@ -38,7 +38,7 @@ test("the Host can read every declared language from the build and never lends i
       assert.equal(words.locale, tag);
       assert.equal(words.owner, manifest.plugin_uuid);
     }
-    assert.equal(registeredBuiltinText({ ...manifest, name: manifest.name + " (replacement)" }), null);
+    assert.equal(pluginPackageText({ ...manifest, name: manifest.name + " (replacement)" }), null);
   }
 });
 

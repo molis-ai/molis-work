@@ -5,7 +5,7 @@ import { resolveHomeDirectory, scopedMolisWorkHome } from "@molis-ai/molis-work-
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
 import { pluginChanged } from "./plugin-manifest-changes.js";
 import { installedManifestMatches, runningInstallationMatches } from "./installed-stage-identity.js";
-import { hasStoredPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
+import { hasPackage, hasStoredPackage, isAvailableInstallState, isPersonalScopePackage } from "./installed-release.js";
 import { heldPermissions } from "./plugin-callers.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
@@ -294,14 +294,18 @@ export function supervisedPluginManifests(supervisor: PluginSupervisor, runtime:
   };
 }
 
-/** An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`) or its verified stored package when cold. */
+/**
+ * An effective Manifest's own language files, from the live release that declared it (`effectivePluginManifests`) or, when cold, the
+ * package its installation runs, the same for every plugin. A listed Manifest is shared by every Home, so its installation is read in the
+ * Home asked about, never remembered across Homes.
+ */
 export function effectiveManifestText(manifest: PluginManifest, home?: string): PluginTextReader | null {
   for (const view of views.keys()) {
     const reader = view.alive() ? view.text?.(manifest) : null;
     if (reader) return reader;
   }
   const source = installedManifestSources.get(manifest);
-  if (source && hasStoredPackage(source.record)) {
+  if (source && hasPackage(source.record)) {
     try {
       return new PluginPackageStore(source.home).installedDeclaration(source.record)?.localePacks ?? null;
     } catch {
@@ -309,9 +313,9 @@ export function effectiveManifestText(manifest: PluginManifest, home?: string): 
     }
   }
   const resolvedHome = home ?? scopedMolisWorkHome();
-  if (resolvedHome && !isFrozenRegisteredManifest(manifest)) {
+  if (resolvedHome) {
     const entry = installedPluginDeclaration(resolvedHome, manifest.plugin_uuid);
-    if (entry?.source === "installed" && entry.record && hasStoredPackage(entry.record)
+    if (entry?.source === "installed" && entry.record && hasPackage(entry.record)
       && isAvailableInstallState(entry.record) && installedManifestMatches(entry.record, manifest)) {
       try {
         return new PluginPackageStore(resolvedHome).installedDeclaration(entry.record)?.localePacks ?? null;

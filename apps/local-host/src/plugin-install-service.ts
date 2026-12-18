@@ -3,9 +3,7 @@ import { installedAuthPins } from "./connectors/install-auth.js";
 import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
-import { buildRegistration } from './plugin-registry.js';
-import { preinstalledIcons } from './preinstalled-packages.js';
-import { directoryWordResolver, manifestWordResolver, registeredInstallationText } from './ui-text-provider.js';
+import { directoryWordResolver, manifestWordResolver } from './ui-text-provider.js';
 import { activeLocale } from './web-locale.js';
 /** A preview binds the package bytes to the person, project and installation they reviewed. */
 import { randomUUID } from 'node:crypto';
@@ -18,7 +16,7 @@ import type { PluginInstallConfirmInput, PluginInstallPreviewInput } from './plu
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, inspectPluginHomeSchema, pluginPackageDigest, parsePluginPackage, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
 import { describeSqliteSchema, listSqliteObjects, openHomeSqliteFile } from '@molis-ai/molis-work-storage';
-import { hasStoredPackage, isPendingUninstall, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
+import { hasPackage, isPendingUninstall, type InstalledPackageRepair, type InstalledRelease } from './installed-release.js';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
 import { agentPromptInstallPreviews, type AgentPromptInstallPreview } from './agent-prompt-install-preview.js';
@@ -488,18 +486,15 @@ export class PluginInstallService {
   }
 
   /**
-   * An installed code package's package is read again for each listing, the one way (`installedPackage`), so one that can no longer be read
-   * (`plugin.package_invalid`, `plugin.package_missing`) or that the release no longer ships (`plugin.package_withdrawn`) is shown with that
-   * recovery code instead of its permissions.
+   * Every installation's package is read again for each listing, the one way (`installedPackage`), preinstalled or installed by a person:
+   * its words and icons are the package's, and one that can no longer be read (`plugin.package_invalid`, `plugin.package_missing`) or that
+   * the release no longer ships (`plugin.package_withdrawn`) is shown with that recovery code instead of its permissions.
    */
   private views(entries: InstalledPluginEntry[], locale?: string): PluginInstalledView[] {
     const targetLocale = locale ?? activeLocale();
     return installedPluginViews(entries.map(entry => {
       const { record, manifest } = entry;
-      if (!hasStoredPackage(record)) {
-        const build = manifest && buildRegistration(manifest);
-        return { ...entry, localePacks: registeredInstallationText(record), iconDataUris: build ? preinstalledIcons(build) : undefined };
-      }
+      if (!hasPackage(record)) return entry;
       try {
         const { localePacks, iconDataUris } = this.ports.packages.installed(record).packaged;
         return { ...entry, localePacks, iconDataUris };

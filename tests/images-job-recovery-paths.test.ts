@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openHomePluginStore, openProjectVersionStores, registeredBuiltinText, startPartitionPluginInstance } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore, openProjectVersionStores, pluginPackageText, startPartitionPluginInstance } from "@molis-ai/molis-work-app-local-host";
 import { createImagesPlugin, imagesActions as actions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_PNG, imageRuntimeFixture, imageTerminal } from "./fixtures/images-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -16,7 +16,7 @@ async function recoverInAnotherInstance(f: Awaited<ReturnType<typeof imageRuntim
   try {
     const next = await startPartitionPluginInstance({
       homeDirectory: f.home, projectId, actorId: LOCAL_PERSON_ACTOR_ID, store, ...openProjectVersionStores(store), actions: actionsPort,
-    }, scope, [{ ...preinstalledEntry(installs.db, createImagesPlugin()), localePacks: () => registeredBuiltinText(imagesManifest) }], installs.db);
+    }, scope, [{ ...preinstalledEntry(installs.db, createImagesPlugin()), localePacks: () => pluginPackageText(imagesManifest) }], installs.db);
     try {
       return await actionsPort.client.invoke(f.caller(), actions.get, { id });
     } finally { await next.stop(); }

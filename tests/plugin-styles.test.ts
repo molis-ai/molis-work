@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import nodeTest from "node:test";
-import { createLocalWebAssets, htmlLang, readText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets, htmlLang, readText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import {
   pluginFrameServedStylesheet,
   pluginOnDemandStylesheet,
@@ -189,7 +189,7 @@ test("RAC-765 the diff view's classes belong to the host page, so the Diff plugi
 // belong inside Coding's own scoped sheet (coding.css); .tok-keyword names no plugin so it stays in the shared sheet.
 const CODING_OWN_MARKER = "[data-coding-method-list]";
 const CODING_SHARED_MARKERS = [".tok-keyword"] as const;
-const codingSettingsHtml = () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, () => renderCodingSettings({
+const codingSettingsHtml = () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => renderCodingSettings({
   settings: { project: { project_id: "sample", name: "Sample", href: "/projects/sample/" }, projects: [], runtimes: [] },
 }));
 

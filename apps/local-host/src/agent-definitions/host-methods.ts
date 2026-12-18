@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SHELF_PLUGIN_ID, shelfManifest, shelfMethods } from "@molis-ai/molis-work-module-shelf/surface";
-import { registeredBuiltinText } from "../ui-text-provider.js";
+import { platformSurfaceText } from "../ui-text-provider.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { skillDisplayWords, type SkillDisplayWords } from "./skill-display-words.js";
 
@@ -57,11 +57,11 @@ export const HOST_METHOD_OWNERS: readonly HostMethodOwner[] = [
   { owner_id: ASSISTANT_PLUGIN_ID, title: locale => readWorkbenchText("workbench.agent-assistant-role.assistant.name", locale), methods: ASSISTANT_METHODS,
     display: (method, locale) => ({ ...method, ...assistantMethodWords(method.skill_id, locale) }) },
   { owner_id: SHELF_PLUGIN_ID, title: locale => skillOwnerName(locale), methods: shelfMethods,
-    display: (method, locale) => skillDisplayWords(method, registeredBuiltinText(shelfManifest), locale) },
+    display: (method, locale) => skillDisplayWords(method, platformSurfaceText(shelfManifest), locale) },
 ];
 
 function skillOwnerName(locale: string | null): string {
-  const reader = registeredBuiltinText(shelfManifest), text = shelfManifest.name_text, key = text && "key" in text ? text.key : undefined;
+  const reader = platformSurfaceText(shelfManifest), text = shelfManifest.name_text, key = text && "key" in text ? text.key : undefined;
   const message = key ? (locale ? reader?.pack(locale) : null)?.messages[key] ?? reader?.pack(reader.default)?.messages[key] : undefined;
   return typeof message === "string" ? message : shelfManifest.name;
 }

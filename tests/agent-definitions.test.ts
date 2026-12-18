@@ -30,7 +30,7 @@ import { AgentHost, AgentReviewQueue, WORK_POLICIES, createPrologueNodeAdapter, 
 import { readFileSync } from "node:fs";
 import {
   AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, installHostUiText,
-  pluginAgentRegistration, registeredBuiltinText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
+  pluginAgentRegistration, pluginPackageText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { bindActionClient, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -529,7 +529,7 @@ test("an internal role prompt refuses edits, and English display words cover all
 });
 
 test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", async t => {
-  const reader = registeredBuiltinText(shelfManifest);
+  const reader = pluginPackageText(shelfManifest);
   assert.ok(reader, "Shelf built-in locale packs are registered");
   const registration = pluginAgentRegistration(createShelfPart());
   assert.ok(registration);

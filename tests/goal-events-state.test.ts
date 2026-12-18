@@ -13,7 +13,7 @@ import type { GoalEventTypeDefinitionInput } from "@molis-ai/molis-work-plugin-g
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 import { readFileSync } from "node:fs";
 import { goalsManifest, mergeGoalHistoryItems } from "@molis-ai/molis-work-plugin-goals";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 
 const packMessages = (locale: string): Record<string, string> =>
   (JSON.parse(readFileSync(join(import.meta.dirname, `../plugins/native/goals/locales/${locale}.json`), "utf8")) as { messages: Record<string, string> }).messages;
@@ -817,7 +817,7 @@ test("complete then cancel then resume stays consistent; invalid kind has no wri
 test("plugins-10 Goals' own records keep no sentence of Goals': they are named when read, in the reader's language, and its refusals name their words", () => {
   installHostUiText();
   const data = fixture();
-  const words = registeredBuiltinText(goalsManifest);
+  const words = pluginPackageText(goalsManifest);
   assert.ok(words);
   const read = <T>(locale: string, operation: () => T): T => runWithLocale(locale, () => runWithRegisteredText(words, operation));
   try {

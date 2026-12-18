@@ -6,7 +6,7 @@ import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import type { PageActionRequest } from "./plugin-page-actions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { registeredBuiltinText } from "./ui-text-provider.js";
+import { platformSurfaceText } from "./ui-text-provider.js";
 
 /**
  * Registers the Plugin Studio platform surface (`plugin-builder`) in `pluginPagesFor(home)` on first page open
@@ -27,7 +27,7 @@ export function ensurePluginStudioPageActivation(homeDirectory: string, localHos
     install_id: PLUGIN_STUDIO_INSTALL_ID,
     installation_generation: randomUUID(),
   };
-  const reader = registeredBuiltinText(builderManifest);
+  const reader = platformSurfaceText(builderManifest);
   const withdrawText = reader ? registerPluginText(reader, { activation: instance, t: true }) : undefined;
   const invoke = async (request: PageActionRequest): Promise<unknown> => {
     assertRunning();

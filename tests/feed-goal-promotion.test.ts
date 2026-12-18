@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { formatMessage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, MolisWorkLocalHost, registeredBuiltinText } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
 import { createFeedItemHandlers, feedGoalsThroughDirectory, feedItemActions, feedManifest, feedQueryActions, promoteFeedItemToGoal, type FeedGoalPromotionGoals } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";
@@ -80,7 +80,7 @@ test("promotion saves the requesting caller's language and preserves source text
       assert.equal(item.title, row.title);
       assert.ok(goal.title.includes(row.title));
       assert.equal(receipt.state, row.person ? "confirmed" : "proposed");
-      const messages = registeredBuiltinText(feedManifest)?.pack(row.locale)?.messages;
+      const messages = pluginPackageText(feedManifest)?.pack(row.locale)?.messages;
       assert.ok(messages);
       const template = messages["feed.promotion.title"];
       assert.ok(typeof template === "string");

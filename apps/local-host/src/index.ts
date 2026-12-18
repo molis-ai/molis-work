@@ -484,7 +484,7 @@ export {cliAccountUncertain,connectResidentAccount,type ResidentAccountConnectio
 
 export { WebSessions, webPageToken, withWebSessionRequest } from "./web-sessions.js";
 export { handlePageLocales } from "./web-ui-locales.js";
-export { registeredBuiltinText } from "./ui-text-provider.js";
+export { pluginPackageText } from "./ui-text-provider.js";
 
 export { currentNamedSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-round-skills.js";
 export { SkillCatalog, type CatalogSkill, type SkillCatalogPorts } from "./agent-definitions/skill-catalog.js";

@@ -21,7 +21,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { installHostUiText, LocalProjectDatabase, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalProjectDatabase, pluginPackageText, runWithLocale, runWithRegisteredText, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_SAVE_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { buildFeedReaderUiModel, buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
@@ -34,7 +34,7 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 function drawFeed(request: { surface: "workbench" | "source-workbench"; model: FeedUiModel }
   | { surface: "persisted-detail"; model: PersistedFeedDetailModel }, locale: "zh" | "en" | "ja" = "zh"): string {
   installHostUiText();
-  const words = registeredBuiltinText(feedManifest);
+  const words = pluginPackageText(feedManifest);
   assert.ok(words);
   return runWithLocale(locale, () => runWithRegisteredText(words, () => {
     if (request.surface === "persisted-detail") return renderPersistedFeedItemDetail(request.model);
@@ -594,7 +594,7 @@ test("Feed draws only what its model holds: an inbox-bound entry keeps the stage
 
 test("Missing page data gives Feed's own explanation to the browser in each language", () => {
   installHostUiText();
-  const words = registeredBuiltinText(feedManifest);
+  const words = pluginPackageText(feedManifest);
   assert.ok(words);
   for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => runWithRegisteredText(words, () => {
     const read = pageText(locale, "feed");

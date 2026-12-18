@@ -5,7 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { hostTextProblems, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { hostTextProblems, pluginPackageText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { t as uiText, say, activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript } from "./fixtures/page-text.js";
@@ -693,7 +693,7 @@ test("FSS-36 RAC-2686 moved words retain the actual Goals reader on the Host and
   let browser: ChromeHarness | null = null;
   t.after(async () => { try { await browser?.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
   browser = await ChromeHarness.start(directory, { executable }); assert.ok(browser);
-  const page = await browser.page(), owner = registeredBuiltinText(goalsManifest);
+  const page = await browser.page(), owner = pluginPackageText(goalsManifest);
   assert.ok(owner);
   for (const locale of ["zh", "en"] as const) {
     const cases = examples(locale), expected = cases.map(sample => sample.expected);

@@ -78,6 +78,21 @@ export function installedPackage(record: Pick<PluginInstanceRecord, 'plugin_id' 
   return new PluginPackageStore(options.home).load(record.plugin_id, record.package_digest);
 }
 
+/**
+ * The Manifest and words of the package an installation runs, found the one way (`installedPackage`) and read without starting it: none
+ * when the package cannot be read or no longer declares the row's Manifest. Without a Home only the application's folder is read.
+ */
+export function installedDeclaration(record: StoredPackageIdentity, options: { readonly home?: string } = {}): Pick<KeptPackage, 'manifest' | 'localePacks'> | undefined {
+  if (options.home !== undefined) return new PluginPackageStore(options.home).installedDeclaration(record);
+  const entry = preinstalledEntryOf(record);
+  return entry && listedDeclaration(entry);
+}
+
+/** A listed package's declaration, for a row `preinstalledEntryOf` matched to it (UUID, package digest and Manifest digest). */
+function listedDeclaration(entry: NonNullable<ReturnType<typeof preinstalledEntryOf>>): Pick<KeptPackage, 'manifest' | 'localePacks'> {
+  return { manifest: entry.manifest, localePacks: preinstalledRelease(entry).packaged.localePacks ?? null };
+}
+
 /** One UUID owns a directory. Its installation row selects the approved bytes.
  * The previous bytes stay readable until the replacement has finished or rolled back. */
 const pending = new Map<string, Promise<void>>();
@@ -206,10 +221,7 @@ export class PluginPackageStore {
   installedDeclaration(record: StoredPackageIdentity): Pick<KeptPackage, 'manifest' | 'localePacks'> | undefined {
     if (!record.package_digest) return;
     const entry = preinstalledEntryOf(record);
-    if (entry) {
-      const { manifest, localePacks } = preinstalledRelease(entry).packaged;
-      return pluginManifestDigest(manifest) === record.manifest_digest ? { manifest, localePacks: localePacks ?? null } : undefined;
-    }
+    if (entry) return listedDeclaration(entry);
     try {
       const { pkg } = this.read(record.plugin_id, record.package_digest, false);
       if (pluginManifestDigest(pkg.manifest) === record.manifest_digest) return { manifest: pkg.manifest, localePacks: pkg.localePacks };

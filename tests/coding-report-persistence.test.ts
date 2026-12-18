@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, registeredBuiltinText, runWithLocale, runWithRegisteredText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginPackageText, runWithLocale, runWithRegisteredText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { reportHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
 import { CODING_REPORT_TYPE, codingManifest, codingReportPreview } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, agentTextMaterialContent, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -15,7 +15,7 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 
 function shownReport(body: { report: Parameters<typeof reportHtml>[0] }) {
   assert.ok(!("html" in body));
-  return runWithLocale("zh", () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, () => reportHtml(body.report)));
+  return runWithLocale("zh", () => runWithRegisteredText(pluginPackageText(codingManifest)!, () => reportHtml(body.report)));
 }
 
 // specs/ai-interaction-experience AC-09 (Coding's report): the report opens from its fixed versions, with or without a runtime.

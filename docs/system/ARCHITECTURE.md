@@ -105,7 +105,7 @@ Server Plugin 是 Team 决定安装的能力，可以有自己的私有 Store �
 
 ## 7. UI 嵌入
 
-插件把视图声明到工作台的固定位置（slot：`navigator`、`stage`、`settings`、`island`、`side`，即目录、主区、设置、浮层、侧栏），不出自己的整页。Plugin 可以向 UI Host 声明视图、命令、Inspector、Slot 和 Embed；被嵌入的 Plugin 必须显式开放 Slot 和接受的 Contribution Contract。宿主控制位置、生命周期、权限和错误隔离，被嵌入内容不能直接读宿主 Store 或内部组件。
+插件把视图声明到工作台的固定位置（slot：`navigator`、`stage`、`settings`、`island`、`side`，即导航、主区、设置、个人区入口、侧栏）。Local Host 只为页面提供可序列化数据。浏览器在每个位置独立的 `srcdoc` 隔离框内按需加载该插件的客户端和样式，弹层由所属页面在框内打开。Plugin 可以向 UI Host 声明视图、命令、Inspector、Slot 和 Embed；被嵌入的 Plugin 必须显式开放 Slot 和接受的 Contribution Contract。宿主控制位置、生命周期、权限和错误隔离，被嵌入内容不能直接读宿主 Store 或内部组件。
 
 AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和视觉基础迁入 Workbench / UI Host / Design System。Cutover 已将各产品页面迁入对应插件，并将跨产品 UI 组合归 Workbench；当前实现与边界见 [`UI-PLATFORM.md`](../platform/UI-PLATFORM.md)。
 

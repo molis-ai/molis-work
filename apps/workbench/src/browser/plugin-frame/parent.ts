@@ -1,6 +1,6 @@
 import { toastFailure } from "../failure-toast.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { PLUGIN_ROUTE_OWNER_HEADER, UI_ITEM_TITLE_LIMIT, type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
@@ -22,7 +22,7 @@ import { frameRequests } from "./fetch.js";
 import { frameDocument, framePage } from "./document.js";
 import { frameTerminal } from "./terminal.js";
 import { handoffPageFiles, nativeFileInvoke } from "./native-files.js";
-import { readFrameData, readPageDocument } from "./view.js";
+import { readFrameData, replyPageData } from "./view.js";
 import { copyFromPage } from "./clipboard.js";
 import { frameAssistantContext, writeFrameStorage } from "./frame-writes.js";
 import { frameContext } from "./context.js";
@@ -49,25 +49,6 @@ import { pageComposerSourcePicker } from "./composer-source-picker.js";
 import { pageToolbarActions } from "./toolbar-actions.js";
 
 const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
-
-function hasShellSessionMeta(html: string): boolean {
-  return new DOMParser().parseFromString(html, "text/html").querySelector('meta[name="molis-work-page-session"]') !== null;
-}
-
-/** Extract only this plugin's own embedded document from a shell page response, never shell credentials or sibling surfaces. */
-function extractOwnPluginDocument(shellHtml: string, surfaceId: string): string | null {
-  const parsed = new DOMParser().parseFromString(shellHtml, "text/html");
-  const escaped = CSS.escape(surfaceId);
-  const script = parsed.querySelector(`[data-work-surface="${escaped}"] > script[data-plugin-document]`)?.textContent;
-  if (script) {
-    try {
-      const decoded: unknown = JSON.parse(script);
-      if (typeof decoded === "string" && !hasShellSessionMeta(decoded)) return decoded;
-    } catch { return null; }
-  }
-  const srcdoc = parsed.querySelector(`iframe[data-plugin-frame="${escaped}"]`)?.getAttribute("srcdoc");
-  return typeof srcdoc === "string" && srcdoc.length > 0 && !hasShellSessionMeta(srcdoc) ? srcdoc : null;
-}
 
 function stored(prefix: string): FrameConfig["storage"] {
   const storage: FrameConfig["storage"] = { localStorage: {}, sessionStorage: {} };
@@ -404,7 +385,7 @@ function bindFrameDocument(frame: HTMLIFrameElement, scope: FrameScope, document
 
 async function openFrameGrant(root: HTMLElement, pack: Pick<FramePack, "plugin_id" | "view_id" | "projection" | "authorization">, scope: FrameScope, route: (path: string) => string,
   mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount | null, leaving: () => Extract<FrameUp, {type: "on-closing"}>["action"]) {
-  const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } & Pick<FramePack, "pageRoutes" | "fragmentRoutes"> }>(
+  const projected = pack.projection ? await molisWorkRequest<{ authorization: NonNullable<FramePack["authorization"]>; page: { mode: string; plugin_id: string } & Pick<FramePack, "pageRoutes"> }>(
     pack.projection, { control: true, headers: { accept: "application/json" }, signal: scope.signal }) : null;
   if (pack.projection && (!projected?.authorization?.page_id || !projected.authorization.storage_scope
     || projected.page?.mode !== "code" || projected.page.plugin_id !== pack.plugin_id)) throw new Error("Invalid installed view");
@@ -499,7 +480,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const { grant, page } = staticFrame
     ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
     : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
-  const pageRoutes = page?.pageRoutes ?? pack.pageRoutes, fragmentRoutes = page?.fragmentRoutes ?? pack.fragmentRoutes;
+  const pageRoutes = page?.pageRoutes ?? pack.pageRoutes;
   const content = framePage(root);
   const clientModule = staticFrame ? undefined : content?.module
     ? new URL("/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js", location.origin).href
@@ -544,12 +525,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   });
   scope.own(transition.page(root, flush, () => scope.dispose(), () => { draftsPrepared = false; flushes.clear(); port.postMessage({type: "draft-resume"}); }));
   scope.own(() => { for (const pending of flushes.values()) pending.reject(new Error("View closed")); flushes.clear(); });
-  const documentReads = new Map<number, AbortController>();
-  const cancelDocuments = () => { for (const controller of documentReads.values()) controller.abort(); documentReads.clear(); };
-  scope.own(cancelDocuments);
-  const fragmentReads = new Map<number, AbortController>();
-  const cancelFragments = () => { for (const controller of fragmentReads.values()) controller.abort(); fragmentReads.clear(); };
-  scope.own(cancelFragments);
+  const pageReads = new Map<number, AbortController>();
+  const cancelPageReads = () => { for (const controller of pageReads.values()) controller.abort(); pageReads.clear(); };
+  scope.own(cancelPageReads);
   let navigatedOwn = false;
   const ownLocalPath = () => {
     if (slot || root.closest("[data-surface-host]")) return "";
@@ -698,8 +676,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       if (pack.plugin_id === "system.shelf" && settingsSlot) window.dispatchEvent(new CustomEvent("molis:shelf-refresh"));
       return;
     }
-    if (message.type === "document-cancel") { documentReads.get(message.id)?.abort(); documentReads.delete(message.id); return; }
-    if (message.type === "page-fragment-cancel") { fragmentReads.get(message.id)?.abort(); fragmentReads.delete(message.id); return; }
+    if (message.type === "page-data-cancel") { pageReads.get(message.id)?.abort(); pageReads.delete(message.id); return; }
     if (message.type === "frame-assets-list" || message.type === "frame-assets-resolve" || message.type === "frame-assets-drag" || message.type === "frame-assets-read-block" || message.type === "frame-assets-cancel") {
       void frameAssetsConsumer(message);
       return;
@@ -825,75 +802,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       else history.replaceState(history.state, "", dest);
       return;
     }
-    if (message.type === "read-page-fragment") {
-      const id = message.id;
-      if (!Number.isSafeInteger(id) || id <= 0 || fragmentReads.has(id)) return;
-      const fragmentTarget = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), fragmentRoutes) : null;
-      const pageTarget = !fragmentTarget && typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pageRoutes) : null;
-      const target = fragmentTarget ?? pageTarget;
-      if (!target) {
-        if (scope.alive) port.postMessage({ type: "page-fragment-result", id, error: "View unavailable" } satisfies FrameDown);
-        return;
-      }
-      const controller = new AbortController();
-      fragmentReads.set(id, controller);
-      void (async () => {
-        try {
-          const signal = AbortSignal.any([scope.signal, controller.signal]);
-          await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
-          scope.assertCurrent(signal);
-          const response = await molisWorkRequest<Response>(target.pathname + target.search, { as: "response", scope, signal });
-          // C-10: a declared path can also match another owner's route. Only the responding A2 handler identifies the owner.
-          if (response.redirected || response.headers.get(PLUGIN_ROUTE_OWNER_HEADER) !== pack.plugin_id) {
-            await response.body?.cancel();
-            throw new Error("View unavailable");
-          }
-          const rawText = await response.text();
-          let body: unknown = null;
-          if (!response.ok) { try { body = rawText ? JSON.parse(rawText) : null; } catch { body = null; } }
-          await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
-          scope.assertCurrent(signal);
-          let ok = response.ok;
-          let status = response.status;
-          let text = rawText;
-          if (pageTarget) {
-            if (response.ok) {
-              const extracted = extractOwnPluginDocument(rawText, pack.id);
-              if (extracted === null) {
-                ok = false;
-                status = 404;
-                text = "";
-                body = null;
-              } else {
-                text = extracted;
-              }
-            } else {
-              text = "";
-            }
-          } else if (hasShellSessionMeta(rawText)) {
-            ok = false;
-            status = 403;
-            text = "";
-            body = null;
-          }
-          if (scope.alive && !controller.signal.aborted) {
-            port.postMessage({ type: "page-fragment-result", id, result: { ok, status, text, body } } satisfies FrameDown);
-          }
-        } catch (error) {
-          if (scope.alive && !controller.signal.aborted) {
-            port.postMessage({ type: "page-fragment-result", id, error: error instanceof Error ? error.message : "View unavailable" } satisfies FrameDown);
-          }
-        } finally {
-          if (fragmentReads.get(id) === controller) fragmentReads.delete(id);
-        }
-      })();
-      return;
-    }
-    if (message.type === "read-document") {
-      if (!Number.isSafeInteger(message.id) || message.id <= 0 || documentReads.has(message.id)) return;
-      const controller = new AbortController(); documentReads.set(message.id, controller);
-      void readPageDocument(port, message.id, root, route, grant.page_id, scope, project, message.object, controller.signal, message.input)
-        .finally(() => { if (documentReads.get(message.id) === controller) documentReads.delete(message.id); });
+    if (message.type === "read-page-data") {
+      if (!Number.isSafeInteger(message.id) || message.id <= 0 || pageReads.has(message.id)) return;
+      const controller = new AbortController(); pageReads.set(message.id, controller);
+      void replyPageData(port, message.id, root, route, grant.page_id, scope, project, message.object, controller.signal, message.input)
+        .finally(() => { if (pageReads.get(message.id) === controller) pageReads.delete(message.id); });
       return;
     }
     if (message.type === "copy") { void copyFromPage(port, message, interactionGate.consume); return; }

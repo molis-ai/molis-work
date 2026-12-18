@@ -12,7 +12,8 @@ import { readLocalWebJson, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson
 import { answerPluginRoute, PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
 import { projectRouteControl } from "./plugin-actions-client.js";
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
-import { readText, htmlLang } from "./web-locale.js";
+import { shelfUiContribution } from "@molis-ai/molis-work-module-shelf/surface";
+import { readText, htmlLang, runWithPluginText } from "./web-locale.js";
 import { randomUUID } from "node:crypto";
 import { requestedStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -92,7 +93,11 @@ export async function handleShelfHttp(request: IncomingMessage, response: Server
     const view = contribution?.views?.find(view => (!sideView || view.descriptor.contribution_id === sideView.contribution_id)
       && view.descriptor.surfaces?.some(surface => surface.target_slot_id === slot));
     const surface = view?.descriptor.surfaces?.find(surface => surface.target_slot_id === slot);
-    const html = view?.render && surface ? view.render({ contribution_id: view.descriptor.contribution_id, surface: surface.surface_id, model: { ...shelfViewModel(), project_id: project?.project_id ?? null, route_prefix: project ? `/projects/${encodeURIComponent(project.project_id)}` : "", view_id: side } }) : null;
+    const source = shelf.lifecycle.activeInstance?.(pluginId)?.source?.();
+    const html = source && view?.descriptor.contribution_id === shelfUiContribution.descriptor.contribution_id && surface
+      ? runWithPluginText(source.activation, () => shelfUiContribution.render({
+        contribution_id: view.descriptor.contribution_id, surface: surface.surface_id, model: shelfViewModel(),
+      })) : null;
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": csp });
     response.end(renderHomePluginPage(entry, html, null, controlToken, pageLocale(), false, sideView?.view_id, project));
     return true;
@@ -151,7 +156,7 @@ async function routeProject(segment: string, pluginId: string, projectPlugins: S
   return { ...molisWorkHostProjectReference({ databasePath: found.database_path, projectId }), display_name: found.display_name };
 }
 
-/** What Shelf's view is drawn with: the page's own escaping and language, as the workbench gives its built-in stages. */
+/** What Shelf's view is drawn with: the page's own escaping and language. */
 function shelfViewModel() {
   return { primitives: { escape: (value: unknown) => escapeHtml(String(value)), text: readText } };
 }

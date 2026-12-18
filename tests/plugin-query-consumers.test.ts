@@ -190,13 +190,12 @@ for (const phase of ["dispatch", "response"] as const) {
 // RAC-2507–2510: an unknown plugin exercises the actual owner binding rather than a catalog-specific test renderer.
 import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { StagePageModel, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, deferred } from "./fixtures/home-runtime.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 
 // Since batch 109-3 a plugin runs once in each partition, so the selected owner is its partition instance (the Home-half case left with dual instances).
-for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner and finite surfaces`, { timeout: 90_000 }, async t => {
+for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RAC-2510 stage/objects retain the selected ${selected} owner without loading a renderer`, { timeout: 90_000 }, async t => {
   const id = testPluginUuid(`com.example.stage-${selected}`), contribution = `${id}.main`, foreign = `${id}.foreign`, permission = `${selected}-stage:read`;
   const action = (suffix: string, object = false): ActionDefinition => ({ capability_id: `${id}.${suffix}`, operation: "query", action: {
     title: suffix, description: "Owned read", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [permission], subject_kinds: [],
@@ -209,7 +208,8 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
       stage_data: { action: stage.capability_id, object_action: object.capability_id }, stage_surfaces: ["workbench", "source-workbench"] },
       { view_id: "directory", slot: "navigator", title: "Owner", icon: "note", contribution_id: contribution },
       { view_id: "foreign", slot: "side", title: "Other contribution", contribution_id: foreign }] } };
-  const reads = { stage: 0, object: 0, other: 0 }, draws: UiRenderRequest[] = [], seen: Array<{ caller: ActionExecutionContext; input: unknown }> = [];
+  let rendererReads = 0;
+  const reads = { stage: 0, object: 0, other: 0 }, seen: Array<{ caller: ActionExecutionContext; input: unknown }> = [];
   let held: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
   const owner = (half: "home" | "project"): PluginDefinition => ({ manifest, async start() {
     return { actions: half === selected ? [...[stage, object].map(definition => ({ ...definition, async handle(caller: ActionExecutionContext, input: unknown) {
@@ -221,58 +221,56 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
       descriptor: { contribution_id: contribution, kind: "embedded", label: "Owner", slots: [], surfaces: [
         ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
         { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
-      ] }, render(request: UiRenderRequest) { draws.push(request); const model = request.model as StagePageModel<{ half: string; sequence: number }>;
-        assert.equal(model.data?.half, selected); return `<article data-owner-probe="${request.surface}">${model.data.half}:${model.data.sequence}</article>`; } },
+      ] }, get render(): never { rendererReads++; throw new Error("host requested a page renderer"); } },
       { descriptor: { contribution_id: foreign, kind: "embedded", label: "Foreign", slots: [], surfaces: [{ surface_id: "foreign-object", target_slot_id: "workbench.main", format: "declarative-html" }] },
-        render() { throw new Error("foreign contribution must never render"); } }] : [] };
+        get render(): never { rendererReads++; throw new Error("foreign contribution must never render"); } }] : [] };
   } });
   const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [owner(selected)] } });
   const one = await project("Owner surfaces"), base = `/projects/${one.project_id}`, path = `${base}/api/stage/${id}`;
   const page = await request(base); assert.equal(page.status, 200); const html = await page.text();
-  const expected = ["workbench", "source-workbench"];
-  assert.deepEqual(draws.map(draw => draw.surface), expected); assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
-  for (const surface of expected) {
-    const marker = `data-owner-probe=\\"${surface}\\"`;
-    assert.equal(html.split(marker).length - 1, 1, surface);
-  }
-  assert.equal(new Set(draws.map(draw => (draw.model as StagePageModel).data)).size, 1, "all surfaces use the one stage read result");
+  // A server-only fixture supplies data but cannot put pages in the shell.
+  // The signed client fixture in workbench-installed-directory.e2e exercises the browser mounts.
+  assert.deepEqual(reads, { stage: 0, object: 0, other: 0 });
+  assert.equal(rendererReads, 0);
+  assert.ok(!html.includes(`data-plugin-owner="${id}"`));
+  const opened = await request(path);
+  assert.equal(opened.status, 200);
+  assert.deepEqual((await opened.json()).page.data, { half: selected, sequence: 1, input: {} });
+  assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
   assert.equal(seen[0]!.caller.project_id, one.project_id);
-  // FULL15: exercise the actual URL producer as well as the shell's page-owner presentation fixture.
-  const direct = await request(`${base}/?openPlugin=${encodeURIComponent(id)}`);
-  assert.equal(direct.status, 200);
-  const initial = await direct.text();
-  assert.ok(initial.includes(`data-desktop-surface="${id}"`));
-  assert.ok(initial.includes(`id="shell-directory-pane" data-desktop-directory="root"`));
-  for (const requested of ["not-offered", "settings", SHELF_PLUGIN_ID]) {
+  // A fixture without a client has no openable surface or directory.
+  for (const requested of [id, "not-offered", "settings", SHELF_PLUGIN_ID]) {
     const response = await request(`${base}/?openPlugin=${requested}`), html = await response.text();
     assert.equal(response.status, 200);
     assert.ok(html.includes('id="shell-directory-pane" data-desktop-directory="root"'), `${requested} does not claim a main directory`);
   }
-  draws.length = 0; seen.length = 0;
+  seen.length = 0;
   for (const surface of ["persisted-detail", "frame-block"]) {
     const refused = await request(`${path}/objects/node%252Fone?surface=${surface}&actor_id=imposter&project_id=foreign&extra=never`);
     assert.equal(refused.status, 400, "FBR-06 undeclared identity input is refused");
     assert.partialDeepStrictEqual(await refused.json(), { code: "actions.input_invalid", text_key: "common.error.invalid" });
     const response = await request(`${path}/objects/node%252Fone?surface=${surface}`);
-    assert.equal(response.status, 200); assert.match(await response.text(), new RegExp(`data-owner-probe="${surface}"`));
+    assert.equal(response.status, 200);
     assert.deepEqual(seen.at(-1)!.input, { object_id: "node%2Fone" }); assert.equal(seen.at(-1)!.caller.actor_id, LOCAL_PERSON_ACTOR_ID);
     assert.equal(seen.at(-1)!.caller.project_id, one.project_id);
-    const model = draws.at(-1)!.model as StagePageModel;
-    assert.deepEqual(model.object, { id: "node%2Fone", surface }); assert.equal(model.request, undefined);
+    const { page } = await response.json();
+    assert.deepEqual(page.object, { id: "node%2Fone", surface });
+    assert.deepEqual(page.request, {});
+    assert.deepEqual(page.data, { half: selected, sequence: 1, input: { object_id: "node%2Fone" } });
   }
-  const before = reads.object, rendered = draws.length;
+  const before = reads.object;
   for (const suffix of ["/objects/", "/objects/a/b?surface=persisted-detail", "/objects/%GG?surface=persisted-detail", "/objects/%2F?surface=persisted-detail",
     "/objects/a", "/objects/a?surface=", "/objects/a?surface=frame-block&surface=persisted-detail", "/objects/a?surface=directory", "/objects/a?surface=foreign-object", "/objects/a?surface=unknown"]) {
     const response = await request(path + suffix); assert.notEqual(response.status, 200, suffix); await response.text();
   }
-  assert.equal(reads.object, before); assert.equal(draws.length, rendered, "invalid requests never read or render");
+  assert.equal(reads.object, before); assert.equal(rendererReads, 0, "invalid requests never read or render");
   const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, id));
   assert.ok(platform); const install = platform.supervisor.state(id)!.install_id!;
   held = { entered: deferred(), release: deferred() }; const wait = held;
   const pending = request(`${path}/objects/held?surface=persisted-detail`);
   await wait.entered.promise; await platform.runtime.stop(install); await platform.supervisor.restart(id); wait.release.resolve();
-  const late = await pending; assert.notEqual(late.status, 200); assert.doesNotMatch(await late.text(), /data-owner-probe/);
-  assert.equal(draws.length, rendered); assert.equal(reads.other, 0, "a late answer never revives the other half or catalog");
+  const late = await pending; assert.notEqual(late.status, 200); assert.equal((await late.json()).page, undefined);
+  assert.equal(rendererReads, 0); assert.equal(reads.other, 0, "a late answer never revives the other half or catalog");
 });
 
 test("RAC-2507 RAC-2509 a single-database fixture also reads the actual owners and keeps both object surfaces working", { timeout: 45_000 }, async () => {

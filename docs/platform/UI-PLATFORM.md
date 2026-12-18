@@ -111,7 +111,7 @@ Goals 的结构提案（新建 Goal 与关系）与最近结果是 Goals 插件�
 - Workbench 浏览器 CSS/JS 按样式层和客户端职责拆分；旧的英文 compatibility catalog 与 `src/en.ts` 已随第 16 批三语/N 语种词包架构彻底移除，现行平台与各插件均由各自 `locales/<语言>.json` 词包提供文字（见第 5 节）。
 - AP3 只迁 Shell/UI 平台职责，不替 AR3、EX4、WK3、AP4 或已接受的 GW5 搬产品页面。Cutover 已完成其余 owner 迁移，旧 `src/web/render.ts` 已 retired。
 
-GW5 已提供全部 Goals contribution、专属客户端、集合/导航投影与 route descriptor，包括项目工作规则页面。Workbench 接管 full/refresh page、read/page/fragment 与 Planning 请求装配，共享刷新和跨 owner 状态仍在 Host。Module 保有事实和权限规则，Artifact/Companion/Decision HTML 由各自 owner 显式输入。175 项串行回归及边界/caller 对账见 `specs/molis-work-architecture-reorganization/gw5-validation.md`；不替代最终全产品 E2E。
+插件的 `ui.page_routes` 只声明项目内的深链。宿主在当前项目解析地址，按声明提取参数，检查当前安装实例和授权，返回工作台外壳。插件在自己可见的隔离框内接收数据并完成首屏、分页和刷新。读取插件自己的舞台或对象走同一个 JSON 接口，不再传递带有外壳内容的文档或 HTML 片段。项目工作规则仍由工作台承载。
 
 ### FD4 参考实现
 
@@ -155,7 +155,7 @@ A running installation publishes changes with `services.ui.invalidate(target)`. 
 
 隔离页面的 `host.terminal.mount(element, { panelId, onEvent })` 按需加载平台已有终端资源。返回的视图提供 `focus()`、`fit()` 和 `dispose()`；卸载视图不停止已接受的进程，停止须显式发送 `kill`。共享滚动、流式文字与复制反馈在子页面中初始化；`navigator.clipboard.writeText` 也接到同一受限复制通道，宿主仍检查真实用户激活，不提供剪贴板读取。
 
-服务端投影的页面使用 `host.view.readDocument(): Promise<string>` 获取自己当前贡献的 HTML。宿主固定读取页面来源，提取该贡献的惰性内容，并在读取前后验证页面授权；页面不能请求其他贡献或宿主整页。普通业务变更仍走自身声明的动作或路由。`readDocument({ input })` 可传当前贡献 Manifest 的 `stage_data.input` / `page_routes` 声明的字符串参数，供 owner 分页和筛选；未声明、重复、过长参数或身份覆盖均拒绝。对象读取可以同时传 `object` 和 `input`，对象身份固定取路径；前后仍复核同一个页面与运行 owner，取消或失效后不交回结果。
+插件的浏览器模块从 `host.view.initial` 读取当前挂载的数据，使用 `host.view.readData({ input, object, signal })` 重新查询。分页和筛选接收 `stage_data.input` 声明的参数，另可用 `read_input` 指定仅供框内读取的参数。深链输入取自 `page_routes` 并按 `stage_data.input` 筛选。对象身份取自已声明的对象入口。宿主固定当前项目、插件实例、贡献和语言，读取前后检查授权。取消、撤权和实例更换后不交回旧结果。页面在隔离框里绘制，普通业务操作仍走插件声明的动作或路由。
 
 `host.workspaces.add(path)` 在宿主显示插件、项目与路径，真实确认后关联到当前项目（默认可读写）；`host.workspaces.setReadWrite(id)` 在宿主显示插件、项目与这个文件夹的名字（宿主自己读，不用页面给的），真实确认后把当前项目已有的这个文件夹改成可读写，用在「这个目录设为只读」（`projects.directory_read_only`）拒绝旁的「改成可读写」按钮上。宿主按确认框读到的目录版本提交（`setReadWrite` 与 `readInstructions` 都是）：人点确认前目录在别处改过，就以 409 和一句提示拒绝、什么都不改，页面再调一次即按最新目录重新问。页面看哪个目录是页面自己的状态，项目不再记浏览目录，没有 `select`（[shared-sources-and-surfaces](../../specs/shared-sources-and-surfaces/spec.md) §3）。页面须有 `workspace:read`，不能通过普通请求伪造确认、项目或通用设置权限；隐藏取消尚未完成的关联或设置。
 

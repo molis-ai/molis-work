@@ -1,4 +1,4 @@
-import type { UiPageFragmentResponse, UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiProjectReviewResponse, UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fallbackGestureCheck, type FrameGestureCheck, type TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
@@ -6,7 +6,7 @@ type ReviewRequestUp = Extract<FrameUp, { type: "project-review-request" }>;
 type ReviewDecideUp = Extract<FrameUp, { type: "project-review-decide" }>;
 type ReviewMessage = ReviewRequestUp | ReviewDecideUp;
 
-async function readResponse(response: Response): Promise<UiPageFragmentResponse> {
+async function readResponse(response: Response): Promise<UiProjectReviewResponse> {
   const text = await response.text();
   let body: unknown = null;
   try { body = text ? JSON.parse(text) : null; } catch { body = null; }
@@ -40,7 +40,7 @@ export function pageProjectReview(
 ) {
   const references = new Map<string, { reference: unknown }>();
   scope.own(() => references.clear());
-  const reply = (id: number, result: UiPageFragmentResponse) => {
+  const reply = (id: number, result: UiProjectReviewResponse) => {
     if (scope.alive) port.postMessage({ type: "project-review-result", id, result } satisfies FrameDown);
   };
   const fail = (id: number, message: string, status = 0) => {
@@ -120,7 +120,7 @@ export function pageProjectReview(
 
 export function childProjectReview(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): UiProjectReviewPort {
   let seq = 0;
-  const pending = new Map<number, { resolve(value: UiPageFragmentResponse): void; reject(error: Error): void; cleanup(): void }>();
+  const pending = new Map<number, { resolve(value: UiProjectReviewResponse): void; reject(error: Error): void; cleanup(): void }>();
   scope.own(() => {
     for (const entry of [...pending.values()]) {
       entry.cleanup();
@@ -141,7 +141,7 @@ export function childProjectReview(port: MessagePort, scope: FrameScope, takeCre
       entry.reject(error);
     }
   });
-  const call = (build: (id: number) => ReviewMessage, signal?: AbortSignal) => new Promise<UiPageFragmentResponse>((resolve, reject) => {
+  const call = (build: (id: number) => ReviewMessage, signal?: AbortSignal) => new Promise<UiProjectReviewResponse>((resolve, reject) => {
     if (!scope.alive) { reject(new DOMException("View closed", "AbortError")); return; }
     if (signal?.aborted) { reject(signal.reason || new DOMException("Aborted", "AbortError")); return; }
     const id = ++seq;

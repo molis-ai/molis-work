@@ -139,20 +139,19 @@ test("a settings refusal uses only the actual plugin's words or the shared words
   } finally { await browser.close(); }
 });
 
-test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, never the platform's sentence for its code, on settings writes, pages and fragments", { timeout: 60_000 }, async t => {
+test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, never the platform's sentence for its code, on settings writes, pages and stage reads", { timeout: 60_000 }, async t => {
   const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
   const contribution_id = PLUGIN + ".notes";
   const manifest: PluginManifest = { ...sample.manifest, ui: { ...sample.manifest.ui,
     contributions: [...sample.manifest.ui.contributions, contribution_id],
     views: [{ view_id: "notes", slot: "stage", title: "Notes", stage_data: { action: id("health") } }],
-    page_routes: [{ route_id: "notes", path: "/sample-notes" }, { route_id: "excerpt", kind: "fragment", path: "/sample-excerpt" }],
+    page_routes: [{ route_id: "notes", path: "/sample-notes" }],
   } };
   let code = "actions.plugin_disabled";
   const definition: PluginDefinition = { manifest, async start(context) {
     const contribution = await sample.start(context);
     return { ...contribution, views: [{ descriptor: { contribution_id, kind: "primary-page", label: "Notes", slots: [],
-      surfaces: ["workbench", "excerpt"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" as const })) },
-      render: () => "<p>Notes</p>" }],
+      surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } }],
       actions: contribution.actions?.map(action => [id("settings.write"), id("health")].includes(action.capability_id)
         ? { ...action, handle() { throw new ActionError(code, "The sample provider rejected this operation"); } } : action) };
   } };
@@ -177,7 +176,7 @@ test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, neve
       await check(await f.request("/api/settings/plugin-entries/write", { method: "POST", headers,
         body: { ...installation, plugin_id: PLUGIN, project_id, key: "greeting", layer: "project", change: { set: "Hi" },
           expected_revision: "0", request_id: `${locale}-${code}` } }));
-      for (const path of ["/sample-notes", "/sample-excerpt"]) await check(await f.request(`/projects/${project_id}${path}`, { headers }));
+      for (const path of ["/sample-notes", "/api/stage/" + PLUGIN]) await check(await f.request(`/projects/${project_id}${path}`, { headers }));
     }
   }
 });

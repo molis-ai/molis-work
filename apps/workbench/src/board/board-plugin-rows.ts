@@ -11,8 +11,7 @@ import { boardFrameParam, type BoardFrameParam } from "./condition-specimens.js"
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
 export function renderBoardPluginRows(readText: Say, sample: PluginBoardSpecimenPorts["sample"], providers: readonly BoardPluginSpecimenProvider[] = DEV_BOARD_PLUGIN_SPECIMENS): string {
-  // The page's own primitives, scoped to the exact registered owner while it draws;
-  // a date as Coding's Host writes it on the first paint (its day), the one plugin that shows one here.
+  // Each specimen draws with its owner's words and the board's fixed day format.
   const portsOf = (_pluginId: string): PluginBoardSpecimenPorts => ({ escape: escapeHtml, text: readText, icon: (name) => icon(name as Parameters<typeof icon>[0]), formatDate: (value) => value.slice(0, 10), sample });
   const figures = providers.flatMap((entry) => drawCatalogText(entry.manifest, () => entry.specimens(portsOf(entry.manifest.plugin_uuid))).map((one) => `<figure class="mw-cond-plugin" data-board-plugin="${escapeHtml(entry.manifest.plugin_uuid)}" data-board-specimen="${escapeHtml(one.id)}" data-place="${one.place}">
       <figcaption><strong>${escapeHtml(entry.manifest.name)}</strong><span>${escapeHtml(one.title)}</span><span class="mw-cond-tag">${escapeHtml(uiText.text("workbench.board-plugin-rows.sample-data-simulated"))}</span></figcaption>

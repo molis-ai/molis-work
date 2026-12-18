@@ -18,19 +18,6 @@ export function frameDocumentMarkup(root: HTMLElement): string | null {
   return typeof html === "string" ? html : null;
 }
 
-/** Match the actual surface and producer already bound to this root in either representation of the same shell. */
-export function renderedFrameText(page: ParentNode, root: HTMLElement): string | null {
-  const selectors = root.dataset.pluginContribution ? "[data-plugin-contribution]" : "[data-work-surface]";
-  const keys = root.dataset.pluginContribution
-    ? ["pluginOwner", "pluginContribution", "pluginSurface", "pluginSlot", "pluginProducer"] as const
-    : ["workSurface"] as const;
-  const matches = [...page.querySelectorAll<HTMLElement>(selectors)].filter(candidate =>
-    !candidate.hasAttribute("data-pane-clone")
-    && keys.every(key => candidate.dataset[key] === root.dataset[key]) && candidate.querySelector(":scope > script[data-plugin-document]"));
-  if (matches.length !== 1) return null;
-  return frameDocumentMarkup(matches[0]!);
-}
-
 const LEADING_LINK_PREFIX = /^\s*<link(?=\s|>|\/)/i;
 
 /** Quote-aware leading `<link ...>` attribute parser so `>` or `rel=` inside another attribute value never misparses. */

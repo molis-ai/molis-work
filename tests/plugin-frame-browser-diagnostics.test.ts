@@ -2481,8 +2481,8 @@ test("plugin-frame child marks failure toasts with data-mw-state=failed and pres
   scope.dispose();
 });
 
-test("plugin-stage-fragment-http computes creatable_kinds from the refreshed shown() list", async () => {
-  const { handlePluginStageFragmentHttp } = await import("../apps/local-host/dist/plugin-stage-fragment-http.js");
+test("stage data computes creatable_kinds from the refreshed shown() list", async () => {
+  const { handlePluginStageDataHttp } = await import("../apps/local-host/dist/plugin-stage-data-http.js");
   const { createServer } = await import("node:http");
   const { runWithLocale } = await import("@molis-ai/molis-work-app-local-host");
   const pluginA = "11111111-1111-4111-8111-111111111111";
@@ -2523,10 +2523,9 @@ test("plugin-stage-fragment-http computes creatable_kinds from the refreshed sho
     { plugin_id: pluginB, name: "B", ui: { views: [{ view_id: "main", slot: "navigator", title: "B", creates: { station: "b", title: "Kind B" } }] } },
   ];
   const server = createServer((req, res) => {
-    void runWithLocale("en", () => handlePluginStageFragmentHttp(req, res, new URL(req.url!, "http://127.0.0.1"), {
+    void runWithLocale("en", () => handlePluginStageDataHttp(req, res, new URL(req.url!, "http://127.0.0.1"), {
       readArtifactDisplay: async () => null,
       shown,
-      renderer: { stageFragmentModel: () => ({}) as never },
       invalidateWebView() {},
       context: { route_prefix: "", project: null, demo: false, plugin_directory: directory as never },
       owner: async () => owner as never,

@@ -7,7 +7,6 @@ export interface PreparedStageView extends UiPageContribution {
   readonly producer?: string;
   readonly projection?: string;
   readonly textPacks?: () => readonly UiLocalePack[];
-  readonly drawText?: <T>(draw: () => T) => T;
 }
 
 export interface MolisWorkWebView {

@@ -4,9 +4,8 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, renderStagePage, stageContributionId } from "@molis-ai/molis-work-app-workbench";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedItemRecord, FeedSnapshot } from "@molis-ai/molis-work-plugin-feed";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { inboxFixture } from "./fixtures/inbox-frame.js";
 import { feedFixture, renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
@@ -24,29 +23,28 @@ test("FIX-2 the shared view contribution rule preserves default ids and explicit
   assert.equal(stageContributionId({ ...manifest, ui: { contributions: [], views: [{ ...view, contribution_id: "explicit.probe" }] } }), "explicit.probe");
 });
 
-test("RAC-2519 a registration outside the builtin catalog mounts its declared surfaces independently and keeps main-only factories unchanged", () => {
+test("RAC-2519 a registration outside the builtin catalog mounts its declared surfaces independently and requires a browser source", () => {
   const id = "2c468bb5-40a1-4081-8b8b-a58af00cffaa", contribution_id = id + ".stage";
   const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
-  const contribution: UiContribution = { descriptor: { contribution_id, kind: "primary-page", label: "External owner", slots: [], surfaces: [
+  const contribution: UiPageContribution = { descriptor: { contribution_id, kind: "primary-page", label: "External owner", slots: [], surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
-  ] }, render: () => `<main data-work-surface="${id}">Own workbench</main>` };
-  const mounted = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { hasClient: true, clientMounts: "surfaces" } });
+  ] } };
+  const mounted = renderStagePage(manifest, contribution, { hasClient: true, title: "External owner", producer: "inst-1" });
   assert.match(mounted.html, /data-plugin-owner="2c468bb5-40a1-4081-8b8b-a58af00cffaa".*data-plugin-contribution="2c468bb5-40a1-4081-8b8b-a58af00cffaa\.stage".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
   assert.match(mounted.html.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "main surfaces retain their existing deferred visibility");
   assert.deepEqual(mounted.surfaces.map(item => item.surface), ["workbench"]);
-  assert.match(mounted.html, /data-plugin-document/);
-  const old = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { hasClient: true } });
-  assert.match(old.html, /data-plugin-document/, "every main plugin stage renders inside an opaque plugin frame");
-  const runtimeNoClient = renderStagePage(contribution, {}, id, false, undefined, { manifest, producer: "inst-1" });
-  assert.match(runtimeNoClient.html, /data-plugin-document/, "runtime stage without clientMounts still renders framed instead of injecting direct DOM HTML");
-  assert.match(runtimeNoClient.html, /data-plugin-producer="inst-1".*data-plugin-integrated/);
-  const fields = (collection: string, pageOwner: boolean) => renderStagePage({ descriptor: contribution.descriptor },
-    { data: { presentation: { collection, title: "Notes" } } }, id, pageOwner, undefined,
-    { manifest, client: { hasClient: true } }).page?.parts;
-  assert.equal(fields("archive", true)?.collection, "archive");
-  assert.equal(fields("another", true)?.collection, undefined);
-  assert.equal(fields("archive", false), undefined);
+  assert.match(mounted.html, /data-plugin-initial/);
+  assert.match(mounted.html, /data-plugin-producer="inst-1"/);
+  assert.throws(() => renderStagePage(manifest, contribution, {}), /No browser client/);
+  const projected = renderStagePage(manifest, contribution, { projection: "/views?entry=1", producer: "inst-1", title: "External owner" });
+  assert.match(projected.html, /data-plugin-page-source="\/views\?entry=1"/);
+  const fields = (collection: string, page_owner: string) => renderStagePage(manifest, contribution, {
+    hasClient: true, page_owner, stage_data: { [id]: { presentation: { collection, title: "Notes" } } },
+  }).page?.parts;
+  assert.equal(fields("archive", id)?.collection, "archive");
+  assert.equal(fields("another", id)?.collection, undefined);
+  assert.equal(fields("archive", "someone-else"), undefined);
 });
 
 function emptyView(): MolisWorkWebView {
@@ -146,11 +144,12 @@ test("W5-06 PRR-12 every shown plugin's stage comes from the view that opens it,
 
 test("W5-06 a plugin the project does not show has no stage, and one a host path drew is not drawn again", () => {
   const todo = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === builtinPluginUuid("todo"))!;
+  const contribution = todo.workbench.contributions.find(item => item.descriptor.contribution_id === stageContributionId(todo.manifest))!;
+  const stage = renderStagePage(todo.manifest, contribution, { hasClient: true, producer: "live-instance" });
   const view = {
     ...emptyView(),
-    enabled_plugins: ["goals", "pages"].map(builtinPluginUuid),
-    plugin_stage_surfaces: [{ contribution_id: stageContributionId(todo.manifest)!, surface: "workbench" }],
-    plugin_stages: [`<section data-work-surface="${builtinPluginUuid("todo")}" data-stage="host"></section>`],
+    enabled_plugins: ["goals", "pages", "todo"].map(builtinPluginUuid),
+    plugin_stage_surfaces: stage.surfaces, plugin_stages: [stage.html],
   } as MolisWorkWebView;
   const owner = draw(view);
   assert.equal(stages(owner, builtinPluginUuid("dataset")), 0, "a hidden plugin has no stage");
@@ -160,7 +159,7 @@ test("W5-06 a plugin the project does not show has no stage, and one a host path
   assert.equal(stages(owner, builtinPluginUuid("feed") + ":source-workbench"), 0, "RAC-2508 an unshown Feed owner does not draw its Sources stage");
   assert.equal(stages(owner, builtinPluginUuid("pages")), 1, "a shown plugin keeps its stage");
   assert.equal(stages(owner, builtinPluginUuid("todo")), 1, "the host's stage is the only one");
-  assert.match(owner + pluginDocuments(owner).join("\n"), /data-stage="host"/);
+  assert.match(owner, /data-plugin-producer="live-instance"/);
 });
 
 test("W5-06 Feed and Inbox draw their stage from this page's view, not the shared primitives", () => {

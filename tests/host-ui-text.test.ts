@@ -5,10 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution, UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_PLUGIN_REGISTRATIONS, registeredBuiltinText, DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard, captureHostLog, hostTextProblems, type HostLogEntry, installHostUiText, runBackgroundWork, runDevelopmentText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { pluginTextReader, registerPluginText } from "@molis-ai/molis-work-ui-host";
-import { renderStagePage } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, definitionOrigin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
@@ -138,8 +137,7 @@ function viewsProbe(title = "My own words", zhTitle = "我自己的词", oldWord
     "locales/zh.json": JSON.stringify(pack(id, "zh", { "views-probe.main.title": zhTitle })),
   };
   const reads: string[] = [];
-  const view: UiContribution = { descriptor: { contribution_id, kind: "embedded", label: "Probe", slots: [], surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
-    render: () => `<main data-work-surface="views-probe">${t("views-probe.main.title")}</main>` };
+  const view: UiPageContribution = { descriptor: { contribution_id, kind: "embedded", label: "Probe", slots: [], surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] } };
   const read = createActionDefinition(`${id}.read`, "query", { title: "Read", description: "Read the installation’s title", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "string" } });
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), tail = Promise.withResolvers<string>();
@@ -187,20 +185,21 @@ function projectRig(t: TestContext, localePacks?: (definition: PluginDefinition)
   return { runtime, actions, activation: (installId: string) => activations.get(installId)! };
 }
 
-test("FSS-60 FSS-63 a plugin with stage views draws its own words through renderStagePage; a second render in a language reads no file", async (t) => {
+test("FSS-60 FSS-63 the active stage owner supplies its own language pack and reads each file once", async (t) => {
   const probe = viewsProbe();
   const { runtime, activation } = projectRig(t, (definition) => definition.manifest.plugin_uuid === probe.definition.manifest.plugin_uuid ? probe.words : null);
   const installId = runtime.install({ definition: probe.definition, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(installId);
   const stage = runtime.contribution(installId);
   assert.ok(stage);
-  const draw = (locale: "zh" | "en") => runWithLocale(locale, () => renderStagePage(stage.views![0]!, {}, "views-probe", false).html);
-  assert.match(draw("en"), /My own words/);
-  assert.match(draw("zh"), /我自己的词/);
+  assert.equal(stage.views?.length, 1);
+  const read = (locale: "zh" | "en") => pluginTextReader(activation(installId))!.pack(locale)!.messages["views-probe.main.title"];
+  assert.equal(read("en"), "My own words");
+  assert.equal(read("zh"), "我自己的词");
   assert.deepEqual(probe.reads, ["locales/en.json", "locales/zh.json"], "each language's file once");
-  draw("en");
-  draw("zh");
-  assert.deepEqual(probe.reads, ["locales/en.json", "locales/zh.json"], "a second render of a language reads nothing");
+  read("en");
+  read("zh");
+  assert.deepEqual(probe.reads, ["locales/en.json", "locales/zh.json"], "a second request reads no files");
   await runtime.uninstall(installId);
   assert.equal(pluginTextReader(activation(installId)), null, "released with the session");
 });
@@ -265,7 +264,8 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
   assert.equal((await pending).status, 403);
   assert.notEqual(await a.tail.promise, "First title", "a withdrawn handler cannot read the restarted installation's English words");
   assert.notEqual(await a.tail.promise, "甲的标题", "a withdrawn handler cannot read even the old default words");
-  assert.throws(() => runWithLocale("en", () => renderStagePage(one.views![0]!, {}, "views-probe", false)), { code: "actions.forbidden" });
+  assert.equal(pluginTextReader(old), null, "the withdrawn page cannot obtain a language pack");
+  assert.equal((await one.routes![0]!.handle(english)).status, 403, "a stale handler remains withdrawn");
   assert.equal((await two.routes![0]!.handle(english)).body, "Second title", "the unrelated Home remains live");
 });
 

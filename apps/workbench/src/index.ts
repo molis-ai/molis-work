@@ -20,14 +20,11 @@ export { workbenchLanguageResource } from "./language-resource.js";
 export { installCatalogTextScope } from "./plugin-text.js";
 export {
   artifactWorkbench,
-  renderArtifactReference,
   createWorkbenchUiHost,
-  mountContributionsOf,
   renderPlatformSettingsContribution,
   renderWorkbenchDocument,
   WORKBENCH_UI_SLOTS,
 } from "./ui-composition.js";
-export { renderWorkbenchRefreshDocument } from "./document-shell.js";
 export type { ProjectSettingsFoldId } from "./project-settings-folds.js";
 export { createWorkbenchRenderer, type WorkbenchRendererPorts, type WorkbenchRenderer } from "./renderer.js";
 export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant-text-html.js";
@@ -99,7 +96,7 @@ export { renderOwnerUnavailablePage } from "./owner-unavailable.js";
 export { renderOwnerUnavailableCard, type OwnerUnavailableCard, type OwnerUnavailableReason } from "./owner-unavailable-card.js";
 export { hostSettingsSectionLabel } from "./settings-sections.js";
 export { renderPickerExtend, renderPluginMarket, renderPluginRail } from "./immersive-shell.js";
-export { artifactReferenceUiContribution, isProjectReference, artifactBrowserUiContribution } from "./artifacts/index.js";
+export { artifactReferenceUiContribution, artifactBrowserUiContribution } from "./artifacts/index.js";
 
 export { accountCacheOwner, ACCOUNT_CACHE_SCOPE_MISSING } from './account-cache-owner.js';
 export { pageSessionScope } from './account-cache-key.js';

@@ -211,26 +211,6 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   refresh.setVisible(scope.visible);
   const records = childOpenRecords(port, scope, select, root);
   const toolbarActions = childToolbarActions(scope);
-  let fragmentSeq = 0;
-  const fragmentPending = new Map<number, { resolve(value: import("@molis-ai/molis-work-contracts/platform/ui").UiPageFragmentResponse): void; reject(error: Error): void; cleanup(): void }>();
-  scope.own(() => {
-    for (const entry of [...fragmentPending.values()]) { entry.cleanup(); entry.reject(new DOMException("View closed", "AbortError")); }
-    fragmentPending.clear();
-  });
-  const readPageFragment = (path: string, options?: { readonly signal?: AbortSignal }) => new Promise<import("@molis-ai/molis-work-contracts/platform/ui").UiPageFragmentResponse>((resolve, reject) => {
-    if (!scope.alive) { reject(new DOMException("View closed", "AbortError")); return; }
-    if (options?.signal?.aborted) { reject(options.signal.reason || new DOMException("Aborted", "AbortError")); return; }
-    const id = ++fragmentSeq;
-    const onAbort = () => {
-      if (!fragmentPending.delete(id)) return;
-      send({ type: "page-fragment-cancel", id });
-      reject(options?.signal?.reason || new DOMException("Aborted", "AbortError"));
-    };
-    const cleanup = () => options?.signal?.removeEventListener("abort", onAbort);
-    fragmentPending.set(id, { resolve, reject, cleanup });
-    options?.signal?.addEventListener("abort", onAbort, { once: true });
-    send({ type: "read-page-fragment", id, path });
-  });
   const frameAssetsConsumer = childFrameAssetsConsumer(port, scope);
   const projectReview = childProjectReview(port, scope, credentials.take);
   let ownPathname = config.ownPathname ?? "";
@@ -282,7 +262,6 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       ownUrlListeners.add(handler);
       return () => { ownUrlListeners.delete(handler); };
     },
-    readPageFragment,
     frameAssets: frameAssetsConsumer,
     projectReview,
     hideDirectory: () => intent("hideDirectory", []),
@@ -355,15 +334,6 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     else if (message.type === "shelf-settings-result") {
       const done = shelfCalls.get(message.id);
       if (done) { shelfCalls.delete(message.id); done(message.value); }
-    }
-    else if (message.type === "page-fragment-result") {
-      const entry = fragmentPending.get(message.id);
-      if (entry) {
-        fragmentPending.delete(message.id);
-        entry.cleanup();
-        if (message.result) entry.resolve(message.result);
-        else entry.reject(new Error(message.error || "View unavailable"));
-      }
     }
     else if (message.type === "own-url-changed") {
       ownPathname = message.pathname;

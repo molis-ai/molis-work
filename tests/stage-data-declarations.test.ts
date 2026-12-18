@@ -316,22 +316,17 @@ test("RAC-2510 object reads and finite stage surfaces obey the same owner/read/p
   assert.match(manifestProblems(withViews([navigator({ slot: "settings", stage_data: undefined, stage_surfaces: ["workbench"] })])), /stage_surfaces.*打开舞台/);
 });
 
-test("RAC-2508 finite automatic surfaces share one model, skip already drawn pairs and exclude object/fragment main surfaces", () => {
+test("RAC-2508 finite automatic surfaces use only descriptors, skip already drawn pairs and exclude object/fragment main surfaces", () => {
   const manifest = scheduleManifest;
-  const calls: string[] = [], data = { owner: "same result" }, model = { data };
   const contribution = { descriptor: { contribution_id: "surface-owner", kind: "embedded" as const, label: "Surface owner", slots: [], surfaces: [
     ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
     { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
-  ] }, render(request: { surface: string; model: unknown }) { assert.equal((request.model as typeof model).data, data); calls.push(request.surface); return `<div data-surface="${request.surface}"></div>`; } };
+  ] }, get render(): never { assert.fail("a surface must not be drawn on the host"); } } as const;
   const selected = { ...manifest, ui: { ...manifest.ui, views: [{ view_id: "stage", title: "Stage", slot: "stage" as const, stage_surfaces: ["workbench", "source-workbench"] }] } };
-  const result = renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected });
-  assert.deepEqual(calls, ["workbench", "source-workbench"]);
-  assert.deepEqual(result.surfaces.map(row => row.surface), calls);
-  calls.length = 0;
-  renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected, rendered: [{ contribution_id: "surface-owner", surface: "workbench" }] });
-  assert.deepEqual(calls, ["source-workbench"]);
-  calls.length = 0;
-  assert.throws(() => renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: { ...selected, ui: { ...selected.ui,
-    views: [{ ...selected.ui.views[0]!, stage_surfaces: ["workbench", "overlay"] }] } } }), /Stage main surface/);
-  assert.deepEqual(calls, [], "an invalid declaration renders nothing");
+  const result = renderStagePage(selected, contribution, { hasClient: true });
+  assert.deepEqual(result.surfaces.map(row => row.surface), ["workbench", "source-workbench"]);
+  const remaining = renderStagePage(selected, contribution, { hasClient: true, rendered: [{ contribution_id: "surface-owner", surface: "workbench" }] });
+  assert.deepEqual(remaining.surfaces.map(row => row.surface), ["source-workbench"]);
+  assert.throws(() => renderStagePage({ ...selected, ui: { ...selected.ui,
+    views: [{ ...selected.ui.views[0]!, stage_surfaces: ["workbench", "overlay"] }] } }, contribution, { hasClient: true }), /Stage main surface/);
 });

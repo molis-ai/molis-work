@@ -5,7 +5,7 @@ import { renderOwnerUnavailableCard, type OwnerUnavailableCard } from "./owner-u
 /** What the Host may offer for a project plugin that does not run: start it again, or release its quarantine and start it. */
 export type PluginRestartOffer = "restart" | "release-quarantine";
 
-/** Host-owned presentation data, separate from untrusted plugin contribution HTML. */
+/** The shell can explain why a page is unavailable without starting the plugin client. */
 export interface UnavailablePluginStage {
   surface: string;
   label: string;

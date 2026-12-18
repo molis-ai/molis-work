@@ -8,7 +8,7 @@ export interface ToastAction { readonly label: string; readonly run: () => void 
 export type Dragging = { readonly plugin: string } | { readonly from: number };
 
 /**
- * One Workflows page: its host, the nodes the server drew and what it remembers between events. Every part of the client
+ * One Workflows page: its host, the mounted elements and what it remembers between events. Every part of the client
  * (src/browser/*) takes this one object; nothing else holds page state.
  */
 export interface WorkflowsPage {

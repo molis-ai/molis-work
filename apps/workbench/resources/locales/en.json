@@ -10495,7 +10495,6 @@
     "workbench.unavailable-plugin-stage.status-status": "Status: {status}",
     "workbench.unavailable-plugin-stage.view-plugin-status": "View plugin status",
     "workbench.web.error.plugin-settings-changed": "The plugin settings changed. Open them again.",
-    "workbench.web.error.no-page": "This plugin has no home page to open right now.",
     "workbench.web.error.choose-runtime": "Choose how to run this project or use the default.",
     "workbench.web.error.recycle-expired": "The request expired. The original project was kept.",
     "workbench.web.error.cloud-recycle": "The project trash is only available in cloud spaces.",

@@ -149,6 +149,7 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
     },
   };
   const rendered = renderStagePage(
+    thirdPartyManifest,
     {
       descriptor: {
         contribution_id: "vendor.tracker.stage",
@@ -157,18 +158,10 @@ test("VUX-55 VUX-59 (B2): installed frames do not inherit plugin-builder help an
         slots: [],
         surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
       },
-      render: () => '<main data-work-surface="tracker" data-work-surface-label="Tracker"></main>',
     },
-    {},
-    "tracker",
-    false,
-    undefined,
-    {
-      manifest: thirdPartyManifest,
-      client: { clientMounts: "surfaces", hasClient: true },
-    },
+    { hasClient: true, title: "Tracker" },
   );
   assert.match(rendered.html, /<script type="application\/json" data-plugin-help>/u, "non-builtin manifest.ui.help flows through renderStagePage as a sibling help payload");
   assert.match(rendered.html, /tracker\.help\.title/u, "non-builtin help topic keys are preserved verbatim");
-  assert.doesNotMatch(rendered.html, /data-plugin-document>[^<]*data-mw-help-declaration/u, "plugin owner document markup stays untouched");
+  assert.doesNotMatch(rendered.html, /data-plugin-initial>[^<]*data-mw-help-declaration/u, "plugin owner document markup stays untouched");
 });

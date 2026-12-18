@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { MolisWorkWebView, WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
+import type { MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import type { UiFrameBlock, UiFrameReading } from "@molis-ai/molis-work-contracts/platform/ui";
 import { stageArtifacts } from "./stage-artifacts.js";
@@ -9,16 +9,15 @@ import { creatableKinds } from "@molis-ai/molis-work-ui-host";
 import { sanitizePluginDirectory, stageObjectAction, stageDataAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
 import { readRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { LOCAL_PAGE_CSP, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import { requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 
 export const PLUGIN_STAGE_PREFIX = "/api/stage/";
 
-export interface PluginStageFragmentPorts {
+export interface PluginStageDataPorts {
   readonly readArtifactDisplay: ReadArtifactDisplay;
   readonly homeDirectory?: string;
   readonly shown: () => Promise<readonly string[]>;
-  readonly renderer: Pick<WorkbenchRenderer, "stageFragmentModel">;
   readonly invalidateWebView: () => void;
   readonly context: Pick<MolisWorkWebView, "route_prefix" | "project" | "demo" | "plugin_directory">;
   readonly owner: (projectPluginId: string) => Promise<RuntimeStageOwner | undefined>;
@@ -54,8 +53,8 @@ function frameReading(data: unknown): UiFrameReading {
     ? { original: { href: original.href, label: original.label } } : {}) };
 }
 
-/** A stage or object is read and drawn by one actual running owner; a late reply never reaches another instance. */
-export async function handlePluginStageFragmentHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: PluginStageFragmentPorts): Promise<boolean> {
+/** A stage or object is read from one actual running owner; a late reply never reaches another instance. */
+export async function handlePluginStageDataHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: PluginStageDataPorts): Promise<boolean> {
   if (request.method !== "GET" || !url.pathname.startsWith(PLUGIN_STAGE_PREFIX)) return false;
   const page = pluginPageRequest(request);
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Stage read cancelled", { text_key: "common.error.cancelled" }));
@@ -98,7 +97,7 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     ports.invalidateWebView();
     const checks: (() => void)[] = [];
     const bind = (action: ActionDefinition, bound: RuntimeStageOwner) => ports.bind(action, bound, signal, check => checks.push(check));
-    const data = await readRuntimeStageOwner(owner, bind, target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object), !target.object && Boolean(owner.view.render));
+    const data = await readRuntimeStageOwner(owner, bind, target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object));
     const facts = !target.object && query?.context;
     const subjectId = data && typeof data === "object" && "artifact_subject_id" in data ? data.artifact_subject_id : undefined;
     const artifacts = facts && facts.includes("artifacts") && typeof subjectId === "string" && subjectId
@@ -115,18 +114,9 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     }
     const context = facts ? { demo: ports.context.demo, artifacts,
       creatable_kinds: facts.includes("creatable_kinds") ? creatableKinds(refreshedShowing, sanitizePluginDirectory(ports.context.plugin_directory)) : [] } : undefined;
-    if (!owner.view.render) {
-      response.setHeader("x-content-type-options", "nosniff");
-      response.setHeader("content-language", htmlLang());
-      sendLocalWebJson(response, 200, { producer: owner.producer, page: { data, request: input, object: target.object, context } });
-      return true;
-    }
-    const model = ports.renderer.stageFragmentModel(pluginId, { ...ports.context, shown_plugins: refreshedShowing }, data, target.object);
-    owner.assertCurrent(); assertPluginReadAllowed();
-    const html = owner.view.render({ contribution_id: owner.view.descriptor.contribution_id, surface, model });
-    assertPluginReadAllowed();
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-language": htmlLang(), "cache-control": "no-store", "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff" });
-    response.end(html);
+    response.setHeader("x-content-type-options", "nosniff");
+    response.setHeader("content-language", htmlLang());
+    sendLocalWebJson(response, 200, { producer: owner.producer, page: { data, request: input, object: target.object, context } });
   } catch (error) {
     sendLocalWebRefusal(response, error);
   } finally {

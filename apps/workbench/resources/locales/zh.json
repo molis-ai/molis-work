@@ -9876,7 +9876,6 @@
     "workbench.unavailable-plugin-stage.status-status": "状态：{status}",
     "workbench.unavailable-plugin-stage.view-plugin-status": "查看插件状态",
     "workbench.web.error.plugin-settings-changed": "这份插件设置已变化，请重新打开。",
-    "workbench.web.error.no-page": "这个插件目前没有可以打开的主页。",
     "workbench.web.error.choose-runtime": "请选择运行环境，或恢复默认设置。",
     "workbench.web.error.recycle-expired": "请求已失效，项目原件已保留。",
     "workbench.web.error.cloud-recycle": "项目回收站仅在云空间中可用。",

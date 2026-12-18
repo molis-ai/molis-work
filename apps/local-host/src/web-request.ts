@@ -38,7 +38,7 @@ import { handleSurfaceAttentionHttp } from "./surface-position-http.js";
 import { handleSurfaceSlotHttp } from "./surface-slot-http.js";
 import { UI_LANGUAGE_PREVIEW_HEADER } from "./web-ui-preference.js";
 import { readRuntimeStageData, renderPartitionPluginStages, stageEntryFor, runtimeStageOwner, setStageErrors, shownRuntimeOwners, type RuntimeStageOwner } from "./project-plugin-stages.js";
-import { handlePluginStageFragmentHttp } from "./plugin-stage-fragment-http.js";
+import { handlePluginStageDataHttp } from "./plugin-stage-data-http.js";
 import { handleSubjectContextHttp } from "./subject-context-http.js";
 import { declaredStageRequests } from "./project-stage-data.js";
 import { matchPageRoute, type ProjectPageRoute } from "./page-routes.js";
@@ -245,15 +245,13 @@ function projectRuntimeContext(context: ProjectRequestContext, runtime: MolisWor
 }
 
 /** What the project page shows: the shell view and the stages of the plugins this project shows (PEQ-01, PEQ-03). */
-function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, shownPluginsFresh, composition, pluginPorts, serverOptions }: Omit<ProjectRuntimeContext, "readWebView">,
-  { scope = "shell", projectOpen = false }: { scope?: "shell" | "page"; projectOpen?: boolean } = {}) {
+function projectWebView({ options, webViewCache, localHost, hostReference, shownPluginSelection, pluginPorts, serverOptions }: Omit<ProjectRuntimeContext, "readWebView">,
+  { projectOpen = false } = {}) {
   return async (pageMatch?: ProjectPageRoute | null): Promise<MolisWorkWebView> => {
     let view = await cachedMolisWorkWebView(webViewCache, options);
-    // The page, its refresh and its fragments use the current membership and the project halves supplied by the Host.
-    const { shown, revision } = scope === "page" ? { shown: await shownPluginsFresh(options.projectId), revision: undefined }
-      : await shownPluginSelection(options.projectId, projectOpen);
+    const { shown, revision } = await shownPluginSelection(options.projectId, projectOpen);
     view = { ...view, shown_plugins: shown, project_plugin_revision: revision };
-    if (scope === "shell" && serverOptions.homeDirectory && readStorageSpace(serverOptions.homeDirectory)?.kind === "team") {
+    if (serverOptions.homeDirectory && readStorageSpace(serverOptions.homeDirectory)?.kind === "team") {
       const access = await readCatalogAccess(serverOptions.homeDirectory);
       view = { ...view, can_manage_project_plugins: access.allows("manageProjectPlugins"),
         project: view.project && { ...view.project, can_delete: access.allows("deleteProject") } };
@@ -265,18 +263,15 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     view = { ...view, ...(pageMatch && !pageMatch.rejected ? { page_owner: pageMatch.plugin_id } : {}),
       ...(Object.keys(stage_request).length > 0 ? { stage_request } : {}) };
     const plugins = await ensureProjectPlugins(pluginPorts, projectOpen ? "open" : "refresh");
-    const stagePlugins = scope === "page" ? shown.filter(id => id === pageMatch?.plugin_id) : shown;
-    const prepared = await readRuntimeStageData(plugins, stagePlugins,
+    const prepared = await readRuntimeStageData(plugins, shown,
       (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner, view.route_prefix);
     const pinned_plugins = serverOptions.homeDirectory
       ? readNavigationPins(serverOptions.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, serverOptions.homeDirectory)))
       : undefined;
     view = { ...view, stage_data: prepared.data, plugin_stage_views: prepared.views, plugin_directory: effectivePageDirectory(options.projectId, serverOptions.homeDirectory),
       ...(pinned_plugins !== undefined ? { pinned_plugins } : {}) };
-    // A fragment consumes its matched owner's data, not the other stages or the Home shell.
-    if (scope === "page") return setStageErrors(view, prepared.errors);
     const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner, directory: view.plugin_directory,
-      model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
+      stage_request: view.stage_request, stage_data: view.stage_data });
     return setStageErrors({ ...view, plugin_stages: partitionStages.html,
       plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);
   };
@@ -297,9 +292,9 @@ const projectSettingsRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 
 /** The stages the project page redraws in place, and the home dock's judgment; both drop the page's cached view when they change it. */
 const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
-  { id: "plugin-stage", handle: ({ request, response, url, webViewCache, options, composition, shownPlugins, localHost, hostReference, pluginPorts, readArtifactDisplay }) =>
-    handlePluginStageFragmentHttp(request, response, url, { readArtifactDisplay, homeDirectory: pluginPorts.homeDirectory, shown: () => shownPlugins(options.projectId),
-      invalidateWebView: () => webViewCache.delete(options.databasePath), renderer: composition.workbenchRenderer,
+  { id: "plugin-stage", handle: ({ request, response, url, webViewCache, options, shownPlugins, localHost, hostReference, pluginPorts, readArtifactDisplay }) =>
+    handlePluginStageDataHttp(request, response, url, { readArtifactDisplay, homeDirectory: pluginPorts.homeDirectory, shown: () => shownPlugins(options.projectId),
+      invalidateWebView: () => webViewCache.delete(options.databasePath),
       context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo),
         get plugin_directory() { return effectivePageDirectory(options.projectId, pluginPorts.homeDirectory); } },
       bind: (action, owner, signal, onRead) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: { ...ownerRead(owner), onRead } }),
@@ -331,11 +326,9 @@ const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 /** Project shell pages; the project page is tried last, before the 404. */
 const projectPageRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   { id: "project-reference", handle: context => handleLocalProjectReferenceHttp(context.request, context.response, context.url, asPerson(context, ARTIFACT_ACTION_PERMISSIONS)) },
-  { id: "project-fragments", handle: context => context.composition.projectPagesHttp.fragments(context.request, context.response, context.url, context.readPageRoute, projectWebView(context, { scope: "page" }),
-    asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay, context.serverOptions.homeDirectory) },
   { id: "project-page", handle: context => context.composition.projectPagesHttp.page(context.request, context.response, context.url, context.readPageRoute, context.options, context.serverOptions.homeDirectory,
     projectWebView(context, { projectOpen: true }), context.controlToken,
-    asPerson(context, ARTIFACT_ACTION_PERMISSIONS), context.readArtifactDisplay, context.store,
+    context.store,
     { ...context.pluginServices, artifacts: context.pluginPorts.artifacts, processItems: context.pluginPorts.processItems }) },
 ];
 

@@ -9731,7 +9731,6 @@
     "workbench.unavailable-plugin-stage.status-status": "状態：{status}",
     "workbench.unavailable-plugin-stage.view-plugin-status": "プラグインの状態を見る",
     "workbench.web.error.plugin-settings-changed": "プラグインの設定が変わりました。開き直してください。",
-    "workbench.web.error.no-page": "このプラグインには現在開けるホームページがありません。",
     "workbench.web.error.choose-runtime": "実行環境を選ぶか、既定の設定に戻してください。",
     "workbench.web.error.recycle-expired": "リクエストが失効しました。元のプロジェクトは残っています。",
     "workbench.web.error.cloud-recycle": "プロジェクトのゴミ箱はクラウドスペースでのみ使えます。",

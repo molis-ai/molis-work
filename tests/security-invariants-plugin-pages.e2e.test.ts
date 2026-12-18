@@ -486,25 +486,34 @@ test("C-04 D-19 a real workbench paste lets Shelf read the chosen local page thr
   assert.deepEqual(paths, ["/handbook"]);
 });
 
-// Gate 1 · C-01/C-02/C-10/S-47: `readPageFragment` on a plugin's own declared `pageRoute` extracts ONLY that plugin's
-// embedded document on the parent side — never the shell's live `molis-work-page-session` proof or sibling plugin surfaces.
-test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis-work-page-session nor sibling plugin surfaces", { timeout: 60_000 }, async t => {
+// Only data from the selected owner crosses the port. A page cannot select a shell URL as its data source.
+test("SEC: C-01 C-02 C-10 S-47 a page read returns neither molis-work-page-session nor sibling plugin surfaces", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   browser.observePageClient(builtinPluginUuid("goals"), "globalThis.__secHost = host;");
   const goals = await pluginFrameBrowser(t, browser, builtinPluginUuid("goals"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("goals")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("goals"));
-  await goals.waitFor("Boolean(globalThis.__secHost?.readPageFragment)");
+  await goals.waitFor("Boolean(globalThis.__secHost?.view?.readData)");
 
   const liveProof = await browser.evaluate<string>("document.querySelector('meta[name=\"molis-work-page-session\"]')?.content || ''");
   assert.ok(liveProof.length > 8, "parent shell holds a live page-session proof");
   const siblingSurfaces = await browser.evaluate<string[]>(`[...document.querySelectorAll('[data-work-surface]')].map(el => el.getAttribute('data-work-surface')).filter(id => id && id !== '${builtinPluginUuid("goals")}')`);
   assert.ok(siblingSurfaces.length > 0, "project shell embeds sibling plugin surfaces alongside Goals");
 
-  // A2 / C-10: the shared project root has no plugin owner. Goals owns the archive page response.
   const root = `/projects/${browser.projectId}/`;
-  const shared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(root)}).then(() => 'allowed', error => error.message)`);
-  assert.equal(shared, "View unavailable");
+  const refusals: [string, number][] = [];
+  browser.server.on("request", (request, response) => {
+    const url = new URL(request.url!, browser.origin);
+    const path = url.searchParams.get("path");
+    if (path !== null && url.pathname === root + "api/stage/" + builtinPluginUuid("goals"))
+      response.once("finish", () => refusals.push([path, response.statusCode]));
+  });
+  for (const path of [root, root + "settings"]) {
+    const refused = await goals.evaluate<boolean>(`globalThis.__secHost.view.readData({ input: { path: ${JSON.stringify(path)} } })
+      .then(() => false, () => true)`);
+    assert.equal(refused, true, path);
+  }
+  assert.deepEqual(refusals, [[root, 400], [root + "settings", 400]], "the owner rejects each undeclared input");
   const result = await goals.evaluate<{ selection: string; text: string }>(`globalThis.__secHost.view.readData({ input: { collection: "archive" } })
     .then(page => ({ selection: page.data.selection, text: JSON.stringify(page) }))`);
   assert.equal(result.selection, "archive", "a permitted read returns the owner's actual archive");
@@ -513,9 +522,6 @@ test("SEC: C-01 C-02 C-10 S-47 readPageFragment on pageRoute leaks neither molis
   for (const sibling of siblingSurfaces) {
     assert.equal(result.text.includes(`data-work-surface="${sibling}"`), false, `sibling surface ${sibling} never enters child frame`);
   }
-
-  const undeclared = await goals.evaluate<string>(`globalThis.__secHost.readPageFragment(${JSON.stringify(`/projects/${browser.projectId}/settings`)}).then(() => 'allowed', error => error.message)`);
-  assert.equal(undeclared, "View unavailable");
 });
 
 // Gate 1 · C-08/C-10/S-17/S-47: `projectReview` requires active frame focus + fresh user activation on both `request`

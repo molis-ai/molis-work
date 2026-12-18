@@ -1,4 +1,4 @@
-import type { PreparedStageView } from "./page-view.js";
+import type { MolisWorkWebView, PreparedStageView } from "./page-view.js";
 import { escapeHtml, renderHelpDeclarationScript, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { workbenchSurfaceHelpDeclaration } from "./settings-help-topics.js";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
@@ -78,7 +78,7 @@ export interface ShellProject {
   display_name: string;
 }
 
-export interface WorkbenchShellPageView {
+export interface WorkbenchShellPageView extends Pick<MolisWorkWebView, "stage_request" | "stage_data"> {
   page_owner?: string;
   page_stage?: RenderedStagePage;
   /** Presentation-only URL intent; it never grants access to a plugin or a surface. */
@@ -113,7 +113,7 @@ export interface WorkbenchShellPageView {
 /** Finite composition ports, not a second Web model or an execution/permission API.
  * HTML ports accept only trusted output from the registered product owners.
  */
-export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> {
+export interface WorkbenchShellPageOwners {
   readText: Translate;
   catalogTextPacks: ProjectSettingsPagePorts["catalogTextPacks"];
   escapeHtml(value: unknown): string;
@@ -127,7 +127,6 @@ export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> 
   /** The 项目 circle's panel: the spaces, the current one's matters and the ways to another. */
   renderProjectPanel(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string, firstRun?: boolean): string;
   /** The model a plugin's declared stage is drawn with, from this page's view. */
-  stageModel(projectPluginId: string, view: TView): unknown;
   appearance?: WorkbenchAppearancePorts;
   projectDeletionLabels?(projectId: string): readonly string[];
 }
@@ -191,7 +190,7 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
 
 interface ShellMainBodyInput<TView extends WorkbenchShellPageView> {
   readonly view: TView;
-  readonly owners: WorkbenchShellPageOwners<TView>;
+  readonly owners: WorkbenchShellPageOwners;
   readonly primitives: { readText: Translate; escapeHtml: (value: unknown) => string; icon: (name: PageIcon) => string; htmlLang: () => string };
   readonly enabledPlugins: readonly string[];
   readonly directory: PluginDirectory;
@@ -204,8 +203,8 @@ interface ShellMainBodyInput<TView extends WorkbenchShellPageView> {
 
 function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellMainBodyInput<TView>): string {
   const { view, owners, primitives, enabledPlugins, directory, places, declared, selection, projectOptions, title } = input;
-  const { readText, escapeHtml, icon, renderIconSprite, renderProjectPanel } = owners;
-  const { page, parts, offered } = selection;
+  const { readText, icon, renderIconSprite, renderProjectPanel } = owners;
+  const { page, offered } = selection;
   const appearance = owners.appearance?.current();
   const dynamicSettings = [
     ...directorySettingsNavItems(enabledPlugins, directory),
@@ -216,7 +215,6 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
     appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project) : ""}`;
   const defer = deferredSurfaces(enabledPlugins, view, directory);
   const sideTabs = projectSideTabs(enabledPlugins, view.route_prefix, directory);
-  const bootstrap = parts?.bootstrap;
   return `
   ${renderIconSprite()}
   ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.plugin_id === surface.plugin_id))], offered.map(entry => entry.surface), places)}
@@ -255,7 +253,6 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   </div>
   ${renderGlobalSearchOverlay(primitives)}
   <div class="mw-toast toast" data-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
-  ${bootstrap ? `<script id="${escapeHtml(bootstrap.id)}" type="application/json">${JSON.stringify(bootstrap.value).replaceAll("<", "\\u003c")}</script>` : ""}
   <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}`;
 }
 
@@ -270,9 +267,9 @@ FINISH: unreviewed and undocumented is unfinished; this build ends with the fini
 
 /** The shell's whole page: Workbench owns placement while plugin owners retain their own UI and facts. */
 export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPageView>(
-  owners: WorkbenchShellPageOwners<TView>,
+  owners: WorkbenchShellPageOwners,
 ) {
-  const { readText, escapeHtml, icon, htmlLang, controlTokenMeta, themeBootstrapScript, prefixLocalLinks, renderWorkbenchDocument, stageModel } = owners;
+  const { readText, escapeHtml, icon, htmlLang, controlTokenMeta, themeBootstrapScript, prefixLocalLinks, renderWorkbenchDocument } = owners;
   const primitives = { readText, escapeHtml, icon, htmlLang };
 
   function renderMolisWorkWeb(view: TView, controlToken = "", eventCursor?: string): string {
@@ -283,7 +280,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
       rendered: view.plugin_stage_surfaces ?? [],
       unavailable: (view.unavailable_plugin_stages ?? []).map(stage => stage.surface),
       page_owner: view.page_owner,
-      model: key => stageModel(key, view),
+      stage_request: view.stage_request, stage_data: view.stage_data,
     });
     // What the Runtimes run in this project, as their Manifests declare it; a page drawn with no Runtime reads the built-in catalog.
     const directory = pluginDirectoryFor(view.plugin_directory);

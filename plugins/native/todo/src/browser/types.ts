@@ -64,7 +64,7 @@ export interface CandidateDecision {
 }
 export interface ApplyPayload { readonly change_batch_id: string; readonly results: readonly { readonly item_id: string | null }[] }
 
-/** The Todo page's elements, found once; each is on the page the server drew. */
+/** The Todo page's elements, collected once when the page mounts. */
 export interface TodoElements {
   readonly bench: HTMLElement;
   readonly list: HTMLElement;

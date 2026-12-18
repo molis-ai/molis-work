@@ -3,7 +3,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import type { OwnedUiContribution, StagePagePublisher, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedUiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   THEME_BOOTSTRAP_SCRIPT,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
@@ -12,9 +12,8 @@ import {
 import {
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
-  mountContributionsOf,
+  BUILTIN_PLUGIN_CATALOG,
   renderWorkbenchDocument,
-  renderWorkbenchRefreshDocument,
   renderStagePage,
 } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
@@ -55,13 +54,13 @@ test("K1-01 document metadata keeps hostile markup inside its text and attribute
   assert.doesNotMatch(html, /<img/);
 });
 
-test("RAC-2680/RAC-2682 Host refresh documents preserve content bytes, escape attributes and keep absent content empty", () => {
+test("RAC-2680/RAC-2682 shell metadata preserves content and drops absent attributes", () => {
   const body = '\n    <section data-document-pane>Content &amp; context</section>\n  ';
-  assert.equal(renderWorkbenchRefreshDocument({
-    body_html: body,
+  const document = renderWorkbenchDocument({
+    lang: "en", title: "", head_html: "", body_html: body,
     body_attributes: { "data-board-view": "archive", title: 'a" & <tag>', inert: true, hidden: false },
-  }), '<!doctype html><html><body data-board-view="archive" title="a&quot; &amp; &lt;tag&gt;" inert>' + body + '</body></html>');
-  assert.equal(renderWorkbenchRefreshDocument({ body_html: "", body_attributes: { "data-board-view": "current" } }), "");
+  });
+  assert.ok(document.includes('<body data-board-view="archive" title="a&quot; &amp; &lt;tag&gt;" inert>\n' + body + '\n</body>'));
 });
 
 test("UI Host mounts only declared Plugin surfaces into compatible Workbench slots", () => {
@@ -195,10 +194,10 @@ test("T-116 a page is mounted only on its own plugin's contributions: another pl
   const own = mountable.find(item => item.plugin_id === GOALS_PLUGIN_ID), foreign = mountable.find(item => item.plugin_id !== GOALS_PLUGIN_ID);
   assert.ok(own && foreign, "the workbench host holds Goals' contributions and another plugin's");
   const code = (expected: string, kind?: string) => (error: unknown) => error instanceof ActionError && error.code === expected && (kind === undefined || error.kind === kind);
-  const mount = mountContributionsOf(GOALS_PLUGIN_ID, host);
+  const mount = (contribution_id: string, surface: string, model: unknown) =>
+    host.mountDeclared({ contribution_id, surface, model }, GOALS_PLUGIN_ID);
   // The Goals page's mount: a contribution another plugin owns is refused, whatever surface it names.
   assert.throws(() => mount(foreign.contribution_id, foreign.surfaces![0]!.surface_id, {}), code("ui_host.plugin_denied", "forbidden"));
-  assert.throws(() => host.mountDeclared({ contribution_id: foreign.contribution_id, surface: foreign.surfaces![0]!.surface_id, model: {} }, GOALS_PLUGIN_ID), code("ui_host.plugin_denied"));
   // Its own contribution passes the owner check: it stops at the next check (this surface is not declared), not at ownership.
   assert.throws(() => mount(own.contribution_id, "no-such-surface", {}), code("ui_host.surface_invalid"));
   assert.throws(() => mount("io.molis.work.absent.v1", "panel", {}), code("ui_host.contribution_not_found"));
@@ -206,28 +205,24 @@ test("T-116 a page is mounted only on its own plugin's contributions: another pl
   assert.throws(() => host.mountDeclared({ contribution_id: foreign.contribution_id, surface: "no-such-surface", model: {} }), code("ui_host.surface_invalid"));
 });
 
-test("RAC-2682 a page publishes a snapshot without rendering its dialogs in the workbench", () => {
-  const seen: string[] = [], value = { text: "original" };
-  let retained: StagePagePublisher | undefined;
-  const contribution: UiContribution<{ page?: StagePagePublisher }> = {
+test("RAC-2682 only the route owner can supply page metadata and a dialog does not mount on the host", () => {
+  const manifest = BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === GOALS_PLUGIN_ID)!.manifest;
+  const contribution = {
     descriptor: { contribution_id: "page.probe", kind: "primary-page", label: "Page", slots: [], surfaces: [
       { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "dialog", target_slot_id: "workbench.overlay", format: "declarative-html" },
     ] },
-    render({ model, surface }) {
-      seen.push(surface);
-      if (surface === "workbench") {
-        retained = model.page;
-        model.page?.publish({ title: "Original", bootstrap: { id: "data", value } });
-      } else assert.equal(model.page, undefined, "overlays cannot publish another page result");
-      return `<section>${surface}</section>`;
-    },
-  };
-  const rendered = renderStagePage(contribution, {}, "probe", true);
-  assert.deepEqual(seen, ["workbench"]);
-  retained!.publish({ title: "Too late" }); value.text = "mutated";
-  assert.equal(rendered.page?.parts.title, "Original");
-  assert.deepEqual(rendered.page?.parts.bootstrap?.value, { text: "original" });
+    get render(): never { assert.fail("the host must not request a browser renderer"); },
+  } as const;
+  const item = { item_id: "a", title: "Original" };
+  const options = { hasClient: true, page_owner: GOALS_PLUGIN_ID, stage_data: {
+    [GOALS_PLUGIN_ID]: { presentation: { title: "Page", address_item: item, private: true } },
+  } };
+  const result = renderStagePage(manifest, contribution, options);
+  item.title = "mutated";
+  assert.deepEqual(result.surfaces, [{ contribution_id: "page.probe", surface: "workbench" }]);
+  assert.deepEqual(result.page?.parts, { title: "Page", open_stage: false, address_item: { item_id: "a", title: "Original" } });
+  assert.equal(renderStagePage(manifest, contribution, { ...options, page_owner: "other" }).page, undefined);
 });
 
 test("W5-06 C-10 every surface a Workbench contribution declares names a slot the Workbench host offers (no cross-plugin HTML slots)", () => {

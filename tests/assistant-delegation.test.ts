@@ -3,6 +3,7 @@ import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
+import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import test from "node:test";

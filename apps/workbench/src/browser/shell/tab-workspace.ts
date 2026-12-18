@@ -32,7 +32,6 @@ import { createPlaces } from "./tab-workspace-places.js";
 import { createOpenings } from "./tab-workspace-plugins.js";
 import { createMenus } from "./tab-workspace-menus.js";
 import { createDrag } from "./tab-workspace-drag.js";
-import { requestTransfer } from "./spatial-transfer.js";
 
 export { placeLayoutMenu } from "./tab-workspace-menus.js";
 
@@ -140,12 +139,7 @@ export function sideOpeners(placeOf: Workspace["placeOf"], pane: () => Workspace
   // the plugin's own frames (its "open as a page" goes to the main area) (context-program §21.6).
   const openItemInSide = (plugin: string, item: string, title?: string, origin?: string) => {
     const key = item && origin !== plugin && placeOf(plugin)?.side_item;
-    const side = key ? pane() : null;
-    if (key && side) {
-      side.open(key, { item, title });
-      // Another plugin's item goes to read in the column: it flies there (spatial transfer, T-06).
-      requestTransfer({ to: { kind: "side-panel", tab: key } });
-    }
+    if (key) pane()?.open(key, { item, title });
     return Boolean(key);
   };
   return { openInSide, openItemInSide };

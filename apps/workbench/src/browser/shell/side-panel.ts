@@ -247,6 +247,9 @@ export const createSidePane = ({
     draw({ key, target }, true);
     if (focus) focusBlock(key, focus === "content");
     save();
+    // Something to read in the column (an attachment, a result, a quoted source, another plugin's item) flies there from where it
+    // was pressed (spatial transfer, T-06/T-08); opening a block by its tool shows no flight.
+    if (target !== undefined && target !== null) requestTransfer({ to: { kind: "side-panel", tab: key } });
     return true;
   };
   const close = (key: string) => {
@@ -284,12 +287,7 @@ export const createSidePane = ({
   const request = ({ tab, view, target, focus, close: shut }: SideRequest) => {
     const key = tab === "plugin" && view ? "plugin:" + view : tab;
     if (shut) return close(key!);
-    if (key) {
-      const opened = open(key, target, focus);
-      // Something to read in the column (an attachment, a result, a quoted source): it flies there from where it was pressed.
-      if (opened && target !== undefined && target !== null) requestTransfer({ to: { kind: "side-panel", tab: key } });
-      return opened;
-    }
+    if (key) return open(key, target, focus);
     if (!side().blocks.length) return false;
     if (!side().open) toggleAll();
     return true;

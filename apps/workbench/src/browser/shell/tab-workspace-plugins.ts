@@ -419,10 +419,8 @@ export function createOpenings(
   };
   // An item (or a plugin's own view) in the pane beside this one; a narrow window has no room, so it opens in place.
   const openBeside = (plugin: string, itemId?: string, title?: string) => {
-    if (workspace.openInSide(plugin, itemId, title)) {
-      requestTransfer({ to: { kind: "side-panel", plugin_key: plugin } });
-      return;
-    }
+    // Into its side view: the column flies an item opened there (side-panel.ts).
+    if (workspace.openInSide(plugin, itemId, title)) return;
     if (workspace.panes.narrow()) {
       if (itemId) openItem(plugin, itemId, title!);
       else openPlugin(plugin);

@@ -18,7 +18,7 @@ import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import {
   ARTIFACT_ACTIONS, ARTIFACT_PRODUCER, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ArtifactsModule, ProcessItemsModule, artifactReplicationJournalSql,
   artifactsActions, contentAssetOf, createArtifactActionHandlers, createArtifactsSchema, createPluginArtifactOperations, isOwnerKeptVersion, libraryBodyOf,
-  libraryBodyUuid, ownerLineId, type ArtifactBrowserView, type ArtifactsSqliteDatabase,
+  libraryBodyUuid, ownerLineId, withLibraryLine, type ArtifactBrowserView, type ArtifactsSqliteDatabase,
 } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { IMPORTED_DOCUMENT_TYPE, importedDocumentFile, type ArtifactVersionRecord, type RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -302,4 +302,22 @@ test("the Host's 成果库 page, file route and side panel read a library-kept i
   assert.ok(source, JSON.stringify(sources));
   const side = await (await at(`/api/side/files/content?source=${encodeURIComponent(source.id)}&kind=artifact&id=${version_uuid}`)).json() as { via: string; content: FileContent };
   assert.deepEqual([side.via, side.content.data], ["owner", TEXT]);
+});
+
+// An import puts a version's assets and then registers it, and lets go of them if it fails; assets are named by version, so two writes of the
+// same file into one line put the same ones. The second write of a line starts only once the first has finished; another line does not wait.
+test("writes of one 成果库 line take turns in this Host, so one that fails cannot let go of assets another has put and not yet registered; other lines do not wait", async () => {
+  const order: string[] = [], first = Promise.withResolvers<void>();
+  const one = withLibraryLine("project-a", "line-1", async () => { order.push("first starts"); await first.promise; order.push("first ends"); throw new Error("first failed"); });
+  const two = withLibraryLine("project-a", "line-1", async () => { order.push("second starts"); return "second"; });
+  const other = withLibraryLine("project-a", "line-2", async () => { order.push("other line"); return "other"; });
+  const elsewhere = withLibraryLine("project-b", "line-1", async () => { order.push("other project"); return "elsewhere"; });
+  assert.deepEqual([await other, await elsewhere], ["other", "elsewhere"]);
+  assert.deepEqual(order, ["first starts", "other line", "other project"], "the second write of line-1 has not started while the first is under way");
+  first.resolve();
+  await assert.rejects(one, /first failed/);
+  assert.equal(await two, "second");
+  assert.deepEqual(order, ["first starts", "other line", "other project", "first ends", "second starts"]);
+  // A turn that failed leaves the line free: the next write runs.
+  assert.equal(await withLibraryLine("project-a", "line-1", async () => "after"), "after");
 });

@@ -6,7 +6,7 @@ import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/art
 import type {AssetBlobInfo,AssetOwner,AssetUuid} from '@molis-ai/molis-work-contracts/platform/asset-ref';
 import {canonicalArtifactJson,normalizeArtifactPayload} from './content.js';
 import {ARTIFACT_INLINE_ENCODING,validateFixedVersionBundle} from './fixed-version-replication-shape.js';
-import {isLibraryKeptVersion,keptOriginalOf,libraryBodyAsset,libraryOriginalAsset,type LibraryAsset} from './library-bodies.js';
+import {isLibraryKeptVersion,keptOriginalOf,libraryBodyAsset,libraryOriginalAsset,withLibraryLine,type LibraryAsset} from './library-bodies.js';
 
 /** The other value of the bundle's `format`: the payloads went out as attachments. Not a later version of the inline encoding. */
 const ARTIFACT_ATTACHED_ENCODING={format:2} as const;
@@ -207,11 +207,14 @@ export function createArtifactSyncContent(spaceId:string, store?:{authorize():vo
         // bodies, before their rows. A receive refused between two of them lets go of what it put.
         const authorize=()=>{store!.authorize();};
         validateFixedVersionBundle(decoded.artifact,{spaceId,projectId:String(artifact.projectId),authorize},true);
-        const put:string[]=[];
-        try{
-          for(const {asset,bytes} of arriving){put.push(asset.asset_uuid);await bodies().put({...asset,content:bytes},{beforeEffect:authorize});}
-          authorize();
-        }catch(error){store!.bodies!.release(put);throw error;}
+        // Every arriving asset is of this one line (its object); a local import of the line takes the same turn (`withLibraryLine`).
+        await withLibraryLine(String(artifact.projectId),arriving[0]!.asset.object_id,async()=>{
+          const put:string[]=[];
+          try{
+            for(const {asset,bytes} of arriving){put.push(asset.asset_uuid);await bodies().put({...asset,content:bytes},{beforeEffect:authorize});}
+            authorize();
+          }catch(error){store!.bodies!.release(put);throw error;}
+        });
       }
       return decoded;
     },

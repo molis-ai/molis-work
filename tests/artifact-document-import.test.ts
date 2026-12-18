@@ -870,7 +870,7 @@ test("F-modules-server-07 R-05 large offered originals (>6 MiB) do not persist t
   }
 });
 
-test("an import's assets survive only a successful registration, including a concurrent same-content import", async t => {
+test("an import's assets survive only a successful registration, and a failed import of a file leaves an import of the same file that follows it its assets", async t => {
   const { library, body, directory } = await fixture(t);
   const input = { source: "file", filename: "clip.mov", original_file: { filename: "clip.mov", mime: "video/quicktime" } };
   const bytes = Buffer.alloc(6_000_001, 42), path = join(directory, "clip.mov");
@@ -887,15 +887,19 @@ test("an import's assets survive only a successful registration, including a con
   const fail = { ...ports.artifacts, commands: { ...ports.artifacts.commands, registerVersion() { throw new Error("registration failed"); } } };
   await assert.rejects(importArtifactDocument(input, { ...ports, artifacts: fail }), /registration failed/);
   assert.deepEqual(kept(), [], "a failed registration lets go of the original and the body it put");
-  // The same content on another line fails while a successful import of this one is registered: the version it names keeps its assets.
-  const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
-  let checks = 0;
-  const late = importArtifactDocument(input, { ...ports, artifacts: fail,
-    beforeSave: async () => { if (++checks === 4) { ready.resolve(); await resume.promise; } } });
-  await ready.promise;
-  const saved = await importArtifactDocument(input, ports);
-  resume.resolve();
+  // A failed import of the same file, started first, lets go of what it put; the import that follows registers the same assets and keeps them.
+  // That the two take turns, rather than happening to run in this order, is checked on `withLibraryLine` in tests/artifacts-library-body.test.ts.
+  const pause = () => { const ready = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(); let checks = 0;
+    return { ready, resume, beforeSave: async () => { if (++checks === 4) { ready.resolve(); await resume.promise; } } }; };
+  const failing = pause(), succeeding = pause();
+  const late = importArtifactDocument(input, { ...ports, artifacts: fail, beforeSave: failing.beforeSave });
+  await failing.ready.promise;
+  const pending = importArtifactDocument(input, { ...ports, beforeSave: succeeding.beforeSave });
+  failing.resume.resolve();
   await assert.rejects(late, /registration failed/);
+  await succeeding.ready.promise;
+  succeeding.resume.resolve();
+  const saved = await pending;
   const original = assets.record(libraryOriginalUuid(DEMO_PROJECT_ID, saved.version_uuid));
   assert.deepEqual(original && [original.sha256, original.size, original.local], [digest, bytes.length, true]);
   assert.ok(assets.record(libraryBodyUuid(DEMO_PROJECT_ID, saved.version_uuid))?.local);

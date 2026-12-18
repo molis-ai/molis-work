@@ -7,7 +7,7 @@ import type { ArtifactExternalImport, ArtifactFileImport } from "./action-schema
 import { ARTIFACT_PRODUCER } from "./artifact-provider.js";
 import { artifactVersionPath } from "./artifact-browser.js";
 import { artifactContentDigest, canonicalArtifactJson, normalizeArtifactPayload } from "./content.js";
-import { libraryBodyOf, libraryOriginalAsset, type LibraryAsset } from "./library-bodies.js";
+import { libraryBodyOf, libraryOriginalAsset, withLibraryLine, type LibraryAsset } from "./library-bodies.js";
 import { libraryVersionUuid } from "./registration.js";
 
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
@@ -167,58 +167,62 @@ async function saveDocument(ports: ArtifactDocumentImportPorts, document: Import
   // R8 catalog data. A declared document_import named "file" has a separate identity from an uploaded file with the same id.
   if (filename === undefined && document.source === "file") identity.push("document_import");
   const artifactId = `document-${digest(JSON.stringify(identity))}`;
-  const latest = ports.artifacts.query.latestArtifactVersion(ports.projectId, artifactId);
-  if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("Unsupported version of a previously imported document", { key: "workbench.artifacts.error.version-unsupported" });
-  const warnings = document.warnings.map(warning => ownedTextRef(warning, WORKBENCH_TEXT_OWNER));
-  const payload = JSON.parse(JSON.stringify(document)) as { [key: string]: ArtifactJsonValue };
-  const digestOf = (body: ArtifactJsonValue) => artifactContentDigest(canonicalArtifactJson(normalizeArtifactPayload(body)));
-  // The same content is the same version, whatever URL it was read from. The row's metadata records the URL its body was read from, so the
-  // body compared is this one with that URL, by the digest the row keeps: no body is read to tell.
-  const sameContent = latest !== null && digestOf({ ...payload, source_url: latest.metadata.source_url ?? null }) === latest.content_digest;
-  if (latest?.schema_version === IMPORTED_DOCUMENT_SCHEMA_VERSION && sameContent && latest.lifecycle_state === "active" && latest.availability === "available") {
-    return { version_uuid: latest.version_uuid, artifact_id: artifactId, version: latest.version, title: latest.title, reused: true,
-      url: ports.routePrefix + artifactVersionPath(latest), warnings, ...told() };
-  }
-  const version = (latest?.version ?? 0) + 1;
-  const record = { project_id: ports.projectId, artifact_id: artifactId, version_uuid: libraryVersionUuid(artifactId, version, digestOf(payload)) };
-  const body = libraryBodyOf(record, payload);
-  const current = async () => { await ports.beforeSave?.(); ports.signal?.throwIfAborted(); };
-  const write = { beforeEffect: current, ...ports.signal ? { signal: ports.signal } : {} };
-  const put: string[] = [];
-  try {
-    const original = document.original_file && "sha256" in document.original_file ? document.original_file : null;
-    if (original) {
-      if (!offered) throw documentErrors.original_not_offered("Import lacks the original file", { key: "workbench.artifacts.error.original-missing" });
-      const asset = libraryOriginalAsset(record, original.mime);
-      put.push(asset.asset_uuid);
-      const kept = await ports.assets.put({ ...asset, content: offered.stream() }, write);
-      // The file changed after it was hashed: the version would name bytes it does not have.
-      if (kept.sha256 !== original.sha256 || kept.size !== original.size_bytes) throw documentErrors.original_invalid("Original changed during import", { key: "workbench.artifacts.error.original-missing" });
+  // One write of a line at a time in this Host: a second import of the same file waits, then finds the first one's version (`reused`), and a
+  // failed one lets go of its assets only while no other write of the line can have put the same ones (`withLibraryLine`).
+  return withLibraryLine(ports.projectId, artifactId, async () => {
+    const latest = ports.artifacts.query.latestArtifactVersion(ports.projectId, artifactId);
+    if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("Unsupported version of a previously imported document", { key: "workbench.artifacts.error.version-unsupported" });
+    const warnings = document.warnings.map(warning => ownedTextRef(warning, WORKBENCH_TEXT_OWNER));
+    const payload = JSON.parse(JSON.stringify(document)) as { [key: string]: ArtifactJsonValue };
+    const digestOf = (body: ArtifactJsonValue) => artifactContentDigest(canonicalArtifactJson(normalizeArtifactPayload(body)));
+    // The same content is the same version, whatever URL it was read from. The row's metadata records the URL its body was read from, so the
+    // body compared is this one with that URL, by the digest the row keeps: no body is read to tell.
+    const sameContent = latest !== null && digestOf({ ...payload, source_url: latest.metadata.source_url ?? null }) === latest.content_digest;
+    if (latest?.schema_version === IMPORTED_DOCUMENT_SCHEMA_VERSION && sameContent && latest.lifecycle_state === "active" && latest.availability === "available") {
+      return { version_uuid: latest.version_uuid, artifact_id: artifactId, version: latest.version, title: latest.title, reused: true,
+        url: ports.routePrefix + artifactVersionPath(latest), warnings, ...told() };
     }
-    put.push(body.asset.asset_uuid);
-    await ports.assets.put(body.asset, write);
-    await current();
-    const result = ports.artifacts.commands.registerVersion({
-      project_id: ports.projectId, actor_id: ports.actorId, owner_actor_id: ports.ownerActorId, artifact_id: artifactId, version_uuid: record.version_uuid, version,
-      artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
-      producer: ARTIFACT_PRODUCER,
-      content: body.content,
-      // The version’s created_at records the import time. Metadata is compared across independent imports.
-      metadata: { source: document.source, source_id: document.source_id, source_url: document.source_url,
-        title: document.title, ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
-      scope: "personal", supersedes_version: latest?.version ?? null,
-      // An imported document keeps its file name and the type of the text it was read into (artifact-positioning A1).
-      origin: { kind: "imported", file_name: filename ?? document.title },
-      title: document.title, media_type: document.format === "file" ? document.original_file!.mime
-        : document.format === "text" ? "text/plain" : "text/markdown",
-    }, { beforeCommit: () => ports.signal?.throwIfAborted() });
-    return { version_uuid: result.artifact.version_uuid, artifact_id: artifactId, version: result.artifact.version, title: result.artifact.title, reused: false,
-      url: ports.routePrefix + artifactVersionPath(result.artifact), warnings, ...told() };
-  } catch (error) {
-    // Another import of the same content may have registered this very version meanwhile: what it names stays.
-    if (put.length && !ports.artifacts.query.getArtifactVersion(ports.projectId, { version_uuid: record.version_uuid })) ports.assets.release(put);
-    throw error;
-  }
+    const version = (latest?.version ?? 0) + 1;
+    const record = { project_id: ports.projectId, artifact_id: artifactId, version_uuid: libraryVersionUuid(artifactId, version, digestOf(payload)) };
+    const body = libraryBodyOf(record, payload);
+    const current = async () => { await ports.beforeSave?.(); ports.signal?.throwIfAborted(); };
+    const write = { beforeEffect: current, ...ports.signal ? { signal: ports.signal } : {} };
+    const put: string[] = [];
+    try {
+      const original = document.original_file && "sha256" in document.original_file ? document.original_file : null;
+      if (original) {
+        if (!offered) throw documentErrors.original_not_offered("Import lacks the original file", { key: "workbench.artifacts.error.original-missing" });
+        const asset = libraryOriginalAsset(record, original.mime);
+        put.push(asset.asset_uuid);
+        const kept = await ports.assets.put({ ...asset, content: offered.stream() }, write);
+        // The file changed after it was hashed: the version would name bytes it does not have.
+        if (kept.sha256 !== original.sha256 || kept.size !== original.size_bytes) throw documentErrors.original_invalid("Original changed during import", { key: "workbench.artifacts.error.original-missing" });
+      }
+      put.push(body.asset.asset_uuid);
+      await ports.assets.put(body.asset, write);
+      await current();
+      const result = ports.artifacts.commands.registerVersion({
+        project_id: ports.projectId, actor_id: ports.actorId, owner_actor_id: ports.ownerActorId, artifact_id: artifactId, version_uuid: record.version_uuid, version,
+        artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: IMPORTED_DOCUMENT_SCHEMA_VERSION,
+        producer: ARTIFACT_PRODUCER,
+        content: body.content,
+        // The version’s created_at records the import time. Metadata is compared across independent imports.
+        metadata: { source: document.source, source_id: document.source_id, source_url: document.source_url,
+          title: document.title, ...(document.connection_id ? { connection_id: document.connection_id } : {}) },
+        scope: "personal", supersedes_version: latest?.version ?? null,
+        // An imported document keeps its file name and the type of the text it was read into (artifact-positioning A1).
+        origin: { kind: "imported", file_name: filename ?? document.title },
+        title: document.title, media_type: document.format === "file" ? document.original_file!.mime
+          : document.format === "text" ? "text/plain" : "text/markdown",
+      }, { beforeCommit: () => ports.signal?.throwIfAborted() });
+      return { version_uuid: result.artifact.version_uuid, artifact_id: artifactId, version: result.artifact.version, title: result.artifact.title, reused: false,
+        url: ports.routePrefix + artifactVersionPath(result.artifact), warnings, ...told() };
+    } catch (error) {
+      // Another import of the same content may have registered this very version meanwhile: what it names stays.
+      if (put.length && !ports.artifacts.query.getArtifactVersion(ports.projectId, { version_uuid: record.version_uuid })) ports.assets.release(put);
+      throw error;
+    }
+  });
 }
 
 const mediaType = /^(?:audio|video)\//iu;

@@ -82,3 +82,26 @@ export function libraryBodyOf(record: Pick<ArtifactVersionRecord, "project_id" |
   return { asset: { ...asset, content: new TextEncoder().encode(serialized) },
     content: { kind: "reference", content_ref: asset.asset_uuid, digest: artifactContentDigest(serialized), size_bytes: artifactContentSize(serialized) } };
 }
+
+/** The writes of each 成果库 line under way in this process, by project and line. */
+const lineWrites = new Map<string, Promise<void>>();
+
+/**
+ * Runs one write of a 成果库 line (put its assets, then register or let go of them) after the line's earlier writes in this process have
+ * finished. Assets are named by version, so two writes of the same content into one line put the same assets: without taking turns, one that
+ * fails could let go of what the other has just put and is about to register.
+ */
+export async function withLibraryLine<T>(projectId: string, artifactId: string, run: () => Promise<T>): Promise<T> {
+  const key = `${projectId}\0${artifactId}`, before = lineWrites.get(key) ?? Promise.resolve();
+  let finish!: () => void;
+  const turn = before.then(() => new Promise<void>(resolve => { finish = resolve; }));
+  lineWrites.set(key, turn);
+  try {
+    await before;
+    return await run();
+  } finally {
+    // `turn`'s callback was attached to `before` ahead of the `await`, so it has run and set `finish` by now.
+    finish();
+    if (lineWrites.get(key) === turn) lineWrites.delete(key);
+  }
+}

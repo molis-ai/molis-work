@@ -35,7 +35,7 @@ export function renderDraftForm(page: RiskPage, mode: "new" | "edit"): string {
   </form>`;
   if (mode === "edit") return body;
   const back = page.side ? "" : `<div class="rk-back">${renderButton({ label: globalThis.t.text("risk.overview.title"), variant: "link", size: "sm", icon: "chevron-left", attrs: { "data-rk-act": "back" } })}</div>`;
-  return back + renderFrame({ title: globalThis.t.text("risk.action.new"), description: page.host.projectTitle(), panel: body, className: "rk-frame" });
+  return back + renderFrame({ title: globalThis.t.text("risk.action.new"), panel: body, className: "rk-frame" });
 }
 
 /** What changed against the risk as read; an edit sends only those fields. */

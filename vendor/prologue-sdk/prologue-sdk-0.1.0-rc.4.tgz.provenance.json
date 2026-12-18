@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "de052c46ae8bff0d553120b00446616057857516",
+    "commit": "5e258a0b0dc3bd9f03cfb0989bf3982b10e29457",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit de052c46ae (Prologue PR #259, tree c014c57784c8e63340f87e5a978451a8c0efa7fd), directly after #258. Session handoff validates acknowledgeUnknown against the original dispatches and returns stable checkFirst entries. Successor writes pause until settlement. User approved the SDK swap on 2026-12-15 and the handoff behavior on 2026-12-16 (Molis Work 62-1A)."
+    "note": "Official main commit 5e258a0b0d (Prologue PR #260, tree 2cfdac060798cf753e79e66c8e805d6e504f40ad), directly after #259. A later usage frame never lowers a token count already reported for the same call, so a closing frame with input_tokens: 0 (MiniMax) no longer erases the input reported at the start. User approved the SDK change on 2026-12-18 (Molis Work 63-2a)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1989975,
-    "sha256": "a43d0d7f31d9a4044a93f34cedcc43b66cfae04c7bdd59172d9343a96a63e5e0",
-    "integrity": "sha512-Ny8KhoqwNBJcQ8qSAjF1zJ/VO4JNDoJIoJaPXwJBQosihXAVFK+hXyeh216Kcsi8oa6OyFlqv8HJIyieH20Gog=="
+    "bytes": 1990213,
+    "sha256": "62c691b1cbcea4ebe7481e3a6c0ae7ff3b960b8dea1565ccf4d3e67102b183e7",
+    "integrity": "sha512-sgIvtg+3LWdkaSmgooIZCmF2vTLF3yRYAIDpuBwCLOnpSx0jTiZQBRzg4feVxHZDnvze9pYf/RnQEKuO0mvIIg=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive de052c46ae8bff0d553120b00446616057857516 into three clean source directories.",
+      "Extract git archive 5e258a0b0dc3bd9f03cfb0989bf3982b10e29457 into three clean source directories.",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk; two with upstream Node 24.14.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-17",
+    "packedOn": "2026-12-18",
     "note": "The third clean archive was built with Work's Node 24.15.0 and pnpm 11.9.0 and matched both pinned builds byte for byte."
   }
 }

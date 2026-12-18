@@ -23,6 +23,9 @@ const SECTION_WORD = {
 export const said = globalThis.say;
 export const when = (iso: string | null | undefined) => (iso ? globalThis.format.date(iso, "datetime") : "");
 
+/** The platform's waiting line: it shows only past a short wait, so a quick read never flashes it. */
+export const loadingLine = () => `<p class="mw-loading" role="status">${esc(globalThis.t.text("work-brief.page.loading"))}</p>`;
+
 /** A button that names what it does in `data-wb-act` (and `data-wb-value`). */
 export function act(label: string, action: string, options: Omit<MwButtonOptions, "label"> & { value?: string } = {}) {
   return renderButton(actOptions(label, action, options));

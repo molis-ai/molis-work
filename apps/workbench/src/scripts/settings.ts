@@ -8,6 +8,7 @@ import { pluginSurfaceClients } from "../plugin-workbench.js";
 import { SYNC_SETTINGS_CLIENT_SCRIPT } from "../settings-sync.js";
 import { MEMORY_SETTINGS_CLIENT_SCRIPT } from "../settings-memory.js";
 import { WORK_RECORDS_SETTINGS_LOADER_SCRIPT } from "../settings-work-records.js";
+import { EVALUATION_SETTINGS_LOADER_SCRIPT } from "../settings-evaluation.js";
 import { SETTINGS_UPDATE_CLIENT_SCRIPT } from "./settings-update.js";
 import { MCP_ACCESS_CLIENT_SCRIPT } from "./mcp-access.js";
 import { MODEL_SETTINGS_CLIENT_SCRIPT } from "./settings-models.js";
@@ -45,6 +46,7 @@ export const SETTINGS_CLIENT_SCRIPT =
   MCP_ACCESS_CLIENT_SCRIPT +
   SYNC_SETTINGS_CLIENT_SCRIPT +
   WORK_RECORDS_SETTINGS_LOADER_SCRIPT +
+  EVALUATION_SETTINGS_LOADER_SCRIPT +
   SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT;
 
 const settingsClients = new Map(

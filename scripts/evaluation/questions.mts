@@ -15,7 +15,10 @@ export const isQuestionsScope = (value: string): value is QuestionsScope => valu
  * The shipped questions, done as the settings page does them: one round through `evaluation.rounds.start`, each question in a process and Home of its
  * own, with the model this scratch Home is given. Returns the round as `evaluation.rounds.get` reads it.
  */
-export async function runQuestionsInHome(home: string, model: WorkloadModelConfig, scope: QuestionsScope, times = 1): Promise<EvaluationRoundDetail> {
+/** A model that judges apart from the one that answers (`--judge-model`): its own provider in the scratch Home, with its own key. */
+export interface QuestionsJudge { readonly modelId: string; readonly baseUrl: string; readonly apiFormat: WorkloadModelConfig["apiFormat"]; readonly apiKey: string }
+
+export async function runQuestionsInHome(home: string, model: WorkloadModelConfig, scope: QuestionsScope, times = 1, judge?: QuestionsJudge): Promise<EvaluationRoundDetail> {
   installHostUiText();
   const standIn = model.mode === "stand-in" ? await startEvaluationStandInServer() : undefined;
   let withCatalog!: LocalWebCatalogRunner;
@@ -24,13 +27,18 @@ export async function runQuestionsInHome(home: string, model: WorkloadModelConfi
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home) });
   try {
     withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
-    await configureIsolatedModelProvider({ home, withCatalog, providerId: standIn ? "eval-stand-in" : "eval-live", displayName: standIn ? "Local Stand-in" : "Evaluation model",
+    const answering = standIn ? "eval-stand-in" : "eval-live";
+    await configureIsolatedModelProvider({ home, withCatalog, providerId: answering, displayName: standIn ? "Local Stand-in" : "Evaluation model",
       baseUrl: standIn?.baseUrl ?? model.baseUrl, apiFormat: model.apiFormat, modelId: model.modelId, apiKey: standIn ? STAND_IN_DUMMY_TOKEN : model.apiKey ?? "" });
+    if (judge) await configureIsolatedModelProvider({ home, withCatalog, providerId: "eval-judge", displayName: "Judge model", baseUrl: judge.baseUrl, apiFormat: judge.apiFormat,
+      modelId: judge.modelId, apiKey: judge.apiKey });
     const client = host.homeActionClient();
     const call = async <O>(action: ActionDefinition<never, O>, input: unknown): Promise<O> =>
       await client.invoke({ ...await host.localPersonContext(), actor_id: LOCAL_PERSON_ACTOR_ID }, action, input as never) as O;
     const roundScope: EvaluationRoundScope = scope === "all" ? { kind: "all" } : { kind: "set", set_id: scope };
-    const round = await call<EvaluationRoundView>(evaluationActions.roundsStart as ActionDefinition<never, EvaluationRoundView>, { scope: roundScope, times });
+    // Both named: with a judge set up beside it, the Home's first text model need not be the one that answers.
+    const round = await call<EvaluationRoundView>(evaluationActions.roundsStart as ActionDefinition<never, EvaluationRoundView>, { scope: roundScope, times,
+      model: { provider_id: answering, model_id: model.modelId }, ...(judge ? { judge: { model: { provider_id: "eval-judge", model_id: judge.modelId } } } : {}) });
     for (;;) {
       const detail = await call<EvaluationRoundDetail>(evaluationActions.roundsGet as ActionDefinition<never, EvaluationRoundDetail>, { round_id: round.round_id });
       if (detail.round.state !== "running") return detail;

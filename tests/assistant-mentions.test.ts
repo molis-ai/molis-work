@@ -19,7 +19,7 @@ import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-co
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -52,7 +52,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
   await client.invoke(owner, formActions.update, { id: form.id, read_version: form.version, description: "准入前需要核对营业执照与银行账户，逾期不补齐的暂停合作" });
 
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(text), async (_url: unknown, init: RequestInit) => {
     requests.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     return reply();
   }));

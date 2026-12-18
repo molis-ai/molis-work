@@ -17,7 +17,7 @@ import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plug
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { reply } from "./fixtures/fixture-replies.js";
 import { roundParts, roundEvent, roundMaterial } from "./fixtures/round-parts.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -63,7 +63,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   let parentStep = 0, pricingStep = 0;
   // The sub-tasks are held until the delegating round has ended, so each result comes back as the material of a round of its own.
   const released = Promise.withResolvers<void>();
-  const modelFetch = answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelFetch = answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, said = JSON.stringify(body.messages);
     const child = roundEvent(said)?.source === "delegation";
@@ -200,7 +200,7 @@ test("PWA-145 S-assistant-delivery-own-object: a personal sub-task reports only 
   const requests: Array<{ child: boolean; tools: string[]; raw: string }> = [];
   let step = 0, reported = false;
   const script = [() => reply({ name: "delegate-work", input: { title: "清单", brief: "起草「清单」。", acceptance: "两条", requirements: [{ statement: "列出两件事" }] } }), () => reply(undefined, "已交给子任务。")];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw) as { messages: unknown; tools?: Array<{ name: string }> }, child = roundEvent(JSON.stringify(body.messages))?.source === "delegation";
     requests.push({ child, tools: (body.tools ?? []).map(tool => tool.name), raw });

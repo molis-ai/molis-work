@@ -1,6 +1,6 @@
 import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { codeOf, createFailureToast, isAbort, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { loadingLine } from "./parts.js";
 import type { BriefPage, BriefPageState, WorkBriefHost } from "./types.js";
 
 const uiText = globalThis.t;
@@ -34,18 +34,13 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
   root.dataset.workBriefStageShell = "";
   root.dataset.expanded = "false";
   root.dataset.workSurfaceLabel = uiText.text("work-brief.view.brief");
-  root.innerHTML = `<div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite"><p class="wb-muted" aria-busy="true">${uiText("work-brief.page.loading")}</p></div>`;
+  root.innerHTML = `<div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite">${loadingLine()}</div>`;
   const body = root.querySelector<HTMLElement>("[data-work-brief-body]")!;
   const style = document.createElement("style");
   style.textContent = WORK_BRIEF_CSS;
   root.appendChild(style);
-  const toasts = document.createElement("div");
-  toasts.className = "wb-toasts";
-  toasts.setAttribute("aria-live", "polite");
-  root.appendChild(toasts);
-  scope.own(() => { style.remove(); toasts.remove(); });
+  scope.own(() => style.remove());
   const showFailureToast = createFailureToast(root, scope);
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let resumeRefresh: (() => void) | undefined;
   const page: BriefPage = {
     host, scope, root, body, state: initialState(),
@@ -82,16 +77,9 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
         throw error;
       }
     },
-    toast(message: string, failed = false) {
-      toasts.innerHTML = renderToast({ message, tone: failed ? "danger" : "success" });
-      clearTimeout(timer);
-      timer = setTimeout(() => { toasts.innerHTML = ""; }, failed ? 6000 : 2600);
-    },
-    failure(error: unknown, steps?: UiFailureSteps) {
-      clearTimeout(timer);
-      toasts.innerHTML = "";
-      showFailureToast(error, uiText.text("work-brief.error.failed"), steps);
-    },
+    // The workbench's one toast queue (UXP-02): its timing, its place clear of the input, and a failure kept as an alert.
+    toast(message: string, failed = false) { host.showToast(message, { tone: failed ? "error" : "success" }); },
+    failure(error: unknown, steps?: UiFailureSteps) { showFailureToast(error, uiText.text("work-brief.error.failed"), steps); },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {
         if (scope.signal.aborted || isAbort(error)) return;
@@ -103,6 +91,5 @@ export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void
       });
     },
   };
-  scope.own(() => clearTimeout(timer));
   return page;
 }

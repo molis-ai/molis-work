@@ -365,16 +365,19 @@ export function createConversation({
             const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1), changed || sourcesChanged);
             if (list) put(list);
           }
-          const copy = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
+          // Copy, and 「…」: a reply that fell short can be kept as a question of the person's own (63-2b), 设置 › 评测 opening on what the round had.
+          const keys = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
+            const row = el("span", "assistant-reply-keys");
             const btnEl = el("button", "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
             btnEl.type = "button";
             btnEl.title = globalThis.t.text("common.control.copy");
             btnEl.setAttribute("aria-label", btnEl.title);
             btnEl.append(kit.glyph("copy"));
             btnEl.addEventListener("click", () => copyFrom(btnEl, () => sources.copy(bubble)));
-            return btnEl;
+            row.append(btnEl, replyMore(work.scope.project_id, work.work_id, round.run_id, kit.glyph("more")));
+            return row;
           });
-          put(copy);
+          put(keys);
         }
         if (kind === "user") {
           const sent = session.justSent;
@@ -440,4 +443,31 @@ export function createConversation({
   };
   const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
   return { reset, dispose, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fillFor, releaseQuestions, drawn, bindText };
+}
+
+/** The 「…」 under a reply, with 「存成一道题」 in it. Opening it goes to 设置 › 评测 on this reply, in the workbench's settings where it can. */
+function replyMore(projectId: string, workId: string, runId: string, glyph: Element): HTMLElement {
+  const wrap = document.createElement("span"), key = document.createElement("button"), menu = document.createElement("div");
+  wrap.className = "assistant-reply-more";
+  key.type = "button"; key.className = "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only"; key.setAttribute("aria-haspopup", "menu"); key.setAttribute("aria-expanded", "false");
+  key.title = globalThis.t.text("workbench.assistant-dock.more"); key.setAttribute("aria-label", key.title); key.append(glyph);
+  menu.className = "assistant-reply-menu"; menu.setAttribute("role", "menu"); menu.hidden = true;
+  const item = document.createElement("button");
+  item.type = "button"; item.setAttribute("role", "menuitem"); item.textContent = globalThis.t.text("workbench.settings-evaluation.save-as-question");
+  menu.append(item);
+  // A press anywhere else closes it; the page listens only while it is open.
+  const outside = (event: Event) => { if (!wrap.contains(event.target as Node)) set(false); };
+  const set = (open: boolean) => {
+    menu.hidden = !open; key.setAttribute("aria-expanded", String(open));
+    if (open) { document.addEventListener("pointerdown", outside, true); item.focus(); } else document.removeEventListener("pointerdown", outside, true);
+  };
+  key.addEventListener("click", () => set(menu.hidden));
+  menu.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.preventDefault(); set(false); key.focus(); } });
+  item.addEventListener("click", () => {
+    set(false);
+    const href = new URL("/settings/evaluation?draft=" + encodeURIComponent([projectId, workId, runId].join(":")), location.origin).href;
+    if (document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href }, cancelable: true }))) location.assign(href);
+  });
+  wrap.append(key, menu);
+  return wrap;
 }

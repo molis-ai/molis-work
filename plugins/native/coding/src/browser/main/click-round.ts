@@ -1,6 +1,6 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { roundRequest, roundTask } from "../../rounds.js";
+import { roundRequest } from "../../rounds.js";
 import { sessionTitle } from "../session-title.js";
 import { showRoundDetails } from "../../timeline.js";
 import { directoryStatus, loadArchivedDirectory, renderDirectory } from "./directory.js";
@@ -19,30 +19,6 @@ import { api, sessionPath, status } from "./request.js";
 import { leaveSession } from "./select.js";
 
 const INTENT_BY_ROLE: Readonly<Record<string, string>> = { builder: "execute", writer: "edit", reader: "discuss", reviewer: "review", planner: "plan", coordinator: "collaborate" };
-
-/** A round that only announced its next step goes on when the person asks, with the same way of working. */
-async function nudge(page: Page, target: HTMLButtonElement) {
-  const { s } = page;
-  if (s.sending) return;
-  const run = s.allRuns.find(item => item.ref.run_id === target.dataset.codingNudge);
-  if (!run || run.light) return;
-  const said = [...run.turns].reverse().find(turn => turn.kind === "assistant")?.text.trim() || "", asked = roundTask(run);
-  const intent = INTENT_BY_ROLE[run.frozen.role_id] || s.intent, id = s.current, modelValue = page.refs.composerModels.value();
-  s.sending = true;
-  controls(page);
-  try {
-    await startRound(page, id, asked, intent, modelValue, currentSelection(page, id), { continued_from: run.ref, nudge_reply: said, continuation_line: uiText.text("coding.round.nudge") });
-    status(page, uiText.text("coding.run.nudged"));
-    s.follow.resume();
-    await refreshState(page);
-    await readCurrent(page);
-  } catch (error) {
-    status(page, { error });
-  } finally {
-    s.sending = false;
-    controls(page);
-  }
-}
 
 async function rerunChecks(page: Page, target: HTMLButtonElement) {
   const { s } = page;
@@ -202,7 +178,6 @@ export const ROUND_CLICKS: readonly ClickRule[] = [
   ["[data-coding-env-action]", handleEnvAction],
   ["[data-skill-pick]", openSkillPick],
   ["[data-coding-mcp-settings-link],[data-coding-mcp-close]", page => page.q<HTMLDialogElement>("[data-coding-mcp-dialog]").close()],
-  ["[data-coding-nudge]", nudge],
   ["[data-coding-rerun-checks]", rerunChecks],
   ["[data-coding-commit-round]", commitRound],
   ["[data-coding-method-close]", page => {

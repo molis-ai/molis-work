@@ -43,6 +43,20 @@ Return the contribution once in `start().views`. Add a surface for each view to 
 
 Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its original `host.placeKey`. See [position and selection](ui.md#position-and-selection) for restoring a view and [side view lifecycle](ui.md#side-view-lifecycle) for opening a tool and following an object.
 
+## Conversations with a goal
+
+An Agent in your plugin can work until something is really done. Pass the person's own words as `goal` to `services.agents.run`, or set it on a conversation you keep with `agentConversationActions.setGoal`. The platform checks the goal's tasks at every reply.
+
+Add your own check only when your data can tell more than the tasks do:
+
+```ts
+const goalCheck = defineGoalCheckAction("notes.helper.check", ["storage:private"]);
+// Manifest: actions: [goalCheck], agent: { roles, conversation_board: { goal_verifier_action: goalCheck.capability_id } }
+bindActionHandler(goalCheck, () => ({ status: notes().length ? "met" : "continue" }));
+```
+
+`park` lets the round end while the goal waits. `stalled` counts as a reply that changed nothing. Answer from what you keep, never from the model's wording. The same `agentConversationActions` set the pause before each step, continue in a fresh session, branch off after a round (`forked_from` says where from) and answer a side question. Write no loop, ending check or step gate of your own. See [the AI handbook](../../docs/platform/PROLOGUE-AI.md#conversation-goal) and the `helper.*` actions of [the sample](../../examples/plugin-sample/README.md).
+
 ## Work records
 
 With work recording active, the Host records ordinary action calls at the gateway. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.

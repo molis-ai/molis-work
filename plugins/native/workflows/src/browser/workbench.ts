@@ -27,7 +27,6 @@ export function mountWorkflowsWorkbench(root: HTMLElement): void {
         <p class="wf-error" role="alert" data-wf-dialog-error hidden></p>
         <footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-wf-action="dialog-close">${t("workflows.ui.cancel")}</button><button class="mw-btn mw-btn--primary" type="submit" data-wf-dialog-submit></button></footer>
       </form>
-    </dialog>
-    <p class="mw-toast wf-toast" role="status" data-wf-toast hidden></p>`,
+    </dialog>`,
   });
 }

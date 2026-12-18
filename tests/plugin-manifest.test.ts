@@ -3,7 +3,7 @@ import { ActionError, intakeMaterial } from "@molis-ai/molis-work-contracts/plat
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { assertManifest, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { assertManifest, defineGoalCheckAction, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, ONBOARDING_TAKE_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -214,6 +214,19 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
     };
     delete agent.roles[1]!.subagent_workspaces;
   }, "只能属于要求独立子目录的父角色");
+});
+
+test("a goal check must be the plugin's own action, written with defineGoalCheckAction", () => {
+  const check = defineGoalCheckAction("coding.goal.check", []);
+  const declare = (actions: unknown[]) => (manifest: Record<string, unknown>) => {
+    manifest.actions = actions;
+    (manifest.agent as Record<string, unknown>).conversation_board = { goal_verifier_action: check.capability_id };
+  };
+  const input = currentManifest();
+  declare([check])(input);
+  assert.equal(parsePluginManifest(input).agent!.conversation_board!.goal_verifier_action, "coding.goal.check");
+  rejects(declare([]), "defineGoalCheckAction");
+  rejects(declare([{ ...check, action: { ...check.action, output_type: undefined } }]), "defineGoalCheckAction");
 });
 
 test("ports must agree with the Artifact permissions and declarations they rely on", () => {

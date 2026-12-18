@@ -12,7 +12,7 @@ import { personalSpace } from "./assistant-partition.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { cogniaScriptedResponse as reply } from "./cognia-model-response.js";
 import { compactionAnswer } from "./compaction.js";
-import { endingReviewAnswer } from "./ending-review.js";
+import { titleReply } from "./background-calls.js";
 import { testPermissionService, withTestPermissions } from "./test-permissions.js";
 
 export async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
@@ -28,7 +28,7 @@ export const count: ActionDefinition = { capability_id: "fixture.notes.count", o
   title: "Count notes", description: "How many notes there are", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
   permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
-export async function assistantGateway(t: TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; review?: true; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true; observeRun?: Parameters<typeof createPrologueNodeAdapter>[0]["observeRun"];
+export async function assistantGateway(t: TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true; observeRun?: Parameters<typeof createPrologueNodeAdapter>[0]["observeRun"];
   /** The Host's collection exit and its scope of one tool attempt, as `system-agent-service.ts` wires them. */
   toolAttempt?: Parameters<typeof createPrologueNodeAdapter>[0]["toolAttempt"]; actionObserved?: ConstructorParameters<typeof LocalHost>[0]["actionObserved"] } = {}) {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-"));
@@ -46,9 +46,8 @@ export async function assistantGateway(t: TestContext, script: Array<(body: any,
   let turn = 0;
   const modelEndpoint = options.model === false ? null : await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // The Assistant's ending review (D1②) runs whenever a writable round changed nothing; a test that scripts it says so.
-    const review = options.review ? undefined : endingReviewAnswer(body, () => []);
-    if (review) return reply(undefined, review);
+    const title = titleReply(JSON.stringify(body));
+    if (title) return reply(undefined, title);
     // A working snapshot is a side call of the round, not one of the scripted turns.
     const snapshot = compactionAnswer(body);
     if (snapshot !== undefined) return reply(undefined, snapshot);

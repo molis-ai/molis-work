@@ -30,7 +30,7 @@ for (const restart of [false, true]) test(`ASC-09 ASC-18 ASC-25 ASC-33: the Assi
     if (turn === 4) return "正在等待你填写工作服务凭据。";
     if (turn === 5) return query(authorization);
     return "已读取到接入状态；连接已保存。";
-  }, [openStep]), undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  }, [openStep]), home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: "帮我接入工作服务，完成后读取接入状态", request_id: crypto.randomUUID() });
   const review = await untilSetup(async () => (await read(home, sent.work.work_id)).reviews[0], "setup approval");
   await home.web.post(`/api/assistant/works/${sent.work.work_id}/reviews/${review.review_id}`, { decision: "approve", version: review.version });
@@ -94,7 +94,7 @@ test("ASC-33 ASC-34: latest Send withdraws old wait; continuing setup survives r
     if (turn === 7) return "按最新要求继续等待；接好后只读状态。";
     if (turn === 8) return query(authorization);
     return "已只读核对接入状态。";
-  }, [openStep, [6, { name: "board-open", input: { node: "setup" } }]]), undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+  }, [openStep, [6, { name: "board-open", input: { node: "setup" } }]]), home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
   const sent = await home.web.post<AssistantSendResult>("/api/assistant/send", { text: "接入工作服务后保存资料", request_id: crypto.randomUUID() });
   const approve = async (review: AssistantWorkView["reviews"][number]) => home.web.post(`/api/assistant/works/${sent.work.work_id}/reviews/${review.review_id}`, { decision: "approve", version: review.version });
   const initialReview = await untilSetup(async () => (await read(home, sent.work.work_id)).reviews[0], "initial setup approval");

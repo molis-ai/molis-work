@@ -1,7 +1,7 @@
 import type { ToolFailureRecords } from "./prologue-stream.js";
 import { feedbackFor } from "../gateway-feedback.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
-import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
@@ -14,13 +14,10 @@ import type { RunDeps } from "./prologue-run.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
 import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";
-import type { RoundState } from "./prologue-node-kit.js";
-
-type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : never;
 
 /**
- * The round's actions: the capability gateway's tools, or one tool per frozen action. What the round really keeps,
- * forgets and changes is counted for the stop check; a call to a capability that is gone is refused before review.
+ * The round's actions: the capability gateway's tools, or one tool per frozen action. A call to a capability
+ * that is gone is refused before review.
  * Scenario-specific per-round tools and hooks plug in through `extensions` with uniform lifecycle cleanup.
  */
 export function roundGateway(
@@ -57,24 +54,9 @@ export function roundGateway(
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   }, refusedInTool, work);
   state.actionReviews.set(input.session_id, reviews);
-  // A round the person gave no memory (switched off) keeps nothing, so any claim of keeping is held too.
-  const memory = input.action_gateway?.client.memory;
-  const memoryDone: Memory = { keep: 0, forget: 0, off: !memory, without: { keep: !!memory && !memory.remember, forget: !!memory && !memory.forget } };
-  if (input.action_gateway) state.memoryRounds.set(input.session_id, memoryDone); else state.memoryRounds.delete(input.session_id);
   const client = input.action_gateway?.client;
-  const changesDone = client ? { client, invoked: [] as ExactActionReference[] } : undefined;
-  if (changesDone) state.changeRounds.set(input.session_id, changesDone); else state.changeRounds.delete(input.session_id);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, client: { ...client,
-    ...(work && work.permission.mode !== "original" ? { direct: undefined } : {}),
-    invoke: async (...args: Parameters<typeof client.invoke>) => { const result = await client.invoke(...args); changesDone!.invoked.push(args[0]); return result; },
-    ...(memory ? { memory: {
-      ...(memory.remember ? { remember: async (...args: Parameters<NonNullable<typeof memory.remember>>) => { const kept = await memory.remember!(...args); memoryDone.keep += 1; return kept; } } : {}),
-      list: memory.list.bind(memory),
-      ...(memory.forget ? { forget: async (...args: Parameters<NonNullable<typeof memory.forget>>) => { const result = await memory.forget!(...args); if (result.forgotten) memoryDone.forget += 1; return result; } } : {}),
-      ...(memory.erase ? { erase: memory.erase.bind(memory) } : {}),
-      ...(memory.propose ? { propose: memory.propose.bind(memory) } : {}),
-    } } : {}),
-  } } : input.action_gateway;
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback,
+    client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
     // Large reads keep only their names and identities beside the SDK ledger. The ledger owns success or failure.

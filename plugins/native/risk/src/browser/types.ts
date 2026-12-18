@@ -13,7 +13,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the risk page's client. */
 export type RiskHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "onRefresh" | "root" | "side" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
+  "onRefresh" | "root" | "side" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
@@ -47,6 +47,8 @@ export interface RiskPageState {
   recordId: string;
   editing: boolean;
   pop: "" | "status" | "review" | "link" | "linked";
+  /** While the review picker is open: what it holds, kept across a redraw of the page. */
+  reviewPick: ReviewPick | null;
   busy: boolean;
   /** Monotonic counters so late responses from superseded overview or record reads never overwrite the active view. */
   overviewEpoch: number;
@@ -54,6 +56,9 @@ export interface RiskPageState {
   /** In-progress note text on the open record, kept across in-place re-renders (such as language switches). */
   noteDraft: string;
 }
+
+/** The review picker's own date: the day picked (`YYYY-MM-DD`, empty until one is), the month it shows and the time of day typed. */
+export interface ReviewPick { day: string; year: number; month: number; time: string }
 
 /** What the edit form holds. */
 export interface RiskDraft { title: string; statement: string; impact: RiskLevel; likelihood: RiskLevel; treatment: string; owner_name: string }

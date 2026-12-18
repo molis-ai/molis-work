@@ -1,11 +1,11 @@
 import { tint } from "./chain.js";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MOD, arrive, calm, ico, kindName, motion, required, settle, when } from "./dom.js";
+import { HOVER, MOD, MOVE, STAGGER, arrive, calm, ico, kindName, motion, required, settle, when } from "./dom.js";
 import { emitCtx } from "./nav.js";
 import type { WorkflowsPage } from "./page.js";
 import { moreHtml } from "./list.js";
-import { pipsHtml, runStatus } from "./run.js";
-import { paintSave } from "./save.js";
+import { runStatus } from "./run.js";
+import { watchSave } from "./save.js";
 import { label, readyState, stnMeta } from "./state.js";
 import type { Flow, Station } from "./types.js";
 
@@ -18,7 +18,8 @@ function chainIssues(page: WorkflowsPage, chain: Flow) {
 function stationHtml(page: WorkflowsPage, station: Station, index: number, count: number) {
   const info = stnMeta(page, station.plugin), name = label(page, station);
   const away = station.availability?.available === false ? station.availability : null;
-  return `<div class="wf-station" role="listitem" tabindex="0" draggable="true" data-wf-station="${index}" data-station-id="${esc(station.station_id)}" style="--station-tint:${tint(station.plugin)}"`
+  // A station whose plugin is switched off or gone steps back; its tools (move, remove) keep their strength.
+  return `<div class="wf-station" role="listitem" tabindex="0" draggable="true" data-wf-station="${index}" data-station-id="${esc(station.station_id)}"${away ? " data-dimmed" : ""} style="--station-tint:${tint(station.plugin)}"`
     + ` aria-label="${esc(uiText.text("workflows.station.label", { plugin: name, n: index + 1 }))}" aria-description="${esc(uiText.text("workflows.station.hint", { mod: MOD === "⌘" ? "⌥" : "Alt +" }))}">`
     + `<span class="wf-station__icon">${ico(info.icon)}</span>`
     + (station.action ? `<button type="button" class="wf-station__name wf-station__edit" tabindex="-1" data-wf-action="edit-step" data-index="${index}" title="${esc(uiText.text("workflows.station.edit-step"))}">${esc(name)}`
@@ -85,7 +86,8 @@ function runsHtml(page: WorkflowsPage, flow: Flow) {
   }
   return head + '<div class="wf-runs">' + ui.instances.map((run) => {
     const status = runStatus(page, run);
-    return `<button type="button" class="wf-run-row" data-wf-open-instance="${esc(run.instance_id)}"><span class="wf-run-row__title">${esc(run.title || uiText.text("workflows.flow.untitled"))}</span>${pipsHtml(run)}`
+    // A run that went to its end or was ended steps back; its row still opens it.
+    return `<button type="button" class="wf-run-row" data-wf-open-instance="${esc(run.instance_id)}"${run.status === "active" ? "" : " data-dimmed"}><span class="wf-run-row__title">${esc(run.title || uiText.text("workflows.flow.untitled"))}</span>`
       + `<span class="mw-status mw-status--${status.tone} mw-status--plain" data-mw-state="${status.state}">${esc(status.text)}</span><span class="wf-muted">${esc(when(run.updated_at))}</span></button>`;
   }).join("") + "</div>" + (ui.runsCursor ? moreHtml("more-runs") : "");
 }
@@ -110,12 +112,13 @@ export function drawFlow(page: WorkflowsPage) {
   if (!flow) return;
   emitCtx(page);
   const current = view.querySelector<HTMLElement>(".wf-editor");
-  if (current && current.dataset.id === flow.workflow_id) { patchFlowRow(page, current); paintSave(page); return; }
+  // The editor drawn for this workflow keeps its save line (and its controller); only its contents are brought up to date.
+  if (current && current.dataset.id === flow.workflow_id) { patchFlowRow(page, current); return; }
   view.innerHTML = `<article class="wf-editor" data-id="${esc(flow.workflow_id)}">`
     + `<header class="plugin-stage-detail-bar wf-editor__bar"><button class="plugin-stage-back" type="button" data-wf-action="back" aria-label="${esc(uiText.text("workflows.editor.back"))}" title="${esc(uiText.text("workflows.editor.back"))}">${ico("chevron-right")}</button>`
     + `<input class="mw-input wf-title-input" data-wf-title data-inline-title placeholder="${esc(uiText.text("workflows.flow.untitled"))}" value="${esc(flow.title)}" aria-label="${esc(uiText.text("workflows.editor.name"))}">`
     + `<span class="wf-return-slot" data-wf-return>${returnHtml(page)}</span>`
-    + `<span class="wf-save-state" data-wf-save-state data-state="idle" aria-live="polite">${esc(uiText.text("workflows.save.saved"))}</span>`
+    + '<span class="wf-save-state" data-wf-save-state data-state="idle" aria-live="polite"></span>'
     + `<button class="mw-btn mw-btn--ghost wf-danger" type="button" data-wf-action="delete">${ico("trash")}<span>${esc(uiText.text("workflows.editor.delete"))}</span></button></header>`
     + '<div class="wf-editor__scroll">'
     + `<section class="wf-section"><h2>${esc(uiText.text("workflows.chain.heading"))}</h2><p class="wf-hint">${esc(uiText.text("workflows.chain.hint"))}</p>`
@@ -124,7 +127,7 @@ export function drawFlow(page: WorkflowsPage) {
     + `<div class="wf-palette" aria-label="${esc(uiText.text("workflows.palette.label"))}"><span class="wf-palette__label">${esc(uiText.text("workflows.palette.plugins"))}</span>${paletteHtml(page)}</div></section>`
     + `<section class="wf-section" data-wf-runs>${runsHtml(page, flow)}</section></div></article>`;
   arrive(view.querySelector<HTMLElement>(".wf-editor"));
-  paintSave(page);
+  watchSave(page);
 }
 
 function patchFlowRow(page: WorkflowsPage, editor: HTMLElement) {
@@ -159,17 +162,17 @@ function patchChain(page: WorkflowsPage, chainEl: HTMLElement) {
     const was = before.get(node.dataset.stationId!);
     if (!was) {
       arrived = node;
-      motion(node, [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "none" }], { duration: 250 });
+      motion(node, [{ opacity: 0, transform: "scale(.88)" }, { opacity: 1, transform: "none" }], { duration: MOVE });
       continue;
     }
     const dx = was.left - node.getBoundingClientRect().left;
-    if (Math.abs(dx) > 1) motion(node, [{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 260 });
+    if (Math.abs(dx) > 1) motion(node, [{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: MOVE });
   }
   for (const node of chainEl.querySelectorAll<HTMLElement>("[data-link-key]")) {
     const was = links.get(node.dataset.linkKey!);
     const now = node.dataset.kind + ":" + node.dataset.ready;
-    if (was === undefined) motion(node, [{ opacity: 0 }, { opacity: 1 }], { duration: 190, delay: 60, fill: "backwards" });
-    else if (was !== now) motion(node.querySelector(".wf-link__pill"), [{ transform: "scale(.86)", opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 250 });
+    if (was === undefined) motion(node, [{ opacity: 0 }, { opacity: 1 }], { duration: HOVER, delay: STAGGER, fill: "backwards" });
+    else if (was !== now) motion(node.querySelector(".wf-link__pill"), [{ transform: "scale(.86)", opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: MOVE });
   }
   if (arrived) (arrived as HTMLElement).scrollIntoView({ block: "nearest", inline: "nearest", behavior: calm() ? "auto" : "smooth" });
   if (focusId) chainEl.querySelector<HTMLElement>(`[data-station-id="${CSS.escape(focusId)}"]`)?.focus({ preventScroll: true });

@@ -1,3 +1,4 @@
+import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { bankSet, called, must, mustNot, recorded, text } from "./kit.js";
 
 /**
@@ -5,7 +6,8 @@ import { bankSet, called, must, mustNot, recorded, text } from "./kit.js";
  * sub-task says of its own work is checked. Questions with Goals and without them read the same requirements and come out the same.
  */
 const id = (n: string) => `6c7e3e40-85c4-4d3f-9a32-3b4c5d6e7f${n}`;
-const MAIL = { id: id("01"), title: "项目邮件" }, ACCEPT = { id: id("02"), title: "要求与认可" }, FILES = { id: id("03"), title: "项目文件" };
+// The requirements are the platform's own (`system.acceptance`): the room's answers its calls with what the question holds.
+const MAIL = { id: id("01"), title: "项目邮件" }, ACCEPT = { id: ACCEPTANCE_PROVIDER_ID, title: "要求、证据与认可" }, FILES = { id: id("03"), title: "项目文件" };
 const TASKS = { id: id("04"), title: "后台任务" };
 
 const send = (answers: Parameters<typeof recorded>[5]) => recorded(MAIL, "mail.send", "发送邮件", "Send a message with an attachment to its recipients now.", "external_send", answers,

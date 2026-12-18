@@ -114,7 +114,7 @@ test("RAC-1111 W5-13-13 a record the main step does not wait for (a command's re
   const system = ensureSystemAgentService(assistant.host, assistant.home); await system.ready;
   const assistantStore = assistantServiceFor({ localHost: assistant.host, homeDirectory: assistant.home, projectReference: testProjectReference(assistant.host, assistant.home), agentHost: system.agentHost,
     agentReady: () => system.ready, projectTitle: async () => null, pages: async () => ["home"] }).store;
-  await connectorAssistantModel(t, assistant.home, () => "已收到。", undefined, assistant.host.configurePersonalPlanning(assistant.home, withMolisWorkProjectCatalog));
+  await connectorAssistantModel(t, assistant.home, () => "已收到。", assistant.host.configurePersonalPlanning(assistant.home, withMolisWorkProjectCatalog));
   const link = assistantStore.relations.link.bind(assistantStore.relations);
   t.mock.method(assistantStore.relations, "link", (...args: Parameters<typeof link>) => {
     if (args[1] === "material" && args[2].id === "n1") throw failure("fixture.relation_store");

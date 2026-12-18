@@ -9,6 +9,8 @@ export const TOOL_PROMPTS = {
     "No running or waiting session overlaps with this work. No message was sent."),
   recipients: internalPrompt("system:agent-host", "tool.session.recipients",
     "Send a notice to at most {{limit}} sessions at a time. No message was sent."),
+  stepHeld: internalPrompt("system:agent-host", "tool.step-held",
+    "The person did not let the next step start, so no step was taken up. Say where the work stands and end the round. They will say when to go on."),
   authorityLost: internalPrompt("system:agent-host", "tool.run.unavailable",
     "The original run is no longer authorized. No tool call was made."),
   checksLimit: internalPrompt("system:agent-host", "tool.after-write.limit",

@@ -561,7 +561,9 @@ test("Workflows P2: empty-state example uses live enabled stations (zero hardcod
       addEventListener() {},
       removeEventListener() {},
     },
-    window: { setTimeout, clearTimeout, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} },
+    // The frame's platform helpers the editor uses: its save line is the platform's autosave controller (91B-2).
+    window: { setTimeout, clearTimeout, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {},
+      molisAutosave: () => ({ state: "idle", markDirty() {}, flush: async () => true, retry: async () => true, dispose() {} }) },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     MutationObserver: class { observe() {} disconnect() {} },
     molisWorkRequest: Object.assign(async (url: string, init?: { method?: string; body?: unknown }) => {

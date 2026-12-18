@@ -10,6 +10,7 @@ import { ChromeHarness, type ChromeContext } from "@molis-ai/molis-work-test-kit
 import { COMPOSER_AI_LABELS, COMPOSER_PLAIN_LABELS } from "./fixtures/composer-labels.js";
 import { NOTE_KIND, composerMountPlugin, composerSourcePlugin, mountScript } from "./fixtures/composer-plugins.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 
 const sharedGoal = sharedGoalChrome();
 let sharedComposerChrome: Promise<{ dir: string; harness: ChromeHarness | null }> | undefined;
@@ -1082,7 +1083,21 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   const pick = (label: string) => browser.evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.querySelector('[data-slot=menu-item-label] > span').textContent === ${JSON.stringify(label)}).click()`);
   const LINE = "线上的事件", rowsOutsideLine = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].filter(item => item.closest('[role=group]').getAttribute('aria-label') !== ${JSON.stringify(LINE)})`;
   const openMenu = async () => { await browser.evaluate(`${RECEIVER_BAR}.querySelector('[data-composer-receiver]').click()`); await browser.waitFor(`${MENU}.matches(':popover-open')`); };
-  await openMenu();
+  // The page is selectable before project roles arrive. Check its name in both states.
+  const roles = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);
+  try {
+    await openMenu();
+    const response = await roles.next();
+    assert.equal(response.responseStatusCode, 200);
+    assert.deepEqual(await browser.evaluate(`[!!${MENU}.querySelector('[role=status]'),
+      ${MENU}.querySelector('[aria-checked=true] [data-slot=menu-item-label] > span')?.textContent,
+      ${MENU}.querySelectorAll('img').length, typeof globalThis.pwned]`),
+      [true, RECEIVER_PROBE_LABEL, 0, "undefined"]);
+    await roles.release(response);
+    await browser.waitFor(`${MENU}.matches(':popover-open') && !${MENU}.querySelector('[role=status]')`);
+    assert.deepEqual(await browser.evaluate(`[${MENU}.querySelectorAll('[role=menuitem]').length, typeof globalThis.pwned]`),
+      [0, "undefined"], "roles loaded without a retry action and the page's markup never ran");
+  } finally { await roles.close(); }
   assert.deepEqual(await browser.evaluate(`[[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent).filter(label => label !== ${JSON.stringify(LINE)}), ${rowsOutsideLine}.map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent), ${MENU}.querySelectorAll('img').length]`),
     [["这一页", "现在", "项目讨论", "别的会话"], ["true:" + RECEIVER_PROBE_LABEL, "false:助理", "false:项目主讨论", "false:另一个探针"], 0], "the page's names are text in the menu too");
   await pick("助理");

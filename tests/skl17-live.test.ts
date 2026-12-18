@@ -19,7 +19,7 @@ import { packageAuthor } from "./fixtures/code-package.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { observeRoundCatalog, roundCatalogResult, roundPointers } from "./fixtures/round-parts.js";
 import { testProjectReference } from "./fixtures/test-home.js";

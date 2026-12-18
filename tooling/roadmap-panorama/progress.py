@@ -136,6 +136,19 @@ def _append_pr(prs, number):
         prs.append(s)
 
 
+def _join_distinct_note(existing, addition):
+    base = (existing or '').strip()
+    extra = (addition or '').strip()
+    if not extra:
+        return base
+    if not base:
+        return extra
+    segments = [segment.strip() for segment in base.split('；') if segment.strip()]
+    if extra in segments or extra == base:
+        return base
+    return f'{base}；{extra}'
+
+
 def _is_open_pr_opted_out(pr):
     body = pr.get('body') or ''
     if not body:
@@ -242,7 +255,7 @@ def _apply_merged_receipts(states, baseline_prs, anchors, owners, aliases, codes
                         cur['note'] = (cur['note'] + '；' if cur['note'] else '') + f'#{number} 后续：{note}'
                     else:
                         cur['s'] = '部分合入'
-                        cur['note'] = note
+                        cur['note'] = _join_distinct_note(cur['note'], note)
                         cur['parts'] = list(dict.fromkeys([*cur['parts'], *entry['parts']]))
                 elif action == 'followup':
                     if cur['s'] == '待认领':

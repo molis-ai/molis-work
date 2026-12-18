@@ -55,7 +55,7 @@ function rig(t: TestContext, answering: Answering) {
       const { reply, sent } = await answering(sample, room, signal);
       const run_id = `run-${room}`, agent = layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "agent:assistant", project_id: room });
       agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", work: { run_id } });
-      if (sent !== undefined) await withToolAttempt({ run_id, tool_call_id: "call-1" }, () => layer.observed({ actor_id: "agent:assistant", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: room, permissions: [] },
+      if (sent !== undefined) await withToolAttempt({ run_id, tool_call_id: "call-1" }, () => layer.observed({ actor_id: "agent:assistant", audience: "agent", principal: { kind: "assistant" }, project_id: room, permissions: [] },
         { capability_id: "mail.send", provider_id: "fixture-mail", operation: "command" },
         { invocation_id: `inv-${room}`, started_at: Date.now(), ended_at: Date.now(), handler_started: true, input: { body: reply }, result: { sent }, outcome: sent ? { ok: true } : { ok: false, code: "network" }, aborted: false }));
       agent.record({ fact: "agent.reply", outcome: "succeeded", work: { run_id }, evidence: [{ role: "reply", ref: { kind: "content", media_type: "text/plain", text: reply } }] });

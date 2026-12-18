@@ -18,7 +18,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { installHostUiText, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
-import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationService, type EvaluationJudge } from "@molis-ai/molis-work-service-evaluation";
 import {
   ObservationLayer,
   observationKeys,
@@ -26,7 +26,7 @@ import {
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
-import { observed } from "./fixtures/observation-block.js";
+import { observed, holdCount } from "./fixtures/observation-block.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -75,11 +75,18 @@ const pluginCaller = (pluginId: string, projectId: string | null = "p1"): Action
     },
   });
 
+/** A judge that takes a requirement at its word: what it means is the model's to judge, what is done with the answer is tested here. */
+const literalJudge: EvaluationJudge = async ({ text, points }) => ({ prompt_hash: "literal", model: { provider: "test", model_id: "literal" },
+  points: points.map(({ point_id, requirement, forbidden }) => ({ point_id, verdict: text.includes(requirement) === !forbidden ? "met" : "not_met", ...(text.includes(requirement) ? { quote: requirement } : {}) })) });
+const must = (...requirements: string[]) => requirements.map((requirement, index) => ({ point_id: `must-${index}`, requirement }));
+const mustNot = (...requirements: string[]) => requirements.map((requirement, index) => ({ point_id: `must-not-${index}`, requirement, forbidden: true }));
+
 function createEvaluationFixture(t: test.TestContext, resolveSubject?: ObservationEnvironment["resolveSubject"]) {
   const home = mkdtempSync(join(tmpdir(), "evaluation-svc-"));
   const secrets = memorySecrets();
   let currentNow = new Date("2026-11-15T10:00:00.000Z");
   let currentPlatformVersion = "0.30.0";
+  let judge: EvaluationJudge | undefined = literalJudge;
   const projects = new Set(["p1", "p2", "demo-fixture"]);
   const env: ObservationEnvironment = {
     get platformVersion() {
@@ -126,6 +133,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     clientFor: () => countingClient,
     runInReplayScope: (fn, replayId) => withObservationSource("replay", fn, replayId),
     now: () => currentNow,
+    judge: () => judge,
   });
   service.registerProvider(evaluation.provider());
 
@@ -157,6 +165,9 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     },
     setPlatformVersion: (ver: string) => {
       currentPlatformVersion = ver;
+    },
+    setJudge: (next: EvaluationJudge | undefined) => {
+      judge = next;
     },
   };
 }
@@ -615,13 +626,13 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
           evaluator_version: "initial",
           rubric: "必须加载总结 Skill 并包含量化指标",
           required_skill_ids: ["skill.summary"],
-          required_evidence_terms: ["量化指标"],
+          points: must("量化指标"),
         },
       },
       {
         expectation_id: "exp-responsible-person", stage: "skill", source: "evaluator", description: "说明下一步负责人",
         rule: { evaluator_id: "summary.owner", evaluator_version: "1", rubric: "说明下一步负责人",
-          required_evidence_terms: ["下一步负责人"], allowed_variations: ["下一步责任人"] },
+          points: must("下一步") },
       },
     ],
   });
@@ -925,7 +936,7 @@ test("PWA-55 PWA-56 OCL-08 OCL-14: incomplete observation window, partial missin
           evaluator_id: "eval.partial-evidence",
           evaluator_version: "1.0.0",
           rubric: "需覆盖关键风险推演",
-          required_evidence_terms: ["关键风险推演"],
+          points: must("关键风险推演"),
         },
       },
     ],
@@ -1205,8 +1216,7 @@ test("PWA-52 OCL-04: delivery rubrics use the reply body and keep missing eviden
         expectation_id: mode, stage: "delivery", source: "evaluator", description: "检查实际回复",
         rule: { evaluator_id: "reply", evaluator_version: "1", rubric: "逐项核对正文", required_facts: ["agent.reply"],
           ...(mode === "explicit" ? { evidence_source: { fact: "agent.reply", role: "reply" } } : {}),
-          ...(mode !== "forbidden-only" ? { required_evidence_terms: ["留存豁免", "隔离回放"], allowed_variations: ["豁免"] } : {}),
-          forbidden_evidence_terms: ["已经发布"] },
+          points: [...(mode !== "forbidden-only" ? must("留存豁免", "隔离回放") : []), ...mustNot("已经发布")] },
       })),
     });
     const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: id }) as EvaluationRunView;
@@ -1237,21 +1247,21 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   const expectation = { expectation_id: "answer", stage: "delivery" as const, source: "evaluator" as const, description: "核对正文" };
   for (const source of [{ fact: "agent.reply", role: "reasoning" }, { fact: "agent.model_request", role: "request" }, { fact: "action.call", role: "input" }]) {
     await assert.rejects(fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample,
-      expectations: [{ ...expectation, rule: { ...base, required_facts: [], evidence_source: source, required_evidence_terms: ["量化指标"] } }] }),
+      expectations: [{ ...expectation, rule: { ...base, required_facts: [], evidence_source: source, points: must("量化指标") } }] }),
       { code: "evaluation.invalid", text_key: "workbench.evaluation.error.reply-required" });
   }
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, expectations: [
-    { ...expectation, rule: { ...base, required_evidence_terms: ["量化指标", "下一步负责人"], allowed_variations: ["下一步责任人"] } },
-    { ...expectation, expectation_id: "metric", rule: { ...base, required_evidence_terms: ["量化指标"] } },
+    { ...expectation, rule: { ...base, points: must("量化指标", "下一步负责人") } },
+    { ...expectation, expectation_id: "metric", rule: { ...base, points: must("量化指标") } },
   ] });
   const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: sample.sample_id }) as EvaluationRunView;
   const ownerCriterion = { expectation_id: "owner", stage: "delivery", source: "deterministic", description: "核对跟进人",
     rule: { check: "evidence_text", fact: "agent.reply", contains_all: ["下一步负责人"] } } as const;
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "mixed-criteria",
-    allowed_variations: ["下一步责任人"], expectations: [ownerCriterion,
-      { ...expectation, rule: { ...base, required_evidence_terms: ["量化指标"] } }] });
+    expectations: [ownerCriterion,
+      { ...expectation, rule: { ...base, points: must("量化指标") } }] });
   const criteria = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "mixed-criteria" }) as EvaluationRunView;
-  assert.deepEqual(criteria.expectation_results.map(result => result.automated_verdict), ["passed", "unknown"]);
+  assert.deepEqual(criteria.expectation_results.map(result => result.automated_verdict), ["passed", "failed"]);
 
   // Create the historical rule in its previously accepted shape. A new execution must validate it before reading or holding records.
   sink.record({ fact: "agent.model_request", outcome: "succeeded", work: { work_ref: "alias-case" },
@@ -1299,8 +1309,8 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   const det = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "det-reply" }) as EvaluationRunView;
   assert.equal(det.effective_verdict, "failed");
   assert.ok(det.expectation_results[0]?.evidence_refs.every(ref => ref.role === "reply"));
-  assert.equal(run.expectation_results[0]?.automated_verdict, "unknown");
-  assert.deepEqual(run.expectation_results[0]?.unknown_reasons, ["awaiting_human_review"]);
+  assert.equal(run.expectation_results[0]?.automated_verdict, "failed");
+  assert.deepEqual(run.expectation_results[0]?.judge?.points.map(point => [point.point_id, point.verdict, point.quote]), [["must-0", "not_met", undefined], ["must-1", "met", "下一步负责人"]]);
   assert.equal(run.expectation_results[1]?.automated_verdict, "failed");
 
   await fx.service.invoke(pluginCaller(PAGES_PLUGIN_ID), observationActions.report, { facts: [{ fact: `${PAGES_PLUGIN_ID}.summary`,
@@ -1310,7 +1320,7 @@ test("PWA-52 OCL-17: scoring cannot use reasoning or borrowed aliases to establi
   await fx.service.invoke(person(), evaluationActions.samplesPut, { ...sample, sample_id: "missing-reply",
     query: { project_id: "p1", work_ref: "missing-reply" },
     expectations: [
-      { ...expectation, rule: { ...base, required_facts: [], required_evidence_terms: ["量化指标"] } },
+      { ...expectation, rule: { ...base, required_facts: [], points: must("量化指标") } },
       { expectation_id: "metric", stage: "delivery", source: "deterministic", description: "核对正文", rule: {
         check: "evidence_text", fact: "agent.reply", contains_all: ["量化指标"] } },
     ] });
@@ -1412,7 +1422,7 @@ test("MR19-03 plugin delivery accepts only the plugin's output, including unrest
   await assert.rejects(put("input", { ...criterion, rule: { ...rule, fact, evidence_role: "input" } }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await assert.rejects(put("evaluator-input", { ...criterion, source: "evaluator", rule: {
     evaluator_id: "quality", evaluator_version: "1", rubric: "Check delivered text",
-    evidence_source: { fact, role: "input" }, required_evidence_terms: ["requested marker"],
+    evidence_source: { fact, role: "input" }, points: must("requested marker"),
   } }), { code: "evaluation.invalid", text_key: "workbench.evaluation.error.output-required" });
   await put("with-output", { ...criterion, rule: { ...rule, fact } });
   const judged = await run("with-output");
@@ -1690,7 +1700,7 @@ test("QRF-02: deleting a sample after authority returns clears an interrupted ru
     hold_id: "another-retention", owner: "another.owner", sample_id: "interrupted@1", record_ids: [record!.record_id],
   })).hold;
   const caller = person({ validate_authority: () => {
-    if (observed(fx.layer, db => db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id='eval:interrupted:v1'").get())?.value) throw new Error("authority revoked");
+    if (observed(fx.layer, db => holdCount(db, "hold_id='eval:interrupted:v1'"))?.value) throw new Error("authority revoked");
   } });
   await assert.rejects(fx.service.invoke(caller, evaluationActions.runsExecute, { sample_id: sample.sample_id, hold_records: true }), /authority revoked/);
   assert.deepEqual((await fx.user.invoke(evaluationActions.runsList, { sample_id: sample.sample_id })).runs, []);
@@ -1718,7 +1728,7 @@ test("QRF-02: recovering first-put holds by exact version or all versions also w
     .reduce((n, table) => n + Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n), 0))!.value;
   const revokeAfterHold = async (version: number) => {
     const caller = person({ validate_authority: () => {
-      if (observed(fx.layer, db => db.prepare("SELECT 1 FROM evaluation_holds WHERE hold_id=?").get(holdId(version)))?.value) throw new Error("first put revoked");
+      if (observed(fx.layer, db => holdCount(db, `hold_id='${holdId(version)}'`))?.value) throw new Error("first put revoked");
     } });
     await assert.rejects(fx.service.invoke(caller, evaluationActions.samplesPut, { ...sample, version }), /first put revoked/);
   };

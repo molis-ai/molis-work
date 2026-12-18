@@ -177,6 +177,9 @@ test("ASC-34: a failed latest Send keeps a durable pause and draft", async () =>
     try {
       assert.equal(restarted.continuations.pending(), false, "restart must not launch the old eligible wait");
       assert.equal(await restarted.continuations.state(saved, "completed"), "paused");
+      for (const state of ["failed", "needs-check"] as const) {
+        assert.equal(await restarted.continuations.state(saved, state), state, "a hold does not hide a failed or uncertain run");
+      }
     } finally { restarted.continuations.close(); }
   } finally { service.continuations.close(); db.close(); }
 });
@@ -236,6 +239,8 @@ test("ASC-34: late Send acceptance preserves a delegated work stopped directly b
     input.accept(); input.end();
     assert.deepEqual(store.get("user", work.work_id), stopped, "acceptance cannot erase a stop written after Send began");
     assert.equal(await service.continuations.state(stopped, "completed"), "stopped");
+    assert.equal(await service.continuations.state(stopped, "needs-check"), "needs-check", "a stop hold alone cannot resolve a missing receipt");
+    assert.equal(await service.continuations.state(stopped, "failed"), "failed", "a failed run without an outstanding effect stays visible");
     assert.equal(service.continuations.pending(), false);
   } finally { service.continuations.close(); db.close(); }
 });
@@ -310,7 +315,11 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async () => { throw new Error("No round should start"); } }, "user");
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const observer = Promise.withResolvers<Parameters<typeof adapter.observe>[1]>();
-  t.mock.method(adapter, "observe", (_run: Parameters<typeof adapter.observe>[0], callback: Parameters<typeof adapter.observe>[1]) => { observer.resolve(callback); return () => {}; });
+  let detached = 0;
+  t.mock.method(adapter, "observe", (_run: Parameters<typeof adapter.observe>[0], callback: Parameters<typeof adapter.observe>[1]) => {
+    observer.resolve(callback);
+    return () => { detached++; };
+  });
   t.mock.method(service.continuations, "state", async () => { entered.resolve(); await release.promise; return "completed" as const; });
   try {
     const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
@@ -320,8 +329,9 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
     store.observed.set("user", work.work_id, "running");
     service.continuations.watch(saved, { session_id: session.session_id, run_id: "finished-round" });
     // Freeze the read after the terminal notification; the production callback still owns the eventual write.
-    (await observer.promise)({ phase: "completed" } as never);
+    (await observer.promise)({ phase: "completed", activity: [] } as never);
     await entered.promise;
+    assert.equal(detached, 1, "a terminal run with no live children releases its observer");
     if (change === "close") service.continuations.close();
     else store.update("user", work.work_id, null, { continuation_hold: "paused", draft: "Newest intent" });
     release.resolve(); await new Promise(resolve => setImmediate(resolve));

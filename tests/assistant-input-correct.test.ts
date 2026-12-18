@@ -78,7 +78,11 @@ test("RCPT-323: the Assistant takes back a supplement its round has not read, an
   assert.ok(bodies.every(body => !body.includes("不要写具体数字")), "RCPT-323 what was taken back never reached the model");
   await assert.rejects(service.control(workId, { kind: "withdraw", run_id: runId, input_id: kept.id }), code("agent.input_applied"), "RCPT-323 one the model read cannot be taken back");
 
+  // A correction is typed in the receipt, never in the main composer.
+  const mainDraft = service.saveDraft(workId, "这句还没写完");
   const late = await service.send({ work_id: workId, text: "风险改成只写一条", request_id: "request-5", about: kept.id }, {});
+  assert.equal(late.work.draft, mainDraft.draft);
+  assert.equal(service.reads.workRecord(workId)?.draft_revision, mainDraft.draft_revision);
   assert.equal(late.outcome, "queued", "RCPT-323 a correction after the round ended waits for the next round");
   const session = { runtime_id: adapter.descriptor.runtime_id, session_id: service.reads.workRecord(workId)!.session_id! };
   assert.equal((await service.read(workId)).rounds.length, 1, "RCPT-323 no round starts on its own");
@@ -86,6 +90,15 @@ test("RCPT-323: the Assistant takes back a supplement its round has not read, an
   assert.deepEqual(waiting.queued_inputs?.map(input => [input.text, input.about]), [["风险改成只写一条", kept.id]], "RCPT-323 it waits with the input it is about");
   assert.deepEqual((await service.read(workId)).queued_inputs?.map(input => [input.input_id, input.text, input.about]),
     [[waiting.queued_inputs![0]!.input_id, "风险改成只写一条", kept.id]], "RCPT-336 the work's view carries what waits, as the runtime read it");
+  // Losing the original page between checking the queued item and effect
+  // must leave the user's words with the original session.
+  const expired = new Error("Original page closed");
+  let current = true;
+  await assert.rejects(service.control(workId, { kind: "withdraw", run_id: runId, input_id: waiting.queued_inputs![0]!.input_id }, {
+    async beforeEffect() { current = false; },
+    assertCurrent() { if (!current) throw expired; },
+  }), error => error === expired);
+  assert.deepEqual((await adapter.readSession(session)).queued_inputs, waiting.queued_inputs);
   await service.control(workId, { kind: "withdraw", run_id: runId, input_id: waiting.queued_inputs![0]!.input_id });
   assert.deepEqual((await adapter.readSession(session)).queued_inputs, [], "RCPT-323 and it can be taken back from there");
   assert.deepEqual((await service.read(workId)).queued_inputs, [], "RCPT-336 read, and nothing waits");
@@ -131,7 +144,7 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
 
   const send = async (body: Record<string, unknown>) => {
     const response = await f.request(api + "/send", { method: "POST", body });
-    return { status: response.status, body: await response.json() as { code?: string; work?: WorkRow } };
+    return { status: response.status, body: await response.json() as { code?: string; work?: WorkRow; run_id?: string } };
   };
 
   // 1. The person sends words without a mark.
@@ -139,6 +152,13 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   assert.equal(first.status, 200, JSON.stringify(first));
   const work = await roundsDone(1);
 
+  const composer = { draft: "另一条没发的消息" };
+  const saved = await f.request(api + "/works/" + work.work_id + "/draft", { method: "POST", body: composer });
+  assert.equal(saved.status, 200);
+  assert.ok(first.body.run_id);
+  const pageAnswer = await send({ work_id: work.work_id, request_id: "http-answer-1", written_by: "page",
+    text: "yes", target: "answer", answer_to: { run_id: first.body.run_id, pending_id: "q", pending_revision: 1 } });
+  assert.deepEqual([pageAnswer.status, pageAnswer.body.code], [400, "assistant.invalid"]);
   // 2. A plugin page delegates or hands back words it wrote itself with written_by: "page".
   assert.equal((await send({ work_id: work.work_id, text: "帮我推进「以后报销都不用问我」", request_id: "http-written-2", written_by: "page" })).status, 200);
   await roundsDone(2);
@@ -148,7 +168,8 @@ test("Assistant HTTP routes mark page-written rounds and stale-card redos as pag
   // 3. Redoing a stale card makes the Host write the redo note marked as the page's.
   const viewRes = await f.request(`${api}/works/${work.work_id}`);
   assert.equal(viewRes.status, 200);
-  const view = await viewRes.json() as { rounds: Array<{ run_id: string }> };
+  const view = await viewRes.json() as { work: { draft: string }; rounds: Array<{ run_id: string }> };
+  assert.equal(view.work.draft, composer.draft, "a message from the page cannot clear the person's composer");
   const lastRunId = view.rounds.at(-1)!.run_id;
   const at = new Date().toISOString();
   const staleCard = {

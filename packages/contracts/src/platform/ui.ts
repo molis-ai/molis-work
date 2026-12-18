@@ -116,10 +116,7 @@ export interface UiStageArtifact {
     readonly artifact_id: string;
     readonly title: string;
     readonly version: number;
-    readonly artifact_type_id: string;
     readonly type_title: string;
-    readonly schema_version: number;
-    readonly producer_plugin_id: string;
     readonly personal: boolean;
     readonly created_at: string;
     readonly notice: string;
@@ -709,6 +706,10 @@ export interface UiSerializedFrameAsset {
   readonly sourceId?: string;
 }
 
+export type UiFrameBlock =
+  | { readonly kind: "stage"; readonly reading: UiFrameReading }
+  | { readonly kind: "artifact"; readonly version: UiStageArtifact };
+
 export type UiFrameBlockTarget =
   | { readonly kind: "stage"; readonly surface: string; readonly objectId: string }
   | { readonly kind: "artifact"; readonly version_uuid: string };
@@ -718,7 +719,7 @@ export interface UiFrameAssetConsumer {
   list(signal?: AbortSignal): Promise<UiSerializedFrameAsset[]>;
   resolve(asset: UiSerializedFrameAsset, signal?: AbortSignal): Promise<UiSerializedFrameAsset | undefined>;
   drag(value: unknown, signal?: AbortSignal): Promise<UiSerializedFrameAsset | undefined>;
-  readBlock(target: UiFrameBlockTarget, signal?: AbortSignal): Promise<string>;
+  readBlock(target: UiFrameBlockTarget, signal?: AbortSignal): Promise<UiFrameBlock>;
 }
 
 /** Response from a plugin's own declared `fragment` / `refresh_document` page route read through the Host shell. */

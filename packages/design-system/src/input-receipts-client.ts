@@ -56,10 +56,13 @@ export interface InputReceiptQueued { input_id: string; text: string }
 export interface InputReceiptActions {
   /** Takes it back before the model saw it (`agent.inputs.withdraw`). */
   withdraw(inputId: string): Promise<string | void>;
-  /** Sends the person's words as a new supplement naming this one (`about`); the same `key` and words count once. */
+  /** Sends the person's words as a new supplement naming this one (`about`).
+   * An unconfirmed error can carry a read-only `checkSend` for this key. */
   correct(about: string, text: string, key: string): Promise<string | void>;
 }
 export interface InputReceipts {
+  /** The same thread element is about to show another conversation. */
+  release(owner: Element): void;
   /**
    * The receipt under one of the person's supplements, or the Host's mark on a note it wrote for them; null for anything
    * else. `owner` is the surface that draws it (the Assistant's thread, Coding's conversation): each keeps its own, so two
@@ -106,10 +109,10 @@ export interface InputReceipts {
  *
  * The tray of what is still open is `createInputTray`, made from these receipts' own pieces.
  */
-export function createInputReceipts(readText: InputReceiptParts["readText"], tray: (parts: InputReceiptParts) => InputReceipts["tray"], correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, board: typeof readBoard): InputReceipts {
+export function createInputReceipts(readText: InputReceiptParts["readText"], tray: typeof createInputTray, correction: <E extends CorrectionEntry>(parts: InputReceiptParts, again: (entry: E) => void) => (entry: E) => void, words: typeof RECEIPT_TEXT_KEYS, board: typeof readBoard): InputReceipts {
   const { FACT, QUESTION, STEP, MARK }: ReceiptWords = words;
   type Surface = { shown: Map<string, Shown>; byInput: Map<string, Shown>; fixes: Map<string, string[]> };
-  type Shown = { at: Surface; root: HTMLDetailsElement; said: string; turn: InputReceiptTurn; round?: InputReceiptRound; act?: InputReceiptActions; form?: HTMLFormElement; problem?: string; fix?: { key: string; text: string } };
+  type Shown = CorrectionEntry & { at: Surface; said: string; round?: InputReceiptRound; problem?: string };
   // What each surface drew: its receipts, which one is each input's latest, and the corrections it has seen of each input.
   const surfaces = new WeakMap<Element, Surface>();
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") => {
@@ -209,8 +212,14 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
   };
   // What the tray and the correction form share of the receipts.
   const parts = { readText, say, make, button, latest, attempt, redraw }, correct = correction<Shown>(parts, entry => draw(entry, true));
+  const queue = tray(parts);
   return {
-    tray: tray(parts),
+    tray: queue.draw,
+    release(owner) {
+      surfaces.get(owner)?.shown.forEach(entry => { entry.form = undefined; entry.act = undefined; });
+      surfaces.delete(owner);
+      queue.release(owner);
+    },
     step: word,
     link(owner, inputId, first, kind = "about") {
       const at = surfaces.get(owner), entry = at && at.byInput.get(inputId);
@@ -236,7 +245,8 @@ export function createInputReceipts(readText: InputReceiptParts["readText"], tra
 }
 
 /** The receipt a correction is written in: its element, its supplement and actions, the open form, the key of words sent. */
-export interface CorrectionEntry { root: HTMLDetailsElement; turn: InputReceiptTurn; act?: InputReceiptActions; form?: HTMLFormElement; fix?: { key: string; text: string } }
+type Correction = { key: string; text: string; checkSend?: () => Promise<"sent" | "not-sent" | "unknown"> };
+export interface CorrectionEntry { root: HTMLDetailsElement; turn: InputReceiptTurn; act?: InputReceiptActions; form?: HTMLFormElement; fix?: Correction }
 
 /**
  * 「更正…」 (stage 3b-2a): a form in the receipt whose choices fill in a sentence the person can change; what is sent is
@@ -248,11 +258,25 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
     const form = entry.form = make("form", "mw-receipt__body"), area = make("textarea", "mw-textarea"), status = make("p", "mw-receipt__note");
     const phrases = [readText("common.input-receipts.not-what-i-meant-instead"),
       readText("common.input-receipts.about"), readText("common.input-receipts.one-more-thing")];
-    const choices = make("div", "mw-receipt__acts"), send = make("button", "mw-btn mw-btn--sm mw-btn--primary", readText("common.input-receipts.send-correction"));
+    const choices = make("div", "mw-receipt__acts"), submit = readText("common.input-receipts.send-correction");
+    const send = make("button", "mw-btn mw-btn--sm mw-btn--primary", submit);
+    const tell = (words: string, problem = false) => { status.textContent = words; status.hidden = false; status.className = problem ? "mw-receipt__problem" : "mw-receipt__note"; };
+    let edited = false;
+    area.addEventListener("input", () => { edited = true; });
+    const pending = () => {
+      send.textContent = readText("common.input-receipts.check");
+      tell(readText("common.input-receipts.pending"), true);
+    };
+    if (entry.fix?.checkSend) { area.value = entry.fix.text; pending(); }
     for (const phrase of phrases) choices.append(button("mw-btn--secondary", phrase, () => {
+      edited = true;
       area.value = !area.value.trim() || phrases.includes(area.value) ? phrase : area.value + "\n" + phrase; area.focus(); area.selectionStart = area.value.length;
     }));
-    const close = () => { entry.form = undefined; form.remove(); again(entry); entry.root.querySelector<HTMLElement>(".mw-receipt__acts .mw-btn--ghost")?.focus(); };
+    const close = () => {
+      const focused = form.contains(document.activeElement);
+      entry.form = undefined; form.remove(); again(entry);
+      if (focused) entry.root.querySelector<HTMLElement>(".mw-receipt__acts .mw-btn--ghost")?.focus({ preventScroll: true });
+    };
     const done = make("div", "mw-receipt__acts");
     done.append(send, button("mw-btn--ghost", readText("common.control.cancel"), close));
     area.setAttribute("aria-label", readText("common.input-receipts.correct-2") + readText("common.punctuation.quoted", { value: entry.turn.text }));
@@ -261,14 +285,45 @@ export function createCorrection<E extends CorrectionEntry>({ readText, say, mak
     form.addEventListener("keydown", event => { if (event.key === "Escape") { event.stopPropagation(); close(); } });
     form.addEventListener("submit", async event => {
       event.preventDefault();
+      if (send.disabled || entry.form !== form || !entry.act) return;
       const text = area.value.trim();
-      const tell = (words: string, problem = false) => { status.textContent = words; status.hidden = false; status.className = problem ? "mw-receipt__problem" : "mw-receipt__note"; };
-      if (!text || phrases.includes(area.value)) { tell(readText("common.input-receipts.write-what-should-change"), true); return; }
-      // The same words sent again after a lost answer keep their key, so the runtime counts them once (§7).
-      if (entry.fix?.text !== text) entry.fix = { key: crypto.randomUUID(), text };
-      send.disabled = true; tell(readText("common.input-receipts.sending"));
-      try { const words = await entry.act!.correct(steer.id, text, entry.fix.key); entry.fix = undefined; say(words || readText("common.input-receipts.correction-sent")); close(); }
-      catch (error) { tell((error as Error).message, true); send.disabled = false; }
+      if (!entry.fix?.checkSend) {
+        if (!text || phrases.includes(area.value)) { tell(readText("common.input-receipts.write-what-should-change"), true); return; }
+        if (entry.fix?.text !== text) entry.fix = { key: crypto.randomUUID(), text };
+      }
+      const fix = entry.fix;
+      send.disabled = true;
+      try {
+        let words: string | void = undefined;
+        if (fix.checkSend) {
+          const state = await fix.checkSend();
+          if (entry.form !== form) return;
+          if (state === "unknown") { pending(); return; }
+          if (state === "not-sent") {
+            delete fix.checkSend;
+            send.textContent = submit;
+            tell(readText("common.input-receipts.not-sent"));
+            return;
+          }
+        } else {
+          edited = false;
+          tell(readText("common.input-receipts.sending"));
+          words = await entry.act.correct(steer.id, fix.text, fix.key);
+        }
+        if (entry.fix === fix) entry.fix = undefined;
+        if (entry.form !== form) return;
+        const receipt = words || readText("common.input-receipts.correction-sent");
+        say(receipt);
+        // A delayed receipt can only close the exact draft it accepted.
+        if (!edited && area.value.trim() === fix.text) close();
+        else { send.textContent = submit; tell(receipt); }
+      } catch (error) {
+        const failure = error as Error & Pick<Correction, "checkSend">;
+        if (failure.checkSend) fix.checkSend = failure.checkSend;
+        if (entry.form !== form) return;
+        if (fix.checkSend) pending();
+        else tell(failure.message, true);
+      } finally { send.disabled = false; }
     });
     again(entry);
     entry.root.open = true; entry.root.append(form); area.focus();
@@ -293,7 +348,7 @@ export interface InputReceiptParts {
  * round, what a question asked about it still waits on. Each item opens its receipt; its count is
  * said once when it changes, never on the first paint.
  */
-export function createInputTray({ readText, say, make, button, latest, attempt, redraw }: InputReceiptParts): InputReceipts["tray"] {
+export function createInputTray({ readText, say, make, button, latest, attempt, redraw }: InputReceiptParts) {
   const GROUPS = ["common.input-receipts.waiting-next-turn-takes-them", "common.input-receipts.question-about-them-still-waits-answer"];
   // One tray per surface that draws it, so a Coding page and the Assistant beside it showing the same round each keep their own.
   type Tray = { root: HTMLDetailsElement; said: string; run?: string; count?: number; problem?: string };
@@ -313,7 +368,7 @@ export function createInputTray({ readText, say, make, button, latest, attempt, 
     await attempt(tray, async () => (await act.withdraw(inputId)) || readText("common.input-receipts.withdrawn"));
     tray.said = "";
   };
-  return (owner, queued, round, act) => {
+  const draw: InputReceipts["tray"] = (owner, queued, round, act) => {
     let tray = trays.get(owner);
     // A new round starts afresh (the same element), so its first count is not a change in the last one's.
     if (!tray || tray.run !== round?.run_id) trays.set(owner, tray = { root: tray?.root ?? make("details", "mw-receipt mw-tray"), said: "", run: round?.run_id });
@@ -345,6 +400,7 @@ export function createInputTray({ readText, say, make, button, latest, attempt, 
     tray.said = key;
     return root;
   };
+  return { draw, release(owner: Element) { trays.delete(owner); } };
 }
 
 /**

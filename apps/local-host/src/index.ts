@@ -117,7 +117,9 @@ export { ManagedProjectDeletion, type ProjectDeletionCleanupPorts } from "./mana
 export { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 export { ProjectDeletedHooks, WORK_RECORDS_PRIORITY, projectDeletedHooksFor, type ProjectDeletedOwner, type ProjectDeletedPort } from "./project-deleted-hooks.js";
 export { homeProjectOwners } from "./project-deleted-owners.js";
-export { closeHomeEvaluation, evaluationForHome } from "./evaluation-host.js";
+export { closeHomeEvaluation, evaluationForHome } from "./evaluation/host.js";
+export { answerInRoom, type RoomModel } from "./evaluation/room.js";
+export { evaluationBench } from "./evaluation/bench.js";
 export { ownerLabel } from "./web-project-deletion.js";
 export {
   BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PLATFORM_PLUGIN_REGISTRATIONS,
@@ -494,7 +496,7 @@ export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";
 export { createHostObservation, observationPluginDataCleared, runtimeObservationCoverage, type HostObservation } from "./observation-host.js";
 export { dueWakeupRecord, partitionLifecycleRecords, pluginStartNotices } from "./partition-observation.js";
-export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation-host.js";
+export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation/host.js";
 export type { GrantChangedBy } from "./observation-grants.js";
 export { observationShellDoor } from "./observation-shell-entry.js";
 export { contextOnboardingActions, contextOnboardingProvider } from "./context-onboarding-actions.js";

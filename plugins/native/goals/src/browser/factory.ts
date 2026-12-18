@@ -1,4 +1,5 @@
 import type { UiPluginClientHost, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
+import { renderFrameReading } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import { dialogsClient } from "./dialogs.js";
@@ -436,14 +437,14 @@ export function goalsClient(host: UiPluginClientHost<HTMLElement, HTMLDialogElem
       const resolved = await host.frameAssets.drag(value, readSignal);
       return resolved ? toFrameAsset(resolved) : undefined;
     },
-    readBlock: host.frameAssets ? (target, readSignal) => host.frameAssets!.readBlock(target, readSignal) : undefined,
+    readBlock: host.frameAssets ? (target, readSignal) => host.frameAssets!.readBlock(target, readSignal).then(renderFrameReading) : undefined,
   };
 
   workFrame = workFrameClient({ documentPane, getSelected: () => page.selected, getState: () => page.state });
   frameContainer = frameContainerClient({
     showToast,
     frameAssets: () => Promise.resolve(frameAssetService),
-    readBlock: host.frameAssets ? (target) => host.frameAssets!.readBlock(target) : undefined,
+    readBlock: host.frameAssets ? (target) => host.frameAssets!.readBlock(target).then(renderFrameReading) : undefined,
     get placeKey() { return placeKey; },
     visible: () => scope.visible,
     visibleGoals: () => visibleGoals(),

@@ -147,7 +147,7 @@ export function createAgentSubtaskSource(ports: AgentSubtaskSourcePorts): Subtas
         details: [...(child.activity?.length ? [{ id: "process", title: ports.text("process"), content: { text: child.activity.map(activity => [activity.name, activity.target, activity.summary, activity.output].filter(Boolean).join("\n")).join("\n\n") } }] : []), ...(details ?? [])], children,
         actions: cappedBudget ? [{ id: "extend-budget", ref: binding, label: ports.text("extend-budget") }]
           : !child.child_run || data.input_unavailable || data.phase === "reconcile-required" ? [] : data.queued_answer ? [{ id: "resume-answer", ref: JSON.stringify(data.queued_answer), label: ports.text("continue"), pendingSafe: true }] : running ? [{ id: "stop", ref: binding, label: ports.text("stop") }]
-          : [{ id: "continue", ref: binding, label: ports.text("continue"), title: ports.text("continue-note") }],
+          : held ? [{ id: "continue", ref: binding, label: ports.text("continue"), title: ports.text("continue-note") }] : [],
         ...(pending ? { pending: { blocking: !((pending.action?.id === "answer" || pending.action?.id === "resume-answer") && pending.binding !== binding), kind: pending.kind, requestId: pending.requestId, message: ports.text("unknown"), check: { id: "pending.check", ref: pending.requestId, label: ports.text("check") } } } : {}),
       } };
     },

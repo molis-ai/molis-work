@@ -41,7 +41,7 @@ export interface EventCardLine {
   facts(event: WorkLineEvent): string;
   /** The same two facts apart, for the page the platform draws: who registered it, and how it stands. */
   parts(event: WorkLineEvent): { owner: string; state: string; glyph: StateGlyph };
-  rows(subject: ActionSubject): string;
+  rows: WorkTasks["rows"];
   /** What those tasks ask the person to decide, drawn (WLN-10). */
   decisions: WorkTasks["decisions"];
   /** What was asked of the event and of the tasks done for it, and how each item stands: the summary and the way into the requirement column (PWA-144). */
@@ -191,14 +191,15 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
       // The name alone repeats the head: it stays only where it is what is asked (its 打开 is the way to answer).
       body.hidden = slim && !owners && body.childElementCount > 0 && Boolean(registered);
       if (nothing) nothing.hidden = Boolean(registered) || done || (body.childElementCount > 0 && !body.hidden) || !ask.hidden;
-      const next = line.rows(card.subject);
-      const tasksHead = done ? `done:${uiText.text("workbench.work-line.process")}:` : `${uiText.text("workbench.work-line.tasks-behind")}:`;
-      const drawn = tasksHead + next;
+      const { html: next, includesEvent } = line.rows(card.subject);
+      // A task recorded as its own event was not delegated to somebody else.
+      const label = done || includesEvent ? uiText("workbench.work-line.process") : uiText("workbench.work-line.tasks-behind");
+      const drawn = `${done}:${label}:${next}`;
       if (drawn === rows) return;
       rows = drawn;
       tasks.hidden = !next;
       tasks.className = done ? "" : "work-card-tasks";
-      tasks.innerHTML = !next ? "" : done ? renderCardProcess(next) : `<small>${uiText("workbench.work-line.tasks-behind")}</small>${next}`;
+      tasks.innerHTML = !next ? "" : done ? renderCardProcess(next) : `<small>${label}</small>${next}`;
     };
     // The owner's words are the preview only where it declared no display: drawn once the display has been read.
     const read = () => { void objects?.update().then(() => {

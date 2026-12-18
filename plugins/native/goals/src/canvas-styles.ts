@@ -390,7 +390,7 @@ export const GOAL_CANVAS_STYLES = `
       .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary, .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { height: 44px; min-height: 44px; }
     }
   }
-  .goal-canvas-viewport { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 36%, transparent) .9px, transparent 1px); background-size: 22px 22px; }
+  .goal-canvas-viewport { position: absolute; inset: 0; overflow: clip; touch-action: none; cursor: grab; background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 36%, transparent) .9px, transparent 1px); background-size: 22px 22px; }
   .goal-canvas-viewport.is-panning { cursor: grabbing; user-select: none; }
   .goal-canvas-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
   .goal-canvas-edges { position: absolute; width: 1px; height: 1px; overflow: visible; pointer-events: none; }

@@ -9,6 +9,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   isPluginRaised,
   NativePluginExecutor,
+  platformClient,
   platformRefusal,
   pluginRaised,
   pluginRefusalDoor,
@@ -16,13 +17,16 @@ import {
   refusingActivation,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { createPluginPlatform, installHostUiText, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { composeAgentHost, createPluginPlatform, installHostUiText, MolisWorkLocalHost, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { assistantFailure } from "../apps/local-host/dist/assistant/assistant-error.js";
 import { savedFailure } from "../apps/local-host/dist/assistant/assistant-saved-text.js";
+import { connectorUsagesHandler, connectorUsagesSwitchHandler } from "../apps/local-host/dist/connectors/actions.js";
 import { pluginStopped } from "../apps/local-host/dist/extension-host/extension-host.js";
+import { pluginAgentsFor } from "../apps/local-host/dist/plugin-agent-service.js";
 import { issuePluginCaller } from "../apps/local-host/dist/plugin-callers.js";
 import { pluginReviewsFor, pluginSourceRunResolver } from "../apps/local-host/dist/plugin-reviews-service.js";
 import { gatewayActionErrorResponse, localizeActionErrorResponse, readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
+import { agentPrompt, bodiesOf, declarationsOf, declaredPrompts } from "./fixtures/agent-prompts.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { openInstallTestDatabase, openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -572,4 +576,139 @@ test("plugin-reviews-service throws actions.unavailable (without reconnect recov
   assert.equal((checkErr as ActionError).code, "plugin.forged_check");
   assert.equal(isPluginRaised(checkErr), true, "plugin review check callback refusal is never vouched");
   assert.equal((checkErr as ActionError).text_key, "common.error.forbidden");
+});
+
+test("local-host non-connector unavailable paths throw actions.unavailable without reconnect recovery", async t => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "host-unavailable-code-")));
+  const localHost = new MolisWorkLocalHost();
+  const composition = composeAgentHost({ prompts: declaredPrompts, localHost, workspaceFor: () => null });
+  const actionSvc = new ActionService();
+  const runtime = new PluginRuntime(undefined, undefined, {
+    owners: ISOLATED_OWNERS,
+    actions: { registry: actionSvc, project_id: "p-1" },
+  });
+  let startedInstallId: string | undefined;
+  t.after(async () => {
+    if (startedInstallId) await runtime.stop(startedInstallId);
+    await composition.dispose();
+    localHost.close();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  const isUnavailableWithoutReconnect = (error: unknown) =>
+    error instanceof ActionError
+    && error.code === "actions.unavailable"
+    && error.text_key === "common.error.unavailable"
+    && error.recovery === undefined;
+
+  const executionCaller = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: "p-1",
+    audience: "user" as const,
+    principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: ["connectors:management:read", "connectors:management:write"],
+    beforeEffect: async () => {},
+  };
+
+  // 1. connectorUsagesHandler & connectorUsagesSwitchHandler when usage directory clientFor is absent.
+  await assert.rejects(
+    async () => connectorUsagesHandler(dir, undefined).handle(executionCaller as never, { connection_id: "conn-1" }),
+    isUnavailableWithoutReconnect,
+  );
+  await assert.rejects(
+    async () => connectorUsagesSwitchHandler(dir, undefined).handle(executionCaller as never, { from_connection_id: "conn-1", to_connection_id: "conn-2" }),
+    isUnavailableWithoutReconnect,
+  );
+
+  // 2. composeAgentHost.preparePlugin when projectReference or caller.project_id is absent.
+  const pluginUuid = testPluginUuid("agent-unavailable");
+  const agentRunAction: ActionDefinition<Record<string, never>, unknown> = {
+    capability_id: `${pluginUuid}.run`,
+    operation: "command",
+    action: {
+      title: "Run",
+      description: "Run",
+      kind: "operation",
+      scope: "project",
+      effect: "local_write",
+      scheduling: "concurrent",
+      audiences: ["user"],
+      permissions: ["agent:run"],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: {} },
+      output_schema: { type: "object" },
+    },
+  };
+  const helperPrompt = agentPrompt("helper", "Check status.", { layer: "role" });
+  const agentManifest = minimalManifest(pluginUuid, {
+    prompts: declarationsOf([helperPrompt]),
+    permissions: [{ permission: "agent:run", reason: "test" }],
+    capabilities: { provides: [agentRunAction.capability_id] },
+    actions: [agentRunAction],
+    agent: { roles: [{ role_id: "helper", name: "Helper", execution: "read-only", prompts: ["helper"], host_tools: [] }] },
+  });
+  const makeCaller = (install_id: string, project_id?: string) => Object.freeze({
+    plugin_id: pluginUuid,
+    install_id,
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    ...(project_id ? { project_id } : {}),
+    declaration: { manifest: agentManifest },
+    signal: new AbortController().signal,
+    assertActive() {},
+  });
+  await assert.rejects(composition.preparePlugin(makeCaller("inst-agent", "p-1")), isUnavailableWithoutReconnect);
+  await assert.rejects(composition.preparePlugin(makeCaller("inst-agent", undefined)), isUnavailableWithoutReconnect);
+
+  // 3. pluginAgentsFor.run when the Home has no connected Agent runtime.
+  const unboundHomeDir = join(dir, "unbound-home");
+  await mkdir(unboundHomeDir, { recursive: true });
+  const unboundHome = {
+    directory: unboundHomeDir,
+    completeText: () => null,
+    consents: {} as never,
+    assertStorageOwner: () => ({} as never),
+    storedServiceAllows: () => undefined,
+  };
+  const { install } = runtime.install({
+    definition: {
+      manifest: agentManifest,
+      prompt_bodies: bodiesOf([helperPrompt]),
+      async start(ctx) {
+        const pluginCaller = makeCaller(ctx.install_id, "p-1");
+        issuePluginCaller(pluginCaller, new Set(["agent:run"]), () => true);
+        const bound = pluginAgentsFor(unboundHome, agentManifest, ctx, pluginCaller, () => ({
+          install_id: ctx.install_id,
+          plugin_id: pluginUuid,
+          deployment: "local",
+          state: "running",
+          installation_generation: ctx.installation_generation,
+          grants: ["agent:run"],
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }) as never)!;
+        const vouched = platformClient(bound.client);
+        return {
+          actions: [{
+            capability_id: agentRunAction.capability_id,
+            handle: () => vouched.run({ role_id: "helper", task: "Check status", title: "Status" }),
+          }],
+        };
+      },
+    },
+    deployment: "local",
+    grants: ["agent:run"],
+  });
+  startedInstallId = install.install_id;
+  await runtime.start(install.install_id);
+
+  await assert.rejects(
+    actionSvc.invoke({
+      actor_id: LOCAL_PERSON_ACTOR_ID,
+      project_id: "p-1",
+      audience: "user",
+      principal: { kind: "human", entry: "workbench" },
+      permissions: ["agent:run"],
+    }, agentRunAction, {}),
+    (error: unknown) => isUnavailableWithoutReconnect(error) && !isPluginRaised(error),
+  );
 });

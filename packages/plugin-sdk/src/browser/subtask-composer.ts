@@ -22,7 +22,7 @@ export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSo
   function draft(original: ComposerDraftAdapter) {
     let adapter = drafts.get(original);
     if (!adapter) {
-      adapter = { read(signal) {
+      adapter = { serializesWrites: original.serializesWrites, read(signal) {
         const mounted = current, reading = Promise.resolve().then(() => original.read(signal));
         if (mounted?.options.draft.adapter === original) void reading.then(mounted.ready, mounted.ready);
         return reading;
@@ -70,13 +70,13 @@ export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSo
   function close() { current?.handle?.destroy(); current?.ready(); current = undefined; }
   function show(view: MwSubtaskConversationView, hold: string | null): boolean {
     const options = source.composer(view);
+    const { labels } = options;
     const request = pending.get(view.target);
     // A receipt can settle before the refreshed view arrives; that stale pending is still the local composer's request.
     if (request?.settled && request.requestId !== view.pending?.requestId) pending.delete(view.target);
     if (current?.view.target !== view.target) {
       close();
-      const labels = { ...options.labels };
-      root.innerHTML = renderComposer({ kind: "ai", labels, add: Boolean(options.attachments || options.sources !== false || options.commands?.length),
+      root.innerHTML = renderComposer({ kind: "ai", labels, placeholder: labels.input, add: Boolean(options.attachments || options.sources !== false || options.commands?.length),
         receiver: { label: view.title }, controls: options.controls, voice: options.voice });
       let ready!: () => void;
       const loaded = new Promise<void>(resolve => { ready = resolve; });
@@ -100,11 +100,12 @@ export function subtaskComposer(root: HTMLElement, source: SubtaskConversationSo
       // Keep the object the original composer captured; a language refresh updates its words without remounting an active send.
     } else {
       current.view = view; current.options = options;
-      Object.assign(current.words, options.labels);
+      Object.assign(current.words, labels);
     }
     const handle = current?.handle;
     if (!handle) return false;
-    const field = root.querySelector("textarea"); field?.setAttribute("aria-label", options.labels.input);
+    const field = root.querySelector("textarea");
+    if (field) { field.setAttribute("aria-label", options.labels.input); field.placeholder = options.labels.input; }
     handle.setRunning(view.running); handle.hold(hold); handle.refresh();
     return true;
   }

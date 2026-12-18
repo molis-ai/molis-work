@@ -165,6 +165,9 @@ body.is-side-resizing{cursor:col-resize;user-select:none}
 @media(max-width:760px){
  html body.immersive-workbench .mw-side-column{top:auto;left:var(--frame-gap);width:auto;height:var(--side-sheet-h)}
  html body[data-side-lifted].immersive-workbench .mw-side-column{top:calc(var(--desktop-titlebar-height,48px) + 4px);bottom:var(--side-lift);height:auto}
+ /* A citation opens in place of the conversation until the reader goes back. */
+ html body[data-side-reading].immersive-workbench .assistant-panel{visibility:hidden}
+ html body[data-side-reading][data-side-open=true].immersive-workbench .mw-side-column{top:var(--desktop-titlebar-height,48px);bottom:calc(var(--dock-h) + var(--frame-gap));height:auto}
  .mw-side-column .mw-side-block{flex:1 1 auto}
  .side-panel-divider{display:none}
 }

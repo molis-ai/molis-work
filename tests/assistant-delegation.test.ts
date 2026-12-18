@@ -89,6 +89,10 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
   assert.equal(stopped, true);
   assert.equal(host.reviews.receipt(run.run_id)?.status, "cancelled");
   assert.equal(host.reviews.receipt("other-round")?.status, "pending");
+  const readNotice = () => host.reviews.receipt(run.run_id)?.note;
+  assert.equal(inAssistantPage("en", readNotice), "The parent task stopped this subtask.");
+  assert.equal(inAssistantPage("ja", readNotice), "親タスクがこのサブタスクを停止しました。");
+  assert.equal(inAssistantPage("zh", readNotice), "主任务已停止这个子任务。");
 });
 
 test("P1AH4-01 stopping the parent during a board read creates and dispatches no delegated work", async t => {
@@ -376,13 +380,24 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     const parent = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.[0]?.state === "running" ? view : undefined; }, "child running");
     childId = parent.delegated![0]!.work_id;
     // Taken back from the board: the sub-task stops and the board marks it.
-    const after = await service.takeBack(childId);
+    const { binding } = await service.readSubtask(childId);
+    assert.ok(binding);
+    const request = { subtask: binding, request_id: "take-back-original" };
+    const stale = (error: unknown) => error instanceof ActionError && error.code === "assistant.stale" && error.kind === "conflict";
+    await assert.rejects(service.takeBack(childId, { ...request, subtask: { ...binding, run: { ...binding.run, run_id: "stale-attempt" } } }), stale);
+    assert.equal((await service.read(childId)).work.state, "running");
+    const after = await service.takeBack(childId, request);
     assert.equal(after.work.work_id, sent.work.work_id, "the board shown is the delegating work's");
     assert.equal(after.delegated![0]!.taken_back, true);
     const checked = await service.delegation(store.get("web-user", sent.work.work_id))!.status({ work_ids: [childId] });
     assert.match(checked[0]!.note ?? "", /用户把这个子任务收回到这项工作：它已停下，已产出的保留。/, "a round still checking on it reads that it was taken back");
     await until(async () => ["stopped", "failed"].includes((await service.read(childId)).work.state), "child stopped");
-    await assert.rejects(service.takeBack(childId), { code: "assistant.invalid", text_key: "workbench.assistant.error.taken-back" });
+    assert.equal((await service.takeBack(childId, request)).work.work_id, sent.work.work_id);
+    const proof = await service.checkSubtaskRequest(childId, request.request_id);
+    assert.ok(proof.state === "applied" && proof.result?.outcome === "taken-back" && proof.result.run_id === binding.run.run_id);
+    await assert.rejects(service.control(childId, { ...request, kind: "stop" }), (error: unknown) => error instanceof ActionError && error.code === "assistant.conflict");
+    await assert.rejects(service.takeBack(childId, { ...request, request_id: "already-back" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.taken-back" });
+    await assert.rejects(service.control(childId, { ...request, request_id: "stop-after-return", kind: "stop" }), stale);
     // The delegating work's next round hears it, and a follow-up to the sub-task is refused.
     await service.send({ work_id: sent.work.work_id, text: "结论那部分你自己接着写完", request_id: "req-delegation-takeback-2" }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
@@ -919,6 +934,178 @@ test("SAI-03/04/05/07/08/10: Work child input binds the original execution; a lo
   } finally { held.resolve(); await f.close(); }
 });
 
+for (const scenario of ["live observer", "restore read fails", "natural finish after disconnect", "permission commit disconnected"]) test(`a delayed stop receipt stays checkable across a restart and never stops the next child run (${scenario})`, { timeout: 60_000 }, async t => {
+  const outage = scenario === "restore read fails";
+  const release = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [() => reply({ name: "delegate-work", input: { title: "起草", brief: "写一段。", acceptance: "一段文字" } }), () => reply(undefined, "等待子任务。")],
+    async (round, signal) => {
+      if (round > 0) await Promise.race([release.promise, new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
+      return reply(undefined, `草稿 ${round}`);
+    });
+  try {
+    const parent = await f.service.send({ text: "委托起草", request_id: "stop-late-parent" }, { project_ref: f.project });
+    const child = await until(async () => {
+      const view = await f.service.read(parent.work.work_id);
+      return view.rounds.length === 2 && view.work.state === "completed" && view.delegated?.[0]?.state === "completed" && view.delegated[0];
+    });
+    const work_id = child.work_id;
+    const more = async (id: string) => {
+      const binding = (await f.service.readSubtask(work_id)).binding!;
+      return f.service.send({ work_id, request_id: id, text: id, subtask: { binding, operation: "continue" } }, { project_ref: f.project,
+        original_input: { input_id: id, text: id, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
+    };
+    await more("stop-late-first");
+    const subtask = (await f.service.readSubtask(work_id)).binding!;
+    const { run } = subtask, request_id = "stop-late-request";
+    const request = { kind: "stop" as const, request_id, subtask };
+    const read = f.adapter.read.bind(f.adapter), observe = f.adapter.observe.bind(f.adapter), control = f.adapter.control.bind(f.adapter);
+    const running = await read(run);
+    assert.equal(running.phase, "running");
+    if (scenario === "live observer") {
+      const check = (id: string) => f.service.subtaskReports.checkStop(work_id, id, { beforeEffect() {}, assertCurrent() {} });
+      assert.equal((await check("unseen-request")).state, "unknown");
+      for (const stage of ["before", "read", "commit", "busy"]) {
+        const page = new AbortController(), request_id = `stop-cut-${stage}`;
+        const current = () => page.signal.throwIfAborted();
+        if (stage === "before") page.abort();
+        let inside = false;
+        const enter = t.mock.method(f.adapter, "control", async (ref: AgentRunRef, command: AgentRunControl) => {
+          inside = true;
+          if (stage === "commit") page.abort();
+          return control(ref, command);
+        });
+        const interrupt = t.mock.method(f.adapter, "read", async (ref: AgentRunRef) => {
+          if (inside && stage === "read") throw new Error("The original run is unavailable");
+          return read(ref);
+        });
+        const unlock = stage === "busy" ? f.store.permissionTransitions.holdWorkPermissions([work_id]) : undefined;
+        try {
+          const expected = stage === "before" ? { name: "AbortError" }
+            : { code: stage === "busy" ? "assistant.state" : "assistant.pending_request" };
+          await assert.rejects(f.service.control(work_id, { ...request, request_id }, { beforeEffect: current, assertCurrent: current }), expected);
+          assert.equal((await check(request_id)).state, "not-applied", stage);
+        } finally { unlock?.(); enter.mock.restore(); interrupt.mock.restore(); }
+        assert.equal(inside, stage === "read" || stage === "commit");
+        assert.equal((await read(run)).phase, "running");
+        assert.equal((await f.service.read(work_id)).work.state, "running", stage);
+        assert.equal((await check(request_id)).state, "not-applied", stage);
+      }
+    }
+    let hidden = false, stops = 0;
+    const delayed = new Set<Parameters<typeof observe>[1]>();
+    let acknowledged = false, heldAtReceipt = false, failRestore = false;
+    t.mock.method(f.adapter, "read", async (ref: AgentRunRef) => {
+      if (ref.run_id !== run.run_id) return read(ref);
+      if (failRestore) { failRestore = false; throw new Error("Original run temporarily unavailable"); }
+      if (acknowledged) {
+        acknowledged = false;
+        heldAtReceipt = f.store.requests.pendingStops("web-user", work_id).some(stop => stop.run.run_id === ref.run_id && !!stop.epoch);
+      }
+      return hidden ? running : read(ref);
+    });
+    t.mock.method(f.adapter, "observe", (ref: AgentRunRef, listener: Parameters<typeof observe>[1]) => {
+      const unsubscribe = observe(ref, view => {
+        if (hidden && ref.run_id === run.run_id) delayed.add(listener);
+        else listener(view);
+      });
+      return () => { delayed.delete(listener); unsubscribe(); };
+    });
+    t.mock.method(f.adapter, "control", async (ref: AgentRunRef, command: AgentRunControl) => {
+      if (command.kind === "stop") { stops++; hidden = true; }
+      const result = await control(ref, command);
+      if (command.kind === "stop") acknowledged = true;
+      return result;
+    });
+    if (!outage) {
+      const page = new AbortController(), left = "stop-before-dispatch";
+      const effect = f.adapter.withEffect.bind(f.adapter);
+      const begin = f.adapter.delegations.beginEnd.bind(f.adapter.delegations);
+      const beforeCommit = scenario === "permission commit disconnected";
+      const interrupt = beforeCommit
+        ? t.mock.method(f.adapter.delegations, "beginEnd", (...[subject, epoch, reason, guard]: Parameters<typeof begin>) =>
+          begin(subject, epoch, reason, { ...guard, beforeEffect: () => { page.abort(); return guard.beforeEffect(); } }))
+        : t.mock.method(f.adapter, "withEffect", async <T>(fence: Parameters<typeof effect>[0], operation: () => Promise<T>) => {
+          page.abort();
+          return effect(fence, operation);
+        });
+      const current = () => page.signal.throwIfAborted();
+      await assert.rejects(f.service.control(work_id, { ...request, request_id: left }, { beforeEffect: current, assertCurrent: current }),
+        { code: "assistant.pending_request" });
+      interrupt.mock.restore();
+      assert.equal(page.signal.aborted, true);
+      assert.equal(stops, 0);
+      assert.equal((await f.service.read(work_id)).work.state, "running", "the work is still running when stop never reached the executor");
+      if (beforeCommit) {
+        const refused = new ActionError("assistant.scope", "The page lost permission");
+        await assert.rejects(f.service.subtaskReports.checkStop(work_id, left, {
+          beforeEffect() { throw refused; }, assertCurrent() {},
+        }), error => error === refused);
+        assert.equal((await f.service.checkSubtaskRequest(work_id, left)).state, "unknown", "the read alone cannot close an interrupted permission change");
+        assert.equal(stops, 0);
+      }
+      const result = await f.service.subtaskReports.checkStop(work_id, left, { beforeEffect() {}, assertCurrent() {} });
+      assert.equal(result.state, "not-applied", "a verified non-dispatch permits a fresh stop");
+      if (scenario === "natural finish after disconnect" || beforeCommit) {
+        if (!beforeCommit) { failRestore = true; f.restart(); }
+        await f.service.subtaskReports.idle();
+        assert.equal(failRestore, false);
+        release.resolve();
+        await until(async () => (await read(run)).phase === "completed");
+        assert.equal((await f.service.subtaskReports.checkStop(work_id, left, { beforeEffect() {}, assertCurrent() {} })).state, "not-applied");
+        await f.service.subtaskReports.idle();
+        await f.grantAgain(work_id);
+        assert.equal((await f.service.subtaskReports.checkStop(work_id, left, { beforeEffect() {}, assertCurrent() {} })).state, "not-applied");
+        assert.equal((await f.service.read(work_id)).work.state, "completed");
+        const next = await more("after-checked-nondispatch");
+        assert.equal((await f.service.subtaskReports.checkStop(work_id, left, { beforeEffect() {}, assertCurrent() {} })).state, "not-applied");
+        assert.equal((await f.service.readSubtask(work_id)).binding!.run.run_id, next.run_id);
+        assert.equal(stops, 0);
+        return;
+      }
+    }
+    await assert.rejects(f.service.control(work_id, request), { code: "assistant.pending_request" });
+    assert.equal(heldAtReceipt, true, "the accepted stop is durable before waiting for its terminal event");
+    assert.equal((await f.service.checkSubtaskRequest(work_id, request_id)).state, "unknown");
+    await assert.rejects(f.service.control(work_id, request), { code: "assistant.pending_request" });
+    // Lose the page and its subscriptions before the original terminal receipt becomes visible.
+    await f.service.subtaskReports.idle();
+    failRestore = outage;
+    f.restart();
+    await f.service.subtaskReports.idle();
+    assert.equal(failRestore, false);
+    assert.equal((await f.service.checkSubtaskRequest(work_id, request_id)).state, "unknown");
+    assert.equal((await f.service.read(work_id)).work.state, "needs-check");
+    const settled = await until(async () => {
+      const view = await read(run);
+      return (view.phase === "stopped" || view.phase === "cancelled") && view;
+    });
+    hidden = false;
+    if (outage) {
+      const guard = { beforeEffect() {}, assertCurrent() {} };
+      assert.equal((await f.service.checkSubtaskRequest(work_id, request_id)).state, "unknown", "a GET does not mutate or notify");
+      await assert.rejects(f.service.dispatcher.handover(work_id, { to: { kind: "plugin", plugin_id: "test-executor" } }), { code: "assistant.state" });
+      assert.equal(f.store.get("web-user", work_id).executor.kind, "assistant");
+      assert.equal((await f.service.subtaskReports.checkStop(parent.work.work_id, request_id, guard)).state, "unknown");
+      const revoked = new ActionError("assistant.scope", "Permission was withdrawn");
+      await assert.rejects(f.service.subtaskReports.checkStop(work_id, request_id, { ...guard, assertCurrent() { throw revoked; } }), error => error === revoked);
+      assert.equal(f.store.requests.read("web-user", request_id).state, "unknown");
+      assert.equal((await f.service.subtaskReports.checkStop(work_id, request_id, guard)).state, "applied");
+    } else {
+      assert.ok(delayed.size);
+      for (const listener of delayed) listener(settled);
+    }
+    assert.equal((await f.service.checkSubtaskRequest(parent.work.work_id, request_id)).state, "unknown");
+    await until(async () => (await f.service.checkSubtaskRequest(work_id, request_id)).state === "applied", "late stop applied");
+    await f.grantAgain(work_id);
+    f.restart();
+    const next = await more("stop-late-next");
+    assert.equal((await f.service.checkSubtaskRequest(work_id, request_id)).state, "applied");
+    assert.equal((await f.service.readSubtask(work_id)).binding!.run.run_id, next.run_id);
+    assert.equal((await f.adapter.read((await f.service.readSubtask(work_id)).binding!.run)).phase, "running");
+    assert.equal(stops, 1);
+  } finally { release.resolve(); await f.close(); }
+});
+
 test("SAI-05/08: an admitted stop fences new input; its replay cannot stop a newly authorized child Run", { timeout: 60_000 }, async t => {
   const first = Promise.withResolvers<void>(), second = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const f = await delegationFixture(t, [() => reply({ name: "delegate-work", input: { title: "起草", brief: "写一段。", acceptance: "一段文字" } }), () => reply(undefined, "等待子任务。")],
@@ -959,7 +1146,11 @@ test("SAI-05/08: an admitted stop fences new input; its replay cannot stop a new
     assert.equal((await f.service.checkSubtaskRequest(child.work_id, "sai-stale-stop")).state, "applied");
     for (let i = 0; i < 501; i++) f.store.create({ actor_id: "web-user", title: `Later ${i}`, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     assert.equal((await f.service.readSubtask(child.work_id)).binding!.parent_work_id, parent.work.work_id, "original parent lookup is not a recent-Work window");
-    await f.service.control(child.work_id, { kind: "stop", request_id: "sai-current-stop", subtask: now });
+    const done = await f.service.control(child.work_id, { kind: "stop", request_id: "sai-current-stop", subtask: now });
+    const receipt = await f.service.checkSubtaskRequest(child.work_id, "sai-current-stop");
+    assert.equal(receipt.state, "applied");
+    assert.equal(done.work.state, "stopped");
+    assert.equal(receipt.result?.work.state, done.work.state, "the durable receipt must match the confirmed termination");
   } finally { first.resolve(); second.resolve(); release.resolve(); await f.close(); }
 });
 
@@ -980,6 +1171,11 @@ test("SAI-01/02/04/09: the actual Assistant role dispatches SDK children and con
     assert.ok(child?.child_run);
     const view = await f.service.sdkSubtasks.read(parent.work.work_id, child.parent_run.run_id, child.subagent_id);
     assert.ok(view.conversation.messages.some(one => one.text.includes("SDK child answer 0")));
+    const readBoard = () => f.adapter.conversationBoard!.read({ runtime_id: "prologue", session_id: child.parent_run.session_id });
+    const original = (await readBoard()).tasks.find(task => task.id === child.node_id);
+    assert.ok(original && original.holder?.kind === "session" && original.holder.relation === "self");
+    assert.deepEqual(original.returned_by, { subagent_id: child.subagent_id, session_id: child.child_run.session_id });
+    assert.equal(original.attempt, undefined, "a handback never presents the previous child attempt as running");
     const text = "Make that exact sentence shorter.", command = { kind: "continue" as const, child_run: child.child_run, request_id: "sai-sdk-continue", text };
     const caller = { beforeEffect: async () => {}, assertCurrent: () => {}, original: { input_id: command.request_id, text, written_by: "person" as const, occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } };
     await assert.rejects(f.service.sdkSubtasks.command(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command, { ...caller, original: undefined }), { code: "assistant.scope", text_key: "common.error.forbidden" });
@@ -989,12 +1185,16 @@ test("SAI-01/02/04/09: the actual Assistant role dispatches SDK children and con
       for (const review of f.queue.list("board", "pending")) await f.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
       return (await f.service.sdkSubtasks.list(parent.work.work_id))[0]?.state === "completed" && childBodies.length === 2;
     });
+    const returned = (await readBoard()).tasks.find(task => task.id === child.node_id);
+    assert.ok(returned && returned.generation > original.generation);
+    assert.deepEqual(returned.returned_by, original.returned_by);
     assert.match(childBodies.at(-1)!, /Make that exact sentence shorter/);
     assert.deepEqual(await f.service.sdkSubtasks.check(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command.request_id), result);
     assert.deepEqual(await f.service.sdkSubtasks.command(parent.work.work_id, child.parent_run.run_id, child.subagent_id, command, caller), result);
     assert.equal(childBodies.length, 2);
     const other = f.store.create({ actor_id: "web-user", title: "Other", scope: "board", project_ref: f.project, origin: null });
-    await assert.rejects(f.service.sdkSubtasks.read(other.work_id, child.parent_run.run_id, child.subagent_id), { code: "assistant.scope", text_key: "workbench.assistant.error.session-unreadable" });
+    await assert.rejects(f.service.sdkSubtasks.read(other.work_id, child.parent_run.run_id, child.subagent_id),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.scope" && error.kind === "forbidden" && error.text_key === "workbench.assistant.error.session-unreadable");
     // A parent that ended before its background child reported goes on once the runtime wakes it (the wait fails "back with you
     // unfinished" and continues anyway): let that round finish before putting the work away.
     await until(async () => (await f.service.read(parent.work.work_id)).work.state === "completed", "parent settled");
@@ -1035,6 +1235,23 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
     await assert.rejects(f.service.workSubtasks.answer(child.work_id, { ...input, request_id: `sai-invalid-answer-${parked}`, answers: [{ question: 0, value: 400 }] }), { code: "agent.answer_invalid" });
     assert.equal((await f.service.read(child.work_id)).rounds.at(-1)!.awaiting_input[0]!.pending_id, question.pending_id);
     const beforeParent = (await f.service.read(parent.work.work_id)).rounds.length;
+    // Fail only the view read after the actual owner has acknowledged the request.
+    const loseRefresh = async (requestId: string, action: () => Promise<unknown>) => {
+      const read = f.service.read.bind(f.service), outage = new Error("child page unavailable");
+      const down = t.mock.method(f.service, "read", async (id: string) => {
+        if (id === child.work_id && f.store.requests.read("web-user", requestId).state === "sent") throw outage;
+        return read(id);
+      });
+      try {
+        for (const attempt of ["first", "replay"]) {
+          await assert.rejects(action(), (error: unknown) => error instanceof ActionError
+            && error.code === "assistant.pending_request" && error.cause === outage, attempt);
+        }
+        const evidence = await f.service.checkSubtaskRequest(child.work_id, requestId);
+        assert.equal(evidence.state, "applied");
+      } finally { down.mock.restore(); }
+    };
+    await loseRefresh(input.request_id, () => f.service.workSubtasks.answer(child.work_id, input));
     const answered = await f.service.workSubtasks.answer(child.work_id, input);
     const receipt = f.store.requests.read("web-user", input.request_id);
     assert.equal(receipt.state, "sent");
@@ -1042,7 +1259,8 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
     await f.service.workSubtasks.answer(child.work_id, input);
     await assert.rejects(f.service.workSubtasks.answer(child.work_id, { ...input, answers: [{ question: 0, value: 60 }] }), { code: "assistant.conflict" });
     await assert.rejects(f.service.send({ work_id: child.work_id, request_id: input.request_id, text: "same key is not a Send" }, { project_ref: f.project }), { code: "assistant.conflict" });
-    await assert.rejects(f.service.control(child.work_id, { kind: "stop", request_id: input.request_id, subtask: binding }), { code: "assistant.conflict" });
+    await assert.rejects(f.service.control(child.work_id, { kind: "stop", request_id: input.request_id, subtask: binding }),
+      { code: "assistant.conflict", text_key: "workbench.assistant-send.other-request" });
     if (parked) {
       assert.equal(answered.rounds.length, original.view.rounds.length, "answer-only starts no replacement Run");
       const queued = answered.queued_inputs!.find(item => item.key === `answer.${question.pending_id}`)!;
@@ -1050,6 +1268,7 @@ for (const parked of [false, true]) test(`SAI-06/08/09/15: delegated Work answer
       f.store.update("web-user", child.work_id, null, { draft: "keep the independent composer" }, false);
       const extra = await f.adapter.inputs!.send(binding.run, { text: "UNRELATED_QUEUE_47", key: "send.unrelated-47", mode: "after-run" });
       const resume = { request_id: "sai-resume-original-answer", subtask: binding, pending_id: question.pending_id, queued_input_id: queued.input_id };
+      await loseRefresh(resume.request_id, () => f.service.workSubtasks.resume(child.work_id, resume));
       await f.service.workSubtasks.resume(child.work_id, resume);
       await f.service.workSubtasks.resume(child.work_id, resume);
       await until(async () => (await f.service.read(child.work_id)).rounds.at(-1)?.phase === "completed", "resumed child");
@@ -1175,4 +1394,186 @@ for (const waiting of [false, true]) test(`SAI-07: ${waiting ? "waiting" : "runn
     const original = await f.adapter.read(binding.run);
     assert.equal(original.turns.filter(turn=>turn.kind === "user" && turn.text.includes(text)).length,1);
   } finally { releaseParent.resolve(); releaseChild.resolve(); await f.close(); }
+});
+
+test("CUI-22: a subtask read crossing a new attempt cannot address the new run from the old reply", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [
+    () => reply({ name: "delegate-work", input: { title: "核对", brief: "核对初稿", acceptance: "写明结果" } }),
+    () => reply(undefined, "已交办。"),
+  ], async round => { if (round) await held.promise; return reply(undefined, "初稿"); });
+  const read = f.service.read.bind(f.service), resume = Promise.withResolvers<void>();
+  try {
+    const parent = await f.service.send({ text: "委托核对", request_id: "read-across-parent" }, { project_ref: f.project });
+    const child = await until(async () => {
+      const view = await read(parent.work.work_id);
+      return view.rounds.length === 2 && view.work.state === "completed" && view.delegated?.[0]?.state === "completed" ? view.delegated[0] : undefined;
+    });
+    const original = await f.service.readSubtask(child.work_id);
+    const reached = Promise.withResolvers<void>();
+    t.mock.method(f.service, "read", async (id: string) => {
+      const view = await read(id);
+      if (id === child.work_id) { reached.resolve(); await resume.promise; }
+      return view;
+    }, { times: 1 });
+    const opening = f.service.readSubtask(child.work_id);
+    await reached.promise;
+    const key = "read-across-continue", text = "再核对一次";
+    const next = await f.service.send({ work_id: child.work_id, request_id: key, text, subtask: { binding: original.binding!, operation: "continue" } }, {
+      project_ref: f.project, original_input: { input_id: key, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID },
+    });
+    assert.notEqual(next.run_id, original.binding!.run.run_id);
+    resume.resolve();
+    const opened = await opening;
+    assert.ok(opened.input_unavailable || opened.binding?.run.run_id === opened.view.rounds.at(-1)?.run_id,
+      "a reply from before Continue must never enable a control bound to the later attempt");
+    const fresh = await f.service.readSubtask(child.work_id);
+    assert.equal(fresh.binding?.run.run_id, next.run_id);
+    assert.equal(fresh.input_unavailable, undefined);
+  } finally { resume.resolve(); held.resolve(); await f.close(); }
+});
+
+test("CUI-22: taking a child back has an authoritative receipt even if the next view fails", { timeout: 60_000 }, async t => {
+  const f = await delegationFixture(t, [
+    () => reply({ name: "delegate-work", input: { title: "汇总", brief: "写一句", acceptance: "一小段" } }),
+    () => reply(undefined, "已交办。"),
+  ], async () => reply(undefined, "待确认。"));
+  try {
+    const parent = await f.service.send({ text: "委托汇总", request_id: "proof-parent" }, { project_ref: f.project });
+    const child = await until(async () => {
+      const view = await f.service.read(parent.work.work_id);
+      return view.rounds.length === 2 && view.work.state === "completed" && view.delegated?.[0]?.state === "completed" ? view.delegated[0] : undefined;
+    });
+    const request = { subtask: (await f.service.readSubtask(child.work_id)).binding!, request_id: "proof-take-back" };
+    const outage = new Error("failed to render the view");
+    const read = f.service.read.bind(f.service);
+    const down = t.mock.method(f.service, "read", async (id: string) => {
+      if (f.store.get("web-user", child.work_id).delegated_by?.taken_back_at) throw outage;
+      return read(id);
+    });
+    await assert.rejects(f.service.takeBack(child.work_id, request), (error: unknown) =>
+      error instanceof ActionError && error.code === "assistant.pending_request" && error.cause === outage);
+    down.mock.restore();
+    const taken = f.store.get("web-user", child.work_id).delegated_by!.taken_back_at;
+    assert.ok(taken);
+    const evidence = await f.service.checkSubtaskRequest(child.work_id, request.request_id);
+    assert.equal(evidence.state, "applied");
+    assert.ok(evidence.state === "applied" && evidence.result?.outcome === "taken-back");
+    assert.equal(evidence.result.work.delegated_by?.taken_back_at, taken);
+    assert.equal((await f.service.takeBack(child.work_id, request)).work.work_id, parent.work.work_id);
+    assert.equal(f.store.get("web-user", child.work_id).delegated_by!.taken_back_at, taken);
+  } finally { await f.close(); }
+});
+
+for (const operation of ["take-back", "stop", "send"] as const) {
+  test(`CUI-22: a reassignment during ${operation} invalidates the open child even if its old holder returns`, { timeout: 60_000 }, async t => {
+    const held = Promise.withResolvers<void>();
+    const f = await delegationFixture(t, [
+      () => reply({ name: "delegate-work", input: { title: "整理", brief: "整理材料", acceptance: "按时间排列" } }),
+      () => reply(undefined, "已交办。"),
+    ], async (_, signal) => {
+      await Promise.race([held.promise, new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }))]);
+      return reply(undefined, "整理完了。");
+    });
+    try {
+      const parent = await f.service.send({ text: "委托整理", request_id: "owner-change-parent" }, { project_ref: f.project });
+      const child = await until(async () => {
+        const view = await f.service.read(parent.work.work_id);
+        return view.work.state === "completed" && view.delegated?.[0]?.state === "running" ? view.delegated[0] : undefined;
+      });
+      const { binding } = await f.service.readSubtask(child.work_id);
+      assert.ok(binding);
+      const boards = f.adapter.collaboration!.boards!, watch = boards.watch.bind(boards);
+      const observers = new Set<Parameters<typeof watch>[1]>(), cells = await boards.read(binding.taskboard_id);
+      t.mock.method(boards, "watch", (id: string, listener: Parameters<typeof watch>[1]) => {
+        const release = watch(id, listener);
+        if (id === binding.taskboard_id) observers.add(listener);
+        return () => { observers.delete(listener); release(); };
+      });
+      let changed = false;
+      // Simulate two assignment events at the board boundary. A final read
+      // alone would see the original owner and miss the intervening change.
+      const change = () => {
+        changed = true;
+        for (const listener of observers) {
+          listener(cells.map(cell => cell.node_id === binding.node_id ? { ...cell, session_id: "next-assignee" } : cell));
+          listener(cells);
+        }
+      };
+      const request_id = "old-assignment-" + operation;
+      if (operation === "send") {
+        const text = "再核一次";
+        await assert.rejects(f.service.send({ work_id: child.work_id, request_id, text, subtask: { binding, operation } }, {
+          project_ref: f.project, beforeStart: async () => change(),
+          original_input: { input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID },
+        }), { code: "assistant.stale" });
+        assert.equal(await f.adapter.inputs?.findByKey?.(binding.run.session_id, "send." + request_id), undefined);
+      } else {
+        const begin = f.adapter.delegations.beginEnd.bind(f.adapter.delegations);
+        t.mock.method(f.adapter.delegations, "beginEnd", (...args: Parameters<typeof begin>) => { change(); return begin(...args); }, { times: 1 });
+        const request = { request_id, subtask: binding };
+        await assert.rejects(operation === "stop" ? f.service.control(child.work_id, { ...request, kind: "stop" })
+          : f.service.takeBack(child.work_id, request), { code: "assistant.stale" });
+      }
+      assert.ok(changed);
+      assert.equal(observers.size, 0, "the board observation ends with this operation");
+      assert.equal((await f.adapter.read(binding.run)).phase, "running");
+      assert.equal(f.store.get("web-user", child.work_id).delegated_by!.taken_back_at, undefined);
+      assert.deepEqual(await boards.read(binding.taskboard_id), cells);
+    } finally { held.resolve(); await f.close(); }
+  });
+}
+
+test("CUI-23: a child question wakes the parent without claiming the child ended", { timeout: 60_000 }, async t => {
+  const ask = Promise.withResolvers<void>();
+  const f = await delegationFixture(t, [() => {
+    const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);
+    return reply({ name: "dispatch-subagent", input: { instruction: "CHECK_REFUNDS: 核对退款。", tools: ["ask-user"], character, idempotencyKey: "refunds", background: true } });
+  }, () => reply(undefined, "正在核对明细。"), () => reply(undefined, "日期口径会影响本周的笔数。")],
+  async round => {
+    await ask.promise;
+    return round === 0 ? reply({ name: "ask-user", input: { why: "统一退款范围", questions: [{ id: "date", type: "text", prompt: "按签收日还是付款日统计？" }] } })
+      : reply(undefined, "已依照回答复核。");
+  }, body => JSON.stringify(body.messages.find(one => one.role === "user")?.content).includes("CHECK_REFUNDS"));
+  try {
+    const { work } = await f.service.send({ text: "核对本周退款", request_id: "week-requests" }, { project_ref: f.project });
+    const during = await until(async () => {
+      for (const review of f.queue.list("board", "pending")) await f.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "web-user", decision: "approve" });
+      const view = await f.service.read(work.work_id);
+      return view.rounds[0]?.phase === "completed" && view.sdk_subtasks && "children" in view.sdk_subtasks && view.sdk_subtasks.children[0]?.state === "running" ? view : undefined;
+    }, "parent waiting for an active child");
+    const listed = async () => (await f.service.list()).find(item => item.work_id === work.work_id)?.state;
+    assert.equal(during.work.state, "running", "waiting for a background result is not a question for the person");
+    assert.equal(await listed(), "running");
+    const unavailable = t.mock.method(f.adapter.conversationBoard!, "read", async () => { throw new Error("Board is unavailable"); });
+    try {
+      assert.equal((await f.service.read(work.work_id)).work.state, "unreadable", "a failed read proves neither a question nor completion");
+    } finally { unavailable.mock.restore(); }
+    assert.equal(await listed(), "running");
+    ask.resolve();
+    const again = await until(async () => {
+      const view = await f.service.read(work.work_id);
+      return view.rounds[1]?.phase === "completed" ? view : undefined;
+    }, "question wakes the parent");
+    assert.equal(again.work.state, "waiting-input", "the open child question now needs the person");
+    assert.equal(await listed(), "waiting-input");
+    const resumed = again.rounds[1]!;
+    const event = roundEvent(f.parentBodies.at(-1)!);
+    assert.equal(event.source, "wait");
+    assert.equal(event.reason, f.store.rounds(work.work_id)[1]!.text, "the registered wait reaches the model intact");
+    const openings = await Promise.all((["zh", "en", "ja"] as const).map(locale =>
+      runWithLocale(locale, async () => (await f.service.read(work.work_id)).rounds[1]!.text)));
+    assert.equal(new Set(openings).size, 3);
+    assert.ok(openings.every(text => text && !event.reason.includes(text) && !text.includes(event.reason)));
+    assert.deepEqual(resumed.turns.map(turn => turn.kind), ["user", "assistant"], "one automatic opening per update");
+    assert.equal(resumed.written_by, "host");
+    assert.equal(resumed.turns.find(one => one.kind === "user")?.text, resumed.text);
+    assert.equal(resumed.turns.find(one => one.kind === "assistant")?.text, "日期口径会影响本周的笔数。");
+    for (const snapshot of [during, again]) {
+      const step = snapshot.rounds[0]!.activity.find(one => one.verb === "child");
+      assert.equal(step?.state, "started");
+      assert.equal(step.target, "CHECK_REFUNDS: 核对退款。");
+      assert.deepEqual(step.child_run, snapshot.sdk_subtasks && "children" in snapshot.sdk_subtasks && snapshot.sdk_subtasks.children[0]?.child_run);
+    }
+  } finally { ask.resolve(); await f.close(); }
 });

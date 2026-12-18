@@ -287,7 +287,7 @@ async function inputRefusal(feedback: GatewayFeedback, error: unknown, view: Act
 }
 
 /** Records the code the Host refused a call with, by SDK call id, before the refusal crosses the runtime as words. */
-export type GatewayRefusalRecorder = (callId: string | undefined, code: string) => Promise<void>;
+export type GatewayRefusalRecorder = (callId: string | undefined, code: string, kind?: ActionError["kind"]) => Promise<void>;
 
 function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSignal?: AbortSignal, reviews?: PrologueActionReviews, refused?: GatewayRefusalRecorder): ToolRunner {
   return async call => {
@@ -296,7 +296,7 @@ function guardGatewayTool(run: GatewayToolRun, feedback: GatewayFeedback, runSig
       if (error instanceof ActionError) {
         const missing = ["assistant.action_revoked", "actions.missing"].includes(error.code);
         // The runtime carries only its own code; the Host's is stored first so the step never has to be read back from these words.
-        if (!missing) await refused?.(call.callId, error.code).catch(() => undefined);
+        if (!missing) await refused?.(call.callId, error.code, error.kind).catch(() => undefined);
         // Only an unkeyed external owner supplies feedback for a valid input. Bound the model reply at the SDK exit.
         const reply = modelActionFailure(error);
         const why = error.code === "actions.input_invalid" && !error.text_key

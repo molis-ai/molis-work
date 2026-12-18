@@ -27,7 +27,8 @@ export interface MwSubtaskMessage {
 }
 export interface MwSubtaskDetail {
   readonly id: string;
-  readonly title: string;
+  /** Omit for an inline card that already names itself. Titled details are collapsible. */
+  readonly title?: string;
   /** Plain text or owner-sanitized rich text. Questions and approvals remain the owner's separate actions. */
   readonly content: MwSubtaskContent;
   readonly actions?: readonly MwSubtaskAction[];
@@ -93,9 +94,13 @@ export function subtaskMessage(message: MwSubtaskMessage): string {
     + `${message.receipt ? `<p class="mw-subtask__receipt">${escapeHtml(message.receipt)}</p>` : ""}`;
 }
 export function subtaskDetails(view: MwSubtaskConversationView): string {
-  return (view.details ?? []).map(detail => `<details class="mw-subtask__detail" data-subtask-detail="${escapeHtml(detail.id)}"${detail.expanded ? " open" : ""}>`
-    + `<summary>${escapeHtml(detail.title)}</summary><div class="mw-subtask__detail-body" translate="no">${body(detail.content)}</div>`
-    + `${detail.actions?.length ? `<div class="mw-subtask__answers">${detail.actions.map(subtaskAction).join("")}</div>` : ""}</details>`).join("");
+  return (view.details ?? []).map(detail => {
+    const attrs = `class="mw-subtask__detail" data-subtask-detail="${escapeHtml(detail.id)}"`;
+    const card = `<div class="mw-subtask__detail-body" translate="no">${body(detail.content)}</div>`
+      + `<div class="mw-subtask__answers">${(detail.actions ?? []).map(subtaskAction).join("")}</div>`;
+    return detail.title === undefined ? `<div ${attrs}>${card}</div>`
+      : `<details ${attrs}${detail.expanded ? " open" : ""}><summary>${escapeHtml(detail.title)}</summary>${card}</details>`;
+  }).join("");
 }
 export function subtaskChildren(view: MwSubtaskConversationView, labels: MwSubtaskConversationLabels): string {
   if (!view.children?.length) return "";

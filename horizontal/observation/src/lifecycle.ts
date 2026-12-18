@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ObservationEvidence } from "@molis-ai/molis-work-contracts/services/observation";
 import { homeSqlitePath, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 import { collectUnreferenced } from "./evidence.js";
+import { holdsKept } from "./hold-tables.js";
 import { OBSERVATION_SCHEMA_SQL } from "./schema.js";
 
 /**
@@ -30,13 +31,9 @@ export interface PluginPurge {
 }
 
 /**
- * Delete one project's records, holds, their evidence links, its coverage rows and stretches (contract-design §6; OCL-12: project deletion
- * overrides evaluation holds). Bodies are collected after. Inside the caller's transaction (`homeTransaction`).
+ * Delete one project's records, their evidence links, its coverage rows and stretches (contract-design §6). Bodies are collected after. Inside the caller's transaction (`homeTransaction`).
  */
 export function clearProjectRows(db: DatabaseSync, projectId: string): void {
-  db.prepare("DELETE FROM evaluation_hold_records WHERE seq IN (SELECT seq FROM records WHERE project_id = ?)").run(projectId);
-  db.prepare("DELETE FROM evaluation_hold_records WHERE hold_id IN (SELECT hold_id FROM evaluation_holds WHERE project_id = ?)").run(projectId);
-  db.prepare("DELETE FROM evaluation_holds WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM record_evidence WHERE seq IN (SELECT seq FROM records WHERE project_id = ?)").run(projectId);
   db.prepare("DELETE FROM records WHERE project_id = ?").run(projectId);
   db.prepare("DELETE FROM coverage WHERE project_id = ?").run(projectId);
@@ -53,7 +50,7 @@ export function purgePluginRows(db: DatabaseSync, purge: PluginPurge, now: strin
   const owner = `plugin:${purge.plugin_id}`;
   const marks = (values: readonly string[]) => values.map(() => "?").join(", ") || "NULL";
   const scope = purge.project_id === undefined ? "" : " AND project_id = ?", scoped = purge.project_id === undefined ? [] : [purge.project_id];
-  db.prepare(`UPDATE evaluation_hold_records SET seq = NULL WHERE seq IN (SELECT seq FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope})`).run(purge.plugin_id, ...scoped);
+  if (holdsKept(db)) db.prepare(`UPDATE evaluation_hold_records SET seq = NULL WHERE seq IN (SELECT seq FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope})`).run(purge.plugin_id, ...scoped);
   db.prepare(`DELETE FROM record_evidence WHERE seq IN (SELECT seq FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope})`).run(purge.plugin_id, ...scoped);
   const owned = db.prepare(`DELETE FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope}`).run(purge.plugin_id, ...scoped).changes;
   const calls = db.prepare(`SELECT seq, evidence FROM records WHERE (provider_id IN (${marks(purge.provider_ids)}) OR install_id IN (${marks(purge.install_ids)}))${scope}`)

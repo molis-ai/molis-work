@@ -4,7 +4,7 @@ import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services
 import { listArg, escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterActionClient } from "./action-client.js";
 import { characterSkillClient } from "./skill-client.js";
-import { pageRequest, partsOf, type CharacterRequest } from "./common.js";
+import { pageRequest, partsOf, taskRoles, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
 import { requestTransfer } from "../shell/spatial-transfer.js";
 
@@ -15,8 +15,7 @@ const ROLE_REASON = {
 
 type Ref = PersonalCharacterRef | ProjectCharacterMemberRef;
 type Row = AssistantCharacter & Pick<CharacterRoleContent, "host_tools"> & { availability: CharacterRoleAvailability };
-/** `role_tools`: the tools of the role a chosen Character runs as, as the opener read them from the Host; a Character asking for more is not offered. */
-type PickerRequest = { target: string; project_id: string | null; selection?: Ref | null; required?: boolean; new_work?: boolean; role_tools: readonly string[] };
+type PickerRequest = { target: string; project_id: string | null; selection?: Ref | null; required?: boolean; new_work?: boolean; work_id?: string; signal: AbortSignal };
 type Mode = "task" | "project" | "personal";
 const say = (key: string, values?: Record<string, string>): string => globalThis.t.text(key, values);
 const keyOf = (ref: Ref): string => ref.kind === "personal" ? "personal:" + ref.character_id : "project:" + ref.member_id;
@@ -44,10 +43,11 @@ function storedDefault(catalog: CharacterRoleCatalog, mode: "project" | "persona
 /** A task's one directory read, three modes in the same chooser, and the same editor as Settings. */
 class TaskRolePicker {
   private readonly dialog = document.createElement("dialog");
-  private readonly opener = document.activeElement;
   private readonly scope: "project" | "personal";
   private readonly request: CharacterRequest;
+  private readonly lifetime = new AbortController();
   private catalog: CharacterRoleCatalog | null = null;
+  private roleTools: readonly string[] = [];
   private mode: Mode = "task";
   private taskValue: string;
   private busy = false;
@@ -60,12 +60,13 @@ class TaskRolePicker {
     this.dialog.dataset.taskRolePicker = "";
     this.dialog.setAttribute("aria-labelledby", "task-role-picker-title");
     this.dialog.addEventListener("close", () => {
+      this.lifetime.abort();
       this.dialog.remove();
-      if (this.opener instanceof HTMLElement) {
-        const selector = this.opener.hasAttribute("data-assistant-role-picker") ? "[data-assistant-role-picker]" : '[data-composer-control="character"]';
-        const target = this.opener.getClientRects().length ? this.opener : this.island.querySelector<HTMLElement>(selector);
-        (target?.getClientRects().length ? target : this.island.querySelector<HTMLElement>("[data-composer-more]"))?.focus();
-      }
+      if (this.input.signal.aborted) return;
+      // The composer menu closes before this module first loads. Return to its visible
+      // opener, or to the role button in Details if the work is open there.
+      const detail = this.island.querySelector<HTMLElement>("[data-assistant-role-picker]");
+      (detail?.getClientRects().length ? detail : this.island.querySelector<HTMLElement>("[data-composer-more]"))?.focus({ preventScroll: true });
     });
     this.dialog.addEventListener("click", event => {
       const control = (event.target as Element | null)?.closest<HTMLButtonElement>("[data-task-role-act]");
@@ -77,8 +78,30 @@ class TaskRolePicker {
     this.render();
     document.body.append(this.dialog);
     this.dialog.showModal();
-    try { this.catalog = await this.request("GET", "/roles"); this.render(); this.select()?.focus(); }
-    catch (error) { molisWorkRequest.show(this.dialog.querySelector("[data-task-role-notice]")!, error, say("workbench.characters.request-failed")); }
+    this.input.signal.addEventListener("abort", () => this.dialog.close(), { signal: this.lifetime.signal });
+    await this.readChoices();
+  }
+
+  private async readChoices(): Promise<void> {
+    try {
+      await this.load();
+      if (!this.dialog.open) return;
+      this.render();
+      this.select()?.focus();
+    } catch (error) {
+      if (!this.dialog.open) return;
+      this.render(undefined, true);
+      molisWorkRequest.show(this.dialog.querySelector("[data-task-role-notice]")!, error, say("workbench.characters.request-failed"));
+      this.dialog.querySelector<HTMLButtonElement>("[data-task-role-act=retry]")?.focus();
+    }
+  }
+
+  private async load(): Promise<void> {
+    const { project_id, work_id } = this.input;
+    const { catalog, role_tools } = await taskRoles(project_id ?? PERSONAL_SPACE_PROJECT_ID, work_id, this.lifetime.signal);
+    if (!catalog) throw new Error(say("workbench.characters.request-failed"));
+    this.catalog = catalog;
+    this.roleTools = role_tools;
   }
 
   private note(text: string): void { this.dialog.querySelector("[data-task-role-notice]")!.textContent = text; }
@@ -104,10 +127,10 @@ class TaskRolePicker {
     if (ended) { hint.innerHTML = renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: ended.title }) }); return; }
     const row = resolved.kind === "role" ? rowsOf(catalog, resolved.role.kind).find(entry => keyOf(entry.ref) === keyOf(resolved.role)) : undefined;
     const source = resolved.source === "project" ? say("workbench.assistant-choosers.project-default") : resolved.source === "personal" ? say("workbench.assistant-choosers.my-default") : assistant;
-    hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row, this.input.role_tools)].filter(Boolean).join(" · ");
+    hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row, this.roleTools)].filter(Boolean).join(" · ");
   }
 
-  private render(value?: string): void {
+  private render(value?: string, failed = false): void {
     const catalog = this.catalog, task = this.mode === "task";
     const current = value ?? (this.mode === "task" ? this.taskValue : catalog ? storedDefault(catalog, this.mode) : "");
     const title = task ? say("workbench.assistant-dock.which-character-carries") : say(this.mode === "project" ? "workbench.assistant-choosers.project-default" : "workbench.assistant-choosers.my-default");
@@ -115,7 +138,7 @@ class TaskRolePicker {
     const option = (id: string, text: string, unavailable = false) => `<option value="${esc(id)}"${id === current ? " selected" : ""}${unavailable ? " disabled" : ""}>${esc(text)}</option>`;
     const rows = this.rows();
     const options = rows.map(row => {
-      const id = keyOf(row.ref), why = reason(row, this.input.role_tools);
+      const id = keyOf(row.ref), why = reason(row, this.roleTools);
       const tag = id === storedDefault(catalog!, "project") ? say("workbench.assistant-choosers.project-default") : id === storedDefault(catalog!, "personal") ? say("workbench.assistant-choosers.my-default") : "";
       return option(id, [row.title, tag, why].filter(Boolean).join(" · "), Boolean(why));
     }).join("");
@@ -124,7 +147,7 @@ class TaskRolePicker {
     this.dialog.innerHTML = `<div class="mw-form mw-dialog__shell">
       <header class="mw-form__header"><h2 id="task-role-picker-title">${esc(title)}</h2></header>
       <div class="mw-form__body">
-        ${!catalog ? `<p class="mw-loading">${esc(say("workbench.characters.loading"))}</p>` : `${task ? '<div class="roles-hint" data-task-role-source></div>' : `<p class="roles-hint">${esc(say(this.mode === "project" ? "workbench.roles.default-new" : "workbench.roles.my-default-hint"))}</p>`}
+        ${failed ? "" : !catalog ? `<p class="mw-loading">${esc(say("workbench.characters.loading"))}</p>` : `${task ? '<div class="roles-hint" data-task-role-source></div>' : `<p class="roles-hint">${esc(say(this.mode === "project" ? "workbench.roles.default-new" : "workbench.roles.my-default-hint"))}</p>`}
           <select class="mw-select" aria-labelledby="task-role-picker-title" data-task-role-select>
             ${missing ? option(current, say("workbench.assistant-dock.which-character-carries"), true) : ""}
             ${!task || this.input.new_work ? option("inherit", inherit) : ""}
@@ -134,7 +157,7 @@ class TaskRolePicker {
         `}<p class="roles-hint" data-task-role-notice role="status"></p>
       </div>
       <footer class="mw-form__footer">${button(task ? "close" : "back", say(task ? "common.control.close" : "common.control.back"))}
-        ${catalog ? button("apply", task ? say("workbench.roles.layer-task-only") : say("common.control.save"), true) : ""}</footer>
+        ${failed ? button("retry", say("common.control.retry")) : catalog ? button("apply", task ? say("workbench.roles.layer-task-only") : say("common.control.save"), true) : ""}</footer>
     </div>`;
     const update = () => {
       const select = this.select(), row = rows.find(one => keyOf(one.ref) === select?.value);
@@ -164,6 +187,7 @@ class TaskRolePicker {
   private async act(control: HTMLButtonElement): Promise<void> {
     if (this.busy || control.disabled) return;
     const act = control.dataset.taskRoleAct, value = this.select()?.value ?? "";
+    if (act === "retry") { this.render(); return this.readChoices(); }
     if (act === "close") { this.dialog.close(); return; }
     if (act === "back") { this.mode = "task"; this.render(); this.select()?.focus(); return; }
     if (!this.catalog) return;
@@ -171,7 +195,7 @@ class TaskRolePicker {
     const row = this.rows().find(one => keyOf(one.ref) === value);
     if (act === "project" || act === "personal") {
       this.mode = act;
-      const candidate = row && rowsOf(this.catalog, act).find(entry => entry.character_id === row.character_id && !reason(entry, this.input.role_tools));
+      const candidate = row && rowsOf(this.catalog, act).find(entry => entry.character_id === row.character_id && !reason(entry, this.roleTools));
       this.render(candidate ? keyOf(candidate.ref) : undefined);
       this.select()?.focus();
       return;
@@ -208,7 +232,7 @@ class TaskRolePicker {
     const prefix = projectId ? "/projects/" + encodeURIComponent(projectId) : "";
     const request = roleRequest(projectId);
     const html = await pageRequest()<string>(prefix + "/settings/characters", {
-      as: "text", headers: { Accept: "text/html" }, fallback: say("workbench.characters.request-failed"),
+      as: "text", signal: this.lifetime.signal, headers: { Accept: "text/html" }, fallback: say("workbench.characters.request-failed"),
     });
     const section = new DOMParser().parseFromString(html, "text/html").querySelector("[data-characters]");
     const shell = section?.querySelector<HTMLDialogElement>("[data-character-drawer]");
@@ -224,11 +248,18 @@ class TaskRolePicker {
     const skills = characterSkillClient({ q: find, changed: () => drawer.changed() });
     const drawer = new RoleDrawer({
       q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, storage: "molis.characters.drafts:" + roleRoute(projectId),
-      reload: async () => { this.catalog = await this.request("GET", "/roles"); this.emit(); },
+      reload: async () => { await this.load(); this.emit(); },
       landed: key => { this.taskValue = key.replace(/^original:/u, "personal:").replace(/^member:/u, "project:"); },
       note: message => { status.textContent = message; }, failure: error => molisWorkRequest.show(status, error, say("workbench.characters.failure-kept")), imported: () => {},
     });
-    shell.addEventListener("close", () => { holder.remove(); this.render(); this.select()?.focus(); }, { once: true });
+    const closeEditor = () => shell.close();
+    this.lifetime.signal.addEventListener("abort", closeEditor, { once: true });
+    shell.addEventListener("close", () => {
+      this.lifetime.signal.removeEventListener("abort", closeEditor);
+      holder.remove();
+      if (!this.dialog.open) return;
+      this.render(); this.select()?.focus();
+    }, { once: true });
     document.body.append(holder);
     void actions.refresh();
     void skills.refresh();

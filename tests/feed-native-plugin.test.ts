@@ -752,6 +752,14 @@ test("RAC-2507 RAC-2512 Feed stage and reader keep instance data, current sugges
   const rest = await service.invoke(caller, feedQueryActions.reader, { object_id: item.item_id, cursor: firstMaterial.materials.next_cursor, page_size: 2 });
   assert.deepEqual(rest.materials.items.map(row => row.material_id), ["material-b", "material-c"]);
   assert.equal(rest.materials.next_cursor, null);
+  for (const [externalId, url] of [["local", "file:///tmp/private.txt"], ["web", "https://example.org/news"]] as const) {
+    const { item: message } = feed.ingestItem({ source, externalId, url, title: "Link", summary: "Summary", body: "Shared body", occurredAt: item.occurred_at, attention: false });
+    const { item: owner, frame_reading } = await service.invoke(caller, feedQueryActions.reader, { object_id: message.item_id });
+    assert.equal(owner.url, url);
+    assert.equal(frame_reading.body, "Shared body");
+    if (externalId === "web") assert.equal(frame_reading.original?.href, url);
+    else assert.ok(!Object.hasOwn(frame_reading, "original"));
+  }
   // Feed reads each source's latest page of pulls; the earlier ones follow that source's run cursor when the person asks for them.
   const runIds = Array.from({ length: 25 }, (_, n) => "pull-" + String(n).padStart(2, "0"));
   for (const [n, id] of runIds.entries()) {

@@ -7,9 +7,12 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { accountFetch } from "./account-fetch.js";
 import { catalogPlugin } from "./catalog-plugin.js";
-import { catalogDocuments } from "./document-import.js";
+import { documentReaders } from "./document-import.js";
 import { createGithubIntegrationPlugin, createGithubProvider } from "./services/github/index.js";
 import { createGmailIntegrationPlugin, createGmailProvider } from "./services/gmail/index.js";
+import { googleDocuments } from "./services/google-drive/document.js";
+import { larkDocuments } from "./services/lark-documents.js";
+import { notionDocuments } from "./services/notion/document.js";
 import { createRssIntegrationPlugin } from "./services/rss/index.js";
 import { braveSearch, deepseekSearch, tavily } from "./web-search.js";
 import googleCalendar from "./services/google-calendar/spec.js";
@@ -112,17 +115,17 @@ export const createGmailPlugin = () => createGmailIntegrationPlugin({
 
 export const createGoogleCalendarPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, googleCalendar, { actions: googleCalendarActions });
 export const createOutlookPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, outlook, { actions: outlookActions });
-export const createGoogleDrivePlugin = (manifest: PluginManifest) => catalogPlugin(manifest, googleDrive, { actions: googleDriveActions, documents: catalogDocuments });
+export const createGoogleDrivePlugin = (manifest: PluginManifest) => catalogPlugin(manifest, googleDrive, { actions: googleDriveActions, documents: documentReaders({ "google-docs": googleDocuments }) });
 export const createOnedrivePlugin = (manifest: PluginManifest) => catalogPlugin(manifest, onedrive, { actions: onedriveActions });
 export const createSharepointPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, sharepoint, { actions: sharepointActions });
 export const createDropboxPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, dropbox, { actions: dropboxActions });
 export const createBoxPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, box, { actions: boxActions });
-export const createNotionPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, notion, { actions: notionActions, documents: catalogDocuments });
+export const createNotionPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, notion, { actions: notionActions, documents: documentReaders({ notion: notionDocuments }) });
 export const createSlackPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, slack, { actions: slackActions });
 export const createTeamsPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, teams, { actions: teamsActions });
 export const createDiscordPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, discord, { actions: discordActions });
-export const createFeishuPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, feishu, { actions: feishuActions, documents: catalogDocuments });
-export const createLarkPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, lark, { actions: larkActions, documents: catalogDocuments });
+export const createFeishuPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, feishu, { actions: feishuActions, documents: documentReaders({ feishu: larkDocuments("feishu") }) });
+export const createLarkPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, lark, { actions: larkActions, documents: documentReaders({ lark: larkDocuments("lark") }) });
 export const createWechatPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, wechat, { actions: wechatActions });
 export const createZoomPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, zoom, { actions: zoomActions });
 export const createGitlabPlugin = (manifest: PluginManifest) => catalogPlugin(manifest, gitlab, { actions: gitlabActions });

@@ -3,7 +3,8 @@ import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platfor
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
 import type { AssistantCard, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { assistantTextHtml, assistantReviewHtml, readAssistantReviewWords } from "@molis-ai/molis-work-app-workbench";
+import { assistantTextHtml, assistantReviewHtml } from "@molis-ai/molis-work-app-workbench";
+import { readReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { escapeHtml, renderSkillLine, say as uiSay } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentQuestionHtml } from "../agent-question-card.js";
 import { interactionNextSteps, type NextStep, type NextStepSay } from "../agent-next-steps.js";
@@ -86,7 +87,7 @@ export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note
     .filter(question => question.answerable !== false)
     .map(question => Object.hasOwn(drafts, question.pending_id) ? { ...question, answerable: false } : question);
   const steps = interactionNextSteps(waitingQuestions, view.cards,
-    view.reviews.map(review => ({ review_id: review.review_id, title: readAssistantReviewWords(assistantReviewDisplay(review)?.summary ?? [review.summary], uiSay.text) })),
+    view.reviews.map(review => ({ review_id: review.review_id, title: readReviewWords(assistantReviewDisplay(review)?.summary ?? [review.summary], uiSay.text) })),
     [...elsewhere, ...assistantOutcomeSteps(view, copy, note)], copy).map(projectNextStep);
   if (!steps.length) return { next_html: "", next_all_html: "", has_waiting_step: false };
   const label = say("workbench.assistant-view-html.next");

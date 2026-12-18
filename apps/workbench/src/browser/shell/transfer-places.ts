@@ -1,6 +1,7 @@
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { UiTransferAnchor, UiTransferBox } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { TransferFrame } from "../plugin-frame/transfer.js";
+import { boxInFrame } from "./transfer-check.js";
 
 /** Where a transfer lands: an element of the page (it catches it), or a box inside a frame (the frame catches it, `arrive`). */
 export interface TransferPlace {
@@ -63,7 +64,7 @@ const surfaceOf = (plugin: string) => [...document.querySelectorAll<HTMLElement>
 export async function placeOf(anchor: UiTransferAnchor, frames: ReadonlySet<TransferFrame>, origin?: TransferFrame): Promise<TransferPlace | null> {
   const at = (element: Element | null | undefined): TransferPlace | null => element ? { element } : null;
   const inFrame = async (frame: TransferFrame, id: string): Promise<TransferPlace | null> => {
-    const box = await frame.anchor(id);
+    const box = boxInFrame(await frame.anchor(id), frame.frame);
     return box ? { box, arrive: () => frame.landed(id) } : null;
   };
   switch (anchor.kind) {

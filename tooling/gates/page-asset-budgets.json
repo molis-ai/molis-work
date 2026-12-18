@@ -33,7 +33,7 @@
       ]
     },
     "pluginFrame": {
-      "maxBytes": 975000,
+      "maxBytes": 1000000,
       "assets": [
         "/assets/molis-work-plugin-base.css",
         "/assets/mw-chevron.svg",

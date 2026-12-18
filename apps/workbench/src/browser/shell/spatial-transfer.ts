@@ -1,6 +1,7 @@
 import { rememberPresses } from "@molis-ai/molis-work-design-system/browser";
 import { UI_TRANSFER_ANCHOR_KINDS, type UiTransferAnchor, type UiTransferBox, type UiTransferRequest, type UiTransferTone, type UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
-import type { CheckedSource, FrameTransfer, TransferFrame } from "../plugin-frame/transfer.js";
+import type { TransferFrame } from "../plugin-frame/transfer.js";
+import { boxInFrame, checkAnchor, checkSource, countOf, keyOf, release, type CheckedSource } from "./transfer-check.js";
 import { placeOf, shown, type TransferPlace } from "./transfer-places.js";
 
 /** A press this long before the change was confirmed is still what started it (a write that took a while). */
@@ -24,9 +25,10 @@ const boxOf = (place: TransferPlace): UiTransferBox => place.box ?? (() => {
  * pressed, in the page or in a plugin's frame, which a change confirmed a moment later flies from.
  *
  * Parts of the page ask with `molis-work:transfer-animate` when the platform confirmed a move (placed, opened beside or behind,
- * handed to the Assistant, put in the Shelf); a framed plugin asks through its frame (`host.transfer`), checked by the frame's
- * bridge (plugin-frame/transfer.ts). It holds no record and changes nothing else: the change is said in its own words where it
- * happened, and with reduced motion, a hidden page or no place on screen nothing flies.
+ * handed to the Assistant, put in the Shelf); a framed plugin asks through its frame (`host.transfer`), relayed by the frame's
+ * bridge (plugin-frame/transfer.ts) and checked here (transfer-check.ts) before anything of it is used. It holds no record and
+ * changes nothing else: the change is said in its own words where it happened, and with reduced motion, a hidden page or no place
+ * on screen nothing flies.
  */
 export function installSpatialTransfer(): void {
   if (globalThis.molisSpatialTransfer) return;
@@ -50,7 +52,7 @@ export function installSpatialTransfer(): void {
     const now = performance.now(), press = pressed();
     const page = press && now - press.at < PRESS_MS ? press : null;
     const frame = touched && now - touched.at < PRESS_MS && (!page || touched.at > page.at) ? touched.frame : null;
-    if (frame) return frame.source() as Promise<Box | null>;
+    if (frame) return checkSource(await frame.source(), frame.frame) as Box | null;
     if (!page) return null;
     return shown(page.element) ? page.element : page.look;
   };
@@ -90,7 +92,19 @@ export function installSpatialTransfer(): void {
       };
     },
     touched: touch,
-    show: (request: FrameTransfer, origin) => void show(request, origin),
+    // A framed page's own request: every field is checked, and nothing of a refused one is kept.
+    received(message, origin) {
+      if (message.type === "transfer-send") {
+        const from = checkSource(message.snapshot, origin.frame), to = checkAnchor(message.to);
+        if (!from || !to) return release(from ?? message.snapshot);
+        void show({ from, to, count: countOf(message.count), coalesceKey: keyOf(message.coalesceKey, origin.pluginId), ...(message.tone === "ask" ? { tone: "ask" as const } : {}) }, origin);
+      } else {
+        const from = checkAnchor(message.from), to = boxInFrame(message.to, origin.frame);
+        const look = checkSource({ ...(message.look && typeof message.look === "object" ? message.look : {}), rect: message.to, thumbnail: message.thumbnail }, origin.frame);
+        if (!from || !to || !look) return release(look ?? message);
+        void show({ from, to, look, count: countOf(message.count), arrive: () => origin.arrived(message.id) }, origin);
+      }
+    },
   };
   document.addEventListener("molis-work:transfer-animate", (event) => {
     const request = (event as CustomEvent<UiTransferRequest<Element>>).detail;

@@ -57,7 +57,6 @@ export {
 } from "./settings-models.js";
 
 export { deferredSurfaceClients, pluginFrameServedStylesheet, pluginOnDemandStylesheet, pluginSurfaceClients, pluginWorkbenchClientAsset } from "./plugin-workbench.js";
-export { pluginSettingsStyleLinks } from "./plugin-workbench.js";
 // The return trips' checks and their one writer (specs/draft-and-return §2), for the unit tests of S-return-trip-*.
 export {
   RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,

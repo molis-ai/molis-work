@@ -124,13 +124,6 @@ function framedStyles(pack: BuiltinPluginWorkbenchPack, packs: readonly BuiltinP
   return pluginFrameServedStylesheet(pack.plugin_uuid, packs) !== null ? [pack.plugin_uuid] : [];
 }
 
-/** The links a plugin's settings page needs beside the host's own settings sheet: the sheets its frame would link (PG-070). */
-export function pluginSettingsStyleLinks(contributionId: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string {
-  const pack = packs.find(candidate => candidate.contributions.some(contribution => contribution.descriptor.contribution_id === contributionId));
-  if (!pack) return "";
-  return framedStyles(pack, packs).map(id => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(id)}.css">`).join("");
-}
-
 /** A surface's client: the bundle that carries its factory and its own stylesheet (C-10 frame isolation). */
 export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly module?: boolean }
 

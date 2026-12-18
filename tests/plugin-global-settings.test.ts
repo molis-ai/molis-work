@@ -453,10 +453,11 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.doesNotMatch(directory, /Gmail|Inbox/);
   const html = renderMolisWorkSettings({
     section: SHELF_PLUGIN_ID,
-    plugin_settings_html: renderShelfSettings({
-      settings: shelfSettings(),
-      primitives,
-    }),
+    settings_frame: {
+      surface: { id: SHELF_PLUGIN_ID, title: "Shelf", pluginId: SHELF_PLUGIN_ID, hidden: false, settings: { routePrefix: "" },
+        mount: { contribution_id: SHELF_SETTINGS_UI_CONTRIBUTION_ID, surface: "settings", target_slot_id: "workbench.settings" } },
+      platform: { context: { projects: [], project: null, runtimes: [] }, data: { settings: shelfSettings() } },
+    },
     runtimes: [],
     projects: [],
     web_service: webService,

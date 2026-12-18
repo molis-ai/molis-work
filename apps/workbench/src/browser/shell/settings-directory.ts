@@ -28,7 +28,7 @@ type PanelChange = { history?: string };
  *
  * - `pageOf`: Where a loaded page was opened from. Pages that keep their state in the address (the open rule, a filter) read and update this; the cover remembers it, so a reload comes back to it.
  * - `ensurePageScripts`: Load the section’s scripts before showing its controls.
- * - `ensureStyleSheets`: A plugin's settings page brings its own sheet (PG-070); the fetched page's head is dropped, so its links are put in this page's head, after the shared sheet, once.
+ * - A settings frame loads its own sheets inside its document.
  * - `bindEmbed`: Pages whose script reads where it was opened from (a Character's prompts, the diagnostics anchor) get the address the cover loaded, not the workbench's.
  * - `showNode`: A plugin's own surface shown as a settings page (角色) goes back where it lives, still bound.
  * - `loadSection (local sections)`: A section a plugin already renders in this page (角色) is shown as it is, with its state.
@@ -133,31 +133,6 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       pending.push(globalThis.molisWorkLoadCapabilities());
     }
     return Promise.all(pending);
-  };
-  const stylesheets = new Set<string>();
-  const ensureStyleSheets = (html: string) => {
-    const sources = settingsSheets(html);
-    return Promise.all(
-      sources.map(
-        (href) =>
-          new Promise<void>((resolve) => {
-            if (stylesheets.has(href) || document.querySelector<HTMLElement>('link[rel="stylesheet"][href="' + href + '"]'))
-              return resolve();
-            const link = document.createElement("link");
-            link.rel = "stylesheet";
-            link.href = href;
-            link.onload = () => {
-              stylesheets.add(href);
-              resolve();
-            };
-            link.onerror = () => {
-              link.remove();
-              resolve();
-            };
-            document.head.append(link);
-          }),
-      ),
-    );
   };
   const returns = host.returns;
   // A save whose answer already says this provider can run is not read again (specs/draft-and-return §3.4).
@@ -311,7 +286,6 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
           });
           await ensurePageScripts(html);
           if (html.includes("data-kit-settings")) await globalThis.molisWorkLoadKit();
-          await ensureStyleSheets(html);
           if (loading !== request) return;
           if (locale === document.documentElement.dataset.uiLanguageTag) {
             loadFromHtml(section, html, fetchPath);
@@ -364,7 +338,6 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
         const html = await molisWorkRequest<string>(source, { as: "text", headers: { Accept: "text/html" } });
         await ensurePageScripts(html);
         if (html.includes("data-kit-settings")) await globalThis.molisWorkLoadKit();
-        await ensureStyleSheets(html);
         if (caches.get(section!) !== root || !root.isConnected) return;
         const scroll = body.scrollTop;
         loadFromHtml(section!, html, root.dataset.settingsAddress, true, keep);
@@ -692,14 +665,6 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
     leave,
   };
 };
-
-export const settingsSheets = (html: string) => [
-  ...new Set(
-    [...html.matchAll(/<link\b[^>]*>/g)]
-      .map((tag) => /href="([^"]*\.css)"/.exec(tag[0])?.[1])
-      .filter((href): href is string => Boolean(href?.includes("/assets/molis-work-plugins/"))),
-  ),
-];
 
 export function showSettingsPanel(body: HTMLElement, pool: HTMLElement | null, node: HTMLElement, turnDirection?: string, quiet = false) {
   if (!body || !node) return;

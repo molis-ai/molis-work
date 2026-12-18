@@ -14,7 +14,7 @@ export interface FramePageSource {
   readonly assets?: Readonly<Record<string, string>>;
 }
 
-interface FrameSurface {
+export interface FrameSurface {
   readonly id: string;
   readonly title: string;
   readonly hidden?: boolean;
@@ -53,8 +53,7 @@ function frameSurface({ id, title, hidden = true, pluginId, bundle = pluginId ??
     ? ` data-settings-route-prefix="${escapeHtml(settings.routePrefix)}"${settings.static ? ' data-plugin-static="true"' : ""}` : "";
   const resolvedHelp = help ?? (!settingsSlot && !installed ? WORKBENCH_SURFACE_CATALOG.find(entry => entry.manifest.plugin_uuid === pluginId)?.manifest.ui.help : undefined);
   const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${JSON.stringify(resolvedHelp).replaceAll("<", "\\u003c")}</script>` : "";
-  const markup = mount && platformMarkup !== undefined
-    ? platformMarkup.replace(/^(\\s*<[a-z][a-z0-9-]*)\\b/u, "$1 data-ui-client-root") : platformMarkup;
+  const markup = mount && platformMarkup !== undefined ? `<div data-ui-client-root>${platformMarkup}</div>` : platformMarkup;
   const payload = markup === undefined
     ? `<script type="application/json" data-plugin-initial>${JSON.stringify({ ...source, styles, module: client?.module }).replaceAll("<", "\\u003c")}</script>`
     : `<script type="application/json" data-platform-content>${JSON.stringify({ markup, styles }).replaceAll("<", "\\u003c")}</script>`;

@@ -6,7 +6,7 @@ import { projectPluginJudge } from "./project-action-availability.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
 import type { CapabilitySection, DynamicPluginSettingsNavItem, ManifestSettingsViewDescriptor, MolisWorkSettingsView, PlatformSettingsPage, SettingsEditor, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { manifestSettingsViews, platformSettingsAt, renderCharacters, renderPlatformFrameSurface, renderPluginFrameSurface, renderPlatformSettingsContribution } from "@molis-ai/molis-work-app-workbench";
+import { manifestSettingsViews, platformSettingsAt } from "@molis-ai/molis-work-app-workbench";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { runtimePanelView } from "./project-plugin-stages.js";
 import { pluginSettingsContext } from "./plugin-settings-context.js";
@@ -27,7 +27,7 @@ import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./projec
 import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { readLocalWebBody, refuseLocalWebRequest, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
-import { escapeHtml, pluginTextOwner, renderSettingsSection, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { agentDisplayModel } from "./agent-definitions/display-words.js";
 import { withConnectorConnections } from "./connectors/store.js";
@@ -63,8 +63,9 @@ type SettingsPageData = (page: SettingsPageRequest) => Partial<MolisWorkSettings
  * Characters action already answers; a project's default and members are in that project's settings. System and plugin roles are
  * listed here too.
  */
-const charactersSettings: SettingsPageData = ({ ctx: { serverOptions: { homeDirectory: home } } }) => ({ plugin_settings_html: renderCharacters({ route_prefix: `/projects/${PERSONAL_SPACE_PROJECT_ID}`, scope: "personal", primitives: { escape: escapeHtml },
-    ...(home && inLanguagePreview() ? { agent_display_model: agentDisplayModel(openedAgentDefinitions(home)?.registrations() ?? [], currentLocale() ?? undefined, "role") } : {}) }) });
+const charactersSettings: SettingsPageData = ({ ctx: { serverOptions: { homeDirectory: home } } }) => ({ characters: {
+    route_prefix: `/projects/${PERSONAL_SPACE_PROJECT_ID}`, scope: "personal",
+    ...(home && inLanguagePreview() ? { agent_display_model: agentDisplayModel(openedAgentDefinitions(home)?.registrations() ?? [], currentLocale() ?? undefined, "role") } : {}) } });
 
 /** Every platform an open project's plugins run on now, its packages' included; starts none. */
 async function projectPlatforms(store: LocalProjectDatabase, projectId: string) {
@@ -661,86 +662,46 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   if (inactive && !dynamicNavItems.some(item => item.section_id === inactive.navItem.section_id)) {
     dynamicNavItems.push(inactive.navItem);
   }
-  let plugin_settings_html: string;
+  let settings_frame: MolisWorkSettingsView["settings_frame"];
+  let settings_notice: MolisWorkSettingsView["settings_notice"];
   let sectionId: string;
   if (platformSettings && platformPage) {
     const dataAction = platformSettings.settings_data_action;
-    const model: SettingsPageModel = {
+    const model: Omit<SettingsPageModel, "primitives"> = {
       context: { projects: projects.map(project => ({ project_id: project.project_id, name: project.display_name })),
         project: contextProject ? { project_id: contextProject.project_id, name: contextProject.display_name, href: `/projects/${encodeURIComponent(contextProject.project_id)}/` } : null,
         runtimes: platformSettings.settings_runtimes ? await agentRuntimes() : [] },
       data: dataAction ? await bindLocalWebActions(localHost, undefined, LOCAL_OWNER_PERMISSIONS).invoke(dataAction, {}) : undefined,
-      primitives: { escape: escapeHtml, text: readText },
     };
     const pluginKey = platformSettings.plugin_id;
-    plugin_settings_html = renderPlatformFrameSurface({
+    settings_frame = { surface: {
       id: pluginKey, title: platformSettings.label, hidden: false, pluginId: pluginKey,
       mount: { contribution_id: platformSettings.contribution_id, surface: platformSettings.view_id, target_slot_id: "workbench.settings" },
       settings: { routePrefix: "", styleFeatures: platformPage.manifest.ui.style_features },
-    }, renderPlatformSettingsContribution(platformSettings.contribution_id, model));
+    }, platform: model };
     sectionId = platformSettings.section_id;
   } else if (inactive) {
     const { plugin_id: pluginId, label, isHomeScoped, record, supervisorState, recoveryError } = inactive;
     const isFailed = record?.state === "crashed" || record?.state === "quarantined"
       || supervisorState?.status === "failed" || supervisorState?.status === "blocked" || Boolean(recoveryError);
     const disabledInProject = !isFailed && !isHomeScoped && Boolean(effectiveContextProject && membership.plugins && !membership.plugins.includes(pluginId));
-    let preview = "";
     if (!isFailed && inactive.preview && (disabledInProject || !effectiveContextProject)) {
       const { manifest, view, words } = inactive.preview;
       const settings = pluginSettingsContext(manifest, view, words, disabledInProject ? [] : projects, null,
         view.settings_runtimes ? await agentRuntimes() : []);
-      preview = renderPluginFrameSurface({
+      settings_frame = { surface: {
         id: view.section_id, title: label, hidden: false, pluginId,
         mount: { contribution_id: view.contribution_id, surface: view.view_id, target_slot_id: "workbench.settings" },
         settings: { routePrefix: "", static: true, styleFeatures: manifest.ui.style_features },
-      }, { initial: { settings } });
+      }, source: { initial: { settings } } };
     }
-    if (!effectiveContextProject && preview) {
-      plugin_settings_html = preview;
-    } else if (disabledInProject && effectiveContextProject) {
-      plugin_settings_html = preview + renderSettingsSection({
-        attrs: {
-          "data-settings-plugin-disabled": true,
-          "data-plugin-id": pluginId,
-          "data-project-id": effectiveContextProject.project_id,
-          "data-expected-revision": membership.revision ?? "",
-        },
-        body: `<div class="mw-settings-section__block">
-          <p class="mw-settings-section__note" role="status" data-settings-plugin-enable-status>${escapeHtml(readText("workbench.settings.plugin-not-enabled", { name: label }))}</p>
-          <button type="button" class="mw-btn mw-btn--secondary" data-settings-plugin-enable>${escapeHtml(readText("workbench.settings.plugin-enable", { name: label }))}</button>
-        </div>`,
-      });
-    } else {
-      const statusAttr = isFailed
+    if (disabledInProject && effectiveContextProject) {
+      settings_notice = { plugin_id: pluginId, label, state: "enable", project_id: effectiveContextProject.project_id, revision: membership.revision ?? "" };
+    } else if (!settings_frame) {
+      const state = isFailed
         ? (supervisorState?.status === "blocked" || record?.state === "quarantined" ? "blocked" : "failed")
         : "disabled";
-      const statusLabel = statusAttr === "blocked"
-        ? readText("workbench.unavailable-plugin-stage.blocked")
-        : statusAttr === "failed"
-          ? readText("workbench.unavailable-plugin-stage.failed-start")
-          : null;
-      const errorCode = supervisorState?.code ?? recoveryError ?? record?.last_error_code ?? null;
-      const statusDetail = statusLabel
-        ? `<p class="mw-settings-section__note" data-project-plugin-status>${escapeHtml(readText("workbench.unavailable-plugin-stage.status-status", { status: statusLabel }))}${errorCode ? ` <code>${escapeHtml(errorCode)}</code>` : ""}</p>`
-        : "";
-      const note = statusAttr === "disabled" && effectiveContextProject
-        ? readText("workbench.settings.plugin-not-enabled", { name: label })
-        : readText("workbench.unavailable-plugin-stage.check-plugin-status-then-reopen");
-      const pluginsHref = effectiveContextProject
-        ? `/settings/plugins?project=${encodeURIComponent(effectiveContextProject.project_id)}`
-        : "/settings/plugins";
-      plugin_settings_html = renderSettingsSection({
-        title: readText("workbench.unavailable-plugin-stage.plugin-unavailable", { plugin: label }),
-        attrs: {
-          "data-settings-plugin-status": statusAttr,
-          "data-plugin-id": pluginId,
-        },
-        body: `<div class="mw-settings-section__block" role="${isFailed ? "alert" : "status"}">
-          <p class="mw-settings-section__note">${escapeHtml(note)}</p>
-          ${statusDetail}
-          <a class="mw-btn mw-btn--secondary" href="${escapeHtml(pluginsHref)}">${escapeHtml(readText("workbench.unavailable-plugin-stage.view-plugin-status"))}</a>
-        </div>`,
-      });
+      settings_notice = { plugin_id: pluginId, label, state, code: supervisorState?.code ?? recoveryError ?? record?.last_error_code };
     }
     sectionId = inactive.section_id;
   } else if (dynamicTarget!.kind === "view") {
@@ -762,11 +723,11 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     const prefix = effectiveContextProject ? "/projects/" + encodeURIComponent(effectiveContextProject.project_id) : "";
     const installed = owner.packaged ? { owner: target.plugin_id,
       page: installedStagePath(prefix, target.plugin_id, owner.installation) + "&settings=" + encodeURIComponent(target.view.view_id) } : undefined;
-    plugin_settings_html = renderPluginFrameSurface({
+    settings_frame = { surface: {
       id: target.section_id, title: target.label, hidden: false, pluginId: target.plugin_id,
       mount, producer: owner.producer, installed, help: target.manifest.ui.help,
       settings: { routePrefix: prefix, styleFeatures: target.manifest.ui.style_features },
-    }, { initial: { settings, data: data as UiPageData["data"] } });
+    }, source: { initial: { settings, data: data as UiPageData["data"] } } };
     sectionId = target.section_id;
   } else {
     const target = dynamicTarget!;
@@ -775,11 +736,11 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
       : undefined;
     const values = await bindLocalWebActions(localHost, projectRef, LOCAL_OWNER_PERMISSIONS, { assertCurrent: target.assertCurrent }).invoke(target.readAction, { keys: target.declaration.entries.map(entry => entry.key) }) as SettingsValues;
     target.assertCurrent();
-    plugin_settings_html = renderPluginFrameSurface({
+    settings_frame = { surface: {
       id: target.section_id, title: target.label, hidden: false, pluginId: target.plugin_id,
       mount: { contribution_id: target.section_id, surface: "entries", target_slot_id: "workbench.settings" },
       settings: { routePrefix: "", static: true },
-    }, { editor: settingsEditor(target, values, effectiveContextProject?.project_id ?? null) });
+    }, source: { editor: settingsEditor(target, values, effectiveContextProject?.project_id ?? null) } };
     sectionId = target.section_id;
   }
   response.writeHead(200, {
@@ -789,7 +750,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
   });
   response.end(renderMolisWorkSettings({
     section: sectionId,
-    plugin_settings_html,
+    settings_frame, settings_notice,
     ...(dynamicNavItems.length ? { dynamic_plugin_settings: dynamicNavItems } : {}),
     context_project: effectiveContextProject,
     enabled_plugins: membership.plugins,

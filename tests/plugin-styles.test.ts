@@ -1,7 +1,6 @@
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { frameDocumentFor } from "./fixtures/frame-documents.js";
-import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -11,16 +10,14 @@ import { createLocalWebAssets, htmlLang, readText, registeredBuiltinText, runWit
 import {
   pluginFrameServedStylesheet,
   pluginOnDemandStylesheet,
-  pluginSettingsStyleLinks,
   pluginSurfaceClients,
   renderCharacters,
   pluginWorkbenchPacks,
   renderPlatformFrameSurface, renderPluginFrameSurface,
   type BuiltinPluginWorkbenchPack,
-  type MolisWorkSettingsView,
 } from "@molis-ai/molis-work-app-workbench";
 import { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "@molis-ai/molis-work-app-workbench/board";
-import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettings, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
+import { renderMolisWorkPluginBaseStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 import { sanitizePluginFrameStyleFeatures } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PRIMITIVE_PLUGIN_STYLES, PRIMITIVE_STYLES, RESTING_STATE_STYLES } from "@molis-ai/molis-work-design-system";
 import {
@@ -76,13 +73,12 @@ test("RAC-757 / 113-B1 every framed plugin serves its full stylesheet on demand;
   }
 });
 
-const link = (name: string) => `<link rel="stylesheet" href="/assets/molis-work-plugins/${name}.css">`;
-function assertSheetOrder(page: string, host: "workbench" | "settings", plugin: string) {
-  const main = page.indexOf(`href="/assets/molis-work-${host}.css"`);
+function assertSheetOrder(page: string, plugin: string) {
+  const main = page.indexOf(`href="/assets/molis-work-workbench.css"`);
   const own = page.indexOf(`href="/assets/molis-work-plugins/${plugin}.css"`);
-  assert.ok(main >= 0, `missing ${host} stylesheet`);
+  assert.ok(main >= 0, "missing workbench stylesheet");
   assert.ok(own >= 0, `missing ${plugin} stylesheet`);
-  assert.ok(main < own, `${plugin} must follow ${host}`);
+  assert.ok(main < own, `${plugin} must follow the workbench sheet`);
 }
 const frameSheets = (doc: string) => [...doc.matchAll(/<link rel="stylesheet" href="http:\/\/127\.0\.0\.1:4173\/assets\/molis-work-plugins\/([^"]+)\.css">/gu)].map(match => match[1]);
 const pluginDocument = (bundle: string, id = bundle, features: readonly string[] = []) =>
@@ -153,19 +149,15 @@ test("RAC-762 the component board's plugin rows link the sheets of the plugins w
   const options = parseConditionFrame(new URLSearchParams("part=rows"));
   const page = renderMolisWorkConditionsSpecimen(options, { readText, htmlLang });
   assert.match(page, new RegExp(String.raw`<link rel="stylesheet" href="\/assets\/molis-work-plugins\/${builtinPluginUuid("coding")}\.css">`), "Coding's rows are drawn with Coding's sheet");
-  assertSheetOrder(page, "workbench", builtinPluginUuid("coding"));
+  assertSheetOrder(page, builtinPluginUuid("coding"));
   assert.doesNotMatch(renderMolisWorkConditionsSpecimen(parseConditionFrame(new URLSearchParams("part=reply")), { readText, htmlLang }),
     /molis-work-plugins\//, "the reply part draws no plugin row");
 });
 
-const SHELF_SETTINGS_CONTRIBUTION = "io.molis.work.native.shelf.settings.v1";
 
-test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and by the settings page the shell draws", () => {
+test("RAC-763 Shelf's whole sheet is its own page asset, linked only by its frame", () => {
   const own = pluginOnDemandStylesheet(SHELF_PLUGIN_ID, packs);
   assert.ok(own?.includes(".shelf-"), "Shelf's rules leave the shared sheet for a sheet of its own");
-  assert.equal(pluginSettingsStyleLinks(SHELF_SETTINGS_CONTRIBUTION, packs), link(SHELF_PLUGIN_ID), "the settings page the shell draws links the same sheet");
-  assert.equal(pluginSettingsStyleLinks("io.molis.work.native.diff.ui.v1", packs), "", "a page with no sheet of its own adds nothing");
-  assert.equal(pluginSettingsStyleLinks("no.such.contribution", packs), "", "so does an unknown page");
   const shelfFrame = renderPlatformFrameSurface({ id: SHELF_PLUGIN_ID, title: "Shelf" }, "<p>x</p>");
   const shelfDoc = frameDocumentFor(shelfFrame, SHELF_PLUGIN_ID);
   assert.deepEqual(frameSheets(shelfDoc), [SHELF_PLUGIN_ID]);
@@ -177,14 +169,6 @@ test("RAC-763 Shelf's whole sheet is its own page asset, linked by its frame and
     assert.ok(!renderMolisWorkWorkbenchStylesheet().includes(rule), `the workbench sheet no longer carries ${rule}`);
     assert.ok(!renderMolisWorkSettingsStylesheet().includes(rule), `nor does the settings sheet: ${rule}`);
   }
-  // The shell-drawn settings page: the plugin sheet follows the settings sheet.
-  const view: MolisWorkSettingsView = {
-    section: SHELF_PLUGIN_ID, plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
-    web_service: { provider: "unsupported", state: "unsupported", supported: false, owned: false, running: false, label: "", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
-    diagnostics: { home_directory: "/", installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
-  };
-  const page = renderMolisWorkSettings(view);
-  assertSheetOrder(page, "settings", SHELF_PLUGIN_ID);
 });
 
 test("RAC-765 the diff view's classes belong to the host page, so the Diff plugin brings no sheet", () => {
@@ -199,53 +183,11 @@ test("RAC-765 the diff view's classes belong to the host page, so the Diff plugi
   assert.ok(!pluginSurfaceClients(packs).some((client) => client.id === builtinPluginUuid("diff") && client.styles.length), "no frame links a Diff sheet");
 });
 
-test("RAC-768 the workbench's settings panel loads a fetched page's plugin sheets before it shows it", async () => {
-  const href = `/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.css`;
-  const html = `<head><link rel="stylesheet" href="/assets/molis-work-settings.css"><link rel="stylesheet" href="${href}"></head><p>x</p>`;
-  const links: { href: string; onload(): void }[] = [];
-  const content = { dataset: {} };
-  const inserted: unknown[] = [];
-  const panel = {
-    querySelector: () => null, children: [], addEventListener() {},
-    append(node: unknown) { inserted.push(node); },
-  };
-  const document = {
-    documentElement: { dataset: {} }, head: { append(link: typeof links[number]) { links.push(link); } },
-    querySelector: (selector: string) => ["[data-directory-panel=settings]", "[data-work-surface=settings]"].includes(selector) ? panel : null,
-    createElement: () => ({ dataset: {}, setAttribute() {} }), addEventListener() {}, adoptNode() {},
-  };
-  const { settingsSheets, createSettingsDirectory } = browserModule("shell/settings-directory", {
-    document, CSS: { escape: String }, navigator: { platform: "MacIntel" }, location: { search: "" }, URLSearchParams,
-    t: { text: String }, requestAnimationFrame() {}, molisWorkBindSettingsPage() {}, molisWorkRequest: async () => html,
-    DOMParser: class {
-      parseFromString(source: string) {
-        assert.equal(source, html);
-        return { querySelector: () => null, body: { classList: { contains: () => false }, children: [content] } };
-      }
-    },
-  });
-  assert.deepEqual(Array.from(settingsSheets(html)), [href], "only a plugin's own sheet is brought");
-  const directory = createSettingsDirectory({ projectId: "project" });
-  const loading = directory.loadSection(SHELF_PLUGIN_ID);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(links.map(link => link.href), [href]);
-  assert.equal(inserted.includes(content), false, "the fetched page waits while its stylesheet is loading");
-  links[0]!.onload();
-  await loading;
-  assert.equal(inserted.at(-1), content, "the loaded page is now in the settings panel");
-});
-
-const CODING_SETTINGS_CONTRIBUTION = "io.molis.work.native.coding.settings.v1";
+// RAC-768 goes through the real settings panel in settings-modules.e2e.test.ts.
 // One marker from each place Coding's rules live. [data-coding-method-list] and [data-coding-change-reader] [data-line]
 // belong inside Coding's own scoped sheet (coding.css); .tok-keyword names no plugin so it stays in the shared sheet.
 const CODING_OWN_MARKER = "[data-coding-method-list]";
 const CODING_SHARED_MARKERS = [".tok-keyword"] as const;
-const codingSettingsView = (): MolisWorkSettingsView => ({
-  section: builtinPluginUuid("coding"), plugin_settings_html: "<p>s</p>", runtimes: [], projects: [],
-  web_service: { provider: "unsupported", state: "unsupported", supported: false, owned: false, running: false, label: "", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
-  diagnostics: { home_directory: "/", installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
-});
-
 const codingSettingsHtml = () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, () => renderCodingSettings({
   settings: { project: { project_id: "sample", name: "Sample", href: "/projects/sample/" }, projects: [], runtimes: [] },
 }));
@@ -268,9 +210,10 @@ test("RAC-2591 Coding's rules reach the pages that use them: its own from coding
   for (const rule of CODING_SHARED_MARKERS) {
     assert.ok(workbench.includes(rule) && pluginBase.includes(rule) && !own.includes(rule), `${rule} lives in design-system (shared by workbench and plugin-base)`);
   }
-  assert.equal(pluginSettingsStyleLinks(CODING_SETTINGS_CONTRIBUTION, packs), link(builtinPluginUuid("coding")), "the settings page links strictly its own sheet (C-10 isolation)");
-  const page = renderMolisWorkSettings(codingSettingsView());
-  assertSheetOrder(page, "settings", builtinPluginUuid("coding"));
+  assert.deepEqual(frameSheets(frameDocumentFor(renderPluginFrameSurface({
+    id: builtinPluginUuid("coding"), title: "Coding", pluginId: builtinPluginUuid("coding"), settings: { routePrefix: "" },
+    mount: { contribution_id: "io.molis.work.native.coding.settings.v1", surface: "settings", target_slot_id: "workbench.settings" },
+  }), builtinPluginUuid("coding"))), [builtinPluginUuid("coding")]);
 });
 
 test("RAC-2848 Coding owns its settings rules inside its registered settings section (three since its method library went, 09; one more for the fields of its own MCP form, POLISH-30)", () => {

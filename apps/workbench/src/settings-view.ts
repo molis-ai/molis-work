@@ -96,13 +96,25 @@ export interface DynamicPluginSettingsNavItem {
   readonly manifest_digest?: string;
 }
 
+type SettingsFrame = {
+  surface: import("./plugin-frame.js").FrameSurface & { mount: import("@molis-ai/molis-work-contracts/platform/ui").UiClientMount };
+} & ({ source: import("./plugin-frame.js").FramePageSource }
+  | { platform: Omit<import("@molis-ai/molis-work-contracts/platform/ui").SettingsPageModel, "primitives"> });
+
+export type SettingsNotice = { plugin_id: string; label: string } & (
+  | { state: "enable"; project_id: string; revision: string }
+  | { state: "blocked" | "failed" | "disabled"; code?: string | null }
+);
+
 export interface MolisWorkSettingsView {
   agent_display_model?: AgentDisplayModel;
   section: WebSettingsSection | string;
   capabilities?: import("./settings-capability-library.js").CapabilitiesView;
   functions_settings?: Omit<import("./judgment-rules/settings-ui.js").FunctionsSettingsUiModel, "primitives">;
-  plugin_settings_html?: string;
-  /** Settings sections declared dynamically by running third-party / installed plugins (`settings_entries`). */
+  characters?: Omit<import("./characters/ui.js").CharactersUiModel, "primitives">;
+  settings_frame?: SettingsFrame;
+  settings_notice?: SettingsNotice;
+  /** Settings views and forms declared by installed plugins. */
   dynamic_plugin_settings?: readonly DynamicPluginSettingsNavItem[];
   model_settings?: Omit<ModelSettingsModel, "primitives">;
   context_project?: WebProjectNavigation | null;

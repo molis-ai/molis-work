@@ -8,6 +8,7 @@ import {
   type ActionErrorKind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
+import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { cliText, printV1Help } from "./protocol.js";
 
 export interface CliCommandPorts {
@@ -23,10 +24,21 @@ const HELP_COMMANDS = "molis-work install | molis-work service <operation> | mol
 const AVAILABLE_COMMANDS = "install, service <operation>, uninstall, plugin <operation>, home snapshot, v1 <operation>";
 /** Shared with `@molis-ai/molis-work-plugin-sdk`'s `responseWords`: localized words already chosen by the Host exit for a forwarded failure. */
 const RESPONSE_WORDS = Symbol.for("molis.work.responseWords");
+/** Shared with `@molis-ai/molis-work-storage`'s `resolveHomeDirectory` (`R59-ERROR-01`): explicit Home-entry startup refusal (`EACCES`/`ELOOP`). */
+const HOME_ENTRY_ERROR = Symbol.for("molis.work.homeEntryError");
 
 function forwardedResponseWords(error: unknown): string | undefined {
   const words = error && typeof error === "object" ? (error as Record<symbol, unknown>)[RESPONSE_WORDS] : undefined;
   return typeof words === "string" && words.length > 0 ? words : undefined;
+}
+
+function homeEntryErrorMessage(error: unknown): string | undefined {
+  if (!(error instanceof Error) || (error as unknown as Record<symbol, unknown>)[HOME_ENTRY_ERROR] !== true) return undefined;
+  const { text_key, text_args } = error as { text_key?: unknown; text_args?: unknown };
+  if (typeof text_key === "string" && isPlatformTextKey(text_key)) {
+    return `${cliText(text_key, readTextArgs(text_args))}\n${error.message}`;
+  }
+  return error.message;
 }
 
 function cliErrorKind(error: unknown): ActionErrorKind {
@@ -48,6 +60,8 @@ function cliErrorKind(error: unknown): ActionErrorKind {
 function cliErrorMessage(error: unknown): string {
   const given = forwardedResponseWords(error);
   if (given) return given;
+  const homeEntry = homeEntryErrorMessage(error);
+  if (homeEntry) return homeEntry;
   if (error instanceof ActionError && error.text_key && isPlatformTextKey(error.text_key)) {
     return cliText(error.text_key, error.text_args);
   }

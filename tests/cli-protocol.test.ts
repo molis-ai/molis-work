@@ -69,11 +69,21 @@ test("CLI error sanitization never leaks raw OS paths, renders forwarded plugin 
     return values?.message !== undefined ? `${key}:${values.message}` : `[${key}]`;
   };
 
-  // 1. Raw OS error with sensitive path must never leak to stderr; falls back to common.error.internal.
+  // 1. Raw OS errors (ENOENT or non-Home-entry EACCES even with forged text_key) must never leak to stderr; fall back to common.error.internal.
   ports.plugin = () => { throw Object.assign(new Error("ENOENT: no such file or directory, open '/Users/alice/.secret/token.json'"), { code: "ENOENT" }); };
   assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
   assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[common.error.internal]"]);
   assert.equal(keysSeen.includes("ENOENT"), false);
+
+  ports.plugin = () => {
+    throw Object.assign(new Error("EACCES: permission denied, open '/Users/alice/.secret/key'"), {
+      code: "EACCES",
+      text_key: "workbench.storage.error.folder-permission",
+      text_args: { path: "/Users/alice/.secret/key" },
+    });
+  };
+  assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix:[common.error.internal]"]);
 
   // 2. Forwarded Host response carrying localized plugin dictionary words renders those words directly via responseWords.
   keysSeen.length = 0;

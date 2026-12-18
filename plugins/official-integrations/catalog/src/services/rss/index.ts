@@ -1,6 +1,6 @@
+import { pluginDefinition } from "../../plugin-definition.js";
 import { siteReaders } from "../../material-sites/index.js";
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
+import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { presets } from "./catalog.js";
 import { youtubeChannelFeedUrl, YOUTUBE_PUBLIC_FEED_HOST } from "./youtube-channel.js";
 export { rssSourcePresentation } from "./sources.js";
@@ -45,8 +45,8 @@ export const rssIntegrationManifest = {
   ui: { contributions: ["settings.integration.rss"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "rss" } },
 } as const satisfies PluginManifest;
 
-export function createRssIntegrationPlugin() {
-  return definePlugin({
+export function createRssIntegrationPlugin(): PluginDefinition {
+  return pluginDefinition({
     manifest: rssIntegrationManifest,
     async start() {
       return { site_readers: siteReaders, sources: rssSources(rssIntegrationManifest), presentSource: (_id, request) => rssSourcePresentation(request) };

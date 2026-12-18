@@ -1,8 +1,13 @@
-import { connectorGatewayBase } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { connectorGatewayBase, type ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { CatalogLiveError } from "./http.js";
-import { ATLASSIAN_GATEWAY } from "./request-profiles.js";
 import type { CatalogAuthContext } from "./types.js";
+
+/**
+ * Where an Atlassian OAuth token is sent for a site (`ConnectorRequestTenant.gateway`). It lives here, not with the request profiles, so the
+ * workers that check it do not carry every service's profile.
+ */
+export const ATLASSIAN_GATEWAY: NonNullable<ConnectorRequestTenant["gateway"]> = { origin: "https://api.atlassian.com", path: "/ex/{service}/{cloud_id}" };
 
 /** Cloud origins only: no URL-normalized paths, credentials, ports or look-alike suffixes. */
 export function catalogCloudOrigin(raw: string, domain: "atlassian.net" | "salesforce.com"): string {

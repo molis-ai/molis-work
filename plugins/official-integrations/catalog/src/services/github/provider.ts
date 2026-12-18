@@ -2,6 +2,7 @@ import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/servic
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction } from "../../fallback-text.js";
+import { githubLocales } from "../../locale-files.js";
 import { providerWords } from "../../provider-words.js";
 import { githubIntegrationManifest } from "./index.js";
 import { githubAccountIdentity, grantedScopes, type GithubAccountIdentity } from "./account-identity.js";
@@ -25,7 +26,7 @@ type ConnectorSyncFailure = Extract<IntegrationProviderSyncResult, { ok: false }
 type ConnectorSyncResult = IntegrationProviderSyncResult;
 type ConnectorSyncSuccess = Extract<IntegrationProviderSyncResult, { ok: true }>;
 
-const githubSays = providerWords(() => githubIntegrationManifest, "github");
+const githubSays = providerWords(() => githubIntegrationManifest, githubLocales);
 
 const FIXTURE_ISSUES: ConnectorIngestItem[] = [
   {

@@ -1,4 +1,3 @@
-import { codingArtifacts } from "./artifacts.js";
 import { currentGoalDirectory, readCurrentGoalSnapshot, currentGoalContext, savedGoalContext, saveGoalContext } from "./goal-context.js";
 import { readCodingExecutionReport } from "./report.js";
 import { type CodingActivation, selected } from "./route-activation.js";
@@ -16,7 +15,7 @@ import { codingErrors, codingRefusalText } from "./words.js";
 const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? "coding.record-report-progress" : "coding.report-progress", async (request, _api, execution, beforeWrite) => {
   const session = selected(a, request, execution);
   const runId = text(request.params.runId, "coding.field.run");
-  const saved = readCodingExecutionReport(codingArtifacts(a.context), session.session_id, runId);
+  const saved = await readCodingExecutionReport(a.context, session.session_id, runId);
   if (!saved) throw codingErrors.invalid("Recording progress requires a fixed report", { key: "coding.server.goal-report-first" });
   const { report, reference } = saved;
   if (!report.goal || report.goal_source_error) throw codingErrors.invalid("Report has no original goal", { key: "coding.server.goal-original-missing" });

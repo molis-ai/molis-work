@@ -17,6 +17,8 @@ import { CodingSessionStore, toDirectoryEntries } from "./store.js";
 import { codingSurface } from "./routes.js";
 import { codingGoalTitles } from "./goal-titles.js";
 import { codingArtifactPreviewHandler } from "./artifact-preview.js";
+import { CODING_REPORT_TYPE } from "./artifacts.js";
+import { codingFixedVersions } from "./report.js";
 import { codingResultDocumentHandler } from "./results-document.js";
 import { codingBackgroundTasksHandler } from "./home-background.js";
 import { codingWorkEventsHandler } from "./work-events.js";
@@ -67,7 +69,7 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
         // The page's session directory is read from this store at render, not by the Host from Coding's tables.
         views: [codingUiView(() => toDirectoryEntries(sessions.list(context.project_id ?? ""), goalTitles.known)), codingSettingsContribution],
         routes: surface.routes,
-        actions: [...surface.actions, ...createCodingPresentationHandlers(context.project_id ?? "", sessions, context.actor_id), codingArtifactPreviewHandler, codingResultDocumentHandler(context), codingBackgroundTasksHandler(context, sessions, startedAt), codingWorkEventsHandler(context, sessions)],
+        actions: [...surface.actions, ...createCodingPresentationHandlers(context.project_id ?? "", sessions, context.actor_id), codingArtifactPreviewHandler(versionUuid => codingFixedVersions(context).readJson(versionUuid, CODING_REPORT_TYPE)), codingResultDocumentHandler(context), codingBackgroundTasksHandler(context, sessions, startedAt), codingWorkEventsHandler(context, sessions)],
         // A wait one of this installation's sessions was waiting on is over and it may go on: the Host tells only this
         // installation (`host.agent.continuation.ready@1`), and Coding starts the session's next round itself (wake-loop.ts).
         onEvent: (event, delivery) => {

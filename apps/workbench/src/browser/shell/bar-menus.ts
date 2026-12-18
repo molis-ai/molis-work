@@ -34,7 +34,14 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     menu.hidden = true;
     circle(was)?.setAttribute("aria-expanded", "false");
     hooks.get(was)?.closed?.();
-    if (giveBack) circle(was)?.focus({ preventScroll: true });
+    const from = giveBack ? circle(was) : null;
+    from?.focus({ preventScroll: true });
+    // Closed by a choice that goes somewhere, the circle only holds the focus for the place chosen: a plugin frame opened by that
+    // choice still takes it when it is ready (plugin-frame/parent.ts). Escape and other explicit returns keep it on the circle.
+    if (focus === undefined && from && document.activeElement === from && !from.hasAttribute("data-focus-holding")) {
+      from.setAttribute("data-focus-holding", "");
+      from.addEventListener("blur", () => from.removeAttribute("data-focus-holding"), { once: true });
+    }
   };
   const open = (id: string) => {
     const node = panel(id);

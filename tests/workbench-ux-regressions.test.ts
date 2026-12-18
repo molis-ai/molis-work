@@ -506,9 +506,10 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
   const live = makeRailDoc([tileA, tileB, tileC]);
 
   let nextDoc = makeRailDoc([]);
-  const readers = new Set<{ frame: (event: { kind: string; partition_id: string | null }) => void }>();
+  const readers = new Set<{ frame: (event: { seq: number; kind: string; partition_id: string | null }) => void }>();
   const streamKey = JSON.stringify(["molis-work-events", undefined, "/api/events"]);
   const streams = new Map([[streamKey, { readers, rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]);
+  let pageCursor = "00000000-0000-0000-0000-000000000001:1", pageReads = 0;
 
   const doc = {
     body: live.body,
@@ -530,8 +531,8 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
     window: { molisShellStreams: streams, addEventListener() {}, removeEventListener() {} },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
-    DOMParser: class { parseFromString() { return { body: nextDoc.body, querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : null, querySelectorAll: () => [] }; } },
-    molisWorkRequest: async () => "<html></html>",
+    DOMParser: class { parseFromString() { return { body: nextDoc.body, querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : s === 'meta[name="molis-work-event-cursor"]' ? { content: pageCursor } : null, querySelectorAll: () => [] }; } },
+    molisWorkRequest: async () => { pageReads++; return "<html></html>"; },
     t: { text: (key: string) => key },
   };
   membershipCtx.globalThis = membershipCtx;
@@ -547,7 +548,7 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
     makeTile("alpha", "core", "Alpha"),
     makeTile("beta", "tool", "Beta"),
   ]);
-  sseFrame!({ kind: "directory", partition_id: "proj-1" });
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
   await settle();
   await settle();
 
@@ -562,10 +563,26 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
 
   // Second identical directory update must perform zero redundant insertBefore calls (preserves focus).
   live.container.resetInsertBeforeCalls();
-  sseFrame!({ kind: "directory", partition_id: "proj-1" });
+  sseFrame!({ seq: 3, kind: "directory", partition_id: "proj-1" });
   await settle();
   await settle();
   assert.equal(live.container.insertBeforeCalls, 0, "unchanged order must not move DOM nodes");
+
+  // A frame the page last followed already holds (its cursor is at or past the frame) is not read again: a change made here
+  // reads the page after the server published that change, and its echo would redraw the rail under the next press.
+  pageCursor = "00000000-0000-0000-0000-000000000001:9";
+  sseFrame!({ seq: 4, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  const reads = pageReads;
+  for (const seq of [5, 9]) sseFrame!({ seq, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, reads, "frames up to the followed page's cursor are already in it");
+  sseFrame!({ seq: 10, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, reads + 1, "a later frame is read");
 });
 
 // ---------------------------------------------------------------------------

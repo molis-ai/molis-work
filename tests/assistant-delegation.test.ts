@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, prologueActionGateway } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentDelegatedWork, AgentRunControl, AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readReviewNotice, type AgentDelegatedWork, type AgentRunControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { homePrompts, installHostUiText, LocalHost, AssistantStore, AssistantService, assistantRoundActions, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -89,7 +89,8 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
   assert.equal(stopped, true);
   assert.equal(host.reviews.receipt(run.run_id)?.status, "cancelled");
   assert.equal(host.reviews.receipt("other-round")?.status, "pending");
-  const readNotice = () => host.reviews.receipt(run.run_id)?.note;
+  // The note is the platform's notice, read in the page's language where it is shown.
+  const readNotice = () => { const note = host.reviews.receipt(run.run_id)?.note; return note && typeof note !== "string" ? readReviewNotice(note, say.text) : note; };
   assert.equal(inAssistantPage("en", readNotice), "The parent task stopped this subtask.");
   assert.equal(inAssistantPage("ja", readNotice), "親タスクがこのサブタスクを停止しました。");
   assert.equal(inAssistantPage("zh", readNotice), "主任务已停止这个子任务。");

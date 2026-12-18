@@ -53,7 +53,7 @@ import { dispatchWebRoutes, type WebRequestContext, type WebRoute } from "./web-
 import { assistantPortsFor, CATALOG_INDEX_ROUTES } from "./web-catalog-index-routes.js";
 import { projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
-import type { ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
+import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { handleProjectReviewHttp } from "./project-review-entry.js";
 import {
@@ -235,8 +235,8 @@ function projectRuntimeContext(context: ProjectRequestContext, runtime: MolisWor
   const homeActions = bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS);
   const webEntryActions = bindWebEntryActions(localHost, hostReference, context.request);
   const pluginServices = projectPluginServices(context);
-  const pluginPorts: ProjectPluginSurfacePorts = { ...pluginServices, routeCaller: () => localWebActionContext(localHost, hostReference, LOCAL_OWNER_PERMISSIONS), store, artifacts, processItems, projectId: options.projectId, routePrefix: projectRoutePrefix(options),
-    actorId: LOCAL_PERSON_ACTOR_ID, escapeHtml: (value) => String(value) };
+  const pluginPorts: ProjectPluginHttpPorts = { ...pluginServices, routeCaller: () => localWebActionContext(localHost, hostReference, LOCAL_OWNER_PERMISSIONS), store, artifacts, processItems, projectId: options.projectId, routePrefix: projectRoutePrefix(options),
+    actorId: LOCAL_PERSON_ACTOR_ID };
   let route: Promise<ProjectPageRoute | null> | undefined;
   const readPageRoute = () => route ??= readProjectUi(context).then(async ({ state, directory }) =>
     matchPageRoute(context.url, state, directory, await context.shownPlugins(options.projectId)));

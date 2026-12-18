@@ -12,9 +12,8 @@ import { PROJECT_SETTINGS_SECTIONS, type LocalWebCatalogRunner } from "./web-pro
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 import { sendLocalWebRefusal } from "./web-http.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ensureProjectPlugins } from "./project-plugins.js";
-import { renderProjectRuntimeStages, stageErrorsOf, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
+import { ensureProjectPlugins, type ProjectPluginPorts } from "./project-plugins.js";
+import { renderProjectRuntimeStages, stageErrorsOf } from "./project-plugin-stages.js";
 import { builtinMarketDirectory, mergePluginDirectories } from "./plugin-directory.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 import { molisWorkOnboardingStatus } from "./onboarding.js";
@@ -59,7 +58,7 @@ function projectSettingsRequirements(homeDirectory: string | undefined, projectI
   return withCatalog({ homeDirectory }, catalog => catalog.projectPluginRequirements(projectId).map(({ plugin_id, installed }) => ({ plugin_id, installed })));
 }
 
-async function projectPluginStages(ports: ProjectPluginSurfacePorts, view: MolisWorkWebView,
+async function projectPluginStages(ports: ProjectPluginPorts, view: MolisWorkWebView,
   configuration: { readonly plugins: readonly string[] }) {
   const record = await ensureProjectPlugins(ports);
   const directory = partitionUiDirectory(record, ports.homeDirectory);
@@ -73,16 +72,15 @@ async function projectPluginStages(ports: ProjectPluginSurfacePorts, view: Molis
 async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   store: LocalProjectDatabase; projectId: string; homeDirectory: string | undefined;
   configuration: { readonly plugins: readonly string[] };
-  pluginServices: Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems">;
+  pluginServices: Pick<ProjectPluginPorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems">;
   match: ProjectPageRoute | null;
 }): Promise<MolisWorkWebView> {
   const { store, homeDirectory, pluginServices } = input;
-  const surfacePorts = { ...pluginServices, store, projectId: input.projectId, actorId: LOCAL_PERSON_ACTOR_ID, escapeHtml,
-    translate: (value: string) => value, routePrefix: view.route_prefix };
-  const builtin = await projectPluginStages(surfacePorts, view, input.configuration);
-  view = { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...builtin.html], plugin_stage_surfaces: [...(view.plugin_stage_surfaces ?? []), ...builtin.surfaces],
-    ...(builtin.page ? { page_stage: builtin.page } : {}),
-    unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...builtin.unavailable] };
+  const surfacePorts = { ...pluginServices, store, projectId: input.projectId, actorId: LOCAL_PERSON_ACTOR_ID, routePrefix: view.route_prefix };
+  const stages = await projectPluginStages(surfacePorts, view, input.configuration);
+  view = { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...stages.html], plugin_stage_surfaces: [...(view.plugin_stage_surfaces ?? []), ...stages.surfaces],
+    ...(stages.page ? { page_stage: stages.page } : {}),
+    unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...stages.unavailable] };
   const installed = await installedPluginStages({ store, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,
     actorId: LOCAL_PERSON_ACTOR_ID, actions: pluginServices.actions,
     ...(pluginServices.dependencyCheck ? { dependencyCheck: pluginServices.dependencyCheck } : {}) }).catch(noInstalledStages);
@@ -94,7 +92,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   return { ...view, ...(forms.length ? { dynamic_plugin_settings: forms } : {}),
     plugin_stages: [...(view.plugin_stages ?? []), ...installed.flatMap(item => item !== pageItem && item.stage && !hasFrame(item.pluginId) ? [item.stage] : [])],
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...installed.flatMap(item => item.unavailable ? [item.unavailable] : [])],
-    plugin_directory: mergePluginDirectories(installed.map(item => item.directory), builtin.directory, view.plugin_directory ?? [], builtinMarketDirectory(homeDirectory)) };
+    plugin_directory: mergePluginDirectories(installed.map(item => item.directory), stages.directory, view.plugin_directory ?? [], builtinMarketDirectory(homeDirectory)) };
 }
 
 /** Platform project page and project settings HTTP dispatcher; imports no plugin package (PEQ-03). */
@@ -138,7 +136,7 @@ export function createLocalProjectPagesHttp(ports: {
   async function page(request: IncomingMessage, response: ServerResponse, url: URL, readMatch: () => Promise<ProjectPageRoute | null>, options: WebViewOptions,
     homeDirectory: string | undefined, readWebView: (match: ProjectPageRoute | null) => MolisWorkWebView | Promise<MolisWorkWebView>, controlToken: string,
     store?: LocalProjectDatabase,
-    pluginServices?: Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems">,
+    pluginServices?: Pick<ProjectPluginPorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems">,
   ): Promise<boolean> {
     if (request.method !== "GET") return false;
     const match = await readMatch();

@@ -13,7 +13,6 @@ import { installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { hasStoredPackage } from "./installed-release.js";
 import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
-import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import type { PluginPlatform } from "./plugin-platform.js";
 import { projectPluginPlatform, projectPluginProblem, type ProjectPluginState } from "./project-plugins.js";
 import { describePluginTablesRefusal } from "./home-unavailable-owners.js";
@@ -31,11 +30,6 @@ export function projectHomeStageLocation(manifest: PluginManifest, contribution:
   const main = contribution.descriptor.surfaces?.find(surface => surface.surface_id === name
     && surface.target_slot_id === "workbench.main" && surface.format === "declarative-html");
   return main && { view_id: view.view_id, surface: main.surface_id };
-}
-
-/** What a project page's plugin surfaces are drawn with: the project plugin services plus the page's escape. */
-export interface ProjectPluginSurfacePorts extends ProjectPluginHttpPorts {
-  escapeHtml(value: unknown): string;
 }
 
 export interface ProjectRuntimeStageOptions {

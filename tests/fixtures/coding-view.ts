@@ -1,6 +1,6 @@
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
-import { ensureProjectPlugins, projectPluginProblem, type ProjectPluginSurfacePorts } from "@molis-ai/molis-work-app-local-host";
+import { ensureProjectPlugins, projectPluginProblem, type ProjectPluginHttpPorts } from "@molis-ai/molis-work-app-local-host";
 import { readRuntimeStageOwner, runtimeStageOwner, stageEntryFor } from "../../apps/local-host/dist/project-plugin-stages.js";
 import { codingFirstPaint } from "../coding-page.js";
 
@@ -8,7 +8,7 @@ import { codingFirstPaint } from "../coding-page.js";
 export const CODING_UNAVAILABLE = /<section class="mw-empty" role="alert">/;
 export const CODING_OPENED = /class="coding-layout"/;
 
-export async function codingView(ports: ProjectPluginSurfacePorts): Promise<string> {
+export async function codingView(ports: ProjectPluginHttpPorts & { escapeHtml(value: unknown): string }): Promise<string> {
   const record = await ensureProjectPlugins(ports);
   const problem = projectPluginProblem(record, ports.store, CODING_PLUGIN_ID);
   const alert = (message: string) => `<section class="mw-empty" role="alert"><p>${ports.escapeHtml(message)}</p></section>`;
@@ -17,7 +17,7 @@ export async function codingView(ports: ProjectPluginSurfacePorts): Promise<stri
 }
 
 export async function codingStageContent(record: Awaited<ReturnType<typeof ensureProjectPlugins>>,
-  ports: Pick<ProjectPluginSurfacePorts, "actorId" | "projectId" | "actions">) {
+  ports: Pick<ProjectPluginHttpPorts, "actorId" | "projectId" | "actions">) {
   const entry = stageEntryFor(record, CODING_PLUGIN_ID);
   const owner = entry && runtimeStageOwner(record, entry).owner;
   if (!owner) return undefined;

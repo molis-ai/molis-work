@@ -23,6 +23,7 @@ Local Host 提供页面模型和操作端口；Workbench renderer 组合公共�
 | [src/platform-surfaces.ts](src/platform-surfaces.ts) 和 [src/host-surfaces.ts](src/host-surfaces.ts) | 从 [UI Host 的页面描述](../../packages/ui-host/src/platform-surfaces.ts)派生导航和框内平台部件。`bindPlatformFrames` 绑定 Shelf，另接创作台，后者不属于 Home 部件 |
 | [渲染器组合根](src/renderer.ts) | `createWorkbenchRenderer` 装配工作台外壳与平台页面。插件页面只交付[挂载点与数据来源](src/plugin-frame.ts)，由[框内程序](src/browser/plugin-frame/child.ts)装载页面模块。|
 | [src/home-plugin-page.ts](src/home-plugin-page.ts) | 无项目时也能打开的平台部件外壳，负责可用状态和侧栏。插件页面用声明的隔离框入口 |
+| [独立页面](src/plugin-document-shell.ts) | 直达安装页时，[独立外壳](src/browser/shell/plugin-document.ts)挂载同一个隔离框。在工作台打开时，[工作台](src/browser/shell/deferred-plugin-client.ts)直接按安装标识取页面数据并挂载，选中记录的消息交给对应主区 |
 | [src/browser/shell/initialization.ts](src/browser/shell/initialization.ts) | 客户端初始化与恢复，见[浏览器模块与调试](#浏览器模块与调试) |
 | [src/browser/shell/pane-clones.ts](src/browser/shell/pane-clones.ts) | 主区、右栏对象和页内嵌入共用的 `mountObject`，见[对象移位与嵌入](../../docs/system/CALL-CHAINS.md#对象移位与嵌入) |
 | [src/browser/plugin-frame/over-frame.ts](src/browser/plugin-frame/over-frame.ts) | [原处卡片与定位](../../docs/platform/UI-PLATFORM.md#原处卡片与定位)，含评审槽和嵌入的随动 |

@@ -251,14 +251,13 @@ export function momentumClient(host: MomentumHost) {
     setWorkspaceMode("graph");
     // Let removal of inert and the expanded-node visibility reach a paint before focus.
     requestAnimationFrame(() => requestAnimationFrame(() => {
-      const kanban = kanbanElement();
-      const card = kanban?.querySelector<HTMLElement>('[data-goal-id="' + CSS.escape(getSelected()) + '"]');
-      if (kanban && shell?.dataset.boardView === "kanban" && card) {
-        card.focus({ preventScroll: true });
+      const view = shell?.dataset.boardView;
+      if (view === "list") {
+        workspace.querySelector<HTMLElement>('[data-goal-stage-list] [data-select-goal][aria-pressed="true"]')?.focus();
         return;
       }
-      const node = graphElement()?.querySelector<HTMLElement>('[data-goal-id="' + CSS.escape(getSelected()) + '"]');
-      node?.focus({ preventScroll: true });
+      const board = view === "kanban" ? kanbanElement() : graphElement();
+      board?.querySelector<HTMLElement>('[data-goal-id="' + CSS.escape(getSelected()) + '"]')?.focus({ preventScroll: true });
     }));
   };
   frame?.querySelector("[data-goal-collapse]")?.addEventListener("click", collapse);

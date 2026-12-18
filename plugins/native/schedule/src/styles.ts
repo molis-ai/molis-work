@@ -27,17 +27,21 @@ export const SCHEDULE_STYLES = `
   }
   .schedule-turn--system p { color: var(--muted); }
   .schedule-task-detail > .mw-action-status { margin: 0 24px 16px; }
-  /* A skipped reminder's new time sits beside its 重新定时 button rather than filling the row; the note explaining it sits right above. */
+  /* A skipped reminder's new time: the note that explains it, then the page's calendar and a time box, then its 重新定时 button. */
   .schedule-reschedule-note { margin: 0 0 8px; }
-  .schedule-reschedule { flex: 0 1 260px; min-width: 0; display: flex; }
-  .schedule-reschedule > .mw-input { width: 100%; min-width: 0; }
+  .schedule-reschedule { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 24px; margin: 0 0 12px; }
+  .schedule-reschedule__time { display: flex; flex-direction: column; gap: 6px; }
+  /* A day out of bounds (gone by, or more than a year away) is shown but cannot be picked. */
+  .schedule-calendar .mw-calendar__day:disabled { color: var(--faint); background: transparent; cursor: default; }
+  /* A time of day the page asks for itself (not the system's field): the box, then three times a press away. */
+  .schedule-clock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .schedule-clock__box { flex: none; width: 88px; font-variant-numeric: tabular-nums; }
   /* A one-off task's day and time, said in the form where the daily time would be. */
   .schedule-once-at { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink); }
   /* New and edit, in the detail pane where the task will be (no dialog). */
   .schedule-task-form { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
   .schedule-task-form .mw-form { height: auto; max-width: 640px; }
   .schedule-task-form .mw-form__header, .schedule-task-form .mw-form__body { padding-top: 8px; }
-  .schedule-time-field .mw-input { max-width: 160px; }
   body.immersive-workbench .plugin-stage-workspace > .schedule-task-form { flex: 1; min-height: 0; }
   body.immersive-workbench .plugin-stage-workspace > .schedule-task-detail {
     flex: 1; min-height: 0; overflow: hidden;

@@ -3,7 +3,8 @@ import { refreshOnDelivery } from "./plugin-refresh.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { outsidePluginAction, pluginRefusalDoor } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { declaredActivationSync } from "./declared-plugin-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -189,10 +190,11 @@ export class PluginHostExecutor implements PluginExecutor {
     const session = await openHostSession(this.options, definition, context, this.stoppedCalls);
     let started = false;
     try {
-      const contribution = await runWithPluginText(context, () => session.starting(() =>
+      const refusals = pluginRefusalDoor(pluginTextOwner(definition.manifest).prefix, context);
+      const contribution = await runWithPluginText(context, () => session.starting(() => refusals.guard(() =>
         openingPartition && definition.startOnFirstUse
           ? definition.startOnFirstUse(session.context, async error => this.options.supervisor?.reportStartFailure(context, error))
-          : definition.start(session.context)));
+          : definition.start(session.context))));
       started = true;
       const delivered = pluginTextViews(refreshOnDelivery(declaredActivationSync(definition, session.context, contribution, session.syncLibrary),
         definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context);

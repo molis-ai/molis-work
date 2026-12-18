@@ -5,7 +5,6 @@ import { PROLOGUE_RUNTIME_ID, type AgentHost } from "@molis-ai/molis-work-servic
 import { spaceSubjectKey, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export type CommandTier = "cautious" | "workspace-auto";
 
@@ -32,7 +31,7 @@ interface Entry {
   readonly page?: { assertCurrent(): void; beforeEffect(): Promise<void> };
 }
 
-const door = webEntryDoor<Entry>("settings:command-tier", () => uiText.text("workbench.authorization.command-tier-entry-refused"));
+const door = webEntryDoor<Entry>("settings:command-tier");
 
 /**
  * The tier is the space's own `trust:workspace-auto` allow in the permission service (`setProjectTrustTier`), read from its in-memory index

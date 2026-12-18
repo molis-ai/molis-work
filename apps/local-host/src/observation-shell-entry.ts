@@ -1,6 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { observationActions, type ObservationReportInput } from "@molis-ai/molis-work-contracts/services/observation";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
 import { sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
 import { webEntryDoor } from "./web-entry-actions.js";
@@ -12,7 +11,7 @@ import type { MolisWorkLocalHost } from "./project-host.js";
  * entry credential per request, and `observation.report@1` serves a `user` call only with it. A plugin page, another route or a hand-made
  * `user` call carries none and is refused (`S-observation-records`).
  */
-export const observationShellDoor = webEntryDoor<null>("observation:ui", () => uiText.text("workbench.observation.entry-refused"));
+export const observationShellDoor = webEntryDoor<null>("observation:ui");
 
 const ROUTE = "/api/observation/ui";
 /** The route reads at most one report's worth of body; the action's own limits still apply. */

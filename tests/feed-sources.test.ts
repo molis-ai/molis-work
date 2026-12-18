@@ -648,7 +648,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     const page = await readFeedFrame(await stage(), prefix);
     assert.match(page, /data-feed-sources-dialog/);
     assert.match(page, /id="feed-source-dialog-title">添加来源/);
-    assert.match(page, /<select data-source-config-field="scope">[\s\S]*value="in:inbox is:unread" selected[\s\S]*value="is:starred"/);
+    assert.match(page, /<select class="mw-select" data-source-config-field="scope">[\s\S]*value="in:inbox is:unread" selected[\s\S]*value="is:starred"/);
     assert.match(await readFeedFrame(await stage(), prefix, renderSourceWorkbench), /首次同步和增量同步都会执行同一范围；不做完整邮箱回填。/);
     assert.match(page, /打开外部连接/);
     assert.match(page, /在「设置 › 外部连接」授权 Gmail 后创建来源，再在来源设置里为它选邮箱账号。/);

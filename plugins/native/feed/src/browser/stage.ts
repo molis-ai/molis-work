@@ -1,3 +1,4 @@
+import { motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { GOALS_PLUGIN_ID } from "../identity.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
@@ -8,6 +9,15 @@ import { feedFocusReplacement } from "./focus.js";
 const uiText = globalThis.t;
 
 const ENTRY = "[data-feed-entry-id]";
+/** How long typing in search pauses before the list is read again (the same pause as Todo's search). */
+const SEARCH_PAUSE_MS = 250;
+
+const still = () => document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** The animations under `box` have run (or were cut short); a stuck one does not hold the list. */
+async function settled(box: Element): Promise<void> {
+  const motions = box.getAnimations({ subtree: true }).map(motion => motion.finished.then(() => undefined, () => undefined));
+  if (motions.length) await Promise.race([Promise.all(motions), new Promise<void>(resolve => setTimeout(resolve, motionDuration() * 3))]);
+}
 /** The list's filter controls (search is read on input, these on change). */
 export const FILTER_FIELDS = "[data-feed-source-filter],[data-feed-type-filter],[data-feed-time-filter],[data-feed-status-filter],[data-feed-sort]";
 
@@ -79,6 +89,13 @@ export function feedStage(page: FeedPage) {
     const button = q("[data-retry-feed-detail]", empty); if (button) button.hidden = !retry;
   };
   const shown = (row: HTMLElement) => !row.hidden && !row.closest<HTMLElement>("[data-feed-item-wrap]")?.hidden;
+  /** The row's read ring turns as the article is marked read, before the list is read again. */
+  const markRead = (row: HTMLElement) => {
+    const mark = row.querySelector<HTMLElement>(".feed-entry-read");
+    const ring = mark?.querySelector<SVGElement>("svg.mw-state-ring"), label = mark?.querySelector<HTMLElement>("[data-feed-read-state]");
+    if (ring) ring.dataset.mwState = "read";
+    if (label) label.textContent = uiText.text("feed.stage.read");
+  };
   const detailOf = (id: string) => '[data-feed-detail="' + CSS.escape(id) + '"]', slotOf = (id: string) => q('[data-feed-entry-detail="' + CSS.escape(id) + '"] [data-feed-item-slot]');
   const select = async (id: string, read = false, kept?: ReturnType<typeof scroll>, reloadDetail = true, signal = page.signal(), more?: string): Promise<void> => {
     signal.throwIfAborted();
@@ -135,7 +152,7 @@ export function feedStage(page: FeedPage) {
     if (!persisted || row.dataset.feedEntryRead === "read") { readOwed = ""; return; }
     if (row.dataset.feedReadPending !== "true") {
       row.dataset.feedReadPending = "true";
-      try { await page.api("/items/" + encodeURIComponent(itemId) + "/read", "POST", {}); check(); if (readOwed === id) readOwed = ""; row.dataset.feedEntryRead = "read"; if (detail) detail.dataset.feedDetailRead = "read"; all("[data-feed-read-state]", detail ?? host.root).forEach(label => { label.textContent = uiText.text("feed.stage.read"); label.dataset.mwState = "read"; }); void page.refreshSubject("feed_item", itemId).catch(page.error); }
+      try { await page.api("/items/" + encodeURIComponent(itemId) + "/read", "POST", {}); check(); if (readOwed === id) readOwed = ""; row.dataset.feedEntryRead = "read"; if (detail) detail.dataset.feedDetailRead = "read"; markRead(row); void page.refreshSubject("feed_item", itemId).catch(page.error); }
       catch (error) { try { check(); page.error(error); } catch { /* No late UI write. */ } }
       finally { try { check(); delete row.dataset.feedReadPending; } catch { /* The old reader is inactive. */ } }
     }
@@ -179,12 +196,64 @@ export function feedStage(page: FeedPage) {
     return { page_size: String(depth), filter: JSON.stringify(input) };
   };
   const reload = () => { focusedItem = ""; depth = FEED_PAGE_SIZE; page.change(); filter(); void page.refresh().catch(page.error); };
-  let composing = false;
+  // Search reads the list once typing pauses, not on every key (UXP-21); a composition (Chinese input) counts once it ends.
+  let composing = false, searchTimer = 0;
+  const searchSoon = () => { clearTimeout(searchTimer); searchTimer = window.setTimeout(() => { searchTimer = 0; if (host.scope.alive) reload(); }, SEARCH_PAUSE_MS); };
+  host.scope.own(() => { clearTimeout(searchTimer); searchTimer = 0; });
   page.listen("compositionstart", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) composing = true; });
-  page.listen("compositionend", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) { composing = false; reload(); } });
-  page.listen("input", event => { if (!composing && !(event instanceof InputEvent && event.isComposing) && event.target instanceof Element && event.target.matches("[data-feed-search]")) reload(); });
+  page.listen("compositionend", event => { if (event.target instanceof Element && event.target.matches("[data-feed-search]")) { composing = false; searchSoon(); } });
+  page.listen("input", event => { if (!composing && !(event instanceof InputEvent && event.isComposing) && event.target instanceof Element && event.target.matches("[data-feed-search]")) searchSoon(); });
   page.listen("change", event => { if (event.target instanceof Element && event.target.matches(FILTER_FIELDS)) reload(); });
   page.listen("scroll", event => { if (event.target instanceof HTMLElement && event.target.matches(".feed-stage-item-detail")) event.target.toggleAttribute("data-scrolled", event.target.scrollTop > 4); });
+  const rowOf = (itemId: string) => all(ENTRY).find(node => (node.dataset.feedItemId || node.dataset.feedEntryId) === itemId);
+  /** The row leaves the list in place: its neighbours close up and the keyboard moves to the row that took its place. */
+  const stepOut = async (row: HTMLElement) => {
+    const rows = all(ENTRY).filter(shown), at = rows.indexOf(row), following = rows[at + 1] ?? rows[at - 1];
+    const list = q("[data-feed-rows]");
+    // The reader closes instead of opening the next row, which would mark that one read; a narrow pane shows the list again.
+    collapse();
+    const change = () => {
+      (row.closest("[data-feed-item-wrap]") ?? row).remove();
+      filter();
+      if (following) { following.tabIndex = 0; following.focus({ preventScroll: true }); }
+      else q<HTMLElement>('[data-feed-quick][aria-pressed="true"]')?.focus({ preventScroll: true });
+    };
+    if (list && window.molisReflow && !still()) window.molisReflow(list, change); else change();
+    if (list) await settled(list);
+  };
+  /** Undo brings the message back to Feed, where it was, and the keyboard back to it. */
+  const unignore = async (itemId: string) => {
+    try {
+      await page.api("/items/" + encodeURIComponent(itemId) + "/restore", "POST", { restore_target: "feed" });
+      await page.refreshSubject("feed_item", itemId);
+      const back = rowOf(itemId);
+      if (back && shown(back)) { back.tabIndex = 0; back.focus({ preventScroll: true }); back.scrollIntoView({ block: "nearest" }); if (!still()) window.molisCraft?.land(back); }
+    } catch (error) { page.error(error); }
+  };
+  /**
+   * 「忽略」 (UXP-09): it takes effect at once and is undone from the workbench's toast, with no confirmation first. Where the list
+   * leaves ignored messages out, the row steps out in place. Undo is offered where restoring gives back what was there: a message
+   * kept only in Feed. Restoring brings an ignored message back to Feed, so a saved one would not come back saved, nor an Inbox
+   * entry come back; for those the toast only says what happened, and the 「已忽略」 status filter still finds the message.
+   */
+  const ignore = async (action: HTMLButtonElement) => {
+    const itemId = action.dataset.feedItemId!, detail = action.closest<HTMLElement>("[data-feed-detail]");
+    const title = rowOf(itemId)?.dataset.feedEntryTitle || detail?.querySelector("h1")?.textContent || "";
+    const undoable = detail?.querySelector("[data-destination-state]")?.getAttribute("data-destination-state") === "feed";
+    const check = page.guard(); action.disabled = true;
+    const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
+    try { await page.api("/items/" + encodeURIComponent(itemId) + "/archive", "POST", {}); check(); }
+    catch (error) { try { check(); release(); page.error(error, q("[data-feed-action-status]", detail || host.root)); } catch { /* Old selection. */ } return; }
+    // A read of the list begun before Feed had the change (the article's read mark, say) would draw the row back: it is let go,
+    // and the list is read again below.
+    page.change();
+    // The list may have been drawn again while Feed answered: the row is the one on the page now.
+    const status = quick === "saved" ? "saved" : value("status-filter", "active"), current = rowOf(itemId);
+    if (current && shown(current) && !focusedItem && status !== "all" && status !== "archived") await stepOut(current);
+    host.showToast(uiText.text("feed.stage.ignored-title", { title }), undoable ? { undo: () => void unignore(itemId) } : undefined);
+    release();
+    await page.refreshSubject("feed_item", itemId);
+  };
   const click = async (target: Element, event: MouseEvent): Promise<void> => {
     const materialPager = target.closest<HTMLButtonElement>("[data-feed-material-page]");
     if (materialPager) {
@@ -210,7 +279,9 @@ export function feedStage(page: FeedPage) {
     if (target.closest("[data-feed-filter-reset],[data-feed-clear-filters]")) { setFilters(); reload(); return; }
     const action = target.closest<HTMLButtonElement>("[data-feed-action]");
     if (action) {
-      event.preventDefault(); if (action.disabled) return; const check = page.guard(); action.disabled = true; const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
+      event.preventDefault(); if (action.disabled) return;
+      if (action.dataset.feedAction === "archive") { await ignore(action); return; }
+      const check = page.guard(); action.disabled = true; const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
       try { const result = await page.api<{ goal_id?: string }>("/items/" + encodeURIComponent(action.dataset.feedItemId!) + "/" + action.dataset.feedAction, "POST", { ...(action.dataset.feedRestoreTarget ? { restore_target: action.dataset.feedRestoreTarget } : {}) }); check(); if (result.goal_id) { host.openItem(GOALS_PLUGIN_ID, result.goal_id); void page.refreshSubject("feed_item", action.dataset.feedItemId!).catch(page.error); } else await page.refreshSubject("feed_item", action.dataset.feedItemId!); }
       catch (error) { try { check(); page.error(error, q("[data-feed-action-status]", action.closest("[data-feed-detail]") || host.root)); } catch { /* Old selection. */ } }
       finally { try { check(); release(); } catch { /* Old selection. */ } } return;

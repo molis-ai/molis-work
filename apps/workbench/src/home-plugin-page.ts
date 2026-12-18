@@ -78,7 +78,6 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
       placeKey: sideViewId ? sideViewPlaceKey(id, sideViewId) : `home:${id}`,
       plugin_id: entry.manifest.plugin_uuid,
       bundle: client?.bundle ?? id,
-      assets: client?.assets ?? [],
       ...declarations,
       ...(toolbarActions?.length ? { toolbarActions } : {}),
     },

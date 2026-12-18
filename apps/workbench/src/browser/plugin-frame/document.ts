@@ -25,17 +25,17 @@ function platformContent(root: HTMLElement): PlatformContent {
 }
 
 /**
- * The frame's CSP: it permits the registered bundle (or the code package's own module, at its exact path), its declared static dependencies
- * and the shared composer on demand, so a frame cannot load another plugin's page code. No child network. The one nested frame it may hold
+ * The frame can load only its own page program at its exact path, the frame runtime and the shared composer and terminal clients.
+ * It cannot load another plugin's page code or make network requests. The one nested frame it may hold
  * is a `blob:` document the page made itself (a PDF it was handed, shown in place); that document keeps this frame's sandbox and policy, so
  * it runs no script of its own (C-10).
  */
-export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "assets" | "static">, module?: string): string {
+export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "static">, module?: string): string {
   const script = origin + "/assets/molis-work-plugin-frame.js";
   // A code package's page is its own module at its exact address, in place of a registered bundle; nothing wider is let in.
   // A source expression has no query: the module's exact path (matched with any query) is let in.
   const page = pack.static ? null : module ? new URL(module).origin + new URL(module).pathname : origin + "/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js";
-  const sources = pack.static ? [script] : [script, origin + "/assets/molis-work-composer.js", origin + "/desktop/pty-client.js", ...(page ? [page] : []), ...pack.assets.map(path => new URL(path, origin).href)];
+  const sources = page ? [script, origin + "/assets/molis-work-composer.js", origin + "/desktop/pty-client.js", page] : [script];
   return "default-src 'none'; script-src " + sources.join(" ") + "; style-src 'unsafe-inline' " + origin + "/assets/; font-src " + origin
     + "/assets/; img-src data: blob: " + origin + "/assets/; connect-src 'none'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
 }

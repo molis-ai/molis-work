@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { withPageText } from "./fixtures/page-text.js";
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -134,10 +135,17 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
     assert.ok(pluginWorkbenchClientAsset(id), `the Host serves ${id}.js`);
   }
   for (const id of ['git', 'diff'].map(builtinPluginUuid)) assert.notEqual(pluginWorkbenchClientAsset(id), pluginWorkbenchClientAsset(builtinPluginUuid('coding')), `${id} has a client of its own`);
-  for (const client of clients.values()) assert.equal(client.bundle, client.id, client.id);
-  // C-10 frame isolation: no plugin preloads another plugin's client bundle into its own srcdoc frame.
-  assert.deepEqual(clients.get(builtinPluginUuid('coding'))?.assets, []);
-  for (const client of clients.values()) assert.deepEqual(client.assets, [], `${client.id} loads no foreign plugin bundle`);
+  const { framePolicy } = browserModule("plugin-frame/document", { URL });
+  const origin = "http://127.0.0.1:4173";
+  for (const client of clients.values()) {
+    assert.equal(client.bundle, client.id, client.id);
+    const directives = (framePolicy(origin, client) as string).split("; ").map(entry => entry.split(" "));
+    const scripts = directives.find(([kind]) => kind === "script-src")?.slice(1);
+    assert.deepEqual(scripts, [
+      origin + "/assets/molis-work-plugin-frame.js", origin + "/assets/molis-work-composer.js",
+      origin + "/desktop/pty-client.js", origin + "/assets/molis-work-plugins/" + client.id + ".js",
+    ], `${client.id} allows no foreign plugin bundle`);
+  }
 });
 
 test('RAC-541 C-10 every plugin renders in its own isolated frame without cross-plugin client injection', () => {

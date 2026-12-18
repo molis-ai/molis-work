@@ -49,7 +49,7 @@ export interface FrameHost {
   positionNavigationFrom?(root: HTMLElement): (result: unknown) => boolean;
   positionChanged?(): void;
 }
-export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string; assets: string[];
+export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string;
   /** A page served in its own document already knows its place. */
   placeKey?: string;
   /** Read-only opaque frame with no plugin JS bundle or runtime grant (e.g. project-scoped settings before a project is selected). */
@@ -96,7 +96,7 @@ export interface FrameConfig {
   module?: string;
   /** Per-frame bootstrap secret closed over inside `startChild` before plugin scripts load (BLIND-22, C-05/C-08). */
   interactionClaimSecret?: string;
-  origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; ownPathname?: string; ownHash?: string; page: unknown;
+  origin: string; bundle: string; projectId: string; projectTitle: string; routePrefix: string; side: boolean; ownPathname?: string; ownHash?: string; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }
 export interface FrameFetch {

@@ -23,5 +23,5 @@ export function frameDocumentFor(surface: string, bundle: string, styleFeatures:
     dataset: { pluginSlot: /data-plugin-slot="([^"]+)"/.exec(surface)?.[1] ?? "workbench.main" },
     querySelector: (selector: string) => scripts.get(selector),
   };
-  return frame.frameDocument(root, { id: bundle, bundle, assets: [], styleFeatures }, "challenge", undefined, undefined, frame.framePage(root));
+  return frame.frameDocument(root, { id: bundle, bundle, styleFeatures }, "challenge", undefined, undefined, frame.framePage(root));
 }

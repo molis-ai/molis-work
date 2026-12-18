@@ -51,8 +51,8 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
   if (input.resolve && !source) return null;
   const registered = pluginSurfaceClients().find(entry => entry.plugin_id === view.plugin_id);
   const surfaceClient = source?.projection
-    ? { id: view.plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: view.plugin_id, assets: [], projection: source.projection }
-    : registered && { id: registered.id, view_id: view.view_id, plugin_id: registered.plugin_id, bundle: registered.bundle, assets: registered.assets };
+    ? { id: view.plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: view.plugin_id, projection: source.projection }
+    : registered && { id: registered.id, view_id: view.view_id, plugin_id: registered.plugin_id, bundle: registered.bundle };
   if (!surfaceClient) return null;
   let mount = source?.mount;
   if (!input.resolve) {

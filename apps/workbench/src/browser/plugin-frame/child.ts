@@ -379,16 +379,13 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     const credential = !download && parsed.origin !== config.origin ? credentials.take() : undefined;
     send({ type: "link", url: parsed.href, download, ...(credential !== undefined ? { credential } : {}) });
   });
-  const load = (url: string) => new Promise<void>((resolve, reject) => {
+  if (!config.module) await new Promise<void>((resolve, reject) => {
     const script = document.createElement("script");
-    script.async = false;
-    script.src = new URL(url, config.origin).href;
+    script.src = new URL("/assets/molis-work-plugins/" + encodeURIComponent(config.bundle) + ".js", config.origin).href;
     script.onload = () => resolve();
     script.onerror = () => reject(new Error(uiText.text("common.child.view-code-not-fetched")));
     document.head.append(script);
   });
-  // Inserted in order and run in order (`async = false`): the declared dependencies, then the registered bundle when the page has one.
-  await Promise.all([...config.assets, ...(config.module ? [] : ["/assets/molis-work-plugins/" + encodeURIComponent(config.bundle) + ".js"])].map(load));
   const factory = config.module ? await moduleFactory(config.module) : globalThis.molisWorkbenchPluginFactories?.[config.bundle];
   if (typeof factory !== "function") throw new Error(uiText.text("common.child.view-entry-missing"));
   childPresentation(port, scope, credentials.take);

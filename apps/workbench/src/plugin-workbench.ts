@@ -125,7 +125,7 @@ function framedStyles(pack: BuiltinPluginWorkbenchPack, packs: readonly BuiltinP
 }
 
 /** A surface's client: the bundle that carries its factory and its own stylesheet (C-10 frame isolation). */
-export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly module?: boolean }
+export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly styles: readonly string[]; readonly module?: boolean }
 
 /** Every surface with a client, each pointing at the one bundle that serves it. */
 export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): PluginSurfaceClient[] {
@@ -135,7 +135,6 @@ export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[
       id: pack.plugin_uuid,
       plugin_id: pack.plugin_uuid,
       bundle: pack.plugin_uuid,
-      assets: [],
       styles: framedStyles(pack, packs),
       module: Boolean(pack.clientFactory),
     }];
@@ -144,10 +143,10 @@ export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[
 
 /** The shell mounts these trusted factories on first show. Manifest clients enter through their frame packs. */
 const HOST_SURFACE_CLIENTS = PLATFORM_SURFACES.filter(surface => surface.mount === "deferred")
-  .map(({ id }) => ({ id, bundle: id, assets: [] }));
+  .map(({ id }) => ({ id, bundle: id }));
 
 /** Every surface the deferred loader mounts on first show: the plugins' and the Host's own. */
-export function deferredSurfaceClients(): (Pick<PluginSurfaceClient, "id" | "bundle" | "assets"> & Partial<Pick<PluginSurfaceClient, "plugin_id" | "styles">>)[] {
+export function deferredSurfaceClients(): (Pick<PluginSurfaceClient, "id" | "bundle"> & Partial<Pick<PluginSurfaceClient, "plugin_id" | "styles">>)[] {
   return [...pluginSurfaceClients(), ...HOST_SURFACE_CLIENTS];
 }
 

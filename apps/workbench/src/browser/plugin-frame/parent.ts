@@ -935,7 +935,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),
     search: slot ? "" : location.search, origin: location.origin,
-    pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
+    pluginId: pack.plugin_id, bundle: pack.bundle, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow,
     nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
       ? { language: displayedLanguage(), owner: pack.plugin_id, packs: editor?.words ?? [] }

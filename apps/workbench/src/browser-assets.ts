@@ -21,7 +21,7 @@ import { deferredSurfaceClients } from "./plugin-workbench.js";
 import { CONNECTORS_SETTINGS_CLIENT_SCRIPT } from "./scripts/connectors-settings.js";
 
 const shell = readFileSync(new URL("./shell-client.js", import.meta.url), "utf8").trim();
-const packs = deferredSurfaceClients().map(({ id, plugin_id, bundle, assets }) => ({ id, plugin_id, bundle, assets }));
+const packs = deferredSurfaceClients().map(({ id, plugin_id, bundle }) => ({ id, plugin_id, bundle }));
 
 /** Only the host catalog and other packages' browser factories need to cross the build boundary. */
 export const CLIENT_SCRIPT = `

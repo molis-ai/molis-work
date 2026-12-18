@@ -234,7 +234,11 @@ test("RAC-763 RAC-768 Shelf settings load their sheet only in their frame, direc
       await page.command("Page.navigate", { url: home.origin + prefix + "/settings/" + SHELF_PLUGIN_ID });
       await loaded;
       await frame.waitFor(wheel + " && !document.body.hidden");
+      await frame.clientReady();
       assert.equal(await frame.evaluate(sheet), true);
+      const scripts = await frame.evaluate<string[]>("performance.getEntriesByType('resource').map(r => new URL(r.name).pathname)");
+      assert.ok(scripts.includes(`/assets/molis-work-plugins/${SHELF_PLUGIN_ID}.js`));
+      assert.ok(!scripts.includes("/desktop/pty-client.js"), "RAC-716 Shelf does not preload the terminal renderer");
       assert.equal(await page.evaluate(sheet), false);
       return frame.evaluate<boolean>(wheel + ".checked");
     };

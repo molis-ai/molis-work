@@ -22,7 +22,7 @@ export function renderPluginDocumentShell(input: {
 }): string {
   const literal = (value: unknown) => JSON.stringify(value).replaceAll("<", "\\u003c");
   const placeKey = input.side_view_id ? sideViewPlaceKey(input.plugin_id, input.side_view_id) : `document:${input.plugin_id}`;
-  const pack = { ...pluginFrameDeclarations(input.ui), id: input.plugin_id, plugin_id: input.plugin_id, placeKey, bundle: input.plugin_id, assets: [], authorization: input.authorization };
+  const pack = { ...pluginFrameDeclarations(input.ui), id: input.plugin_id, plugin_id: input.plugin_id, placeKey, bundle: input.plugin_id, authorization: input.authorization };
   return '<!doctype html><html lang="' + escapeHtml(input.lang) + '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + '<meta name="molis-work-page-session" content="' + escapeHtml(input.control_token) + '"><title>' + escapeHtml(input.title) + '</title>' + renderLanguageHead(input.lang)
     + '<script>' + THEME_BOOTSTRAP_SCRIPT + '</script><link rel="stylesheet" href="/assets/molis-work-workbench.css">' + appearanceHead(input.appearance)

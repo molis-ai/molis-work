@@ -23,7 +23,7 @@ description: 在明确要求审查 Molis Work 源码、PR 退化回归、设计�
 ## 红线与隔离纪律
 
 1. **严守隔离环境**：固定受检提交（默认核实 `origin/main` 完整 SHA；有未提交改动或仅本地引用时单独说明）。必须在与受检 SHA 一致的独立 Git worktree（`pnpm worktree:new <lane>`）中检索和定向验证，**严禁直接修改主检出目录，严禁读取、列出或修改真实 `~/.molis-work`**（仅可使用临时隔离 `MOLIS_WORK_HOME`）。
-2. **最高权威与路线图校准**：当实现、旧测试、旧 spec 与现行总则冲突时，以 `AGENTS.md` / `PRODUCT.md` -> `docs/SSOT-MATRIX.md` §1 -> `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对与本次改动相关的现行决定）-> `docs/design/DESIGN.md` 为准绳；同时对照 `delivery-status.json` 与 `specs/BACKLOG.md` 区分「已交付功能的回归」与「尚未交付的计划」。
+2. **最高权威与路线图校准**：当实现、旧测试、旧 spec 与现行总则冲突时，以 `AGENTS.md` / `PRODUCT.md` -> `docs/SSOT-MATRIX.md` §1 -> `docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md` & `SECURITY-INVARIANTS.md` -> `specs/post-anticorruption-roadmap/reference/decisions.md`（核对与本次改动相关的现行决定）-> `docs/design/DESIGN.md` 为准绳；同时用 `pnpm roadmap:status`（结合 `delivery-status.json` 历史基线与切分点后已合 PR 正文 `<!-- delivery -->` 回执）及 `specs/BACKLOG.md` 区分「已交付功能的回归」与「尚未交付的计划」。
 3. **默认只读，授权内闭环**：默认只读出报告 + 隔离环境最小定向验证；若当轮已授予修复权限，仍严守 `AGENTS.md` 红线（不改 `vendor/prologue-sdk/`、不推送发版、不改 CI 门禁、不推翻用户决定、不将 `S-*` 拒绝放宽为允许）。
 
 ## 严厉度标尺：该死卡的寸步不让，该放开的留足弹性
@@ -65,7 +65,7 @@ description: 在明确要求审查 Molis Work 源码、PR 退化回归、设计�
 
 ## 标准审查执行七步
 
-1. **定基线与建账本**：固定 SHA 与独立 worktree，盘点受检树并对照 `delivery-status.json` 明确现行基线与待开工批次边界。
+1. **定基线与建账本**：固定 SHA 与独立 worktree，盘点受检树并对照 `pnpm roadmap:status`（基线表 `delivery-status.json` + 已合 PR `<!-- delivery -->` 回执）明确现行基线与待开工批次边界。
 2. **读包定义与手写实现**：理清事实主人、公开承诺、分支决定、各语言易漏语义与隐式耦合，同时查上游绑定与既有拒绝测试排除误报；审 PR 或重构时同步核对删行去向、跨层载荷接缝与错误身份保真。
 3. **卡死 UPS 权限单链、`C-09` 零写与 `C-01..C-12` 安全地板**：优先排雷一切权限旁路、取消后写盘与凭据/路径/进程越界。
 4. **过筛四项防腐铁律与去特权/平台化/不替人决策/减步骤**：抓出真特权、真硬编码、真越权拦截与真操作摩擦，放行内聚领域实现与软指引。

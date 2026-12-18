@@ -100,12 +100,12 @@ ${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{backg
 .tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
 
 /* The directory: words in the margin, no ground and no edge of their own. */
-${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:calc(var(--bar-h) - 20px);background:none}
+${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
 ${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
 ${PAGE} .workbench-directory>[hidden]{display:none}
 ${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
 ${PAGE} [data-directory="open"]>.immersive-plugin-stage{margin-left:0}
-${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px calc(var(--bar-h) - 20px) 0;z-index:6;background:none;cursor:col-resize}
+${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px var(--foot) 0;z-index:6;background:none;cursor:col-resize}
 ${PAGE} [data-directory="open"]>.tree-resizer{display:block}
 ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
 ${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}

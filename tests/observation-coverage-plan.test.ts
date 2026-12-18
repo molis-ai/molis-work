@@ -6,6 +6,7 @@ import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 import { OBSERVATION_SERVICE_PREFIXES } from "@molis-ai/molis-work-contracts/services/observation";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "@molis-ai/molis-work-service-observation";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "@molis-ai/molis-work-app-local-host";
+import { shippedRegistration } from "./fixtures/shipped-registrations.js";
 
 // OCL-09, OCL-16 (specs/observation-collection/spec.md; contract-design §8): the coverage plan says what this build records, and it is checked
 // against the code that records: every kind of fact said to be complete is written somewhere by its owner, under its owner's prefix, and
@@ -39,11 +40,8 @@ const writeSourceFiles = [join(root, "apps/local-host/src"), ...readdirSync(join
   .map(({ rel, path }) => ({ rel, text: stripComments(readFileSync(path, "utf8")) }));
 
 const code = writeSourceFiles.map(file => file.text).join("\n");
-const pluginDirs = new Map<string, string>(PLATFORM_PLUGIN_REGISTRATIONS.map(({ package_name, manifest }) => {
-  const entry = WORKSPACE_PACKAGES.find(item => item.name === package_name);
-  assert.ok(entry, package_name);
-  return [`plugin:${manifest.plugin_uuid}`, `${entry.path}/src/`] as const;
-}));
+const pluginDirs = new Map<string, string>(PLATFORM_PLUGIN_REGISTRATIONS.map(({ manifest }) =>
+  [`plugin:${manifest.plugin_uuid}`, `${relative(root, shippedRegistration(manifest.plugin_uuid).directory).replaceAll("\\", "/")}/src/`] as const));
 
 function ownerWriteFiles(owner: string): ReadonlyArray<{ rel: string; text: string }> {
   if (owner === "shell") return writeSourceFiles.filter(file => file.rel.startsWith("apps/workbench/src/"));

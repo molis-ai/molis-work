@@ -54,6 +54,9 @@ export interface CatalogConnectorSpec {
   };
 }
 
+/** What a service's worker reads of its entry: the catalog's own entry for it, before the setup links its Manifest declares are added. */
+export type CatalogServiceSpec = Omit<CatalogConnectorSpec, "setup_links">;
+
 export const USER_AGENT = "molis-work-feed-connector";
 
 /** One result of a web search, as every search service's answer is read. */

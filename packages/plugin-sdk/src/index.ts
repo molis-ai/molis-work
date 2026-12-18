@@ -25,6 +25,7 @@ export type { InvalidateTarget, InvalidateTopic, Page, PageRequest, PluginRefres
 export { inspectDeclarationsOnly } from "./declarations-only.js";
 export { completeContentPackagePayload, parseContentPackage, type ContentPackage } from "./content-package.js";
 export { readPackagedSkills, type PackagedSkillBody, type PackagedSkills } from "./skill-files.js";
+export { skillBodyPath } from "./skill-declarations.js";
 export { promptBodyPath, readPackagedPrompts, type PackagedPrompts } from "./agent-prompt-files.js";
 /** The one refusal of a declaration or package check (`plugin.declaration_invalid`): outside paths quoted and cut short, at most 30 problems listed. */
 export { refuseDeclarations } from "./declaration-problems.js";

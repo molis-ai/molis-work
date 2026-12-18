@@ -1,14 +1,14 @@
 import type { WebSearchReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
-import { accountFetch } from "./accounts.js";
-import { getCatalogSpec } from "./catalog.js";
+import { accountFetch } from "./account-fetch.js";
 import { CatalogLiveError, createCatalogHttp } from "./http.js";
+import type { CatalogServiceSpec } from "./types.js";
 
 /** Every connected search runs in the provider's instance. Only the Host sees the selected account's key. */
-export function catalogWebSearchReaders(connectorId: string): Record<string, WebSearchReader> | undefined {
-  const search = getCatalogSpec(connectorId).web_search;
+export function catalogWebSearchReaders(spec: CatalogServiceSpec): Record<string, WebSearchReader> | undefined {
+  const search = spec.web_search;
   if (!search) return undefined;
   return {
-    [`${connectorId}-web`]: {
+    [`${spec.id}-web`]: {
       async search({ query, count }, control) {
         if (!control.account) return { ok: false, kind: "needs_auth" };
         const http = createCatalogHttp(accountFetch(control), () => new Date(), control.signal);

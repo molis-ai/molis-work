@@ -1,6 +1,6 @@
 {
   "revision": "bb3c091b3d696b3c8822637ed338edef0c5ad489",
-  "generatedAt": "2026-12-18T03:08:32Z",
+  "generatedAt": "2026-12-18T03:12:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6605,8 +6605,8 @@
       "batch": "129",
       "title": "内置插件页面改由浏览器在隔离框中绘制",
       "kind": "实现",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
       "condition": "",
       "group": "active",
       "prs": [

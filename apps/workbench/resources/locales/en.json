@@ -12309,6 +12309,7 @@
     "workbench.capability-library.platform--agent-command-output.title": "View command output",
     "workbench.capability-library.platform--agent-conversation-ask.title": "Ask a question beside a conversation",
     "workbench.capability-library.platform--agent-conversation-continue.title": "Continue a conversation in a fresh session",
+    "workbench.capability-library.platform--agent-conversation-fork.title": "Branch off a conversation",
     "workbench.capability-library.platform--agent-conversation-end.title": "End the current work in a conversation",
     "workbench.capability-library.platform--agent-conversation-goal-close.title": "Put down a conversation’s goal",
     "workbench.capability-library.platform--agent-conversation-goal-set.title": "Give a conversation a goal",

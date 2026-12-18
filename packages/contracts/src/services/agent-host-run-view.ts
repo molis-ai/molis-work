@@ -321,6 +321,8 @@ export interface AgentSessionView {
   title: string;
   /** The session this one took its conversation over from: the conversation's earlier rounds are there. */
   continues?: AgentSessionRef;
+  /** The conversation this one branched off, and the round it branched after when it was not the latest. */
+  forked_from?: import("./agent-conversations.js").AgentForkOrigin;
   runs: AgentRunRef[];
   latest_run: AgentRunView | null;
   /**

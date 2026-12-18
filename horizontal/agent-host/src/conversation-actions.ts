@@ -31,6 +31,7 @@ export function registerConversationActions<C extends Call>(register: Register<C
       return conversation.read(session);
     }),
     register(actions.continue, async (call, { session }) => (await own(call, session)).continue(session)),
+    register(actions.fork, async (call, { session, run_id }) => (await own(call, session)).fork(session, run_id)),
     register(actions.ask, async (call, { session, question, earlier = [] }) => {
       const adapter = ports.agentHost(call).adapter(session.runtime_id);
       if (!ports.pluginFor(call)) throw ports.denied();

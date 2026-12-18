@@ -20,6 +20,7 @@ import {
 export interface SessionRecord {
   title: string;
   continues?: string;
+  forked_from?: { session: string; run?: string };
   runs: AgentRunRef[];
   owner: AgentSessionView["owner"];
   recovery?: AgentSessionView["recovery"];

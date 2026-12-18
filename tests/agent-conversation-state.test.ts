@@ -204,6 +204,42 @@ test("one yes covers what the round takes up after that finished step: it is not
   assert.equal(c.queue.list("project").filter(row => row.document.kind === "step-continuation").length, 1, "asked once");
 });
 
+test("after a yes, a step finished later is asked about again before the round takes up the next one", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    () => openTask("draft", "写提醒"), finish("draft"), () => openTask("send", "发出去"), finish("send"), () => openTask("check", "核对名单"), () => "先停在这里。",
+  ]);
+  await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const run = await c.start("开始吧");
+  const first = await until(() => c.queue.list("project", "pending")[0]);
+  await c.queue.respond({ review_id: first.review_id, version: first.reference.version, decision: "approve", actor_id: "user" });
+  const second = await until(() => c.queue.list("project", "pending").find(row => row.review_id !== first.review_id));
+  assert.deepEqual(second.document, { kind: "step-continuation", finished: { cell_id: "send", title: "发出去" }, next: { cell_id: "check", title: "核对名单" } });
+  await c.queue.respond({ review_id: second.review_id, version: second.reference.version, decision: "reject", actor_id: "user" });
+  assert.equal((await ended(c.at.adapter, run)).phase, "completed");
+});
+
+test("a conversation branches off after a finished round: the branch sees its history up to there, says where it came from, and the original goes on", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => "第一轮答完。", () => "第二轮答完。", () => "从分叉接着答。", () => "原对话接着答。"]);
+  const { adapter } = c.at;
+  const one = await ended(adapter, await c.start("第一问：提醒发给谁"));
+  await ended(adapter, await c.start("第二问：什么时候发"));
+  await assert.rejects(adapter.conversation!.fork(c.session, "not-a-round"), { code: "agent.session_unknown" });
+  const branch = await adapter.conversation!.fork(c.session, one.ref.run_id);
+  const origin = { session: c.session, run: { session_id: c.session.session_id, run_id: one.ref.run_id } };
+  assert.deepEqual((await adapter.conversation!.read(branch)).forked_from, origin);
+  assert.deepEqual((await adapter.readSession(branch)).forked_from, origin);
+  assert.equal((await adapter.readSession(c.session)).forked_from, undefined);
+  // After a restart the branch still says where it came from, and its carried-over rounds need no checking before it goes on.
+  await c.restart();
+  assert.deepEqual((await c.at.adapter.readSession(branch)).forked_from, origin);
+  assert.equal((await ended(c.at.adapter, await c.start("接着第一问说", branch))).phase, "completed");
+  assert.match(c.seen.at(-1)!, /第一问/, "the branch carries the history up to the round it branched after");
+  assert.doesNotMatch(c.seen.at(-1)!, /第二问/, "and nothing after it");
+  assert.equal((await ended(c.at.adapter, await c.start("第三问"))).phase, "completed");
+  assert.match(c.seen.at(-1)!, /第二问/, "the original goes on with its own history");
+  assert.doesNotMatch(c.seen.at(-1)!, /接着第一问说/);
+});
+
 test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {
   // The coordinator hands its second step to a child role, whose character is offered to it by id.
   const handOut = (seen: string) => ({ name: "dispatch-subagent", input: { idempotencyKey: "send", instruction: "发出去", character: /molis-child-[0-9a-f-]{36}/.exec(seen)![0] } });

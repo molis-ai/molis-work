@@ -634,7 +634,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 重新提问只能在工作空闲时开启新的一轮。要是另一轮仍在运行，保留原草稿，等它结束后再试。不能把重新提问当作补充、打断、排队或回答。先按会话、轮次和问题核对原卡已关闭。用 SDK 的 `questionDraftMaterial` 从已保存的卡片生成只读资料，启动时传 `reask: true`、`task: QUESTION_REASK.task`，把资料放在 `text_materials`。宿主选用 `system:agent-host/question.reask`。草稿未提交、未确认，不构成本人输入证明或授权。显示文字从词条读取，不能代替任务。
 
-`agent.conversation_board: { goal_verifier_action }` 让插件自己判断对话目标是否达成。动作用 `defineGoalCheckAction(capability_id, permissions)` 写，处理器按插件保存的内容回答 `met`、`continue`、`park` 或 `stalled`，不看模型怎么说。不声明时，目标的任务都办完就算达成；用不了任务板的角色开不了任务，这时一轮按回复结束，目标留着。目标、每步先问、换新会话接着做和旁问都用 `agentConversationActions`，插件不另写循环、也不另存一份状态。做法和限制见 [AI 手册](PROLOGUE-AI.md#conversation-goal)，可运行的例子是 `examples/plugin-sample` 的 `helper.*`。
+`agent.conversation_board: { goal_verifier_action }` 让插件自己判断对话目标是否达成。动作用 `defineGoalCheckAction(capability_id, permissions)` 写，处理器按插件保存的内容回答 `met`、`continue`、`park` 或 `stalled`，不看模型怎么说。不声明时，目标的任务都办完就算达成；用不了任务板的角色开不了任务，这时一轮按回复结束，目标留着。目标、每步先问、换新会话接着做、从某一轮分出新对话和旁问都用 `agentConversationActions`，插件不另写循环、也不另存一份状态。做法和限制见 [AI 手册](PROLOGUE-AI.md#conversation-goal)，可运行的例子是 `examples/plugin-sample` 的 `helper.*`。
 
 `agent.work_policies: true` 表示角色和委派角色使用宿主登记的五段可改写工作策略。宿主逐段解析，按完整主人和标识记录使用。插件无需复制它们，声明也不授予任务板或其他工具权限。
 

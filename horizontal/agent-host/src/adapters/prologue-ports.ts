@@ -266,6 +266,7 @@ export interface PrologueRestoredSession {
   title: string;
   /** The session this one took its conversation over from, by id. */
   continues?: string;
+  forked_from?: { session: string; run?: string };
   owner: AgentSessionView["owner"];
   recovery?: AgentSessionView["recovery"];
   runs: Array<{

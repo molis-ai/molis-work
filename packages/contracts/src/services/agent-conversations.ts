@@ -1,7 +1,7 @@
 import { inputSchemaFor } from "../platform/action-input.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentConversationBoardView } from "./agent-host-conversation-board.js";
-import type { AgentSessionRef } from "./agent-host.js";
+import type { AgentRunRef, AgentSessionRef } from "./agent-host.js";
 
 /**
  * What a conversation keeps besides its rounds, the same for every Agent: the goal it works towards, whether it asks before each next
@@ -31,7 +31,11 @@ export interface AgentConversationState {
   continues?: AgentSessionRef;
   /** The session that took the conversation over; new rounds start there. */
   continued_by?: AgentSessionRef;
+  /** The conversation this one branched off: its history up to `run`, or all of it when there is no `run`. */
+  forked_from?: AgentForkOrigin;
 }
+
+export interface AgentForkOrigin { session: AgentSessionRef; run?: AgentRunRef }
 
 /**
  * What a plugin's `conversation_board.goal_verifier_action` is asked once no task of the goal is left to do. Its answer decides: `met` ends
@@ -54,13 +58,19 @@ export interface AgentConversationCapability {
    * leaves is archived. Asked again, it answers the same session.
    */
   continue(session: AgentSessionRef): Promise<AgentSessionRef>;
+  /**
+   * A new conversation branches off this one, seeing its finished rounds up to `run_id` (all of them without it). It starts with a board,
+   * goal and step pause of its own; this one goes on unchanged.
+   */
+  fork(session: AgentSessionRef, run_id?: string): Promise<AgentSessionRef>;
 }
 
 const text = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const id = { type: "string", minLength: 1 } as const;
 const session = { type: "object", required: ["runtime_id", "session_id"], properties: { runtime_id: id, session_id: id } } as const;
 const goal = { type: "object", required: ["description"], properties: { description: text, task_id: id } } as const;
-const state = { type: "object", required: ["session", "step_pause_mode"], properties: { session, continues: session, continued_by: session,
+const forkOrigin = { type: "object", required: ["session"], properties: { session, run: { type: "object", required: ["session_id", "run_id"], properties: { session_id: id, run_id: id } } } } as const;
+const state = { type: "object", required: ["session", "step_pause_mode"], properties: { session, continues: session, continued_by: session, forked_from: forkOrigin,
   step_pause_mode: { enum: [...AGENT_STEP_PAUSE_MODES] },
   goal: { type: "object", required: ["description", "state"], properties: { description: { type: "string" }, task_id: id, state: { enum: ["open", "met", "stalled"] } } } } } as const;
 const own = { scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [] } as const;
@@ -111,6 +121,11 @@ export const agentConversationActions = {
     action: { title: "Continue in a fresh session", description: "Move one of the caller's own idle conversations to a fresh session with its task board, open goal and waiting inputs. The earlier session is archived and stays readable.",
       ...write, input_schema: inputSchemaFor<OfSession>()({ type: "object", required: ["session"], properties: { session } }), output_schema: session },
   } as ActionDefinition<OfSession, AgentSessionRef>,
+  fork: {
+    capability_id: "agent.conversation.fork", operation: "command",
+    action: { title: "Branch off a conversation", description: "Start a new conversation from one of the caller's own, seeing its finished rounds up to the named round (all of them without one). The original goes on unchanged; the new one has its own task board.",
+      ...write, input_schema: inputSchemaFor<OfSession & { run_id?: string }>()({ type: "object", required: ["session"], properties: { session, run_id: id } }), output_schema: session },
+  } as ActionDefinition<OfSession & { run_id?: string }, AgentSessionRef>,
   ask: {
     capability_id: "agent.conversation.ask", operation: "query",
     action: { title: "Ask beside a conversation", description: "Answer one question from what a conversation of the caller's own holds so far, its running round and task board included. It uses the configured model, changes nothing and leaves no trace in the conversation.",

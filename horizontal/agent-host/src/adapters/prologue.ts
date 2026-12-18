@@ -28,6 +28,7 @@ import { switchRunModel } from "./prologue-model-switch.js";
 import { controlFailure, stopNotSubmitted } from "./prologue-control-errors.js";
 import { PrologueMemoryUsage } from "./prologue-memory-usage.js";
 import { restorePrologueRun } from "./prologue-restored-session.js";
+import { forkOrigin } from "./prologue-conversations.js";
 import { readSupplementaryInput } from "./prologue-original-inputs.js";
 import { inputsPort } from "./prologue-inputs.js";
 import { applyToolFailures, replaceActivity, settleProloguePending } from "./prologue-stream.js";
@@ -200,6 +201,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     return {
       session: { ...session }, owner: { ...record.owner }, title: record.title,
       ...(record.continues ? { continues: { ...session, session_id: record.continues } } : {}),
+      ...(record.forked_from ? { forked_from: forkOrigin(session, record.forked_from) } : {}),
       runs: record.runs.map((ref) => ({ ...ref })),
       checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
       latest_run: view,

@@ -11718,6 +11718,7 @@
     "workbench.capability-library.platform--agent-command-output.title": "コマンドの出力を確認",
     "workbench.capability-library.platform--agent-conversation-ask.title": "会話の内容について質問",
     "workbench.capability-library.platform--agent-conversation-continue.title": "新しいセッションで会話を続ける",
+    "workbench.capability-library.platform--agent-conversation-fork.title": "会話から新しい会話を分ける",
     "workbench.capability-library.platform--agent-conversation-end.title": "会話で進行中の作業を終了",
     "workbench.capability-library.platform--agent-conversation-goal-close.title": "会話の目標を取り下げる",
     "workbench.capability-library.platform--agent-conversation-goal-set.title": "会話に目標を設定",

@@ -45,6 +45,11 @@ export interface SessionIndex {
   conversation?: string;
   continues?: string;
   continued_by?: string;
+  /**
+   * The conversation this one branched off, the finished round it branched after (absent: after all of them), and the rounds the runtime
+   * carried over with it: those are its history, not rounds this session started.
+   */
+  forked_from?: { session: string; run?: string; inherited: string[] };
   /** The latest plan those earlier sessions put on the conversation's board: this session numbers its own after it. */
   earlier_plan?: number;
   /** The person asked to approve each next step of this conversation. Absent: rounds go from step to step. */
@@ -103,6 +108,10 @@ export interface SessionIndexStore {
   /** The session was purged: its index goes too. One already gone is fine. */
   remove(id: string): Promise<void>;
 }
+
+/** A round of this session the Host accounts for: one it started, or one carried over when the conversation branched off another. */
+export const claimsRun = (index: Pick<SessionIndex, "attempts" | "forked_from">, runId: string) =>
+  index.attempts.some(attempt => attempt.run_id === runId) || Boolean(index.forked_from?.inherited.includes(runId));
 
 export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan">) =>
   index.attempts.reduce((top, attempt) => Math.max(top, attempt.plan_revision ?? 0), index.earlier_plan ?? 0);

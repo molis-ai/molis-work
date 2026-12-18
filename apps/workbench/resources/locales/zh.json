@@ -11868,6 +11868,7 @@
     "workbench.capability-library.platform--agent-command-output.title": "查看命令输出",
     "workbench.capability-library.platform--agent-conversation-ask.title": "问一句对话里的事",
     "workbench.capability-library.platform--agent-conversation-continue.title": "在新会话里接着对话",
+    "workbench.capability-library.platform--agent-conversation-fork.title": "从对话分出一条新对话",
     "workbench.capability-library.platform--agent-conversation-end.title": "结束对话中的当前工作",
     "workbench.capability-library.platform--agent-conversation-goal-close.title": "放下对话的目标",
     "workbench.capability-library.platform--agent-conversation-goal-set.title": "给对话定一个目标",

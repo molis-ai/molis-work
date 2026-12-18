@@ -681,6 +681,7 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
   "platform/agent.command-output": { title: { key: "workbench.capability-library.platform--agent-command-output.title" } },
   "platform/agent.conversation.ask": { title: { key: "workbench.capability-library.platform--agent-conversation-ask.title" } },
   "platform/agent.conversation.continue": { title: { key: "workbench.capability-library.platform--agent-conversation-continue.title" } },
+  "platform/agent.conversation.fork": { title: { key: "workbench.capability-library.platform--agent-conversation-fork.title" } },
   "platform/agent.conversation.end": { title: { key: "workbench.capability-library.platform--agent-conversation-end.title" } },
   "platform/agent.conversation.goal.close": { title: { key: "workbench.capability-library.platform--agent-conversation-goal-close.title" } },
   "platform/agent.conversation.goal.set": { title: { key: "workbench.capability-library.platform--agent-conversation-goal-set.title" } },

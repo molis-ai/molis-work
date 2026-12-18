@@ -10,6 +10,7 @@ import type { createMaterials } from "./materials.js";
 import type { createThreadReply } from "./thread-reply.js";
 import type { ReadText, Host, Session, Selection, Display, Editor, Tray, Api, Subject, Round, View } from "./types.js";
 import type { createWorks } from "./works.js";
+import { requestTransfer } from "../shell/spatial-transfer.js";
 
 // Assistant requests accept 8–80 [A-Za-z0-9-] key characters. Hash any key outside that shape into a separate namespace.
 export const pageRequestKey = async (id: string) => {
@@ -185,6 +186,8 @@ export function createPageMessages({
     });
     if (brought.length) tray.sel = null;
     materials.paintMats();
+    // What was brought flies into the strip from what the person pressed (spatial transfer, T-18); the materials picker shows its own.
+    if (brought.length && source?.surface !== "knowledge") requestTransfer({ to: { kind: "assistant-composer" }, count: brought.length });
     if (detail.open !== false) setPanel(true);
     if (!info.detailsPane || info.detailsPane.hidden || !info.detailsPane.contains(document.activeElement)) input.focus();
   });

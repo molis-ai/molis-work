@@ -3,6 +3,7 @@ import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml as e, icon, renderButton, t as uiText } from "./mainline-ui.js";
 import { runBusy } from "./busy.js";
 import type { MainlineContentEntryView, WorkItemChangedDetail, WorkItemSummary } from "./mainline-types.js";
+import { requestTransfer } from "./shell/spatial-transfer.js";
 
 export interface WorkItemContentsHost {
   route(path: string): string;
@@ -125,7 +126,12 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
         + `</form>`
         + `<div class="ml-hold-foot">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-hold-close": "" } })}</div></div>`;
       document.body.append(dlg);
-      dlg.addEventListener("close", () => dlg.remove());
+      // What was put into matters flies there once the person closes the dialog (spatial transfer, T-16): under it, it would not show.
+      const bound = new Set<string>();
+      dlg.addEventListener("close", () => {
+        dlg.remove();
+        if (bound.size) requestTransfer({ to: { kind: "work-item" }, count: bound.size });
+      });
       dlg.addEventListener("click", (ev) => {
         if ((ev.target as Element)?.closest("[data-hold-close]")) dlg.close();
       });
@@ -134,6 +140,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
         if (!box) return;
         const path = box.checked ? "/api/mainline/holds/bind" : "/api/mainline/holds/release";
         void api(path, { subject, target: { kind: "work_item", id: box.value } }).then(async () => {
+          if (box.checked) bound.add(box.value); else bound.delete(box.value);
           host.showToast(uiText.text("workbench.mainline.hold-saved-toast"));
           await host.refreshMainline();
         }).catch((err) => {
@@ -342,6 +349,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
     if (!detail?.subject) return;
     if (detail.mode === "as-item") {
       void api<{ item?: { item_id: string } }>("/api/mainline/items/create", { from: detail.subject }).then(async (res) => {
+        requestTransfer({ to: { kind: "work-item" } });
         await host.refreshMainline();
         const card = globals.molisPlacement?.card;
         const msg = uiText.text("workbench.mainline.created-toast", { name: detail.title || detail.subject!.id });

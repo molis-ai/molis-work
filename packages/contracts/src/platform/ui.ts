@@ -10,6 +10,7 @@ export * from "./ui-installs.js";
 import type { UiPageDrafts, UiPageReturns } from "./ui-returns.js";
 import type { UiLanguageTag } from "./ui-text.js";
 import type { UiSlotDescriptor } from "./ui-slots.js";
+import type { UiPageTransfer } from "./ui-transfer.js";
 export * from "./ui-returns.js";
 export * from "./ui-environment.js";
 export * from "./ui-selection.js";
@@ -783,6 +784,14 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   openItem(surface: string, itemId: string, title?: string, view?: string): void;
   openBeside(surface: string, itemId: string, title?: string): void;
   openPlugin(surface: string, view?: string, panel?: string): void;
+  /**
+   * Show something of this page going elsewhere (`send`) or arriving here (`pull`), drawn by the shell above every page
+   * (spatial transfer, specs/spatial-transfer). Presentation only: it grants, records and changes nothing, and is skipped when
+   * motion is reduced or the page is hidden. Platform actions this page starts through the host (placing, opening beside or
+   * behind, handing to the Assistant, the Shelf) show one by themselves, from what the person pressed; mark the whole card with
+   * `data-mw-transfer-source` for the picture to be the card. Call it for a move of the page's own (a card to another column).
+   */
+  readonly transfer: UiPageTransfer<Element>;
   setItemView?(view: string | undefined): void;
   recordGone?(itemId: string): void;
   recordSelected?(itemId: string, title: string): void;

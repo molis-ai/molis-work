@@ -71,3 +71,36 @@ export async function captureTransferSnapshot(element: Element, point?: UiTransf
     return rest;
   }
 }
+
+/** The whole card or row a press is on, when the page marks none (`data-mw-transfer-source` wins). */
+const CARD = "[data-mw-transfer-source], [role=row], [role=listitem], [role=option], [role=article], li, tr, article, .mw-card";
+/** A press inside one of these is part of choosing (a menu, a dialog, a popover), not what is chosen for. */
+const LAYER = "[role=menu], [role=menubar], [role=dialog], [role=alertdialog], [role=listbox], dialog, [popover]";
+
+/** What the person last pressed to start something: the card it was on, where, and what it looked like then. */
+export interface TransferPress {
+  readonly at: number;
+  readonly element: Element;
+  /** Read at the press, for a source that has gone by the time the change is confirmed (a moved row, a closed card). */
+  readonly look: TransferSource;
+}
+
+/**
+ * Keeps what the person last pressed in this document (pointer, or Enter or Space on what has focus), outside menus, dialogs and
+ * popovers, so a change confirmed a moment later can fly from it. `listen` attaches a capturing listener to this document.
+ */
+export function rememberPresses(listen: (type: "pointerdown" | "keydown", handler: (event: Event) => void) => void): () => TransferPress | null {
+  let last: TransferPress | null = null;
+  const note = (target: EventTarget | null, point?: UiTransferPoint) => {
+    const element = (target as Element | null)?.closest?.("*");
+    if (!element || element.closest(LAYER) || element === document.body || element === document.documentElement) return;
+    const source = element.closest(CARD) ?? element;
+    last = { at: performance.now(), element: source, look: readTransferSource(source, point) };
+  };
+  listen("pointerdown", (event) => note(event.target, { x: (event as PointerEvent).clientX, y: (event as PointerEvent).clientY }));
+  listen("keydown", (event) => {
+    const key = (event as KeyboardEvent).key;
+    if (key === "Enter" || key === " ") note(event.target);
+  });
+  return () => last;
+}

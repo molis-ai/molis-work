@@ -2,6 +2,7 @@ import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, Know
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { button, el, request } from "./common.js";
+import { requestTransfer } from "../shell/spatial-transfer.js";
 
 const uiText = globalThis.t;
 
@@ -141,7 +142,17 @@ export function bindKnowledgePicker(): void {
   };
 
   const build = () => buildDialog({
-    confirm: () => answer("confirmed", [...chosen.values()]),
+    confirm: () => {
+      // The chosen pieces fly from the picker's list into the input that asked (spatial transfer, T-19): measured now, while the
+      // dialog is still open, as a picture of where they were.
+      const first = dialog?.querySelector<HTMLElement>("[data-knowledge-picker-chosen] li"), box = first?.getBoundingClientRect();
+      const picked = [...chosen.values()];
+      if (asked?.request_id.startsWith("assistant:") && box && picked.length) requestTransfer({
+        from: { rect: { x: box.left, y: box.top, width: box.width, height: box.height }, layout: "chip", title: picked[0]!.title, icon: "file" },
+        to: { kind: "assistant-composer" }, count: picked.length,
+      });
+      answer("confirmed", picked);
+    },
     // Closed without 「添加」: the asking input keeps what it had.
     closed: () => { answer("cancelled"); seq++; hidePreview(); },
     typed: () => { clearTimeout(timer); timer = window.setTimeout(() => void load(), 250); },

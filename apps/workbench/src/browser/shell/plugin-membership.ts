@@ -1,5 +1,6 @@
 import type { MembershipHost } from "./ports.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
+import { requestTransfer } from "./spatial-transfer.js";
 
 interface ProjectPlugins {
   revision: string;
@@ -336,6 +337,8 @@ export const createMembership = (host: MembershipHost) => {
     // The plugins whose pages fill when the project has them fill them now (they are given the page the server renders).
     const detail = { came, gone, next, failed: false };
     document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail }));
+    // A plugin added flies to where plugins are chosen (spatial transfer, T-30); one added elsewhere only marks it.
+    if (came.length) requestTransfer({ to: { kind: "plugin-launcher" }, count: came.length });
     rendered = owned();
     revision = next.body.dataset.projectPluginRevision;
     try {

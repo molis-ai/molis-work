@@ -17,6 +17,7 @@ import { platformSearchRows } from "../../search-rows.js";
 import { anchorRect } from "./anchor.js";
 import { openReference } from "../publishing/references.js";
 import { PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
+import { placeOfObject, requestTransfer } from "./spatial-transfer.js";
 
 type FollowUp = { label: string; primary?: boolean; run(): void };
 type Target = PlacementAttachKindView["targets"][number] & { project_id: string; kind: string; noun: string; open_view?: string };
@@ -350,6 +351,9 @@ export const createPlacement = (host: PlacementHost) => {
       actions.push({ label: readText("common.control.open"), primary: true, run: () => openObject(view.open!, title) });
     if (detail.verb !== "versioned") actions.push(...followUps(view));
     card(head, lines.filter(Boolean).join(" · "), actions.slice(0, 3), "done");
+    // What went elsewhere flies there (spatial transfer): into the Shelf, into the 成果库, into what it was turned into.
+    const went = detail.verb === "received" ? { kind: "shelf" as const } : detail.verb === "versioned" || detail.verb === "converted" ? placeOfObject(open ?? view?.open, here()) : null;
+    if (went) requestTransfer({ to: went });
   });
 
   /* ---- A plugin asks for one of the shared dialogs about its object ---- */
@@ -409,6 +413,8 @@ export const createPlacement = (host: PlacementHost) => {
         "done",
       );
       window.dispatchEvent(new CustomEvent("molis:placement-changed", { detail: { mode: "convert", from: source, to: result.object } }));
+      const went = placeOfObject(result.open ?? result.location, here());
+      if (went) requestTransfer({ to: went });
     } catch (error) {
       card(readText("workbench.placement.couldn-t-convert"), error, [], "error");
     }
@@ -969,6 +975,7 @@ export const createPlacement = (host: PlacementHost) => {
         invalidate();
         repaint();
         const space = projects.find((entry) => entry.project_id === projectId);
+        if (projectId !== here()) requestTransfer({ to: { kind: "project-switcher" } });
         card(
           readText("workbench.placement.used-project-project", { project: space ? space.title : "" }),
           readText("workbench.placement.title-stays-place", { title: view!.title, place: view!.location ? view!.location.title : "" }) +
@@ -1053,6 +1060,8 @@ export const createPlacement = (host: PlacementHost) => {
         invalidate();
         const where = result.location ? result.location.title : "";
         window.dispatchEvent(new CustomEvent("molis:placement-changed", { detail: { mode, from: view.object, to: result.object } }));
+        const went = placeOfObject(result.open ?? result.location ?? result.object, here());
+        if (went) requestTransfer({ to: went });
         if (mode === "move" && view.open && host.closeItem && result.object.project_id !== here())
           host.closeItem(view.open.surface, view.open.id);
         card(
@@ -1482,6 +1491,8 @@ export const createPlacement = (host: PlacementHost) => {
         const parts = JSON.parse(result.attached_key);
         attached = { kind: result.object.kind, id: result.object.id, title: result.title, targetKind: parts[2], targetId: parts[3] };
       }
+      const went = placeOfObject(result.open ?? result.location, here());
+      if (went) requestTransfer({ to: went });
       card(
         readText("workbench.placement.created-kind-title", { kind, title: result.title }),
         readText("workbench.placement.saved-place", { place: result.location.title }) +

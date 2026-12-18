@@ -1,0 +1,114 @@
+import { rememberPresses } from "@molis-ai/molis-work-design-system/browser";
+import { UI_TRANSFER_ANCHOR_KINDS, type UiTransferAnchor, type UiTransferBox, type UiTransferRequest, type UiTransferTone, type UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+import type { CheckedSource, FrameTransfer, TransferFrame } from "../plugin-frame/transfer.js";
+import { placeOf, shown, type TransferPlace } from "./transfer-places.js";
+
+/** A press this long before the change was confirmed is still what started it (a write that took a while). */
+const PRESS_MS = 10_000;
+
+type Box = Omit<UiTransferVisualSnapshot<CanvasImageSource>, never>;
+
+const isAnchor = (value: unknown): value is UiTransferAnchor =>
+  !!value && typeof value === "object" && (UI_TRANSFER_ANCHOR_KINDS as readonly unknown[]).includes((value as { kind?: unknown }).kind);
+const isElement = (value: unknown): value is Element => typeof (value as Element | null)?.getBoundingClientRect === "function" && typeof (value as Element).closest === "function";
+const isBox = (value: unknown): value is UiTransferBox => !!value && typeof value === "object" && !isElement(value) && !isAnchor(value) && ["x", "y", "width", "height"].every((key) => Number.isFinite((value as Record<string, unknown>)[key]));
+const placeAt = (box: UiTransferBox) => ({ getBoundingClientRect: () => DOMRect.fromRect(box) });
+const boxOf = (place: TransferPlace): UiTransferBox => place.box ?? (() => {
+  const { left, top, width, height } = place.element!.getBoundingClientRect();
+  return { x: left, y: top, width, height };
+})();
+
+/**
+ * The one owner of spatial transfer in the Workbench page (`spatial-transfer` in dom-events.ts; specs/spatial-transfer §5):
+ * the stage the flights are drawn on, where each named place is on screen now (transfer-places.ts), and what the person last
+ * pressed, in the page or in a plugin's frame, which a change confirmed a moment later flies from.
+ *
+ * Parts of the page ask with `molis-work:transfer-animate` when the platform confirmed a move (placed, opened beside or behind,
+ * handed to the Assistant, put in the Shelf); a framed plugin asks through its frame (`host.transfer`), checked by the frame's
+ * bridge (plugin-frame/transfer.ts). It holds no record and changes nothing else: the change is said in its own words where it
+ * happened, and with reduced motion, a hidden page or no place on screen nothing flies.
+ */
+export function installSpatialTransfer(): void {
+  if (globalThis.molisSpatialTransfer) return;
+  const stage = document.createElement("div");
+  stage.className = "mw-transfer-stage";
+  stage.setAttribute("aria-hidden", "true");
+  document.body.append(stage);
+
+  const frames = new Set<TransferFrame>();
+  const pressed = rememberPresses((type, handler) => document.addEventListener(type, handler, { capture: true, passive: true }));
+  /** The last frame the person acted in, and when: a press in the page after it wins. */
+  let touched: { at: number; frame: TransferFrame } | null = null;
+  const touch = (frame: TransferFrame) => { touched = { at: performance.now(), frame }; };
+  document.addEventListener("focusin", (event) => {
+    const frame = [...frames].find((one) => one.frame === event.target);
+    if (frame) touch(frame);
+  }, true);
+
+  /** What the person last pressed to start this: in the frame they acted in last, else in the page. */
+  const pressedSource = async (): Promise<Element | Box | null> => {
+    const now = performance.now(), press = pressed();
+    const page = press && now - press.at < PRESS_MS ? press : null;
+    const frame = touched && now - touched.at < PRESS_MS && (!page || touched.at > page.at) ? touched.frame : null;
+    if (frame) return frame.source() as Promise<Box | null>;
+    if (!page) return null;
+    return shown(page.element) ? page.element : page.look;
+  };
+
+  const show = async (request: { from?: Element | UiTransferVisualSnapshot<unknown> | UiTransferAnchor | CheckedSource; to: UiTransferAnchor | Element | UiTransferBox; look?: CheckedSource; count?: number; coalesceKey?: string; tone?: UiTransferTone; arrive?: () => void }, origin?: TransferFrame) => {
+    const craft = globalThis.molisCraft;
+    if (!craft || document.visibilityState !== "visible") return;
+    const place: TransferPlace | null = isAnchor(request.to) ? await placeOf(request.to, frames, origin)
+      : isElement(request.to) ? { element: request.to } : isBox(request.to) ? { box: request.to, arrive: request.arrive } : null;
+    if (!place) return;
+    let from: Element | Box | null;
+    if (isAnchor(request.from)) {
+      // A pull: it comes from the place named, looking as the frame described it.
+      const start = await placeOf(request.from, frames, origin);
+      const { rect: _landing, clickPoint: _pressed, ...look } = request.look ?? { layout: "chip" as const, title: "" };
+      from = start ? { ...look, rect: boxOf(start) } as Box : null;
+    } else from = (request.from as Element | Box | undefined) ?? await pressedSource();
+    const point = isElement(from) ? pressed()?.look.clickPoint : undefined;
+    const to = place.element ?? placeAt(place.box!);
+    craft.transfer(from as Element, to as Element, {
+      ...(point && pressed()?.element === from ? { point } : {}),
+      ...(request.count ? { count: request.count } : {}),
+      ...(request.coalesceKey ? { coalesceKey: request.coalesceKey } : {}),
+      ...(request.tone ? { tone: request.tone } : {}),
+      ...(place.arrive ? { arrive: place.arrive } : {}),
+    } as Parameters<typeof craft.transfer>[2]);
+    // A frame's picture is drawn into the flight at once; the copy it sent is not kept.
+    for (const picture of [(from as CheckedSource | null)?.thumbnail, request.look?.thumbnail]) if (typeof ImageBitmap === "function" && picture instanceof ImageBitmap) picture.close();
+  };
+
+  globalThis.molisSpatialTransfer = {
+    frame(frame) {
+      frames.add(frame);
+      return () => {
+        frames.delete(frame);
+        if (touched?.frame === frame) touched = null;
+      };
+    },
+    touched: touch,
+    show: (request: FrameTransfer, origin) => void show(request, origin),
+  };
+  document.addEventListener("molis-work:transfer-animate", (event) => {
+    const request = (event as CustomEvent<UiTransferRequest<Element>>).detail;
+    if (request && (isAnchor(request.to) || isElement(request.to))) void show(request);
+  });
+}
+
+/**
+ * Ask for a transfer from anywhere in the page (`molis-work:transfer-animate`): call it where the platform confirmed the move.
+ * With no `from`, it flies from what the person pressed to start it.
+ */
+export function requestTransfer(request: UiTransferRequest<Element>): void {
+  document.dispatchEvent(new CustomEvent("molis-work:transfer-animate", { detail: request }));
+}
+
+/** Where an object a change put somewhere now is: its plugin in this space, or the space switcher when it went to another space. */
+export function placeOfObject(open: { readonly surface?: string; readonly project_id?: string } | null | undefined, here: string | null): UiTransferAnchor | null {
+  if (!open) return null;
+  if (open.project_id && here && open.project_id !== here) return { kind: "project-switcher" };
+  return open.surface ? { kind: "plugin", plugin_id: open.surface } : null;
+}

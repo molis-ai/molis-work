@@ -20,7 +20,7 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET = `
-${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:20px;background:var(--page)}
+${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--desktop-titlebar-height);--strip-safe:14px;--strip-keys:105px;--stage-start:var(--frame-gap);--stage-end:var(--frame-gap);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:8px;background:var(--page)}
 @media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 html[data-native-desktop="true"] body.immersive-workbench:not(.arrival-page){--strip-safe:var(--desktop-window-safe-inline-start,88px)}

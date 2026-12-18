@@ -6,7 +6,6 @@ import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modul
 import { ARTIFACT_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
 import { artifactManifestSource, artifactTypeDeclarationKey, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS } from "./artifact-type-registry.js";
-import { builtinPluginByManifestId } from "./plugin-registry.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 
 type Declares = { artifacts: Pick<PluginManifest["artifacts"], "produces">; process_items?: PluginManifest["process_items"] };
@@ -43,17 +42,15 @@ export function projectArtifactDeclaration(db: PluginRuntimeDatabase, version: A
   return declaration && { ...declaration, provider_id: installation?.provider ?? id };
 }
 
-/** Offline read fallback for an already-written version: installed package release first, then built-in manifest when no record shadows it. */
+/**
+ * Offline read for an already-written version: the Manifest its producer's installation was installed with, the same for every plugin. A
+ * producer no installation names, or one uninstalled, declares nothing here.
+ */
 function offlineReadManifest(db: PluginRuntimeDatabase, pluginId: string): PluginManifest | undefined {
   const record = pluginInstallRecords(db).get(pluginId);
-  if (record) {
-    if (record.state === "uninstalled") return undefined;
-    const stored = installedReleaseManifest(db, record) ?? undefined;
-    if (installedManifestMatches(record, stored)) return stored;
-    const builtin = builtinPluginByManifestId(pluginId)?.manifest;
-    return installedManifestMatches(record, builtin) ? builtin : undefined;
-  }
-  return builtinPluginByManifestId(pluginId)?.manifest;
+  if (!record || record.state === "uninstalled") return undefined;
+  const stored = installedReleaseManifest(db, record) ?? undefined;
+  return installedManifestMatches(record, stored) ? stored : undefined;
 }
 
 /** Host-owned platform producers (`ARTIFACTS_HOST_PRODUCER`); plugins always require a live supervisor declaration when writing. */

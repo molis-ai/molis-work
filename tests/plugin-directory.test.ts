@@ -14,6 +14,9 @@ import {
   installHostUiText, pagePluginDirectory, PREINSTALLED_LIST, releaseProjectPlugins, runningPluginDirectory, runWithLocale, runWithRegisteredText, seedDemoBoard, BUILTIN_PLUGIN_IDS,
 } from "@molis-ai/molis-work-app-local-host";
 import { keptPluginDeclarations } from "../apps/local-host/dist/plugin-directory.js";
+import { ownerUnavailableCard } from "../apps/local-host/dist/web-owner-unavailable.js";
+import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { writeFileSync } from "node:fs";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
   BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, clientPluginDirectory, hostSurfaceDirectory,
@@ -485,4 +488,20 @@ nodeTest("129-6 the market reads a preinstalled plugin and an installed package 
   const listed = order.filter(id => PREINSTALLED_LIST.some(entry => entry.plugin_uuid === id));
   assert.deepEqual(listed, PREINSTALLED_LIST.map(entry => entry.plugin_uuid).filter(id => listed.includes(id)), "the release's plugins in its list's order");
   assert.ok(order.indexOf(fixture.manifest.plugin_uuid) > order.indexOf(listed.at(-1)!), "a plugin a person installed comes after them");
+});
+
+nodeTest("129-6 a plugin whose store cannot be opened is named alike, preinstalled or installed; with the ledger unreadable, a plugin, never its UUID", async t => {
+  installHostUiText();
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!.manifest;
+  const card = (pluginId: string) => ownerUnavailableCard({ block: { kind: "plugin", plugin_id: pluginId }, project_id: null, reason: "structure_mismatch", diagnostic_id: "D-0000" }, null, "/", fixture.home).title;
+  for (const locale of WORDED_LOCALES) {
+    assert.equal(runWithLocale(locale, () => card(todo.plugin_uuid)), listedWord(todo, locale, "todo.directory.name"), locale);
+    assert.equal(runWithLocale(locale, () => card(fixture.manifest.plugin_uuid)), fixture.word(locale, "worded.name"), locale);
+  }
+  releaseHeldHomeSqlite(fixture.home);
+  writeFileSync(homeSqlitePath(fixture.home, "home"), "not a database");
+  const generic = runWithLocale("en", () => [card(todo.plugin_uuid), card(fixture.manifest.plugin_uuid)]);
+  assert.equal(generic[0], generic[1], "the same word for both");
+  assert.ok(!generic.some(title => title.includes(todo.plugin_uuid) || title.includes(fixture.manifest.plugin_uuid)), "never a UUID");
 });

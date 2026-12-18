@@ -5,8 +5,8 @@ import { pluginTextOwner, t, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@moli
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
-import { directoryWordResolver } from "./ui-text-provider.js";
+import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { directoryWordResolver, installedPluginWords } from "./ui-text-provider.js";
 import { runningPluginTextIn, type RunningPluginText } from "./running-plugin-text.js";
 
 type Identity = Pick<ArtifactVersionRecord, "producer_plugin_id" | "producer_binding_signature" | "artifact_type_id" | "schema_version">;
@@ -49,8 +49,8 @@ function pluginWords(source: Source | null, version: Identity): Words | undefine
 }
 
 /** A request's type words are independent of the global type map used for actions. */
-export function readArtifactDisplayFor({ store, localHost, hostReference }: {
-  store: LocalProjectDatabase; localHost: MolisWorkLocalHost; hostReference: { project_id: string };
+export function readArtifactDisplayFor({ store, localHost, hostReference, homeDirectory = scopedMolisWorkHome() }: {
+  store: LocalProjectDatabase; localHost: MolisWorkLocalHost; hostReference: { project_id: string }; homeDirectory?: string;
 }): ReadArtifactDisplay {
   const projectId = hostReference.project_id;
   return async versions => {
@@ -59,11 +59,9 @@ export function readArtifactDisplayFor({ store, localHost, hostReference }: {
     const sourceFor = async (version: Identity): Promise<Source | null> => {
       // The platform binds every version to its producer's plugin UUID; one bound otherwise is no producer's, and borrows no words (PG-107).
       if (version.producer_binding_signature !== version.producer_plugin_id) return null;
-      const source = await running({ plugin_id: version.producer_plugin_id });
-      if (source) return source;
-      // A shipped declaration's original label remains public if its word source is no longer running.
-      const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(row => row.manifest.plugin_uuid === version.producer_plugin_id)?.manifest;
-      return manifest ? { manifest, reader: null } : null;
+      // A producer that does not run here still names its types in its installation's package's words, the same for every plugin, for as
+      // long as that package can be read (user decision 2026-12-18).
+      return await running({ plugin_id: version.producer_plugin_id }) ?? installedPluginWords(version.producer_plugin_id, homeDirectory);
     };
     const sources = new Map<string, Promise<Source | null>>(), words = new Map<string, Words | undefined>();
     for (const version of versions) {

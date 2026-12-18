@@ -20,10 +20,9 @@ export function renderOwnerUnavailablePage(input: {
   membership?: ProjectPluginMembership;
 }, locale: { readText(text: string, values?: Record<string, string | number>): string; htmlLang(): string; desktop: WorkbenchRendererPorts["desktop"] }): string {
   const { readText } = locale, membership = input.membership;
-  const members = membership ? [...new Set(membership.plugins)].map(pluginId => {
-    const entry = SHIPPED_WORKBENCH_PARTS.find(entry => entry.manifest.plugin_uuid === pluginId);
-    return `<li data-stored-project-plugin="${escapeHtml(pluginId)}">${escapeHtml(entry?.manifest.name ?? uiText.text("workbench.immersive-shell.plugin"))}</li>`;
-  }).join("") : "";
+  // With the ledger unreadable no plugin's name can be read: each saved plugin is a numbered plugin, whoever made it, never its UUID.
+  const members = membership ? [...new Set(membership.plugins)].map((pluginId, index) =>
+    `<li data-stored-project-plugin="${escapeHtml(pluginId)}">${escapeHtml(uiText.text("workbench.plugin-store-unavailable.saved-project-plugin", { number: index + 1 }))}</li>`).join("") : "";
   // These are failure/status entries, not derived project members. Never invoke a running contribution while its ledger is unreadable.
   const statuses = membership ? SHIPPED_WORKBENCH_PARTS.filter(entry => entry.manifest.runtime?.scope === "home").map(entry =>
     `<section class="mw-frame__panel" data-work-surface="${escapeHtml(entry.manifest.plugin_uuid)}" data-home-plugin-unavailable="workbench">${renderUnavailablePluginStatus({

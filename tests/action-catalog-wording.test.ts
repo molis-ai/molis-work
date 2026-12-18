@@ -15,7 +15,11 @@ import { ruleFunctionKey } from "@molis-ai/molis-work-contracts/modules/function
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { HOME_SCENES } from "../apps/local-host/dist/home-actions.js";
 import { sceneConfigurationActions, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, MolisWorkLocalHost, molisWorkHostProjectReference, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, assembleMcpCatalog, installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST, runWithLocale, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { resolveActionLibraryWords } from "../apps/local-host/dist/action-words.js";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { homeWithWordedPackage, listedWord, WORDED_LOCALES } from "./fixtures/worded-installations.js";
 
 /**
  * What the Assistant reads to pick an action (AI entry inventory §6, §7.4): a title that names the action, a description that
@@ -377,4 +381,23 @@ test("the assistant policy and capability library localize the same system actio
   }
   assert.equal(labels.size, 3);
   assert.equal(grants.size, 1);
+});
+
+// 129-6 ③: an action and its provider that do not run here are named from the package the plugin's installation runs, whoever made it.
+test("129-6 an action and its provider not running here read alike for a preinstalled plugin and an installed package", async t => {
+  installHostUiText();
+  const fixture = await homeWithWordedPackage(t);
+  const todo = PREINSTALLED_LIST.find(entry => entry.plugin_uuid === builtinPluginUuid("todo"))!.manifest;
+  const key = (ref: unknown) => (ref as { key: string }).key;
+  for (const [manifest, word] of [[todo, (locale: string, text: string) => listedWord(todo, locale, text)],
+    [fixture.manifest, (locale: typeof WORDED_LOCALES[number], text: string) => fixture.word(locale, text)]] as const) {
+    const row = (manifest as PluginManifest).actions!.find(item => item.action.title_text && "key" in item.action.title_text)!;
+    const view = { capability_id: row.capability_id, action: row.action,
+      provider: { kind: "plugin" as const, provider_id: manifest.plugin_uuid, plugin_id: manifest.plugin_uuid, title: manifest.name, title_text: { owner: manifest.plugin_uuid, key: key(manifest.name_text) } } } as unknown as Omit<ActionView, "availability">;
+    for (const locale of WORDED_LOCALES) {
+      const words = runWithLocale(locale, () => resolveActionLibraryWords([view], { homeDirectory: fixture.home, locale }));
+      assert.equal(words.titles.get(view), word(locale, key(row.action.title_text)), `${manifest.plugin_uuid} ${locale} action`);
+      assert.equal(words.providers.get(view), word(locale, key(manifest.name_text)), `${manifest.plugin_uuid} ${locale} provider`);
+    }
+  }
 });

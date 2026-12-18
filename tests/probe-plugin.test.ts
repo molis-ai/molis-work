@@ -70,6 +70,7 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
     type: "探针笔记", preview: kept[0], notification: true, due: true, methods, prompts: [["read-notes", "enabled"]],
     restart: { notes: kept, same_note: true, methods, actions }, upgrade: { same: true, changed: true, installation },
     disable: 200, disabled: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [], state: "installed", type: null },
+    display_off: { title: "探针笔记", plugin: "Probe notes" },
     reenable: 200, reenabled: { notes: kept, state: "running" },
     readOnly: { route: 200, notes: kept, write: 400, code: "plugin.grant_denied" },
     writable: { route: 200, notes: [...kept, "allowed again"] },

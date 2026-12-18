@@ -61,5 +61,5 @@ export async function homeWithWordedPackage(t: TestContext) {
       deployment: "local", grants: ["storage:private"],
     });
   } finally { db.close(); }
-  return { home, manifest: pkg.manifest, word: (locale: WordedLocale, key: "worded.name" | "worded.list") => WORDS[locale][key] };
+  return { home, manifest: pkg.manifest, word: (locale: WordedLocale, key: string) => WORDS[locale][key] };
 }

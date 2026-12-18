@@ -176,6 +176,16 @@ export function pluginPackageText(manifest: PluginManifest, home = scopedMolisWo
   return row && installedManifestMatches(row, manifest) ? installationText(row, home) : null;
 }
 
+/**
+ * A plugin's installed Manifest and its words by its UUID alone, without starting it: the package its installation runs, for as long as
+ * that package can be read, the same for every plugin. None for a platform part, or a plugin no installation names.
+ */
+export function installedPluginWords(pluginId: string, home = scopedMolisWorkHome()): { readonly manifest: PluginManifest; readonly reader: PluginLocaleReader | null } | null {
+  if (hostSurfaceByManifestId(pluginId)) return null;
+  const row = wordsRow(pluginId, home), declared = row && hasPackage(row) ? installedDeclaration(row, { home }) : undefined;
+  return declared ? { manifest: declared.manifest, reader: declared.localePacks } : null;
+}
+
 /** A plugin's words by its UUID alone (an action provider's owner): a platform part's own, or the package its installation runs. */
 export function pluginIdText(pluginId: string, home = scopedMolisWorkHome()): PluginLocaleReader | null {
   const surface = hostSurfaceByManifestId(pluginId);

@@ -240,7 +240,7 @@ function projectRuntimeContext(context: ProjectRequestContext, runtime: MolisWor
   let route: Promise<ProjectPageRoute | null> | undefined;
   const readPageRoute = () => route ??= readProjectUi(context).then(async ({ state, directory }) =>
     matchPageRoute(context.url, state, directory, await context.shownPlugins(options.projectId)));
-  const withoutView = { ...context, readPageRoute, store, homeActions, webEntryActions, pluginServices, pluginPorts, readArtifactDisplay: readArtifactDisplayFor({ store, localHost, hostReference }) };
+  const withoutView = { ...context, readPageRoute, store, homeActions, webEntryActions, pluginServices, pluginPorts, readArtifactDisplay: readArtifactDisplayFor({ store, localHost, hostReference, homeDirectory: context.serverOptions.homeDirectory }) };
   return { ...withoutView, readWebView: projectWebView(withoutView) };
 }
 

@@ -58,12 +58,6 @@ export function listen(page: TodoPage): void {
       }
       return;
     }
-    const pick = target.closest<HTMLInputElement>("[data-todo-pick]");
-    if (pick) {
-      if (pick.checked) state.picked.add(pick.dataset.todoPick ?? ""); else state.picked.delete(pick.dataset.todoPick ?? "");
-      page.renderBatch();
-      return;
-    }
     const field = target.closest<HTMLElement>("[data-todo-field]");
     if (field && state.selected) {
       page.queueSave(fieldAttribute(field.dataset.todoField ?? ""));
@@ -99,7 +93,8 @@ export function listen(page: TodoPage): void {
   // Opening from search or another surface: the workbench names the item.
   el.bench.addEventListener("molis-work:select-item", (event) => {
     const id = (event as CustomEvent<{ itemId?: unknown }>).detail?.itemId;
-    if (!id) return;
+    // The shell went back to the list (it hides the open todo itself): no row stays marked as open.
+    if (!id) { el.rowsEl.querySelectorAll(".is-current").forEach(row => row.classList.remove("is-current")); return; }
     event.preventDefault();
     const name = String(id);
     if (name.startsWith("batch:")) {

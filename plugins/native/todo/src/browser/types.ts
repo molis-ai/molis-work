@@ -159,12 +159,19 @@ export interface TodoPage {
   /** A notice over the open todo; `reload` puts 重新读取 beside it (a conflict is answered where it is said). */
   detailHint(text: string): void;
   detailFailure(error: unknown, reload?: boolean): void;
-  ask(message: string, okLabel: string, run?: () => Promise<unknown>): Promise<boolean>;
+  /** The page's own confirmation box; `danger` marks an action that destroys (DESIGN.md「Irreversible or external action」). */
+  ask(message: string, okLabel: string, run?: () => Promise<unknown>, tone?: "primary" | "danger"): Promise<boolean>;
   tellAssistant(purpose: string, item: TodoItem, extra?: Record<string, unknown>): void;
   publishContext(): void;
   load(): Promise<void>;
   loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   renderList(): void;
+  /** The view buttons with their counts, the summary and 「更多」, without drawing the rows again. */
+  paintListChrome(): void;
+  /** Says on each row whether it is picked, and shows the bar for the picked ones (select.ts). */
+  paintPicks(): void;
+  /** Ticks a todo done, or opens a done one again, from its row in the list (complete.ts). */
+  completeRow(id: string): Promise<void>;
   renderBatch(): void;
   renderReminders(): void;
   loadReminders(signal?: AbortSignal): Promise<void>;

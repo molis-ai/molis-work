@@ -398,7 +398,7 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
   assert.deepEqual(objectTabs([entry("notes", [{}, { accepts_objects: true }]), entry("plain", [{}]), entry("bare", [])]), ["artifacts", "sessions", "notes"]);
   // The shipped plugins: search, placement and side files open these as an object's tab (Artifacts and Sessions are the platform's own).
   // Git and Diff take no object by id (no `molis-work:select-item`, no row to click), so they declare none.
-  assert.deepEqual(new Set(objectTabs(builtinPluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief"].map(builtinPluginUuid)]));
+  assert.deepEqual(new Set(objectTabs(builtinPluginDirectory())), new Set(["artifacts", "sessions", ...["goals", "inbox", "feed", "pages", "lingguang", "workflows", "coding", "risk", "work-brief", "todo"].map(builtinPluginUuid)]));
   // The workbench writes no plugin's tab title: each is its navigator or island view's, in the page's language.
   const { installHostUiText, runWithLocale } = await import("@molis-ai/molis-work-app-local-host");
   installHostUiText();
@@ -426,18 +426,17 @@ test("PG-060 RAC-606 the side panel's 打开 opens an object-tab plugin's item a
   // The platform's external Sessions page opens a session as its own tab (91B-1); SC-4 retired a different, older Sessions plugin.
   assert.equal(objectTabs.includes("sessions"), true, "the external Sessions page takes its sessions as objects");
   // Pages declares `accepts_objects`: its document opens as its own tab. (A project folder's file, which Files opened this way until
-  // batch 06 retired it, opens in the side panel's own reader.) Todo opens its records by clicking its row: the record in its list,
-  // as search does.
+  // batch 06 retired it, opens in the side panel's own reader.) Git takes no object by id, so its records open at its page.
   assert.ok(objectTabs.includes(builtinPluginUuid("pages")));
-  assert.ok(!objectTabs.includes(builtinPluginUuid("todo")));
+  assert.ok(!objectTabs.includes(builtinPluginUuid("git")));
   // `openItem` for the object's tab, `openPluginRecord` for a record-only plugin; no tab workspace yet: optional chaining
   // keeps it a no-op instead of throwing.
   const calls: string[][] = [];
   const tabs = { openItem: (...args: string[]) => calls.push(["item", ...args]), openPluginRecord: (...args: string[]) => calls.push(["record", ...args]) };
   const open = fileOpener(objectTabs, () => tabs);
   open(builtinPluginUuid("pages"), "a", "Title");
-  open(builtinPluginUuid("todo"), "b", "Task");
-  assert.deepEqual(calls, [["item", builtinPluginUuid("pages"), "a", "Title"], ["record", builtinPluginUuid("todo"), "b"]]);
+  open(builtinPluginUuid("git"), "b", "Change");
+  assert.deepEqual(calls, [["item", builtinPluginUuid("pages"), "a", "Title"], ["record", builtinPluginUuid("git"), "b"]]);
   assert.doesNotThrow(() => fileOpener(objectTabs, () => null)(builtinPluginUuid("pages"), "a", "Title"));
 });
 

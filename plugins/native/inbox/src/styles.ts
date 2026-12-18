@@ -72,8 +72,8 @@ export const INBOX_STYLES = `
   .inbox-col > h1 { margin: 0; font-size: 20px; line-height: 1.4; font-weight: var(--weight-title, 600); color: var(--ink); overflow-wrap: anywhere; }
   .inbox-col > h1:focus { outline: none; }
   .inbox-col > h1:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; border-radius: var(--r-control); }
+  /* The original's card is drawn over this place by the workbench (it stays empty here and takes the card's height). */
   .inbox-origin { margin-top: 20px; }
-  .inbox-origin:empty { display: none; }
   .inbox-facts { margin: 24px 0 0; }
   .inbox-facts > div { display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; }
   .inbox-facts > div:last-child { border-bottom: 1px solid var(--line); }

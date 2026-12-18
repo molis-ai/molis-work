@@ -52,7 +52,7 @@ export type PrologueEvent =
   | { type: "usage-recorded"; callId: string; receipt: PrologueUsageReceipt }
   | { type: "compaction-usage-recorded"; callId: string; receipt: PrologueUsageReceipt }
   | { type: "compaction-skipped"; usageRecorded?: boolean }
-  | { type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" }
+  | { type: "model-response-repair"; reason: "output-truncated" | "stop-held" }
   | { type: "objective-checked"; status: "met" | "continue" | "park" | "stalled" }
   | { type: "history-projected"; sourceRun: { kind: "run"; id: string; revision: number }; omitted: number; reason: "unattributed-opening" }
   | { type: "compaction-started" }
@@ -537,13 +537,7 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
       state: "completed", summary: "continue-writing · output-truncated", at, sequence });
     return true;
   }
-  if (event.reason !== "tool-not-declared") return false;
-  closeStreaming(state);
-  const sequence = state.next_sequence++;
-  state.activity.push({ call_id: `model-repair-${sequence}`, name: "tool-call-repair", target: "",
-    state: "completed", summary: "tool-call-repair · tool-not-declared", at, sequence });
-  state.phase = "running";
-  return true;
+  return false;
 }
 
 // The Run replaced its own step list (update-todo): the latest list stands as a whole, as the runtime keeps it.

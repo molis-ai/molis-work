@@ -2,7 +2,7 @@ import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contra
 import { isImportedDocumentVersion, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { UiStageArtifact, UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { artifactsActions, type SubjectArtifactEmbed } from "@molis-ai/molis-work-module-artifacts";
-import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { safeExternalHref, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
 import { localizeWebErrorMessage } from "./ui-error-words.js";
@@ -12,9 +12,10 @@ function documentData(version: ArtifactVersionRecord) {
   if (!isImportedDocumentVersion(version) || version.availability !== "available" || version.content_kind !== "inline") return;
   const payload = version.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return;
+  const source = safeExternalHref(payload.source_url);
   return {
     content: payload.content,
-    ...(typeof payload.source_url === "string" ? { source_url: payload.source_url } : {}),
+    ...(source ? { source_url: source } : {}),
     warnings: importedDocumentWarnings(version).map(warning => say.text(warning)),
   };
 }

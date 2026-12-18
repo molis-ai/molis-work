@@ -251,13 +251,15 @@ test("Artifact navigation and export retain the selected catalog Project", async
   installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.example.report"] });
   const original = library.artifacts.commands.registerVersion(registration({ project_id: alpha.project_id })).artifact;
   const source = "catalog", url = "https://example.org/read?a=1&b=2";
-  const imported = await importArtifactDocument({ source, url }, {
+  const importSnapshot = (id: string, sourceUrl: string) => importArtifactDocument({ source, url }, {
     projectId: alpha.project_id, actorId: "fixture-user", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: `/projects/${alpha.project_id}`,
     artifacts: library.artifacts, externalSources: [source],
     readHtml: () => { throw Error("plain text document"); },
-    readExternal: async () => ({ source, source_id: "record", source_url: url, title: "Catalog snapshot",
+    readExternal: async () => ({ source, source_id: id, source_url: sourceUrl, title: "Catalog snapshot",
       content: "<script>plain text</script>", format: "text", warnings: [] }),
   });
+  const imported = await importSnapshot("record", url);
+  const local = await importSnapshot("local", "file:///tmp/private.txt");
   store.close();
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "artifact-project-test-control-token-0123456789" });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -306,6 +308,12 @@ test("Artifact navigation and export retain the selected catalog Project", async
   const documentBlock = await response.json();
   const version = documentBlock.version.selected;
   assert.equal(version.type_title, "导入的文件");
+  assert.equal(version.document.source_url, url);
+  const localResponse = await frame(prefix + exactPath(local.version_uuid));
+  assert.equal(localResponse.status, 200);
+  const localBlock = await localResponse.json();
+  assert.equal(localBlock.version.selected.document.content, "<script>plain text</script>");
+  assert.ok(!Object.hasOwn(localBlock.version.selected.document, "source_url"));
   for (const key of ["producer_plugin_id", "artifact_type_id", "schema_version", "payload"]) assert.ok(!Object.hasOwn(version, key));
   const card = runWithLocale("zh", () => renderFrameReading(documentBlock));
   assert.ok(card.includes("第 1 版 · 导入的文件"));

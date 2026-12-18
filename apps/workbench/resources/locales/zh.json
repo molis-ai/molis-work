@@ -12411,6 +12411,7 @@
     "workbench.plugin-package.error.content-only": "只能导出不含运行代码的内容包。",
     "workbench.plugin-package.error.export-failed": "保存的插件包读不到，或与安装时的内容不符，无法导出。",
     "workbench.plugin-package.error.missing": "找不到安装时保存的插件包。",
+    "workbench.plugin-package.error.withdrawn": "这个插件已不随应用提供，它的数据仍保留。",
     "workbench.plugin-page.error.access": "这个插件页面现在无权执行这项操作。请重新打开页面。",
     "workbench.plugin-page.error.changed": "插件页面有变化，请刷新后再试。",
     "workbench.plugin-page.error.choose-files": "请选择要复制或拖出的文件。",

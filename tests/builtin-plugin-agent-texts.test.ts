@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
-import { preinstalledBodies, preinstalledHasClient } from "../apps/local-host/dist/preinstalled-packages.js";
+import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledBodies, preinstalledHasClient } from "../apps/local-host/dist/preinstalled-packages.js";
+import { installedPackage, PluginPackageStore } from "../apps/local-host/dist/plugin-package-store.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILTIN_DEFINITIONS, SHIPPED_PARTS } from "./fixtures/builtin-definitions.js";
 
 /**
@@ -67,5 +72,39 @@ test("RAC-192 a built-in definition whose Manifest declares no Agent ships no Ag
     const id = definition.manifest.plugin_uuid;
     assert.deepEqual((definition.manifest.prompts ?? []).filter(prompt => prompt.kind === "agent"), [], `${id} declares role prompts without declaring an Agent`);
     assert.deepEqual(definition.agent_skills ?? [], [], `${id} ships Agent methods without declaring an Agent`);
+  }
+});
+
+test("129-6 an installation's package is found one way: a listed (UUID, digest) from the application folder, any other from the Home", () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-preinstalled-resolver-"));
+  try {
+    for (const entry of projectRuntimeDeclarations()) {
+      const record = { plugin_id: entry.plugin_uuid, package_digest: entry.package_digest };
+      const release = installedPackage(record, { home }), id = entry.plugin_uuid;
+      assert.equal(release.packaged.manifest, entry.manifest, id);
+      assert.equal(release.digest, entry.package_digest, id);
+      assert.deepEqual({ ...release.packaged.promptBodies }, { ...preinstalledBodies(entry).prompt_bodies }, `${id}: prompts`);
+      // Read the same with no Home: a standalone library has only the application's folder.
+      assert.equal(installedPackage(record), release, id);
+      const store = new PluginPackageStore(home);
+      assert.equal(store.load(id, entry.package_digest), release, id);
+      assert.equal(store.installedManifest({ ...record, manifest_digest: pluginManifestDigest(entry.manifest) }), entry.manifest, id);
+      assert.equal(store.installedManifest({ ...record, manifest_digest: "0".repeat(64) }), undefined, `${id}: another Manifest is not the listed one`);
+      assert.ok(isPreinstalledRecord(record) && PREINSTALLED_PACKAGES.has(id) && PREINSTALLED_PACKAGES.matches(id, entry.package_digest), id);
+    }
+    const [entry] = projectRuntimeDeclarations();
+    const other = { plugin_id: entry!.plugin_uuid, package_digest: "f".repeat(64) };
+    assert.equal(isPreinstalledRecord(other), false);
+    assert.equal(isPreinstalledRecord({ plugin_id: entry!.plugin_uuid }), false, "a row with no package is not the listed package");
+    assert.equal(isPreinstalledDefinition({ manifest: entry!.manifest, package_digest: entry!.package_digest }), false, "only in the extension process");
+    assert.equal(isPreinstalledDefinition({ manifest: entry!.manifest, package_digest: entry!.package_digest, execution: "sandbox" }), true);
+    // Another digest of a listed UUID that the Home never kept: the release no longer ships it, and only that plugin fails.
+    assert.throws(() => installedPackage(other, { home }), (error: { code?: string; text_key?: string }) =>
+      error.code === "plugin.package_missing" && error.text_key === "workbench.plugin-package.error.withdrawn");
+    assert.throws(() => new PluginPackageStore(home).keptText(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string; text_key?: string }) =>
+      error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-package.error.built-in");
+    assert.throws(() => new PluginPackageStore(home).discard(entry!.plugin_uuid, entry!.package_digest), (error: { code?: string }) => error.code === "plugin.package_invalid");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
   }
 });

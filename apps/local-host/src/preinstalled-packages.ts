@@ -2,19 +2,23 @@
  * The plugins this release preinstalls (129-6): standard code packages (`PLUGIN_PACKAGE_FILES`), the format a person installs. The build
  * (`scripts/build-builtin-plugins.mjs`) checks each with the Host's own package reader, then unpacks its files under
  * `dist/preinstalled-plugins/<plugin_uuid>/<package_digest>/` and lists it, with its Manifest, in `preinstalled.json`. They are part of the
- * application, like the Host's own code: the Host reads a file of one when it needs it (its code, one language's words, a body). A
- * missing body fails where the definitions are made, as the build's own declarations did; that a damaged package fails its plugin alone
- * comes with installing the preinstalled packages like any other (129-6 ②).
+ * application, like the Host's own code: the Host reads a file of one when it needs it (its code, one language's words, a body), and never
+ * copies one into a Home. The list is the one answer to whether a package is the application's own (S-34, S-75): a (UUID, package digest)
+ * it names, nothing a Manifest, a package, a caller or a stored record says. A Home installs the listed packages like any other
+ * (`preinstall-reconcile.ts`); a damaged package fails its own plugin alone.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
-import { assertPluginPackagePath, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
+import { freezeCatalogActions } from '@molis-ai/molis-work-kernel';
+import { assertPluginPackagePath, freezeCatalogManifest, pluginLocaleReader, type PluginLocaleReader, type ReleasePackages } from '@molis-ai/molis-work-plugin-runtime';
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
 import { hostLog } from './host-log.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
+import type { InstalledRelease } from './installed-release.js';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 
 /** The list of a release's preinstalled packages, beside them in their folder. */
@@ -38,10 +42,43 @@ export interface PreinstalledEntry {
 /** What the Host keeps of a listed package: the list's own check of its schemas is used once, when the Manifest is frozen. */
 export type PreinstalledDeclaration = Pick<PreinstalledEntry, 'plugin_uuid' | 'package_digest' | 'manifest' | 'icon_data_uris'>;
 
-/** The release's list, read once. A build always writes it; a missing list is a broken build, not an empty release. */
-export function readPreinstalledList(): readonly PreinstalledEntry[] {
+/** The release's list as its file holds it. A build always writes it; a missing list is a broken build, not an empty release. */
+function readPreinstalledList(): readonly PreinstalledEntry[] {
   return (JSON.parse(readFileSync(join(PREINSTALLED_PLUGINS_DIRECTORY, PREINSTALLED_LIST_FILE), 'utf8')) as { plugins: PreinstalledEntry[] }).plugins;
 }
+
+/**
+ * The release's list, read once per process: each Manifest frozen with the build's check of its action schemas, so a Host does not compile
+ * them again. Nothing changes it while the process runs; an update is seen by the next launch.
+ */
+export const PREINSTALLED_LIST: readonly PreinstalledDeclaration[] = readPreinstalledList().map(({ checked_schemas, ...entry }) => {
+  freezeCatalogManifest(entry.manifest);
+  if (entry.manifest.actions) freezeCatalogActions(entry.manifest.actions, checked_schemas);
+  return entry;
+});
+
+const listed = new Map(PREINSTALLED_LIST.map(entry => [entry.plugin_uuid, entry]));
+
+/** The release's list as a Runtime asks it (`PluginOwners.preinstalled`): which UUIDs it ships, and the one package of each. */
+export const PREINSTALLED_PACKAGES: ReleasePackages = {
+  has: pluginId => listed.has(pluginId),
+  matches: (pluginId, digest) => listed.get(pluginId)?.package_digest === digest,
+};
+
+/** The listed package an installation runs, when its (UUID, package digest) is one the release lists. */
+export function preinstalledEntryOf(record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'> | null | undefined): PreinstalledDeclaration | undefined {
+  const entry = record ? listed.get(record.plugin_id) : undefined;
+  return entry && record?.package_digest === entry.package_digest ? entry : undefined;
+}
+
+/** Whether an installation runs a package this release lists (S-34): decided by its (UUID, digest) and the list alone. */
+export const isPreinstalledRecord = (record: Pick<PluginInstanceRecord, 'plugin_id' | 'package_digest'> | null | undefined): boolean =>
+  preinstalledEntryOf(record) !== undefined;
+
+/** Whether a definition is a listed package, run in the extension process (S-75): its UUID and package digest are a pair the list names. */
+export const isPreinstalledDefinition = (definition: Pick<PluginDefinition, 'manifest' | 'package_digest' | 'execution'>): boolean =>
+  definition.execution === 'sandbox' && definition.package_digest !== undefined
+  && PREINSTALLED_PACKAGES.matches(definition.manifest.plugin_uuid, definition.package_digest);
 
 /** The folder a listed package is unpacked in. */
 export function preinstalledDirectory(entry: PreinstalledDeclaration): string {
@@ -64,11 +101,8 @@ function packageFile(entry: PreinstalledDeclaration, path: string): Buffer | nul
 /** A listed package's code, run in the ExtensionHost like any installed package's. */
 export const preinstalledEntry = (entry: PreinstalledDeclaration): string => join(preinstalledDirectory(entry), PLUGIN_PACKAGE_FILES.entry);
 
-/**
- * The methods, Agent skills and prompts a listed package ships with their bodies: what its definition offers before it starts, read and
- * shaped by the same readers as an installed package's (`readPackagedSkills`, `readPackagedPrompts`, `packageAgentBodies`).
- */
-export function preinstalledBodies(entry: PreinstalledDeclaration): Pick<PluginDefinition, 'methods' | 'prompt_bodies' | 'agent_skills'> {
+/** The bodies a listed package ships, read by the same readers as a stored package's (`readPackagedSkills`, `readPackagedPrompts`). */
+function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<InstalledRelease['packaged'], 'agentBodies' | 'agentSkillBodies' | 'promptBodies'> {
   const { manifest } = entry;
   const declaredAgentSkills = (manifest.agent?.skills ?? []).filter(skill => Boolean(skill.body || skill.resources?.length));
   const paths = [...(manifest.prompts ?? []).map(({ prompt_id }) => promptBodyPath(prompt_id)),
@@ -79,9 +113,15 @@ export function preinstalledBodies(entry: PreinstalledDeclaration): Pick<PluginD
   const problems = [...prompts.problems, ...skills.problems, ...agentSkills.problems];
   if (problems.length) refuseDeclarations(problems);
   const agentSkillBodies = packagedMethodBodies(declaredAgentSkills.filter(skill => Boolean(skill.body)), agentSkills.bodies);
-  return packageAgentBodies({ packaged: { manifest, agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies),
-    ...(agentSkillBodies.length ? { agentSkillBodies } : {}), promptBodies: prompts.bodies } });
+  return { agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies), ...(agentSkillBodies.length ? { agentSkillBodies } : {}), promptBodies: prompts.bodies };
 }
+
+/**
+ * The methods, Agent skills and prompts a listed package ships with their bodies: what its definition offers before it starts, shaped as
+ * an installed package's are (`packageAgentBodies`).
+ */
+export const preinstalledBodies = (entry: PreinstalledDeclaration): Pick<PluginDefinition, 'methods' | 'prompt_bodies' | 'agent_skills'> =>
+  packageAgentBodies(preinstalledRelease(entry));
 
 const words = new WeakMap<PreinstalledDeclaration, PluginLocaleReader | null>();
 /**
@@ -107,4 +147,44 @@ const clients = new WeakMap<PreinstalledDeclaration, boolean>();
 export function preinstalledHasClient(entry: PreinstalledDeclaration): boolean {
   if (!clients.has(entry)) clients.set(entry, existsSync(join(preinstalledDirectory(entry), PLUGIN_PACKAGE_FILES.client)));
   return clients.get(entry)!;
+}
+
+/** One file of a listed package by its path in the package (a declared skill resource), or null when the package has none there. */
+export const preinstalledFile = (entry: PreinstalledDeclaration, path: string): Buffer | null => packageFile(entry, path);
+
+const releases = new WeakMap<PreinstalledDeclaration, InstalledRelease>();
+/**
+ * A listed package as an installation's package (`InstalledRelease`), read from the application's folder with the readers above: its
+ * Manifest from the list, its bodies, words and icons, and its code files' digests once something asks for them. Nothing is copied.
+ */
+export function preinstalledRelease(entry: PreinstalledDeclaration): InstalledRelease {
+  const known = releases.get(entry);
+  if (known) return known;
+  const directory = preinstalledDirectory(entry), { manifest } = entry;
+  const sha256 = (path: string) => createHash('sha256').update(readFileSync(join(directory, path))).digest('hex');
+  let entrySha256: string | undefined, clientSha256: string | null | undefined, publishedAt: string | undefined;
+  const code = declaresOnly(manifest) ? undefined : {
+    get entrySha256() { return entrySha256 ??= sha256(PLUGIN_PACKAGE_FILES.entry); },
+    get clientSha256() {
+      if (clientSha256 === undefined) clientSha256 = preinstalledHasClient(entry) ? sha256(PLUGIN_PACKAGE_FILES.client) : null;
+      return clientSha256 ?? undefined;
+    },
+  };
+  let bodies: ReturnType<typeof preinstalledPackagedBodies> | undefined;
+  const read = () => bodies ??= preinstalledPackagedBodies(entry);
+  const packaged: InstalledRelease['packaged'] = {
+    manifest,
+    ...(code ? { code } : {}),
+    get agentBodies() { return read().agentBodies; },
+    get agentSkillBodies() { return read().agentSkillBodies; },
+    get promptBodies() { return read().promptBodies; },
+    localePacks: preinstalledLocalePacks(entry),
+    ...(entry.icon_data_uris ? { iconDataUris: entry.icon_data_uris } : {}),
+  };
+  const release: InstalledRelease = {
+    pluginId: entry.plugin_uuid, digest: entry.package_digest, directory, packaged,
+    get publishedAt() { return publishedAt ??= statSync(directory).mtime.toISOString(); },
+  };
+  releases.set(entry, release);
+  return release;
 }

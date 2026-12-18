@@ -12261,6 +12261,7 @@
     "workbench.plugin-package.error.content-only": "書き出せるのは実行コードを含まないコンテンツパッケージだけです。",
     "workbench.plugin-package.error.export-failed": "保存済みのパッケージを読み込めないか、インストール時と内容が異なるため、書き出せません。",
     "workbench.plugin-package.error.missing": "インストール時に保存したパッケージが見つかりません。",
+    "workbench.plugin-package.error.withdrawn": "このプラグインはアプリに含まれなくなりました。データは保持されています。",
     "workbench.plugin-page.error.access": "このプラグインのページには、現在この操作を行う権限がありません。ページを開き直してください。",
     "workbench.plugin-page.error.changed": "プラグインのページが変更されました。再読み込みしてからもう一度お試しください。",
     "workbench.plugin-page.error.choose-files": "コピーまたはドラッグして取り出すファイルを選んでください。",

@@ -13278,6 +13278,7 @@
     "workbench.plugin-package.error.content-only": "Only content packages without executable code can be exported.",
     "workbench.plugin-package.error.export-failed": "The saved package can’t be exported. It’s unreadable or differs from the one you installed.",
     "workbench.plugin-package.error.missing": "The package saved at installation is missing.",
+    "workbench.plugin-package.error.withdrawn": "This plugin no longer comes with the app. Its data is kept.",
     "workbench.plugin-page.error.access": "This plugin page can’t perform that action right now. Reopen the page.",
     "workbench.plugin-page.error.changed": "The plugin page has changed. Refresh it and try again.",
     "workbench.plugin-page.error.choose-files": "Select the files you want to copy or drag out.",

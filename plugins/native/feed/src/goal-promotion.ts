@@ -131,7 +131,7 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input
 export function feedGoalsThroughDirectory(directory: PluginActionDirectory): FeedGoalPromotionGoals {
   const refs = async (): Promise<GoalPromotionRefs> => {
     const found = findGoalPromotionProvider(await directory.discover());
-    if (!found) throw new ActionError("actions.connection_required", "No goal promotion provider is available in the project", { text_key: "feed.error.goals-unavailable" });
+    if (!found) throw new ActionError("actions.plugin_unavailable", "No goal promotion provider is available in the project", { text_key: "feed.error.goals-unavailable" });
     return found;
   };
   return {

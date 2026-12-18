@@ -1,5 +1,6 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import { projectFrameContent } from "./fixtures/project-frame-content.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
@@ -101,7 +102,11 @@ test("every local address a seeded workbench links to is the workbench, leads in
     if (!/text\/html/.test(type)) return [];
     const page = /<!doctype html>/i.test(body.slice(0, 2000)) || /<html[\s>]/i.test(body.slice(0, 2000));
     if (!page) return [];
-    if (isWorkbench(body) || exceptionOf(landed)) return localLinks(body, landed, origin);
+    if (isWorkbench(body) || exceptionOf(landed)) {
+      const project = /^(\/projects\/[^/]+)\/(?:goals\/[^/?]+)?$/u.exec(landed)?.[1];
+      const frames = project && isWorkbench(body) ? await projectFrameContent(origin, project, body) : "";
+      return localLinks(body + frames, landed, origin);
+    }
     violations.push(`${address}${landed === address ? "" : ` → ${landed}`} (${response.status}) is a page of its own`);
     return [];
   };

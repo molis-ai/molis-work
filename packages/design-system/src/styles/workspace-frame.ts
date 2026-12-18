@@ -15,7 +15,7 @@ export const WORKSPACE_FRAME_STYLES = `
   }
   .mw-text-dir .mw-text-dir__row { gap: 6px; min-height: 26px; &[data-live] { color: var(--ink-soft); } &:is(:hover, :focus-visible, [aria-current]) { color: var(--ink); } }
   .mw-text-dir .mw-text-dir__group { gap: 7px; min-height: 28px; font-weight: var(--weight-title, 600); svg { flex: none; width: 14px; height: 14px; color: var(--group); } }
-  .mw-text-dir .mw-text-dir__row > small { flex: none; color: var(--muted); font-size: 11.5px; font-weight: 400; &[data-news] { color: var(--accent); } }
+  .mw-text-dir .mw-text-dir__row > small { flex: none; color: var(--muted); font-size: 12px; font-weight: 400; &[data-news] { color: var(--accent); } }
   .mw-text-dir__line { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; > .mw-text-dir__row { flex: 1 1 auto; min-width: 0; } }
   .mw-text-dir .mw-text-dir__key {
     flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
@@ -54,7 +54,7 @@ export const WORKSPACE_FRAME_STYLES = `
     &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
     &[data-dot]::after { content: ""; position: absolute; inset-inline-end: 1px; top: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--page); }
     &[data-dot="wait"]::after { background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
-    &[data-badge]::after { content: attr(data-badge); position: absolute; inset-inline-end: -3px; top: -3px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 0 0 2px var(--page); font-size: 10px; font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
+    &[data-badge]::after { content: attr(data-badge); position: absolute; inset-inline-end: -3px; top: -3px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 0 0 2px var(--page); font-size: 11px; font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }
     &[data-badge-tone="wait"]::after { background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); color: #1d1400; }
     &[hidden] { display: none; }
   }

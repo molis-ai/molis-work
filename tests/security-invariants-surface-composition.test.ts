@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineSubjectContextAction, type ActionDefinition, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, defineSubjectContextAction, type ActionCallContext, type ActionDefinition, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { definePresentationValuesAction, type PresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SurfaceCompositionService, type SurfaceComposePorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
@@ -195,4 +196,18 @@ test("IUI-02 refuses a changed reader after its fallback read is already in flig
   current = { ...exact };
   held.resolve({ subject: note(0), title: "Old title", revision: "r1", content: "Old body", next_cursor: null, truncated: false });
   await assert.rejects(compose, { code: "actions.provider_changed" });
+});
+
+test("S-surface-composition what a surface can be composed from is listed for the person alone, and whole or not at all", { timeout: 120_000 }, async t => {
+  const h = await openTestHome(t), project = await h.createProject("Candidates"), client = h.host.actionClient(project.reference);
+  // The person as the Host itself grants them, so a permission the Host forgot to give over `system.surfaces` shows here.
+  const person = await h.host.localPersonContext(project.reference);
+  const list = (caller: ActionCallContext) => client.invoke(caller, surfaceCompositionActions.candidates, {});
+  const { candidates } = await list(person);
+  const named = new Set(["kind", "title", "description", "provider", "ref", "provider_id", "consequence", "effect", "subject_kinds", "needs_input", "skill", "when_to_use", "applies_to"]);
+  assert.ok(candidates.length);
+  assert.deepEqual(candidates.flatMap(row => Object.keys(row)).filter(key => !named.has(key)), [], "no input schema, Skill body or connection travels with a row");
+  for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) await assert.rejects(list({ ...person, audience }), { name: "ActionError" }, audience);
+  // Without the Skill catalog the answer would be short without saying so.
+  await assert.rejects(list({ ...person, permissions: person.permissions.filter(permission => permission !== SKILLS_READ_PERMISSION) }), { code: "actions.forbidden" });
 });

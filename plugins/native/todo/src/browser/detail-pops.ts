@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateOf, monthDay, STATUS_RINGS, todayOf, weekday } from "./detail-head.js";
 import { isoDay, make, pad } from "./dom.js";
 import type { ListPayload, TodoPage } from "./types.js";
@@ -198,7 +199,7 @@ export function installPops(page: TodoPage): void {
     place();
   };
   const loadChoices = (cursor?: string) => {
-    void readPool(page.host.scope.signal, cursor).catch(error => { if (!page.host.scope.signal.aborted) page.detailFailure(error); });
+    void readPool(page.host.scope.signal, cursor).catch(error => { if (!page.host.scope.signal.aborted && !isAbort(error)) page.detailFailure(error); });
   };
   page.refreshLinkPool = async signal => { if (open?.name === "link") await readPool(signal); };
 
@@ -207,7 +208,7 @@ export function installPops(page: TodoPage): void {
     const again = open?.anchor === anchor;
     page.closePop();
     if (again || !state.selected) return;
-    const pop = page.$(`[data-todo-pop="${name in DATE_NAMES ? "date" : name}"]`);
+    const pop = page.$(`[data-todo-pop="${CSS.escape(name in DATE_NAMES ? "date" : name)}"]`);
     if (name in DATE_NAMES) {
       const at = civil(dateOf(page, name).date || todayOf(page));
       month = { year: at.getFullYear(), month: at.getMonth() };
@@ -293,6 +294,8 @@ export function installPops(page: TodoPage): void {
     return true;
   };
 
+  const signal = page.host?.scope?.signal;
+  const listenerOptions = signal ? { signal } : undefined;
   timeInput.addEventListener("change", () => {
     if (!open || !(open.name in DATE_NAMES)) return;
     const { date, time } = dateOf(page, open.name), typed = timeInput.value.trim() ? clock(timeInput.value) : "";
@@ -302,27 +305,27 @@ export function installPops(page: TodoPage): void {
     }
     write(open.name, typed ? date || todayOf(page) : date, typed);
     paintDate(open.name);
-  });
+  }, listenerOptions);
   timeInput.addEventListener("keydown", (event) => { if (event.key === "Enter") {
     event.preventDefault();
     timeInput.blur();
     page.closePop(true);
-  } });
+  } }, listenerOptions);
   linkSearch.addEventListener("input", () => {
     state.linkPool = [];
     nextLinkPage = null;
     page.$("[data-todo-link-list]").replaceChildren();
     loadChoices();
-  });
+  }, listenerOptions);
   host.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || !open) return;
     event.stopPropagation();
     page.closePop(true);
-  });
+  }, listenerOptions);
   // Focus that leaves the popover for somewhere else on the page closes it (Tab past its last control).
   host.addEventListener("focusin", (event) => {
     if (open && event.target instanceof Node && !open.pop.contains(event.target) && !open.anchor.contains(event.target)) page.closePop();
-  });
-  page.$("[data-todo-scroll]").addEventListener("scroll", place, { passive: true });
-  window.addEventListener("resize", place);
+  }, listenerOptions);
+  page.$("[data-todo-scroll]").addEventListener("scroll", place, signal ? { passive: true, signal } : { passive: true });
+  window.addEventListener("resize", place, listenerOptions);
 }

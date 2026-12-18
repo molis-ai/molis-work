@@ -1,6 +1,6 @@
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { BRIEF_KIND, WORK_BRIEF_VIEW_ID } from "../identity.js";
-import { failureOf } from "./page.js";
 import type { BriefPage, BriefVersionHead, BriefView } from "./types.js";
 
 /** Replace the open history window, or append the next page the person asked for. */
@@ -32,7 +32,7 @@ export async function loadHead(page: BriefPage, options: { quiet?: boolean; fini
     try { return await page.call<BriefView>("work-brief.briefs.get", input); }
     finally { if (options.signal && current() && (state.editing || state.busy)) await page.whenIdle(signal); }
   };
-  if (!options.quiet) { state.loading = true; page.render(); }
+  if (!options.quiet) { state.error = null; state.loading = true; page.render(); }
   try {
     const head = await read(state.briefId ? { brief_id: state.briefId } : {});
     if (!current()) return false;
@@ -45,7 +45,7 @@ export async function loadHead(page: BriefPage, options: { quiet?: boolean; fini
       return was && proposal.conflicts.some(conflict => conflict.claim_id === id && conflict.mine === was.mine && conflict.theirs === was.theirs);
     })) : {};
     state.head = head;
-    state.error = "";
+    state.error = null;
     state.loading = false;
     page.render();
     if (!head.brief || !head.version) return Boolean(head.brief || !state.briefId);
@@ -60,7 +60,7 @@ export async function loadHead(page: BriefPage, options: { quiet?: boolean; fini
     if (options.signal && old?.version) {
       let updated: BriefView | null;
       try { updated = await read({ brief_id, version: old.version.version }); }
-      catch (error) { if (failureOf(error).code !== "work_brief.not_found") throw error; updated = null; }
+      catch (error) { if (codeOf(error) !== "work_brief.not_found") throw error; updated = null; }
       if (!current()) return false;
       if (state.old === old) { state.old = updated; page.render(); }
     }
@@ -69,10 +69,11 @@ export async function loadHead(page: BriefPage, options: { quiet?: boolean; fini
   } catch (error) {
     if (!current()) return false;
     state.loading = false;
+    if (isAbort(error)) { page.render(); return false; }
     // A failed reread after a write must offer a retry before enabling the old controls.
     if (state.head && options.quiet && !(options.finishWrite && state.busy)) return false;
     if (options.finishWrite) state.busy = "";
-    state.error = error instanceof Error && error.message ? error.message : globalThis.t.text("work-brief.error.failed");
+    state.error = error;
     page.render();
     return false;
   }

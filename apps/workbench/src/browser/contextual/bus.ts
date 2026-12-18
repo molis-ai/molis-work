@@ -29,15 +29,20 @@ export function createBus(api: ContextApi, bar: Bar, landing: Landing, error: Sh
      (docs/design/whole-product, `.quiet`). It starts with the first words written in a page and lasts while that page keeps the
      focus, pauses included; the focus going anywhere else, another pane's page too, ends it. */
   let writingIn: Element | null = null;
+  const endWriting = () => {
+    if (!writingIn) return;
+    writingIn = null;
+    document.body.removeAttribute("data-writing");
+  };
   const quiet = () => {
     const at = document.activeElement;
     const page = at?.tagName === "IFRAME" && at.closest("[data-plugin-stage]") ? at : null;
-    if (page !== writingIn) {
-      writingIn = null;
-      document.body.removeAttribute("data-writing");
-    }
+    const editing = current?.focus.activity === "editing" && current.focus.place === "main";
     const from = current?.source.element;
-    if (page && !writingIn && current?.focus.activity === "editing" && current.focus.place === "main" && from?.contains(page)) {
+    if (!page || page !== writingIn || !editing || !from?.contains(page)) {
+      endWriting();
+    }
+    if (page && !writingIn && editing && from?.contains(page)) {
       writingIn = page;
       document.body.setAttribute("data-writing", "");
     }
@@ -45,6 +50,14 @@ export function createBus(api: ContextApi, bar: Bar, landing: Landing, error: Sh
   document.addEventListener("focusin", quiet);
   // Leaving for something that takes no focus (a blank part of the frame) moves the focus to the page's body: no focusin says so.
   document.addEventListener("focusout", () => setTimeout(quiet));
+  window.addEventListener("blur", () => {
+    // Entering a same-page iframe fires `blur` on the top window while `document.hasFocus()` remains true; leaving the window drops it.
+    if (typeof document.hasFocus === "function" && document.hasFocus()) quiet();
+    else endWriting();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) endWriting();
+  });
 
   function clear() {
     const leaving = current;

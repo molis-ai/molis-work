@@ -1,4 +1,3 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionReachesAudience, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
@@ -26,8 +25,7 @@ export interface AuthorizationManagementPorts {
   readonly contextProject: string | null;
 }
 
-const refused = () => uiText.text("workbench.authorization.error.personal");
-const door = webEntryDoor<AuthorizationManagementPorts>("agent:authorizations", refused);
+const door = webEntryDoor<AuthorizationManagementPorts>("agent:authorizations");
 const action = agentAuthorizationActions;
 const missing = () => new ActionError("actions.missing", "Grant not found", { text_key: "workbench.authorization.error.missing" });
 const canManage = (ports: AuthorizationManagementPorts, id: string | null) => id === null || ports.projects.has(id);

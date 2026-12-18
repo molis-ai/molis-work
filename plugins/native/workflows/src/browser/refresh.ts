@@ -24,8 +24,9 @@ export function wireRefresh(page: WorkflowsPage) {
     return settle(page);
   });
   if (off) page.host.scope.own(off);
-  page.pop.addEventListener("toggle", () => { void settle(page); });
-  page.dlg.addEventListener("close", () => { void settle(page); });
+  const { signal } = page.host.scope;
+  page.pop.addEventListener("toggle", () => { void settle(page); }, { signal });
+  page.dlg.addEventListener("close", () => { void settle(page); }, { signal });
 }
 
 const merged = (previous: RefreshWant | null, next: RefreshWant): RefreshWant => !previous ? next

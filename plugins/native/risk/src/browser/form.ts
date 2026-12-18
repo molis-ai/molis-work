@@ -10,19 +10,15 @@ export const blankDraft = (): RiskDraft => ({ title: "", statement: "", impact: 
 export const draftOf = (risk: RiskRecord): RiskDraft => ({ title: risk.title, statement: risk.statement, impact: risk.impact, likelihood: risk.likelihood,
   treatment: risk.treatment, owner_name: risk.owner_name ?? "" });
 
-/** The draft being written, kept across renders (a re-render would otherwise drop what the person typed). */
-let draft: RiskDraft = blankDraft();
-export const currentDraft = () => draft;
-export const setDraft = (next: RiskDraft) => { draft = next; };
-
-/** Reads the form's fields into the draft; the level choices are kept as they are pressed. */
-export function readDraft(form: HTMLFormElement): RiskDraft {
+/** Reads the form's fields into this page's draft; the level choices are kept as they are pressed. */
+export function readDraft(page: RiskPage, form: HTMLFormElement): RiskDraft {
   const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null)?.value ?? "";
-  draft = { ...draft, title: value("title"), statement: value("statement"), treatment: value("treatment"), owner_name: value("owner_name") };
-  return draft;
+  page.draft = { ...page.draft, title: value("title"), statement: value("statement"), treatment: value("treatment"), owner_name: value("owner_name") };
+  return page.draft;
 }
 
 export function renderDraftForm(page: RiskPage, mode: "new" | "edit"): string {
+  const { draft } = page;
   const level = (axis: "impact" | "likelihood") => `<div class="mw-field" data-slot="field"><span class="mw-field__label">${esc(axisLabel(axis))}</span>${
     choices(axisLabel(axis), `draft-${axis}`, LEVELS.map(value => ({ value, label: levelLabel(value) })), draft[axis])}</div>`;
   const body = `<form class="rk-form" data-rk-form="${mode}" novalidate>

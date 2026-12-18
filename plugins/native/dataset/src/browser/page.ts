@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import { datasetRequest } from "./request.js";
 import type { DatasetHost, DatasetPage, DatasetState, Elements, Scope } from "./types.js";
@@ -50,7 +51,7 @@ export function createPage(host: DatasetHost, scope: Scope, bench: HTMLElement):
     host, scope, readText, el, s: initialState(), request: datasetRequest(host, scope), api: "/datasets",
     showFailure(error, fallback = readText("dataset.error.request"), steps, reply) {
       const note = el.workspace.hidden ? el.openError : el.note;
-      if (!scope.alive || !note) return;
+      if (!scope.alive || isAbort(error) || !note) return;
       note.hidden = false;
       molisWorkRequest.show(note, error, fallback, steps);
       if (reply !== undefined) {

@@ -44,7 +44,7 @@ export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, 
  */
 export function scheduledTaskRunner(agents: PluginAgentClient | undefined): ScheduledTaskRunner {
   return { run: async task => {
-    if (!agents) throw new ActionError("actions.connection_required", "Background agent service is not connected", { text_key: "common.error.unavailable" });
+    if (!agents) throw new ActionError("actions.unavailable", "Background agent service is not connected", { text_key: "common.error.unavailable" });
     const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task),
       report_action: scheduleRoundReport.capability_id });
     if (result.phase !== "completed") return result;

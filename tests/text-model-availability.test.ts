@@ -29,8 +29,8 @@ test("no text model asks for one; model settings that cannot be read say so with
   assert.deepEqual(textModelAvailability(model),
     { available: false, ...NO_MODEL }, "nothing set up: the shared words, which a plugin passing it on may name too");
   assert.deepEqual(textModelAvailability(model, "继续对话"), { available: false, ...NO_MODEL,
-    text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { page: "模型设置", purpose: "继续对话" } },
-    "a caller adds only what it was for");
+    text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { purpose: "继续对话" } },
+    "a caller adds only what it was for, without baking the settings page name at raise time");
 
   // A catalog this Host did not write: the model settings are there but cannot be read.
   await mkdir(join(home, "projects"), { recursive: true });
@@ -63,5 +63,16 @@ test("a platform caller's reason names the model settings page exactly as the se
     assert.deepEqual([answer("使用写作助手").error, answer("使用写作助手").recovery], [`请先在「${label}」里连接文字模型，再使用写作助手`, "open_model_settings"]);
     // Without a purpose it is the shared sentence a plugin may pass on, with the same step.
     assert.deepEqual([answer().error, answer().recovery], [pageText("zh")("common.error.model-required"), "open_model_settings"]);
+    // Decision 97: raising inside `zh` never bakes the Chinese page label into `text_args`; exiting in `en`/`ja` fills the viewer's locale.
+    const state = textModelAvailability(() => null, "drafting");
+    assert.equal(state.available, false);
+    assert.equal("page" in (state.text_args ?? {}), false, "page name is not baked at raise time");
+    const error = actionErrorFromAvailability(state as Extract<typeof state, { available: false }>);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const expectedPage = pageText(locale)(labelKey);
+      const rendered = localizeActionErrorResponse(error, locale).body.error;
+      assert.ok(rendered.includes(expectedPage), `${locale}: expected "${rendered}" to contain "${expectedPage}"`);
+      if (locale !== "zh") assert.equal(rendered.includes("模型设置"), false, `${locale} must not leak raise-time zh label`);
+    }
   });
 });

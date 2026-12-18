@@ -332,7 +332,7 @@ export async function assistantNotices(ports: AssistantHttpPorts, surface: strin
 
 /** What the panel's route hands its writes for one request (B9): the Assistant's ports with the page's project, and the page's language. */
 interface AssistantPageEntry { readonly ports: AssistantHttpPorts & { projectRef?: LocalHostProjectReference }; readonly language: () => { reply_locale?: WebLocale }; readonly page: ReturnType<typeof pluginPageRequest> }
-const door = webEntryDoor<AssistantPageEntry>("assistant:panel", () => uiText.text("workbench.assistant-http.entry-refused"));
+const door = webEntryDoor<AssistantPageEntry>("assistant:panel");
 /** The panel's fields as their owner reads them: the owner checks each one, the action's schema bounds only the envelope. */
 const pageBody = <T>(body: Readonly<Record<string, unknown>>): T => body as unknown as T;
 const pageId = { type: "string", minLength: 1, maxLength: 200 } as const, body = { type: "object", additionalProperties: true } as const;

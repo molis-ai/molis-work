@@ -8,7 +8,6 @@ import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/moli
 
 import {
   SCHEDULE_ACTIONS,
-  SCHEDULE_CLIENT_FACTORY_SCRIPT,
   SCHEDULE_PLUGIN_ID,
   SCHEDULE_DATABASE,
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
@@ -31,8 +30,7 @@ import {
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { directScheduleActions } from "./schedule-direct-actions.js";
 import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
-import { scheduleHost } from "./fixtures/schedule-host.js";
-import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
+import { mountScheduleClient } from "./fixtures/schedule-host.js";
 
 /** A bare library with the Scheduler's tables and Schedule's declared ones, as the platform makes them when a project opens with Schedule. */
 function scheduleDatabase() {
@@ -453,11 +451,10 @@ test("12-06 §5.1 C-08 Schedule browser delete requires danger host.confirm with
     };
     return node;
   };
-  const workbench = makeNode(), list = makeNode();
+  const workbench = makeNode();
   const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, storage: Object.getOwnPropertyDescriptor(globalThis, "sessionStorage") };
   Object.assign(globalThis, { document: {
-    querySelector: (selector: string) => selector === "[data-schedule-workbench]" ? workbench : selector === "[data-schedule-list]" ? list : null,
-    addEventListener() {}, createElement: () => ({ innerHTML: "", content: { querySelector: () => null } }),
+    addEventListener() {}, createElement: () => ({ ...makeNode(), innerHTML: "", childNodes: [] }),
   } });
   Object.defineProperty(globalThis, "sessionStorage", { value: { getItem: () => null, removeItem() {} }, configurable: true, writable: true });
   const requests: Array<{ url: string; method?: string }> = [];
@@ -468,14 +465,11 @@ test("12-06 §5.1 C-08 Schedule browser delete requires danger host.confirm with
     requests.push({ url: String(url), method: init?.method });
     return new Response(JSON.stringify({ deleted: true }), { status: 200, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
-  const restoreText = installPageClientText("zh", chinesePagePacks("schedule"));
   try {
-    const factory = Function(`return (${SCHEDULE_CLIENT_FACTORY_SCRIPT})`)() as (host: unknown) => void;
-    factory(scheduleHost({
-      confirm: async (options: unknown) => { confirms.push(options); return confirmAnswer; },
+    mountScheduleClient(workbench, {
+      confirm: async (options: unknown) => { confirms.push(structuredClone(options)); return confirmAnswer; },
       showToast: (...args: unknown[]) => { toasts.push(args); },
-      view: { readDocument: async () => '<section><div data-schedule-list></div><div data-schedule-stage-workspace></div></section>' },
-    }));
+    });
     const button = makeNode({ scheduleTaskDelete: "sct_del_1" });
     const click = async () => {
       for (const listener of workbench.listeners.click ?? []) {
@@ -506,7 +500,6 @@ test("12-06 §5.1 C-08 Schedule browser delete requires danger host.confirm with
     assert.equal(deleted.method, "POST");
     assert.ok(!toasts.some(call => typeof call[1] === "object" && call[1] !== null && "undo" in call[1]), "irreversible delete never uses toast undo");
   } finally {
-    restoreText();
     globalThis.fetch = saved.fetch;
     Object.assign(globalThis, { document: saved.document });
     if (saved.storage) Object.defineProperty(globalThis, "sessionStorage", saved.storage); else delete (globalThis as { sessionStorage?: unknown }).sessionStorage;

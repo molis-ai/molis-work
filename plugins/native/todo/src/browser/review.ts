@@ -19,7 +19,7 @@ export function installReview(page: TodoPage): void {
     }
     for (const batch of state.batches) el.reviewEl.append(renderBatchSection(page, batch));
     if (state.focusBatch) {
-      const target = el.reviewEl.querySelector<HTMLElement>(`[data-todo-batch-review="${state.focusBatch}"]`);
+      const target = el.reviewEl.querySelector<HTMLElement>(`[data-todo-batch-review="${CSS.escape(state.focusBatch)}"]`);
       if (target) { target.scrollIntoView({ block: "start" }); arrive(target); }
       state.focusBatch = "";
     }

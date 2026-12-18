@@ -7,7 +7,7 @@ import test from "node:test";
 import { formatMessage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, MolisWorkLocalHost, registeredBuiltinText } from "@molis-ai/molis-work-app-local-host";
-import { feedItemActions, feedManifest, feedQueryActions, promoteFeedItemToGoal, type FeedGoalPromotionGoals } from "@molis-ai/molis-work-plugin-feed";
+import { createFeedItemHandlers, feedGoalsThroughDirectory, feedItemActions, feedManifest, feedQueryActions, promoteFeedItemToGoal, type FeedGoalPromotionGoals } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";
 import { PROJECT, afterGoalsCall, fixture, withFeedText } from "./fixtures/feed-goal-promotion.js";
@@ -317,4 +317,30 @@ test("promotion walks the keys of the item's revision past every Goal that can n
     await withFeedText("zh", () => promoteFeedItemToGoal({ ...ports, goals: live }, { projectId: PROJECT, routePrefix: "", itemId: reused.item_id }));
     assert.deepEqual(seen, [`feed-promote-${reused.item_id}-r${reused.revision}`]);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("Feed unavailable goal promotion uses actions.plugin_unavailable without connector reconnect recovery", async () => {
+  const goals = feedGoalsThroughDirectory({
+    discover: async () => [],
+    invoke: async () => assert.fail("must not invoke when no provider is available"),
+    check: async () => assert.fail("must not check"),
+  });
+  await assert.rejects(
+    () => goals.active("goal-1"),
+    (error: unknown) => {
+      assert.equal((error as { code?: string }).code, "actions.plugin_unavailable");
+      assert.equal((error as { text_key?: string }).text_key, "feed.error.goals-unavailable");
+      assert.equal((error as { recovery?: string }).recovery, undefined, "non-connector refusal must not offer reconnect");
+      return true;
+    },
+  );
+  const handlers = createFeedItemHandlers({} as never, PROJECT, { inboxActive: () => false });
+  const promoteBinding = handlers.find((binding) => binding.capability_id === feedItemActions.promote.capability_id);
+  const availability = promoteBinding?.availability?.({} as never);
+  assert.deepEqual(availability, {
+    available: false,
+    code: "actions.plugin_unavailable",
+    reason: "Goal promotion is unavailable in the project",
+    text_key: "feed.error.goals-unavailable",
+  });
 });

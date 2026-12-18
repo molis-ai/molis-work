@@ -10,8 +10,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_CATALOG, stageDataAction, renderStagePage } from "@molis-ai/molis-work-app-workbench";
-import { scheduleActions, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import { BUILTIN_PLUGIN_CATALOG, stageOpeningView, stageDataAction, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { scheduleFirstPaint } from "./fixtures/schedule-host.js";
+import { scheduleActions, scheduleManifest, type ScheduleListPage } from "@molis-ai/molis-work-plugin-schedule";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -60,8 +61,22 @@ test("RAC-2500 Schedule's stage-opening view names its own task list, and the wo
   assert.equal(manifestProblems(scheduleManifest), "");
   assert.equal(stageDataAction(scheduleManifest), scheduleManifest.actions!.find(action => action.capability_id === scheduleActions.list.capability_id));
   assert.equal(stageDataAction(scheduleManifest)?.capability_id, "schedule.tasks.list");
-  const declaring = BUILTIN_PLUGIN_CATALOG.filter(entry => stageDataAction(entry.manifest)).map(entry => entry.manifest.plugin_uuid);
-  assert.deepEqual(declaring.sort(), ["feed", "goals", "inbox", "schedule"].map(builtinPluginUuid).sort(), "each owner declares its own stage read");
+});
+
+test("RAC-2500 each stage read resolves to the owner's declared user query", () => {
+  for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
+    const name = stageOpeningView(manifest)?.stage_data?.action;
+    const read = stageDataAction(manifest);
+    if (!name) {
+      assert.equal(read, undefined, manifest.plugin_uuid);
+      continue;
+    }
+    assert.ok(read && manifest.actions?.includes(read), manifest.plugin_uuid);
+    assert.equal(read.capability_id, name);
+    assert.equal(read.operation, "query");
+    assert.equal(read.action.effect, "read");
+    assert.ok(read.action.audiences.includes("user"));
+  }
 });
 
 /** A binder that records the action each stage read is bound for, and answers through `answer`. */
@@ -95,22 +110,30 @@ async function servedHome(t: TestContext, options: NonNullable<ConstructorParame
   return { host, scheduled, bare, actions, base, web };
 }
 
+async function schedulePage(response: Response) {
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  const { page: { data } } = await response.json() as { page: { data: ScheduleListPage } };
+  return { titles: data.tasks.map(task => task.title).sort(), body: scheduleFirstPaint(data) };
+}
+
 test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage from its own read; a plugin the project does not show, or one without a stage read, has no redraw", { timeout: 60_000 }, async t => {
   const { scheduled, bare, actions, base } = await servedHome(t);
   await actions.invoke(scheduleActions.createTask, { title: "Morning digest", instructions: "Read the news", time: "08:00" });
 
-  // RAC-2501: the page's Schedule stage carries the task its own read lists.
+  // RAC-2501: loading the shell carries no task data. The first visible page reads it once.
   const page = await fetch(`${base(scheduled.project_id)}/`);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Morning digest/);
+  assert.doesNotMatch(await page.text(), /Morning digest/);
+  const initial = await schedulePage(await fetch(`${base(scheduled.project_id)}/api/stage/${builtinPluginUuid("schedule")}`));
+  assert.deepEqual(initial.titles, ["Morning digest"]);
+  assert.match(initial.body, /Morning digest/);
 
   // RAC-2502: the stage is drawn again in place, from a fresh read: a task made after the page shows up in the redraw.
   await actions.invoke(scheduleActions.createTask, { title: "Evening review", instructions: "Close the day", time: "20:00" });
   const redraw = await fetch(`${base(scheduled.project_id)}/api/stage/${builtinPluginUuid("schedule")}`);
-  assert.equal(redraw.status, 200);
-  assert.equal(redraw.headers.get("cache-control"), "no-store");
-  const html = await redraw.text();
-  assert.match(html, /data-schedule-workbench/);
+  const { titles, body: html } = await schedulePage(redraw);
+  assert.deepEqual(titles, ["Evening review", "Morning digest"]);
   assert.match(html, /Morning digest/);
   assert.match(html, /Evening review/);
 
@@ -140,11 +163,15 @@ test("RAC-2505 the page and redraw keep the person, owner references, read-only 
       return client.invoke(context, action, input);
     } };
   });
-  for (const path of ["/", `/api/stage/${builtinPluginUuid("schedule")}`]) {
+  const shell = await fetch(base(scheduled.project_id) + "/");
+  assert.equal(shell.status, 200);
+  await shell.body?.cancel();
+  assert.equal(callers.length, 0, "no background stage read for a hidden page");
+  for (const path of [`/api/stage/${builtinPluginUuid("schedule")}`, `/api/stage/${builtinPluginUuid("schedule")}?page_size=52`]) {
     callers.length = 0;
     const response = await fetch(base(scheduled.project_id) + path);
     assert.equal(response.status, 200, path);
-    assert.match(await response.text(), /Morning digest/, path);
+    assert.match((await schedulePage(response)).body, /Morning digest/, path);
     assert.equal(callers.length, 1, `${path}: the stage read is called once`);
     const [caller] = callers;
     assert.deepEqual([caller!.actor_id, caller!.audience, caller!.project_id], [LOCAL_PERSON_ACTOR_ID, "user", scheduled.project_id], path);
@@ -183,8 +210,11 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   });
   const page = await fetch(base(scheduled.project_id) + "/");
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Unrelated stage/);
-  assert.equal(calls.filter(id => id === scheduleActions.list.capability_id).length, 1, "the whole page still reads the actual shown stage");
+  assert.doesNotMatch(await page.text(), /Unrelated stage/);
+  assert.equal(calls.filter(id => id === scheduleActions.list.capability_id).length, 0, "the hidden stage is not read");
+  const visible = await schedulePage(await fetch(base(scheduled.project_id) + "/api/stage/" + builtinPluginUuid("schedule")));
+  assert.match(visible.body, /Unrelated stage/);
+  assert.equal(calls.filter(id => id === scheduleActions.list.capability_id).length, 1, "reading the visible stage calls its owner");
   const reference = molisWorkHostProjectReference({ databasePath: scheduled.database_path, projectId: scheduled.project_id });
   await host.actionClient(reference).invoke({ actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["goals:read", "goals:write"] },
     goalsActions.create, { goal_id: "FRAGMENT", title: "Actual Goal owner", outcome: "Read current owner facts", idempotency_key: "fragment-goal" });

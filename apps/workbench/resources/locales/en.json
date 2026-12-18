@@ -822,6 +822,8 @@
     "workbench.capability-library.system-skills--skills-sources-read.description": "Read fields and source by ref when copying, or fetch the latest source for a personal skill by skill_id and reapply its original placeholder substitutions. Save nothing.",
     "workbench.capability-library.system-skills--skills-trials-run.title": "Try a skill",
     "workbench.capability-library.system-skills--skills-trials-run.description": "Test with a known answer at each applicable assistant or plugin entry. Compare the draft with the active or copied original and the accepted result. Report matches, differences or uncertainty. Use text models only, no tools or writes. Keep trials separate from real work. If unavailable, point to model settings.",
+    "workbench.capability-library.system-surfaces--surfaces-candidates.title": "List what a surface can use",
+    "workbench.capability-library.system-surfaces--surfaces-candidates.description": "List the actions, connected MCP tools and enabled skills you can use here and an AI may suggest. Nothing runs, and skill instructions aren’t included.",
     "workbench.capability-library.system-surfaces--surfaces-compose.title": "Compose a surface",
     "workbench.capability-library.system-surfaces--surfaces-compose.description": "Determine what to show for the caller, location and object, including presentation, fields and actions. Exclude field values and prepared inputs except original plugin overview excerpts on Home. Do not call a model.",
     "workbench.capability-library.system-surfaces--surfaces-correct.title": "Correct a surface",
@@ -10580,7 +10582,6 @@
     "workbench.native-tray.stopped": "Stopped",
     "workbench.native-tray.stopped-tip": "Molis Work is not running",
     "workbench.agent-review.entry-refused": "Reviews accept only your own actions at the review entry",
-    "workbench.authorization.command-tier-entry-refused": "Only you can read or change the command tier, from Permissions & Allowances or an approval record",
     "workbench.agent-review.checks-label": "Checks before writing",
     "workbench.agent-review.checks-clean": "No new errors",
     "workbench.agent-review.checks-errors": {
@@ -10613,8 +10614,6 @@
         "other": "The check before writing found {n} new errors. Fix them before writing this file:\n{errors}"
       }
     },
-    "workbench.context-onboarding.entry-refused": "The setup journey accepts only your own actions on the first-run page",
-    "workbench.observation.entry-refused": "UI stages are recorded only from reports by the workbench itself",
     "workbench.observation.error.manage-person-only": "Only you can change work record settings or clear records.",
     "workbench.observation.error.lookback-person-only": "Only you can review work records on this device.",
     "workbench.observation.error.assistant-disabled": "The assistant can’t use work records yet. You can allow this in work record settings.",
@@ -10633,7 +10632,6 @@
     "workbench.observation.error.record-missing": "Can’t find this work record.",
     "workbench.observation.error.simulated-evidence": "The assistant can’t use evidence from simulations, demos or replays.",
     "workbench.observation.error.retention-invalid": "Choose a retention period for work records.",
-    "workbench.assistant-http.entry-refused": "The assistant panel accepts only your own actions in the panel",
     "common.child.view-code-not-fetched": "The plugin view’s code could not be fetched from the local service.",
     "common.child.view-entry-missing": "The plugin view’s code has no entry point. Reinstall or update the plugin, then try again.",
     "workbench.call-row.unknown-operation": "Unrecognized action",

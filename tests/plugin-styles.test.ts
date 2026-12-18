@@ -380,10 +380,15 @@ test("91B-0a plugin frames, the workbench and the catalog each get one pair of d
     const targets = controls[1].split(/[(),\s]+/u);
     for (const tag of ["button", "a", "input", "select"]) assert.ok(targets.includes(tag), `${name} keeps ${tag} readable`);
     for (const [, , declarations] of rules) assert.doesNotMatch(declarations, /opacity|pointer-events/u, name);
-    // Decision 63 ①: the workbench steps back when its window is not in front (91B-1); a plugin frame takes it as the resting-state feature.
-    assert.equal(body.includes("[data-window-active="), name === "workbench", name);
+    // Decision 63 ①: both the workbench shell and every plugin frame (via plugin-base) step back when the window is not in front,
+    // while preserving --amber for "your turn" signals.
+    assert.equal(body.includes("[data-window-active="), name === "workbench" || name === "plugin-base", name);
+    if (name === "plugin-base") {
+      assert.ok(body.includes("--rest-accent") && body.includes("--rest-action"), "plugin-base carries two-stage resting-state desaturation");
+    }
   }
   assert.ok(!RESTING_STATE_STYLES.includes("[data-dimmed]"));
+  assert.ok(!RESTING_STATE_STYLES.includes("--amber"), "resting-state rules must preserve --amber strength");
 });
 
 test("Ruling A4 P1-12 opt-in notices, charts, composition, and resting-state style_features serve identical CSS to external & builtin frames while plugin-base stays <82 KB and free of .mw-catalog*", async () => {

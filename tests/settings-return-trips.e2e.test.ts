@@ -22,7 +22,7 @@ import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-
 const SURFACE = builtinPluginUuid("schedule");
 /** Every Schedule document, and Shelf's side view (DRT-25's side cell), keeps the host it was given, so the test can call `host.returns` in it. */
 const CATCH_HOST = `window.molisWorkbenchPluginFactories=new Proxy({}, {
-  set(target,key,value){target[key]=[${JSON.stringify(SURFACE)},${JSON.stringify(SHELF_PLUGIN_ID)}].includes(key)?host=>{window.pageHost=host;return value(host)}:value;return true}
+  set(target,key,value){target[key]=key===${JSON.stringify(SHELF_PLUGIN_ID)}?host=>{window.pageHost=host;return value(host)}:value;return true}
 });`;
 const SHELF_TAB = `plugin:${SHELF_PLUGIN_ID}/side`;
 const CARRY = { draft_key: "composer:task-1", step: "send" };
@@ -53,6 +53,7 @@ async function open(t: TestContext, layout: "single" | "split") {
   const pane = await pluginFrameBrowser(t, browser, SURFACE, undefined, `[data-tab-pane]:nth-of-type(1) iframe[data-plugin-frame=${JSON.stringify(SURFACE)}]`);
   const side = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID, `[data-side-body=${JSON.stringify(SHELF_TAB)}] iframe`);
   const other = await pluginFrameBrowser(t, browser, SURFACE, undefined, `[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame=${JSON.stringify(SURFACE)}]`);
+  browser.observePageClient(SURFACE, "window.pageHost = host;");
   await pluginFrameInitScript(t, browser, CATCH_HOST);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}` }, browser.sessionId));
   await browser.surfaceReady(SURFACE);

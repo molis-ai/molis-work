@@ -84,5 +84,4 @@ export const RISK_STYLES = `
 .rk-result__head .rk-label{margin:0}
 .rk-toasts{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:10;pointer-events:none}
 .rk-toasts>*{pointer-events:auto}
-.rk-toasts>.rk-failure:not(.is-visible){display:none}
 `;

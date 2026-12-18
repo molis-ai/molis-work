@@ -122,7 +122,7 @@ export function installSlides(page: PptPage): void {
   };
 
   page.syncSlideLabel = () => {
-    const button = el.slideList.querySelector(`[data-slide-id="${s.slideKey}"] [data-slide-select]`);
+    const button = el.slideList.querySelector(`[data-slide-id="${CSS.escape(s.slideKey)}"] [data-slide-select]`);
     if (!button) return;
     const index = (s.selected?.slides || []).findIndex((slide) => slide.id === s.slideKey);
     const indexMark = button.querySelector(".ppt-slide-index");

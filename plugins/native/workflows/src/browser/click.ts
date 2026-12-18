@@ -103,5 +103,5 @@ export function wireClicks(page: WorkflowsPage) {
       if (act === "retry-station") { await resumeRun(page, Number(tgt.dataset.index), undefined, { station: true }); return; }
       if (act === "handoff-cancel") { cancelHand(page); return; }
     } catch (error) { page.failure(error); }
-  });
+  }, { signal: page.host.scope.signal });
 }

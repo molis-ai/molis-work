@@ -916,3 +916,170 @@ test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts dan
   assert.deepEqual(statusCalls, [{ risk_id: "r1", status: "closed" }]);
   controller.abort();
 });
+
+test("Risk isolates linkSlots, searchTimer, searchSeq and drafts per mounted instance and uses SDK failure toast", async () => {
+  const makeRecord = (risk_id: string, title: string, linkedId: string) => ({
+    risk: {
+      risk_id, title, statement: "stmt", impact: "high", likelihood: "medium",
+      treatment: "", owner_name: null, status: "open", closed_at: null, revision: 1, created_by: "owner",
+      created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z",
+    },
+    links: [{ subject: { kind: "risk", id: linkedId }, created_at: "2026-10-16T00:00:00.000Z" }],
+    events: [],
+  });
+  class El {
+    innerHTML = ""; textContent = ""; className = ""; value = ""; name = "";
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    children: El[] = [];
+    isConnected = true;
+    form: { dataset: Record<string, string> } | null = null;
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+    hasAttribute(k: string) { return this.attrs.has(k); }
+    removeAttribute(k: string) { this.attrs.delete(k); }
+    append(...nodes: El[]) { this.children.push(...nodes); }
+    appendChild(node: El) { this.children.push(node); return node; }
+    replaceChildren(...nodes: El[]) { this.children = [...nodes]; }
+    insertAdjacentHTML(_pos: string, html: string) { this.innerHTML += html; }
+    remove() { this.isConnected = false; }
+    contains() { return true; }
+    addEventListener() {} removeEventListener() {}
+    matches() { return false; }
+    closest() { return null; }
+    querySelector(sel: string): El | null { return this.bySelector.get(sel) ?? null; }
+    querySelectorAll(sel: string): El[] { return this.allBySelector.get(sel) ?? []; }
+    bySelector = new Map<string, El>();
+    allBySelector = new Map<string, El[]>();
+  }
+  const timers = new Map<number, () => void>();
+  let nextTimer = 1;
+  const fakeSetTimeout = (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; };
+  const fakeClearTimeout = (id?: number) => { if (id !== undefined) timers.delete(id); };
+  const toastCalls: Array<{ target: El; error: unknown; fallback?: string }> = [];
+  const ctx = {
+    format: { date: (v: string) => v },
+    document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new El(), addEventListener() {}, removeEventListener() {} },
+    HTMLElement: El, HTMLInputElement: El, HTMLTextAreaElement: El,
+    CSS: { escape: (s: string) => s },
+    molisWorkRequest: {
+      show() {},
+      toast(target: El, error: unknown, fallback?: string) { toastCalls.push({ target, error, fallback }); },
+    },
+    AbortController, CustomEvent, Event, setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+  };
+  // Load ONE shared module instance and mount TWO Risk pages in parallel.
+  const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: unknown) => void;
+
+  const createInstance = (riskId: string, linkedId: string, failAction?: () => unknown) => {
+    const bodyEl = new El(), rootEl = new El(), slotEl = new El(), foundEl = new El();
+    slotEl.dataset = { kind: "risk", id: linkedId };
+    bodyEl.allBySelector.set("[data-rk-link-slot]", [slotEl]);
+    bodyEl.bySelector.set("[data-rk-found]", foundEl);
+    rootEl.bySelector.set("[data-risk-body]", bodyEl);
+    const bodyListeners = new Map<string, Array<(event: unknown) => void>>();
+    const rootListeners = new Map<string, Array<(event: unknown) => void>>();
+    const ownCleanups: Array<() => void> = [];
+    const controller = new AbortController();
+    const scope = {
+      alive: true, signal: controller.signal,
+      own(fn: () => void) { ownCleanups.push(fn); },
+      listen(target: unknown, name: string, cb: (event: unknown) => void) {
+        const map = target === bodyEl ? bodyListeners : rootListeners;
+        (map.get(name) ?? map.set(name, []).get(name)!).push(cb);
+        return () => {};
+      },
+    };
+    const disposed: string[] = [];
+    const findQueries: string[] = [];
+    const host = {
+      root: rootEl, side: false,
+      mountPluginClient: () => scope,
+      drafts: { read: async () => null, write: async () => true, remove: async () => {} },
+      invokeAction: async (ref: { capability_id: string }, input: Record<string, unknown>) => {
+        if (ref.capability_id === "risk.list") return { items: [], next_cursor: null, owners: [] };
+        if (ref.capability_id === "risk.get") return makeRecord(riskId, riskId, linkedId);
+        if (ref.capability_id === "risk.review.get") return { state: "ok", review: null };
+        if (ref.capability_id === "risk.links.find") {
+          findQueries.push(String(input.query ?? ""));
+          return { items: [{ kind: "risk", id: `hit-${riskId}`, label: `Hit ${riskId}`, plugin_title: "Risk", snippet: "" }], next_cursor: null };
+        }
+        if (ref.capability_id === "risk.status.set" && failAction) throw failAction();
+        return {};
+      },
+      confirm: async () => true,
+      readRefusal: () => null,
+      surfaceFor: () => null,
+      openItem() {}, openPlugin() {}, onRefresh: () => () => {},
+      view: {
+        surfaceSlot(_el: unknown, opts: { subjects: readonly { id: string }[] }) {
+          const id = opts.subjects[0]?.id ?? "";
+          return { ready: Promise.resolve(), dispose() { disposed.push(id); } };
+        },
+      },
+      projectTitle: () => "测试项目",
+    };
+    mount(host);
+    const unmount = () => {
+      scope.alive = false;
+      controller.abort();
+      for (const fn of ownCleanups) fn();
+    };
+    return { rootEl, bodyEl, foundEl, bodyListeners, rootListeners, disposed, findQueries, unmount };
+  };
+
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  let failureToThrow: unknown = null;
+  const pageA = createInstance("rA", "link-A", () => failureToThrow);
+  const pageB = createInstance("rB", "link-B");
+  await settle();
+
+  // Open distinct records with linked surfaceSlots in both instances.
+  for (const fn of pageA.rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "rA" }, preventDefault() {} });
+  for (const fn of pageB.rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "rB" }, preventDefault() {} });
+  await settle();
+  const disposedBOnOpen = pageB.disposed.length;
+
+  // Type link searches in both instances concurrently; neither timer or sequence interferes with the other.
+  const inputA = new El(); inputA.value = "alpha"; inputA.form = { dataset: { rkForm: "link-search" } };
+  const inputB = new El(); inputB.value = "beta"; inputB.form = { dataset: { rkForm: "link-search" } };
+  for (const fn of pageA.bodyListeners.get("input") ?? []) fn({ target: inputA });
+  for (const fn of pageB.bodyListeners.get("input") ?? []) fn({ target: inputB });
+  assert.equal(timers.size >= 2, true, "each instance schedules its own searchTimer without clearing the other's");
+
+  // Unmounting pageA disposes only pageA's linkSlots and cancels only pageA's searchTimer.
+  pageA.unmount();
+  assert.equal(pageA.disposed.includes("link-A"), true, "unmounting pageA disposes pageA's linkSlots");
+  assert.equal(pageB.disposed.length, disposedBOnOpen, "unmounting pageA must not dispose pageB's linkSlots");
+
+  // Firing remaining timers executes pageB's search only.
+  for (const [, fn] of [...timers]) fn();
+  await settle();
+  assert.deepEqual(pageA.findQueries, [], "pageA's cleared searchTimer never runs");
+  assert.deepEqual(pageB.findQueries, ["beta"], "pageB's searchTimer and searchSeq stay intact");
+
+  // SDK createFailureToast: real failure renders on [data-failure-toast] and AbortError stays quiet.
+  const pageC = createInstance("rC", "link-C", () => failureToThrow);
+  await settle();
+  for (const fn of pageC.rootListeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId: "rC" }, preventDefault() {} });
+  await settle();
+  const btn = new El();
+  btn.dataset = { rkAct: "set-status", rkValue: "mitigating" };
+  btn.closest = ((sel: string) => sel === "[data-rk-act]" ? btn : null) as never;
+
+  failureToThrow = new DOMException("aborted", "AbortError");
+  for (const fn of pageC.bodyListeners.get("click") ?? []) fn({ target: btn, preventDefault() {} });
+  await settle();
+  assert.equal(toastCalls.length, 0, "AbortError produces no failure toast");
+
+  failureToThrow = Object.assign(new Error("boom"), { status: 500, code: "risk.failed" });
+  for (const fn of pageC.bodyListeners.get("click") ?? []) fn({ target: btn, preventDefault() {} });
+  await settle();
+  assert.equal(toastCalls.length, 1, "real failure uses SDK createFailureToast");
+  assert.equal(toastCalls[0]!.target.dataset.failureToast, "");
+  assert.equal(toastCalls[0]!.target.isConnected, true);
+
+  pageC.unmount();
+  assert.equal(toastCalls[0]!.target.isConnected, false, "unmounting removes SDK failure toast");
+  pageB.unmount();
+});

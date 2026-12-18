@@ -4,6 +4,8 @@ import path from "node:path";
 import os from "node:os";
 
 const homeScope = new AsyncLocalStorage<string>();
+/** Shared with `@molis-ai/molis-work-app-cli` (`R59-ERROR-01`): marks the explicit Home-entry startup refusal (`EACCES`/`ELOOP`). */
+const HOME_ENTRY_ERROR = Symbol.for("molis.work.homeEntryError");
 
 export const DEFAULT_HOME_DIRNAME = ".molis-work";
 export const PROJECT_DATABASE_FILENAME = "molis-work.db";
@@ -27,6 +29,7 @@ export function resolveHomeDirectory(candidate: string): string {
         // R59-ERROR-01: startup also has a native stderr exit. Keep the original exception, system diagnosis and recovery flags.
         const denied = code === "EACCES";
         Object.assign(failure, { text_key: denied ? "workbench.storage.error.folder-permission" : "workbench.storage.error.folder-loop", text_args: { path: absolute } });
+        Object.defineProperty(failure, HOME_ENTRY_ERROR, { value: true });
         const check = denied ? "Check directory and parent permissions" : "Check for circular or excessive symbolic links";
         failure.message = `Cannot resolve Home ${JSON.stringify(absolute)}. ${check} or set --home or MOLIS_WORK_HOME.\n${failure.message}`;
       }

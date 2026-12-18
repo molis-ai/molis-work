@@ -1,4 +1,6 @@
 import type { MarketHost } from "./ports.js";
+import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
+import { toastFailure } from "../failure-toast.js";
 import { downloadPageBlob, responseFileName } from "../plugin-frame/links.js";
 import { createEventRecovery } from "./plugin-event-recovery.js";
 import { bindAttachTarget } from "./attach-target-client.js";
@@ -669,15 +671,11 @@ export const createPluginWorkbench = (host: MarketHost) => {
     globalThis.molisBusy(link, async () => {
       try {
         const response = await molisWorkRequest<Response>(link.href, { as: "response" });
-        if (!response.ok) throw new Error(molisWorkRequest.text(await response.json()));
+        if (!response.ok) throw await readRefusedResponse(response, molisWorkRequest.text(null));
         downloadPageBlob(await response.blob(), responseFileName(response), pageOwner);
         window.molisToast?.(readText("workbench.browser-ui.download-started"), { duration: "short" });
       } catch (error) {
-        window.molisToast?.(molisWorkRequest.text(error), {
-          tone: "error",
-          duration: "long",
-          action: { label: readText("common.control.retry"), onClick: () => void saveArtifactFile(link) },
-        });
+        toastFailure(error, undefined, { retry: () => void saveArtifactFile(link) });
       }
     });
   document.addEventListener("molis-work:plugins-changed", () => {

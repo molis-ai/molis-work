@@ -706,6 +706,7 @@ export function mountHome(host: HomeHost) {
     const next = visible();
     if (next === shown) return;
     shown = next;
+    (globalThis as { molisOnDemandHelp?: { syncTips?: () => void } }).molisOnDemandHelp?.syncTips?.();
     if (shown && needsRead) void syncAll();
     else if (!shown) leave();
   };

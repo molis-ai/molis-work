@@ -71,6 +71,13 @@ export interface RiskPage {
   drafts: DraftStore;
   /** The open risk's note, kept at the platform until it is added (`formDraft`): a reload or a language switch gives it back. */
   note: FormDraft | null;
+  /** The draft being written in the new/edit form, owned by this mounted page instance. */
+  draft: RiskDraft;
+  /** Embedded surface slots currently mounted in this page's body. */
+  linkSlots: { dispose(): void } | null;
+  /** Debounce timer and request sequence for this page's link search picker. */
+  searchTimer: ReturnType<typeof setTimeout> | undefined;
+  searchSeq: number;
   render(): void;
   /** A risk action, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;

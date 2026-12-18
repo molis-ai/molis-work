@@ -26,5 +26,5 @@ export function wireToast(page: WorkflowsPage) {
   page.toastEl.addEventListener("click", (event) => {
     if (!targetOf(event)?.closest("[data-wf-toast-action]") || !page.toastAct) return;
     const { run } = page.toastAct; hideToast(page); run();
-  });
+  }, { signal: page.host.scope.signal });
 }

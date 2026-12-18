@@ -58,7 +58,8 @@ export function installQuick(page: TodoPage): void {
       // No model here, or it could not answer: the line is still saved as written, only without dates.
     } finally { if (reading === controller) reading = null; }
   };
-  const stopReading = () => { window.clearTimeout(pause); reading?.abort(); reading = null; };
+  const stopReading = () => { window.clearTimeout(pause); pause = 0; reading?.abort(); reading = null; };
+  page.host?.scope?.own?.(stopReading);
 
   page.setBusy = (value) => {
     state.busy = value;
@@ -122,22 +123,24 @@ export function installQuick(page: TodoPage): void {
       const title = payload.item.title;
       const message = shown ? uiText.text("todo.note.added", { title }) : uiText.text("todo.note.added-in-view", { title, view: viewNameFor(payload.item) });
       page.showNote(message, { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKeyFor(page, payload.item), id: payload.item.id } }) });
-      arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${payload.item.id}"]`));
+      arrive(el.rowsEl.querySelector<HTMLElement>(`[data-todo-row="${CSS.escape(payload.item.id)}"]`));
     } catch (error) {
       page.showFailure(error, uiText.text("todo.note.not-added"));
     } finally { page.setBusy(false); el.quickInput.focus(); }
   };
 
+  const signal = page.host?.scope?.signal;
+  const listenerOptions = signal ? { signal } : undefined;
   el.quickInput.addEventListener("input", () => {
     edit++;
     state.dropped = new Set();
     stopReading();
     page.renderQuick();
     if (showsText(el.quickInput.value)) pause = window.setTimeout(() => void readDates(), READ_PAUSE_MS);
-  });
+  }, listenerOptions);
   el.quickInput.addEventListener("keydown", (event) => {
     // An Enter that confirms an IME composition must not submit.
     if (event.key === "Enter" && (event.isComposing || event.keyCode === 229)) event.preventDefault();
-  });
-  el.quick.addEventListener("submit", (event) => { event.preventDefault(); void submitQuick(); });
+  }, listenerOptions);
+  el.quick.addEventListener("submit", (event) => { event.preventDefault(); void submitQuick(); }, listenerOptions);
 }

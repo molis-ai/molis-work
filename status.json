@@ -1,6 +1,6 @@
 {
   "revision": "518802be074ea4d3e736f46c4ec473bd9789bcc7",
-  "generatedAt": "2026-12-18T09:31:26Z",
+  "generatedAt": "2026-12-18T10:00:18Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -5109,18 +5109,20 @@
         "3400",
         "3401",
         "3405",
-        "3406"
+        "3406",
+        "3410"
       ],
       "openPrs": [
         "3388",
         "3400",
         "3401",
         "3405",
-        "3406"
+        "3406",
+        "3410"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3388 lane/91b-2-todo、#3400 lane/91b-2-issues、#3401 lane/91b-2-risk、#3405 lane/91b-2-workflows、#3406 lane/91b-2-work-brief",
+      "note": "开放 PR：#3388 lane/91b-2-todo、#3400 lane/91b-2-issues、#3401 lane/91b-2-risk、#3405 lane/91b-2-workflows、#3406 lane/91b-2-work-brief、#3410 lane/91b-2-schedule",
       "waiting": [],
       "partial": [
         "129-2"
@@ -10209,6 +10211,10 @@
     {
       "number": 3408,
       "title": "chore(prologue): 换包到官方 main 5e258a0b0d，流式用量只增不减（MiniMax 输入不再记成 0）"
+    },
+    {
+      "number": 3409,
+      "title": "fix(assistant,schedule): 窄屏任务页签完整露出，检索读单条任务不再重读整张列表（main 回绿）"
     }
   ]
 }

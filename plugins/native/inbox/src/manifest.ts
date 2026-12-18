@@ -39,7 +39,7 @@ export const inboxManifest: PluginManifest = {
   summary: "Review items needing attention, update their status, suggest next steps and draft documents from selected items.", summary_text: { key: "inbox.directory.summary" },
   market: { category: "inform" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]
     .filter(permission => !PLATFORM_PERMISSIONS.some(platform => platform.permission === permission))
     .map(permission => ({ permission, reason: "使用 Inbox 里对应的阅读与处理功能", reason_text: { key: "inbox.permission.action.reason" } })),
@@ -87,7 +87,7 @@ export const inboxManifest: PluginManifest = {
     record_row: { selector: "[data-inbox-row][data-inbox-entry-key]", id_dataset: "inboxEntryKey" },
     views: [
       { view_id: "directory", slot: "navigator", title: "Inbox", contribution_id: INBOX_UI_CONTRIBUTION_ID, icon: "inbox", hue: "mint", order: 30, group: "advance", rail: "core", pinned_default: true, accepts_objects: true,
-        stage_data: { action: inboxActions.stage.capability_id }, refresh: { revalidate_on_visible: true } },
+        stage_data: { action: inboxActions.stage.capability_id, frame_assets: {} }, refresh: { revalidate_on_visible: true } },
     ],
   },
 };

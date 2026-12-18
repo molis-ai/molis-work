@@ -108,7 +108,7 @@ export default definePlugin({
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export default function showNotes(host) {
-  host.root.textContent = t("probe.name");
+  host.root.textContent = t.text("probe.name");
 }
 ```
 

@@ -158,6 +158,25 @@ async function prepareInbox(t: TestContext) {
   return { b, inbox, sent, uses, open, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls };
 }
 
+test("Inbox opens the directory's attention entry in the page and keeps its detail after the directory closes", async t => {
+  const { b, inbox } = await prepareInbox(t);
+  const owner = builtinPluginUuid("inbox");
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${owner}` }, b.sessionId));
+  await inbox.waitFor("document.querySelector('[data-inbox-row]')?.checkVisibility()");
+  const key = await inbox.evaluate<string>("document.querySelector('[data-inbox-row]').dataset.inboxEntryKey");
+  const row = `[data-directory-list] [data-directory-plugin="${owner}"]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  assert.equal(await b.evaluate(`document.querySelector('${row}').dataset.directoryRow`), key);
+  await b.click(row);
+  assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
+  await b.click("[data-directory-toggle]");
+  await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+  await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden])')?.checkVisibility()");
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail"), key);
+});
+
 test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 140_000 }, async t => {
   const { inbox, sent, uses, open, checkEditor, submitOriginal, submit, checkFailure, later, restore, checkCalls } = await prepareInbox(t);
   const compose = "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author";

@@ -100,7 +100,8 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       const count = Number(services.storage!.get("visits") ?? "0") + 1;
       const descriptor = { contribution_id: "example.notes", kind: "primary-page" as const,
         label: "Notes", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] };
-      services.ui.register({ descriptor, render: () => `<p>Visit ${count}</p>` });
+      const page = { descriptor, get render(): never { assert.fail("the host must not access a plugin renderer"); } };
+      services.ui.register(page);
       (descriptor as { label: string }).label = "changed-after-registration";
       if (failStart) throw new Error("start failed after UI registration");
       services.storage!.set("visits", String(count));
@@ -117,16 +118,16 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     const old = contexts[0]!.services!;
     assert.equal(ui.list()[0]!.plugin_id, id, "RAC-635 the owner is the one the installation's Manifest names");
     assert.equal(ui.list()[0]!.label, "Notes", "what the plugin changes after registering is not what the registry holds");
-    assert.equal(ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
-      contribution: { contribution_id: "example.notes", surface: "main", model: null } }).html, "<p>Visit 1</p>");
+    assert.throws(() => ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
+      contribution: { contribution_id: "example.notes", surface: "main", model: null } }), { code: "ui_host.surface_invalid" });
     assert.deepEqual(old.artifacts!.read({ version_uuid: firstVersion! })!.payload, { visits: 1 });
     // UIERR-01: an actual Plugin client cannot remove another owner or register undeclared content.
     assert.throws(() => old.ui.unregister("another-plugin"), (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden");
     assert.throws(() => old.ui.register({ descriptor: { contribution_id: "undeclared",
-      kind: "primary-page", label: "No", slots: [] }, render: () => "bad" }), (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden");
+      kind: "primary-page", label: "No", slots: [] } }), (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden");
     // RAC-636: a declaration that names an owner is refused, another plugin's and its own alike; the Host fills it, so there is nothing to compare.
     for (const claimed of ["another-plugin", id]) {
-      assert.throws(() => old.ui.register({ descriptor: { contribution_id: "example.notes", plugin_id: claimed, kind: "primary-page", label: "Claimed", slots: [] }, render: () => "bad" } as never),
+      assert.throws(() => old.ui.register({ descriptor: { contribution_id: "example.notes", plugin_id: claimed, kind: "primary-page", label: "Claimed", slots: [] } } as never),
         (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden", claimed);
     }
     assert.equal(ui.list().length, 1);
@@ -196,8 +197,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
       const count = Number(context.services!.storage!.get("visits") ?? "0") + 1;
       context.services!.storage!.set("visits", String(count));
       context.services!.ui.register({ descriptor: { contribution_id: "example.compatible",
-        kind: "primary-page", label: "Compatible", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] },
-        render: () => `<p>${version}</p>` });
+        kind: "primary-page", label: version, slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] } });
       const { artifact } = context.services!.processItems!.record({ artifact_id: "compatible-note", version: count, ...note,
         content: { kind: "inline", payload: { count } } });
       if (count === 1) firstVersion = artifact.version_uuid;
@@ -218,8 +218,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     await runtime.start(installed.install_id);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "2");
     assert.deepEqual(contexts.at(-1)!.services!.artifacts!.read({ version_uuid: firstVersion! })!.payload, { count: 1 });
-    assert.equal(ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
-      contribution: { contribution_id: "example.compatible", surface: "main", model: null } }).html, "<p>2.0.0</p>");
+    assert.equal(ui.list().find(entry => entry.contribution_id === "example.compatible")?.label, "2.0.0");
     const previous = contexts.at(-1)!;
     await runtime.reportCrash(installed.install_id);
     assert.equal(previous.services!.storage!.get("visits"), undefined, "BL-411: outside every call a crashed activation's handle is refused and answers nothing");

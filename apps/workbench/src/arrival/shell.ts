@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { SESSION_CLIENT_SCRIPT } from "../scripts/control.js";
 import { ACCOUNT_CLIENT_SCRIPT } from "../scripts/account.js";
 import { t as uiText, escapeHtml, icon, renderEmpty, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ARRIVAL_MOTION_CLIENT_SCRIPT, renderCaption, renderIconSprite, renderWordmark, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { ARRIVAL_MOTION_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderCaption, renderIconSprite, renderWordmark, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { homePluginSideTabs } from "../home-plugin-navigation.js";
 import { renderSidePanel, renderSideTools, SIDE_PANEL_SCRIPT, SIDE_PANEL_STYLES } from "../side-panel.js";
 import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge, renderWorkbenchDocument } from "../document-shell.js";
@@ -28,7 +29,6 @@ export interface ArrivalShellPrimitives {
   controlTokenMeta(token: string): string;
   /** The theme preference, and the native window's safe insets. Runs before the first paint. */
   themeBootstrapScript: string;
-  visualFoundationClientScript: string;
   appearance?: WorkbenchAppearancePorts;
 }
 
@@ -69,6 +69,10 @@ interface ArrivalDocumentOptions {
   /** The scripts of this screen, in order, already joined. */
   scripts: string;
 }
+
+// Static boot code is identical across projects and languages. Keep the request helper and page data in the document.
+export const ARRIVAL_CLIENT_SCRIPT = SESSION_CLIENT_SCRIPT + VISUAL_FOUNDATION_CLIENT_SCRIPT + ARRIVAL_MOTION_CLIENT_SCRIPT + DROP_ZONE_CLIENT_SCRIPT;
+export const ARRIVAL_CLIENT_TAGS = `<script>${UI_REQUEST_CLIENT_SCRIPT}</script><script src="/assets/molis-work-arrival.js"></script>`;
 
 function caption() {
   return renderCaption({ label: uiText.text("workbench.shell.pause-title-animation"), playLabel: uiText.text("workbench.shell.play-title-animation"), title: uiText.text("workbench.shell.click-pause-play") });

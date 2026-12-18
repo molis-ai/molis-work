@@ -1,6 +1,6 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { listArg, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml, environmentAttention, roundMaterialCount } from "../../recovery-parts.js";
+import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml, environmentAttention, roundMaterialCount } from "../../page/recovery-parts.js";
 import { el } from "../dom.js";
 import type { Page } from "./page.js";
 import type { RunView } from "./shapes.js";

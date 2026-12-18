@@ -120,7 +120,7 @@ export type {
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
 export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-stream.js";
-export { AGENT_REVIEW_KINDS } from "./agent-host-reviews.js";
+export { AGENT_REVIEW_KINDS, readReviewWords } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-stream.js";
 export type {
   AgentReviewKind,
@@ -128,6 +128,8 @@ export type {
   AgentCommandReviewDocument,
   AgentCommandGrants,
   AgentToolOperationReviewDocument,
+  AgentToolReviewField,
+  AgentReviewWords,
   AgentMcpReviewDocument,
   AgentRewindReviewDocument,
   AgentStepContinuationReviewDocument,

@@ -13,7 +13,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh">
+  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast">
   & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
@@ -23,7 +23,7 @@ export interface BriefPageState {
   /** Which brief is open (`null`: the partition's home brief; string: a topic brief or saved 111-2 copy). */
   briefId: string | null;
   /** The brief could not be read: says so, never shows an empty brief. */
-  error: string;
+  error: unknown;
   /** The current version with everything around it; `changes` compares it with the version before. */
   head: BriefView | null;
   headRead: number;
@@ -55,6 +55,7 @@ export interface BriefPage {
   whenIdle(signal: AbortSignal): Promise<void>;
   /** One of Work Brief's own actions, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;
+  /** A short notice on the workbench's own toast; `failed` keeps it as an alert. */
   toast(message: string, failed?: boolean): void;
   /** A failure as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
   failure(error: unknown, steps?: UiFailureSteps): void;

@@ -5,7 +5,7 @@ import { drawList } from "./list.js";
 import type { WorkflowsPage } from "./page.js";
 import { checkReady } from "./link.js";
 import { drawRun } from "./run.js";
-import { adoptFlow, flushSave } from "./save.js";
+import { adoptFlow, flushSave, unwatchSave } from "./save.js";
 import { settle } from "./refresh.js";
 import { stateKey } from "./state.js";
 import type { Flow, FlowAnswer, ListAnswer, RunAnswer, RunsAnswer, Ui } from "./types.js";
@@ -47,6 +47,7 @@ export function setMode(page: WorkflowsPage, mode: Mode) {
   flushSave(page);
   page.ui.busy = null; page.ui.handoff = null;
   if (pop.matches(":popover-open")) pop.hidePopover();
+  if (mode !== "workflow") unwatchSave(page);
   if (mode === "list") view.replaceChildren();
   root.dataset.wfMode = mode;
   const expanded = mode !== "list";

@@ -58,7 +58,10 @@ export function groupsFor(page: TodoPage): Group[] {
 function metaFor(page: TodoPage, item: TodoRow): [string, string][] {
   const { state } = page;
   const meta: [string, string][] = [];
-  if (item.due_date) meta.push(["due", uiText.text("todo.quick.due", { date: page.dayLabel(item.due_date) + (item.due_time ? ` ${item.due_time}` : "") })]);
+  // In 即将到期 the group heading already names the day, so the row keeps only the hour.
+  if (item.due_date && state.view === "upcoming" && !state.query) {
+    if (item.due_time) meta.push(["due", uiText.text("todo.quick.due", { date: item.due_time })]);
+  } else if (item.due_date) meta.push(["due", uiText.text("todo.quick.due", { date: page.dayLabel(item.due_date) + (item.due_time ? ` ${item.due_time}` : "") })]);
   if (item.planned_date && state.view !== "upcoming") meta.push(["planned", uiText.text("todo.quick.planned", { date: page.dayLabel(item.planned_date) })]);
   if (item.status === "waiting") {
     const waiting = item.waiting?.who ? uiText.text("todo.review.waiting-who", { who: item.waiting.who }) : uiText.text("todo.meta.waiting");
@@ -68,45 +71,68 @@ function metaFor(page: TodoPage, item: TodoRow): [string, string][] {
   return meta;
 }
 
-/** One todo as a row: pick box, done button, and the entry that opens it. */
-export function renderRow(page: TodoPage, item: TodoRow): HTMLElement {
+/**
+ * One todo as an option of the list (a multi-select listbox): the pick mark and the done button sit inside it. The row itself
+ * takes the keyboard (Enter opens, Space picks); the done button is reached with → from the row (select.ts).
+ * `group` is the fold the row sits in: a fact its heading already says is not said again on the row.
+ */
+export function renderRow(page: TodoPage, item: TodoRow, group = ""): HTMLElement {
   const { state } = page;
-  const flagNames: Partial<Record<TodoFlag, string>> = {
-    overdue: uiText.text("todo.flag.overdue"), due_today: uiText.text("todo.flag.due-today"), planned_past: uiText.text("todo.flag.planned-past"), stale: uiText.text("todo.flag.stale"),
-  };
   const closed = item.status === "done" || item.status === "cancelled";
-  const row = make("article", `mw-stage-item todo-row${closed ? " is-closed" : ""}${state.selected && state.selected.id === item.id ? " is-selected" : ""}`);
+  const picked = state.picked.has(item.id);
+  // `is-current` marks the todo open beside the list. It is Todo's own class: the frame clears `.is-selected` rows' aria-selected
+  // when the shell returns to the list, and here aria-selected says which rows are picked.
+  const row = make("div", `mw-stage-item todo-row${state.selected && state.selected.id === item.id ? " is-current" : ""}`);
   row.dataset.todoRow = item.id;
-  row.setAttribute("role", "listitem");
+  row.dataset.todoStatus = item.status;
+  row.setAttribute("role", "option");
+  row.setAttribute("aria-selected", String(picked));
+  row.tabIndex = -1;
+  // Done, cancelled and archived rows step back; their buttons keep full strength (DESIGN.md「Rows at rest」).
+  if (closed || item.archived_at) row.setAttribute("data-dimmed", "");
   const pick = make("input", "mw-check todo-pick");
   pick.type = "checkbox";
+  pick.tabIndex = -1;
   pick.dataset.todoPick = item.id;
-  pick.checked = state.picked.has(item.id);
-  pick.setAttribute("aria-label", uiText.text("todo.row.select", { title: item.title }));
+  pick.checked = picked;
+  // The row says whether it is picked (aria-selected); the box is its mouse target, so it is not read twice.
+  pick.setAttribute("aria-hidden", "true");
   const done = make("button", `todo-done${item.status === "done" ? " is-done" : ""}`);
   done.type = "button";
+  done.tabIndex = -1;
   done.dataset.todoDone = item.id;
   done.setAttribute("aria-label", uiText.text(item.status === "done" ? "todo.row.reopen" : "todo.row.complete", { title: item.title }));
   done.innerHTML = iconSvg(item.status === "done" ? "check" : "circle");
-  const open = make("button", "mw-stage-entry directory-list-row todo-entry");
-  open.type = "button";
-  open.dataset.todoId = item.id;
+  // The workbench finds a todo by its entry (search_row): a middle click there opens it behind, one on the done button does not.
+  const entry = make("span", "mw-stage-entry directory-list-row todo-entry");
+  entry.dataset.todoId = item.id;
   const title = make("strong", "todo-title", item.title);
   title.title = item.title;
+  title.id = `todo-title-${item.id}`;
   const line = make("span", "todo-meta");
+  line.id = `todo-meta-${item.id}`;
   for (const [kind, text] of metaFor(page, item)) line.append(make("span", `todo-meta-part todo-meta-part--${kind}`, text));
   const trail = make("span", "todo-trail");
-  if (item.important) trail.append(make("span", "mw-status mw-status--attention", uiText.text("todo.field.important")));
+  trail.id = `todo-trail-${item.id}`;
+  // A row is read by its name, facts and marks; the done button inside it is reached with → and named on its own.
+  row.setAttribute("aria-labelledby", `${title.id} ${line.id} ${trail.id}`);
+  // Marks are quiet words: red only for a missed due date; amber stays for what waits on the person (DESIGN.md「Palette」).
+  if (item.important) trail.append(make("span", "mw-status mw-status--quiet todo-mark--important", uiText.text("todo.field.important")));
+  const flagNames: Partial<Record<TodoFlag, string>> = {
+    overdue: uiText.text("todo.flag.overdue"), planned_past: uiText.text("todo.flag.planned-past"), stale: uiText.text("todo.flag.stale"),
+  };
+  const saidByGroup: Partial<Record<string, TodoFlag>> = { overdue: "overdue", replan: "planned_past" };
   for (const flag of item.flags) {
     const name = flagNames[flag];
-    if (name) trail.append(make("span", `mw-status mw-status--${flag === "overdue" ? "blocked" : flag === "stale" ? "quiet" : "attention"}`, name));
+    if (!name || saidByGroup[group] === flag) continue;
+    trail.append(make("span", `mw-status mw-status--${flag === "overdue" ? "blocked" : "quiet"}`, name));
   }
   if (item.status === "doing" || item.status === "cancelled" || (item.status === "waiting" && state.view !== "waiting")) {
     const status = make("span", `mw-status mw-status--${item.status === "doing" ? "progress" : "quiet"}`, page.statusName(item.status));
     status.dataset.mwState = item.status;
     trail.append(status);
   }
-  open.append(title, line, trail);
-  row.append(pick, done, open);
+  entry.append(title, line, trail);
+  row.append(pick, done, entry);
   return row;
 }

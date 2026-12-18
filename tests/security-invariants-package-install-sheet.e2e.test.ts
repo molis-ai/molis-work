@@ -61,7 +61,8 @@ async function open(t: TestContext) {
   const client = new LocalHostHttpClient({ origin: browser.origin, controlToken: browser.controlToken });
   // Any plugin page may ask for the sheet; Feed's stands in for one here.
   await client.post(`/api/settings/projects/${projectId}/plugins`, { plugin_id: builtinPluginUuid("feed"), expected_revision: await projectPluginRevision(client, projectId) });
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{window.pageHost=host;return value(host)}:value;return true}});${OBSERVE}`);
+  browser.observePageClient(builtinPluginUuid("feed"), "window.pageHost = host;");
+  await pluginFrameInitScript(t, browser, OBSERVE);
   const child = atLeast(await pluginFrameBrowser(t, browser, builtinPluginUuid("feed")));
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, browser.sessionId));
   await child.waitFor("window.pageHost");

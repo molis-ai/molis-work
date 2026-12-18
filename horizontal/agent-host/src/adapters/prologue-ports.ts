@@ -65,10 +65,6 @@ export type RunToolAttempt = <T>(attempt: { readonly run_id: string; readonly to
 export interface PrologueAdapterPorts {
   /** The current model configuration, or null when the user has not set one. */
   modelConfiguration(selection?: AgentStartRequest["model_selection"]): Promise<PrologueModelConfiguration | null>;
-  /** Why the Host held the run's latest ending, in the person's words (the runtime's event does not say), taken once. */
-  stopHeld?(runId: string): { target: string; summary: string } | undefined;
-  /** True when the run was held for only saying what it would do, and called nothing after its one continuation. */
-  endedOnPromise?(runId: string, sessionId: string): boolean;
   /** Sanitizes leaked internal identifiers inline on a person-facing reply of a round that acts through actions (`D-61` / `D18`, never denies/rewrites). */
   sanitizeReply?(runId: string, sessionId: string, text: string): string;
   /** Project actual SDK Context receipts into the App's existing memory ledger. Never a model tool. */
@@ -154,7 +150,9 @@ export interface PrologueStartInput {
    * character's instructions, so those stay byte for byte the same from round to round (KV-cache prefix, decision 92 ⑤).
    */
   round_tail?: readonly InstructionPart[];
-  compaction?: { prompt: string; above_tokens: number }; ending_review?: { prompt: string };
+  /** The plugin's own check of the conversation's goal, for this round (prologue-goals.ts). */
+  goal_check?: import("./prologue-goals.js").GoalCheck;
+  compaction?: { prompt: string; above_tokens: number };
   task: string;
   /** Memories the Host chose for this run; the runtime re-reads each and injects it as data. */
   memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory;
@@ -201,6 +199,7 @@ export interface PrologueRuntimePort {
   background?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentBackgroundCapability;
   /** Each conversation's task board as a person reads it (91-2T), by session; the adapter adds what the rounds on it are asking. */
   conversationBoard?: import("./prologue-board-view.js").ConversationBoardPort;
+  conversation?: import("@molis-ai/molis-work-contracts/services/agent-conversations").AgentConversationCapability;
   recovery?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecoveryCapability;
   /** The runtime's durable local queue for timed work. */
   schedule?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentScheduleCapability;
@@ -265,6 +264,9 @@ export interface PrologueRuntimePort {
 
 export interface PrologueRestoredSession {
   title: string;
+  /** The session this one took its conversation over from, by id. */
+  continues?: string;
+  forked_from?: { session: string; run?: string };
   owner: AgentSessionView["owner"];
   recovery?: AgentSessionView["recovery"];
   runs: Array<{

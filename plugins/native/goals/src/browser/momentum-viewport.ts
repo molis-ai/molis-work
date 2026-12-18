@@ -151,6 +151,29 @@ export function momentumViewport(host: ViewportHost) {
     const view = viewport();
     if (!view || view.dataset.bound) return;
     view.dataset.bound = "true";
+    // Reveal keyboard and restored focus, without moving a node under a pressed pointer.
+    view.addEventListener("focusin", (event) => {
+      const target = elementOf(event);
+      if (isExpanded() || !target?.closest("[data-graph-node]") || target.matches(":active")) return;
+      const bounds = view.getBoundingClientRect();
+      const rect = target.getBoundingClientRect();
+      const dx = rect.left < bounds.left || rect.right > bounds.right
+        ? (bounds.left + bounds.right - rect.left - rect.right) / 2 : 0;
+      const shell = view.closest("[data-goal-canvas-shell]");
+      const overlappingBar = (selector: string) => {
+        const bar = shell?.querySelector(selector)?.getBoundingClientRect();
+        return bar && rect.right + dx > bar.left && rect.left + dx < bar.right ? bar : null;
+      };
+      const top = overlappingBar("[data-goal-stage-chrome]")?.bottom ?? bounds.top;
+      const bottom = overlappingBar(".goal-canvas-tools > div")?.top ?? bounds.bottom;
+      const dy = rect.top < top || rect.bottom > bottom ? (top + bottom - rect.top - rect.bottom) / 2 : 0;
+      if (!dx && !dy) return;
+      camera.x += dx;
+      camera.y += dy;
+      autoFit = false;
+      drawGoalGraph();
+      queueSave();
+    });
     let drag: { id: number; x: number; y: number; node: HTMLElement | null; point: Point; moved: boolean } | null = null;
     view.addEventListener("pointerdown", (event) => {
       const target = elementOf(event);

@@ -43,8 +43,22 @@
       "reason_text": {
         "key": "notes.permission.artifact-read.reason"
       }
+    },
+    {
+      "permission": "agent:run",
+      "reason": "Let the sample's helper write a note for you",
+      "reason_text": {
+        "key": "notes.permission.agent-run.reason"
+      }
     }
   ],
+  "prompts": [{
+    "prompt_id": "notes-helper", "kind": "agent", "class": "editable", "reply_language": "follow", "title": { "key": "notes.helper.title" }
+  }],
+  "agent": {
+    "roles": [{ "role_id": "helper", "name": "Note helper", "prompts": ["notes-helper"], "execution": "read-only", "host_tools": [] }],
+    "conversation_board": { "goal_verifier_action": "com.example.notes.helper.check" }
+  },
   "state_machines": [
     {
       "machine_id": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.result",
@@ -82,6 +96,7 @@
     "contributions": [
       "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9.workbench"
     ],
+    "record_row": { "selector": "input[data-note-id]", "id_dataset": "noteId" },
     "views": [
       {
         "view_id": "workbench", "slot": "navigator", "icon": "note",
@@ -1790,6 +1805,258 @@
         "scheduling": "concurrent",
         "kind": "operation",
         "effect": "destructive"
+      }
+    },
+    {
+      "capability_id": "com.example.notes.helper.run",
+      "operation": "command",
+      "action": {
+        "title": "Ask the note helper",
+        "title_text": {
+          "key": "notes.action.helper-run.title"
+        },
+        "description": "Have the sample's helper write a note from what you ask for.",
+        "description_text": {
+          "key": "notes.action.helper-run.description"
+        },
+        "kind": "operation",
+        "effect": "local_write",
+        "scope": "project",
+        "scheduling": "concurrent",
+        "audiences": [
+          "user"
+        ],
+        "permissions": [
+          "storage:private",
+          "agent:run"
+        ],
+        "subject_kinds": [
+          "sample_note"
+        ],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "request"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "object"
+            },
+            "phase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "session",
+            "phase"
+          ]
+        }
+      }
+    },
+    {
+      "capability_id": "com.example.notes.helper.write",
+      "operation": "command",
+      "action": {
+        "title": "Write a note",
+        "title_text": {
+          "key": "notes.action.helper-write.title"
+        },
+        "description": "Write one sample note with the given title.",
+        "description_text": {
+          "key": "notes.action.helper-write.description"
+        },
+        "kind": "operation",
+        "effect": "local_write",
+        "scope": "project",
+        "invalidates": [
+          "view:workbench",
+          "view:checklist"
+        ],
+        "audiences": [
+          "agent"
+        ],
+        "permissions": [
+          "storage:private"
+        ],
+        "subject_kinds": [
+          "sample_note"
+        ],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "title"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title"
+              ]
+            }
+          },
+          "required": [
+            "note"
+          ]
+        }
+      }
+    },
+    {
+      "capability_id": "com.example.notes.helper.check",
+      "operation": "query",
+      "action": {
+        "title": "Check a conversation goal",
+        "title_text": {
+          "key": "common.goal-check.title"
+        },
+        "description": "Say whether a conversation's goal is reached, from what this plugin keeps. Asked once the goal's tasks are finished. Read only.",
+        "description_text": {
+          "key": "common.goal-check.description"
+        },
+        "kind": "query",
+        "effect": "read",
+        "scope": "project",
+        "scheduling": "concurrent",
+        "audiences": [
+          "agent"
+        ],
+        "permissions": [
+          "storage:private"
+        ],
+        "subject_kinds": [],
+        "input_type": "molis.agent.goal-check.query.v1",
+        "output_type": "molis.agent.goal-check.v1",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "session",
+            "run_id",
+            "goal",
+            "board"
+          ],
+          "properties": {
+            "session": {
+              "type": "object",
+              "required": [
+                "runtime_id",
+                "session_id"
+              ],
+              "properties": {
+                "runtime_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "session_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "run_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "goal": {
+              "type": "object",
+              "required": [
+                "description"
+              ],
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                },
+                "task_id": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "board": {
+              "type": "object",
+              "required": [
+                "session_id",
+                "version",
+                "tasks"
+              ],
+              "properties": {
+                "session_id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "version": {
+                  "type": "integer"
+                },
+                "tasks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "title",
+                      "state"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "output_schema": {
+          "type": "object",
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "enum": [
+                "met",
+                "continue",
+                "park",
+                "stalled"
+              ]
+            }
+          }
+        }
       }
     },
     {

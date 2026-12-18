@@ -38,7 +38,7 @@ function page() {
   // The page the cards sit in: a click that the card did not stop still gets here.
   const list = new Node();
   const context = vm.createContext({ document, CustomEvent, Element: Node, crypto, t: { text: pageText("zh") }, getSelection: () => state.selection });
-  const parts = assistantModule("work-objects", context).createWorkObjects({ api: () => Promise.resolve({}), joined: new Set(), open: () => true, current: () => null,
+  const parts = assistantModule("work-objects", context).createWorkObjects({ signal: new AbortController().signal, api: () => Promise.resolve({}), joined: new Set(), open: () => true, current: () => null,
     repaint: () => {} }) as { pickable(node: Node, object: unknown, title: string): Node };
   const card = (state: string, title = "发布计划") => {
     const node = new Node([], list), reported: Focus[] = [];

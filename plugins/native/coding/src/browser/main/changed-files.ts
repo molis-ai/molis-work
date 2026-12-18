@@ -1,7 +1,7 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { el } from "../dom.js";
-import { editedPaths } from "../../timeline.js";
+import { editedPaths } from "../../page/timeline.js";
 import { changeTally } from "./change-tally.js";
 import type { Page } from "./page.js";
 

@@ -1,5 +1,4 @@
 import { renderCollapsible, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sortGoalTreeItems } from "./tree-order.js";
 import type { GoalDisplayStatus } from "./tree-order.js";
 import type { GoalPresentationState } from "./tree-order.js";
@@ -18,7 +17,7 @@ export interface GoalsDialogPrimitives {
     escapeHtml(value: string): string;
     icon(name: "archive" | "x" | "plus" | "info"): string;
 }
-function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
+export function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
     const { escapeHtml, icon } = primitives;
     function renderGoalTrashDialog(): string {
         return `<dialog class="create-dialog goal-trash-dialog mw-dialog mw-dialog--alert" data-goal-trash-dialog aria-labelledby="goal-trash-dialog-title">
@@ -80,26 +79,3 @@ function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
     }
     return { renderGoalTrashDialog, renderCreateDialog };
 }
-export type GoalsDialogsRenderer = ReturnType<typeof createDialogsRenderer>;
-export const GOALS_DIALOGS_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.dialogs.v1";
-export type GoalsDialogsUiModel = {
-    primitives: GoalsDialogPrimitives;
-} & ({
-    kind: "create";
-    args: Parameters<GoalsDialogsRenderer["renderCreateDialog"]>;
-} | {
-    kind: "trash";
-    args: Parameters<GoalsDialogsRenderer["renderGoalTrashDialog"]>;
-});
-/** Which surface each renderer method mounts (W5-06): the shell builds its renderer from this, and the descriptor lists these. */
-export const GOALS_DIALOGS_UI_SURFACES = { renderCreateDialog: "create", renderGoalTrashDialog: "trash" } as const satisfies Record<keyof GoalsDialogsRenderer, GoalsDialogsUiModel["kind"]>;
-export const goalsDialogsUiContribution: UiContribution<GoalsDialogsUiModel> = {
-    descriptor: { contribution_id: GOALS_DIALOGS_UI_CONTRIBUTION_ID, kind: "embedded", label: "Goal dialogs",
-        surfaces: Object.values(GOALS_DIALOGS_UI_SURFACES).map(surface_id => ({ surface_id, target_slot_id: "workbench.overlay", format: "declarative-html" })), slots: [] },
-    render({ surface, model }) {
-        if (surface !== model.kind)
-            throw new Error("Goal dialog surface does not match its model");
-        const renderer = createDialogsRenderer(model.primitives);
-        return model.kind === "create" ? renderer.renderCreateDialog(...model.args) : renderer.renderGoalTrashDialog(...model.args);
-    },
-};

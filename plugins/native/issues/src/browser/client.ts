@@ -5,6 +5,7 @@ import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refre
 import { installImages } from "./images.js";
 import { installList } from "./list.js";
 import { isPending, issuesPage } from "./page.js";
+import { installReturns } from "./returns.js";
 import { installReview } from "./review.js";
 import type { IssuesHost, IssuesPage } from "./types.js";
 
@@ -35,12 +36,6 @@ async function onClick(page: IssuesPage, event: Event) {
     page.toast(t.text("issues.editor.deleted"));
   }
   else if (is("more")) await page.loadMore();
-  else if (is("toast-action") && state.toastRun) {
-    const then = state.toastRun;
-    el.toastBox.hidden = true;
-    state.toastRun = null;
-    await then();
-  }
 }
 
 /** An item that is gone is said where it would have been, and the workbench is told so it neither names it nor carries it; a reopen nobody asked for (quiet) forgets it without a word. */
@@ -123,6 +118,7 @@ export function mountIssues(host: IssuesHost): void {
   installImages(page);
   installCapture(page);
   installReview(page);
+  installReturns(page);
   listenToKeys(page);
   scope.listen(el.root, "click", (event) => page.run(() => onClick(page, event)));
   scope.listen(el.root, "molis-work:select-item", (event) => onSelectItem(page, event));

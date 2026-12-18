@@ -74,5 +74,5 @@ export async function askFolder(card: HTMLElement, key: string, prompt: string, 
       label.append(radio, el("span", "", row.name), el("small", "", accessOf(row, say)));
       list.append(label);
     }
-  } catch (cause) { delete card.dataset.folder; error(cause); }
+  } catch (cause) { if (card.dataset.folder === key) { error(cause); delete card.dataset.folder; } }
 }

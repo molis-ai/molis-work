@@ -18,7 +18,7 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { observeRoundCatalog, roundMaterial, roundParts } from "./fixtures/round-parts.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -83,7 +83,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
   ];
   const requests: string[] = [];
   let turn = 0;
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(JSON.parse(body));
@@ -173,7 +173,7 @@ async function undoFixture(t: import("node:test").TestContext, script: Array<(bo
       } }] });
   const requests: string[] = [];
   let turn = 0;
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(JSON.parse(body));

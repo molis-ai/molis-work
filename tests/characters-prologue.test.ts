@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentFrozenCharacter, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { reply } from "./fixtures/fixture-replies.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -101,7 +101,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
 
 test("packed SDK consumes the Host-frozen Character instructions and narrowed tools, and restores the exact source after restart", { timeout: 30_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-character-sdk-")), requests: any[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return completionResponse();
   }));
@@ -154,7 +154,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
   const start = "文".repeat(68_000), last = "项目说明最后一句📚";
   let fetchProject = false;
   const requests: any[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     const snapshot = compactionAnswer(request);
     if (snapshot !== undefined) return completionResponse(snapshot);

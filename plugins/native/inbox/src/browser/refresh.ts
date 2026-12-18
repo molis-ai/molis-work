@@ -1,8 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import { escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InboxStageData } from "../actions.js";
-import { compareInboxRows, isActiveInboxStatus } from "../projection.js";
-import { inboxStageEntries, renderInboxDetail, renderInboxStageRow, type InboxUiPrimitives } from "../ui.js";
+import { inboxStageEntries, compareInboxRows, isActiveInboxStatus } from "../projection.js";
+import { renderInboxDetail, renderInboxStageRow, inboxPrimitives as primitives } from "./workbench.js";
 
 /** The host may also deliver a subject from the origin slot inside this page. */
 export function affectedEntryKeys(root: HTMLElement, subjects: readonly ActionSubject[]): string[] {
@@ -22,7 +21,6 @@ export function affectedEntryKeys(root: HTMLElement, subjects: readonly ActionSu
 
 /** Reuse the stage's renderer for just the requested rows. Unrelated details, including their mounted slots, stay in place. */
 export function patchInboxEntries(root: HTMLElement, routePrefix: string, keys: readonly string[], data: InboxStageData): void {
-  const primitives: InboxUiPrimitives = { escape: escapeHtml, icon, text: globalThis.t.text, formatDate: at => globalThis.format.date(at, "datetime") };
   const entries = inboxStageEntries(data, routePrefix, primitives.text).map(entry => ({
     entry, row: renderInboxStageRow(entry, primitives), detail: renderInboxDetail(entry, primitives, root.ownerDocument.documentElement.lang),
   }));
@@ -81,13 +79,7 @@ export function replaceInboxStage(root: HTMLElement, html: string): void {
   const next = new DOMParser().parseFromString(html, "text/html");
   const list = root.querySelector<HTMLElement>("[data-inbox-list]"), nextList = next.querySelector<HTMLElement>("[data-inbox-list]");
   const workspace = root.querySelector<HTMLElement>("[data-inbox-stage-workspace]"), nextWorkspace = next.querySelector("[data-inbox-stage-workspace]");
-  if (!nextList || !nextWorkspace) throw new Error(globalThis.t.text("inbox.client.could-not-refresh-inbox-list"));
-  if (!list || !workspace) {
-    const nextRoot = next.querySelector("[data-ui-client-root]");
-    if (!nextRoot) throw new Error(globalThis.t.text("inbox.client.could-not-refresh-inbox-list"));
-    root.replaceChildren(...nextRoot.childNodes);
-    return;
-  }
+  if (!list || !workspace || !nextList || !nextWorkspace) throw new Error(globalThis.t.text("inbox.client.could-not-refresh-inbox-list"));
   const config = list.querySelector<HTMLDetailsElement>(".inbox-next-config"), nextConfig = nextList.querySelector<HTMLDetailsElement>(".inbox-next-config");
   if (config && nextConfig) {
     nextConfig.open = config.open;

@@ -26,7 +26,7 @@ import {
 import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { AgentHost, AgentReviewQueue, applyRunEvent, emptyPrologueStreamState, modelFailureReason, presentToolReview, reviewField, reviewPresentation, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, applyRunEvent, emptyPrologueStreamState, modelFailureReason, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
   actionErrorFromResponse,
@@ -980,16 +980,15 @@ test("a round's stop category comes from the event that ended it, not from the w
   assert.equal(ended({ type: "cancelled" } as Parameters<typeof applyRunEvent>[1]), "cancelled");
 });
 
-test("review fields preserve machine ids and keep localized captions separate from the original values", () => {
+test("review fields keep their machine ids, the original values and their words in the document itself, through a stored copy", () => {
   const original = "field.さ / 输入";
-  const document = presentToolReview({ kind: "tool-operation", tool: "surface-act", summary: original }, [
-    reviewField("Site", original, "site"),
-    reviewField("Warning", original, "warning", { value: [reviewText("workbench.assistant-review.surface.site-upload-warning")] }),
+  const fields = [reviewField("site", { value: original }),
+    reviewField("warning", { value_text: [reviewText("workbench.assistant-review.surface.site-upload-warning")] })];
+  assert.deepEqual(JSON.parse(JSON.stringify(fields)), [
+    { key: "site", label_text: [{ owner: "workbench", key: "workbench.assistant-review.field.site" }], value: original },
+    { key: "warning", label_text: [{ owner: "workbench", key: "workbench.assistant-review.field.warning" }],
+      value_text: [{ owner: "workbench", key: "workbench.assistant-review.surface.site-upload-warning" }] },
   ]);
-  assert.deepEqual(document.fields.map(field => [field.key, field.value]), [["site", original], ["warning", original]]);
-  const fields = reviewPresentation(document)?.fields;
-  assert.deepEqual(fields?.[0]?.label, [{ owner: "workbench", key: "workbench.assistant-review.field.site" }]);
-  assert.deepEqual(fields?.[1]?.value, [{ owner: "workbench", key: "workbench.assistant-review.surface.site-upload-warning" }]);
 });
 
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {
@@ -997,15 +996,13 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
   const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const agentHost = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const localHost = new MolisWorkLocalHost();
-  const browserDoc = presentToolReview(
-    { kind: "tool-operation", tool: "surface-act", summary: "在 https://example.com 向网站上传本机文件" },
-    [
-      reviewField("网站", "https://example.com", "site"),
-      reviewField("动作", "向网站上传本机文件", "action"),
-      reviewField("详情", "file.txt", "detail"),
-      reviewField("注意", "上传会把这个文件发送给该网站", "warning", { value: [reviewText("workbench.assistant-review.surface.site-upload-warning")] }),
-    ],
-  );
+  const browserDoc = { kind: "tool-operation" as const, tool: "surface-act", summary_text: [reviewText("workbench.assistant-review.surface.on-site"), " ", "https://example.com"],
+    fields: [
+      reviewField("site", { value: "https://example.com" }),
+      reviewField("action", { value_text: [reviewText("workbench.assistant-review.surface.browser.upload")] }),
+      reviewField("detail", { value_text: ["file.txt"] }),
+      reviewField("warning", { value_text: [reviewText("workbench.assistant-review.surface.site-upload-warning")] }),
+    ] };
   queue.request({
     review_id: "rev-browser-upload",
     reference: { owner: { kind: "agent-review", project_id: "p-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1" }, id: "rev-browser-upload", version: "v1" },
@@ -1030,9 +1027,10 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
   try {
     const res = await fetch(`${origin}/api/agent/reviews?status=pending`);
     assert.equal(res.status, 200);
-    const payload = await res.json() as { reviews: Array<{ request: { review_id: string; document: { fields?: Array<{ key?: string; label: string; value: string }> } } }> };
-    const byId = new Map(payload.reviews.map(row => [row.request.review_id, row.request.document.fields ?? []]));
-    assert.deepEqual(byId.get("rev-browser-upload")?.map(f => f.key), ["site", "action", "detail", "warning"]);
+    const payload = await res.json() as { reviews: Array<{ request: { review_id: string; document: typeof browserDoc } }> };
+    const sent = payload.reviews.find(row => row.request.review_id === "rev-browser-upload")?.request.document;
+    assert.deepEqual(sent?.fields.map(f => f.key), ["site", "action", "detail", "warning"]);
+    assert.deepEqual(sent, browserDoc, "the words travel with the document, not in this process");
   } finally {
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
     await localHost.close();

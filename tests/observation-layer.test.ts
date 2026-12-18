@@ -11,7 +11,7 @@ import {
   type ExitAction, type ExitObservation, type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
-import { observationBlock, observed } from "./fixtures/observation-block.js";
+import { observationBlock, observed, withHoldTables } from "./fixtures/observation-block.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 /** An in-memory secret store: the layer only asks for `get` and `createIfAbsent`. */
@@ -467,7 +467,7 @@ test("L5-15 (P1-23 / A4-1): total disk rolling cap defaults to 64 MiB and rolls 
   const heldRec = readRecords(f.db()).find(r => r.fact === "notes.rec_2")!;
   assert.ok(heldRec);
   const heldRowSeq = (f.db().prepare("SELECT seq FROM records WHERE record_id = ?").get(heldRec.record_id) as { seq: number }).seq;
-  f.db().prepare("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note) VALUES ('hold-cap', 'system.evaluation', 'sample-cap', 'p1', ?, ?, NULL, NULL)").run(new Date(nowMs).toISOString(), new Date(nowMs).toISOString());
+  withHoldTables(f.db()).prepare("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note) VALUES ('hold-cap', 'system.evaluation', 'sample-cap', 'p1', ?, ?, NULL, NULL)").run(new Date(nowMs).toISOString(), new Date(nowMs).toISOString());
   f.db().prepare("INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES ('hold-cap', ?, ?)").run(heldRec.record_id, heldRowSeq);
 
   // Push well past the 3,000-byte cap with newer records carrying distinct incompressible evidence.

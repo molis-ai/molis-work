@@ -1,14 +1,13 @@
-import type { UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { ReadGoalView } from "./workbench.js";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { elementOf } from "./dom.js";
 import { type CanvasView, momentumViewport } from "./momentum-viewport.js";
-import type { GoalCollection, Route, SetWorkspaceMode } from "./types.js";
+import type { GoalCollection, SetWorkspaceMode } from "./types.js";
 
 export interface MomentumHost {
   readonly workspace: HTMLElement;
   readonly documentCollection: GoalCollection;
-  readonly route: Route;
-  readonly readPageFragment?: (path: string, options?: { readonly signal?: AbortSignal }) => Promise<UiPageFragmentResponse>;
+  readonly readGoalView: ReadGoalView;
   readonly getSelected: () => string;
   readonly queueSave: () => void;
   readonly setWorkspaceMode: SetWorkspaceMode;
@@ -21,7 +20,7 @@ export interface MomentumHost {
 
 /** The Goal graph (momentum), its canvas and board views. */
 export function momentumClient(host: MomentumHost) {
-  const { workspace, documentCollection, route, readPageFragment, getSelected, queueSave, setWorkspaceMode, selectGoal } = host;
+  const { workspace, documentCollection, readGoalView, getSelected, queueSave, setWorkspaceMode, selectGoal } = host;
   const shell = workspace.querySelector<HTMLElement>("[data-goal-canvas-shell]");
   const frame = workspace.querySelector<HTMLElement>("[data-goal-node-workspace]");
   const graphElement = () => workspace.querySelector<HTMLElement>("[data-goal-momentum]");
@@ -188,15 +187,7 @@ export function momentumClient(host: MomentumHost) {
       let staleSelection = false;
       try {
         const selected = getSelected();
-        const path = route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : ""));
-        let html: string;
-        if (readPageFragment) {
-          const res = await readPageFragment(path, { signal });
-          if (!res.ok) throw Object.assign(new Error(globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry")), { status: res.status });
-          html = res.text;
-        } else {
-          html = await molisWorkRequest<string>(path, { signal, as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
-        }
+        const html = await readGoalView({ route_kind: "momentum", view: documentCollection, ...(selected ? { goal_id: selected } : {}) }, signal);
         if (signal?.aborted) return false;
         if (selected !== getSelected()) {
           staleSelection = true;

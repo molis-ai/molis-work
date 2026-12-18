@@ -111,8 +111,12 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .assistant-panel {
     /* No higher than the title bar, or than a settings return bar's foot while one shows (--return-bar-bottom, settings-return.ts), so 回去 stays in reach. */
     --assistant-room-y: calc(100dvh - max(var(--desktop-titlebar-height, 0px), var(--return-bar-bottom, 0px)) - var(--dock-h, 76px) - 20px);
-    position: absolute; z-index: 50; left: 0; bottom: calc(100% + 10px); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
-    min-height: min(280px, var(--assistant-room-y)); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
+    --assistant-foot: calc(100% + 10px);
+    --assistant-min-height: min(280px, var(--assistant-room-y), var(--reading-content, 100dvh));
+    --reading-height: max(var(--assistant-min-height), var(--reading-extent) - var(--assistant-foot));
+    position: absolute; z-index: 50; left: 0; bottom: var(--assistant-foot); height: var(--reading-height, auto); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
+    /* A retry or prompt may raise the dock. Give back the space below the reading position before moving the text. */
+    min-height: var(--assistant-min-height); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
   }
   ${ASSIST} .assistant-panel[hidden] { display: none; }
   ${ASSIST}[data-side-lifted] .assistant-panel { max-height: min(40dvh, var(--assistant-room-y)); }
@@ -155,6 +159,7 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .assistant-works { position: absolute; z-index: 6; top: 46px; right: 8px; display: flex; flex-direction: column; gap: 1px; width: min(340px, calc(100% - 16px)); max-height: min(440px, 70%); overflow: auto; padding: 6px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-3); }
   ${ASSIST} .assistant-works[hidden] { display: none; }
   ${ASSIST} .assistant-works-group { margin: 8px 12px 2px; font-size: 11px; color: var(--faint); }
+  ${ASSIST} a:is(.assistant-works-item, .assistant-start) { text-decoration: none; }
   ${ASSIST} .assistant-works-item {
     display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 8px 12px; border: 0; border-radius: 7px;
     background: transparent; color: var(--ink-soft); font: inherit; text-align: left; cursor: pointer;
@@ -169,11 +174,11 @@ const CRAFT_BAR_STYLES = `
   /* The body: the conversation, then the information. Where there is no room beside, the second lies over the first when asked for. */
   ${ASSIST} .assistant-body { position: relative; flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   ${ASSIST} .assistant-panel[data-layout="split"] .assistant-body { grid-template-columns: minmax(0, 1fr) var(--assistant-side-w, 304px); }
-  ${ASSIST} :is(.assistant-main, .assistant-side) { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: 20px; background: var(--popover); box-shadow: var(--lift-3); }
+  ${ASSIST} :is(.assistant-main, .assistant-side) { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--r-dialog); background: var(--popover); box-shadow: var(--lift-3); }
   ${ASSIST} .assistant-main { position: relative; }
   /* It never sets the conversation's height (POLISH-17: the height follows what was said): its own content scrolls inside it. */
   ${ASSIST} .assistant-side { --sidebg: var(--popover); container: info-col / size; gap: 8px; padding: 12px; color: var(--ink-soft); font-size: 13px; line-height: 1.5; }
-  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { position: absolute; z-index: 4; inset: 50px 0 0; display: none; box-shadow: inset 0 1px 0 var(--line); border-radius: 0 0 20px 20px; }
+  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { position: absolute; z-index: 4; inset: 50px 0 0; display: none; box-shadow: inset 0 1px 0 var(--line); border-radius: 0 0 var(--r-dialog) var(--r-dialog); }
   ${ASSIST} .assistant-panel[data-layout="drawer"]:is([data-side="open"]) .assistant-side, ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side:not([data-info="info"]) { display: flex; }
   /* The column's tabs (.zt): 信息, then the three lists with their counts, words on the column's own ground; the chosen one is a
      white pill. ← → move between them. */
@@ -500,7 +505,12 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
   ${ASSIST} .assistant-folder-list small, ${ASSIST} .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   ${ASSIST} .assistant-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-  ${ASSIST} .assistant-attachments { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
+  ${ASSIST} .assistant-attachments { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
+  ${ASSIST} [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }
+  ${ASSIST} .assistant-sources { max-width: 100%; color: var(--muted); font-size: 12px; }
+  ${ASSIST} .assistant-sources summary { width: fit-content; padding-block: 3px; cursor: pointer; }
+  ${ASSIST} .assistant-sources .assistant-attachment { display: block; max-width: min(100%, 36ch); margin-block: 3px; text-align: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  ${ASSIST} .assistant-source-attachments { margin-block-start: 6px; }
   ${ASSIST} .assistant-attachment { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; }
   ${ASSIST} button.assistant-attachment { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
   ${ASSIST} button.assistant-attachment:hover { background: var(--nav-active); color: var(--ink); }
@@ -514,12 +524,11 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-activity .assistant-state-ring { width: 20px; height: 20px; }
   ${ASSIST} :is(.assistant-activity, .assistant-recovery > li)[data-state="unknown"] { color: var(--tone-attention, #b7791f); }
   /* Pressing gives a little everywhere in the panel, the same 130ms spring as the bar. */
-  ${ASSIST} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy):active:not(:disabled) { transform: scale(.94); }
+  ${ASSIST} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .assistant-control, .assistant-start, .assistant-copy, .assistant-reply-more):active:not(:disabled) { transform: scale(.94); }
   ${ASSIST} .assistant-head .dock-window-action { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-spring); }
   ${ASSIST} .info-tab:active { transform: scale(.98); }
   ${ASSIST} .assistant-segment { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
   /* Moving between works: the new work's content arrives; a drawer slides from its edge; the list grows from its button. */
-  ${ASSIST} .assistant-panel[data-arrive] :is(.assistant-thread, .assistant-side) { animation: craft-rise var(--dur-move) var(--ease-quint); }
   ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { animation: assistant-drawer var(--dur-move) var(--ease-quint); }
   @keyframes assistant-drawer { from { opacity: .6; transform: translateX(16px); } to { opacity: 1; transform: none; } }
   ${ASSIST} .assistant-works:not([hidden]) { transform-origin: top right; animation: craft-drop var(--dur-move) var(--ease-quint); }
@@ -528,9 +537,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} [data-flash] { outline: 2px solid transparent; outline-offset: 3px; animation: assistant-flash var(--dur-moment) var(--ease-quint); }
   @keyframes assistant-flash { 0%, 45% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
   @keyframes assistant-bump { 0% { transform: scale(.82); } 60% { transform: scale(1.08); } 100% { transform: none; } }
-  /* The pill at the foot of the conversation: what waits below, or news that arrived while reading above. */
-  ${ASSIST} .assistant-main { position: relative; }
-  ${ASSIST} .assistant-jump { position: absolute; z-index: 2; left: 50%; bottom: 12px; translate: -50% 0; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--lift-2);
+  /* Keep the way back below the scrollport. A receipt at the bottom must remain clickable. */
+  ${ASSIST} .assistant-jump { flex: none; align-self: center; margin-bottom: 12px; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--lift-2);
     font: inherit; font-size: 12px; cursor: pointer; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); transition: transform var(--dur-press) var(--ease-quint); }
   ${ASSIST} .assistant-jump[hidden] { display: none; }
   ${ASSIST} .assistant-jump:active { transform: scale(.95); }
@@ -555,30 +563,42 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
     &:nth-child(4 of .assistant-start) { animation-delay: calc(var(--dur-stagger) * 3); }
   }
   ${ASSIST} .assistant-empty-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
-  /* Copy an answer: it appears with the pointer over the round (always on touch) and says when it is done. */
-  ${ASSIST} .assistant-copy { align-self: flex-start; position: relative; margin: -6px 0 0 -6px; height: 22px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
-    opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+  /* The reply actions: shown on hover or keyboard focus, always visible on touch. */
+  ${ASSIST} :is(.assistant-copy, .assistant-reply-more) { color: var(--muted);
+    opacity: 0; transition: opacity var(--dur-stagger) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
   /* BL-127: the small copy keys keep their size; what can be pressed is 28px tall. */
-  ${ASSIST} :is(.assistant-copy, .assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
-  ${ASSIST} :is(.assistant-round:hover .assistant-copy, .assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; }
-  ${ASSIST} .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
+  ${ASSIST} :is(.assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
+  ${ASSIST} .assistant-round:hover :is(.assistant-copy, .assistant-reply-more) { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
+  ${ASSIST} .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy], .assistant-reply-more:focus-visible, .assistant-reply-more[aria-expanded=true]) { opacity: 1; transition-delay: 0ms; }
+  ${ASSIST} :is(.assistant-copy, .assistant-reply-more):hover { background: var(--nav-hover); color: var(--ink); }
   ${ASSIST} .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
-  @media (hover: none) { ${ASSIST} .assistant-copy { opacity: 1; } }
+  ${ASSIST} .assistant-reply-keys { display: flex; gap: 4px; }
+  ${ASSIST} .assistant-reply-menu[popover] { position: fixed; inset: auto; margin: 0; width: max-content; max-width: calc(100vw - 32px); }
+  @media (hover: none) { ${ASSIST} :is(.assistant-copy, .assistant-reply-more) { opacity: 1; } }
   /* A later round opens with when it began. */
   ${ASSIST} .assistant-round-time { display: flex; align-items: center; gap: 10px; margin: 8px 0 2px; color: var(--faint); font-size: 11px; }
   ${ASSIST} .assistant-round-time::before, ${ASSIST} .assistant-round-time::after { content: ""; flex: 1; height: 1px; background: var(--line); }
   /* The conversation: the person's words on the right, the Host's in the middle, the answer as text, what it did as quiet lines. */
-  ${ASSIST} .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 24px 22px 16px; font-size: 13px; line-height: 1.7; overscroll-behavior: contain; }
-  /* What was said stands on the input (helm.html .pz .lv-b): a short conversation leaves its room above, not under. */
-  ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: auto; margin-bottom: -10px; }
+  ${ASSIST} .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 22px 20px; font-size: var(--type-body-size); line-height: 1.7; overscroll-behavior: contain; }
+  /* A short conversation rests on the input. With a board, both columns start
+     under their own heading (whole-product .cv.tbd). A paused reader's lead wins. */
+  ${ASSIST} .assistant-panel[data-with-board] { --reading-lead: 0px; }
+  ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
   ${ASSIST} .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
   ${ASSIST} .assistant-empty[hidden] { display: none; }
-  ${ASSIST} .assistant-round { display: flex; flex-direction: column; gap: 8px; }
+  /* Keep the reply actions (or the board's single copy key) beside the text. */
+  ${ASSIST} .assistant-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  ${ASSIST} .assistant-round > * { grid-column: 1 / -1; min-width: 0; }
+  ${ASSIST} .assistant-round > :is(.assistant-copy, .assistant-reply-keys) { grid-column: 2; align-self: end; }
+  ${ASSIST} .assistant-round > :has(+ :is(.assistant-copy, .assistant-reply-keys)) { grid-column: 1; align-self: center; max-width: 100%; }
+  ${ASSIST} .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
+  ${ASSIST} .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
+  ${ASSIST} .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
   ${ASSIST} .assistant-msg { max-width: 100%; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-msg--user { align-self: flex-end; max-width: 76%; padding: 7px 12px; border-radius: 12px; background: var(--control-fill, var(--nav-active)); color: var(--ink); white-space: pre-wrap; }
+  ${ASSIST} .assistant-msg--user { justify-self: end; max-width: 84%; padding: 10px 16px; border-radius: 16px 16px 4px 16px; background: var(--control-fill); color: var(--ink); white-space: pre-wrap; }
   ${ASSIST} .assistant-msg--assistant { max-width: 94%; color: var(--ink); }
   ${ASSIST} .assistant-msg--note { font-size: 12px; color: var(--muted); }
-  ${ASSIST} .assistant-msg--host { align-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
+  ${ASSIST} .assistant-msg--host { justify-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
   ${ASSIST} .assistant-rich > :last-child { margin-bottom: 0; }
   ${ASSIST} .assistant-rich p { margin: 0 0 8px; }
   ${ASSIST} .assistant-rich :is(ul, ol) { margin: 0 0 8px; padding-left: 24px; list-style: revert; }
@@ -586,9 +606,9 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-rich pre { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--wash); overflow: auto; font-size: 12px; }
   ${ASSIST} .assistant-rich code { padding: 0 4px; border-radius: 4px; background: var(--wash); font-size: 12px; }
   ${ASSIST} .assistant-rich pre code { padding: 0; background: none; }
-  ${ASSIST} :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } ${ASSIST} .assistant-round > .mw-receipt { align-self: flex-end; max-width: 88%; margin-top: -8px; }
+  ${ASSIST} :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } ${ASSIST} .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
   ${ASSIST} :is(.assistant-activity, .assistant-recovery > li)[data-state="failed"] { color: var(--danger); }
-  ${ASSIST} .assistant-round-status[hidden] { display: none; } ${ASSIST} .assistant-round-status[data-retry-until] { font-variant-numeric: tabular-nums; }
+  ${ASSIST} .assistant-round-status[hidden] { display: none; } ${ASSIST} .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
   ${ASSIST} .assistant-round-status[data-phase="failed"] { color: var(--danger); }
   /* What needs the person: a question to answer, or an exact effect to allow. */
   ${ASSIST} .assistant-card { display: flex; flex-direction: column; gap: 8px; padding: 12px 12px; border-radius: 10px; box-shadow: 0 0 0 1px var(--line-strong); }
@@ -608,22 +628,26 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-popover[hidden] { display: none; }
   /* News alone is a quiet bell; a number means something waits for the person. */
   /* The work's own menu: where it belongs, who carries it, handing over, usage. */
-  /* A long message of the person's folds after six lines. */
-  ${ASSIST} .assistant-msg--user[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
-  ${ASSIST} .assistant-msg-more { align-self: flex-end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+  /* Only history folds, at the measured CUI-03 height. */
+  ${ASSIST} .assistant-msg--user[data-folded][data-overflow-fade][data-more] { --mw-fd: to bottom; max-height: 300px; overflow: hidden; }
+  ${ASSIST} [data-fold-tail][hidden="until-found"] { display: block; }
+  ${ASSIST} .assistant-msg-more { justify-self: end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
   ${ASSIST} .assistant-msg-more:hover { color: var(--ink); }
   ${ASSIST} .assistant-msg-more:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   /* A plugin's own floating bars and menus stay inside its stage, under the bottom bar and its menus. */
   ${SHELL} .immersive-plugin-stage { isolation: isolate; }
   /* What the next Send carries, then the next steps: rows of the input itself, over the words (capsule-composer.ts). A chip each; the object on show, not added, is dashed with + to add it. */
   ${ASSIST} .assistant-strip-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
-  ${ASSIST} .assistant-strip-chip{display:inline-flex;flex:none;align-items:center;gap:4px;max-width:240px;height:32px;padding:0 0 0 8px;border:0;border-radius:8px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-size:12px}
+  ${ASSIST} .assistant-strip-chip{display:inline-flex;flex:none;align-items:center;gap:4px;max-width:240px;height:32px;padding:0 0 0 8px;border:0;border-radius:var(--capsule-radius);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-size:12px}
   ${ASSIST} .assistant-strip-chip.is-optional{box-shadow:none;outline:1px dashed var(--line-strong);outline-offset:-1px;color:var(--muted)}
   ${ASSIST} .assistant-strip-chip.is-work{padding:0 8px;color:var(--muted);cursor:pointer}
   ${ASSIST} .assistant-strip-chip.is-landing{background:var(--accent-soft);box-shadow:none}
   ${ASSIST} .assistant-strip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  ${ASSIST} button.assistant-strip-label { height: 100%; padding: 0; border: 0; border-radius: var(--capsule-radius); color: inherit; background: transparent; font: inherit; cursor: pointer; }
+  ${ASSIST} button.assistant-strip-label:is(:hover,[aria-expanded=true]) { color: var(--accent-strong); }
+  ${ASSIST} button.assistant-strip-label:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset,-1px); }
   ${ASSIST} .assistant-strip-note{color:var(--faint);white-space:nowrap}
-  ${ASSIST} .assistant-strip-act{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);font:inherit;cursor:pointer}
+  ${ASSIST} .assistant-strip-act{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:var(--capsule-radius);background:transparent;color:var(--muted);font:inherit;cursor:pointer}
   ${ASSIST} :is(.assistant-strip-act,.is-work):hover{background:var(--nav-hover);color:var(--ink)}
   ${ASSIST} :is(.assistant-strip-act,.is-work):focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
   ${ASSIST} .assistant-notice-actions{display:flex;gap:6px;justify-content:flex-end}
@@ -777,9 +801,10 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   @keyframes craft-sheet-in { from { opacity: 0; transform: translateX(48px); } to { opacity: 1; transform: none; } }
   ${renderMenuMotion(PAGES)}
   ${PAGES} :is(.mw-menu, .plugin-market-project-popover) { border: 0; border-radius: var(--r-card); box-shadow: var(--lift-3); }
-  /* Dark reads as three layers: whatever floats (menus, popovers, dialogs, the Assistant panel) sits a step above the
-     work surface on --popover, edged by the light ring in its lift rather than by a darker shadow. */
-  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, ${CENTRED_DIALOG}, dialog.mw-sheet, .assistant-panel) { background-color: var(--popover); }
+  /* The Assistant's two floating surfaces each carry their own lift.
+     Leave the gap between them and their rounded corners transparent. */
+  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, ${CENTRED_DIALOG}, dialog.mw-sheet) { background-color: var(--popover); }
+  html[data-resolved-theme="dark"] ${ASSIST} .assistant-panel :is(.assistant-msg--user, .mw-record-tab[data-current]) { background: var(--nav-active); }
   ${PAGES} .mw-menu :is([role="menuitem"], [role="option"], button) { transition: background-color 130ms var(--ease-quint), color 130ms var(--ease-quint); }
 
   /* The Workbench's toast element is the one toast (.mw-toast, primitives) kept on the page: shown by is-visible, it rises in
@@ -1095,7 +1120,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
     ${PAGES} *, ${PAGES} *::before, ${PAGES} *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; animation-delay: 0ms !important; transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
     ${PAGES} :is(.mw-btn, .mw-toggle, .tree-create, .tab-item, .tab-view-chip, .home-day, [data-kanban-card], .mw-check, .mw-radio):is(:active, :hover) { transform: none !important; }
     ${PAGES} :is(.mw-btn, .tab-item, [data-kanban-card], .plugin-market-body .mw-card, .plugin-market-installed-row > *):hover { transform: none !important; }
-    ${PAGES} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .info-tab, .assistant-control, .assistant-start, .assistant-copy, .assistant-jump):active { transform: none !important; }
+    ${PAGES} :is(.assistant-side-action, .assistant-segment, .assistant-head .dock-window-action, .info-tab, .assistant-control, .assistant-start, .assistant-copy, .assistant-reply-more, .assistant-jump):active { transform: none !important; }
     .craft-burst, .craft-tip { transition: none; }
     .craft-burst { display: none; }
   }

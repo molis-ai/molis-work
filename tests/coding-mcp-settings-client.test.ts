@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { pageRequest as pageRequestWithView } from "./fixtures/page-request.js";
 import { workbench as codingWorkbench } from "@molis-ai/molis-work-plugin-coding/registration";
 import { SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/browser-assets.js";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // C-08 / SPC-C08 / VUX-40:
@@ -111,7 +112,7 @@ function hostEnableFixture(answers: (url: string, method: string) => Answer, loc
 
 function codingSrcdocFixture(answers: (url: string, method: string) => Answer, locale: "zh" | "en" = "zh") {
   const settingsRoot = new FakeElement();
-  const mcpRoot = settingsRoot.part("[data-coding-mcp-settings]");
+  const mcpRoot = settingsRoot.part("[data-coding-settings]").part("[data-coding-mcp-settings]");
   const document = Object.assign(new FakeElement(), {
     createElement: () => new FakeElement(),
     documentElement: { lang: locale },
@@ -122,10 +123,11 @@ function codingSrcdocFixture(answers: (url: string, method: string) => Answer, l
   const controller = new AbortController();
   let refreshHandler: (() => Promise<void> | void) | null = null;
   let invalidations = 0;
-  const factory = codingWorkbench.clientFactory;
-  assert.ok(factory);
+  assert.ok(codingWorkbench.clientFactory instanceof URL);
+  const factory = pageClientScript("coding");
   const ctx: Record<string, unknown> = {
     document,
+    HTMLElement: FakeElement,
     URL,
     molisWorkRequest: pageRequest(answers, requests),
     setInterval: () => { intervalStarts++; return intervalStarts; },
@@ -134,7 +136,8 @@ function codingSrcdocFixture(answers: (url: string, method: string) => Answer, l
   ctx.globalThis = ctx;
   const mount = vm.runInNewContext(`${pageTextScript(locale, "coding")}\n(${factory})`, ctx) as (host: unknown) => void;
   mount({
-    root: settingsRoot,
+    root: settingsRoot, mount: { target_slot_id: "workbench.settings" },
+    view: { initial: { settings: { project: { name: "Project", project_id: "project-1", href: "/projects/project-1/" }, projects: [], runtimes: [] } } },
     pluginRoute: (path: string) => "/projects/project-1/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8" + path,
     onRefresh: (handler: () => Promise<void> | void) => { refreshHandler = handler; return () => { refreshHandler = null; }; },
     invalidate: () => { invalidations++; },

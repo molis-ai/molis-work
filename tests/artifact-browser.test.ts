@@ -1,13 +1,14 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import { renderFrameReading } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
-import { libraryBodyUuid, readArtifactBrowser } from "@molis-ai/molis-work-module-artifacts";
-import { pinnedArtifact, titleOf, withBody } from "./fixtures/artifacts.js";
+import { importArtifactDocument, libraryBodyUuid, readArtifactBrowser } from "@molis-ai/molis-work-module-artifacts";
+import { libraryAssets, pinnedArtifact, titleOf, withBody } from "./fixtures/artifacts.js";
 import { keepLibraryVersion, type LibraryVersionInput } from "./fixtures/library-versions.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import type { ArtifactJsonValue } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -15,12 +16,12 @@ import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/plat
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, openProjectVersionStores, pluginPagesFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, seedDemoBoard} from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./fixtures/demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -28,7 +29,7 @@ import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
-import { pluginDocument } from "./fixtures/plugin-documents.js";
+import { readGoalDocument } from "./fixtures/goals-stage.js";
 
 const artifactId = "report/季度 & <draft>";
 const exactPath = (uuid: string) => `/artifacts/versions/${uuid}`;
@@ -257,6 +258,16 @@ test("Artifact navigation and export retain the selected catalog Project", async
   const library = openProjectVersionStores(store);
   installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["io.example.report"] });
   const original = (await keepLibraryVersion(directory, library.artifacts, registration({ project_id: alpha.project_id }))).artifact;
+  const source = "catalog", url = "https://example.org/read?a=1&b=2";
+  const importSnapshot = (id: string, sourceUrl: string) => importArtifactDocument({ source, url }, {
+    projectId: alpha.project_id, actorId: "fixture-user", ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: `/projects/${alpha.project_id}`,
+    artifacts: library.artifacts, assets: libraryAssets(directory), externalSources: [source],
+    readHtml: () => { throw Error("plain text document"); },
+    readExternal: async () => ({ source, source_id: id, source_url: sourceUrl, title: "Catalog snapshot",
+      content: "<script>plain text</script>", format: "text", warnings: [] }),
+  });
+  const imported = await importSnapshot("record", url);
+  const local = await importSnapshot("local", "file:///tmp/private.txt");
   store.close();
   const server = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "artifact-project-test-control-token-0123456789" });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -293,9 +304,36 @@ test("Artifact navigation and export retain the selected catalog Project", async
   const { page_id } = pages.open(manifest.plugin_uuid, alpha.project_id, "web-user");
   const frame = (path: string) => fetch(origin + path, { headers: { "sec-fetch-dest": "empty", "x-molis-plugin-page": page_id, "x-molis-work-fragment": "frame-block" } });
   const block = await frame(prefix + exactPath(original.version_uuid));
-  const blockHtml = await block.text();
   assert.equal(block.status, 200);
-  assert.match(blockHtml, /data-frame-reading="artifact"/);
+  assert.match(block.headers.get("content-type") ?? "", /application\/json/);
+  const reading = await block.json();
+  assert.equal(reading.kind, "artifact");
+  assert.equal(reading.version.version_uuid, original.version_uuid);
+  assert.equal(reading.version.selected.title, "Original report");
+  assert.match(renderFrameReading(reading), /data-frame-reading="artifact"/);
+  const response = await frame(prefix + exactPath(imported.version_uuid));
+  assert.equal(response.status, 200);
+  const documentBlock = await response.json();
+  const version = documentBlock.version.selected;
+  assert.equal(version.type_title, "导入的文件");
+  assert.equal(version.document.source_url, url);
+  const localResponse = await frame(prefix + exactPath(local.version_uuid));
+  assert.equal(localResponse.status, 200);
+  const localBlock = await localResponse.json();
+  assert.equal(localBlock.version.selected.document.content, "<script>plain text</script>");
+  assert.ok(!Object.hasOwn(localBlock.version.selected.document, "source_url"));
+  for (const key of ["producer_plugin_id", "artifact_type_id", "schema_version", "payload"]) assert.ok(!Object.hasOwn(version, key));
+  const card = runWithLocale("zh", () => renderFrameReading(documentBlock));
+  assert.ok(card.includes("第 1 版 · 导入的文件"));
+  assert.ok(card.includes('href="https://example.org/read?a=1&amp;b=2" target="_blank" rel="noopener noreferrer">打开来源文档</a>'));
+  assert.ok(card.includes("&lt;script&gt;plain text&lt;/script&gt;"));
+  assert.ok(runWithLocale("en", () => renderFrameReading(documentBlock)).includes("Version 1 · "));
+  for (const address of ["javascript:void(0)", "file:///report", "/not-a-web-url"]) {
+    version.document.source_url = address;
+    const preview = renderFrameReading(documentBlock);
+    assert.ok(!preview.includes("<a ") && !preview.includes(address));
+    assert.ok(preview.includes("plain text"));
+  }
   assert.ok(checked.includes("artifacts:read"));
   for (const path of [prefix + "/api" + exactPath(original.version_uuid) + "/export", `/projects/${beta.project_id}` + exactPath(original.version_uuid)]) {
     const refusal = await frame(path);
@@ -319,9 +357,8 @@ test("Artifact navigation and export retain the selected catalog Project", async
 });
 
 test("Goal context embeds explicit exact Artifact relations and refreshes owner state without mutating facts", async (t) => {
-  const { store, library, keep, get, surface } = await fixture(t);
-  const documentPath = "/goals/V1";
-  const empty = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
+  const { store, library, keep, get, surface, origin } = await fixture(t);
+  const empty = await readGoalDocument(origin, "", "V1");
   assert.doesNotMatch(empty, /artifact-embed|data-placement-input-fixed|<h3>交付物<\/h3>/);
   const first = await keep(registration());
   const second = await keep(registration({ version: 2, payload: { title: "Later report" } }));
@@ -343,21 +380,22 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   const before = boardSnapshot(store, DEMO_PROJECT_ID);
   const beforeEdges = ledger.query.list(access);
   const beforeArtifacts = library.artifacts.query.listArtifacts(DEMO_PROJECT_ID);
-  const page = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
+  const page = await readGoalDocument(origin, "", "V1");
   // Deliverables are the card under 「完成要求」; inputs, fixed here, are listed with the Goal's other inputs (五.1, one entry).
   assert.match(page, /<h3>交付物<\/h3>/);
   assert.match(page, /第 2 版 · 交付物</);
   assert.doesNotMatch(page, /第 1 版 · 输入</);
   assert.ok(page.includes(`data-placement-input-fixed><div><a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(first.version_uuid)}"`), "the fixed input opens its version");
   assert.match(page, /<strong>Original report<\/strong><\/a><span class="goal-input-mode" data-placement-input-mode="fixed">固定的第 1 版<\/span>/);
-  assert.ok(page.includes(`href="${exactPath(second.version_uuid)}"`));
-  assert.ok(page.includes(`<a href="${exactPath(missing)}">找不到这个成果版本</a>`));
+  const outputLink = (uuid: string) => `<a href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${exactPath(uuid)}"`;
+  assert.ok(page.includes(outputLink(second.version_uuid) + ' data-workbench-item-title="Later report">Later report</a>'));
+  assert.ok(page.includes(outputLink(missing) + ">找不到这个成果版本</a>"));
   assert.equal(page.includes(unrelated), false);
   assert.match(page, /关联的版本不可用或不存在/);
   assert.match(page, /Original report/);
   assert.match(page, /Later report/);
   assert.doesNotMatch(page, /<script>attack\(\)<\/script>|foreign-project/);
-  const english = pluginDocument(await (await get(documentPath, "en")).text(), builtinPluginUuid("goals"));
+  const english = await readGoalDocument(origin, "", "V1", "en");
   assert.match(english, /<h3>Deliverable<\/h3>/);
   assert.match(english, /Fixed version 1/);
   const opened = await surface(exactPath(first.version_uuid));
@@ -371,11 +409,11 @@ test("Goal context embeds explicit exact Artifact relations and refreshes owner 
   library.artifacts.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, version_uuid: first.version_uuid,
     actor_id: "report-owner", reason: "Source disconnected" });
   library.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid: second.version_uuid, actor_id: "report-owner" });
-  const changed = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
+  const changed = await readGoalDocument(origin, "", "V1");
   assert.match(changed, /固定的第 1 版<\/span><small>这一版现在不可用 · Source disconnected<\/small>/);
   assert.match(changed, /这个版本已归档/);
   ledger.commands.remove(access, "input", "Owner removed the input association");
-  const removed = pluginDocument(await (await get(documentPath)).text(), builtinPluginUuid("goals"));
+  const removed = await readGoalDocument(origin, "", "V1");
   assert.doesNotMatch(removed, /data-placement-input-fixed|Source disconnected/);
   assert.match(removed, /第 2 版 · 交付物</);
   const unknown = await get("/goals/missing");

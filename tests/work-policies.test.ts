@@ -20,7 +20,7 @@ import { pointerFromNode } from "../apps/local-host/dist/computer/computer-act.j
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -41,7 +41,7 @@ async function policyRuntime(t: TestContext, answer: (wire: Dispatch) => Respons
     title: codingManifest.name, state: "enabled" }, prompts: codingPrompts });
   const editor = allowedEditor("owner");
   const requests: Dispatch[] = [];
-  const endpoint = await loopbackModel(t, answeringEndingReviews(text => cogniaModelResponse(text), async (_url: unknown, init: RequestInit) => {
+  const endpoint = await loopbackModel(t, answeringTitles(text => cogniaModelResponse(text), async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
     return answer(requests.at(-1)!);
   }));

@@ -10,11 +10,13 @@ import { type PresentationOverviewPage, type PresentationValues, type Presentati
 import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { attentionSurfaceEntries } from "./attention-reader.js";
-import { createHomeLayouts, createSurfaceCorrections, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { hostLog } from "./host-log.js";
 import type { PlacementHost } from "./placement-actions.js";
+import { isMcpToolCapability } from "./local-provider-permissions.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import { projectPluginPlatform, runningProjectPluginState } from "./project-plugins.js";
@@ -143,6 +145,11 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     handlers: [
       bindActionHandler(surfaceCompositionActions.compose, (input, caller) => service.compose(input, forCall(caller, input.slot.kind))),
       bindActionHandler(surfaceCompositionActions.correct, (input, caller) => service.correct(input, forCall(caller, input.slot.kind))),
+      bindActionHandler(surfaceCompositionActions.candidates, async (_input, caller) => {
+        const own = bindActionClient(client, () => caller);
+        const [views, { skills }] = await Promise.all([own.discover(), own.invoke({ ...skillCatalogActions.list, provider_id: SKILLS_PROVIDER_ID }, {})]);
+        return { candidates: surfaceCandidates(views, skills, view => isMcpToolCapability(view.capability_id)) };
+      }),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
       bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return layouts.save(input.layout, control, now); }),
       bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return layouts.undo(control, now); }),

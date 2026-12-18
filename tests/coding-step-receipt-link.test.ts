@@ -1,8 +1,10 @@
+import { codingPiece } from "./coding-piece.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { CODING_STEPS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
+
+const stepFactory = codingPiece("steps");
 
 // specs/ai-input-receipts §4.5, stage 3d-2: a step report that names a supplement offers to open its receipt in the
 // conversation, only when the page drew that receipt. The shipped step dialog runs here on a small DOM port.
@@ -26,7 +28,7 @@ test("RCPT-347, 3d-2: the step dialog links a report to the receipts this page d
     board: { taskboard_id: "p", plan: 1, version: 4, nodes: [{ id: "step-1", state: "succeeded", reports: [
       { note: "已改用新 fixture", inputs: [{ session_id: "sdk", input_id: "s1" }, { session_id: "sdk", input_id: "earlier" }] }, { note: "跑了测试" }] }] } }] };
   const steps = vm.runInNewContext(`${pageTextScript("zh", "coding")}
-(${CODING_STEPS_CLIENT_FACTORY_SCRIPT})`, {
+(${stepFactory})`, {
     document: { documentElement: {}, createElement: (tag: string) => new Element(tag) }, location: { pathname: "/" }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   })({ lifetime: { alive: true, listen() {} }, translate: pageText("zh", "coding"), q, api: async () => data, current: () => "app", status() {}, refresh: async () => {}, prepareRework() {}, receipts }) as { open(id: string, run: string, step: string): Promise<void> };
   await steps.open("app", "r1", "step-1");

@@ -1,3 +1,4 @@
+import { renderInboxWorkbench } from "../plugins/native/inbox/dist/browser/workbench.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -7,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { renderInboxWorkbench, type InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
+import type { InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
@@ -21,7 +22,7 @@ const entry = (status: InboxUiEntry["status"]): InboxUiEntry => ({
 
 test("RAC-135 an Inbox entry offers 转为待办 whether or not it is handled, naming the creation entry and the entry itself; nothing names Todo's own input", () => {
   for (const status of ["open", "done"] as const) {
-    const html = withPageText("zh", ["inbox"], () => renderInboxWorkbench({ route_prefix: "", entries: [entry(status)], filter: "active" as never,
+    const html = withPageText("zh", ["inbox"], () => renderInboxWorkbench({ entries: [entry(status)],
       primitives: { escape, icon: () => "", text: pageText("zh", "inbox"), formatDate: value => value } }));
     const button = /<button[^>]*data-context-intake="todo"[^>]*>/u.exec(html)?.[0] ?? "";
     assert.ok(button, status);

@@ -56,7 +56,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { packageManifest } from "./fixtures/code-package.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";

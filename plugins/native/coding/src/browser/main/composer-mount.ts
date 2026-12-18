@@ -172,7 +172,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   } catch (error) {
     // Words whose arrival is not known are checked, never sent blind: reading the session shows whether they landed, and if they did
     // not, sending them again goes under the same key.
-    if (stepOf(error) === "check_result") {
+    const recovery = stepOf(error);
+    if (recovery === "check_result") {
       if (s.current === id) status(page, { error });
       return { state: "unknown", check: async () => {
         await refreshState(page).then(() => readCurrent(page));
@@ -187,7 +188,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
       return failed ? [{ index, reason: failed.reason }] : [];
     });
     // The page explains the failure only on the session it shows; one the person left behind is said by the composer itself.
-    if (s.current !== id) return { state: "failed", message: molisWorkRequest.text(error, readText("coding.error.request")), ...(unreadable.length ? { unreadable } : {}) };
+    if (s.current !== id) return { state: "failed", message: molisWorkRequest.text(error, readText("coding.error.request")), ...(recovery ? { recovery } : {}), ...(unreadable.length ? { unreadable } : {}) };
     status(page, { error });
     return { state: "failed", message: readText("coding.error.request"), feedback: "page", ...(unreadable.length ? { unreadable } : {}) };
   } finally {

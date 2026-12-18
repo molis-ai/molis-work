@@ -8,10 +8,10 @@ import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfiguration, PrologueRunPort, PrologueRunTiming, PrologueRuntimePort } from "./prologue-ports.js";
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import {
+  ACTIVITY_PREVIEW_CHARS,
   applyRunEvent,
   POST_TERMINAL_EVENTS,
   prologuePhaseOf,
-  replaceActivity,
   withRunFacts,
   type PrologueEvent,
   type PrologueStreamState,
@@ -19,6 +19,8 @@ import {
 
 export interface SessionRecord {
   title: string;
+  continues?: string;
+  forked_from?: { session: string; run?: string };
   runs: AgentRunRef[];
   owner: AgentSessionView["owner"];
   recovery?: AgentSessionView["recovery"];
@@ -261,17 +263,6 @@ export class PrologueRunStore {
         }
         sanitizedTurns = record.state.turns.length;
       }
-      // A held ending reads as what was wrong with it; one that ended still only announcing says nothing was done.
-      if (event.type === "model-response-repair" && event.reason === "stop-held") {
-        const label = ports.stopHeld?.(ref.run_id), held = [...record.state.activity].reverse().find(item => item.call_id.startsWith("model-held-"));
-        if (label && held) replaceActivity(record.state.activity, held, label);
-      }
-      if (event.type === "completed" && ports.endedOnPromise?.(ref.run_id, ref.session_id)) {
-        record.state.ended_without_acting = true;
-        const sequence = record.state.next_sequence++;
-        record.state.activity.push({ call_id: `model-end-${sequence}`, name: "ended-on-promise", target: "续做后仍没有执行", state: "failed",
-          summary: "这一轮只说了接下来要做什么，续做一次后仍没有调用任何工具：什么都没有执行", at, sequence });
-      }
       // An effect the Run is stopped on goes in front of the user before
       // anything else happens. Failing to mirror it must not look like the
       // effect was allowed, so the failure is recorded on the run instead.
@@ -369,7 +360,7 @@ export class PrologueRunStore {
       usage: record.state.usage,
       // read() resolves frozen questions through the original Pending owner.
       awaiting_input: projectAwaitingInput(record.view.awaiting_input, record.state.awaiting_input, Boolean(this.#runtime.readPendingQuestion)),
-      stop_reason: stopReason, stop_category: stopCategory, ...(record.state.ended_without_acting ? { ended_without_acting: true as const } : {}), stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
+      stop_reason: stopReason, stop_category: stopCategory, stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
       ...(stampTerminal && executionEnded && record.view.ended_at === null
         ? { ended_at: record.observedEndAt ?? this.now().toISOString() }
         : {}),
@@ -405,7 +396,7 @@ export class PrologueRunStore {
       if (record) {
         const rawDetail = `effect_id=${event.effectRef.id}: ${error instanceof Error ? error.message : String(error)}`;
         // R8 L5-16: keep only the same diagnostic excerpt as tool activity in prologue-stream.
-        const detail = rawDetail.slice(0, 16_384);
+        const detail = rawDetail.slice(0, ACTIVITY_PREVIEW_CHARS);
         record.state.activity.push({
           call_id: `approval-mirror-${event.pendingRef.id}`,
           sequence: record.state.next_sequence++,

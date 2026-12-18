@@ -45,7 +45,7 @@ test("RAC-566 a catalog or platform list written by hand is refused, by the gate
   assert.match(pluginRegistryProblems(platformByHand, WORKSPACE_PACKAGES).join("\n"), /plugin-registry\.generated\.ts is out of date or edited by hand/);
 });
 
-// RAC-2681: these two ports and the renderer factories remain in the Goals leaf modules.
+// RAC-2681: the frame ports remain in the Goals leaf module.
 test("RAC-2681 Frame readText and icon are function properties, not method signatures", () => {
   const file = "plugins/native/goals/src/page/frame-stage.ts";
   const source = ts.createSourceFile(file, readFileSync(path.join(root, file), "utf8"), ts.ScriptTarget.Latest, true);
@@ -56,16 +56,5 @@ test("RAC-2681 Frame readText and icon are function properties, not method signa
   for (const name of ["readText", "icon"]) {
     const member = ports.members.find(node => node.name?.getText(source) === name);
     assert.ok(member && ts.isPropertySignature(member) && member.type && ts.isFunctionTypeNode(member.type), `${name} must be a function property`);
-  }
-});
-
-test("RAC-2681 Goals renderer factories import owner leaves without returning through the package root", () => {
-  const file = "plugins/native/goals/src/page/factories.ts";
-  const source = ts.createSourceFile(file, readFileSync(path.join(root, file), "utf8"), ts.ScriptTarget.Latest, true);
-  const imports = source.statements.filter(ts.isImportDeclaration);
-  assert.ok(imports.length > 0);
-  for (const entry of imports) {
-    assert.ok(ts.isStringLiteral(entry.moduleSpecifier));
-    assert.match(entry.moduleSpecifier.text, /^(?:\.\/ports|\.\/surfaces|\.\.\/(?:context|dialogs|document|factors|momentum|planning|policy|proposal|relation|status|tree)-ui(?:-model)?)\.js$/, "factory import must name its owner leaf");
   }
 });

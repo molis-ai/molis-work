@@ -1,5 +1,4 @@
 import { renderStateRing } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GoalDisplayStatus } from "./tree-order.js";
 import type { GoalPresentationState } from "./tree-order.js";
 import type { GoalsTreeItem } from "./tree-ui-model.js";
@@ -13,7 +12,7 @@ export interface GoalsStatusPrimitives {
     escapeHtml(value: string): string;
     icon(name: GoalStatusIcon): string;
 }
-function createStatusRenderer(primitives: GoalsStatusPrimitives) {
+export function createStatusRenderer(primitives: GoalsStatusPrimitives) {
     const { translate, escapeHtml } = primitives;
     const { explainWorkState } = createGoalStateExplainer(translate);
     const { goalDisplayStatusLabel } = createGoalActionPresenter(translate);
@@ -42,39 +41,3 @@ function createStatusRenderer(primitives: GoalsStatusPrimitives) {
     }
     return { renderStatus, renderActionStatus, renderVisibleGoalStatus, visibleGoalStatusIcon };
 }
-export type GoalsStatusRenderer = ReturnType<typeof createStatusRenderer>;
-export const GOALS_STATUS_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.status.v1";
-export type GoalsStatusUiModel = {
-    primitives: GoalsStatusPrimitives;
-} & ({
-    kind: "status";
-    args: Parameters<GoalsStatusRenderer["renderStatus"]>;
-} | {
-    kind: "action";
-    args: Parameters<GoalsStatusRenderer["renderActionStatus"]>;
-} | {
-    kind: "visible";
-    args: Parameters<GoalsStatusRenderer["renderVisibleGoalStatus"]>;
-} | {
-    kind: "icon";
-    args: Parameters<GoalsStatusRenderer["visibleGoalStatusIcon"]>;
-});
-/** Which surface each renderer method mounts (W5-06): the shell builds its renderer from this, and the descriptor lists these. */
-export const GOALS_STATUS_UI_SURFACES = { renderStatus: "status", renderActionStatus: "action", renderVisibleGoalStatus: "visible", visibleGoalStatusIcon: "icon" } as const satisfies Record<keyof GoalsStatusRenderer, GoalsStatusUiModel["kind"]>;
-export const goalsStatusUiContribution: UiContribution<GoalsStatusUiModel> = {
-    descriptor: {
-        contribution_id: GOALS_STATUS_UI_CONTRIBUTION_ID, kind: "embedded", label: "Goal status",
-        surfaces: Object.values(GOALS_STATUS_UI_SURFACES).map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })), slots: [],
-    },
-    render({ surface, model }) {
-        if (surface !== model.kind)
-            throw new Error("Goals status surface does not match its model");
-        const renderer = createStatusRenderer(model.primitives);
-        switch (model.kind) {
-            case "status": return renderer.renderStatus(...model.args);
-            case "action": return renderer.renderActionStatus(...model.args);
-            case "visible": return renderer.renderVisibleGoalStatus(...model.args);
-            case "icon": return renderer.visibleGoalStatusIcon(...model.args);
-        }
-    },
-};

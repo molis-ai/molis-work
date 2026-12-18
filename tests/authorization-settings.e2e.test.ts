@@ -76,7 +76,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   const review = queue.request({ reference: { owner: { kind: "agent-review", project_id: project.project_id, plugin_id: "c2496e96-71f5-4d5b-b44f-60deaf0a7557",
     install_id: "original-install" }, id: reviewId, version: "one" }, review_id: reviewId, project_id: project.project_id,
     plugin_id: "c2496e96-71f5-4d5b-b44f-60deaf0a7557", run: { session_id: "original-session", run_id: "original-run" },
-    kind: "tool-operation", document: { kind: "tool-operation", tool: "fixture.note", summary: "Review a note title", fields: [] },
+    kind: "tool-operation", document: { kind: "tool-operation", tool: "fixture.note", summary_text: ["Review a note title"], fields: [] },
     requested_at: new Date().toISOString() });
   queue.registerDecisionHandler(reviewId, async (_input, commit) => commit(), { available: async () => () => true });
   await queue.respond({ review_id: reviewId, version: review.reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID });

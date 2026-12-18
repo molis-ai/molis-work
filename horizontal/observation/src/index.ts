@@ -6,6 +6,7 @@ export { observationKeys, OBSERVATION_EVIDENCE_KEY_REF, OBSERVATION_DIGEST_KEY_R
 export { type ObservationEnvironment } from "./records.js";
 export { type ExitAction, type ExitObservation } from "./exit.js";
 export { OBSERVATION_HOME_TABLES, purgeObservationPluginFile, type PluginPurge } from "./lifecycle.js";
+export { OBSERVATION_HOLDS_HOME_TABLES } from "./hold-tables.js";
 export { ObservationLayer } from "./service.js";
 export { observationSettingOwner, RETENTION_KEY, retentionActions } from "./retention-setting.js";
 export { readRecords, readCoverage, readCoverageGaps } from "./queries.js";

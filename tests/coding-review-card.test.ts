@@ -6,8 +6,8 @@ import test from "node:test";
 import {
   renderPendingReviewCard as drawPendingReviewCard,
   type CodingPendingReview,
-  type CodingUiPrimitives,
-} from "@molis-ai/molis-work-plugin-coding";
+} from "../plugins/native/coding/dist/browser/cards.js";
+import type { CodingUiPrimitives } from "../plugins/native/coding/dist/page/session-rows.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -104,18 +104,8 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
       messages: unknown;
       tools?: Array<{ name: string }>;
     };
-    if (!body.tools?.length) {
-      return sse([
-        { type: "message_start", message: { id: "m-rev", type: "message", role: "assistant", model: "fixture", content: [], usage: { input_tokens: 10, output_tokens: 0 } } },
-        { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
-        { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: '{"last":"blocker","changed":""}' } },
-        { type: "content_block_stop", index: 0 },
-        { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 5 } },
-        { type: "message_stop" },
-      ]);
-    }
     turn += 1;
-    const symbolTool = body.tools.find((tool) => tool.name.includes("find-symbol"))?.name;
+    const symbolTool = body.tools!.find((tool) => tool.name.includes("find-symbol"))?.name;
     assert.ok(symbolTool, "writer role receives scoped coding.find-symbol tool");
     if (turn === 1) {
       return sse([
@@ -271,9 +261,6 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
       tools?: Array<{ name: string }>;
       messages: Array<{ role: string; content: unknown }>;
     };
-    if (!body.tools?.length) {
-      return sse("rev", { text: '{"last":"done","changed":"src/child-bad.js"}' });
-    }
     const serialized = JSON.stringify(body.messages);
     const isChild = !JSON.stringify(body.messages[0] ?? {}).includes("Dispatch one child writer.");
     if (isChild) {

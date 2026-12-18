@@ -10,6 +10,11 @@ type Node = ReturnType<Runtime["boards"]["get"]>["nodes"][number];
 
 /** The work's own step: its rounds stand on it while the work goes on. */
 const ROOT = "work";
+
+/** The Host's coordination cell owns hand-back waits and the lifetimes of
+ * rounds. It is not an independent task, even during a direct answer. */
+export const isWorkRoot = (node: Node, session: string) => node.id === ROOT && !node.parent && !node.addedIn?.modelCall
+  && node.assignee?.kind === "session" && node.assignee.id === session;
 const ENDED: readonly Node["state"][] = ["succeeded", "failed", "cancelled"];
 /** A step that changed hands or generation (the person ended it, a restart handed it on) is not the round's to end. */
 const NOT_OURS: readonly unknown[] = ["TASKBOARD_CONFLICT", "TASKBOARD_STALE_GENERATION"];
@@ -66,8 +71,8 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
   };
   /** A board is a work's graph when it is a conversation's board whose root cell that conversation holds. */
   const isWorkGraph = async (graph: string) => {
-    const owner = boards.owner(graph), root = runtime.boards.get(boardRef(graph)).nodes.find(node => node.id === ROOT && !node.parent);
-    return owner?.kind === "conversation" && root?.assignee?.kind === "session" && root.assignee.id === owner.session;
+    const owner = boards.owner(graph);
+    return owner?.kind === "conversation" && runtime.boards.get(boardRef(graph)).nodes.some(node => isWorkRoot(node, owner.session));
   };
   /**
    * End a part's step as the round on it ended, reported by the session that holds it at `generation`. The SDK settles

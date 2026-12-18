@@ -32,7 +32,7 @@ export const imagesManifest: PluginManifest = {
   summary: "Generate images from descriptions using an authorized service, check jobs and read saved results. Only the person can view or manage service settings.", summary_text: { key: "images.directory.summary" },
   market: { category: "media" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   actions: localizeManifestActions([...Object.values(imagesActions), ...publicationActions], ACTION_TEXT),
   // Each partition's own jobs and pictures (specs/unified-partition-plugins §4.2, batch 108); the image services are the person's.
   databases: { partition: IMAGES_DATABASE },

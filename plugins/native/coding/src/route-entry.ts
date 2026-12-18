@@ -2,8 +2,7 @@ import { ActionError, requireSynchronous, type ActionDefinition, type ActionExec
 import type { PluginActionClient, PluginJobControl, PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageCaller, bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 import { displayCatalog } from "./skill-choices.js";
-import { codingInteractionHtml } from "./interaction-html.js";
-import { codingPageHtml } from "./rich-html.js";
+import { codingInteractionData } from "./interaction-data.js";
 import { codingRouteActions } from "./route-actions.js";
 import type { CodingExecution } from "./routes.js";
 
@@ -59,10 +58,9 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
     beforeWrite.assert_current();
     return { api: codingActions(context, beforeWrite), execution: { ...execution, locale } };
   };
-  /** What a route answers Coding's own page: the words and the change drawn (`rich-html.ts`), the cards and the next-step row (`interaction-html.ts`). */
-  const page = (body: unknown, request: PluginRouteRequest, route_id: string, locale: ActionLocale | undefined) =>
-    codingInteractionHtml(codingPageHtml(body, { route_id, query: request.query }), context.services?.interaction, locale,
-      () => displayCatalog(context.services?.actions, request.execution));
+  const page = (body: unknown, request: PluginRouteRequest) => {
+    return codingInteractionData(body, context.services?.interaction, () => displayCatalog(context.services?.actions, request.execution));
+  };
   const routeReader = JSON.stringify([context.project_id, context.actor_id, context.install_id]);
   const handlers = new Map<string, Handler>();
   const route = (route_id: string, handle: Handler): PluginRouteBinding => {
@@ -81,11 +79,11 @@ export function codingRouteEntry(context: PluginStartContext, execution: CodingE
         if (!context.actor_id || request.actor_id !== context.actor_id) throw new ActionError("actions.forbidden", "Route actor does not match the activation", { text_key: "common.error.forbidden" });
         if (action) {
           if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
-          // A route answers Coding's own page: what it shows travels drawn, which a call of the action alone does not get.
-          return { status: 200, body: await page(await context.services.actions.invoke(action.definition, action.toInput(request), request.execution), request, route_id, request.execution?.locale) };
+          // Only the page requests localized interaction data. Direct action callers keep the original facts.
+          return { status: 200, body: await page(await context.services.actions.invoke(action.definition, action.toInput(request), request.execution), request) };
         }
         const beforeWrite = check(request.execution), { api, execution } = await execute(request, beforeWrite, request.execution?.locale);
-        return { status: 200, body: await page(await handle(request, api, execution, beforeWrite, { reader: routeReader }), request, route_id, execution.locale) };
+        return { status: 200, body: await page(await handle(request, api, execution, beforeWrite, { reader: routeReader }), request) };
       } catch (error) { return failure(error); }
     } };
   };

@@ -3,10 +3,7 @@ import type { GoalsDecisionEvent } from "../decision-view.js";
 import type { GoalPresentationState } from "../tree-order.js";
 import type { BoardSnapshot } from "../contract/goals.js";
 
-/**
- * What the Goals page reads of the page view the workbench holds. The workbench's view is larger (its plugin directory, its
- * stages, Feed and the rest) and is handed through to the ports untouched.
- */
+/** Goals view assembled from the authorized stage data and the frame’s project context. */
 export interface GoalsPageView {
   snapshot: BoardSnapshot;
   project: { project_id: string; display_name: string } | null;

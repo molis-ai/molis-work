@@ -222,12 +222,16 @@ test('workbench client scripts avoid fixed polling loops and membership shell re
   });
   const neverPoll = () => assert.fail("the assistant must not schedule interval polling");
   const { createNotices } = assistantModule("notices", {
-    document, window: { setInterval: neverPoll }, setInterval: neverPoll, MutationObserver: class { observe() {} },
+    document, window: { setInterval: neverPoll }, setInterval: neverPoll, MutationObserver: class { observe() {} disconnect() {} },
   });
   let paints = 0;
-  createNotices({ island: document, host: {}, session: {}, heading: { drawHead() {} }, paintList: () => paints++ });
+  const lifetime = new AbortController();
+  createNotices({ island: document, host: {}, session: { signal: lifetime.signal }, heading: { drawHead() {} }, paintList: () => paints++ });
   document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notices: [] } }));
   assert.equal(paints, 1);
+  lifetime.abort();
+  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notices: [] } }));
+  assert.equal(paints, 1, "the old account no longer repaints on attention changes");
   assert.doesNotMatch(PLUGIN_MEMBERSHIP_FACTORY_SCRIPT, /\blocation\.reload\s*\(/);
   assert.doesNotMatch(renderMolisWorkKnowledgeClientScript(), /\bsetInterval\s*\(/);
 });

@@ -190,6 +190,14 @@ test("91B-0a the packed sample opens both side tools, follows its own notes and 
       await stage.click(`input[value="${id}"]`);
       await detail.waitFor(`document.querySelector('p')?.textContent.includes('${id}')`);
     }
+    const row = `[data-directory-list] [data-directory-plugin="${plugin_id}"][data-directory-row="${ids[1]}"]`;
+    await page.click("[data-directory-toggle]");
+    await page.wait(`document.querySelector('${row}')?.checkVisibility()`);
+    await page.click(row);
+    await stage.waitFor(`document.querySelector('li input:checked')?.value === '${ids[1]}'`);
+    await detail.waitFor(`document.querySelector('p')?.textContent.includes('${ids[1]}')`);
+    await page.click("[data-directory-toggle]");
+    await page.wait("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
     await stage.evaluate("window.beforeReload = true");
     await page.command("Page.reload");
     await stage.waitFor("!window.beforeReload && document.querySelectorAll('li input').length === 2");
@@ -248,6 +256,7 @@ test("129-2 FSS-60 the generated package renders private results in its own brow
       await frame.waitFor(`document.querySelector("[data-ui-client-root] p")?.textContent === ${JSON.stringify(saved)}`);
       const paragraphs = await frame.evaluate<string[]>("[...document.querySelectorAll('[data-ui-client-root] p')].map(item => item.textContent)");
       assert.equal(await frame.evaluate("document.querySelector('[data-ui-client-root] h2').textContent"), words(id + ".main.title"));
+      assert.equal(await frame.evaluate("document.querySelector('[data-ui-client-root] p').closest('[data-work-surface]').dataset.workSurface"), id);
       assert.deepEqual(paragraphs.slice(0, 2), [saved, words(id + ".main.saved-count", { count })]);
       const names = listArg(["Tom's R&D notes", "Team digest"]);
       assert.equal(escapeHtml(paragraphs[2]), words(id + ".main.source", { names }));
@@ -575,7 +584,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);
-    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json"]) {
+    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md"]) {
       mkdirSync(dirname(join(repositorySample, file)), { recursive: true });
       writeFileSync(join(repositorySample, file), readFileSync(join(root, "examples/plugin-sample", file)));
     }
@@ -584,17 +593,20 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     { cwd: repositorySample, encoding: "utf8" });
     // RAC-553 (PG-055): an author who installed only the contracts and the SDK draws with the SDK's public UI parts.
     const drawing = spawnSync(process.execPath, ["--input-type=module", "-e", `
-      import { icon, renderButton, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui";
+      import { icon, renderButton, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
       import { placeFloating } from "@molis-ai/molis-work-plugin-sdk/browser";
       import "@molis-ai/molis-work-plugin-sdk/page-globals";
+      const root = { dataset: {}, setAttribute(name, value) { this[name] = value; } };
+      mountPluginStage(root, { label: "Demo", dataset: "demo", body: "<p>x</p>" });
       console.log(JSON.stringify({ icon: icon("folder"), button: renderButton({ label: "Go" }),
-        shell: renderPluginStageShell({ surface: "demo", label: "Demo", dataset: "demo", body: "<p>x</p>" }), placed: typeof placeFloating }));`],
+        label: root.dataset.workSurfaceLabel, body: root.innerHTML, placed: typeof placeFloating }));`],
     { cwd: repositorySample, encoding: "utf8" });
     assert.equal(drawing.status, 0, drawing.stderr);
-    const drawn = JSON.parse(drawing.stdout) as { icon: string; button: string; shell: string; placed: string };
+    const drawn = JSON.parse(drawing.stdout) as { icon: string; button: string; label: string; body: string; placed: string };
     assert.match(drawn.icon, /<use href="#icon-folder">/u);
     assert.match(drawn.button, /class="mw-btn mw-btn--primary/u);
-    assert.match(drawn.shell, /data-work-surface="demo"/u);
+    assert.equal(drawn.label, "Demo");
+    assert.equal(drawn.body, "<p>x</p>");
     assert.equal(drawn.placed, "function");
     // FSS-62 (RAC-553): the same author reads language files, words and appearance files with the two packages alone. The spec is a minimal one
     // written inline: an author has no private design-system.

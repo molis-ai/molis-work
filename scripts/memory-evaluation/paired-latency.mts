@@ -3,7 +3,7 @@
  *
  * 同一份文件跑两臂：`--root` 指向该臂自己的干净工作树，`--arm` 只是标签（B1 或 B2）。评测环境与任务入口从
  * `--root` 动态加载，所以每臂用的是它自己的生产代码、SDK 与评测工具；本文件只依赖 Node 内置模块和一份两臂相同的
- * 测试替身（结束复盘的「没有发现」答复）。
+ * 测试替身（自动标题的答复）。
  *
  * 模型是本机零成本替身：在 127.0.0.1 随机端口起一个假模型（运行时走自己的传输，不经 `fetch`），只接受声明的路径，记录每个请求到达的 `performance.now()`，回一段固定的
  * SSE 文本；不走网络、不付费。Context 组装耗时 = 调用任务入口前一刻 → 这一轮自己的第一个模型请求到达。
@@ -27,7 +27,7 @@ import { basename, join, resolve } from "node:path";
 import { createServer } from "node:http";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { endingReviewReply } from "../../tests/fixtures/ending-review.js";
+import { titleReply } from "../../tests/fixtures/background-calls.js";
 import { isMainScript } from "../script-paths.mjs";
 
 /** Frozen before measurement (spec 第 3 条：1000 条，3 副本 ×（1 首读 + 9 暖读））。造数与规模工具 scale.mts 相同。 */
@@ -86,7 +86,7 @@ function sse(text: string): string {
   return events.join("");
 }
 
-interface Arrival { at: number; kind: "round" | "ending-review"; bytes: number }
+interface Arrival { at: number; kind: "round" | "title"; bytes: number }
 /** Zero-cost loopback model: refuses any other path, never forwards, records arrival before answering. */
 async function loopbackModel() {
   const arrivals: Arrival[] = [], refused: string[] = [];
@@ -99,9 +99,9 @@ async function loopbackModel() {
     }
     let raw = "";
     for await (const chunk of request.setEncoding("utf8")) raw += chunk;
-    const review = endingReviewReply(raw);
-    arrivals.push({ at, kind: review === undefined ? "round" : "ending-review", bytes: Buffer.byteLength(raw) });
-    reply.writeHead(200, { "content-type": "text/event-stream" }).end(sse(review ?? "好的。"));
+    const title = titleReply(raw);
+    arrivals.push({ at, kind: title === undefined ? "round" : "title", bytes: Buffer.byteLength(raw) });
+    reply.writeHead(200, { "content-type": "text/event-stream" }).end(sse(title ?? "好的。"));
   });
   await new Promise<void>((done, fail) => { server.once("error", fail); server.listen(0, "127.0.0.1", done); });
   const address = server.address();

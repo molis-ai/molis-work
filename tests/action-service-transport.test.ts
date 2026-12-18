@@ -161,8 +161,8 @@ test("workers read a fixed Linear query, preserve README text and close exactly 
   const held = host.prepareActionReview(agent, view(id), input, project.reference);
   const card = actionToolReview(view(id), id, input, held.accountSelection);
   const address = "https://api.github.com/repos/a%20b/project/issues/4";
-  assert.ok(card.summary.includes("Chosen github"));
-  assert.ok(card.fields.some(row => row.value.includes(address)));
+  assert.ok(card.summary_text.some(word => typeof word === "string" && word.includes("Chosen github")));
+  assert.ok(card.fields.some(row => row.value?.includes(address)));
   assert.ok(card.fields.some(row => row.value === '{"state":"closed"}'));
   const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
   await assert.rejects(call(id, { ...input, number: 5 }, reviewed), { code: "actions.offer_changed" });
@@ -438,8 +438,8 @@ test("upload review binds the selected original and destination metadata to the 
   });
   const held = host.prepareActionReview(caller, view(id), input, project.reference);
   const card = actionToolReview(view(id), id, input, held.accountSelection);
-  assert.ok(card.fields.some(row => row.value.includes(target)));
-  assert.ok(card.fields.some(row => row.value.includes("original.txt") && row.value.includes(metadata.name) && row.value.includes("32")));
+  assert.ok(card.fields.some(row => row.value?.includes(target)));
+  assert.ok(card.fields.some(row => row.value?.includes("original.txt") && row.value?.includes(metadata.name) && row.value?.includes("32")));
   const reviewed = { ...caller, reviewed_account: held.reviewedAccount };
   await assert.rejects(call(id, { ...input, parent: { id: "44" } }, reviewed), { code: "actions.offer_changed" });
   assert.deepEqual(sent, []);
@@ -472,7 +472,7 @@ test("an upgraded JSON POST holds the exact target, static headers, body and pag
   const held = prepare(input);
   const card = actionToolReview(view(id), id, input, held.accountSelection);
   const address = "https://api.notion.com/v1/search";
-  assert.ok(card.fields.some(field => field.value.includes(address) && field.value.includes("notion-version: 2026-12-01")));
+  assert.ok(card.fields.some(field => field.value?.includes(address) && field.value?.includes("notion-version: 2026-12-01")));
   assert.ok(card.fields.some(field => field.value === JSON.stringify(input)));
   await assert.rejects(call(id, input, agent), { code: "service.review_required", text_key: "common.service.review-required" });
   const reviewed = { ...agent, reviewed_account: held.reviewedAccount };
@@ -490,7 +490,7 @@ test("an upgraded JSON POST holds the exact target, static headers, body and pag
   const create = { parent: { page_id: "parent" }, properties: { title: { title: [{ type: "text", text: { content: "Plan" } }] } } };
   const offer = host.prepareActionReview(agent, view(write), create, project.reference);
   const writeCard = actionToolReview(view(write), write, create, offer.accountSelection);
-  assert.ok(writeCard.fields.some(field => field.value.includes("https://api.notion.com/v1/pages") && field.value.includes("notion-version: 2026-12-01")));
+  assert.ok(writeCard.fields.some(field => field.value?.includes("https://api.notion.com/v1/pages") && field.value?.includes("notion-version: 2026-12-01")));
   await call(write, create, { ...agent, reviewed_account: offer.reviewedAccount });
   assert.deepEqual(sent.at(-1), { url: "https://api.notion.com/v1/pages", body: JSON.stringify(create), version: "2026-12-01" });
 });
@@ -544,7 +544,7 @@ test("Dropbox parameter headers on read and upload are exactly those approved, i
     const card = actionToolReview(view(id), id, input, held.accountSelection);
     const header = held.accountSelection!.delivery!.headers!["Dropbox-API-Arg"]!;
     assert.deepEqual(JSON.parse(header), { path });
-    assert.ok(card.fields.some(field => field.value.includes("Dropbox-API-Arg: " + header)));
+    assert.ok(card.fields.some(field => field.value?.includes("Dropbox-API-Arg: " + header)));
     await assert.rejects(call(id, input, caller), { code: id === "dropbox.file.read" ? "service.review_required" : "service.forbidden" });
     await call(id, input, { ...caller, reviewed_account: held.reviewedAccount });
     assert.deepEqual(argumentsSent.splice(0), [header]);

@@ -192,7 +192,7 @@ test("RAC-605-KEY-01 a Runtime publisher sharing a built-in Manifest id is refus
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: "Other publisher", icon: "note", group: "make" }] } },
     async start() { return { actions: station.bound,
-      views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page", label: "Other publisher", slots: [] }, render: () => "<section>Other publisher</section>" }] }; },
+      views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page", label: "Other publisher", slots: [] } }] }; },
   };
   try {
     assert.notEqual(definition.manifest.publisher?.publisher_id, builtin.manifest.publisher?.publisher_id);
@@ -285,8 +285,7 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
       permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: station.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: name, icon: "note", group: "make", accepts_objects: true }] } },
     async start() {
-      return { actions: station.bound, views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page" as const, label: "Directory fixture", slots: [] },
-        render: () => "<section data-work-surface=\"directory-fixture\"></section>" }] };
+      return { actions: station.bound, views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page" as const, label: "Directory fixture", slots: [] } }] };
     },
   });
   try {
@@ -335,8 +334,7 @@ test("RAC-609-BLOCK-01 an installed plugin blocked by a missing dependency leave
       ...(missing ? { requires: [{ capability_id: "directory.missing.v1", reason: "Directory regression" }] } : {}),
       actions: stations.get(pluginId)!.definitions,
       ui: { contributions: [`${pluginId}.main`], views: [{ view_id: "main", slot: "navigator", title: pluginId }] } },
-    async start() { starts.push(pluginId); return { actions: stations.get(pluginId)!.bound, views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page", label: pluginId, slots: [] },
-      render: () => "<section>Directory fixture</section>" }] }; },
+    async start() { starts.push(pluginId); return { actions: stations.get(pluginId)!.bound, views: [{ descriptor: { contribution_id: `${pluginId}.main`, kind: "primary-page", label: pluginId, slots: [] } }] }; },
   });
   try {
     const blocked = definition(blockedId, true);

@@ -2,7 +2,7 @@ import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contra
 import { isImportedDocumentVersion, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { UiStageArtifact, UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { artifactsActions, type SubjectArtifactEmbed } from "@molis-ai/molis-work-module-artifacts";
-import { say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { safeExternalHref, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
 import { localizeWebErrorMessage } from "./ui-error-words.js";
@@ -13,14 +13,15 @@ function documentData(version: ArtifactVersionRecord) {
   if (!isImportedDocumentVersion(version) || version.availability !== "available") return;
   const payload = version.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return;
+  const source = safeExternalHref(payload.source_url);
   return {
     content: payload.content,
-    ...(typeof payload.source_url === "string" ? { source_url: payload.source_url } : {}),
+    ...(source ? { source_url: source } : {}),
     warnings: importedDocumentWarnings(version).map(warning => say.text(warning)),
   };
 }
 
-function output(view: SubjectArtifactEmbed["view"], typeTitle?: string): UiStageArtifact {
+export function stageArtifact(view: SubjectArtifactEmbed["view"], typeTitle?: string): UiStageArtifact {
   const version_uuid = view.requested!.version_uuid;
   const selected = view.selected;
   if (!selected) return { version_uuid };
@@ -31,9 +32,10 @@ function output(view: SubjectArtifactEmbed["view"], typeTitle?: string): UiStage
     : document ? t.text("workbench.browser-ui.document-version-saved-import-later-changes-source-not")
     : reason === "consumer_missing" ? t.text("workbench.browser-ui.no-compatible-plugin-open-version-inspect-its-information")
     : t.text("workbench.browser-ui.pinned-version-later-changes-original-do-not-change");
-  const { artifact_id, title, version, artifact_type_id, schema_version, producer_plugin_id, created_at, unavailable_reason } = selected;
-  return { version_uuid, selected: { artifact_id, title, version, artifact_type_id, schema_version, producer_plugin_id, created_at,
-    type_title: typeTitle ?? (artifact_type_id.split(".").filter(Boolean).at(-1) || artifact_type_id), personal: selected.scope === "personal", notice,
+  const { artifact_id, title, version, created_at, unavailable_reason } = selected;
+  return { version_uuid, selected: { artifact_id, title, version, created_at,
+    type_title: typeTitle ?? t.text(isImportedDocumentVersion(selected) ? "workbench.browser-ui.imported-file-type" : "workbench.browser-ui.other-type"),
+    personal: selected.scope === "personal", notice,
     ...(unavailable_reason ? { unavailable_reason } : {}), ...(document ? { document } : {}) } };
 }
 
@@ -45,7 +47,7 @@ export async function stageArtifacts(subject_id: string, actions: BoundActionCli
     const { embeds } = await lookingForArea(() => actions.invoke(artifactsActions.subjectEmbeds, { subject_id, supported_types }));
     const delivered = embeds.filter(entry => entry.relationship === "output" && entry.view.requested);
     const labels = await readDisplay(delivered.flatMap(({ view }) => view.selected ? [view.selected] : []));
-    const items = delivered.map(({ view }) => output(view, view.selected ? labels(view.selected)?.title : undefined));
+    const items = delivered.map(({ view }) => stageArtifact(view, view.selected ? labels(view.selected)?.title : undefined));
     const inputs: UiStageArtifactContext["inputs"] = embeds.filter(entry => entry.relationship === "input" && entry.view.requested).map(({ view }) => {
       const selected = view.selected;
       return { version_uuid: view.requested!.version_uuid, version: selected?.version ?? null, title: selected?.title ?? null,

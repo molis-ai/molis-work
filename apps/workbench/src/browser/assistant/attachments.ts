@@ -86,13 +86,13 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
   // A pasted picture comes without a name of its own.
   const named = (file: File) => file.name && file.name !== "image.png" ? file
     : new File([file], readText("workbench.assistant-composer.pasted-image") + "." + ((typeOf(file).split("/")[1] || "png").replace("jpeg", "jpg")), { type: typeOf(file) });
-  const read = async (file: File): Promise<AssistantMaterial> => {
+  const read = async (file: File, signal: AbortSignal): Promise<AssistantMaterial> => {
     if (isImage(file)) {
-      const { material } = await api<{ material: AssistantMaterial }>("/attachments", "POST", { name: file.name, data: await readBase64(file) });
+      const { material } = await api<{ material: AssistantMaterial }>("/attachments", "POST", { name: file.name, data: await readBase64(file) }, undefined, signal);
       return { material_id: material.material_id, kind: "image", title: material.title, image: material.image, explicit: true };
     }
     if (isDocument(file)) {
-      const { material } = await api<{ material: AssistantMaterial }>("/attachments", "POST", file);
+      const { material } = await api<{ material: AssistantMaterial }>("/attachments", "POST", file, undefined, signal);
       return material;
     }
     try {
@@ -102,7 +102,7 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
   return {
     accept: formats.accept,
     /** Read one supported file onto the strip. */
-    async upload(file: File): Promise<ComposerAttachmentState> {
+    async upload(file: File, signal: AbortSignal): Promise<ComposerAttachmentState> {
       let one = named(file);
       const why = refused(one);
       if (why) return { state: "failed", reason: why };
@@ -111,10 +111,14 @@ export const createAttachments = ({ readText, api }: { readText: ReadText; api: 
         if (!smaller) return { state: "failed", reason: readText(known ? "workbench.assistant-attachments.image-still-over-5-mb" : "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can") };
         one = smaller;
       }
-      const material = await read(one);
-      held.set(material.material_id, material);
-      return { state: "attached", ref: material.material_id, title: materialTitle(material) };
+      signal.throwIfAborted();
+      const material = await read(one, signal);
+      signal.throwIfAborted();
+      const ref = crypto.randomUUID();
+      held.set(ref, material);
+      return { state: "attached", ref, title: materialTitle(material), excerpt: material.text };
     },
+    release: (ref: string) => { held.delete(ref); },
     /** The material read for an attachment's ref, or null: what the side pane's 待发送 names it as (a picture, a file). */
     material: (ref: string) => held.get(ref) || null,
     take(list: readonly ComposerMaterial[]) {

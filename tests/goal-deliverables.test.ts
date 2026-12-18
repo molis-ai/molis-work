@@ -1,3 +1,4 @@
+import { readGoalDocument } from "./fixtures/goals-stage.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -56,7 +57,7 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   assert.equal((await (await post({ reference: { version_uuid: secondId }, delivered: true })).json() as { replayed: boolean }).replayed, true, "recording it again returns the same deliverable");
   const listed = await (await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/deliverables`)).json() as { items: Array<{ reference: { version_uuid: string }; title: string }> };
   assert.deepEqual(listed.items.map(item => [item.reference.version_uuid, item.title]), [[secondId, "计划终稿"]]);
-  const page = await (await fetchProject(`${origin}/api/goals/${encodeURIComponent(goalId)}/document`)).text();
+  const page = await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, goalId);
   assert.match(page, /<h3>交付物<\/h3>/);
   assert.match(page, /第 2 版 · 交付物/);
 
@@ -113,7 +114,7 @@ test("a Goal pins a bound document on the spot through Pages and hands in the ne
   assert.deepEqual(version.origin, { kind: "pinned", subject, revision: String(document.version) }, "the version records the document and the revision it pins");
   const after = await (await fetchProject(deliverables)).json() as { items: Array<{ reference: { version_uuid: string } }> };
   assert.deepEqual(after.items.map(item => item.reference.version_uuid), [deliverable.reference.version_uuid]);
-  const page = await (await fetchProject(`${origin}/api/goals/V1/document`)).text();
+  const page = await readGoalDocument(projectOrigin, DEMO_PROJECT_ID, "V1");
   assert.match(page, /第 1 版 · 交付物</);
 
   // Only an owner that declares a pin action can pin; nothing else is written.

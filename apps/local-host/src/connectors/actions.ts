@@ -62,7 +62,7 @@ export const connectorUsagesSwitchAction: ActionDefinition<InferActionInput<type
  */
 export function connectorUsagesSwitchHandler(home: string, clientFor?: (caller: ActionCallContext) => ActionClient): ActionHandlerBinding {
   return bindActionHandler(connectorUsagesSwitchAction, async (input, caller) => {
-    if (!clientFor) throw new ActionError("actions.connection_required", "Connector usage directory is unavailable", { text_key: "common.error.unavailable" });
+    if (!clientFor) throw new ActionError("actions.unavailable", "Connector usage directory is unavailable", { text_key: "common.error.unavailable" });
     switchTarget(home, input.from_connection_id, input.to_connection_id);
     const client = clientFor(caller), nested = retainActionAuthority(caller, { ...connectorUsagesSwitchAction, provider_id: "system.connectors" });
     const consumers = (await client.discover(nested)).filter(view => view.action.input_type === CONNECTOR_USAGES_SWITCH_INPUT_TYPE && view.action.output_type === CONNECTOR_USAGES_SWITCH_OUTPUT_TYPE);
@@ -102,7 +102,7 @@ export const connectorUsagesAction: ActionDefinition<InferActionInput<typeof CON
 
 export function connectorUsagesHandler(home: string, clientFor?: (caller: ActionCallContext) => ActionClient): ActionHandlerBinding {
   return bindActionHandler(connectorUsagesAction, async (value, caller) => {
-    if (!clientFor) throw new ActionError("actions.connection_required", "Connector usage directory is unavailable", { text_key: "common.error.unavailable" });
+    if (!clientFor) throw new ActionError("actions.unavailable", "Connector usage directory is unavailable", { text_key: "common.error.unavailable" });
     const client = clientFor(caller), nested = retainActionAuthority(caller, { ...connectorUsagesAction, provider_id: "system.connectors" });
     const directory = await client.discover(nested);
     const reporters = directory.filter(view => view.action.input_type === CONNECTOR_USAGES_INPUT_TYPE && view.action.output_type === CONNECTOR_USAGES_OUTPUT_TYPE);

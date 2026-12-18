@@ -632,7 +632,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
   let panelOpened = false;
 
   const enText = pageText("en");
-  const session = { project: { id: "proj-1", title: "Project 1" }, curId: null as string | null, works: [] };
+  const session = { signal: new AbortController().signal, project: { id: "proj-1", title: "Project 1" }, curId: null as string | null, works: [] };
   const targeting = { nextScope: "project", nextExec: "assistant", nextMode: "" };
   const tray = { materialRevision: 0, files: [] as Record<string, unknown>[], delegatedMaterials: new WeakSet() };
   const noop = () => {};

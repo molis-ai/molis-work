@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { judgeAnswer, judgedIn, standInRequest } from "@molis-ai/molis-work-service-evaluation/harness";
 import { fileURLToPath } from "node:url";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -171,6 +172,22 @@ test(
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { model?: string; stream?: boolean };
         if (body.model) observedModels.push(body.model);
         const replyText = "Gemini 评测确认：样本留存豁免清理且隔离回放阻断外部副作用。";
+        // The judge's request, through the shared stand-in's reading of it: answered as a judge that finds what each point asks to be mentioned.
+        const asked = judgedIn(standInRequest(body as Record<string, unknown>));
+        if (asked) {
+          const answer = judgeAnswer(asked, (point, text) => text.includes(point.requirement.replace(/^提到/u, "")));
+          const call = answer.calls![0]!, tool_calls = [{ index: 0, id: "judge-1", type: "function", function: { name: call.name, arguments: JSON.stringify(call.input) } }];
+          const message = { role: "assistant", content: null, tool_calls };
+          if (!body.stream) {
+            res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+            res.end(JSON.stringify({ id: "gemini-live-stub", object: "chat.completion", model: body.model, choices: [{ index: 0, finish_reason: "tool_calls", message }] }));
+            return;
+          }
+          const frame = (choices: unknown[]) => `data: ${JSON.stringify({ id: "gemini-live-stub", object: "chat.completion.chunk", model: body.model, choices })}\n\n`;
+          res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
+          res.end(frame([{ index: 0, delta: message, finish_reason: null }]) + frame([{ index: 0, delta: {}, finish_reason: "tool_calls" }]) + "data: [DONE]\n\n");
+          return;
+        }
         if (body.stream) {
           res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8" });
           const c1 = JSON.stringify({
@@ -225,3 +242,11 @@ test(
     assert.equal(readFileSync(outJson, "utf8").includes(runtimeProbeMarker), false);
   },
 );
+
+test("63-2a: --questions takes only a shipped set or all, and --times only a count, before any Home is made", async () => {
+  for (const args of [["--questions", "nope"], ["--questions", "all", "--times", "0"]]) {
+    const run = await runEvalCli(args);
+    assert.equal(run.code, 2, run.stderr);
+    assert.match(run.stderr, /--questions|--times/u);
+  }
+});

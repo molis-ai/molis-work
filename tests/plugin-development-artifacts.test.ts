@@ -246,7 +246,7 @@ test("W3-07-6-01: nonempty and unsupported development state are refused before 
     // refusals below would stop matching, so they still prove the state directory is checked before any plugin code runs.
     const plugin = join(directory, "plugin");
     mkdirSync(plugin);
-    for (const file of ["manifest.json", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", file), join(plugin, file), { recursive: true });
+    for (const file of ["manifest.json", "package.json", "locales", "prompts"]) cpSync(join(root, "examples/plugin-sample", file), join(plugin, file), { recursive: true });
     mkdirSync(join(plugin, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(plugin, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const input = { directory: plugin, grants: [] };
@@ -273,7 +273,7 @@ test("RAC-417 S-82 a development plugin declaring a shipped artifact type under 
   try {
     const sample = join(directory, "sample");
     mkdirSync(sample);
-    for (const file of ["index.mjs", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", file), join(sample, file), { recursive: true });
+    for (const file of ["index.mjs", "package.json", "locales", "prompts"]) cpSync(join(root, "examples/plugin-sample", file), join(sample, file), { recursive: true });
     const manifest = JSON.parse(readFileSync(join(root, "examples/plugin-sample/manifest.json"), "utf8")) as {
       permissions: Array<{ permission: string }>; artifacts: { produces: Array<{ artifact_type_id: string }>; consumes: Array<{ artifact_type_id: string }> } };
     manifest.artifacts.produces[0]!.artifact_type_id = CODING_REPORT_TYPE;

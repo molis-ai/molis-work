@@ -30,7 +30,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { bodiesOf, declarationsOf, declaredPrompts, instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
@@ -165,7 +165,7 @@ test("P1-04: AssistantService.send({ auto_skills: false }) omits role-skills fro
   installHostUiText();
   const h = await installedPackageHost();
   const requests: string[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => sseReply(text), async (_url: unknown, init: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => sseReply(text), async (_url: unknown, init: RequestInit) => {
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const parsed = JSON.parse(raw) as { tools?: Array<{ name: string }> };
     if (parsed.tools?.some(tool => tool.name === "read-capability")) requests.push(raw);

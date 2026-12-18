@@ -5,15 +5,14 @@ import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch } from "./prologue-mcp-dispatch.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
 import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentActionClient, AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentWriteChecks } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PrologueAdapterPorts, PrologueStartInput } from "./prologue.js";
 import { agentErrors } from "../errors.js";
 import type { HostMcpConnection, SaveMcpConnection } from "./prologue-mcp.js";
 import type { PrologueSurfacePorts } from "./prologue-surfaces.js";
 import type { AgentReviewQueue } from "../reviews.js";
-import type { RoundFacts } from "./announce-guard.js";
-import type { StopGuard } from "./prologue-stop-guard.js";
+import type { ReplyScope } from "./prologue-reply-ids.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
@@ -101,8 +100,6 @@ export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispat
   approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void> };
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
-/** The kinds of ending a round's stop check holds once each. */
-export type HeldKind = "memory" | "button" | "saved" | "announce";
 
 /** What the rounds of this runtime keep beside the SDK, in memory, by session or by run. */
 export interface RoundState {
@@ -120,22 +117,19 @@ export interface RoundState {
   readonly actionReviews: Map<string, PrologueActionReviews>;
   /** What the check before review found for a proposed write, by session, path and the exact text (prologue-write-checks.ts). */
   readonly writeChecks: Map<string, AgentWriteChecks>;
-  /** Why each held ending was held, in order (the runtime's event does not say). */
-  readonly heldLabels: Map<string, Array<{ target: string; summary: string }>>;
-  /** Per gateway session, what the round now running really kept and forgot, and whether it could: switched off, or given without the tool that keeps (or forgets), as a work handed down by another work is. */
-  readonly memoryRounds: Map<string, { keep: number; forget: number; off: boolean; without: { keep: boolean; forget: boolean } }>;
-  /** Capability calls this round finished without error: a reply may not say something was saved when no change was. */
-  readonly changeRounds: Map<string, { client: AgentActionClient; invoked: ExactActionReference[] }>;
-  /** Per session, the stop check's view of the round now running (prologue-stop-guard.ts); the sessions whose check is registered. */
-  readonly stopGuards: Map<string, StopGuard>;
-  readonly stopHooks: Set<string>;
-  /** Per run, what the round called and how each call ended, from its events (ending-review.ts). */
-  readonly roundFacts: Map<string, RoundFacts>;
+  /** Per session, whose words its round replies in; per run, the identifiers its results handed the model (prologue-reply-ids.ts). */
+  readonly replyScopes: Map<string, ReplyScope>;
+  readonly replyIds: Map<string, Set<string>>;
+  /** Rounds whose next step the person did not let start: they take up no other, and their conversation's goal waits. */
+  readonly heldSteps: Set<string>;
   readonly actionControllers: Map<string, AbortController>;
   readonly runRoots: Map<string, ExactRef<"authorized-root">>;
   readonly activeRuns: Map<string, { readonly selectPrompt?: import("../model-dispatch.js").SelectPrompt; live(): boolean; assertAuthority(): void; steer(text: string, prompt: import("@molis-ai/molis-work-contracts/platform/model-prompts").OwnedPrompt): Promise<void>;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
-    stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp }>;
+    stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp;
+    readonly checkGoal?: import("./prologue-goals.js").GoalCheck;
+    /** A conversation's own round only: aborted once it is stopped, revoked or over. */
+    readonly signal?: AbortSignal }>;
   /** Run ids started during this adapter process lifetime; historical restore only reads earlier processes. */
   readonly sessionRuns: Set<string>;
   /** Which session each run belongs to, and the run ref, so "allow in this app this round" binds to that run. */
@@ -150,7 +144,7 @@ export interface RoundState {
   readonly dispatchChecks: Map<string, DispatchGuard>;
   /** Runs' first-dispatch bindings; invoked before the SDK freezes the child's first run. */
   readonly childAdmissions: Map<string, NonNullable<import("./prologue-collaboration.js").DispatchChecks["onAdmitted"]>>;
-  readonly subagentListeners: Set<(parentRunId: string) => void>;
+  readonly subagentListeners: Set<(parentRunId: string, kind?: "delta") => void>;
   readonly childActionControllers: Map<string, AbortController>;
   /** Who hears each model request the runtime's rounds send (the run store, which records it against its round). */
   readonly modelRequests: Set<(request: ModelRequestObserved) => void>;
@@ -159,8 +153,8 @@ export interface RoundState {
 export function createRoundState(): RoundState {
   return {
     registeredMethods: new Map(), sessions: new Map(), actionToolSessions: new Set(), gatewayRuns: new Map(), gatewayKnown: new Map(), gatewayOffered: new Map(),
-    gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(), heldLabels: new Map(), memoryRounds: new Map(), changeRounds: new Map(),
-    stopGuards: new Map(), stopHooks: new Set(), roundFacts: new Map(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
+    gatewayHooks: new Set(), actionReviews: new Map(), writeChecks: new Map(),
+    replyScopes: new Map(), replyIds: new Map(), heldSteps: new Set(), actionControllers: new Map(), runRoots: new Map(), activeRuns: new Map(), sessionRuns: new Set(), runSessions: new Map(),
     runRefs: new Map(), reviewEffects: new Map(), commandEvents: new Map(), subagentBridgeErrors: new Map(),
     liveSessions: new Map(), dispatchChecks: new Map(), childAdmissions: new Map(), subagentListeners: new Set(), childActionControllers: new Map(), modelRequests: new Set(),
   };

@@ -25,6 +25,7 @@ export interface GoalsDocumentContext {
   eventDocument?: GoalEventDocumentView | null;
 }
 export interface GoalsDocumentUiPrimitives {
+  eventReviewVersion(goalId: string): string;
   translate(text: string, values?: Record<string, string | number>): string;
   escapeHtml(value: unknown): string;
   formatDate(value: string | null | undefined): string;

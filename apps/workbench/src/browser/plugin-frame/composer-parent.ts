@@ -133,15 +133,17 @@ function receiverOf(raw: unknown): ComposerSnapshot["receiver"] {
 function bounded(snapshot: ComposerSnapshot): ComposerSnapshot | null {
   try {
     const raw = record(snapshot), pause = raw.pause === null ? null : record(raw.pause), attachments = raw.attachments === null ? null : record(raw.attachments);
+    const next = raw.newDraftOnSend === undefined ? undefined : record(raw.newDraftOnSend);
     const near = raw.near === null ? null : record(raw.near);
-    want(typeof raw.stop === "boolean" && typeof raw.mentions === "boolean" && typeof raw.sources === "boolean" && typeof raw.submitKeys === "boolean" && typeof raw.draft === "boolean");
+    want(typeof raw.stop === "boolean" && typeof raw.mentions === "boolean" && typeof raw.sources === "boolean" && typeof raw.submitKeys === "boolean" && (typeof raw.draft === "boolean" || raw.draft === "owner"));
     return {
       entry: text(raw.entry), labels: words(record(raw.labels)), placeholder: text(raw.placeholder),
       receiver: receiverOf(raw.receiver), delivery: deliveryOf(raw.delivery),
       pause: pause ? { label: text(pause.label), title: text(pause.title), ...(flag(pause.busy) ? { busy: true } : {}) } : null,
-      stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as boolean,
+      stop: raw.stop as boolean, mentions: raw.mentions as boolean, sources: raw.sources as boolean, submitKeys: raw.submitKeys as boolean, draft: raw.draft as ComposerSnapshot["draft"],
       controls: list(raw.controls).map(controlOf), commands: list(raw.commands).map(commandOf), commandMenu: commandMenuOf(raw.commandMenu), chip: chipOf(raw.chip),
-      attachments: attachments ? { ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
+      ...(next ? { newDraftOnSend: { restore: text(next.restore), returnToDraft: text(next.returnToDraft), checking: text(next.checking) } } : {}),
+      attachments: attachments ? { ...(flag(attachments.release) ? { release: true } : {}), ...optional("accept", maybe(attachments.accept)), ...picturesOf(attachments.pictures) } : null,
       ...optional("voice", maybe(raw.voice)),
       near: near ? { kind: text(near.kind), id: text(near.id) } as ComposerSnapshot["near"] : null,
       required: raw.required === null ? null : text(raw.required),
@@ -173,7 +175,7 @@ function picturesOf(value: unknown): { pictures?: { label: string; open: string;
 const uploadOf = (raw: unknown): ComposerCalls["upload"][1] => {
   try {
     const item = record(raw);
-    if (item.state === "attached") return { state: "attached", ref: text(item.ref), title: text(item.title), ...optional("meta", maybe(item.meta)) };
+    if (item.state === "attached") return { state: "attached", ref: text(item.ref), title: text(item.title), ...optional("meta", maybe(item.meta)), ...optional("excerpt", maybe(item.excerpt)) };
     if (item.state === "failed") return { state: "failed", reason: text(item.reason) };
   } catch { /* falls through: the page's answer is not one the composer reads */ }
   return { state: "failed", reason: "" };
@@ -197,10 +199,9 @@ function words(labels: unknown): ComposerSnapshot["labels"] {
   return kept as ComposerSnapshot["labels"];
 }
 
-/** The parts that decide what the composer is mounted with; a change mounts it anew rather than refreshing. */
 /** What needs a new mount. A strip's words are not: they follow the language and are applied in place (`apply`), so the box and its caret stay. */
 const shape = (snapshot: ComposerSnapshot) => JSON.stringify([snapshot.entry, snapshot.stop, snapshot.mentions,
-  snapshot.attachments && { accept: snapshot.attachments.accept, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.voice, snapshot.submitKeys, snapshot.draft]);
+  snapshot.newDraftOnSend, snapshot.attachments && { accept: snapshot.attachments.accept, release: snapshot.attachments.release, pictures: Boolean(snapshot.attachments.pictures) }, snapshot.sources, snapshot.voice, snapshot.submitKeys, snapshot.draft]);
 
 /** Rebuild the child's submission result at the frame boundary; checking still belongs to the original mount's call. */
 function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<ComposerCalls["check"][1]>): ComposerOutcome {
@@ -242,7 +243,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     signal?.addEventListener("abort", () => { if (answers.delete(number)) { post({ type: "composer-abort", id: mine, call: number }); reject(signal.reason); } }, { once: true });
     post({ type: "composer-call", id: mine, call: number, op, ...(arg === undefined ? {} : { arg }) });
   }).finally(() => setTimeout(down, 0));
-  const act = (mine: number, kind: "control" | "command" | "receiver" | "notice" | "chip", key: string, value?: string) => { if (mine === id) post({ type: "composer-act", id, act: kind, key, ...(value === undefined ? {} : { value }) }); };
+  const act = (mine: number, kind: "control" | "command" | "receiver" | "notice" | "chip" | "release", key: string, value?: string) => { if (mine === id) post({ type: "composer-act", id, act: kind, key, ...(value === undefined ? {} : { value }) }); };
   const options = (): ComposerOptions => {
     // A mount let go keeps drawing what it last showed (the bar may read it once more while it unmounts); its calls are refused.
     const mine = id;
@@ -250,7 +251,9 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     const now = () => (mine === id && snapshot ? (last = snapshot) : last);
     const control = (item: ComposerSnapshot["controls"][number]): ComposerControl => item.kind === "select" ? { ...item, change: (value: string) => act(mine, "control", item.id, value) }
       : item.kind === "toggle" ? { ...item, change: (on: boolean) => act(mine, "control", item.id, on ? "on" : "off") } : { ...item, run: () => act(mine, "control", item.id) };
-    const draft = draftAdapter ??= { read: (signal: AbortSignal) => call(mine, "draft-read", undefined, signal).then(value => typeof value === "string" ? value : ""),
+    const draft = draftAdapter ??= {
+      get serializesWrites() { return now().draft === "owner" ? true as const : undefined; },
+      read: (signal: AbortSignal) => call(mine, "draft-read", undefined, signal).then(value => typeof value === "string" ? value : ""),
       write: (value: string) => call(mine, "draft-write", value), sent: () => call(mine, "draft-sent", undefined) };
     const at = now();
     return {
@@ -263,7 +266,9 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
       get controls() { return now().controls.map(control); },
       get commands() { return now().commands.map(command => ({ ...command, icon: command.icon as PluginIconName | undefined, run: () => act(mine, "command", command.slash) })); },
       ...(at.mentions ? { mentions: (query: string, signal: AbortSignal) => call(mine, "mentions", query, signal).then(mentionsOf) } : {}),
-      ...(at.attachments ? { attachments: { ...at.attachments, upload: (file: File, signal: AbortSignal) => call(mine, "upload", file, signal).then(uploadOf) } } : {}),
+      ...(at.newDraftOnSend ? { newDraftOnSend: at.newDraftOnSend } : {}),
+      ...(at.attachments ? { attachments: { accept: at.attachments.accept, pictures: at.attachments.pictures,
+        ...(at.attachments.release ? { release: (ref: string) => act(mine, "release", ref) } : {}), upload: (file: File, signal: AbortSignal) => call(mine, "upload", file, signal).then(uploadOf) } } : {}),
       onMaterials: () => { if (bound && mine === id) post({ type: "composer-materials", id, materials: bound.materials().filter(item => item.kind === "attachment"), files: bound.files().map(({ name, size, type, lastModified }) => ({ name, size, type, lastModified })) }); },
       near: () => { const near = now().near; return near ? { ...near, plugin_id: pack.plugin_id } : null; },
       get commandMenu() { return now().commandMenu ?? undefined; },

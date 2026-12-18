@@ -94,7 +94,9 @@ test("OPTAREA-03 a project that has the optional plugins still shows them on its
   await withProject(["feed", "inbox", "schedule"].map(builtinPluginUuid), async ({ base, host, projectId }) => {
     const { status } = await get(`${base}/projects/${projectId}/`);
     assert.equal(status, 200);
-    assert.equal(((await (await fetch(`${base}/projects/${projectId}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } }).stage_data[builtinPluginUuid("feed")].source_catalog.length > 0, true, "Feed is asked for and answers its own stage");
+    const feed = await fetch(`${base}/projects/${projectId}/api/stage/${builtinPluginUuid("feed")}`);
+    assert.equal(feed.status, 200);
+    assert.ok((await feed.json()).page.data.source_catalog.length, "Feed is asked for and answers its own stage");
     assert.deepEqual(host.callLog!.recent(50, { failedOnly: true }), []);
     assert.deepEqual(host.callLog!.list(projectId).filter(row => row.operation !== "command"), []);
   });
@@ -102,12 +104,18 @@ test("OPTAREA-03 a project that has the optional plugins still shows them on its
 
 test("OPTAREA-04 the page follows the project's plugins as they change: enabling Feed makes its area appear without a restart, and removing it makes it go, with no row either way", { timeout: 60_000 }, async () => {
   await withProject([], async ({ base, host, catalog, projectId }) => {
-    const board = async () => (await (await fetch(`${base}/projects/${projectId}/api/board`)).json()) as { stage_data: { [id: string]: { source_catalog: unknown[] } } };
-    assert.equal((await board()).stage_data[builtinPluginUuid("feed")], undefined);
-    catalog.addProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
-    assert.equal((await board()).stage_data[builtinPluginUuid("feed")]!.source_catalog.length > 0, true);
-    catalog.removeProjectPlugin({ project_id: projectId, plugin_id: builtinPluginUuid("feed"), actor_id: "test" });
-    assert.equal((await board()).stage_data[builtinPluginUuid("feed")], undefined);
+    const project = `${base}/projects/${projectId}`;
+    const feedId = builtinPluginUuid("feed");
+    const mounted = async () => (await get(project + "/")).text.includes(`data-work-surface="${feedId}"`);
+    assert.equal(await mounted(), false);
+    catalog.addProjectPlugin({ project_id: projectId, plugin_id: feedId, actor_id: "test" });
+    assert.equal(await mounted(), true);
+    const feed = await fetch(project + "/api/stage/" + feedId);
+    assert.equal(feed.status, 200);
+    assert.ok((await feed.json()).page.data.source_catalog.length);
+    catalog.removeProjectPlugin({ project_id: projectId, plugin_id: feedId, actor_id: "test" });
+    assert.equal(await mounted(), false);
+    assert.equal((await fetch(project + "/api/stage/" + feedId)).status, 403);
     assert.deepEqual(host.callLog!.recent(50, { failedOnly: true }), []);
   });
 });

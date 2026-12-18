@@ -1,8 +1,6 @@
 /**
- * Plain-string UI parts: data in, HTML out, no DOM and no dependencies. The host's page styles define every class name and
- * `data-*` hook they write (`tests/sdk-ui-markup.test.ts` holds each class to a rule in the host's style sheets), so
- * the markup is a contract with the host page, not only with this package. `icon()` writes a reference into the page's sprite,
- * so the glyph drawings are not here.
+ * Components return HTML using the page's styles and icon sprite. Browser helpers such as mountPluginStage
+ * write to the root supplied by the frame, only when called.
  */
 export * from "./ui/html.js";
 export * from "./ui/icon.js";
@@ -13,9 +11,11 @@ export * from "./ui/state-ring.js";
 export * from "./ui/plugin-stage-shell.js";
 export * from "./ui/page.js";
 export * from "./ui/artifact.js";
+export { safeExternalHref } from "./ui/external-href.js";
 export * from "./ui/button.js";
 export * from "./ui/feedback.js";
 export * from "./ui/source-ladder.js";
+export * from "./ui/source-preview.js";
 export { renderMenu, renderMenuItem, renderPopover, renderPreviewCard, renderSheet } from "./ui/overlay.js";
 export { presentationOwnerHue, renderListColumns, renderPresentationForm, type PresentationFormValues } from "./ui/presentation-form.js";
 export * from "./ui/return-trip.js";

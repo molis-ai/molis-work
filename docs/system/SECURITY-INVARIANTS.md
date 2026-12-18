@@ -9,6 +9,10 @@
 - **决定 88 D15**：`S-*.md` 全文（含两个测试列与散文说明）点名的测试文件、`package.json` `test:security` 列出的文件，以及文件名匹配 `security-invariants-*` 或 `*-security.test.*` 的测试，只要 CI 排到就只跑一次，首次失败即计失败。此规则适用于安全作业、产品子集及全套测试。
 - Computer Use 已在 main：助理电脑 socket 在 S-04，桌面动作的拒绝在 S-25。
 
+### 个人助理运行与任务板
+
+[工作流订阅](security-invariants/S-assistant-stream.md)仅对原账号的本人工作台开放。与[插件自己的运行流](security-invariants/S-plugin-run-stream.md)分别校验界面入口，复用同一份运行与任务事实。
+
 ### C-04　资料抓取的发起者
 
 本人在可信工作台粘贴的确切网址，只授权本次请求中当前安装的直接本人动作。宿主在动作队列中保留此次登记，请求结束即清除。插件自调（含 `parent_action`）、AI 调用、伪造的正文或插件请求头都不能取得这项授权。每一跳检查全部解析结果并固定连接目标。内网域名可以解析到 RFC 1918 或普通 IPv6 ULA。要读取回环，网址主机必须是 `localhost`、`127.0.0.1` 或 `[::1]`，且全部结果均为回环。其他主机出现任一回环结果、公网网页跳往回环或内网、链路本地、已知云元数据地址（含 Google Cloud 的 `fd20:ce::254`）或工作负载凭据地址、宿主自身回环端口均拒绝。只有同一内网来源的跳转可以沿用本次授权。模型、MCP、OAuth 及 S-44 的单独本机页服务各守自己的边界。拒绝本身与上游状态见 `tests/security-invariants-plugin-local-page.test.ts`、`tests/jelly-source-providers.test.ts`。

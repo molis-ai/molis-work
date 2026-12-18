@@ -3,10 +3,10 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialLabel, methodLabel } from "./material-labels.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
-import { codingTimelineWords } from "./timeline-words.js";
+import { explainCodingFailure } from "./failure-words.js";
 import { codingReportInputsMarkdown } from "./report-inputs.js";
 import { roundRequest, type CodingRunView } from "./rounds.js";
-import { activeLeafSteps } from "./recovery-parts.js";
+import { activeLeafSteps } from "./active-steps.js";
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -109,7 +109,7 @@ export function createCodingExecutionReport(input: {
   // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.
   const task = roundRequest(run) || codingText("coding.turn.request-unavailable");
   // Why the round ended, in the same words its card says; the run's `stop_reason` is for developers.
-  const failure = run.phase === "completed" ? null : codingTimelineWords(codingText).explainFailure(run);
+  const failure = run.phase === "completed" ? null : explainCodingFailure(run, codingText);
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
   const supplemental = codingReportInputsMarkdown(run, literal);
   const commandEvidence = input.commands.map(({ call_id, output }) => {

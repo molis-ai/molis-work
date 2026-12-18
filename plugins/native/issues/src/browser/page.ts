@@ -16,7 +16,7 @@ export const isPending = (current: Current | null): current is Pending => curren
 function initialState(): IssuesState {
   return {
     rows: [], next: null, pending: [], current: null, editing: false, saving: false, images: [], edits: [], fresh: null, dirtyRows: new Set(), readEpoch: 0,
-    toastTimer: undefined, toastRun: null, reported: "", importing: 0, restoring: true,
+    reported: "", importing: 0, restoring: true,
     review: null, held: new Set(),
   };
 }
@@ -37,7 +37,7 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
   const composer = $<HTMLFormElement>("composer");
   const editor = $<HTMLFormElement>("editor");
   const el = {
-    root, home: $("home"), detail: $("detail"), composer, editor, list: $("list"), toastBox: $("toast"), gone: $("gone"),
+    root, home: $("home"), detail: $("detail"), composer, editor, list: $("list"), gone: $("gone"),
     desc: required<HTMLTextAreaElement>(composer, 'textarea[name="description"]'),
     titleInput: required<HTMLInputElement>(editor, 'input[name="title"]'),
     detailInput: required<HTMLTextAreaElement>(editor, 'textarea[name="description"]'),
@@ -50,14 +50,8 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
   const api = issuesRequest(host, scope);
 
   const failureToast = createFailureToast(root, scope);
-  const toast = (text: string, action = "", then: (() => Promise<void>) | null = null) => {
-    scope.clearTimeout(state.toastTimer);
-    state.toastRun = then;
-    required<HTMLElement>(el.toastBox, ":scope > span").textContent = text;
-    required<HTMLElement>(el.toastBox, "[data-issue-toast-action]").textContent = action;
-    el.toastBox.hidden = false;
-    state.toastTimer = scope.timeout(() => { el.toastBox.hidden = true; state.toastRun = null; }, action ? 7000 : 3500);
-  };
+  // The workbench's own toast (UXP-02), not one of the page's: a long title wraps instead of being cut, and an undo stays while pointed at.
+  const toast = (text: string, undo?: () => Promise<void>) => host.showToast(text, undo ? { undo: () => page.run(undo) } : undefined);
   const values = (): EditorData => ({ title: el.titleInput.value.trim(), type: editor.dataset.type ?? "", description: el.detailInput.value, images: state.edits });
   const changed = () => {
     const now = values();
@@ -79,11 +73,14 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
       ok.textContent = label;
       return host.confirmBox(dialog, ok, run);
     },
-    flag: (note?: IssueNote, missingShots?: boolean, failure?: unknown) => {
+    flag: (note?: IssueNote, missingShots?: boolean, failure?: unknown, ask = false) => {
       const box = $("flag");
       const text = issueNoteText(note, !failure && missingShots);
+      // A resume prompt answers the note it came with; any new note takes it away (returns.ts).
+      editor.querySelector("[data-issue-resume]")?.remove();
       $("redo").hidden = stepOf(failure) === "retry";
       box.hidden = !text && !failure;
+      if (ask) box.dataset.tone = "ask"; else delete box.dataset.tone;
       if (failure) {
         molisWorkRequest.show(box, failure, text, {
           retry: () => page.run(async () => {

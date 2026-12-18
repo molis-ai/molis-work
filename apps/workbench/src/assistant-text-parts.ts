@@ -4,6 +4,7 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
   objects: AssistantWorkView["objects"];
+  materials?: AssistantWorkView["rounds"][number]["materials"];
   language(hint: string): string;
   tokens(text: string, language: string): Array<[string | null, string]>;
 }
@@ -26,7 +27,7 @@ export function assistantPaintMap(pieces: ReadonlyArray<[string | null, string]>
   return kinds.join(" ") + "|" + marks.join(".");
 }
 
-export function assistantCodeHtml(code: string, hint: string, ports: AssistantTextPorts, original = false): string {
+export function assistantCodeHtml(code: string, hint: string, ports: AssistantTextPorts, original = false, closed = true): string {
   // The lines exactly as written, first and last included (VUX-33). Copy takes them from `data-code`, never from the coloured
   // DOM; a blank last line, which a line break at the end of <pre> would not show, is held open by a <br>.
   const text = String(code || "");
@@ -42,7 +43,9 @@ export function assistantCodeHtml(code: string, hint: string, ports: AssistantTe
   const source = escapeHtml(text).replace(/\r/g, "&#13;");
   const body = pieces && !paint ? pieces.map(([kind, value]) => kind ? `<span class="tok-${escapeHtml(kind)}">${cr(value)}</span>` : cr(value)).join("") : cr(text);
   const count = (key: string) => escapeHtml(ports.say(key, { n: lines }));
-  const html = `<figure class="assistant-code" data-lines="${lines}"${lines > 18 ? " data-folded" : ""} data-code="${source}"${paint ? ` data-paint="${escapeHtml(paint)}"` : ""}><figcaption class="assistant-code-head"><span class="assistant-code-lang">${escapeHtml(LANGUAGE_NAME[language] || hint || ports.say("workbench.assistant-code-grow.code"))}</span><span class="assistant-code-lines">${count("workbench.assistant-code-grow.lines")}</span><button class="assistant-code-copy" type="button">${escapeHtml(ports.say("common.control.copy"))}</button></figcaption><pre><code${original ? ' translate="no"' : ""}>${body}${text.endsWith("\n") ? "<br>" : ""}</code></pre>${lines > 18 ? `<button class="assistant-code-more" type="button">${count("workbench.assistant-code-grow.show-all-n-n")}</button>` : ""}</figure>`;
+  // VUX-33: offer a fold for a long block only once its fence is complete.
+  const foldable = closed && lines > 18;
+  const html = `<figure class="assistant-code" data-lines="${lines}"${foldable ? " data-folded" : ""} data-code="${source}"${paint ? ` data-paint="${escapeHtml(paint)}"` : ""}><figcaption class="assistant-code-head"><span class="assistant-code-lang">${escapeHtml(LANGUAGE_NAME[language] || hint || ports.say("workbench.assistant-code-grow.code"))}</span><span class="assistant-code-lines">${count("workbench.assistant-code-grow.lines")}</span><button class="assistant-code-copy" type="button">${escapeHtml(ports.say("common.control.copy"))}</button></figcaption><pre><code${original ? ' translate="no"' : ""}>${body}${text.endsWith("\n") ? "<br>" : ""}</code></pre>${foldable ? `<button class="assistant-code-more" type="button" aria-expanded="false">${count("workbench.assistant-code-grow.show-all-n-n")}</button>` : ""}</figure>`;
   return original ? html.replaceAll("\r", "&#13;") : html;
 }
 
@@ -52,6 +55,24 @@ const INLINE = [BT + "[^" + BT + "]+" + BT, "\\*\\*[^*]+\\*\\*", "__[^_]+__", "~
 const link = (label: string, href: string): string => /^(https?:\/\/|mailto:)/i.test(href)
   ? `<a class="assistant-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>` : escapeHtml(label);
 
+/** A local Markdown destination is authored as part of the link, never
+ * inferred from its label. Only a host-issued line address in this very
+ * answer becomes a marker. It grants no read or navigation capability. */
+function inlineLink(label: string, href: string, ports: AssistantTextPorts) {
+  if (href.startsWith("#") && ports.materials) {
+    const sep = href.lastIndexOf("-L"), line = Number(href.slice(sep + 2));
+    if (sep > 0 && Number.isSafeInteger(line) && line >= 1 && href.slice(sep + 2) === String(line)) {
+      const index = ports.materials.findIndex(item => item.citation?.anchor === href.slice(0, sep) && line <= item.citation.lines);
+      if (index >= 0) {
+        const name = ports.materials[index]!.title;
+        const preview = ports.say("workbench.assistant-source.preview", { name });
+        return `<span data-mw-claim>${assistantInlineHtml(label, ports)}</span><button class="mw-citation" type="button" data-source-index="${index}" data-source-line="${line}" aria-label="${escapeHtml(preview)}">${index + 1}</button>`;
+      }
+    }
+  }
+  return link(label, href);
+}
+
 export function assistantInlineHtml(text: string, ports: AssistantTextPorts): string {
   let html = "", last = 0;
   for (const match of text.matchAll(new RegExp(INLINE, "g"))) {
@@ -60,7 +81,7 @@ export function assistantInlineHtml(text: string, ports: AssistantTextPorts): st
     if (token.startsWith(BT)) html += `<code>${escapeHtml(token.slice(1, -1))}</code>`;
     else if (token.startsWith("**") || token.startsWith("__")) html += inside("strong", 2);
     else if (token.startsWith("~~")) html += inside("s", 2);
-    else if (token.startsWith("[")) { const at = token.indexOf("]("); html += link(token.slice(1, at), token.slice(at + 2, -1)); }
+    else if (token.startsWith("[")) { const at = token.indexOf("]("); html += inlineLink(token.slice(1, at), token.slice(at + 2, -1), ports); }
     else if (/^https?:/i.test(token)) html += link(token, token);
     else if (token.startsWith("「")) {
       const name = token.slice(1, -1);
@@ -98,7 +119,7 @@ const listHtml = (list: List): string => {
 };
 
 /** Keep the Assistant's indentation rules, including blank-separated items and indented continuation lines. */
-export function assistantListHtml(lines: string[], start: number, ports: AssistantTextPorts): { html: string; end: number } {
+export function assistantListHtml(lines: string[], start: number, ports: AssistantTextPorts): { html: string; end: number; count: number } {
   const roots: List[] = [], stack: Array<{ indent: number; list: List }> = [];
   let index = start, lastItem: ListItem | null = null;
   while (index < lines.length) {
@@ -121,5 +142,5 @@ export function assistantListHtml(lines: string[], start: number, ports: Assista
     const item: ListItem = { task: task ? task[1]! : null, parts: [assistantInlineHtml(task ? task[2]! : match[3]!, ports)] };
     top.list.items.push(item); lastItem = item; index += 1;
   }
-  return { html: roots.map(listHtml).join(""), end: index };
+  return { html: roots.map(listHtml).join(""), end: index, count: roots.length };
 }

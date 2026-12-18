@@ -3,18 +3,13 @@ import type { ClientDirectoryEntry } from "./plugin-directory.js";
 
 /** Frame presentation comes from the directory entry for the mounted owner. */
 export function pluginFrameDeclarations(ui?: Pick<ClientDirectoryEntry, "page_routes" | "search_row" | "record_row" | "style_features">) {
-  const routes = ui?.page_routes ?? [];
-  const pageRoutes = routes.filter((route) => !route.kind || route.kind === "page").map((route) => route.path);
-  const fragmentRoutes = routes
-    .filter((route) => route.kind === "fragment" || route.kind === "refresh_document")
-    .map((route) => route.path);
+  const pageRoutes = ui?.page_routes?.map(route => route.path) ?? [];
   const row = (spec: UiRecordRowDeclaration) => ({ selector: spec.selector, idDataset: spec.id_dataset });
   return {
     ...(ui?.search_row ? { searchRow: row(ui.search_row) } : {}),
     ...(ui?.record_row ? { recordRow: row(ui.record_row) } : {}),
     ...(ui?.style_features?.length ? { styleFeatures: ui.style_features } : {}),
     ...(pageRoutes.length ? { pageRoutes } : {}),
-    ...(fragmentRoutes.length ? { fragmentRoutes } : {}),
   };
 }
 

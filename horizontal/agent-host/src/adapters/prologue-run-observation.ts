@@ -13,10 +13,14 @@ const text = (role: string, body: string, media_type = "text/plain"): Observatio
 const kept = (role: string): ObservationEvidenceInput => ({ role, ref: { kind: "missing", reason: "by_rule" } });
 /** The Assistant's fixed tools that call the action their input names; its other fixed tools look things up, offer or talk. */
 const CALLING_TOOLS: ReadonlySet<string> = new Set([GATEWAY_TOOLS.read, GATEWAY_TOOLS.change, GATEWAY_TOOLS.direct]);
+const PROVIDER_ID_LIMIT = 512;
 /** The action a gateway tool was asked to call, where what the model wrote is an identity at all: what was asked for, not proof that it was called. */
 function askedFor(input: Record<string, unknown> | undefined): ObservationDetail {
-  const { provider_id, capability_id } = input ?? {}, identity = (value: unknown): value is string => typeof value === "string" && /^[\w.-]+$/u.test(value);
-  return identity(provider_id) && identity(capability_id) ? { provider_id, capability_id } : {};
+  const { provider_id, capability_id } = input ?? {};
+  // Match `packages/contracts/src/platform/actions.ts` provider ids (`system.connectors#mcp:<id>`, `<plugin>#mcp:<id>`): non-empty printable, no whitespace or control chars.
+  const isProvider = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= PROVIDER_ID_LIMIT && !/[\s\p{Cc}]/u.test(value);
+  const isCapability = (value: unknown): value is string => typeof value === "string" && value.length <= PROVIDER_ID_LIMIT && /^[\w.:-]+$/u.test(value);
+  return isProvider(provider_id) && isCapability(capability_id) ? { provider_id, capability_id } : {};
 }
 /** A code and its sort, and never the message (S-18). */
 const failed = (code: string | undefined): ObservationDetail => code === undefined ? {} : { code, failure_class: runtimeFailureClass(code) };
@@ -35,6 +39,8 @@ export interface RunObservationStart {
   readonly task: string;
   readonly prompts: readonly { readonly prompt_id: string; readonly body: string }[];
   readonly skills: readonly AgentRoundSkill[];
+  /** Skills offered to the round at start (role skills / catalog offers), emitted with `run_id` once the run exists. */
+  readonly offered_skills?: readonly Pick<AgentRoundSkill, "ref">[];
   readonly materials: readonly AgentTextMaterial[];
 }
 
@@ -114,6 +120,11 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
   const byRange = start.materials.filter(item => item.read_by_range).length;
   if (materials.length) put({ fact: "agent.materials", outcome: "succeeded", work, subjects: [...subjects, ...sources], evidence: materials,
     detail: { text: start.materials.length, images: frozen.image_materials?.length ?? 0, ...(byRange ? { by_range: byRange } : {}) } });
+  if (start.offered_skills?.length) {
+    put({ fact: "agent.skill", outcome: "succeeded", stage: "offered", work,
+      subjects: [...subjects, ...start.offered_skills.map(skill => ({ kind: "skill", ...skillSubject(skill) }))],
+      detail: { count: start.offered_skills.length } });
+  }
   for (const skill of start.skills) {
     const named = { work, subjects: [...subjects, { kind: "skill", ...skillSubject(skill) }], detail: { origin: skill.origin, picked: skill.named ? "named" : "role" } };
     put({ fact: "agent.skill", outcome: "succeeded", stage: "selected", ...named });

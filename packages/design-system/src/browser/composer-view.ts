@@ -92,7 +92,25 @@ function oneLine({ shell, field }: Composer) {
  */
 function atRest(c: Composer) {
   const state = shownState(c);
-  return c.delivery === "next-boundary" && oneLine(c) && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value.trim()) && !status(c);
+  return c.delivery === "next-boundary" && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value.trim()) && !status(c) && oneLine(c);
+}
+
+/** A split or rotation can wrap a draft without an edit. Watch the shell, whose width does
+ * not depend on which row the field occupies. A resize never redraws actions or menus. */
+export function watchComposerWidth(c: Composer) {
+  let width = 0;
+  const observer = new ResizeObserver(([entry]) => {
+    const next = entry.contentRect.width;
+    if (width === next) return;
+    width = next;
+    if (!width || !c.field.value || c.signal.aborted) return;
+    const rest = atRest(c);
+    if (rest === c.shell.hasAttribute("data-rest")) return;
+    c.shell.toggleAttribute("data-rest", rest);
+    window.molisFit?.(c.field);
+  });
+  observer.observe(c.shell);
+  return observer;
 }
 
 const SETTLE = "mw-composer-settle";

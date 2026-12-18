@@ -197,7 +197,7 @@ test("the input is one row while the words fit, and the last line of a page is r
   await b.settle();
   assert.equal((await b.box(".mw-capsule")).height, rest.height, "a short sentence stays on the row");
   assert.deepEqual(await b.evaluate(`(() => {
-    const menu = getComputedStyle(document.querySelector('.mw-bar-circle'));
+    const menu = getComputedStyle(document.querySelector('.mw-bar-circle:not([hidden])'));
     return ['[data-work-state]', '.work-expand', '[data-composer-add]', '[data-composer-send]'].filter(selector => {
       const key = document.querySelector('.work-line-slot ' + selector);
       if (!key) return true;
@@ -205,6 +205,19 @@ test("the input is one row while the words fit, and the last line of a page is r
       return ['width', 'height', 'borderRadius', 'boxShadow'].some(prop => style[prop] !== menu[prop]);
     });
   })()`), [], "the input uses the work line's round menu keys");
+  // A sentence that fitted the desktop has to wrap when the same window becomes narrow.
+  await b.setViewport(320, 800);
+  await b.settle();
+  assert.ok(await b.evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(input)});
+    const key = document.querySelector('.work-line-slot [data-composer-add]');
+    const menu = document.querySelector('.mw-bar-circle:not([hidden])');
+    return key.offsetWidth === menu.offsetWidth && document.activeElement === field
+      && field.clientWidth >= 44 && field.scrollHeight <= field.clientHeight + 2;
+  })()`), "the narrow field keeps its target and shows the entire draft");
+  await b.setViewport(1440, 900);
+  await b.settle();
+  assert.equal((await b.box(".mw-capsule")).height, rest.height, "the draft fits back on one row");
   await b.command("Input.insertText", { text: " and tell the volunteers, the venue and everyone who signed up that the doors open at half past six" }, b.sessionId);
   await b.settle();
   const tall = await b.box(".mw-capsule");

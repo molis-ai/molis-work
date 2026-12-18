@@ -47,6 +47,7 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-side-block__tools { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; }
 
   .mw-bar-circles { display: flex; gap: 8px; }
+  @media (max-width: 600px) { .mw-bar-circles { --bar-circle-size: 44px; } }
   .mw-bar-circle {
     ${BAR_CIRCLE}
     &[data-dot]::after { content: ""; position: absolute; inset-inline-end: 1px; top: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--page); }

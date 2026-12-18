@@ -9,7 +9,7 @@ import { composerSender, type ComposerSender } from "./composer-send.js";
 import { composerComposition, composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
 import { molisPicture } from "./picture.js";
 import { attached, composerBasics, composerState, itemKey, letGo, type Composer, type Item } from "./composer-state.js";
-import { firstScreen, paint } from "./composer-view.js";
+import { firstScreen, paint, watchComposerWidth } from "./composer-view.js";
 
 /**
  * The unified input's one program per document (specs/unified-input-voice/implementation-plan.md §3.1–3.5, slice K2), served
@@ -92,12 +92,13 @@ const mount: ComposerMount = (root, options, { state, edits, onRemoval }, compos
   /** Saves the last edit before letting go; the next conversation gets an empty, open field and none of this mount's late results. */
   function release() {
     if (c.signal.aborted) return;
-    drafts.stop(); c.close(); life.abort(); retained.release(); c.queries.end(); files.remove(); c.field.value = "";
+    size.disconnect(); drafts.stop(); c.close(); life.abort(); retained.release(); c.queries.end(); files.remove(); c.field.value = "";
     // A hold is this mount's: the next mount starts open and holds again if its page says so.
     c.field.disabled = false;
     if (carried.length) { carried = []; options.onMaterials?.(); }
     if (instances.get(root) === release) instances.delete(root);
   }
+  const size = watchComposerWidth(c);
   onRemoval(life.signal, release);
   instances.set(root, release);
   c.paint(true);

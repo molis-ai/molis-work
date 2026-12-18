@@ -49,8 +49,9 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${BOX} > .mw-composer__text { grid-area: 5 / 1 / 6 / -1; padding: 4px 8px 9px; }
   ${BOX} > .mw-composer__status { grid-row: 6; padding: 0 8px 8px; }
   ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { box-sizing: border-box; height: auto; min-height: 24px; max-height: min(40dvh, 320px); padding: 0; font-size: 15px; line-height: 24px; }
-  ${REST} > .mw-composer__box > .mw-composer__text { grid-area: 7 / 4 / 8 / 5; padding: 0 8px; }
+  ${REST} > .mw-composer__box > .mw-composer__text { grid-area: 7 / 4 / 8 / 5; padding: 0 var(--capsule-gap); }
   ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 24px; max-height: 24px; overflow: hidden; resize: none; }
+  ${IN} .mw-composer__input:placeholder-shown { text-overflow: ellipsis; }
   ${IN} .mw-composer__input::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The foot: each part keeps its column in both. */
   ${IN} .mw-composer__to { grid-area: 7 / 2; min-width: 0; margin-inline: 6px 0; padding: 0; }
@@ -67,7 +68,8 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${IN} .mw-composer__start > .mw-compose__anchor,
     ${BOX}:not(:has([data-composer-add])) .mw-composer__end { anchor-name: --composer-add; }
   }
-  ${IN} .mw-composer__end { grid-area: 7 / 8; margin-inline: var(--capsule-gap) 0; gap: var(--capsule-gap); }
+  /* The trailing keys keep their full width. The receiver name can yield room, the hit targets cannot. */
+  ${IN} .mw-composer__end { grid-area: 7 / 8; min-width: max-content; margin-inline: var(--capsule-gap) 0; gap: var(--capsule-gap); }
   ${BOX} :is(.mw-tag, .mw-tag button, .work-item-pill, .work-item-pill button, .mw-upload .mw-btn, .mw-cmdchip .mw-btn) { border-radius: var(--capsule-radius); }
   /* Keep the delivery group and its two independent targets. Neither key shares an edge. */
   ${IN} .mw-composer__end > .mw-btn-group { gap: var(--capsule-gap); }
@@ -109,6 +111,9 @@ export const CAPSULE_COMPOSER_STYLES = `
      where the circle, conversation key, attachment and split send keep their own touch targets. */
   @media (max-width: 600px) {
     :is(${DOCK}, .work-line-slot) { --capsule-gap: 4px; }
+  }
+  /* The side menus can leave less room on a tablet than on a phone. Fit the actual composer. */
+  @container mw-composer (max-width: 480px) {
     /* The chooser has no conversation key. Leave its column free for the three send actions. */
     ${PHONE} { grid-template-columns: var(--capsule-h) var(--capsule-key) var(--capsule-h) minmax(0, 1fr) var(--capsule-h); column-gap: var(--capsule-gap); }
     ${PHONE} > .mw-composer__text { grid-area: 5 / 1 / 6 / -1; padding: 0 8px 4px; }

@@ -260,13 +260,16 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
   const { evaluate, waitFor, command, sessionId } = browser;
   const send = "document.querySelector('[data-assistant-composer] [data-composer-send]')";
   const stop = "document.querySelector('[data-assistant-composer] [data-composer-stop]')";
-  const widths = [1440, 1024, 600, 480, 390, 320];
+  const landscape = 852;
+  const widths = [1440, 1024, landscape, 600, 480, 390, 320];
   const check = async (width: number, running: boolean) => {
-    await browser.setViewport(width, 820, width < 500);
-    await command("Emulation.setTouchEmulationEnabled", { enabled: width <= 600 }, sessionId);
+    await browser.setViewport(width, width === landscape ? 393 : 820, width < 500);
+    const touch = width <= 600 || width === landscape;
+    await command("Emulation.setTouchEmulationEnabled", { enabled: touch }, sessionId);
     const boxes = await evaluate<Record<string, { x: number; y: number; w: number; h: number; hit: boolean; round: boolean }>>(`new Promise(resolve =>
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const entries = [];
+        const bounds = document.querySelector('[data-assistant-composer]').getBoundingClientRect();
         for (const [name, selector] of Object.entries({ field: 'textarea', add: '[data-composer-add]', receiver: '[data-composer-receiver]',
           reset: '[data-tag-remove]', more: '[data-composer-more]', send: '[data-composer-send]', menu: '[data-compose-menu-toggle]', stop: '[data-composer-stop]' })) {
           const el = document.querySelector('[data-assistant-composer] ' + selector);
@@ -275,13 +278,13 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
           const x = left + w / 2, y = top + h / 2;
           const radius = getComputedStyle(el).borderRadius;
           const round = w === h && radius.split(' ').every(corner => parseFloat(corner) >= (corner.endsWith('%') ? 50 : h / 2));
-          entries.push([name, { x, y, w, h, round, hit: el.contains(document.elementFromPoint(x, y)) }]);
+          entries.push([name, { x, y, w, h, round, hit: left >= bounds.left && left + w <= bounds.right && el.contains(document.elementFromPoint(x, y)) }]);
         }
         resolve(Object.fromEntries(entries));
       })))`);
-    for (const name of ["field", "add", "receiver", "reset", "send", "menu", ...(running ? ["stop"] : []), ...(width < 500 ? ["more"] : [])]) {
+    for (const name of ["field", "add", "receiver", "reset", "send", "menu", ...(running ? ["stop"] : []), ...(touch ? ["more"] : [])]) {
       const box = boxes[name];
-      assert.ok(box?.hit && box.x - box.w / 2 >= 0 && box.x + box.w / 2 <= width && (width > 600 || box.w >= 44 && box.h >= 44), `${width} ${name}: ${JSON.stringify(box)}`);
+      assert.ok(box?.hit && box.x - box.w / 2 >= 0 && box.x + box.w / 2 <= width && (!touch || box.w >= 44 && box.h >= 44), `${width} ${name}: ${JSON.stringify(box)}`);
       if (!["field", "receiver", "reset"].includes(name)) assert.ok(box.round, `${width} ${name} has a round target`);
     }
     return boxes.send!;

@@ -21,9 +21,10 @@ import { installedManifestMatches, runningInstallationMatches, installedStageIde
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
 /** A plugin whose stage the project page draws: a catalog registration. */
-/** A shown plugin's stage: its Manifest, and for the build's own installation whether its package ships a page script. */
-export interface StageEntry { readonly manifest: PluginManifest; readonly workbench?: { readonly hasClient: boolean } }
-const buildStage = (build: ProjectRuntimeDeclaration, manifest: PluginManifest): StageEntry => ({ manifest, workbench: { hasClient: preinstalledHasClient(build) } });
+/** A shown plugin's stage: its Manifest, and, for the build's own installation whose package ships a page script, that the workbench draws it. */
+export interface StageEntry { readonly manifest: PluginManifest; readonly workbench?: { readonly hasClient: true } }
+const buildStage = (build: ProjectRuntimeDeclaration, manifest: PluginManifest): StageEntry =>
+  preinstalledHasClient(build) ? { manifest, workbench: { hasClient: true } } : { manifest };
 
 /** Locate the first declared main surface on this running contribution. */
 export function projectHomeStageLocation(manifest: PluginManifest, contribution: UiPageContribution) {

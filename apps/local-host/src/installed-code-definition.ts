@@ -511,10 +511,10 @@ export interface InstalledDefinitionPorts {
   localAccess?: CodeDefinitionPorts['localAccess'];
 }
 
-/** The words of each definition built from a stored package, keyed by the definition the Runtime holds. */
+/** The words and icons of each definition built from a package, stored or preinstalled, keyed by the definition the Runtime holds. */
 const installedAssets = new WeakMap<PluginDefinition, Pick<InstalledRelease['packaged'], 'localePacks' | 'iconDataUris'>>();
 
-/** The words a stored package ships, for its pages and its Manifest's texts; none for any other definition. */
+/** The words a package ships, stored or preinstalled, for its pages and its Manifest's texts; none for any other definition. */
 export const installedLocalePacks = (definition: PluginDefinition): PluginLocaleReader | null =>
   installedAssets.get(definitionOrigin(definition))?.localePacks ?? null;
 

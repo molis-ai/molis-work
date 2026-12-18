@@ -2,16 +2,18 @@
  * The plugins this release preinstalls (129-6): standard code packages (`PLUGIN_PACKAGE_FILES`), the format a person installs. The build
  * (`scripts/build-builtin-plugins.mjs`) checks each with the Host's own package reader, then unpacks its files under
  * `dist/preinstalled-plugins/<plugin_uuid>/<package_digest>/` and lists it, with its Manifest, in `preinstalled.json`. They are part of the
- * application, like the Host's own code: the Host reads a file of one when it needs it (its code, one language's words, a body), and a
- * file that is missing or unreadable fails that plugin alone.
+ * application, like the Host's own code: the Host reads a file of one when it needs it (its code, one language's words, a body). A
+ * missing body fails where the definitions are made, as the build's own declarations did; that a damaged package fails its plugin alone
+ * comes with installing the preinstalled packages like any other (129-6 ②).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PLUGIN_PACKAGE_FILES, pluginErrors, type PluginDefinition, type PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
 import { assertPluginPackagePath, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
-import { codePackageFiles, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
+import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
+import { hostLog } from './host-log.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 
@@ -37,8 +39,8 @@ export interface PreinstalledEntry {
 export type PreinstalledDeclaration = Pick<PreinstalledEntry, 'plugin_uuid' | 'package_digest' | 'manifest' | 'icon_data_uris'>;
 
 /** The release's list, read once. A build always writes it; a missing list is a broken build, not an empty release. */
-export function readPreinstalledList(directory = PREINSTALLED_PLUGINS_DIRECTORY): readonly PreinstalledEntry[] {
-  return (JSON.parse(readFileSync(join(directory, PREINSTALLED_LIST_FILE), 'utf8')) as { plugins: PreinstalledEntry[] }).plugins;
+export function readPreinstalledList(): readonly PreinstalledEntry[] {
+  return (JSON.parse(readFileSync(join(PREINSTALLED_PLUGINS_DIRECTORY, PREINSTALLED_LIST_FILE), 'utf8')) as { plugins: PreinstalledEntry[] }).plugins;
 }
 
 /** The folder a listed package is unpacked in. */
@@ -69,7 +71,7 @@ export const preinstalledEntry = (entry: PreinstalledDeclaration): string => joi
 export function preinstalledBodies(entry: PreinstalledDeclaration): Pick<PluginDefinition, 'methods' | 'prompt_bodies' | 'agent_skills'> {
   const { manifest } = entry;
   const declaredAgentSkills = (manifest.agent?.skills ?? []).filter(skill => Boolean(skill.body || skill.resources?.length));
-  const paths = [...(manifest.prompts ?? []).map(({ prompt_id }) => `${PLUGIN_PACKAGE_FILES.prompts}/${prompt_id}.md`),
+  const paths = [...(manifest.prompts ?? []).map(({ prompt_id }) => promptBodyPath(prompt_id)),
     ...[...(manifest.methods ?? []), ...declaredAgentSkills].flatMap(skill => [...(skill.body ? [skill.body] : []), ...(skill.resources ?? []).map(item => item.path)])];
   const files = new Map(paths.flatMap(path => { const bytes = packageFile(entry, path); return bytes ? [[path, bytes] as const] : []; }));
   const prompts = readPackagedPrompts(manifest, files);
@@ -82,9 +84,18 @@ export function preinstalledBodies(entry: PreinstalledDeclaration): Pick<PluginD
 }
 
 const words = new WeakMap<PreinstalledDeclaration, PluginLocaleReader | null>();
-/** A listed package's words, each language read the first time it is used. */
+/**
+ * A listed package's words, each language read the first time it is used. A language file that cannot be read shows the Manifest's
+ * own words, as a missing one does, and is logged.
+ */
 export function preinstalledLocalePacks(entry: PreinstalledDeclaration): PluginLocaleReader | null {
-  if (!words.has(entry)) words.set(entry, pluginLocaleReader(entry.manifest, path => packageFile(entry, path)?.toString('utf8') ?? null));
+  if (!words.has(entry)) words.set(entry, pluginLocaleReader(entry.manifest, path => {
+    try { return packageFile(entry, path)?.toString('utf8') ?? null; }
+    catch (error) {
+      hostLog.warn('plugins', 'preinstalled_words_unreadable', error, { plugin_id: entry.plugin_uuid, path });
+      return null;
+    }
+  }));
   return words.get(entry)!;
 }
 

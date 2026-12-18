@@ -3,6 +3,20 @@ import { escapeHtml } from "./html.js";
 /** A source one answer may cite: the address the Host gave it for that answer, and how many lines its text has. */
 export interface CitationSource { readonly anchor: string; readonly lines: number }
 
+/** One prefix per send keeps links in earlier answers apart from this one's. */
+export const citationPrefix = (): string => crypto.randomUUID().split("-")[0]!;
+
+/**
+ * The address a send gives the source at `position` (from 1) among what it sent, and its lines as the model reads them: every line break
+ * ends one, a CRLF included, so a final break opens an empty last line. Neither its title nor a page chooses the address.
+ */
+export function citationSource(prefix: string, position: number, text: string): CitationSource {
+  return { anchor: `#ref-${prefix}-${position}`, lines: 1 + (text.match(/\r\n?|\n/g)?.length ?? 0) };
+}
+
+/** What a source's header tells the model: its first line's address, to change only the line number of, and how many lines there are. */
+export const citationHeader = (source: CitationSource) => ({ first_line: `${source.anchor}-L1`, lines: source.lines });
+
 /** Which source, and which line of it, a citation points at. */
 export interface Citation { readonly index: number; readonly line: number }
 

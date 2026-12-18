@@ -182,6 +182,7 @@ function markWriting(run: RunView, all: readonly RunView[], ordered: readonly HT
 /** A finished round's sources hang after its last words (CUI-11); while it is written its markers already preview. */
 function placeSources(page: Page, block: HTMLElement, run: RunView, ordered: HTMLElement[]) {
   const answers = isTerminalOrReconcilingAgentPhase(run.phase) ? ordered.filter(node => node.dataset.kind === "assistant") : [];
+  page.refs.citations.refresh();
   const list = page.refs.citations.list(block, answers, run);
   if (list) ordered.splice(ordered.indexOf(answers.at(-1)!) + 1, 0, list);
 }

@@ -96,11 +96,18 @@ test("CUI-11: links to an answer's addressed lines become markers; any other lin
 });
 
 test("CUI-11: a cited line runs by the text's own line breaks, CRLF and CR included, and a line past the end is none", async () => {
-  const { citationOf, citedLineRange } = await import("@molis-ai/molis-work-plugin-sdk/ui");
+  const { citationHeader, citationOf, citationPrefix, citationSource, citedLineRange } = await import("@molis-ai/molis-work-plugin-sdk/ui");
   const text = "one\r\n\r\nthree\rfour\nlast";
   assert.deepEqual([1, 2, 3, 4, 5].map(line => { const range = citedLineRange(text, line)!; return text.slice(range.start, range.end); }), ["one", "", "three", "four", "last"]);
   assert.equal(citedLineRange(text, 6), undefined);
   assert.equal(citedLineRange("ends\n", 2)?.start, 5, "a final line break opens an empty last line, as the round counted it");
   assert.deepEqual(citationOf("#ref-a-1-L5", [{ anchor: "#ref-a-1", lines: 5 }]), { index: 0, line: 5 });
   for (const href of ["#ref-a-1-L6", "ref-a-1-L1", "#ref-a-1", "#-L1", "#ref-a-1-L1.5"]) assert.equal(citationOf(href, [{ anchor: "#ref-a-1", lines: 5 }]), null, href);
+  // What a send writes is what the page reads: every line the header counts can be located, and the one after it cannot.
+  const prefix = citationPrefix(), source = citationSource(prefix, 2, text), header = citationHeader(source);
+  assert.notEqual(prefix, citationPrefix(), "each send its own prefix");
+  assert.equal(header.first_line, `#ref-${prefix}-2-L1`);
+  assert.equal(source.lines, 5);
+  assert.deepEqual(citationOf(header.first_line.replace(/L1$/u, `L${source.lines}`), [source]), { index: 0, line: 5 });
+  assert.equal(citedLineRange(text, source.lines + 1), undefined);
 });

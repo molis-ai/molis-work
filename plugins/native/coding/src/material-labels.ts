@@ -1,6 +1,7 @@
 import type { AgentFrozenSkill } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 export const autoCatalog = {
   material_id: "coding-auto-skills",
@@ -20,6 +21,27 @@ export function materialLabel(item: { material_id: string; title?: string }): st
   if (item.material_id.startsWith("reask-")) return t.text("common.question.reask-draft");
   if (item.material_id === knowledgeCatalogId) return t.text("coding.material.knowledge-catalog");
   return item.title;
+}
+
+type Labelled = { material_id: string; title?: string; subject?: { readonly kind: string; readonly id: string } };
+
+/**
+ * The labels of one round's materials together (CUI-11): a label another of them shares gains the end of its folder path, as far as tells
+ * them apart; where no path can, its place among those of the same name. Undefined where `materialLabel` has none.
+ */
+export function materialLabels(items: readonly Labelled[]): (string | undefined)[] {
+  const labels = items.map(materialLabel);
+  const paths = items.map(item => item.subject?.kind === WORKSPACE_FILE_SUBJECT_KIND ? item.subject.id.slice(item.subject.id.indexOf(":") + 1).split("/") : null);
+  return labels.map((label, index) => {
+    const peers = label === undefined ? [] : labels.flatMap((other, at) => other === label ? [at] : []);
+    if (peers.length < 2) return label;
+    const path = paths[index];
+    if (path && peers.every(at => paths[at])) for (let depth = 2; depth <= path.length; depth++) {
+      const end = path.slice(-depth).join("/");
+      if (peers.every(at => at === index || paths[at]!.slice(-depth).join("/") !== end)) return end;
+    }
+    return t.text("coding.material.nth", { name: label!, n: peers.indexOf(index) + 1 });
+  });
 }
 
 export const BUILTIN_METHOD_WORDS: Readonly<Record<string, { name: string; description: string }>> = {

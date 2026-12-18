@@ -55,7 +55,7 @@ test("CUI-11: each attached text gets this send's line address, and the answer's
 
   const source = (material: string, run_id = second.body.run.ref.run_id, path = sessionPath) =>
     call<{ title?: string; text?: string; problem?: string; error?: string; text_key?: string }>(project.project_id, `${path}/runs/${run_id}/sources?material=${encodeURIComponent(material)}`);
-  assert.deepEqual((await source(citations[0]!.material_id)).body, { title: "上线复盘.md", text: NOV });
+  assert.deepEqual((await source(citations[0]!.material_id)).body, { title: "上线复盘.md", text: NOV, truncated: false });
 
   // Only a material the round addressed is read, and only through the session that owns the round.
   const uncited = await source("workspace_file:" + workspaceId + ":复盘/2026-11/上线复盘.md@" + "0".repeat(64));

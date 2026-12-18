@@ -1,5 +1,5 @@
 import type { ActionProvider, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { randomUUID } from "node:crypto";
+import { citationHeader, citationPrefix, citationSource } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MaterialPin, MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { EXTERNAL_SESSION_SUBJECT_KIND, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
@@ -92,15 +92,12 @@ export function chosenFile(material: AssistantMaterial) {
  * a tool succeeded. Keep the person's bytes intact, including blank lines. */
 export function sourceMaterials(materials: ReadMaterial[]): ReadMaterial[] {
   if (!materials.length) return materials;
-  // The per-send prefix distinguishes links in prior messages. Position is
-  // unique in this send. Neither the title nor a page chooses the destination.
-  const [prefix] = randomUUID().split("-");
+  // One prefix per send; position names each source (SDK `citationSource`).
+  const prefix = citationPrefix();
   return materials.map(({ citation: _untrusted, ...item }, index) => {
     if (!item.text || item.method || item.capability || item.kind === "image" || item.reading?.source === "search-snippet"
       || isExternalSessionMaterial(item) || item.kind === "object" && !item.reading) return item;
-    let lines = 1;
-    for (const _ of item.text.matchAll(/\r\n?|\n/g)) lines++;
-    return { ...item, citation: { anchor: `#ref-${prefix}-${index + 1}`, lines } };
+    return { ...item, citation: citationSource(prefix, index + 1, item.text) };
   });
 }
 
@@ -110,6 +107,6 @@ export function formatSentMaterialBlock(material: ReadMaterial): { title: string
   const { title, text, ...header } = value;
   const content = !text || material.method ? undefined : isMaterialExcerpt(material) ? "excerpt" : "provided";
   const citation = material.citation;
-  const cite = citation && { first_line: `${citation.anchor}-L1`, lines: citation.lines };
+  const cite = citation && citationHeader(citation);
   return { title: title ?? material.title, text: [JSON.stringify({ ...header, content, cite }), text].join("\n\n") };
 }

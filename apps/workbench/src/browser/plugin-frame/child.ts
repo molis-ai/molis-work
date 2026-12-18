@@ -288,9 +288,22 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       ...options,
     }), receipts: ui.receipts,
   };
+  // A preview this page hands the side panel to read beside it (`target.preview.origin`, as in the workbench's own document): its
+  // `back` stays here under a number, which the parent sends back when the reading returns; the page ending the reading tells the parent.
+  const readings = new Map<number, () => void>();
+  let readingSeq = 0;
   scope.listen(document, "molis:side-open", event => {
     event.preventDefault();
-    send({ type: "page-message", message: { ...(event as CustomEvent<Record<string, unknown>>).detail, type: "molis:side-open" } });
+    const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+    const target = detail?.target as { preview?: { origin?: { signal?: unknown; back?: unknown } } & Record<string, unknown> } | undefined;
+    const origin = target?.preview?.origin;
+    if (!origin) { send({ type: "page-message", message: { ...detail, type: "molis:side-open" } }); return; }
+    const { signal, back } = origin, { origin: _kept, ...preview } = target.preview!;
+    if (!(signal instanceof AbortSignal) || typeof back !== "function" || signal.aborted) return;
+    const reading = ++readingSeq;
+    readings.set(reading, () => back());
+    signal.addEventListener("abort", () => { if (readings.delete(reading)) send({ type: "side-reading-end", reading }); }, { once: true });
+    send({ type: "page-message", message: { ...detail, target: { ...target, preview: { ...preview, reading } }, type: "molis:side-open" } });
   });
   // The layout menu takes browser focus before moving an opaque page. Only
   // this page can restore the editor, and only for the same tab.
@@ -359,6 +372,11 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       ownPathname = message.pathname;
       ownHash = message.hash;
       for (const listener of [...ownUrlListeners]) listener({ pathname: ownPathname, hash: ownHash });
+    }
+    else if (message.type === "side-reading-back") {
+      const back = readings.get(message.reading);
+      readings.delete(message.reading);
+      back?.();
     }
     else if (message.type === "toast-undo") {
       const undo = undos.get(message.token);

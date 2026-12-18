@@ -26,6 +26,7 @@ export function leaveSession(page: Page, flush = true) {
   // Materials are picked in the page's one knowledge picker, not a dialog here: the ticket above drops its answer.
   for (const name of s.choiceDialogs) q<HTMLDialogElement>("[data-coding-" + name + "-dialog]").close();
   closeReport(page);
+  page.refs.citations.leave();
   if (s.current) {
     // Left while it followed its newest line, it follows again; else it comes back to what was being read, a record over it or not.
     const at = talkPlace(page);

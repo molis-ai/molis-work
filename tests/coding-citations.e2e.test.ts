@@ -16,7 +16,7 @@ const FILES = {
 const addresses = (request: unknown) => [...JSON.stringify(request).matchAll(/\\+"first_line\\+":\\+"(#ref-[0-9a-f]+-\d+)-L1/g)].map(([, anchor]) => anchor!);
 
 test("CUI-11: Coding's markers tell same-named sources apart, preview the cited line, lead from the list to each claim and open the original at it", { timeout: 240_000 }, async t => {
-  const { home, page, frame, start } = await openConversation(t, request => {
+  const { home, page, frame, start, another, id } = await openConversation(t, request => {
     const [nov, dec] = addresses(request);
     return cogniaModelResponse(nov ? `11 月那次[推迟到周五](${nov}-L3)，因为[支付回归未通过](${nov}-L4)；12 月[按期上线](${dec}-L3)。另见[附录](https://example.com)。` : "好");
   });
@@ -40,10 +40,43 @@ test("CUI-11: Coding's markers tell same-named sources apart, preview the cited 
   await frame.click(`[data-run="${ref.run_id}"] .mw-citation[data-source-line="4"]`, 1, "center", 30_000);
   await frame.waitFor(`document.querySelector('.mw-source-preview[role=dialog] > p')?.textContent === '- 原因：支付回归测试未通过。'`, 30_000);
 
-  // 「打开原件」 shows the whole file beside the conversation at that line; the marker keeps focus, so the reading place stays.
+  // 「打开原件」 shows the whole file beside the conversation at that line, with the panel's way back to the sentence in focus.
   await frame.click(".mw-source-preview[role=dialog] > button:last-child", 1, "center", 30_000);
   await page.wait(`document.querySelector('[data-side-files-preview]')?.checkVisibility() && document.querySelector('[data-side-files-body] mark[data-mw-highlight]')?.textContent === '- 原因：支付回归测试未通过。'`, { timeoutMs: 30_000 });
-  assert.equal(await frame.evaluate(`document.activeElement?.matches('.mw-citation[data-source-line="4"]')`), true);
+  await page.wait(`document.activeElement?.matches('[data-side-files-action="back"]')`, { timeoutMs: 30_000 });
+
+  // A new round arrives while the original is read; 返回 brings the sentence back where it was and focus back to its marker.
+  const marker = `document.querySelector('[data-run="${ref.run_id}"] .mw-citation[data-source-line="4"]')`;
+  const place = async () => frame.evaluate<number>(`Math.round(${marker}.getBoundingClientRect().top)`);
+  const was = await place();
+  const later = await start("还有别的吗？", "discuss");
+  await home.ended(later);
+  await frame.waitFor(`document.querySelector('[data-run="${later.run_id}"] [data-kind=assistant]')`, 60_000);
+  await page.evaluate(`document.querySelector('[data-side-files-action="back"]').click()`);
+  await frame.waitFor(`document.activeElement === ${marker}`, 30_000);
+  assert.ok(Math.abs(await place() - was) <= 2, "the sentence is where the person left it");
+  assert.equal(await page.evaluate(`document.querySelector('[data-side-files-preview]').hidden`), true);
+
+  // In a 600px split the same way out and back.
+  const openAndRead = async () => {
+    await frame.evaluate(`${marker}.scrollIntoView({ block: "center" })`);
+    await frame.click(`[data-run="${ref.run_id}"] .mw-citation[data-source-line="4"]`, 1, "center", 30_000);
+    await frame.click(".mw-source-preview[role=dialog] > button:last-child", 1, "center", 30_000);
+    await page.wait(`document.querySelector('[data-side-files-body] mark[data-mw-highlight]')?.checkVisibility()`, { timeoutMs: 30_000 });
+  };
+  await page.viewport(600, 900);
+  await openAndRead();
+  await page.evaluate(`document.querySelector('[data-side-files-action="back"]').click()`);
+  await frame.waitFor(`document.activeElement === ${marker}`, 30_000);
+  await page.viewport(1440, 900);
+
+  // Moving to another conversation takes the original out of the panel.
+  await openAndRead();
+  const other = await another("别的会话");
+  await frame.click(`[data-coding-session="${other}"]`, 1, "center", 30_000);
+  await page.wait(`!document.querySelector('[data-side-files-body] mark[data-mw-highlight]')`, { timeoutMs: 30_000 });
+  await frame.click(`[data-coding-session="${id}"]`, 1, "center", 30_000);
+  await frame.waitFor(`${run}?.querySelector('.coding-sources')`, 60_000);
 
   // The list leads to each claim of a source in turn; the file only attached is listed apart and previews when chosen.
   const list = `[data-run="${ref.run_id}"] .coding-sources`;

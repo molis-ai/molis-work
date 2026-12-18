@@ -47,8 +47,8 @@ export function isImportedDocumentVersion(artifact: Pick<FixedVersionRecord, "ar
  */
 export interface ImportedDocumentFile { filename: string; mime: string; data_base64?: string; stored?: { sha256: string; size_bytes: number }; text?: string }
 /**
- * Read off the version's payload: an inline one, or one whose body the 成果库 keeps in the store and read for the one version asked for (batch
- * 111-3b). A version whose body was not read has no payload, and so no file.
+ * Read off the version's payload: the body the 成果库 keeps in the store, read for the one version asked for (batch 111-3b). A version whose body
+ * was not read has no payload, and so no file.
  */
 export function importedDocumentFile(artifact: Pick<FixedVersionRecord, "artifact_type_id" | "schema_version" | "availability" | "payload"> & { title: string } | null): ImportedDocumentFile | null {
   if (!artifact || !isImportedDocumentVersion(artifact) || artifact.availability !== "available" || artifact.payload === null) return null;
@@ -146,8 +146,12 @@ export type ArtifactOrigin =
   | { kind: "pinned"; subject: { kind: string; id: string }; revision: string }
   | { kind: "imported"; file_name: string };
 
-/** One version in the 成果库: what people keep, cite and hand in. */
+/**
+ * One version in the 成果库: what people keep, cite and hand in. Every one is a reference to its body (batch 111-3b): its owner's own version, the
+ * body the 成果库 keeps itself, or a placeholder for one that is not there. `payload` is only filled by a reader that read the body for one version.
+ */
 export interface ArtifactVersionRecord extends FixedVersionRecord {
+  content_kind: "reference";
   origin: ArtifactOrigin;
   /** What people see in lists and links; never guessed from the payload. */
   title: string;
@@ -191,7 +195,9 @@ export interface RecordFixedVersionInput {
 
 export type RecordProcessItemInput = RecordFixedVersionInput;
 
+/** A 成果库 version is registered as a reference to its body, never with inline content: only a process item keeps its content in its row. */
 export interface RegisterArtifactVersionInput extends RecordFixedVersionInput {
+  content: ReferencedArtifactContent;
   origin: ArtifactOrigin;
   title: string;
   media_type: string;
@@ -262,9 +268,10 @@ export interface FixedVersionQueryApi<R extends FixedVersionRecord> {
   ): ArtifactConsumptionCompatibility;
 }
 
-// The store validates and normalizes these open JSON fields when it writes a version.
+// The store validates and normalizes these open JSON fields when it writes a version; a store that takes only references takes no payload.
+type RegistrationContent<C> = C extends InlineArtifactContent ? { kind: "inline"; payload: unknown } : C;
 type FixedVersionRegistrationInput<I extends RecordFixedVersionInput> = Omit<I, "content" | "metadata"> & {
-  content: { kind: "inline"; payload: unknown } | ReferencedArtifactContent;
+  content: RegistrationContent<I["content"]>;
   metadata?: unknown;
 };
 

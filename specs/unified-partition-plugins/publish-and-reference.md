@@ -168,7 +168,7 @@
 2. **别的插件读取主人自存的版本。**（已做，与第 3 条同一张）原来这类版本不能当别的插件的输入（`content_kept_by_owner`），删掉旧接口之前要先补上：`services.artifacts.read` 照常给出记录，正文用新的 `services.artifacts.content(引用)` 读。条件和从前读成果库正文一样：同一项目、插件启用、Manifest 的 `artifacts.consumes` 写了这个类型、有 `artifact:read`。读取走 §4 第 2 条，撤权后正在进行的读取也停。
 3. **Coding 执行报告。**（已做）存成会话（`coding_session`）的固定版本，`source_revision` 写这一轮的编号；同一轮只存一版。Coding 自己没有声明动作的页面路由（报告的「作为输出」「目标进展」）读报告正文时，经它自己的「读取执行报告」动作读：读存放处的字节要有一次为某人发起的调用。
 4. **本人导入的文件与还原的版本。** 正文放进存放处，主人是成果库自己（`system.artifacts`）。成果库的行仍是这些版本的事实，随成果库同步，正文是这条同步事件的附件。
-5. **删旧。** 去掉 `PluginArtifactClient` 的 `publish`、`head`、`readOwn`，以及 `PluginArtifactWriter`、`ArtifactLineHead`、`nextPinnedVersion`。成果库的版本一律是引用；表里的正文列只剩过程项在用（过程项和成果共用一张表，不在本批改动内），由建表约束守住。样板插件和作者示例一起换写法。
+5. **删旧。**（已做） 去掉 `PluginArtifactClient` 的 `publish`、`head`、`readOwn`，以及 `PluginArtifactWriter`、`ArtifactLineHead`、`nextPinnedVersion`。成果库的版本一律是引用；表里的正文列只剩过程项在用（过程项和成果共用一张表，不在本批改动内），由建表约束 `visibility = 'internal' OR content_kind = 'reference'` 守住，登记内联的成果也拒绝。成果库同步不再有内联的成果线，一条线总是正文作附件。样板插件、探针插件和作者示例改用 `services.fixedVersions.fix`。
 
 ### Step 0 评估（2026-12-11，对照 main `41cbbc1d8f`）
 

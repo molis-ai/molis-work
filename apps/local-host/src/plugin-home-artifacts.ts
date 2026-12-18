@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
-import { createPluginArtifactOperations, pluginArtifactErrors, type PluginArtifactOperationsInput } from "@molis-ai/molis-work-module-artifacts";
+import { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "@molis-ai/molis-work-module-artifacts";
 import { assertPluginActionCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import type { CopyOutTypes } from "./artifact-type-registry.js";
 
@@ -34,7 +34,6 @@ export function homePluginArtifactsFor(declared: PluginManifest, context: Plugin
       authorize: permission => context.requireGrant(permission), assertCallerCurrent: () => assertPluginActionCurrent(context) }).client;
     return { client, allows: copy ? copy.allows : () => true };
   };
-  const refused = (): never => { throw pluginArtifactErrors.plugin_denied("Home plugins can only read project artifacts", { key: "common.error.forbidden" }); };
   return platformClient<PluginArtifactClient>({
     // A version its producer did not mark reads as absent, as one of another project would.
     read: reference => {
@@ -48,6 +47,5 @@ export function homePluginArtifactsFor(declared: PluginManifest, context: Plugin
     listConsumable: filter => {
       const { client, allows } = forCall();
       return client.listConsumable(filter).filter(allows);
-    },
-    publish: refused, head: refused, readOwn: refused });
+    } });
 }

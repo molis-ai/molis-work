@@ -9,7 +9,7 @@ import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { lookingForArea } from "./web-view.js";
 
 function documentData(version: ArtifactVersionRecord) {
-  // The payload is the version's body: inline, or read from the 成果库's store for the version (batch 111-3b); a version without it shows none.
+  // The payload is the version's body, read from the 成果库's store for the version (batch 111-3b); a version without it shows none.
   if (!isImportedDocumentVersion(version) || version.availability !== "available") return;
   const payload = version.payload;
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || typeof payload.content !== "string") return;

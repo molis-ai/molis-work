@@ -209,7 +209,7 @@ host.openItem(host.pluginId, article.id, article.title)
 作者从 `@molis-ai/molis-work-plugin-sdk` 导入 `definePlugin` / `pollingSource` 及公开类型，在 `start(context)` 中使用 `context.services`：
 
 - `storage`：字符串 get/set/delete，仅自身安装数据；同空间已启用的插件都拿得到，每次调用问权限服务 `storage:private`（本机写，按同空间默认放行，第 113 批 P3）。支持的 Host 还提供可选 `compareAndSet(key, expected, value)`，原子地按旧值更新；null 表示仅在 key 不存在时创建。冲突返回 false 且不写入。需要此能力的插件须检查方法是否存在，不能用 get/set 模拟；它不是跨 key 事务或团队同步。
-- `artifacts`：同步 publish 个人内容、按 id + version read；Host 按安装实例自动注册到共同动作 Kernel，绑定项目、用户、生产者并检查实时 grant。通过 Artifact type/schema 互通，不要求指定哪个插件生产；这类私有 SDK 动作不导出成普通 MCP 工具。
+- `artifacts`：只读。`read` 按版本编号给记录，`content` 给正文，`listConsumable` 列出能消费的版本；固定成果经 `fixedVersions.fix`。Host 按安装实例自动注册到共同动作 Kernel，绑定项目、用户、生产者并检查实时 grant。通过 Artifact type/schema 互通，不要求指定哪个插件生产；这类私有 SDK 动作不导出成普通 MCP 工具。
 - `ui` registers the installation’s declared contributions. Call `services.ui.invalidate(target)` after changes originating outside an action. A successful command emits its declared topics or defaults to `self`. Declare `search` on writes that change an indexed row. Use `result_subject` to identify the object whose read authority the Host should verify. Clients opt in with `host.onRefresh` and reread using the current page grant. A viewless plugin can notify its declared aggregates. A hint with `subjects` omitted covers the whole topic in the publishing partition, including after an object is deleted. [UI lifecycle](UI-PLATFORM.md#原生客户端生命周期)
 
 这些是公开 Contract，不向作者开放 Store、SQL 或其他模块内部路径。缺权限、停用的旧上下文和未声明的类型/界面贡献都会被实际 owner 拒绝。本样例不请求网络、不自动 Team 分享；分享仍是用户明确选择的业务操作。
@@ -281,7 +281,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
-- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。[发布与引用第 5、6 步](../../specs/unified-partition-plugins/publish-and-reference.md)要等 Coding 执行报告和本人导入文件都切换后，才删除旧的正文写入接口。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
+- 固定版本经 `services.fixedVersions`（`artifact:write`）存在插件自己的分区库里（平台自有表），正文在 Home 的存放处；对象经平台移到别的分区时，平台把它的固定版本记录一起搬到目标分区的库，正文改归目标分区。[发布与引用第 5、6 步](../../specs/unified-partition-plugins/publish-and-reference.md)已删掉旧的正文写入接口（`services.artifacts.publish`、`head`、`readOwn`），成果库的版本一律是引用。分区库一律运行在 SQLite WAL + `synchronous=NORMAL`；成果移到别的分区之后，成果库比对时向平台的放置服务问它现在在哪里（答「已移走」）。
 
 装好的代码包同样用 `databases.partition`，经 `context.services.database` 拿到同一份库、同一套检查（S-91）；代码在 ExtensionHost 的 worker 里，`transaction` 的语句经库桥按步在宿主那边、这个插件自己的连接上跑（`apps/local-host/src/extension-host/host-adapters.ts`）。
 

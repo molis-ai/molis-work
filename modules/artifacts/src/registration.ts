@@ -45,6 +45,8 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
   }
 
   const ownerActorId = ownerOf(input, scope, actorId, readOwner);
+  // A 成果 is a reference to its body (batch 111-3b); only a process item keeps its content in its row.
+  if (library && input.content?.kind !== "reference") throw artifactErrors.content_invalid("Library version must reference its body", { key: "common.error.invalid" });
 
   let payload: FixedVersionRecord["payload"] = null;
   let contentRef: string | null = null;

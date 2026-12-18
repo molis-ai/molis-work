@@ -16,7 +16,7 @@
 
 **内容规则：** 小内容可以是任意可往返 JSON，平台只做规范化、摘要和保存，不解释字段。大内容保存 Storage/Blob reference、摘要和大小。没有安装兼容 consumer 时仍能保存、同步和重放，只是不能在本地解释。
 
-SDK 的动作输入从 schema 推导。写入时，schema 校验成果与过程项的外层字段，成果模块的 `registerVersion` 负责校验并规范化 inline payload 和 metadata。插件直接调用 SDK 时仍使用 `PluginArtifactPublishInput` 或 `PluginProcessItemInput`。
+SDK 的动作输入从 schema 推导。写入时，schema 校验过程项的外层字段，成果模块的 `registerVersion` 负责校验并规范化过程项的 inline payload 和 metadata；成果只登记引用，内联的成果拒 `artifacts.artifact.content_invalid`。插件记过程项用 `PluginProcessItemInput`，固定成果经 `services.fixedVersions.fix`。
 
 **个人与 Team：** 本地 Plugin 新建 Artifact 默认是 personal。只有用户在 Plugin 内明确选择共享，或 Team Plugin 已获得 Team 授权，才能注册 `team_project` 版本；同步机制由 Exchange/Sync 负责，不由本 Module 实现。
 

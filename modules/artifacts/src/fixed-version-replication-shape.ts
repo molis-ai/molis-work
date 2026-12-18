@@ -9,8 +9,8 @@ import { normalizedDigest } from './validation.js';
 import type { ArtifactReplicationContext } from './replication.js';
 
 /**
- * The bundle as it is stored and carried inline. `format` tells this encoding apart from the attached one in sync-content.ts:
- * two values of one field, chosen by size, not a version. Neither moves on its own.
+ * The bundle as it is stored: process items carry their content in it, 成果 their references. `format` tells it apart from the encoding a 成果库
+ * line travels in, its bodies as attachments (sync-content.ts): two values of one field, not a version. Neither moves on its own.
  */
 export const ARTIFACT_INLINE_ENCODING = { format: 1 } as const;
 
@@ -81,13 +81,14 @@ export function splitFixedVersionBundle<R extends FixedVersionRecord>(
     if (record.supersedes_version !== null && (typeof record.supersedes_version !== 'number' || !versions.has(record.supersedes_version))) fixedVersionInvalid('Superseded version missing');
     previous = record.version; versions.add(record.version);
     if (record.scope !== 'personal') fixedVersionInvalid('Team versions cannot be synced');
-    if (keptByLibrary(record as unknown as FixedVersionRecord, context.projectId, library)) {
-      // The row is the fact and its body travels beside it (`sync-content.ts`), checked against this digest and size when it arrives.
-      if (record.payload !== null || !canonicalDigest(record.content_digest) || !Number.isSafeInteger(record.size_bytes) || Number(record.size_bytes) < 1) {
+    if (library) {
+      // A 成果 travels only as a row whose body the 成果库 keeps itself, the body beside it (`sync-content.ts`), checked against this digest and
+      // size when it arrives. Owner-kept rows never enter this journal, and the `unavailable://` placeholder of a restored bundle does not travel.
+      if (!keptByLibrary(record as unknown as FixedVersionRecord, context.projectId) || record.payload !== null || !canonicalDigest(record.content_digest)
+        || !Number.isSafeInteger(record.size_bytes) || Number(record.size_bytes) < 1) {
         fixedVersionInvalid('Invalid library-kept version');
       }
     } else {
-      // Owner-kept rows never enter this journal, and the `unavailable://` placeholder of a restored bundle does not travel either.
       if (record.content_kind !== 'inline' || record.content_ref !== null) fixedVersionInvalid('Fixed version lacks inline content');
       const serialized = canonicalArtifactJson(normalizeArtifactPayload(record.payload));
       if (record.content_digest !== artifactContentDigest(serialized) || record.size_bytes !== artifactContentSize(serialized)) fixedVersionInvalid('Fixed version digest or size mismatch');
@@ -144,16 +145,19 @@ export function validateFixedVersionBundle<R extends FixedVersionRecord>(input: 
   return splitFixedVersionBundle<R>(input, context, library).bundle;
 }
 /**
- * A 成果库 row that keeps its body in the store (batch 111-3b): the only reference this journal carries. Its body is not in the row; it is an
+ * A 成果库 row that keeps its body in the store (batch 111-3b): the only 成果 this journal carries. Its body is not in the row; it is an
  * attachment of the line's sync event and is kept before the row is applied.
  */
-function keptByLibrary(version: Pick<FixedVersionRecord, 'version_uuid' | 'content_kind' | 'content_ref'>, projectId: string, library: boolean): boolean {
-  return library && typeof version.version_uuid === 'string' && isLibraryKeptVersion({ ...version, project_id: projectId });
+function keptByLibrary(version: Pick<FixedVersionRecord, 'version_uuid' | 'content_kind' | 'content_ref'>, projectId: string): boolean {
+  return typeof version.version_uuid === 'string' && isLibraryKeptVersion({ ...version, project_id: projectId });
 }
-/** The ordinary owner registration validator and importer consume exactly the same fields. */
+/**
+ * The ordinary owner registration validator and importer consume exactly the same fields: a 成果 as the reference to its kept body, a process
+ * item with its content.
+ */
 export function fixedVersionRegistration(version: Omit<FixedVersionRecord, 'project_id'>, projectId: string, library: boolean) {
   const presentation = version as Omit<ArtifactVersionRecord, 'project_id'>;
-  const content = keptByLibrary(version, projectId, library)
+  const content = library
     ? { kind: 'reference' as const, content_ref: version.content_ref!, digest: version.content_digest, size_bytes: version.size_bytes }
     : { kind: 'inline' as const, payload: version.payload };
   return {

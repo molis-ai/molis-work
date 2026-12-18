@@ -1,16 +1,14 @@
 import type {
-  ArtifactContentInput, ArtifactMetadata, ArtifactOrigin, ArtifactReference, ArtifactVersionRecord, ArtifactVersionResult,
-  ProcessItemRecord, ProcessItemResult,
+  ArtifactContentInput, ArtifactMetadata, ArtifactReference, ArtifactVersionRecord, ProcessItemRecord, ProcessItemResult,
 } from "../modules/artifacts.js";
-import type { ArtifactLineHead } from "./artifact-pins.js";
 
-/**
- * One version of one of the plugin's own lines by its number: what a plugin that still numbers its own pins (`head`, `readOwn`) reads its
- * earlier pin back by. Goes with them when every owner keeps its versions itself (batch 111).
- */
+/** One version of one of the plugin's own process item lines by its number: what a plugin that numbers its own process items reads one back by. */
 export interface ArtifactLineReference { artifact_id: string; version: number }
 
-/** What a Plugin writes for one version, in either store; identity, owner and producer come from the Host. */
+/**
+ * What a Plugin records for one process item version; identity, owner and producer come from the Host. A 成果 is never written here: its owner
+ * keeps it (`services.fixedVersions`) and the 成果库 indexes it (batch 111).
+ */
 export interface PluginProcessItemInput {
   artifact_id: string;
   version: number;
@@ -19,15 +17,6 @@ export interface PluginProcessItemInput {
   content: ArtifactContentInput;
   metadata?: ArtifactMetadata;
   supersedes_version?: number | null;
-}
-
-/** A 成果 also says where it came from, what it is called and what its content is (specs/artifact-positioning A1). */
-export interface PluginArtifactPublishInput extends PluginProcessItemInput {
-  origin: ArtifactOrigin;
-  title: string;
-  media_type: string;
-  /** Process items this version was made from. */
-  trace?: ArtifactReference[];
 }
 
 /** A process line has fixed versions without a pinned work object's source revision. */
@@ -54,45 +43,23 @@ export interface PluginConsumableFilter {
   producer_plugin_id?: string;
 }
 
-/** Host-bound author surface: project, user and producer identity cannot be supplied by a Plugin. */
+/**
+ * Host-bound reader of the 成果库 and process items: project, user and producer identity cannot be supplied by a Plugin. A plugin fixes its own
+ * 成果 with `services.fixedVersions` (batch 111); this client only reads.
+ */
 export interface PluginArtifactClient {
-  /** Pin a version into the 成果库; the type must be in `artifacts.produces`. */
-  publish(input: PluginArtifactPublishInput): ArtifactVersionResult;
   /** Read one fixed version by reference, whether it is a 成果 or a process item (only a 成果 has an `origin`). */
   read(reference: ArtifactReference): ArtifactVersionRecord | ProcessItemRecord | null;
   /**
-   * The content of a version `read` answers, or of a 成果 this plugin produced in the project (what `readOwn` answers), wherever it is kept:
-   * JSON as its value, anything else as its bytes; null when there is no such version. The record of a version its owner keeps itself
-   * (`services.fixedVersions`) holds no content, so a plugin that takes another's version as its input asks here, and so does a plugin for its
-   * own version restored from a work-assets bundle, which the 成果库 keeps. It is read as this plugin, for this one call, and stops when the
-   * right to read is lost.
+   * The content of a version `read` answers, or of a 成果 this plugin produced in the project (archived, or of a type it does not consume),
+   * wherever it is kept: JSON as its value, anything else as its bytes; null when there is no such version. A 成果's record holds no content
+   * (its owner keeps it with `services.fixedVersions`, or the 成果库 keeps it itself), so a plugin that takes another's version as its input asks
+   * here, and so does a plugin for its own version restored from a work-assets bundle. It is read as this plugin, for this one call, and stops
+   * when the right to read is lost.
    */
   content(reference: ArtifactReference): Promise<unknown>;
-  /**
-   * The newest version of one of this Plugin's own lines of 成果 in the project, and the revision of the object it pinned
-   * (null when the project holds none), so the next pin asks for a version the 成果库 does not have yet. A line another
-   * producer started is refused.
-   */
-  head(artifactId: string): ArtifactLineHead | null;
-  /**
-   * One version this Plugin pinned itself, whatever it consumes and archived or not (null when the project does not hold it),
-   * so it can recover or check its own pin; `read` answers only what the Plugin consumes and can still use. A version
-   * another producer pinned is refused.
-   */
-  readOwn(reference: ArtifactReference | ArtifactLineReference): ArtifactVersionRecord | null;
   /** All consumable fixed versions, or those `filter` keeps: 成果 first, then process items, in each owner's listing order. */
   listConsumable(filter?: PluginConsumableFilter): PluginConsumableVersion[];
-}
-
-/** The 成果库 inside one plugin transaction (`PluginArtifactClient.join`); every call asks the grants and the original caller again. */
-export interface PluginArtifactWriter {
-  /**
-   * The newest version of one of this Plugin's own lines, including the transaction's pins and the original string revision
-   * of a pinned origin. Imported origins have a null origin_revision. A line another producer started is refused.
-   */
-  head(artifactId: string): (ArtifactLineHead & { origin_revision: string | null }) | null;
-  /** Pin a version in the transaction; the type must be in `artifacts.produces`, and the producer and author are the platform's. */
-  publish(input: PluginArtifactPublishInput): ArtifactVersionResult;
 }
 
 /**

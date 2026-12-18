@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { uuidFromDigest } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { AssetOwner } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type ArtifactVersionRecord, type ReferencedArtifactContent } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, type ArtifactVersionRecord, type FixedVersionRecord, type ReferencedArtifactContent } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ARTIFACTS_PLUGIN_ID } from "./artifact-provider.js";
 import { artifactContentDigest, artifactContentSize, canonicalArtifactJson, normalizeArtifactPayload } from "./content.js";
 import { artifactErrors } from "./errors.js";
@@ -10,7 +10,7 @@ import { artifactErrors } from "./errors.js";
  * Versions the 成果库 keeps itself (batch 111-3b, publish-and-reference 第 5、6 步 item 4: a person's imported files, versions restored from a
  * work-asset bundle) keep their body in the Home's asset store, owned by the 成果库 (`system.artifacts`). The row stays the fact: a reference whose
  * `content_ref` is the body's asset UUID, with the digest and size of the body. The row is not owner-kept (`isOwnerKeptVersion`), so it is
- * replicated with the library and the kept-version rebuild never touches it. A body is JSON (what would have been the inline payload), or, for
+ * replicated with the library and the kept-version rebuild never touches it. A body is JSON (the version's payload), or, for
  * a version restored from a bundle that brought it as bytes (an owner's picture), the bytes themselves, of the row's own media type: readers
  * tell the two apart by the asset's media type, as they do an owner's.
  */
@@ -26,7 +26,7 @@ export function libraryBodyUuid(projectId: string, versionUuid: string): string 
 }
 
 /** Whether a 成果库 version keeps its body in the store, owned by the 成果库 itself. */
-export function isLibraryKeptVersion(record: Pick<ArtifactVersionRecord, "project_id" | "version_uuid" | "content_kind" | "content_ref">): boolean {
+export function isLibraryKeptVersion(record: Pick<FixedVersionRecord, "project_id" | "version_uuid" | "content_kind" | "content_ref">): boolean {
   return record.content_kind === "reference" && record.content_ref === libraryBodyUuid(record.project_id, record.version_uuid);
 }
 
@@ -82,8 +82,8 @@ export function keptOriginalOf(body: unknown, refuse: () => Error): KeptOriginal
 }
 
 /**
- * A body the 成果库 keeps itself: the asset to put (canonical JSON of what would have been the inline payload) and the content to register the row
- * with once it is kept. The digest and size are those an inline row of the same payload would record.
+ * A body the 成果库 keeps itself: the asset to put (canonical JSON of the payload) and the content to register the row with once it is kept. The
+ * digest and size are those of that canonical JSON.
  */
 export function libraryBodyOf(record: Pick<ArtifactVersionRecord, "project_id" | "version_uuid" | "artifact_id">, payload: unknown): {
   readonly asset: LibraryAsset & { readonly content: Uint8Array };

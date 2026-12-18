@@ -133,9 +133,9 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
   const href = routePrefix + artifactVersionPath(artifact);
   const title = languagePreview ? "" : artifact.title;
   const rawJson = (value: unknown) => languagePreview ? "" : `<pre translate="no">${p.escape(JSON.stringify(value, null, 2))}</pre>`;
-  // The view holds the body: an inline one, or one the 成果库 keeps in its store, read for this version. A reference's `content_ref` names an
-  // asset by its UUID, never a file to show or open.
-  const bodyHeld = artifact.content_kind === "inline" || artifact.payload !== null;
+  // The view holds the body when it was read for this version (the 成果库 keeps it in its store). A reference's `content_ref` names an asset by
+  // its UUID, never a file to show or open.
+  const bodyHeld = artifact.payload !== null;
   const preview = documentPreview(artifact, model);
   const notice = () => uiText.text(model.presentation && artifact.lifecycle_state !== "archived" ? "workbench.browser-ui.pinned-version-later-changes-original-do-not-change" : view.compatibility?.reason === "artifact_unavailable"
     ? "workbench.browser-ui.version-s-content-unavailable-its-reference-source-information"

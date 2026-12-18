@@ -109,6 +109,7 @@ export { createPluginArtifactClient } from "./plugin-client.js";
 export { assertOwnerVersionListable, contentAssetOf, isOwnerKeptVersion, ownerLineId, ownerVersionRegistration, type OwnerVersionIndexInput } from "./owner-versions.js";
 export { isLibraryBodyMediaType, isLibraryKeptVersion, keptOriginalOf, LIBRARY_BODY_MEDIA_TYPE, libraryBodyAsset, libraryBodyOf, libraryBodyUuid, libraryBytesBodyOf, libraryOriginalAsset, libraryOriginalUuid, withLibraryLine, withLibraryLines, type KeptOriginal, type LibraryAsset } from "./library-bodies.js";
 export { createPluginArtifactOperations, type PluginArtifactOperationsInput } from "./plugin-operations.js";
+export { libraryVersionUuid } from "./registration.js";
 export { pluginArtifactErrors } from "./plugin-errors.js";
 
 export {

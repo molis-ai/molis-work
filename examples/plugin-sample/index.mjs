@@ -21,7 +21,12 @@ export default definePlugin({
     const services = context.services;
     if (!services?.storage || !services.actions) throw new Error("This sample requires the Molis Work application Host");
     const storage = services.storage;
-    const artifactId = context.install_id + ":sample-result";
+    // A result is one fixed version of the sample's counter: the plugin keeps it itself (`services.fixedVersions`), and the 成果库 lists it.
+    const RESULT_TYPE = "com.example.note", COUNTER = { object_kind: "counter", object_id: "sample" };
+    function fixedVersions() {
+      if (!services.fixedVersions) throw new Error("Saving a result requires a Molis Work Home partition");
+      return services.fixedVersions;
+    }
     // Action names are the sample's own words, not derived from its UUID.
     const definition = name => manifest.actions.find(action => action.capability_id === "com.example.notes." + name);
     const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
@@ -31,27 +36,23 @@ export default definePlugin({
       if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid saved counter");
       return count;
     }
-    // A version is named by its UUID; the line (`artifactId`) and the number are the sample's own way to find its latest one.
-    function resultAt(version_uuid) {
-      const result = services.artifacts.read({ version_uuid });
+    // A version is named by its UUID; its ordinal is the number the sample shows.
+    async function resultAt(version_uuid) {
+      const fixed = fixedVersions(), result = fixed.get(version_uuid);
       // A refusal a person may see names its words; the message is English, for developers to debug.
       if (!result) throw noteErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
-      return { version_uuid, version: result.version, payload: result.payload };
+      return { version_uuid, version: result.ordinal, payload: await fixed.readJson(version_uuid, RESULT_TYPE) };
     }
-    function publishResult() {
+    async function publishResult() {
       const count = savedCount();
       resultMachine.assert(count === 0 ? "empty" : "saved", "save");
-      const version = count + 1;
-      const { artifact } = services.artifacts.publish({
-        artifact_id: artifactId, version, artifact_type_id: "com.example.note", schema_version: 1,
-        content: { kind: "inline", payload: { title: "Local sample result", sequence: version } },
-        // A 成果 says what it pins, what it is called and what its content is.
-        origin: { kind: "pinned", subject: { kind: "counter", id: "sample" }, revision: String(version) },
-        title: "Local sample result", media_type: "application/json",
-      });
-      // Publish first: if interrupted before this write, the same version/content can replay safely.
-      storage.set("saved-count", String(version));
-      return resultAt(artifact.version_uuid);
+      const sequence = count + 1, payload = { title: "Local sample result", sequence };
+      // The platform keeps the bytes first and the record second; the same content fixed again answers the version it already has.
+      const { version } = await fixedVersions().fix({ ...COUNTER, artifact_type_id: RESULT_TYPE, schema_version: 1, title: payload.title,
+        content: { json: payload }, source_revision: String(sequence) });
+      // Fix first: if interrupted before this write, fixing the same content again answers the same version.
+      storage.set("saved-count", String(sequence));
+      return { version_uuid: version.version_uuid, version: version.ordinal, payload };
     }
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
@@ -84,12 +85,15 @@ export default definePlugin({
       state_machines: [resultMachine.describe()],
       actions: [
         defineAction(healthAction, () => health()).handler,
-        bindOwnerPluginAction(context, readAction, () => { const count = savedCount(), head = count ? services.artifacts.head(artifactId) : null; return { count, latest: head ? resultAt(head.version_uuid) : null }; }),
+        bindOwnerPluginAction(context, readAction, async () => {
+          const count = savedCount(), latest = count ? fixedVersions().latest(COUNTER.object_kind, [COUNTER.object_id]).get(COUNTER.object_id) : undefined;
+          return { count, latest: latest ? await resultAt(latest.version_uuid) : null };
+        }),
         bindOwnerPluginAction(context, publishAction, () => publishResult()),
-        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
-        bindArtifactPreview(previewAction, "com.example.note", artifact => ({
-          media_type: "text/markdown", text: "# " + artifact.payload.title + "\n\nResult " + artifact.payload.sequence + "\n",
-        })),
+        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text, read from the version it keeps.
+        bindArtifactPreview(previewAction, RESULT_TYPE, (_artifact, result) => ({
+          media_type: "text/markdown", text: "# " + result.title + "\n\nResult " + result.sequence + "\n",
+        }), version_uuid => fixedVersions().readJson(version_uuid, RESULT_TYPE)),
         // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
         ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
       ],

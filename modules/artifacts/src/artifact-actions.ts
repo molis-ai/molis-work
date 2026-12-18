@@ -267,7 +267,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     bindSearchEntriesHandler(artifactsActions.searchEntries, async caller => {
       return Promise.all(newestReadable(ports).map(async (record): Promise<SearchEntry> => {
         // A version whose body cannot be handed over now (its owner's, or the 成果库's own in the store) is still found by its title.
-        const content = contentAssetOf(record) ? await bodyOf(ports, record, caller).then(body => "json" in body ? body.json : null).catch(() => null) : record.payload;
+        const content = contentAssetOf(record) ? await bodyOf(ports, record, caller).then(body => "json" in body ? body.json : null).catch(() => null) : null;
         const summary = cutHead(payloadText(content, searchText(record.title), searchableFields(ports.searchableFields?.(record.artifact_type_id, record))).join("\n"), 4000);
         // The summary is searched text read out of the payload by rules this build owns, so the revision covers it: an index made by an
         // earlier build, with other rules, reads the entry again instead of keeping its old summary until the next version.
@@ -284,7 +284,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     }),
     // The workbench directory: the newest readable version of each 成果, in the project's order; the page itself groups them by type.
     bindDirectoryListHandler(artifactsActions.directory, () => [{ rows: newestReadable(ports).map(record => ({ id: artifactVersionPath(record), title: record.title })) }]),
-    // The one version asked for comes with its body when the 成果库 keeps it in the store, as an inline one does; the list never does.
+    // The one version asked for comes with its body when the 成果库 keeps it in the store; the list never does.
     bindActionHandler(artifactsActions.browser, async (input, caller) => {
       ports.refreshKeptVersions?.();
       const view = readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types);
@@ -359,7 +359,7 @@ function jsonBody(body: KeptContent): unknown {
 }
 
 /**
- * The record with its body, for a version the 成果库 keeps in the store itself (batch 111-3b): it reads as an inline one does. Bodies are read
+ * The record with its body in `payload`, for a version the 成果库 keeps in the store itself (batch 111-3b). Bodies are read
  * here, at the one version asked for, never by the repository or a list. Any other version, and one that is unavailable, is answered as it is.
  */
 async function withLibraryBody<R extends ArtifactVersionRecord | null>(ports: ArtifactActionPorts, record: R, caller: ActionCallContext): Promise<R> {
@@ -393,15 +393,13 @@ async function withKeptContent<R extends ArtifactVersionRecord | null>(ports: Ar
 /**
  * The version as a work-assets bundle takes it (`bytes_up_to`): with its JSON body, and as base64 a body that is not JSON and the original an
  * imported file keeps beside its body, when the version's bytes (its body's size, and that original's) are no more than `limit`. Otherwise no body
- * comes back at all, only how many bytes it takes; an inline body counts the same. A version with no body to give (unavailable) is answered as it is.
+ * comes back at all, only how many bytes it takes. A version with no body to give (unavailable, or a placeholder) is answered as it is.
  */
 async function withKeptBytes(ports: ArtifactActionPorts, record: ArtifactVersionRecord | null, caller: ActionCallContext, limit: number):
   Promise<Pick<ArtifactReadView, "selected" | "content_base64" | "original_base64" | "withheld_bytes">> {
-  const kept = record !== null && record.availability === "available" && contentAssetOf(record) !== null;
-  if (!record || (!kept && record.payload === null)) return { selected: record };
+  if (!record || record.availability !== "available" || contentAssetOf(record) === null) return { selected: record };
   const withheld = (bytes: number) => ({ selected: { ...record, payload: null }, withheld_bytes: bytes });
   if (record.size_bytes > limit) return withheld(record.size_bytes);
-  if (!kept) return { selected: record };
   const body = await bodyOf(ports, record, caller, true);
   if (!("json" in body)) {
     if (!body.bytes) throw bodyUnavailable(record);

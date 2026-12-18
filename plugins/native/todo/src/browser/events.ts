@@ -58,12 +58,6 @@ export function listen(page: TodoPage): void {
       }
       return;
     }
-    const pick = target.closest<HTMLInputElement>("[data-todo-pick]");
-    if (pick) {
-      if (pick.checked) state.picked.add(pick.dataset.todoPick ?? ""); else state.picked.delete(pick.dataset.todoPick ?? "");
-      page.renderBatch();
-      return;
-    }
     const field = target.closest<HTMLElement>("[data-todo-field]");
     if (field && state.selected) {
       page.queueSave(fieldAttribute(field.dataset.todoField ?? ""));

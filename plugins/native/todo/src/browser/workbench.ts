@@ -70,8 +70,9 @@ export function mountTodoWorkbench(root: HTMLElement): void {
         <span class="mw-empty__mark">${icon("list")}</span>
         <strong data-todo-empty-title></strong>
         <p data-todo-empty-text></p>
+        <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-todo-search-clear hidden>${uiText("todo.chrome.search-clear")}</button>
       </div>
-      <div class="todo-rows" data-todo-rows role="list"></div>
+      <div class="todo-rows" data-todo-rows role="listbox" aria-multiselectable="true" aria-label="${uiText("todo.list.label")}"></div>
       <button class="mw-btn mw-btn--ghost" type="button" data-todo-more hidden>${uiText("todo.action.load-more")}</button>
       <div class="todo-review" data-todo-review hidden></div>
       <div class="todo-batch" data-todo-batch hidden role="toolbar" aria-label="${uiText("todo.batch.label")}">

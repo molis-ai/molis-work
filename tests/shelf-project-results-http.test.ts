@@ -11,6 +11,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { keepCodingReport } from "./fixtures/coding-kept-report.js";
 import { pinnedArtifact, withBody } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
+import { keepLibraryVersion, type LibraryVersionInput } from "./fixtures/library-versions.js";
 import { homePermissionServiceNow } from "../apps/local-host/dist/home-side.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
@@ -47,14 +48,15 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
     try { return library.artifacts.commands.registerVersion(record); } finally { release(); }
   }}};
   const original=await keepCodingReport(home,projectId,()=>homePermissionServiceNow(home),{session_id:'session-original',run_id:'run-original',title:'已固定的原报告',body_markdown:body},{library:indexed});
-  // Inline rows of Coding's report type, as no current writer makes them: listed, but Coding reads only the reports it keeps itself.
+  // Rows of Coding's report type whose body the 成果库 keeps itself (batch 111-3b), as no current writer makes them: listed, but Coding reads
+  // only the reports it keeps itself.
   const line={artifact_id:'coding-report:session-original:run-original',version:1};
+  const payload={title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:body};
   const input={...pinnedArtifact('已固定的原报告'),project_id:projectId,actor_id:'web-user',...line,artifact_type_id:'coding.report.v1',schema_version:1,
-    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',binding_signature:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},
-    content:{kind:'inline' as const,payload:{title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:body}}};
-  const seedCoding = (record: typeof input) => {
+    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',binding_signature:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},payload};
+  const seedCoding = async (record: LibraryVersionInput) => {
     const release = installProducers(store.db, { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", artifact_types: ["coding.report.v1"] });
-    try { return library.artifacts.commands.registerVersion(record).artifact; } finally { release(); }
+    try { return (await keepLibraryVersion(home, library.artifacts, record)).artifact; } finally { release(); }
   };
   const reference={version_uuid:original.version_uuid};
   const shelf=openTestShelfStore(home);
@@ -105,20 +107,20 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   assert.equal(retried.body.item.item_id,item.item_id,'host restart does not duplicate the import');
   assert.equal(shelf.readFile(item.item_id).bytes.toString('utf8'),'只改 Shelf 副本，来源保持。');
   assert.equal(library.artifacts.query.getArtifactVersion(projectId,reference)?.version_uuid,original.version_uuid);
-  const forged=seedCoding({...input,artifact_id:'coding-report:forged:run-original'});
-  const second=seedCoding({...input,version:2});
+  const forged=await seedCoding({...input,artifact_id:'coding-report:forged:run-original'});
+  const second=await seedCoding({...input,version:2});
   // The list opens no body: every consumable version of a producer that declares a document role is offered, and one that will not read is refused when it is previewed.
   assert.deepEqual((await request(base+'/project-results')).body.results.map((row:{reference:{version_uuid:string}})=>row.reference.version_uuid).sort(),
     [original.version_uuid,second.version_uuid,forged.version_uuid].sort());
   refused(await request(path+'?version_uuid='+second.version_uuid),'coding.shelf_material_invalid');
   refused(await request(path+'?version_uuid='+randomUUID()),'shelf.unavailable');
   app.initializeBoard({project_id:'foreign',actor_id:'web-user',idempotency_key:'other'});
-  const foreign={...input,project_id:'foreign',artifact_id:'coding-report:foreign:run-original',content:{kind:'inline' as const,payload:{...input.content.payload,source:{session_id:'foreign'}}}};
-  const foreignVersion=seedCoding(foreign);
+  const foreign={...input,project_id:'foreign',artifact_id:'coding-report:foreign:run-original',payload:{...payload,source:{session_id:'foreign'}}};
+  const foreignVersion=await seedCoding(foreign);
   refused(await request(path+'?version_uuid='+foreignVersion.version_uuid),'shelf.unavailable');
   // A version the 成果库 stores itself, which it marks unavailable on its own say (one Coding keeps is as available as Coding says it is).
-  const unavailable={...input,artifact_id:'coding-report:unavailable:run-original',content:{kind:'inline' as const,payload:{...input.content.payload,source:{session_id:'unavailable'}}}};
-  const unavailableVersion=seedCoding(unavailable);
+  const unavailable={...input,artifact_id:'coding-report:unavailable:run-original',payload:{...payload,source:{session_id:'unavailable'}}};
+  const unavailableVersion=await seedCoding(unavailable);
   refused(await request(path+'?version_uuid='+unavailableVersion.version_uuid),'coding.shelf_material_invalid');
   library.artifacts.commands.markUnavailable({project_id:projectId,actor_id:'web-user',version_uuid:unavailableVersion.version_uuid,reason:'原正文失效'});
   // The artifact owner refuses an unavailable version with its own code (W3-02-I25) before the producer is asked or the fingerprint compared,

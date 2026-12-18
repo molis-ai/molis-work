@@ -28,10 +28,14 @@ const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "ver
 export const REPORT_REFERENCE: ArtifactReference = { version_uuid: "422cdc12-098e-5d53-b96f-e0261eb1f1cd" };
 export const REPORT_BODY = "## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲";
 
-/** A Coding run report as the 成果库 holds it. */
+/**
+ * A Coding run report as the 成果库 holds it: a reference to the version Coding keeps itself (batch 111-3b), whose body is `payload` here. The
+ * fake platform answers that body from `content` and Coding's `readJson`, and `read` answers the record without it, as the 成果库 does.
+ */
 export function reportRecord(over: Partial<ArtifactVersionRecord> = {}): ArtifactVersionRecord {
   return { ...fixed({ ...REPORT_REFERENCE, artifact_id: "coding-report:session-a:run-1", artifact_type_id: "coding.report.v1", metadata: { title: "已固定的原报告" },
     payload: { title: "已固定的原报告", run_id: "run-1", source: { session_id: "session-a" }, body_markdown: REPORT_BODY } }),
+  content_kind: "reference", content_ref: over.version_uuid ?? REPORT_REFERENCE.version_uuid,
   origin: { kind: "pinned", subject: { kind: "coding_session", id: "session-a" }, revision: "run-1" }, title: "已固定的原报告", media_type: "application/json", trace: [], ...over };
 }
 
@@ -76,8 +80,9 @@ export function changeSetRecord(over: Partial<ProcessItemRecord> = {}): ProcessI
 
 /**
  * What the platform answers one plugin about the project's versions: `read` only what the plugin may still use (the Manifest's consumed
- * types, nothing archived or unavailable), `readOwn` by UUID or by line and number for its own recovery, and the listing of both stores. Whose Manifest consumes what is
- * `consumes`; the real service is the artifacts plugin's `plugin-operations.ts`, which these answers follow.
+ * types, nothing archived or unavailable), a 成果 without its body, which `content` answers; a process item's `readOwn` by UUID or by line and
+ * number for its own recovery, and the listing of both stores. Whose Manifest consumes what is `consumes`; the real service is the artifacts
+ * plugin's `plugin-operations.ts`, which these answers follow.
  */
 export interface FakePlatform {
   artifacts(pluginId: string): PluginArtifactClient;
@@ -112,12 +117,10 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
     && (filter.artifact_type_id === undefined || record.artifact_type_id === filter.artifact_type_id)
     && (filter.producer_plugin_id === undefined || record.producer_plugin_id === filter.producer_plugin_id));
   return {
-    artifacts: pluginId => ({
-      read: ref => usable(artifacts.get(ref.version_uuid) ?? processItems.get(ref.version_uuid)),
-      readOwn: line => own(pluginId, artifacts, line),
+    artifacts: () => ({
+      // As the real service: a 成果's record holds no body (its owner keeps it, or the 成果库 does); a process item's holds its content.
+      read: ref => { const record = usable(artifacts.get(ref.version_uuid) ?? processItems.get(ref.version_uuid)); return record && "origin" in record ? { ...record, payload: null } : record; },
       content: async ref => usable(artifacts.get(ref.version_uuid) ?? processItems.get(ref.version_uuid))?.payload ?? null,
-      head: () => null,
-      publish: () => { throw new Error("publishing is not under test"); },
       listConsumable: filter => [...usableRows(artifacts.values(), filter).map(record => listed(record, "artifact")), ...usableRows(processItems.values(), filter).map(record => listed(record, "process_item"))],
     }),
     fixedVersions: pluginId => {

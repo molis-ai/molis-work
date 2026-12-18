@@ -15,6 +15,7 @@ import { WORK_ASSET_BUNDLE_MAX_BYTES, WORK_ASSET_VERSION_MAX_BYTES, type Artifac
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 
 /**
@@ -52,8 +53,9 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
   const db=new LocalProjectDatabase(dbPath);
   writeProjectRoot(db.db,projectId,new Date().toISOString());
   installProducers(db.db,{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',artifact_types:['io.test.document']});
-  const {artifact} = openProjectVersionStores(db).artifacts.commands.registerVersion({...pinnedArtifact('操作说明'),project_id:projectId,artifact_id:'shared-artifact',version:2,actor_id:'desktop',artifact_type_id:'io.test.document',schema_version:1,
-    producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},content:{kind:'inline',payload:{content:'实际固定成果正文'}},metadata:{title:'操作说明',source_path:'/private/home/never-export'},scope:'team_project',team_share_authorized:true});
+  // A reference to the body the 成果库 keeps in the Host's Home (batch 111-3b), which the Host reads for continuity and the bundle.
+  const {artifact} = await keepLibraryVersion(directory,openProjectVersionStores(db).artifacts,{...pinnedArtifact('操作说明'),project_id:projectId,artifact_id:'shared-artifact',version:2,actor_id:'desktop',artifact_type_id:'io.test.document',schema_version:1,
+    producer:{plugin_id:'3fcbfd13-5353-4ea8-8119-111e4bff3529',binding_signature:'original'},payload:{content:'实际固定成果正文'},metadata:{title:'操作说明',source_path:'/private/home/never-export'},scope:'team_project',team_share_authorized:true});
   db.close();
   const ref=molisWorkHostProjectReference({projectId,databasePath:dbPath});
   let hold:Promise<void>|null=null,entered:()=>void=()=>{};

@@ -14,7 +14,6 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contrac
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, withConnectorConnections, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, homeIntegrationRegistry, installHostUiText, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, importArtifactDocument, isLibraryKeptVersion, libraryBodyUuid, libraryOriginalUuid, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument, type LibraryAssetWriter } from "@molis-ai/molis-work-module-artifacts";
-import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { documentImportConnections, documentImportOffers, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
 import { pageText } from "./fixtures/page-text.js";
@@ -23,6 +22,7 @@ import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goa
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openAssetBlobStore, openSqliteConnection, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { libraryAssets, withBody } from "./fixtures/artifacts.js";
+import { keepLibraryVersion, type LibraryVersionInput } from "./fixtures/library-versions.js";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -196,23 +196,24 @@ test("QEA-79: HTML import extracts readable content, preserves its source and ne
 });
 
 test("QEA-80: schema 1 imports stay exact through restart, download and continue, while unsupported schemas are refused", async t => {
-  const { store, library, body, post, get, headers, origin, restart, projectId } = await fixture(t, { pages: true });
+  const { store, library, body, post, get, headers, origin, restart, projectId, directory } = await fixture(t, { pages: true });
   const artifacts = library.artifacts, project_id = projectId, filename = "snapshot.html", source_id = "fixed-html-source";
   const original = "<!doctype html><title>Fixed snapshot</title><p>Fixed body</p>";
   const sourceFile = { filename, mime: "text/html", data_base64: Buffer.from(original).toString("base64") };
   const importedId = (source: string) => `document-${createHash("sha256").update(JSON.stringify([project_id, "file", source])).digest("hex")}`;
-  const snapshot = (source: string, schema_version: number): RegisterArtifactVersionInput => ({
+  // A version the 成果库 keeps itself, its body in the Home's asset store (batch 111-3b).
+  const snapshot = (source: string, schema_version: number): LibraryVersionInput => ({
     project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: importedId(source), version: 1,
     artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version, producer: ARTIFACT_PRODUCER,
     scope: "personal", title: "Fixed snapshot", media_type: "text/markdown", origin: { kind: "imported", file_name: filename },
-    content: { kind: "inline", payload: { source: "file", source_id: source, source_url: null, title: "Fixed snapshot", content: "Fixed body",
-      format: "markdown", warnings: [{ key: "workbench.import.warning-html-snapshot" }], original_html: original, original_file: sourceFile } },
+    payload: { source: "file", source_id: source, source_url: null, title: "Fixed snapshot", content: "Fixed body",
+      format: "markdown", warnings: [{ key: "workbench.import.warning-html-snapshot" }], original_html: original, original_file: sourceFile },
   });
   // Versions saved by an unsupported schema: the current Host owns schema 1 and refuses writes/reads of other schemas.
   const history = new ArtifactsModule({ db: store.db, homeOwner: LOCAL_PERSON_ACTOR_ID, appendEvent: store.appendEvent.bind(store), eventCursor: store.eventCursor.bind(store) });
   const unsupported = snapshot("future-fixed-source", 2);
-  assert.throws(() => artifacts.commands.registerVersion(unsupported), { code: "artifacts.artifact.type_undeclared" });
-  const future = history.commands.registerVersion(unsupported).artifact;
+  await assert.rejects(keepLibraryVersion(directory, artifacts, unsupported), { code: "artifacts.artifact.type_undeclared" });
+  const future = (await keepLibraryVersion(directory, history, unsupported)).artifact;
   const futurePath = artifactVersionPath(future);
 
   const input = { source: "file", source_id, filename, content: original, original_file: sourceFile };

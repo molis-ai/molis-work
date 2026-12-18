@@ -17,6 +17,7 @@ import type {
   PluginUpstreamReadyInputs,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { PluginEventBus, PluginInputGraph, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
@@ -55,6 +56,7 @@ function baseManifest(pluginId: string): PluginManifest {
   };
 }
 
+/** The 成果库's row for the version, as the store answers it: a reference to the body the 成果库 keeps, no body of its own (batch 111-3b). */
 function artifactRecord(): ArtifactVersionRecord {
   return {
     ...projectVersion, artifact_id: "artifact-project", version: 3,
@@ -64,9 +66,9 @@ function artifactRecord(): ArtifactVersionRecord {
     producer_plugin_id: PROJECTS,
     producer_binding_signature: "sig",
     owner_actor_id: "actor",
-    content_kind: "inline",
+    content_kind: "reference",
     payload: null,
-    content_ref: null,
+    content_ref: libraryBodyUuid(BOARD, projectVersion.version_uuid),
     content_digest: "digest",
     size_bytes: 1,
     metadata: {},

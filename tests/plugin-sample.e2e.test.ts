@@ -21,14 +21,16 @@ import { PluginHostExecutor, standalonePartitionPluginScope, installHostUiText, 
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { createTextReader, escapeHtml, formatMessage, installTextForTest, listArg, pluginTextOwner, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { build } from "esbuild";
-import { PluginRuntime, SqlitePluginPrivateStorage, loadDevelopmentPlugin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime, SqlitePluginPrivateStorage, loadDevelopmentPlugin, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+import { ArtifactsModule, ProcessItemsModule, ownerLineId } from "@molis-ai/molis-work-module-artifacts";
+import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
+import { pluginHomeFor } from "../apps/local-host/dist/home-side.js";
 import { createActionMcpPorts, handleMcpMessage, actionMcpToolName } from "@molis-ai/molis-work-app-mcp";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 
 function sampleWords(directory: string, locale: string) {
   const pack = JSON.parse(readFileSync(join(directory, "locales", locale + ".json"), "utf8"));
@@ -263,6 +265,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
   const cli = join(root, "tooling/plugin-cli/bin/molis-work-plugin.mjs");
   let store: LocalProjectDatabase | undefined;
   let privateDb: SqliteDatabase | undefined;
+  let resultHost: MolisWorkLocalHost | undefined;
   try {
     // BLIND-13: `create` takes only the directory and declared options; an unknown option is a usage error that writes nothing.
     const invalid = spawnSync(process.execPath, [cli, "create", project, "--plugin-id", "x"], { encoding: "utf8" });
@@ -494,7 +497,9 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       for (let version = 1; version <= sequence; version += 1) {
         const artifact = result.artifacts.find((value: { version: number }) => value.version === version);
         assert.equal(artifact.scope, "personal");
-        assert.deepEqual(artifact.payload, { title: "Local sample result", sequence: version });
+        // The sample keeps each result itself (`services.fixedVersions`): the 成果库 lists a reference to it, its body is the plugin's asset.
+        assert.deepEqual([artifact.content_kind, artifact.content_ref, artifact.payload], ["reference", artifact.version_uuid, null]);
+        assert.deepEqual(keptJson(join(state, "home"), artifact.version_uuid), { title: "Local sample result", sequence: version });
       }
       assert.deepEqual(result.pages, [{ contribution_id: pluginId + ".main", surface: "workbench" }]);
       assert.equal(result.locale, "en");
@@ -652,7 +657,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       join(directory, "molis-ai-molis-work-contracts-0.0.0.tgz"), join(directory, "molis-ai-molis-work-plugin-sdk-0.0.0.tgz")],
     { cwd: secondProject });
     const secondDefinition = await loadDevelopmentPlugin(secondProject);
-    const boardPath = join(directory, "board.db");
+    // The plugins keep their results themselves (`services.fixedVersions`) in the Home the board is in, as a Home-less library's development run
+    // does (its directory); a Host on that Home answers the reads of those bodies (C-11). It makes the Home before the board goes in.
+    const resultHome = join(directory, "results-home");
+    resultHost = new MolisWorkLocalHost({ homeDirectory: resultHome, completeText: null, membersWithoutCatalog: "every shipped plugin" });
+    const boardPath = join(resultHome, "board.db");
     seedDemoBoard(boardPath);
     store = new LocalProjectDatabase(boardPath);
     privateDb = openPluginTestDatabase(join(directory, "private.db"));
@@ -668,13 +677,14 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       return result;
     };
     // The Host's text context and the plugin's own words, as `createPluginPlatform` gives them (§8.3): the page the Host mounts says them.
-    const runtimeFor = (id: string) => new PluginRuntime(undefined, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "developer",
-      partitionScope: standalonePartitionPluginScope(directory, DEMO_PROJECT_ID, id, id),
+    // The fixed-version service asks the installation's record whether it still runs, as a Host's executor answers it (`record`).
+    const runtimeFor = (id: string) => { const repository = new MemoryPluginRuntimeRepository(); return new PluginRuntime(repository, new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "developer",
+      home: pluginHomeFor(resultHome), record: installId => repository.get(installId), partitionScope: standalonePartitionPluginScope(resultHome, DEMO_PROJECT_ID, id, id),
       artifacts, processItems, ui, privateStorageFor: (context, manifest) => privateOwner.forPlugin(context, manifest),
       localePacks: given => {
         const ownerRoot = given.manifest.plugin_uuid === secondDefinition.manifest.plugin_uuid ? secondProject : project;
         return pluginLocaleReader(given.manifest, path => existsSync(join(ownerRoot, path)) ? readFileSync(join(ownerRoot, path), "utf8") : null);
-      } }), { owners: ISOLATED_OWNERS, actions });
+      } }), { owners: ISOLATED_OWNERS, actions }); };
     const runtime = runtimeFor(pluginId);
     const installed = runtime.install({ definition, deployment: "local" });
     const installId = installed.install.install_id, providerId = installed.install.plugin_id;
@@ -708,13 +718,13 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const first = await bound.connector_driver.poll({ cursor: null }, connectorControl());
     assert.equal(first.ok, true);
     assert.equal(first.events.length, 1);
-    const line = installId + ":sample-result";
+    const line = ownerLineId(pluginId, "counter", "sample");
     const firstRecord = artifacts.query.latestArtifactVersion(DEMO_PROJECT_ID, line)!;
     assert.equal(firstRecord.version, 1);
     const reference = { version_uuid: firstRecord.version_uuid };
     assert.deepEqual(first.cursor_after, reference);
-    assert.deepEqual(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.payload,
-      { title: "Local sample result", sequence: 1 });
+    assert.equal(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.payload, null, "the 成果库 holds a reference to the plugin's own version");
+    assert.deepEqual(keptJson(resultHome, reference.version_uuid), { title: "Local sample result", sequence: 1 });
     // The type the sample pins declares a preview of its own (artifact-positioning A1/A7): the version just published reads as text.
     const previewResult = action("results.preview");
     assert.ok((await actions.client.discover(caller)).some(row => row.capability_id === previewResult.capability_id && row.provider.provider_id === providerId && row.availability.available));
@@ -760,5 +770,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.deepEqual((stopped!.result as { tools: unknown[] }).tools, []);
     assert.deepEqual(ui.list(), []);
     assert.equal(artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference)!.scope, "personal");
-  } finally { privateDb?.close(); store?.close(); rmSync(directory, { recursive: true, force: true }); }
+  } finally { await resultHost?.close(); privateDb?.close(); store?.close(); rmSync(directory, { recursive: true, force: true }); }
 });
+
+/** The JSON body a plugin kept for one of its versions, from the Home's asset store, by the version's UUID. */
+function keptJson(home: string, versionUuid: string): unknown {
+  return JSON.parse(Buffer.from(openAssetBlobStore(home).bytesSync(versionUuid)).toString("utf8"));
+}

@@ -1,7 +1,8 @@
 // Batch 111-3b (publish-and-reference 第 5、6 步 item 4): a version the 成果库 keeps itself puts its body into the Home's asset store, owned by the
 // 成果库 (`system.artifacts`), one asset per project and version; the row stays the fact, a reference to that body. These cases cover the helpers,
 // the registration rule, that the kept-version rebuild leaves such rows alone while the replication journal carries them, and that each reader of
-// a single version hands out the body as it would an inline one. Each case has its own library and, where it reads bodies, its own Home.
+// a single version hands out the body. Every 成果 is such a reference (its owner's version, or a body the 成果库 keeps): the table and the
+// registration refuse one with inline content. Each case has its own library and, where it reads bodies, its own Home.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -16,7 +17,7 @@ import { artifactLinkKinds, openLibraryOriginal, versionBodyContent, versionBody
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import {
-  ARTIFACT_ACTIONS, ARTIFACT_PRODUCER, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ArtifactsModule, ProcessItemsModule, artifactReplicationJournalSql,
+  artifactContentDigest, canonicalArtifactJson, normalizeArtifactPayload, ARTIFACT_ACTIONS, ARTIFACT_PRODUCER, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ArtifactsModule, ProcessItemsModule, artifactReplicationJournalSql,
   artifactsActions, contentAssetOf, createArtifactActionHandlers, createArtifactsSchema, createPluginArtifactOperations, isOwnerKeptVersion, libraryBodyOf,
   libraryBodyUuid, libraryOriginalAsset, ownerLineId, withLibraryLine, type ArtifactBrowserView, type ArtifactsSqliteDatabase,
 } from "@molis-ai/molis-work-module-artifacts";
@@ -110,13 +111,37 @@ test("a library-kept body is one asset per project and version, named apart from
   assert.deepEqual({ ...body.asset, content: undefined }, { asset_uuid: here, owner: "system.artifacts", partition_id: PROJECT, object_id: "document-1",
     media_type: "application/json", content: undefined });
   assert.equal(body.content.content_ref, here);
-  // The digest and size are what an inline row of the same payload records.
+  // The body is the canonical JSON of the payload, and the digest and size are that JSON's.
+  const serialized = canonicalArtifactJson(normalizeArtifactPayload(DOCUMENT));
+  assert.equal(new TextDecoder().decode(body.asset.content), serialized);
+  assert.equal(body.content.digest, artifactContentDigest(serialized));
+  assert.equal(body.content.size_bytes, Buffer.byteLength(serialized));
+});
+
+test("a 成果库 version with inline content is refused by the registration and by the table; a process item keeps its content in its row", () => {
   const lib = library();
   try {
-    const inline = lib.artifacts.commands.registerVersion(documentRegistration({ kind: "inline", payload: DOCUMENT }, { artifact_id: "inline-copy" })).artifact;
-    assert.equal(body.content.digest, inline.content_digest);
-    assert.equal(body.content.size_bytes, inline.size_bytes);
-    assert.equal(new TextDecoder().decode(body.asset.content), JSON.stringify(inline.payload));
+    const inline = { kind: "inline", payload: DOCUMENT } as unknown as RegisterArtifactVersionInput["content"];
+    assert.throws(() => lib.artifacts.commands.registerVersion(documentRegistration(inline, { artifact_id: "inline-copy" })), REFUSED);
+    assert.deepEqual(lib.artifacts.query.listArtifacts(PROJECT), [], "nothing refused was written");
+    // A row written past the registration (the store's own SQL) is refused by the table itself.
+    const now = "2026-12-17T00:00:00.000Z";
+    lib.db.prepare(`INSERT INTO artifacts (artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id, producer_binding_signature, created_at)
+      VALUES ('raw-inline', 'library', ?, 'person', ?, ?, ?)`).run(PROJECT, ARTIFACT_PRODUCER.plugin_id, ARTIFACT_PRODUCER.binding_signature, now);
+    const insert = (visibility: "library" | "internal", artifact_id: string, title: string | null) => lib.db.prepare(`INSERT INTO artifact_versions (version_uuid, artifact_id,
+      visibility, version, artifact_type_id, schema_version, content_kind, payload_json, content_ref, content_digest, size_bytes, scope, availability, lifecycle_state,
+      created_by, created_at, origin_json, title, media_type) VALUES (?, ?, ?, 1, ?, 1, 'inline', '{}', NULL, ?, 2, 'personal', 'available', 'active', 'person', ?, ?, ?, ?)`)
+      .run(randomUUID(), artifact_id, visibility, IMPORTED_DOCUMENT_TYPE, `sha256:${"d".repeat(64)}`, now,
+        title === null ? null : JSON.stringify({ kind: "imported", file_name: "raw.md" }), title, title === null ? null : "text/markdown");
+    assert.throws(() => insert("library", "raw-inline", "Raw"), /CHECK constraint failed/u);
+    assert.equal(lib.db.prepare("SELECT COUNT(*) AS n FROM artifact_versions WHERE visibility = 'library'").get()?.n, 0);
+    // The same row as a process item is what process items are: inline content, written as it is.
+    lib.db.prepare(`INSERT INTO artifacts (artifact_id, visibility, project_id, owner_actor_id, producer_plugin_id, producer_binding_signature, created_at)
+      VALUES ('raw-inline', 'internal', ?, 'person', ?, ?, ?)`).run(PROJECT, OWNER, OWNER, now);
+    insert("internal", "raw-inline", null);
+    const item = lib.process.commands.registerVersion({ project_id: PROJECT, actor_id: "person", artifact_id: "process-inline", version: 1, artifact_type_id: TYPE,
+      schema_version: 1, producer: { plugin_id: OWNER, binding_signature: OWNER }, content: { kind: "inline", payload: DOCUMENT } }).artifact;
+    assert.deepEqual([item.content_kind, item.payload], ["inline", DOCUMENT]);
   } finally { lib.close(); }
 });
 
@@ -191,7 +216,7 @@ test("the kept-version rebuild leaves library-kept rows alone, whatever the owne
   } finally { lib.close(); }
 });
 
-test("each reader of one library-kept version hands out its body, as it does an inline one's; lists carry no body", async t => {
+test("each reader of one library-kept version hands out its body; lists carry no body", async t => {
   const { keep, invoke, lib, reader } = await rig(t);
   const kept = await keep();
   const stored = lib.artifacts.query.getArtifactVersion(PROJECT, kept)!;
@@ -218,7 +243,7 @@ test("each reader of one library-kept version hands out its body, as it does an 
   assert.deepEqual(await invoke<FileContent>(artifactsActions.preview.capability_id, { artifact: stored }), preview);
   await assert.rejects(invoke(artifactsActions.preview.capability_id, { artifact: { ...stored, version_uuid: randomUUID() } }), { code: "artifacts.unavailable" },
     "one that names no version here previews nothing");
-  // The 成果库's page shows the body as it shows an inline one's, and the asset UUID as nothing.
+  // The 成果库's page shows the body, and the asset UUID as nothing.
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const escape = (value: string) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const html = artifactWorkbench.fragments({ view: browsed, routePrefix: "/projects/current", primitives: { escape, text: escape, formatDate: value => value } });

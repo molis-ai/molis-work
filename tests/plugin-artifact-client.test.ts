@@ -19,6 +19,7 @@ import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/a
 import { DEMO_PROJECT_ID, versionBodyContent } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { keepLibraryVersion, type LibraryVersionInput } from "./fixtures/library-versions.js";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -27,6 +28,31 @@ import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 /** A bare kernel has no action gateway; the client still runs under the caller its Host would issue the session. */
 const sessionCaller = (manifest: PluginManifest, context: PluginStartContext, actor: string): HostPluginCaller =>
   ({ plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: actor, project_id: DEMO_PROJECT_ID, declaration: { manifest }, assertActive: () => {} });
+
+/**
+ * The Host's reader of the bodies the 成果库 keeps (`pluginKeptContentFor`), over a test Home and one permission service: read as the plugin, JSON
+ * when the asset is JSON, the bytes otherwise.
+ */
+function keptContentReader(home: string) {
+  const { database, close } = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database, invalidations: () => () => {}, callEnded: () => () => {},
+    host: { enabled: () => true, pathFloor: () => undefined, holdsPermission: () => false } });
+  const reader = { homeDirectory: home, permissions: () => permissions };
+  const forPlugin = (pluginId: string, actor = "author") => async (version: Parameters<typeof versionBodyContent>[2]) => {
+    const body = await versionBodyContent(reader, { actor_id: actor, project_id: DEMO_PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginId }, permissions: [] },
+      version, { bytes: true });
+    return "json" in body ? body.json : body.bytes;
+  };
+  return { forPlugin, close };
+}
+
+/**
+ * A 成果 a plugin produced, as the 成果库 holds it (batch 111-3b): a reference to its body, here one the 成果库 keeps in the test Home, recorded
+ * under the producer's identity. A plugin no longer writes 成果 through this client; it fixes them with `services.fixedVersions`.
+ */
+function producedBy(pluginId: string, input: Omit<LibraryVersionInput, "project_id" | "actor_id" | "producer">): LibraryVersionInput {
+  return { ...input, project_id: DEMO_PROJECT_ID, actor_id: "author", producer: { plugin_id: pluginId, binding_signature: pluginId } };
+}
 
 function artifactAuthor(name: string, schemaVersion = 1) {
   const pluginId = testPluginUuid(`com.example.${name}`);
@@ -49,6 +75,7 @@ function artifactAuthor(name: string, schemaVersion = 1) {
 
 test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, with bound authority and real denied side effects", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-artifacts-"));
+  const bodies = keptContentReader(directory);
   const databasePath = join(directory, "board.db");
   seedBoard(databasePath);
   const store = new LocalProjectDatabase(databasePath);
@@ -69,7 +96,8 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
       if (options.nameText) manifest.name_text = options.nameText;
       const definition: PluginDefinition = { manifest, async start(context) {
         const hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID,
-          actor_id: options.actor ?? "author", plugin_caller: sessionCaller(manifest, context, options.actor ?? "author"), assertCallerCurrent: () => assertPluginActionCurrent(context) });
+          actor_id: options.actor ?? "author", plugin_caller: sessionCaller(manifest, context, options.actor ?? "author"), assertCallerCurrent: () => assertPluginActionCurrent(context),
+          keptContent: bodies.forPlugin(manifest.plugin_uuid, options.actor ?? "author") });
         client = hosted.client; dispose = hosted.dispose;
         return { actions: [handler] };
       }, async stop() { dispose(); } };
@@ -77,19 +105,16 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
         "artifact:write", ...(options.read === false ? [] : ["artifact:read"]),
       ] });
       await runtime.start(installed.install.install_id);
-      return { get client() { return client; }, installId: installed.install.install_id };
+      return { get client() { return client; }, installId: installed.install.install_id, pluginId: manifest.plugin_uuid };
     }
     const producer = await author("producer");
     const consumer = await author("consumer", { nameText: { literal: "Notes reader" } });
-    const value = { ...pinnedArtifact("First", { kind: "note", id: "plugin-note" }), artifact_id: "plugin-note", version: 1, artifact_type_id: "example.note", schema_version: 1,
-      content: { kind: "inline" as const, payload: { title: "First", custom: [1, "opaque", null] } },
-      project_id: "forged-board", actor_id: "forged-user", scope: "team_project", team_share_authorized: true,
-      producer: { plugin_id: "forged", binding_signature: "forged" } };
-    const first = producer.client.publish(value);
-    assert.equal(first.artifact.project_id, DEMO_PROJECT_ID);
-    assert.equal(first.artifact.owner_actor_id, "author");
+    // The client only reads: a plugin fixes its own 成果 with `services.fixedVersions` (batch 111-3b).
+    assert.deepEqual(Object.keys(producer.client).sort(), ["content", "listConsumable", "read"]);
+    const value = producedBy(producer.pluginId, { ...pinnedArtifact("First", { kind: "note", id: "plugin-note" }), artifact_id: "plugin-note", version: 1,
+      artifact_type_id: "example.note", schema_version: 1, payload: { title: "First", custom: [1, "opaque", null] } });
+    const first = await keepLibraryVersion(directory, api, value);
     assert.equal(first.artifact.producer_plugin_id, "0f5af56e-5d56-4b3e-b4b2-8481f1954201");
-    assert.equal(first.artifact.scope, "personal");
     assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact);
     const actions = pluginActions(store, DEMO_PROJECT_ID);
     const caller = { actor_id: "author", project_id: DEMO_PROJECT_ID, audience: "plugin" as const, principal: { kind: "plugin" as const, plugin_uuid: UNNAMED_TEST_PLUGIN },
@@ -108,10 +133,11 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
       (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden" && actionHttpStatus(error) === 403);
     // W1-b: an actor beside the reference is dropped before the handler, so the read is the caller's plain one.
     assert.deepEqual(await actions.client.invoke(caller, read, { version_uuid: first.artifact.version_uuid, actor_id: "forged" }), first.artifact);
-    assert.equal(producer.client.publish(value).replayed, true);
-    const second = producer.client.publish({ ...value, version: 2, content: { kind: "inline", payload: { title: "Second" } } });
-    assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid })!.payload, value.content.payload);
-    assert.deepEqual(consumer.client.read({ version_uuid: second.artifact.version_uuid })!.payload, { title: "Second" });
+    const second = await keepLibraryVersion(directory, api, { ...value, version: 2, payload: { title: "Second" } });
+    // The record holds no body; the consumer reads each exact version's content as itself.
+    assert.equal(consumer.client.read({ version_uuid: first.artifact.version_uuid })!.payload, null);
+    assert.deepEqual(await consumer.client.content({ version_uuid: first.artifact.version_uuid }), value.payload);
+    assert.deepEqual(await consumer.client.content({ version_uuid: second.artifact.version_uuid }), { title: "Second" });
 
     const oldConsumerClient = consumer.client;
     await runtime.reportCrash(consumer.installId);
@@ -137,20 +163,15 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
       && error.code === "plugin.grant_denied");
     assert.throws(() => wrongSchema.client.read({ version_uuid: first.artifact.version_uuid }), (error: unknown) => error instanceof ActionError
       && error.code === "artifacts.plugin_incompatible" && error.kind === "invalid");
+    await assert.rejects(wrongSchema.client.content({ version_uuid: first.artifact.version_uuid }), { code: "artifacts.plugin_incompatible" });
     // ARTACC-01/ARTACC-03: A personal 成果 belongs to the Home's person whoever produced it: another actor's installation reads it by type, not by being its producer.
     assert.deepEqual(otherUser.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact);
-    assert.throws(() => producer.client.publish({ ...value, artifact_id: "not-created", schema_version: 2 }),
-      { code: "artifacts.plugin_incompatible", kind: "invalid", text_key: "common.error.invalid" });
     assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID), before);
     assert.deepEqual(api.query.listArtifactVersions(DEMO_PROJECT_ID, value.artifact_id), versions);
-    assert.equal(api.query.getLineVersion(DEMO_PROJECT_ID, "not-created", 1), null);
     await runtime.uninstall(producer.installId);
     assert.deepEqual(consumer.client.read({ version_uuid: first.artifact.version_uuid }), first.artifact, "uninstall preserves exchanged content");
-    assert.throws(() => producer.client.publish({ ...value, version: 3 }),
-      (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.grant_denied");
-    assert.deepEqual(api.query.listArtifactVersions(DEMO_PROJECT_ID, value.artifact_id), versions,
-      "a retained client cannot keep writing after uninstall");
-  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+    assert.deepEqual(await consumer.client.content({ version_uuid: first.artifact.version_uuid }), value.payload);
+  } finally { bodies.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 test("the artifact provider exposes only the operations its installation declares", async t => {
@@ -208,7 +229,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
       }, async stop() { hosted.dispose(); } };
       const installed = runtime.install({ definition, deployment: "local", grants: ["artifact:write", ...(read ? ["artifact:read"] : [])] });
       await runtime.start(installed.install.install_id);
-      return { ...hosted, installId: installed.install.install_id };
+      return { ...hosted, installId: installed.install.install_id, manifest };
     }
     const producer = await install("producer", "author"), sameActor = await install("same-actor", "author"), otherActor = await install("other-actor", "other");
 
@@ -223,14 +244,12 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     assert.throws(() => otherActor.client.read({ version_uuid: recorded.artifact.version_uuid }), (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden");
 
     // A personal 成果 is the person's whoever produced it, so any installation of the Home reads it by type.
-    const note = { ...pinnedArtifact("Note", { kind: "note", id: "n-1" }), artifact_id: "note-1", version: 1, artifact_type_id: "example.note", schema_version: 1,
-      content: { kind: "inline" as const, payload: { title: "Note" } } };
-    const published = producer.client.publish(note);
+    const note = producedBy(producer.manifest.plugin_uuid, { ...pinnedArtifact("Note", { kind: "note", id: "n-1" }), artifact_id: "note-1", version: 1,
+      artifact_type_id: "example.note", schema_version: 1, payload: { title: "Note" } });
+    const published = await keepLibraryVersion(directory, api, note);
     assert.deepEqual(otherActor.client.read({ version_uuid: published.artifact.version_uuid }), published.artifact);
     assert.deepEqual(producer.process.head(item.artifact_id), { version_uuid: recorded.artifact.version_uuid, version: 1 });
     assert.deepEqual(producer.process.readOwn(item), recorded.artifact);
-    assert.deepEqual(producer.client.head(note.artifact_id), { version_uuid: published.artifact.version_uuid, version: 1, source_revision: 1 });
-    assert.deepEqual(producer.client.readOwn(note), published.artifact);
     assert.deepEqual(producer.client.listConsumable().map(row => row.kind), ["artifact", "process_item"]);
     assert.deepEqual(otherActor.client.listConsumable().map(row => row.kind), ["artifact"]);
 
@@ -239,16 +258,16 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
       plugin_install_id: producer.installId, permissions: ["artifact:read", "artifact:write"] };
     const prefix = `sdk.artifacts.${producer.installId}`;
     const sdk = actions.registry.discover(caller).filter(row => row.provider.provider_id === prefix);
-    assert.equal(sdk.length, 8, "all operations live in the existing single installation provider");
+    assert.equal(sdk.length, 6, "all operations live in the existing single installation provider: no publish, no line head (batch 111-3b)");
     const expected = sdkContracts();
     for (const operation of Object.keys(expected) as (keyof typeof expected)[]) {
       const row = sdk.find(value => value.capability_id === `${prefix}.${operation}`);
       assert.ok(row);
-      assert.equal(row.operation, operation === "publish" || operation === "record" ? "command" : "query");
+      assert.equal(row.operation, operation === "record" ? "command" : "query");
       assert.equal(row.action.scope, "project");
       assert.deepEqual(row.action.audiences, ["plugin"]);
       assert.deepEqual(row.action.subject_kinds, ["artifact"]);
-      assert.deepEqual(row.action.permissions, [operation === "publish" || operation === "record" ? "artifact:write" : "artifact:read"]);
+      assert.deepEqual(row.action.permissions, [operation === "record" ? "artifact:write" : "artifact:read"]);
       assert.deepEqual(row.action.input_schema, expected[operation].input);
       assert.deepEqual(row.action.output_schema, expected[operation].output);
     }
@@ -283,14 +302,13 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     }
     const before = { artifacts: api.query.listArtifacts(DEMO_PROJECT_ID), process: processItems.query.listArtifacts(DEMO_PROJECT_ID), cursor: store.eventCursor(DEMO_PROJECT_ID) };
     for (const invalid of [
-      () => producer.client.publish({ ...note, version: 0 }),
       () => producer.process.record({ ...item, version: 0 }),
       () => Reflect.apply(producer.process.record, null, [{ ...item, content: { kind: "inline" } }]),
       () => producer.process.head(" "),
       () => producer.process.readOwn({ artifact_id: item.artifact_id, version: 0 }),
     ]) assert.throws(invalid, { code: "actions.input_invalid" });
-    assert.throws(() => Reflect.apply(producer.client.publish, null, [
-      { ...note, artifact_id: "bad-payload", content: { kind: "inline", payload: new Date(0) } },
+    assert.throws(() => Reflect.apply(producer.process.record, null, [
+      { ...item, artifact_id: "bad-payload", content: { kind: "inline", payload: new Date(0) } },
     ]), { code: "artifacts.artifact.payload_invalid" });
     assert.throws(() => Reflect.apply(producer.process.record, null, [
       { ...item, artifact_id: "bad-metadata", metadata: { received_at: new Date(0) } },
@@ -308,9 +326,9 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
 });
 
 // A version restored from a work-assets bundle is kept by the 成果库, no longer by the plugin that produced it (batch 111-3b): that plugin still reads
-// its content through `services.artifacts.content`, as `readOwn` already gives it the record; a plugin that neither consumes nor produced the
-// type is refused, and `read` stays as it was.
-test("a plugin reads the content of a version it produced, restored into the 成果库, through services.artifacts.content; a plugin that neither consumes nor produced the type is refused", async t => {
+// its content through `services.artifacts.content`, its record asked for through the SDK call that reads a plugin's own version; a plugin that
+// neither consumes nor produced the type is refused, and `read` stays as it was.
+test("a plugin reads the content of a version it produced, restored into the 成果库 and archived or not, through services.artifacts.content; a plugin that neither consumes nor produced the type is refused", async t => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-own-restored-"));
   const databasePath = join(directory, "board.db");
   seedBoard(databasePath);
@@ -357,12 +375,15 @@ test("a plugin reads the content of a version it produced, restored into the 成
     origin: { kind: "pinned", subject: { kind: "picture", id: "p-1" }, revision: "1" }, title: "封面", media_type: "image/png" });
   const reference = { version_uuid };
   assert.deepEqual(new Uint8Array(await producer.client().content(reference) as Uint8Array), picture, "its producer reads its own restored picture");
-  assert.equal(producer.client().readOwn(reference)?.version_uuid, version_uuid);
   assert.throws(() => producer.client().read(reference), { code: "artifacts.plugin_incompatible" }, "`read` still answers only what the plugin consumes");
   await assert.rejects(stranger.client().content(reference), { code: "artifacts.plugin_incompatible" }, "a plugin that neither consumes nor produced the type is refused");
+  // Its own version stays its own once archived: still read, by its producer only.
+  api.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, version_uuid, actor_id: "continuity:local-restore" });
+  assert.deepEqual(new Uint8Array(await producer.client().content(reference) as Uint8Array), picture, "an archived version of its own is still read");
+  await assert.rejects(stranger.client().content(reference), { code: "artifacts.plugin_incompatible" });
 });
 
-/** W5-01-D1-05: independent expected contracts pin the full schemas for all eight operations. */
+/** W5-01-D1-05: independent expected contracts pin the full schemas for all six operations. */
 function sdkContracts() {
   const id = { type: "string", minLength: 1, pattern: "\\S" }, version = { type: "integer", minimum: 1 }, text = { type: "string" };
   const object = (properties: Record<string, unknown>, required = Object.keys(properties)) => ({ type: "object", properties, required });
@@ -370,7 +391,7 @@ function sdkContracts() {
   const array = (items: unknown) => ({ type: "array", items });
   const version_uuid = { type: "string", pattern: UUID_PATTERN };
   const reference = object({ version_uuid });
-  const own = { anyOf: [reference, object({ artifact_id: id, version })] };
+  const processOwn = { anyOf: [reference, object({ artifact_id: id, version })] };
   const fields = { version_uuid, artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
     producer_plugin_id: id, producer_binding_signature: id, owner_actor_id: id,
     content_kind: { enum: ["inline", "reference"] }, payload: {}, content_ref: nullable(text), content_digest: text,
@@ -378,7 +399,8 @@ function sdkContracts() {
     availability: { enum: ["available", "unavailable"] }, unavailable_reason: nullable(text), lifecycle_state: { enum: ["active", "archived"] },
     supersedes_version: nullable(version), created_by: id, created_at: text, archived_at: nullable(text), archived_by: nullable(text) };
   const origin = { oneOf: [object({ kind: { const: "pinned" }, subject: object({ kind: id, id }), revision: id }), object({ kind: { const: "imported" }, file_name: id })] };
-  const processRecord = object(fields), record = object({ ...fields, origin, title: id, media_type: id, trace: array(reference) });
+  // A 成果 is a reference to its body (batch 111-3b); a process item keeps either kind.
+  const processRecord = object(fields), record = object({ ...fields, content_kind: { const: "reference" }, origin, title: id, media_type: id, trace: array(reference) });
   const versionProperties = { artifact_id: id, version, artifact_type_id: id, schema_version: version,
     content: { oneOf: [object({ kind: { const: "inline" }, payload: {} }), object({ kind: { const: "reference" }, content_ref: id,
       digest: id, size_bytes: { type: "integer", minimum: 0 }, observed_digest: nullable(text), available: { type: "boolean" } }, ["kind", "content_ref", "digest", "size_bytes"])] },
@@ -387,12 +409,11 @@ function sdkContracts() {
   const result = (artifact: unknown) => object({ artifact, observed_event_cursor: { type: "integer", minimum: 0 }, replayed: { type: "boolean" } });
   return {
     read: { input: reference, output: nullable({ anyOf: [record, processRecord] }) },
-    head: { input: object({ artifact_id: id }), output: nullable(object({ version_uuid, version, source_revision: nullable({ type: "integer", minimum: 0 }) })) },
-    own: { input: own, output: nullable(record) },
-    publish: { input: object({ ...versionProperties, origin, title: id, media_type: id, trace: array(reference) }, [...required, "origin", "title", "media_type"]), output: result(record) },
+    // The record of a 成果 this plugin produced, asked for before `content` opens its body.
+    own: { input: reference, output: nullable(record) },
     record: { input: object(versionProperties, required), output: result(processRecord) },
     "process-head": { input: object({ artifact_id: id }), output: nullable(object({ version_uuid, version })) },
-    "process-own": { input: own, output: nullable(processRecord) },
+    "process-own": { input: processOwn, output: nullable(processRecord) },
     // BL-375: the listing takes an optional type and producer, and names each version's producer.
     list: { input: object({ artifact_type_id: id, producer_plugin_id: id }, []), output: array(object({ version_uuid, artifact_id: id, version, kind: { enum: ["artifact", "process_item"] }, artifact_type_id: id, schema_version: version, title: nullable(text), producer_plugin_id: id })) },
   };

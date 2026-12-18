@@ -31,6 +31,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import {
   artifactBrowserUiContribution,
   clientPluginDirectory,
@@ -737,12 +738,13 @@ test("S07 file_handlers (host-03): side-panel-files click, artifact preview open
             availability: "available",
             unavailable_reason: null,
             lifecycle_state: "active",
-            content_kind: "inline",
+            // The browser's answer for one version: the 成果库 keeps the body (batch 111-3b) and the reader filled `payload` with it.
+            content_kind: "reference",
             payload: {
               content: "diagram content",
               original_file: { filename: "diagram.foo", mime: "application/x-foo" },
             },
-            content_ref: null,
+            content_ref: libraryBodyUuid("p1", "52cfa146-b9c5-49d7-b2f4-771327f218b7"),
             content_digest: "sha256:fixture",
             size_bytes: 15,
             metadata: {},

@@ -33,6 +33,7 @@ import {
 import { advanceReadCheckGeneration, currentReadCheckGeneration, MemoryPluginEventsRepository, MemoryPluginRuntimeRepository, MemoryPluginWiringRepository, PluginEventBus, PluginInputGraph, PluginRouteRouter, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository, readInstalledManifest, readPluginRuntimeRecords, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -715,6 +716,7 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
     origin: "user",
     actor_id: "actor",
   });
+  // The 成果库's row as the store answers it: a reference to the body the 成果库 keeps, with no body of its own (batch 111-3b).
   const publishArtifact = (version: number) => {
     const reference = { version_uuid: randomUUID() };
     artifacts.set(reference.version_uuid, {
@@ -725,9 +727,9 @@ test("revoke withdraws enablement until enable, including delivery, routes, and 
       producer_plugin_id: producerId,
       producer_binding_signature: "sig",
       owner_actor_id: "actor",
-      content_kind: "inline",
-      payload: { version },
-      content_ref: null,
+      content_kind: "reference",
+      payload: null,
+      content_ref: libraryBodyUuid(projectId, reference.version_uuid),
       content_digest: "digest",
       size_bytes: 1,
       metadata: {},

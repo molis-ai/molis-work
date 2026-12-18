@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -121,6 +122,7 @@ function portPlugin(input: {
   return { definition, starts: () => starts };
 }
 
+/** The 成果库's rows as the store answers them: each a reference to the body the 成果库 keeps, with no body of its own (batch 111-3b). */
 function artifactStore() {
   const records = new Map<string, ArtifactVersionRecord>();
   return {
@@ -136,9 +138,9 @@ function artifactStore() {
         producer_plugin_id: PROJECTS,
         producer_binding_signature: "sig",
         owner_actor_id: "actor",
-        content_kind: "inline",
-        payload: { artifactId, version },
-        content_ref: null,
+        content_kind: "reference",
+        payload: null,
+        content_ref: libraryBodyUuid(BOARD, version_uuid),
         content_digest: "digest",
         size_bytes: 1,
         metadata: {},

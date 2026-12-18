@@ -24,6 +24,7 @@ import { loopbackModel, type LoopbackModelAnswer } from "@molis-ai/molis-work-te
 import { hostPluginPermits } from "./plugin-permits.js";
 import { testPluginPlatformHome } from "./plugin-home.js";
 import { testPermissionService } from "./test-permissions.js";
+import { withBody } from "./artifacts.js";
 
 /** The existing Coding effect fixture's real Plugin Runtime, Host and SDK composition, shared by recovery tests. */
 export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?: string; extraPlugins?: ReadonlyArray<{ definition: PluginDefinition; grants: string[] }>; wrapCoding?: (definition: PluginDefinition) => PluginDefinition;
@@ -69,7 +70,8 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
       const reference = subject?.kind === "artifact" ? parseArtifactSubjectId(subject.id) : null;
       const record = reference && (artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) ?? processItems.query.getArtifactVersion(DEMO_PROJECT_ID, reference));
       if (!subject || !record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
-      const text = JSON.stringify(record.payload).slice(0, asked.max_chars ?? 6_000);
+      // A 成果's record holds no body (batch 111-3b): one the 成果库 keeps is read from this Home's store, as the knowledge service reads it.
+      const text = JSON.stringify(withBody(home, record as Parameters<typeof withBody>[1]).payload).slice(0, asked.max_chars ?? 6_000);
       return { subject, ref: null, revision: String(record.version), title: record.artifact_id, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
         remaining: 0, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
     } }] });

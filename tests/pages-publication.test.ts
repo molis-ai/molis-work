@@ -6,7 +6,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions, pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import type { ProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
@@ -327,15 +327,17 @@ test("where a device stands in a shared room is left out of a fixed version, so 
   const untitledContinued = await f.bound.invoke(pagesActions.artifactContinue, { artifact: untitledRead.selected!, request_id: "req-pages-untitled-1" });
   assert.equal((await f.bound.invoke(pagesActions.get, { id: untitledContinued.open.id })).document.title, "", "continued untitled Pages version stores empty title");
 
-  // P1-09: artifactContinue on an imported file is idempotent on request_id (case-normalized).
+  // P1-09: artifactContinue on an imported file is idempotent on request_id (case-normalized). An imported file is a body the 成果库 keeps
+  // itself (batch 111-3b), and the version arrives as the 成果库's read answers it: the reference, with its body read into `payload`.
+  const importedUuid = randomUUID();
   const imported = {
     ...selected!,
-    version_uuid: randomUUID(),
+    version_uuid: importedUuid,
     artifact_type_id: IMPORTED_DOCUMENT_TYPE,
     schema_version: 1,
     availability: "available" as const,
-    content_kind: "inline" as const,
-    content_ref: null,
+    content_kind: "reference" as const,
+    content_ref: libraryBodyUuid(f.projectId, importedUuid),
     payload: { content: "Imported body", format: "markdown" },
     title: "notes",
   };

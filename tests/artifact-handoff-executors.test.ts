@@ -17,7 +17,7 @@ import {
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { artifactHandoffExecutors, invalidateExecutorOffers, offerExecutors } from "../apps/local-host/dist/assistant/assistant-executor.js";
@@ -38,6 +38,7 @@ const EXT_EXECUTOR_ID = "9b21e80b-95e0-4d34-9c44-4a31e75d6d11";
 const BROKEN_EXECUTOR_ID = "45c20c5c-11ab-4fb8-84fd-a8938982f018";
 const UNAVAILABLE_EXECUTOR_ID = "f219e845-23da-44fb-83d7-9a430c29b7c4";
 
+/** The version as the 成果库's browser answers it: a reference to the body it keeps itself (batch 111-3b), with that body in `payload`. */
 function sampleVersion(): ArtifactVersionRecord {
   return {
     version_uuid: ARTIFACT_VERSION_UUID,
@@ -50,8 +51,8 @@ function sampleVersion(): ArtifactVersionRecord {
     scope: "personal",
     title: "委派对齐测试成果",
     media_type: "text/markdown",
-    content_kind: "inline",
-    content_ref: null,
+    content_kind: "reference",
+    content_ref: libraryBodyUuid("proj-bl1034", ARTIFACT_VERSION_UUID),
     content_digest: "sha256:test",
     size_bytes: 24,
     availability: "available",

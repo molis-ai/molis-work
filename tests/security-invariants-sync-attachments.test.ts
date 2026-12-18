@@ -17,31 +17,6 @@ import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {createHash,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 
-const key=JSON.stringify(['project','artifact','file']);
-const value=(payload:unknown)=>({project:{id:'project',title:'File'},artifact:{format:1,spaceId:'space-alice',projectId:'project',identity:{artifact_id:'file'},versions:[{version:1,artifact_type_id:'io.molis.work.document',payload}]}});
-test('S-126 PCSYNC-11/13 owner projects raw file bytes and large bodies without changing immutable payloads',async()=>{
-  const codec=createArtifactSyncContent('space-alice'),file=Buffer.alloc(700000,31),original=value({content:'正文'.repeat(100000),original_file:{filename:'image.jpg',mime:'image/jpeg',data_base64:file.toString('base64')}});
-  const encoded=codec.encode(key,original);assert.equal(encoded.blobs.length,2);assert.ok(JSON.stringify(encoded.value).includes('"artifact":{"format":2,"spaceId":"space-alice"'),'the attached encoding says 2, in its place on the wire');assert.ok(encoded.blobs.some(b=>Buffer.from(b.bytes).equals(file)));assert.ok(Buffer.byteLength(JSON.stringify(encoded.value))<512*1024);
-  const restored=await codec.decode(key,encoded.value,async ref=>{const source=encoded.blobs.find(b=>b.digest===ref.digest&&b.size===ref.size);assert.ok(source);return source.bytes;});
-  assert.deepEqual(restored,original);assert.equal(original.artifact.format,1,'no mutation of the owner snapshot');
-  const empty=value({original_file:{filename:'empty.bin',mime:'application/octet-stream',data_base64:''}}),projected=codec.encode(key,empty);
-  assert.deepEqual(await codec.decode(key,projected.value,async ref=>projected.blobs.find(b=>b.digest===ref.digest)!.bytes),empty,'an empty imported file remains portable without a zero-byte reservation');
-  await assert.rejects(()=>codec.decode(key,encoded.value,async()=>Buffer.from('corrupt')),{code:'artifacts.artifact.hash_mismatch',text_key:'common.error.invalid'});
-});
-
-test("QEA-80: sync carries exact v1 TextRef import warnings with their fixed versions", async () => {
-  const codec = createArtifactSyncContent("space-alice");
-  const original = value({ content: "First import", warnings: [{ key: "workbench.import.warning-html-snapshot" }] });
-  const first = { ...original.artifact.versions[0]!, schema_version: 1 };
-  const second = { ...first, version: 2, schema_version: 1, payload: {
-    content: "Later import", warnings: [{ key: "workbench.import.remaining-files", args: [{ name: "count", kind: "number", number: 626 }] }],
-  } };
-  const snapshot = { ...original, artifact: { ...original.artifact, versions: [first, second] } };
-  const encoded = codec.encode(key, snapshot);
-  const restored = await codec.decode(key, encoded.value, async ref => encoded.blobs.find(blob => blob.digest === ref.digest)!.bytes);
-  assert.deepEqual(restored, snapshot);
-});
-
 for(const version of [1,2,3,4])test(`S-126 PCSYNC-12 SLIM-05: the sync store opens idempotently for v${version} preserving policy and refuses foreign space (C-11) byte-intact`,t=>{
   const home=mkdtempSync(join(tmpdir(),'molis-sync-v1-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   ensureStorageSpace(home,personalStorageSpace('https://auth.example.test','work','alice'));
@@ -126,28 +101,6 @@ test('PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private files witho
   assert.equal(downloaded,parts.length,'restart reused the staged parts');
   assert.equal(existsSync(stage),false,'a committed owner releases the stage');
 });
-test('S-126 PCSYNC-01/11 owner rejects foreign space, project or identity before reading bytes',async()=>{
-  const codec=createArtifactSyncContent('space-alice'),encoded=codec.encode(key,value({original_file:{data_base64:Buffer.from('bytes').toString('base64'),filename:'x',mime:'application/octet-stream'}}));
-  for(const change of [(v:ReturnType<typeof value>)=>v.artifact.spaceId='space-bob',(v:ReturnType<typeof value>)=>v.project.id='other',(v:ReturnType<typeof value>)=>v.artifact.identity.artifact_id='other']){
-    const input=structuredClone(encoded.value) as ReturnType<typeof value>;change(input);let reads=0;
-    await assert.rejects(()=>codec.decode(key,input,async()=>{reads++;return new Uint8Array();}),{code:'artifacts.artifact.scope_invalid',text_key:'common.error.invalid'});assert.equal(reads,0);
-  }
-  assert.throws(()=>codec.encode(key,value({original_file:{data_base64:'not base64',filename:'x',mime:'x'}})),{code:'artifacts.artifact.payload_invalid',text_key:'common.error.invalid',message:/Invalid base64 in synced original/});
-});
-test('S-126 PCSYNC-11 common coordinator rejects an undeclared body reference before network or owner commit',async t=>{
-  const home=mkdtempSync(join(tmpdir(),'molis-blob-scope-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
-  const selection={plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'},namespace=syncNamespace(selection),codec=createArtifactSyncContent('space-alice');
-  const encoded=codec.encode(key,value({original_file:{filename:'x',mime:'x',data_base64:Buffer.from('saved').toString('base64')}}));let commits=0,blobRequests=0;
-  const replica={cursor:()=>0,next:()=>null,receive:()=>{commits++;},acknowledge(){throw new Error('no upload expected');},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}};
-  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'synthetic';}},registrations:[{selection,title:'Files',content:codec,async refresh(){},async prepare(){},withReplica:run=>run(replica)}],fetch:async input=>{
-    const url=new URL(String(input));if(url.pathname.startsWith('/v1/blobs'))blobRequests++;
-    if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},1);
-    if(url.pathname==='/v1/policy')return Response.json({spaceId:space.spaceId,revision:1,selections:[selection]});
-    if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
-    assert.equal(url.searchParams.get('namespace'),namespace);return Response.json({events:[{operationId:'saved',key,base:0,revision:1,value:encoded.value,attachments:[]}],more:false});
-  }});t.after(()=>client.close());await client.run();assert.ok(client.status().error?.some(problem=>problem.details?.reasons?.includes('sync.attachment_undeclared')));assert.equal(commits,0);assert.equal(blobRequests,0);
-});
-
 test('PCSYNC-OPT-08 staging keeps sync.db under 1 MB across 24 MiB downloads and reports byte transfer progress',async t=>{
   t.mock.timers.enable({apis:['Date','setTimeout']});
   const home=mkdtempSync(join(tmpdir(),'molis-blob-progress-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
@@ -274,12 +227,15 @@ test('T3 an attachment write receipt skips only its own echo on a replica withou
   assert.deepEqual({downloads,decoded,prepared,applied,pulls}, {downloads:0,decoded:['peer'],prepared:['peer'],applied:['peer'],pulls:[0]});
 });
 
+// Batch 111-3b: every 成果 is a reference to its body, so a row that holds its content inline (here one naming an original it does not hold) is
+// no 成果库 row at all: it is neither sent nor taken, in either encoding.
 test("PCSYNC an inline row naming an original it does not hold is neither sent nor taken", async () => {
-  const codec = createArtifactSyncContent("space-alice");
-  // Since batch 111-3b only a body the 成果库 keeps itself names an original over 6 MB, kept beside it as its own asset.
-  const input = value({ content: "正文", original_file: { filename: "data.bin", mime: "application/octet-stream", sha256: "a".repeat(64), size_bytes: 6_000_001 } });
-  assert.throws(() => codec.encode(key, input), { code: "artifacts.artifact.content_invalid" });
-  await assert.rejects(codec.decode(key, input, async () => assert.fail("nothing to read")), { code: "artifacts.artifact.content_invalid" });
+  const codec = createArtifactSyncContent("space-alice"), key = JSON.stringify(["project", "artifact", "file"]);
+  const inline = (format: number) => ({ project: { id: "project", title: "File" }, artifact: { format, spaceId: "space-alice", projectId: "project", identity: { artifact_id: "file" },
+    versions: [{ version: 1, artifact_type_id: IMPORTED_DOCUMENT_TYPE, content_kind: "inline", content_ref: null,
+      payload: { content: "正文", original_file: { filename: "data.bin", mime: "application/octet-stream", sha256: "a".repeat(64), size_bytes: 6_000_001 } } }] } });
+  assert.throws(() => codec.encode(key, inline(1)), { code: "artifacts.artifact.payload_invalid" });
+  for (const format of [1, 2]) await assert.rejects(codec.decode(key, inline(format), async () => assert.fail("nothing to read")), { code: "artifacts.artifact.payload_invalid" }, String(format));
 });
 
 test('an explicit retry resumes the already verified versions of a multi-file item across transfer windows',async t=>{
@@ -334,7 +290,7 @@ type LibraryWire={artifact:{format:number;versions:Array<Record<string,unknown>&
  * `picture`: the line's version keeps its body as bytes of the row's media type, as a restore from a bundle keeps a picture; the row keeps the
  * 成果库's own type, so the target takes it without a producer installed (what this covers is the body, not the producer).
  */
-async function libraryBodyLine(t:TestContext,{targetProject=true,original,picture}:{targetProject?:boolean;original?:Buffer;picture?:Buffer}={}){
+async function libraryBodyLine(t:TestContext,{targetProject=true,original,picture,document:kept}:{targetProject?:boolean;original?:Buffer;picture?:Buffer;document?:Record<string,unknown>}={}){
   const f=personalSyncFixture(t),[source,target]=f.homes as [string,string];
   const project=await withMolisWorkProjectCatalog({homeDirectory:source},catalog=>catalog.createProject({display_name:'资料正文',actor_id:'alice'}));
   const received=targetProject?await withMolisWorkProjectCatalog({homeDirectory:target},catalog=>
@@ -342,7 +298,7 @@ async function libraryBodyLine(t:TestContext,{targetProject=true,original,pictur
   // The source keeps the body first, then registers the reference to it, as a writer of library-kept versions does.
   const version_uuid=randomUUID(),version={project_id:project.project_id,version_uuid,artifact_id:'document-1'};
   const file=original&&{asset:libraryOriginalAsset(version,'application/octet-stream'),bytes:original};
-  const document=file?{...LIBRARY_DOCUMENT,format:'file',original_file:{filename:'scan.bin',mime:'application/octet-stream',sha256:sha256(file.bytes),size_bytes:file.bytes.length}}:LIBRARY_DOCUMENT;
+  const document=file?{...LIBRARY_DOCUMENT,format:'file',original_file:{filename:'scan.bin',mime:'application/octet-stream',sha256:sha256(file.bytes),size_bytes:file.bytes.length}}:kept??LIBRARY_DOCUMENT;
   const body=picture?libraryBytesBodyOf({...version,media_type:'image/png'},picture):libraryBodyOf(version,document);
   if(file)await openAssetBlobStore(source).put({...file.asset,content:file.bytes});
   await openAssetBlobStore(source).put(body.asset);
@@ -386,9 +342,58 @@ async function libraryBodyLine(t:TestContext,{targetProject=true,original,pictur
     await download.prepare!(event);
     download.withReplica(replica=>replica.receive(event));
   };
-  return {key,value,encoded,body,asset,file,store,upload,download,serve,row,nothingKept,apply,source,
+  return {key,value,encoded,body,asset,file,store,upload,download,serve,row,nothingKept,apply,source,space:f.space,
     revoke:()=>{active=false;},restore:()=>{active=true;fence=-1;},revokeAtFence:(passing=0)=>{fence=passing;}};
 }
+
+test('S-126 PCSYNC-11/13 owner projects raw file bytes and large bodies without changing immutable payloads',{timeout:60_000},async t=>{
+  // A large body that holds an imported file's original (up to 6 MB it stays in the body) travels as one attachment; the line's value stays small.
+  const file=Buffer.alloc(700000,31),document={...LIBRARY_DOCUMENT,content:'正文'.repeat(100000),original_file:{filename:'image.jpg',mime:'image/jpeg',data_base64:file.toString('base64')}};
+  const line=await libraryBodyLine(t,{document}),bytes=Buffer.from(line.body.asset.content),before=structuredClone(line.value);
+  const wire=line.encoded.value as LibraryWire;
+  assert.equal(wire.artifact.format,2);
+  assert.deepEqual(line.encoded.blobs.map(blob=>Buffer.from(blob.bytes)),[bytes]);
+  assert.ok(Buffer.byteLength(JSON.stringify(wire))<512*1024);
+  assert.equal(JSON.stringify(wire).includes(file.toString('base64').slice(0,100)),false,'the raw file never rides inline');
+  assert.deepEqual(line.value,before,'no mutation of the owner snapshot');
+  await assert.rejects(line.download.content!.decode(line.key,line.encoded.value,async()=>Buffer.from('corrupt')),{code:'artifacts.artifact.hash_mismatch',text_key:'common.error.invalid'});
+  line.nothingKept('a damaged attachment keeps nothing');
+  assert.deepEqual(await line.download.content!.decode(line.key,line.encoded.value,async ref=>line.serve(ref)),line.value);
+  const kept=JSON.parse(Buffer.from(line.store.bytesSync(line.asset)).toString('utf8'));
+  assert.ok(Buffer.from(kept.original_file.data_base64,'base64').equals(file),'the body arrives whole, the file in it');
+});
+
+test("QEA-80: sync carries exact v1 TextRef import warnings with their fixed versions",{timeout:60_000},async t=>{
+  const warnings=[{key:'workbench.import.warning-html-snapshot'},{key:'workbench.import.remaining-files',args:[{name:'count',kind:'number',number:626}]}];
+  const line=await libraryBodyLine(t,{document:{...LIBRARY_DOCUMENT,warnings}});
+  await line.download.content!.decode(line.key,line.encoded.value,async ref=>line.serve(ref));
+  assert.deepEqual(JSON.parse(Buffer.from(line.store.bytesSync(line.asset)).toString('utf8')).warnings,warnings,'the warnings arrive as their keys and arguments');
+});
+
+test('S-126 PCSYNC-01/11 owner rejects foreign space, project or identity before reading bytes',{timeout:60_000},async t=>{
+  const line=await libraryBodyLine(t);
+  type Line=typeof line.value;
+  for(const change of [(v:Line)=>{v.artifact.spaceId='space-bob';},(v:Line)=>{v.project.id='other';},(v:Line)=>{v.artifact.identity.artifact_id='other';}]){
+    const input=structuredClone(line.encoded.value) as Line;change(input);let reads=0;
+    await assert.rejects(()=>line.download.content!.decode(line.key,input,async()=>{reads++;return new Uint8Array();}),{code:'artifacts.artifact.scope_invalid',text_key:'common.error.invalid'});assert.equal(reads,0);
+  }
+  line.nothingKept('a refused line keeps nothing');
+});
+
+test('S-126 PCSYNC-11 common coordinator rejects an undeclared body reference before network or owner commit',{timeout:60_000},async t=>{
+  const line=await libraryBodyLine(t);
+  const home=mkdtempSync(join(tmpdir(),'molis-blob-scope-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=line.space;ensureStorageSpace(home,space);
+  const selection={plugin_uuid:'30ac5619-cf4d-4d32-84fd-5da9c840d5bb',collection_id:'files'},namespace=syncNamespace(selection);let commits=0,blobRequests=0;
+  const replica={cursor:()=>0,next:()=>null,receive:()=>{commits++;},acknowledge(){throw new Error('no upload expected');},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}};
+  const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'synthetic';}},registrations:[{selection,title:'Files',content:line.download.content!,async refresh(){},async prepare(){},withReplica:run=>run(replica)}],fetch:async input=>{
+    const url=new URL(String(input));if(url.pathname.startsWith('/v1/blobs'))blobRequests++;
+    if(url.pathname==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},1);
+    if(url.pathname==='/v1/policy')return Response.json({spaceId:space.spaceId,revision:1,selections:[selection]});
+    if(url.pathname==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
+    assert.equal(url.searchParams.get('namespace'),namespace);return Response.json({events:[{operationId:'saved',key:line.key,base:0,revision:1,value:line.encoded.value,attachments:[]}],more:false});
+  }});t.after(()=>client.close());await client.run();assert.ok(client.status().error?.some(problem=>problem.details?.reasons?.includes('sync.attachment_undeclared')));assert.equal(commits,0);assert.equal(blobRequests,0);
+  line.nothingKept('an undeclared attachment keeps nothing');
+});
 
 test('S-126 PCSYNC-15 a library-kept body travels only as an attachment of its line, and is kept before the row is applied',{timeout:60_000},async t=>{
   const line=await libraryBodyLine(t),bytes=Buffer.from(line.body.asset.content);

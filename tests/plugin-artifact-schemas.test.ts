@@ -88,6 +88,22 @@ test("RAC-2342: the Module keeps all 18 actions and the platform provider and pr
   }
 });
 
+// Batch 111-3b: every 成果 is a reference to its body (its owner's version, or the body the 成果库 keeps), so the version the module's actions hand
+// out says so; a record with inline content does not match their contract. A reader that read the body fills `payload`, still a reference.
+test("RAC-2342: a 成果 the module's actions hand out is a reference to its body; a record with inline content does not match their contract", () => {
+  const valid = compileActionSchema(module.artifactsActions.read.action.output_schema!);
+  const version_uuid = "5b4f3f0e-2c1d-4e8a-9b7c-6d5e4f3a2b1c";
+  const record = { version_uuid, artifact_id: "report", version: 1, project_id: "project", artifact_type_id: "io.molis.work.document", schema_version: 1,
+    producer_plugin_id: "system.artifacts", producer_binding_signature: "official-artifacts-binding", owner_actor_id: "person",
+    content_kind: "reference", payload: { content: "Body" }, content_ref: module.libraryBodyUuid("project", version_uuid), content_digest: `sha256:${"a".repeat(64)}`,
+    size_bytes: 20, metadata: {}, scope: "personal", availability: "available", unavailable_reason: null, lifecycle_state: "active", supersedes_version: null,
+    created_by: "person", created_at: "2026-12-18T00:00:00.000Z", archived_at: null, archived_by: null,
+    origin: { kind: "imported", file_name: "report.md" }, title: "Report", media_type: "text/markdown", trace: [] };
+  const view = (selected: unknown) => ({ selected, requested: { version_uuid }, compatibility: null });
+  assert.equal(valid(view(record)), true);
+  assert.equal(valid(view({ ...record, content_kind: "inline", content_ref: null })), false);
+});
+
 test("RAC-2342: the Host and generated registry import no retired 成果库 Plugin code", () => {
   const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts")
     && read(`apps/local-host/src/${file}`).includes("@molis-ai/molis-work-plugin-artifacts"));

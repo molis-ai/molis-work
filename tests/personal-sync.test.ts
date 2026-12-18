@@ -26,12 +26,14 @@ import {pagesManifest} from '@molis-ai/molis-work-plugin-pages';
 
 import {artifactSyncSelection,createPersonalArtifactRegistration,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host';
 import {LocalProjectDatabase,openProjectVersionStores} from '@molis-ai/molis-work-app-local-host';
-import {ARTIFACT_PRODUCER,ArtifactsModule,createArtifactReplication,libraryBodyOf} from '@molis-ai/molis-work-module-artifacts';
+import {ARTIFACT_PRODUCER,ArtifactsModule,artifactContentDigest,canonicalArtifactJson,createArtifactReplication,libraryBodyOf} from '@molis-ai/molis-work-module-artifacts';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
 
 import {newStation} from '@molis-ai/molis-work-plugin-workflows';
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { withBody } from './fixtures/artifacts.js';
+import { keepLibraryVersion } from './fixtures/library-versions.js';
 
 const body=(text:string)=>({type:'doc' as const,content:[{type:'paragraph',content:[{type:'text',text}]}]});
 
@@ -124,11 +126,12 @@ test('Host sync: Pages waits for its folder and imported versions travel indepen
   const store=new LocalProjectDatabase(project.database_path),references:{version_uuid:string}[]=[];
   try{
     const owner=new ArtifactsModule({db:store.db,appendEvent:e=>store.appendEvent(e),eventCursor:id=>store.eventCursor(id)});
+    // Each version is a reference to the body the 成果库 keeps in this device's Home; the line travels with those bodies as attachments.
     for(const version of [1,2]){
-      const {artifact}=owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',
+      const {artifact}=await keepLibraryVersion(f.homes[0],owner,{project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',
         artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
         producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',binding_signature:'official-pages-binding'},
-        content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
+        payload:{title:'固定成果',version,text:'完整正文'}});
       references.push({version_uuid:artifact.version_uuid});
     }
     owner.commands.archiveVersion({project_id:project.project_id,...references[0]!,actor_id:'alice'});
@@ -167,7 +170,9 @@ test('Host sync: Pages waits for its folder and imported versions travel indepen
       const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e),eventCursor:id=>db.eventCursor(id)});
       assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);
       assert.equal(owner.query.getArtifactVersion(p.project_id,references[0]!)!.lifecycle_state,'archived');
-      assert.deepEqual(owner.query.getArtifactVersion(p.project_id,references[1]!)!.payload,{title:'固定成果',version:2,text:'完整正文'});
+      // The row arrived as a reference, and its body arrived with it and is kept in this device's Home.
+      assert.equal(owner.query.getArtifactVersion(p.project_id,references[1]!)!.payload,null);
+      assert.deepEqual(withBody(f.homes[1],owner.query.getArtifactVersion(p.project_id,references[1]!))!.payload,{title:'固定成果',version:2,text:'完整正文'});
     }finally{db.close();}
   });
   assert.ok(b.status().collections.filter(c=>b.policy().selections.some(s=>syncNamespace(s)===syncNamespace(c.selection))).every(c=>c.conflicts.length===0&&c.pending===0));
@@ -270,15 +275,16 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content and never creates the
     return c.renameProject(created.project_id,title,'alice');
   });
   const source=new LocalProjectDatabase(project.database_path);t.after(()=>source.close());
-  new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).commands.registerVersion({
+  await keepLibraryVersion(f.homes[0],new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}),{
     project_id:project.project_id,artifact_id:'fixed-report',version:1,actor_id:'alice',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
     origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'writer-signature'},content:{kind:'inline',payload:{text:'Complete report'}},
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'writer-signature'},payload:{text:'Complete report'},
   });
   const artifact=createArtifactReplication(source.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize:check},{appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).read('fixed-report')!;
   const target=createPersonalArtifactRegistration(f.homes[1],f.space.spaceId,'alice',check,withMolisWorkProjectCatalog).registration;
   const value={project:{id:project.project_id,title:project.display_name},artifact};
   const event={key:JSON.stringify([project.project_id,'artifact','fixed-report']),operationId:'malformed-operation',deviceId:'source',base:0,revision:1,value};
+  // A 成果库 row is a reference to its body: one that carries a body inline as well is malformed.
   const tampered=structuredClone(event);tampered.value.artifact.versions[0]!.payload={text:'Tampered'};
   await assert.rejects(()=>target.prepare!(tampered),{code:'artifacts.sync_invalid'});
   const wrong=structuredClone(event);wrong.value.artifact.identity.artifact_id='another-report';
@@ -334,12 +340,12 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
   const f = fixture(t), check = () => {};
   const projectA = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[0] }, c => c.createProject({ display_name: 'Artifact Postel', actor_id: 'alice' }));
   const sourceA = new LocalProjectDatabase(projectA.database_path); t.after(() => sourceA.close());
-  new ArtifactsModule({ db: sourceA.db, appendEvent: e => sourceA.appendEvent(e), eventCursor: id => sourceA.eventCursor(id) }).commands.registerVersion({
+  await keepLibraryVersion(f.homes[0], new ArtifactsModule({ db: sourceA.db, appendEvent: e => sourceA.appendEvent(e), eventCursor: id => sourceA.eventCursor(id) }), {
     project_id: projectA.project_id, artifact_id: 'shared-art', version: 1, actor_id: 'alice',
     artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
     origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report A', media_type: 'application/json',
     producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
-    content: { kind: 'inline', payload: { text: 'From device A' } },
+    payload: { text: 'From device A' },
   });
   const artifactA = createArtifactReplication(sourceA.db, { spaceId: f.space.spaceId, projectId: projectA.project_id, authorize: check }, { appendEvent: e => sourceA.appendEvent(e), eventCursor: id => sourceA.eventCursor(id) }).read('shared-art')!;
   const target = createPersonalArtifactRegistration(f.homes[1], f.space.spaceId, 'alice', check, withMolisWorkProjectCatalog).registration;
@@ -362,12 +368,12 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
   const projectB = (await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, c => c.listProjects())).find(p => p.project_id === projectA.project_id)!;
   const sourceB = new LocalProjectDatabase(projectB.database_path); t.after(() => sourceB.close());
   const modB = new ArtifactsModule({ db: sourceB.db, appendEvent: e => sourceB.appendEvent(e), eventCursor: id => sourceB.eventCursor(id) });
-  modB.commands.registerVersion({
+  await keepLibraryVersion(f.homes[1], modB, {
     project_id: projectA.project_id, artifact_id: 'shared-art', version: 1, actor_id: 'alice',
     artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
     origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report B', media_type: 'application/json',
     producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
-    content: { kind: 'inline', payload: { text: 'Conflicting local B' } },
+    payload: { text: 'Conflicting local B' },
   });
   await target.refresh();
   target.withReplica(r => {
@@ -377,15 +383,18 @@ test('P1-09 data-11 & data-12: personal artifact replica preserves unknown field
     r.resolve(key, 'remote');
     assert.deepEqual(r.conflicts(), []);
   });
-  assert.deepEqual(modB.query.getArtifactVersion(projectA.project_id, { version_uuid: artifactA.versions[0]!.version_uuid })?.payload, { text: 'From device A' });
+  // The row is now device A's: a reference to the body of A's content (received here as a row; its body is the codec's to bring).
+  const resolved = modB.query.getArtifactVersion(projectA.project_id, { version_uuid: artifactA.versions[0]!.version_uuid });
+  assert.deepEqual(resolved && [resolved.content_kind, resolved.payload, resolved.content_digest, resolved.title],
+    ['reference', null, artifactContentDigest(canonicalArtifactJson({ text: 'From device A' })), 'Report A']);
 
   // Publishing v2 locally on device B re-emits the unknown fields stored in artifacts_replica_extras!
-  modB.commands.registerVersion({
+  await keepLibraryVersion(f.homes[1], modB, {
     project_id: projectA.project_id, artifact_id: 'shared-art', version: 2, supersedes_version: 1, actor_id: 'alice',
     artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
     origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report B v2', media_type: 'application/json',
     producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
-    content: { kind: 'inline', payload: { text: 'Local v2 after resolve' } },
+    payload: { text: 'Local v2 after resolve' },
   });
   const nextOut = target.withReplica(r => r.next())!;
   assert.ok(nextOut);

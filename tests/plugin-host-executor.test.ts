@@ -16,8 +16,6 @@ import { parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { pinnedArtifact } from "./fixtures/artifacts.js";
-import { artifactPreview } from "./fixtures/artifact-preview.js";
 
 import { hostOwnClient } from "./fixtures/principals.js";
 
@@ -89,14 +87,13 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
   let firstVersion: string;
   const base = localSourceFixture();
   const id = base.manifest.plugin_uuid;
-  // The 成果 type the plugin pins is named and has a preview of its own (specs/artifact-positioning A1/A7).
-  const preview = artifactPreview(id);
+  // A plugin fixes a 成果 only inside a call, through `services.fixedVersions` (batch 111); what it writes from its own `start` is a
+  // process item, which the same artifact client reads back.
+  const note = { artifact_type_id: "example.note", schema_version: 1 };
   const definition: PluginDefinition = { manifest: { ...base.manifest,
     permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
       .map(permission => ({ permission, reason: "Hosted sample" }))],
-    actions: [...(base.manifest.actions ?? []), preview.definition],
-    artifacts: { produces: [preview.type],
-      consumes: [{ artifact_type_id: "example.note", schema_version: 1 }] }, ui: { contributions: ["example.notes"] } },
+    artifacts: { produces: [], consumes: [] }, process_items: { produces: [note], consumes: [note] }, ui: { contributions: ["example.notes"] } },
     async start(context) {
       contexts.push(context);
       const services = context.services!;
@@ -107,11 +104,10 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       (descriptor as { label: string }).label = "changed-after-registration";
       if (failStart) throw new Error("start failed after UI registration");
       services.storage!.set("visits", String(count));
-      const { artifact } = services.artifacts!.publish({ artifact_id: "hosted-note", version: count, artifact_type_id: "example.note",
-        schema_version: 1, content: { kind: "inline", payload: { visits: count } }, ...pinnedArtifact("Visits", { kind: "counter", id: "visits" }, String(count)) });
+      const { artifact } = services.processItems!.record({ artifact_id: "hosted-note", version: count, ...note,
+        content: { kind: "inline", payload: { visits: count } } });
       if (count === 1) firstVersion = artifact.version_uuid;
-      const contribution = await base.start(context);
-      return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
+      return await base.start(context);
     }, async stop(context) { assert.ok(context.services); if (failStop) throw new Error("stop failed"); } };
   try {
     const installation = runtime.install({ definition, deployment: "local",
@@ -155,7 +151,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       "the Host noted the refused write");
     await runtime.uninstall(installId);
     assert.equal(runtime.get(installId).state, "uninstalled");
-    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "hosted-note").length, 2);
+    assert.equal(processItems.query.listArtifactVersions(DEMO_PROJECT_ID, "hosted-note").length, 2);
 
     failStart = true;
     failStop = false;
@@ -164,7 +160,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     assert.deepEqual(ui.list(), []);
     assert.deepEqual(pluginActions(store, DEMO_PROJECT_ID).registry.registry.descriptors(), [], "failed startup must release SDK actions");
     assert.equal(runtime.get(installId).state, "crashed");
-    assert.equal(artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "hosted-note").length, 2);
+    assert.equal(processItems.query.listArtifactVersions(DEMO_PROJECT_ID, "hosted-note").length, 2);
   } finally { store.close(); privateDb.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -184,16 +180,15 @@ test("a confirmed replacement keeps the installation's private data and Artifact
   let firstVersion: string;
   let failStart = false;
   const base = localSourceFixture();
-  const preview = artifactPreview(base.manifest.plugin_uuid);
+  // What the plugin writes from its own `start` is a process item: a 成果 is fixed only inside a call (`services.fixedVersions`, batch 111).
+  const note = { artifact_type_id: "example.note", schema_version: 1 };
   const make = (version: string): PluginDefinition => ({
     ...base,
     // A plugin has no version: the label only makes the content differ under the same UUID.
     manifest: { ...base.manifest, summary: "Revision " + version,
       permissions: [...base.manifest.permissions, ...["storage:private", "artifact:write", "artifact:read", "ui:register"]
         .map(permission => ({ permission, reason: "Compatible Host fixture" }))],
-      actions: [...(base.manifest.actions ?? []), preview.definition],
-      artifacts: { produces: [preview.type],
-        consumes: [{ artifact_type_id: "example.note", schema_version: 1 }] },
+      artifacts: { produces: [], consumes: [] }, process_items: { produces: [note], consumes: [note] },
       ui: { contributions: ["example.compatible"] } },
     async start(context) {
       contexts.push(context);
@@ -203,11 +198,10 @@ test("a confirmed replacement keeps the installation's private data and Artifact
       context.services!.ui.register({ descriptor: { contribution_id: "example.compatible",
         kind: "primary-page", label: "Compatible", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] },
         render: () => `<p>${version}</p>` });
-      const { artifact } = context.services!.artifacts!.publish({ artifact_id: "compatible-note", version: count,
-        artifact_type_id: "example.note", schema_version: 1, content: { kind: "inline", payload: { count } }, ...pinnedArtifact("Count", { kind: "counter", id: "count" }, String(count)) });
+      const { artifact } = context.services!.processItems!.record({ artifact_id: "compatible-note", version: count, ...note,
+        content: { kind: "inline", payload: { count } } });
       if (count === 1) firstVersion = artifact.version_uuid;
-      const contribution = await base.start(context);
-      return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
+      return await base.start(context);
     },
   });
   try {

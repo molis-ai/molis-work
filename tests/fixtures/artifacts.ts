@@ -14,9 +14,9 @@ export function pinnedArtifact(title: string, subject: { kind: string; id: strin
 }
 
 /** The title a producer would record: the payload's own `title`, else the fallback. */
-export function titleOf(content: { kind: string; payload?: unknown } | undefined, fallback: string): string {
-  const payload = content?.kind === "inline" ? content.payload as { title?: unknown } | null : null;
-  return typeof payload?.title === "string" && payload.title.trim() ? payload.title.trim().split(/\r?\n/u, 1)[0]! : fallback;
+export function titleOf(payload: unknown, fallback: string): string {
+  const fields = payload && typeof payload === "object" ? payload as { title?: unknown } : null;
+  return typeof fields?.title === "string" && fields.title.trim() ? fields.title.trim().split(/\r?\n/u, 1)[0]! : fallback;
 }
 
 /**
@@ -29,8 +29,8 @@ export function eventCursorOf(db: ConstructorParameters<typeof LocalSqliteJourna
 }
 
 /**
- * A 成果库 version with its body, as a reader of that one version gets it: an inline one as it is, one the 成果库 keeps itself (batch 111-3b)
- * with its body read from the Home's asset store.
+ * A 成果库 version with its body, as a reader of that one version gets it: one the 成果库 keeps itself (batch 111-3b, `keepLibraryVersion`) with
+ * its body read from the Home's asset store into `payload`; any other as it is.
  */
 export function withBody<R extends ArtifactVersionRecord | null>(home: string, record: R): R {
   if (!record || !isLibraryKeptVersion(record)) return record;

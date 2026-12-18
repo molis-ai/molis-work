@@ -353,8 +353,9 @@ export function mountHome(host: HomeHost) {
   const unsafe = (error: unknown) => [401, 403, 404, 409].includes(Number((error as { status?: unknown })?.status));
 
   function paint(result: SurfaceHomeDisplay) {
+    const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
     const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll, opened,
-      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting, starting: Boolean(root.querySelector("[data-first-run]")), personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID,
+      layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting, starting: Boolean(firstRun && !firstRun.hidden), personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID,
       settingsHref: section => host.settingsHref?.(section) ?? "#" }, corrections.rendering(result));
     reconcileSurfaceRows(groups, page.column, rowMarkup);
     syncCustomBlocks(result);

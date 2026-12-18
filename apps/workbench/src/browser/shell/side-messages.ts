@@ -22,7 +22,8 @@ export function bindSideMessages(side: {
       const made = frame && sideForward.event(event.data.name, event.data.detail);
       if (made) window.dispatchEvent(made);
     } else if (type === "molis:side-open") {
-      // Never forward `close` from postMessage; a view may only close itself via `molis:side-close` (S-30).
+      // Only a visible, active side frame may open a side block, and never with `close` (S-30).
+      if (!frame?.checkVisibility({ checkVisibilityCSS: true }) || frame.closest("[inert]")) return;
       const { tab, view, target, focus } = event.data;
       side.request({
         ...(typeof tab === "string" || tab === null ? { tab } : {}),

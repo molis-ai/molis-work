@@ -288,13 +288,15 @@ export const createMembership = (host: MembershipHost) => {
     const seq = Number(page.querySelector<HTMLMetaElement>('meta[name="molis-work-event-cursor"]')?.content.split(":")[1]);
     return Number.isSafeInteger(seq) ? seq : -1;
   };
-  let followedSeq = pageSeq(document);
+  let followedSeq = pageSeq(document),
+    resetGeneration = 0;
   const fetchPage = async () => {
     const html = await molisWorkRequest<string>(route("/"), { as: "text", headers: { accept: "text/html" } });
     return new DOMParser().parseFromString(html, "text/html");
   };
 
   const follow = async (pluginId: string | null, adding: boolean, quiet?: boolean) => {
+    const generation = resetGeneration;
     const next = await fetchPage();
     const after = owned(next);
     const came = [...after].filter((id) => !rendered.has(id)),
@@ -356,7 +358,7 @@ export const createMembership = (host: MembershipHost) => {
     }
     // This page is applied whole now, unless a plugin could not fill its part (`restored` applies only part of one: it leaves the
     // sequence alone).
-    if (!detail.failed) followedSeq = pageSeq(next);
+    if (!detail.failed && generation === resetGeneration) followedSeq = pageSeq(next);
     if (detail.failed) {
       if (!quiet) showToast?.(readText("workbench.plugin-membership.refresh-the-project-s-plugins-before-making-another"), true);
       return;
@@ -468,8 +470,11 @@ export const createMembership = (host: MembershipHost) => {
     subscribeShellEvents(
       {
         frame(event) {
-          if (event.kind === "reset") refresh(Number.POSITIVE_INFINITY);
-          else if (event.kind === "directory" && (event.partition_id === null || event.partition_id === projectId)) refresh(event.seq);
+          if (event.kind === "reset") {
+            resetGeneration += 1;
+            followedSeq = -1;
+            refresh(Number.POSITIVE_INFINITY);
+          } else if (event.kind === "directory" && (event.partition_id === null || event.partition_id === projectId)) refresh(event.seq);
         },
       },
       true,

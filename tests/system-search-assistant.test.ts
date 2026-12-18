@@ -101,7 +101,13 @@ test("an Assistant round on the real Host finds the capability, searches unopene
     assert.equal(done.work.state, "completed", JSON.stringify(done.rounds.at(-1)?.activity));
     const steps = done.rounds[0]!.activity;
     assert.deepEqual(steps.filter(item => item.verb === "compact").map(item => item.state), Array(compactions).fill("completed"));
-    assert.deepEqual(steps.filter(item => item.verb !== "compact").map(item => `${item.verb}:${item.state}`), ["read-round-text:completed", "lookup:completed", "read:completed", "read:completed"]);
+    const actions = steps.filter(item => item.verb !== "compact");
+    assert.deepEqual(actions.map(item => [item.verb, item.state, item.read_material_id, item.capability_id]), [
+      ["read", "completed", "capabilities", undefined],
+      ["lookup", "completed", undefined, undefined],
+      ["read", "completed", undefined, "search.query"],
+      ["read", "completed", undefined, "form.subject.read"],
+    ]);
     assert.equal(done.reviews.length, 0, "searching and reading ask the person nothing");
     assert.equal(requests.length, script.length);
   } finally {

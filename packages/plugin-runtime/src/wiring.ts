@@ -54,6 +54,12 @@ export interface PluginInputFailure {
   message: string;
 }
 
+/** A consumer took a complete input set. `sources`: the plugins whose outputs it reads now, and when each gave its value (a fixed version a person chose has none). */
+export interface PluginInputDelivery {
+  plugin_id: string;
+  sources: readonly { readonly plugin_id: string; readonly published_at: string }[];
+}
+
 function bindingId(pluginId: string, port: string): string {
   return `${pluginId}:${port}`;
 }
@@ -90,6 +96,7 @@ export class PluginInputGraph implements PluginWiringApi {
   readonly #systemSources: readonly SystemOutputSource[];
   #peers: PluginWiringPeers | undefined;
   readonly #outputListeners = new Set<() => void>();
+  readonly #deliveryListeners = new Set<(delivery: PluginInputDelivery) => void>();
 
   constructor(input: {
     projectId: string;
@@ -118,6 +125,29 @@ export class PluginInputGraph implements PluginWiringApi {
   observeOutputs(listener: () => void): () => void {
     this.#outputListeners.add(listener);
     return () => { this.#outputListeners.delete(listener); };
+  }
+
+  /** Told after a consumer took new inputs without failing: what to show, never what to do (the consumer already did its work). */
+  observeDeliveries(listener: (delivery: PluginInputDelivery) => void): () => void {
+    this.#deliveryListeners.add(listener);
+    return () => { this.#deliveryListeners.delete(listener); };
+  }
+
+  #delivered(pluginId: string, ports: readonly string[]): void {
+    if (!this.#deliveryListeners.size) return;
+    const sources = new Map<string, string>();
+    for (const port of ports) {
+      if (this.#repository.getArtifactBinding(this.#projectId, pluginId, port)) continue;
+      const binding = this.#repository.getBinding(this.#projectId, pluginId, port);
+      const output = binding && this.#repository.getOutput(this.#projectId, binding.source_plugin_id, binding.source_port);
+      if (!output || binding.source_plugin_id === pluginId) continue;
+      const known = sources.get(output.plugin_id);
+      if (known === undefined || known < output.updated_at) sources.set(output.plugin_id, output.updated_at);
+    }
+    const delivery = { plugin_id: pluginId, sources: [...sources].map(([plugin_id, published_at]) => ({ plugin_id, published_at })) };
+    for (const listener of this.#deliveryListeners) {
+      try { listener(delivery); } catch { /* A watcher's trouble is not the consumer's. */ }
+    }
   }
 
   /** A source's Manifest: one of this graph's plugins, else a plugin enabled in another instance of the same partition. */
@@ -363,6 +393,7 @@ export class PluginInputGraph implements PluginWiringApi {
       entered = true;
       await consumer.contribution.onUpstreamReady?.(structuredClone(resolved.inputs), { signal: controller.signal, beforeEffect });
       beforeEffect();
+      this.#delivered(pluginId, Object.keys(resolved.inputs));
     }, controller.signal);
   }
 

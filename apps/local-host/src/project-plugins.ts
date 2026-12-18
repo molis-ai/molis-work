@@ -29,6 +29,7 @@ import { standalonePartitionPluginScope, type PartitionPluginScope } from "./par
 import { existingPartitionPluginHost, partitionPluginHostFor, PartitionPeers, releasePartitionPlugins, type PartitionPluginInstance } from "./partition-plugin-host.js";
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveConfiguredHome } from "./product-home.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 
 export interface ProjectPluginPorts {
   /** Settled person-reviewed plugin operations, sent to the installation that asked as `host.review.settled@1` (X-6). */
@@ -482,9 +483,13 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
   return { platform, closeStorage: () => storage.close() };
 }
 
+/** A consumer takes a value this long after it was published at most for the move to be shown (it may have had to start first). */
+const JUST_PUBLISHED_MS = 15_000;
+
 /**
  * The forwarders every instance has: its installations hear their settled reviews and continuations (X-6), and it joins the other instances
- * of its partition (`PartitionPeers`): their plugin events, and their output ports as sources for its inputs.
+ * of its partition (`PartitionPeers`): their plugin events, and their output ports as sources for its inputs. Its inputs' arrivals are told
+ * to the open pages as a picture to show.
  */
 function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, peers: PartitionPeers | undefined): { update(): void; stop(): void } {
   const settlements = reviewSettlementForwarder(platform.hostEvents), continuations = continuationForwarder(platform.hostEvents);
@@ -497,6 +502,16 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
   const leavePeers = peers?.join({ events: platform.events, wiring: platform.wiring, supervisor: platform.supervisor,
     inputsChanged: () => whenCommitted(() => platform.wiring.evaluateAll()),
     defaultsChanged: () => whenCommitted(() => bindDeclaredDefaults(platform, ports.projectId, ports.actorId)) });
+  // One plugin's output reached another: the pages open now may show it going there (spatial transfer, T-25). Only a value given just
+  // now; inputs handed over again when the instance starts moved nothing.
+  const home = ports.homeDirectory;
+  const stopHints = home ? platform.wiring.observeDeliveries(({ plugin_id, sources }) => {
+    if (closed) return;
+    for (const source of sources) {
+      if (Date.now() - Date.parse(source.published_at) > JUST_PUBLISHED_MS) continue;
+      pluginPagesFor(home).events.transferHint(ports.projectId, { from: { kind: "plugin", plugin_id: source.plugin_id }, to: { kind: "plugin", plugin_id } });
+    }
+  }) : undefined;
   const update = () => {
     if (closed) return;
     settlements.update(ports.observeReviewSettlements);
@@ -505,6 +520,7 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
   update();
   const stop = () => {
     closed = true;
+    stopHints?.();
     leavePeers?.();
     settlements.stop();
     continuations.stop();

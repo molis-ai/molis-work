@@ -2,7 +2,8 @@ import { pressLook, rememberPresses } from "@molis-ai/molis-work-design-system/b
 import { UI_TRANSFER_ANCHOR_KINDS, type UiTransferAnchor, type UiTransferBox, type UiTransferRequest, type UiTransferTone, type UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
 import type { TransferFrame } from "../plugin-frame/transfer.js";
 import { boxInFrame, checkAnchor, checkSource, countOf, keyOf, release, type CheckedSource } from "./transfer-check.js";
-import { placeOf, shown, type TransferPlace } from "./transfer-places.js";
+import { hasPlace, inFront, placeOf, shown, type TransferPlace } from "./transfer-places.js";
+import { subscribeShellEvents } from "../shell-event-stream.js";
 
 /** A press this long before the change was confirmed is still what started it (a write that took a while). */
 const PRESS_MS = 10_000;
@@ -28,7 +29,9 @@ const boxOf = (place: TransferPlace): UiTransferBox => place.box ?? (() => {
  *
  * Parts of the page ask with `molis-work:transfer-animate` when the platform confirmed a move (placed, opened beside or behind,
  * handed to the Assistant, put in the Shelf); a framed plugin asks through its frame (`host.transfer`), relayed by the frame's
- * bridge (plugin-frame/transfer.ts) and checked here (transfer-check.ts) before anything of it is used. It holds no record and
+ * bridge (plugin-frame/transfer.ts) and checked here (transfer-check.ts) before anything of it is used. What nobody pressed comes as
+ * a `UiTransferHint`: the conversation's steps ask with the page event, one plugin's output reaching another is heard here on the
+ * shell's event stream and flies only when the person has one of the two in front. It holds no record and
  * changes nothing else: the change is said in its own words where it happened, and with reduced motion, a hidden page or no place
  * on screen nothing flies.
  */
@@ -67,7 +70,7 @@ export function installSpatialTransfer(): void {
     return shown(page.element) ? page.element : pressLook(page);
   };
 
-  type Request = { from?: Element | UiTransferVisualSnapshot<unknown> | UiTransferAnchor | CheckedSource; to: UiTransferAnchor | Element | UiTransferBox; look?: CheckedSource; count?: number; coalesceKey?: string; tone?: UiTransferTone; arrive?: () => void };
+  type Request = { from?: Element | UiTransferVisualSnapshot<unknown> | UiTransferAnchor | CheckedSource; to: UiTransferAnchor | Element | UiTransferBox; look?: CheckedSource; count?: number; coalesceKey?: string; tone?: UiTransferTone; arrive?: () => void; /** Nothing flies: the place only answers. */ still?: boolean };
   const show = async (request: Request, origin?: TransferFrame) => {
     let from: Element | Box | null = null;
     try {
@@ -76,9 +79,12 @@ export function installSpatialTransfer(): void {
       const place: TransferPlace | null = isAnchor(request.to) ? await placeOf(request.to, frames, origin)
         : isElement(request.to) ? { element: request.to } : isBox(request.to) && request.arrive ? { box: request.to, arrive: request.arrive } : null;
       if (!place) return;
-      if (isAnchor(request.from)) {
-        // A pull: it comes from the place named, looking as the frame described it.
-        const start = await placeOf(request.from, frames, origin);
+      if (request.still) from = null;
+      else if (isAnchor(request.from)) {
+        // A pull, or a hint: it comes from the place named, looking as the frame or the page described it.
+        let start = await placeOf(request.from, frames, origin);
+        // Both ends fell back to the same part of the bar: there is no way between them to show.
+        if (start?.element && start.element === place.element) start = null;
         const { rect: _landing, clickPoint: _pressed, ...look } = request.look ?? { layout: "chip" as const, title: "" };
         from = start ? { ...look, rect: boxOf(start) } as Box : null;
       } else from = (request.from as Element | Box | undefined) ?? await pressedSource();
@@ -125,7 +131,18 @@ export function installSpatialTransfer(): void {
   };
   document.addEventListener("molis-work:transfer-animate", (event) => {
     const request = (event as CustomEvent<UiTransferRequest<Element>>).detail;
-    if (request && (isAnchor(request.to) || isElement(request.to))) start(request);
+    if (!request || !(isAnchor(request.to) || isElement(request.to))) return;
+    start(isAnchor(request.from) ? { ...request, look: { layout: "chip", title: "", ...request.snapshot } as CheckedSource } : request);
+  });
+  subscribeShellEvents({
+    frame(frame) {
+      if (frame.kind !== "transfer_hint" || frame.partition_id !== document.body.dataset.projectId) return;
+      const { from, to, tone } = frame.hint;
+      // Work going on by itself is never thrown across the screen (D-5): with neither plugin in front, the tab it reached answers.
+      if (from.kind !== "plugin" || to.kind !== "plugin" || !hasPlace(to.plugin_id)) return;
+      const seen = hasPlace(from.plugin_id) && (inFront(from.plugin_id) || inFront(to.plugin_id));
+      start({ from, to, ...(tone ? { tone } : {}), ...(seen ? {} : { still: true }), coalesceKey: from.plugin_id + ">" + to.plugin_id });
+    },
   });
 }
 

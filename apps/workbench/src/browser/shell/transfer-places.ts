@@ -56,6 +56,10 @@ function tab(match: (ear: HTMLElement) => boolean) {
 /** A plugin's page on screen (a pane or a block of the right column), the newest first. */
 const surfaceOf = (plugin: string) => [...document.querySelectorAll<HTMLElement>(`[data-work-surface][data-plugin-owner=${quoted(plugin)}]`)].reverse().find(shown);
 
+/** Whether a plugin has a page in front of the person, and failing that a tab of its own on a strip (for what nobody pressed: it never borrows the launcher). */
+export const inFront = (plugin: string) => Boolean(surfaceOf(plugin));
+export const hasPlace = (plugin: string) => inFront(plugin) || [...document.querySelectorAll<HTMLElement>(".tab-item[data-tab-id]")].some((ear) => ear.dataset.plugin === plugin && shown(ear));
+
 /**
  * Where `anchor` is on screen now (specs/spatial-transfer §5.2), falling back through what is visible: an open list, its folded
  * tool, the tab, the `＋`. `origin` is the frame that asked, whose own registered places come first. Null when the page has

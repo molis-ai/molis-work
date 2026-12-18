@@ -92,7 +92,7 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
     modelConfiguration: async () => { throw new Error("answered history must not request a model"); } });
   const answered = (await adapter.readSession(saved.session)).latest_run!;
   assert.deepEqual(answered.activity.map(item => [item.call_id, item.state]), [["read-source", "completed"], ["approval-edit", "unknown"], ["later-read", "unknown"]]);
-  assert.ok(answered.activity.every(item => !item.summary.includes("没有执行")));
+  assert.ok(answered.activity.every(item => !item.summary.includes("ended-awaiting-approval")));
   await adapter.close(); adapter = undefined;
   const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => { throw new Error("recovery must not request a model"); } });
@@ -102,8 +102,9 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
     const view = (await adapter.readSession(saved.session)).latest_run!;
     assert.deepEqual(view.ref, saved.ref);
     assert.deepEqual(view.activity.map(item => [item.call_id, item.state]), [["read-source", "completed"], ["approval-edit", "failed"], ["later-read", "unknown"]]);
-    assert.match(view.activity[1]!.summary, /等待批准时这一轮结束，没有执行/u);
-    assert.doesNotMatch(view.activity[2]!.summary, /没有执行/u);
+    assert.equal(view.activity[1]!.ended_by, "round-ended", "the round ended while it waited for approval: it never ran");
+    assert.match(view.activity[1]!.summary, / · ended-awaiting-approval$/u);
+    assert.doesNotMatch(view.activity[2]!.summary, /ended-awaiting-approval/u);
     assert.equal(await readFile(join(root, "report.txt"), "utf8"), "ORIGINAL\n");
     assert.equal(requests, 2, "cold history is observation; no new model or tool dispatch");
     await adapter.close(); adapter = undefined;

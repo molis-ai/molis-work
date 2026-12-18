@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { AgentRunRef, AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
+import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { CODING_BOX, CODING_OPEN } from "./fixtures/coding-composer.js";
+import { codingProductHost } from "./fixtures/coding-product-host.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { asideReply } from "./fixtures/ending-review.js";
+
+// Only the local model's replies are scripted. The SDK creates a child of the actual project session.
+test("129-2 Coding reopens a saved session and returns from its child conversation with the draft intact", { timeout: 150_000 }, async t => {
+  const childAnswer = "The release checklist has three steps.";
+  let dispatched = false;
+  const home = await codingProductHost(t, request => {
+    const aside = asideReply(JSON.stringify(request));
+    if (aside) return cogniaModelResponse(aside);
+    const coordinator = request.tools?.some(tool => tool.name === "dispatch-subagent");
+    if (!coordinator) return cogniaModelResponse(childAnswer);
+    if (dispatched) return cogniaModelResponse("The checklist was reviewed.");
+    const character = JSON.stringify(request.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/)?.[0];
+    assert.ok(character);
+    dispatched = true;
+    return cogniaScriptedResponse({ name: "dispatch-subagent", input: {
+      instruction: "Report the number of steps in the release checklist: build, test, publish.",
+      character, tools: ["read", "search", "context-remaining"], idempotencyKey: "release-checklist",
+    } });
+  }, { memoryExtractAside: true });
+  const project = home.project.project_id, api = "/api/plugins/" + CODING_PLUGIN_ID;
+  const title = "Release <review>";
+  const { session } = await home.web.post<{ session: { session_id: string } }>("/projects/" + project + api + "/sessions", { title });
+  const sessionPath = api + "/sessions/" + session.session_id;
+  const started = await home.call<{ run: { ref: AgentRunRef } }>(project, sessionPath + "/runs", {
+    task: "Ask a read-only subtask to review a release checklist with build, test, and publish steps.",
+    intent: "collaborate", workspace_id: home.workspaceId, provider_id: "fixture", model_id: "fixture-model",
+  });
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const ref = started.body.run.ref, ended = await home.ended(ref);
+  assert.equal(ended.phase, "completed", ended.stop_reason);
+  assert.equal(dispatched, true);
+
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1440, 900);
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    const host = { sessionId: page.sessionId, command: browser.command.bind(browser), on: browser.on.bind(browser),
+      evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const frame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID);
+    const next = "/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID;
+    await page.command("Page.navigate", { url: home.origin + next });
+    const link = '[data-coding-session="' + session.session_id + '"]';
+    await frame.waitFor(`(window.firstSession = document.querySelector(${JSON.stringify(link)}))?.checkVisibility()`, 30_000);
+    assert.equal(await frame.evaluate("window.firstSession.querySelector('.coding-session-title').textContent"), title);
+    assert.equal(await frame.evaluate("!!document.querySelector('[data-coding-session] review')"), false);
+    assert.equal(await frame.evaluate("document.querySelectorAll('[data-coding-directory]').length"), 1);
+    assert.equal(await frame.evaluate("!!document.querySelector('[data-coding-files-face]')"), true);
+    assert.equal(await page.evaluate("!!document.querySelector('[data-coding-workbench]')"), false);
+    await frame.click(link);
+    await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
+    await frame.waitFor(`document.querySelector(${JSON.stringify(link + '[aria-current=true] time')})?.title`, 30_000);
+    assert.equal(await frame.evaluate(`window.firstSession === document.querySelector(${JSON.stringify(link)})`), true,
+      "the first full directory refresh must preserve the row the person clicked");
+    const open = "[data-coding-subagents-of] [data-coding-child-conversation]";
+    await frame.waitFor(`document.querySelector('${open}')?.checkVisibility() && document.querySelector('[data-coding-subagents-of]').textContent.includes(${JSON.stringify(childAnswer)})`, 30_000);
+    const id = await frame.evaluate<string>(`document.querySelector('${open}').dataset.codingChildConversation`);
+    const child = await home.call<AgentSubagentConversation>(project, sessionPath + "/runs/" + ref.run_id + "/subagents/" + encodeURIComponent(id) + "/conversation");
+    assert.equal(child.status, 200, JSON.stringify(child.body));
+    assert.equal(child.body.child.subagent_id, id);
+    assert.equal(child.body.child.state, "completed");
+    assert.equal(child.body.child.result, childAnswer);
+    const draft = "Follow up after validation";
+    await page.fill(CODING_BOX, draft);
+    const input = `document.querySelector(${JSON.stringify(CODING_BOX)}).value`;
+    assert.equal(await page.evaluate(input), draft);
+
+    const projection = "[data-work-task-float] iframe[data-plugin-frame]";
+    const childFrame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID, undefined, projection);
+    for (const close of ["[data-subtask-close]", "[data-subtask-back]"]) {
+      await frame.click(open, 1, "center", 30_000);
+      await page.wait(`document.querySelector('${projection}')?.checkVisibility()`, { timeoutMs: 30_000 });
+      await childFrame.waitFor(`document.querySelector('[data-subtask-live=ready] [data-subtask-messages]')?.textContent.includes(${JSON.stringify(childAnswer)})`, 30_000);
+      assert.equal(await childFrame.evaluate("!!document.querySelector('[data-coding-workbench], [data-coding-directory]')"), false);
+      assert.equal(await frame.evaluate("!!document.querySelector('[data-subtask-thread]')"), false);
+      await childFrame.click(close, 1, "center", 30_000);
+      await page.wait("!document.querySelector('[data-work-task-float]')", { timeoutMs: 30_000 });
+      await frame.waitFor(`document.activeElement?.dataset.codingChildConversation === ${JSON.stringify(id)}`, 30_000);
+      assert.equal(await page.evaluate(input), draft);
+    }
+  } finally { await browser.close(); }
+});

@@ -5,6 +5,7 @@ import { pageClientScript } from "./page-client-script.js";
 import { renderSourceWorkbench } from "../../plugins/native/feed/dist/browser/workbench.js";
 import { readFeedFrame } from "../workbench-renderer-fixture.js";
 import { readGoalDocument, readGoalsStage, goalsFirstPaint } from "./goals-stage.js";
+import { codingFirstPaint } from "../coding-page.js";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 
 /** Follow the project pages' first paint and the active Goal's on-demand document. */
@@ -29,6 +30,10 @@ export async function projectFrameContent(origin: string, prefix: string, shell:
     if (!goal_id && active) pages.push(await readGoalDocument(origin + prefix, project, active));
   }
   if (address !== prefix + "/") return pages.join("\n");
+  if (shown("coding")) {
+    const { page } = await (await stage("coding")).json();
+    pages.push(codingFirstPaint(project, page.data));
+  }
   if (shown("feed")) {
     const response = await stage("feed");
     pages.push(await readFeedFrame(response.clone(), prefix), await readFeedFrame(response, prefix, renderSourceWorkbench));

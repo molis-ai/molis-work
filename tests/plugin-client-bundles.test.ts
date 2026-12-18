@@ -14,7 +14,6 @@ import { renderShelfWorkbench, SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/mol
 import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
-import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { PAGES_TEMPLATES } from "@molis-ai/molis-work-plugin-pages";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
@@ -48,11 +47,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-543 RAC-544 RAC-545",
     owner: "coding",
     dir: "plugins/native/coding",
-    script: CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT,
-    marks: ["data-coding-workbench", "data-coding-settings"],
+    script: readFileSync("plugins/native/coding/dist/client.mjs", "utf8"),
+    module: true,
+    marks: ["codingWorkbench", "data-coding-settings"],
     forbiddenBundle: /\/api\/plugins\//u,
     checkTypecheckScript: true,
-    buildBundlePattern: /esbuild src\/browser\/workbench-factory\.ts [^&]*'--banner:js=\(host\) => \{'[^&]*--outfile=dist\/workbench-bundle\.js/u,
+    buildBundlePattern: /esbuild src\/browser\/workbench-factory\.ts/,
   },
   {
     id: "RAC-144 RAC-145",
@@ -349,13 +349,9 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
 test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => {
   assert.equal("CODING_CLIENT_FACTORY_SCRIPT" in coding, false);
   assert.equal("CODING_SETTINGS_CLIENT_SCRIPT" in coding, false);
-  const factory = new Function(`return ${CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT}`)() as (host: unknown) => unknown;
-  Object.assign(globalThis, { document: { querySelector: () => null } });
-  try {
-    assert.doesNotThrow(() => factory({ root: { matches: () => false, querySelector: () => null }, clients: {}, translate: (key: string) => key, mountPluginClient: () => assert.fail("mounted without its root") }));
-  } finally {
-    Reflect.deleteProperty(globalThis, "document");
-  }
+  assert.equal("CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT" in coding, false);
+  const factory = runInNewContext(pageClientScript("coding"), { HTMLElement: class {} });
+  assert.doesNotThrow(() => factory({ root: null, mountPluginClient: () => assert.fail("mounted without its root") }));
 });
 
 test("RAC-144 Cognia English parity and retired source-word dictionary", () => {

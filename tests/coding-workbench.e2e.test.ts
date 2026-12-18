@@ -43,6 +43,8 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   // The box and its controls are the workbench bar's (one input): set in the top document.
   const barFill = (selector: string, value: string) => b.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   const open = async (plugin: string) => {
+    await b.click("[data-bar-menu=plugins]");
+    await b.waitFor("document.querySelector('[data-plugin-find]') === document.activeElement");
     await b.click(`[data-plugin-strip] [data-work-surface-open="${plugin}"]`);
     await b.waitFor(`document.querySelector('[data-work-surface="${plugin}"]').getBoundingClientRect().width > 100 && !document.querySelector('[data-work-surface="${plugin}"]').hidden`, 30_000);
     active = views[plugin]!;
@@ -249,6 +251,15 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   assert.equal(await evaluate(`document.querySelector('${coding} [data-coding-rename]').getBoundingClientRect().height > 0`), true, 'compact session settings retain rename');
   await b.evaluate(codingAdd("context"));
   await capture("coding-mobile");
+  // The frame's actions dialog must release its modal focus before the workbench takes over.
+  await b.evaluate(codingAdd("actions"));
+  await click("[data-coding-actions-settings]");
+  const access = "document.querySelector('[data-runtime-settings] [data-mcp-access]')";
+  await b.waitFor(`${access}?.checkVisibility() && !${access}.closest('[inert]')`, 30_000);
+  await b.click("[data-settings-return-bar] [data-return-bar-back]");
+  await b.waitFor(`!document.querySelector('[data-settings-return-bar]')?.checkVisibility() && ${CODING_TAKEN}`, 30_000);
+  assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), "second session draft");
+  assert.equal(await evaluate("!!document.querySelector('[data-coding-actions-dialog][open]')"), false);
   await click(`${coding} [data-coding-results-open]`);
   // 07-1 S3: a phone's strip shows the current tab only; the others are opened from 全部标签.
   await b.click("[data-titlebar-tabs] [data-tab-all]");

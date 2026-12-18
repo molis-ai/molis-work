@@ -2370,6 +2370,8 @@
     "coding.action.subject-read.description": "参照やアシスタントの文脈確認のため、コーディングセッションのタイトル・状態・概要を読み取ります",
     "coding.action.search-entries.title": "検索用のコーディングセッション一覧",
     "coding.action.search-entries.description": "このプロジェクトのコーディングセッション索引をバージョン付きで一覧取得します。本文は別途読み取ります",
+    "coding.action.stage.title": "コーディングセッションの一覧を読み取る",
+    "coding.action.stage.description": "このプロジェクトで自分がアーカイブしていないコーディングセッションと、既知の目標名を読み取ります。",
     "coding.action.sessions-list.title": "コーディングセッションを一覧表示",
     "coding.action.sessions-list.description": "進行中またはアーカイブ済みのコーディングセッションをページ単位で一覧表示します。実行本文は読み取りません",
     "coding.action.state.title": "Coding の概要",

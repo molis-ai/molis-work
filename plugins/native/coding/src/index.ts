@@ -31,31 +31,23 @@ export {
   type CodingIdentityLayer,
   type CodingIdentityView,
 } from "./identity.js";
+export { CODING_DIRECTORY_FACES, type CodingDirectoryFace, type CodingUiPrimitives } from "./session-rows.js";
 export {
-  CODING_DIRECTORY_FACES,
   CODING_SETTINGS_UI_CONTRIBUTION_ID,
   CODING_UI_CONTRIBUTION_ID,
   codingUiContribution,
-  codingUiView,
   codingUiDescriptor,
   codingSettingsContribution,
   codingSettingsDescriptor,
-  renderCodingDirectory,
   renderCodingIdentity,
   renderCodingReport,
   renderCodingUsage,
   renderPendingReviewCard,
-  renderCodingWorkbench,
-  type CodingDirectoryFace,
   type CodingPendingReview,
   type CodingIdentityModel,
   type CodingReportModel,
   type CodingUsageModel,
   type CodingReviewCardModel,
-  type CodingUiModel,
-  type CodingUiHostModel,
-  type CodingUiPrimitives,
-  type CodingUiSurface,
 } from "./ui.js";
 export {
   CODING_ARTIFACT_TYPES,
@@ -178,11 +170,6 @@ export {
 
 export { buildCodeIntelligenceHtml } from "./code-intelligence-parts.js";
 export { CODING_STYLES } from "./styles.js";
-export { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "./workbench-client.js";
-export { CODING_TASKBOARD_CLIENT_FACTORY_SCRIPT } from "./taskboard-client.js";
-export { CODING_PLAN_PROGRESS_CLIENT_FACTORY_SCRIPT } from "./plan-progress-client.js";
-export { CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT } from "./input-receipts-client.js";
-export { CODING_STEPS_CLIENT_FACTORY_SCRIPT } from "./steps-client.js";
 export type { CodingCharacterChoice } from "./characters.js";
 
 export { codingSkills } from "./skills.js";

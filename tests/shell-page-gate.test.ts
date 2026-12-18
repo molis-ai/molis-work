@@ -104,7 +104,7 @@ test("every local address a seeded workbench links to is the workbench, leads in
     if (!page) return [];
     if (isWorkbench(body) || exceptionOf(landed)) {
       const project = /^(\/projects\/[^/]+)\/(?:goals\/[^/?]+)?$/u.exec(landed)?.[1];
-      const frames = project && isWorkbench(body) ? await projectFrameContent(origin, project, body) : "";
+      const frames = project && isWorkbench(body) ? await projectFrameContent(origin, project, body, landed) : "";
       return localLinks(body + frames, landed, origin);
     }
     violations.push(`${address}${landed === address ? "" : ` → ${landed}`} (${response.status}) is a page of its own`);
@@ -119,6 +119,10 @@ test("every local address a seeded workbench links to is the workbench, leads in
   // link in the relation editor opened, was removed (specs/archive/repository-anti-corruption, W2-02): that link is `/` now. It was 40
   // until the Experiments plugin was deleted (2026-10-10): its page linked to `/settings/connectors?connector=typesafe`, one address
   // fewer to follow.
+  assert.ok(seen.has(prefix + "/settings/workspaces"));
+  assert.ok(seen.has("/settings/models"));
+  assert.ok([...seen].some(address => address.startsWith("/settings/runtimes?") && address.endsWith("project=" + prefix.split("/").at(-1))));
+  assert.ok(![...seen].some(address => address.startsWith("/projects/settings/")), "settings remain global from a deep link");
   assert.ok(seen.size >= 39, `the crawl reached only ${seen.size} addresses`);
   assert.deepEqual(violations, []);
 });

@@ -5,6 +5,7 @@ import vm from "node:vm";
 import { pageRequest as pageRequestWithView } from "./fixtures/page-request.js";
 import { workbench as codingWorkbench } from "@molis-ai/molis-work-plugin-coding/registration";
 import { SETTINGS_CLIENT_SCRIPT } from "../apps/workbench/dist/browser-assets.js";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 // C-08 / SPC-C08 / VUX-40:
@@ -122,10 +123,11 @@ function codingSrcdocFixture(answers: (url: string, method: string) => Answer, l
   const controller = new AbortController();
   let refreshHandler: (() => Promise<void> | void) | null = null;
   let invalidations = 0;
-  const factory = codingWorkbench.clientFactory;
-  assert.ok(factory);
+  assert.ok(codingWorkbench.clientFactory instanceof URL);
+  const factory = pageClientScript("coding");
   const ctx: Record<string, unknown> = {
     document,
+    HTMLElement: FakeElement,
     URL,
     molisWorkRequest: pageRequest(answers, requests),
     setInterval: () => { intervalStarts++; return intervalStarts; },

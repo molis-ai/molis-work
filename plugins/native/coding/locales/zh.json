@@ -2185,6 +2185,8 @@
     "coding.action.subject-read.description": "读取编码会话的标题、状态与概要，供引用和助理了解上下文",
     "coding.action.search-entries.title": "列出编码会话搜索条目",
     "coding.action.search-entries.description": "按版本分页返回本项目的编码会话索引，正文需另行读取",
+    "coding.action.stage.title": "读取编码会话目录",
+    "coding.action.stage.description": "读取本人在当前项目中未归档的编码会话目录和已知目标标题。",
     "coding.action.sessions-list.title": "浏览编码会话",
     "coding.action.sessions-list.description": "分页查看活动或已归档的编码会话，不读取执行正文",
     "coding.action.state.title": "Coding 概况",

@@ -1,6 +1,8 @@
-import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
-import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
+import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
+import { loadCodingClient } from "./coding-page.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
@@ -14,7 +16,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { addProjectFolder, directoriesWebOf } from "./fixtures/project-directories-http.js";
-import { codingManifest, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 
 test("Coding formal routes preserve drafts and isolate projects across server restart", async () => {
   // BL305-BUSY-03: keep the existing archived 409, unknown-object 404 and unauthorized 403 HTTP paths.
@@ -36,7 +37,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
   }
   const close = () => new Promise<void>(resolve => server.close(() => resolve()));
   try {
-    new Function('return (' + CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT + ')');
+    await loadCodingClient();
     await start();
     const projects = [];
     for (const name of ["A","B"]) {

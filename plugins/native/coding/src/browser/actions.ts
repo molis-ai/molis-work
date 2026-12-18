@@ -101,6 +101,10 @@ export function actionsClient(ports: ActionPorts) {
     }
   };
   q('[data-coding-actions-close]').onclick = close;
+  lifetime.listen(q('[data-coding-actions-settings]'), 'click', event => {
+    if (busy) event.preventDefault();
+    else close();
+  });
   lifetime.listen(dialog, 'cancel', event => { event.preventDefault(); close(); });
   q('[data-coding-actions-form]').onsubmit = async (event) => {
     event.preventDefault();

@@ -25,10 +25,13 @@ export function pageTaskFloat(options: {
     if (!Number.isSafeInteger(message.id) || message.id < 1) return;
     const token = ++intent, input = Object.freeze({ ...message.input }); let html = "";
     const current = (signal?: AbortSignal) => { scope.assertCurrent(signal); if (!scope.visible || token !== intent) throw new DOMException("Task view changed", "AbortError"); };
-    const sourceGrant = async (signal: AbortSignal) => {
-      try { await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } }); }
-      catch (error) { current(signal); if (denied(error)) forgetTaskFloatContent(owner); throw error; }
-      current(signal); cached?.taskInput(input);
+    const source = root.querySelector(":scope > script[data-plugin-initial]");
+    const checkSource = async (signal: AbortSignal, prepare = false) => {
+      try {
+        if (prepare && !source) html = await readOwnPageDocument(root, route, pageId, scope, signal);
+        else await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } });
+      } catch (error) { current(signal); if (denied(error)) forgetTaskFloatContent(owner); throw error; }
+      current(signal);
     };
     try {
       if (!scope.visible || !root.dataset.pluginContribution || !validStageInput(message.input)) throw new Error("Task view unavailable");
@@ -38,8 +41,12 @@ export function pageTaskFloat(options: {
         for (const key of ["pluginClient", "pluginContribution", "pluginSurface", "pluginSlot", "pluginOwner", "pluginProducer", "pluginIntegrated"] as const)
           if (root.dataset[key] !== undefined) content.dataset[key] = root.dataset[key];
         content.style.cssText = "height:100%;width:100%;min-height:0;min-width:0";
-        const document = holder.ownerDocument.createElement("script"); document.type = "application/json"; document.dataset.pluginDocument = ""; document.textContent = JSON.stringify(html);
-        content.append(document); holder.append(content);
+        if (source) content.append(source.cloneNode(true));
+        else {
+          const document = holder.ownerDocument.createElement("script"); document.type = "application/json"; document.dataset.pluginDocument = ""; document.textContent = JSON.stringify(html);
+          content.append(document);
+        }
+        holder.append(content);
         let projected: TaskFrame | undefined;
         const leave = () => {
           if (!projected || cached !== projected || !projected.scope.alive) return;
@@ -53,9 +60,7 @@ export function pageTaskFloat(options: {
       }, {
         onClose: returnFocus => { intent++; if (scope.alive && scope.visible && returnFocus) { frame.focus(); port.postMessage({ type: "task-return-focus", id: message.id } satisfies FrameDown); } },
         async prepare(signal) {
-          try { html = await readOwnPageDocument(root, route, pageId, scope, signal); }
-          catch (error) { current(signal); if (denied(error)) forgetTaskFloatContent(owner); throw error; }
-          current(signal);
+          await checkSource(signal, true);
           if (cached) {
             if (!cached.scope.alive) return { discard: true };
             try { await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": cached.pageId } }); }
@@ -63,7 +68,7 @@ export function pageTaskFloat(options: {
             current(signal);
           }
         },
-        beforeShow: sourceGrant,
+        async beforeShow(signal) { await checkSource(signal); cached?.taskInput(input); },
       });
       current(); view.projected.taskInput(input);
       port.postMessage({ type: "task-opened", id: message.id } satisfies FrameDown);

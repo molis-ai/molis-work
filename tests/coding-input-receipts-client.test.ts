@@ -1,10 +1,12 @@
+import { codingPiece } from "./coding-piece.js";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
-import { CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
+
+const receiptsFactory = codingPiece("input-receipts");
 
 // specs/ai-input-receipts §3.3, §4.1, §4.2, §7 (stage 1d): what the Coding page shows for a supplement it sends to a round
 // under way. The receipt under it is the shared one (tests/input-receipts-client.test.ts, RC-12, RC-15). The shipped script
@@ -30,7 +32,7 @@ function receipts(reply: (body: Record<string, unknown>) => Promise<Reply>, port
   });
   const setLocale = (locale: Parameters<typeof pageTextScript>[0]) => vm.runInContext(pageTextScript(locale, "coding"), context);
   setLocale("zh");
-  const factory = vm.runInContext(`(${CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT})`, context) as (ports: object) => {
+  const factory = vm.runInContext(`(${receiptsFactory})`, context) as (ports: object) => {
     start(id: string, command: Record<string, unknown>): Promise<unknown>;
     steer(id: string, run: string, text: string, mode: string, materials?: readonly unknown[], acknowledge?: () => void): Promise<string>; bubble(id: string, run: { turns: object[] }): Node | null;
     observe(id: string, keys: readonly (string | undefined)[]): void;
@@ -173,8 +175,8 @@ test("RC-17: after a lost answer, once the run's record shows that key, the bubb
 test("RC-18, D38: what waits for the next round is in the shared tray; Coding has no strip of its own", () => {
   const { ui } = receipts(() => taken());
   assert.equal("waiting" in ui, false, "D38 one list, in the shared tray");
-  assert.equal(CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT.includes("coding-queued-inputs"), false);
-  assert.equal(CODING_INPUT_RECEIPTS_CLIENT_FACTORY_SCRIPT.includes("排着"), false);
+  assert.equal(receiptsFactory.includes("coding-queued-inputs"), false);
+  assert.equal(receiptsFactory.includes("排着"), false);
 });
 
 test("RC-16: interrupting dims the reply being written and says it was dropped; nothing else is marked", async () => {

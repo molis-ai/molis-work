@@ -131,7 +131,7 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
     assert.equal(clients.get(id)?.bundle, id, `${id} is its own bundle`);
     assert.ok(pluginWorkbenchClientAsset(id), `the Host serves ${id}.js`);
   }
-  for (const id of ['git', 'diff'].map(builtinPluginUuid)) assert.notEqual(clients.get(id)?.factory, clients.get(builtinPluginUuid('coding'))?.factory, `${id} has a client of its own`);
+  for (const id of ['git', 'diff'].map(builtinPluginUuid)) assert.notEqual(pluginWorkbenchClientAsset(id), pluginWorkbenchClientAsset(builtinPluginUuid('coding')), `${id} has a client of its own`);
   for (const client of clients.values()) assert.equal(client.bundle, client.id, client.id);
   // C-10 frame isolation: no plugin preloads another plugin's client bundle into its own srcdoc frame.
   assert.deepEqual(clients.get(builtinPluginUuid('coding'))?.assets, []);

@@ -37,7 +37,7 @@ import { codingWorkEventsAction } from "./work-events.js";
 import { CODING_PLUGIN_ID, codingResultDocument } from "./contract.js";
 import { CODING_DATABASE } from "./database.js";
 
-import { codingPresentation, codingPresentationActions } from "./presentation.js";
+import { codingPresentation, codingPresentationActions, codingStage } from "./presentation.js";
 export { CODING_PLUGIN_ID };
 
 /**
@@ -265,7 +265,8 @@ export const codingManifest: PluginManifest = {
     views: [
       // Session changes arrive as notices (the store tells them, plugin.ts). The page reads again itself each time it is shown; on focus
       // it also takes models, directories and tools changed elsewhere, which send Coding no notice.
-      { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true, refresh: { revalidate_on_focus: true } },
+      { view_id: "conversation", slot: "stage", title: "Coding", contribution_id: CODING_UI_CONTRIBUTION_ID, accepts_objects: true,
+        stage_data: { action: codingStage.capability_id }, refresh: { revalidate_on_focus: true } },
       {
         view_id: "directory",
         slot: "navigator",

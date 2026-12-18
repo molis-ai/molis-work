@@ -1,14 +1,12 @@
-import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import assert from "node:assert/strict";
+import { renderCodingDirectory as drawCodingDirectory, renderCodingContent as drawCodingWorkbench, type CodingUiModel } from "../plugins/native/coding/dist/page-content.js";
 import test from "node:test";
+import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
 import {
-  renderCodingDirectory as drawCodingDirectory,
-  renderCodingWorkbench as drawCodingWorkbench,
   toolAvailability,
   type CodingSessionEntry,
-  type CodingUiModel,
   type CodingUiPrimitives,
 } from "@molis-ai/molis-work-plugin-coding";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
@@ -26,7 +24,7 @@ const primitives: CodingUiPrimitives = {
 
 function model(overrides: Partial<CodingUiModel> = {}): CodingUiModel {
   return {
-    route_prefix: "",
+    project_id: "p-1", workspace_settings_href: "/projects/p-1/settings/workspaces",
     face: "sessions",
     filter: "all",
     sessions: [],
@@ -89,9 +87,10 @@ test("不可用的工具页保留标签但禁用，并带上理由", () => {
 
 test("项目没绑定工作区时如实说明，不显示一个猜出来的路径", () => {
   const html = renderCodingWorkbench(model({ workspace_path: null }));
-  // The built-in Agent's grants open for this project, from a link the Host's project-local prefixing leaves alone.
-  const project = renderCodingWorkbench(model({ route_prefix: "/projects/p-1" }));
-  assert.match(project, /href="\.\.\/\.\.\/settings\/runtimes\?client=agent%3Aprologue&amp;project=p-1"/);
+  // Global settings carry the current project; workspace settings stay inside its project route.
+  const project = renderCodingWorkbench(model({ project_id: "p-1" }));
+  assert.match(project, /href="\/settings\/runtimes\?client=agent%3Aprologue&amp;project=p-1"/);
+  assert.ok(project.includes('data-coding-rules-settings="/projects/p-1/settings/workspaces"'));
   assert.match(html, /还没有绑定项目目录/);
   assert.doesNotMatch(html, /data-coding-workspace="/);
   assert.match(html, /data-coding-workspace-open/);

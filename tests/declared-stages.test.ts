@@ -7,6 +7,7 @@ import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, renderStagePage, stageCon
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedItemRecord, FeedSnapshot } from "@molis-ai/molis-work-plugin-feed";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { inboxFixture } from "./fixtures/inbox-frame.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
@@ -176,14 +177,16 @@ test("W5-06 Feed and Inbox draw their stage from this page's view, not the share
     source_updated_at: "2026-10-23T00:00:00.000Z", imported_at: "2026-10-23T00:00:00.000Z", updated_at: "2026-10-23T00:00:00.000Z",
     materials: [],
   } as unknown as FeedItemRecord;
-  const html = draw({
+  const pinned = {
     ...view,
     enabled_plugins: ["goals", "feed", "inbox"].map(builtinPluginUuid),
     feed: { ...(view as MolisWorkWebView & { feed: FeedSnapshot }).feed, feed_items: [item] },
     stage_data: { [builtinPluginUuid("inbox")]: { entries: [], subjects: [], judgments: [], judgment: { name: "Pinned judgment", enabled: true, available: true, reason: null } } },
-  } as MolisWorkWebView);
+  } as MolisWorkWebView;
+  const html = draw(pinned);
   assert.match(stage(html, builtinPluginUuid("feed")), /data-feed-item-id="stage-pin-item"/, "Feed's stage lists the view's feed items");
-  const inbox = stage(html, builtinPluginUuid("inbox"));
+  assert.doesNotMatch(html, /Pinned judgment/);
+  const inbox = inboxFixture(pinned);
   assert.match(inbox, /data-inbox-functions/, "Inbox's stage reads the view's judgment");
   assert.match(inbox, /Pinned judgment/);
 });

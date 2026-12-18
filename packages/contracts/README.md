@@ -30,6 +30,7 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 | 文件 | 用途 |
 | --- | --- |
 | [src/modules/artifacts.ts](src/modules/artifacts.ts) | 成果的记录与引用契约 |
+| [src/services/work-line.ts](src/services/work-line.ts) | 工作线的任务索引、事件归组和排序。浏览器从 `services/work-line` 导入这组纯计算，服务端从 `services/mainline` 使用同一实现。 |
 | [src/platform/actions.ts](src/platform/actions.ts) | 动作协议的公共入口，调用方由这里导入 |
 | [src/platform/action-client.ts](src/platform/action-client.ts) | 动作目录查询、客户端绑定与嵌套调用的授权复核 |
 | [src/platform/plugin.ts](src/platform/plugin.ts) | Plugin 运行协议（启动上下文、定义、Runtime）；`platform/plugin` 子路径的入口 |

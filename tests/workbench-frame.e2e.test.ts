@@ -356,10 +356,10 @@ test("choosing a plugin keeps the next key in the workbench and releases a late 
       await todo.waitFor(visibleFocus);
     } else await b.waitFor(visibleFocus);
 
-    // A warm page already has a frame. There is no new load to move focus out of the hidden panel.
+    // A warm page already has a frame. The circle only holds the focus out of the hidden panel; the page chosen takes it.
     await b.plugin(PAGES);
     await b.settle();
-    await b.waitFor("document.hasFocus() && document.activeElement.matches('button[data-bar-menu=plugins]')");
+    await b.waitFor(`document.hasFocus() && document.activeElement.matches('iframe[data-plugin-frame="${PAGES}"]')`);
     await b.key("Tab");
     await b.waitFor("document.hasFocus() && document.activeElement !== document.body && document.activeElement.checkVisibility()");
   } finally {

@@ -516,8 +516,7 @@ export function createAssistant(host: Host) {
   // A work's own draft is known once the list arrives (the composer puts it back only into an empty box).
   // Changes already done before this page loaded are not news; only ones completing from now on are announced.
   void choices.ensureExecutors();
-  // Let the chooser select its project before requesting the list. A link
-  // cannot interrupt typing or a later navigation while that read is pending.
+  // A link cannot interrupt typing or a later navigation while the first list is pending.
   const requested = requestedWork();
   queueMicrotask(() => {
     const initial = session.curId, project = session.project?.id, place = tray.materialRevision;

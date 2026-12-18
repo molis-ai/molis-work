@@ -4,10 +4,12 @@ import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import { defineSubjectContextAction } from "../platform/action-subjects.js";
 import type { FileContent } from "../platform/file-sources.js";
+import { PUSH_REFERENCE_KIND } from "../platform/push-publication.js";
 import type { PushPreview, PushPublished, PushPublishInput, PushPublishResult, PushPublishTargetResult, PushReference, PushReferenceVersion, PushTargetView, PushWithdrawResult } from "../platform/push-publication.js";
 import { objectSchema as object } from "../platform/object-schema.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
 
+export { PUSH_REFERENCE_KIND };
 export const PLACEMENT_PROVIDER_ID = "system.placement";
 export const PLACEMENT_READ_PERMISSION = "placement:read";
 export const PLACEMENT_WRITE_PERMISSION = "placement:write";
@@ -184,8 +186,6 @@ export const placementAttachActions = {
     output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, attached_key: { type: ["string", "null"] } }) } } as ActionDefinition<PlacementCreateRequest, PlacementConvertResponse & { attached_key: string | null }>,
 };
 
-/** A reference as an object of its project: what a Goal, a discussion or the mainline relates to, whichever version it points at now. */
-export const PUSH_REFERENCE_KIND = "push_reference";
 /** One reference in a project. Beside it a call may name the version meant; with none, the one the reference points at. */
 export interface PublishedItem { project_id: string; reference_id: string }
 const uuidText = { type: "string", minLength: 1, maxLength: 60 } as const;

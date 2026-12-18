@@ -6,7 +6,7 @@
 
 The settings installer and in-page install sheet use the same replacement preview. A changed package under the installed UUID shows any author-label change and explains which data, grants and connected accounts it takes over. Both surfaces use the existing confirmation.
 
-插件选择面板关上后，迟到的响应只归还临时文案引用，不再重画入口。从面板打开插件（包括用 Alt+Enter 并排打开）、折叠侧栏或退出侧栏中的弹层后，键盘焦点留在仍可见的控件上。
+插件选择面板关上后，迟到的响应只归还临时文案引用，不再重画入口。从面板打开插件（包括用 Alt+Enter 并排打开）、折叠侧栏或退出侧栏中的弹层后，键盘焦点留在仍可见的控件上。从面板选中去处时，入口圆钮只暂时接住焦点（`data-focus-holding`），选中的插件页准备好后照常接过焦点。成员变更后服务端发来的同一次 `directory` 事件，序号不超过刚读到的页面游标时不再重读，免得市场与插件栏在下一次点击前又被重画。
 
 ## 一次典型调用
 

@@ -11,7 +11,7 @@ import {
   placedWorkLineEvent,
   workLineTasksBySubject,
   WORK_LINE_UNDER_WAY_STATES,
-} from "@molis-ai/molis-work-contracts/services/mainline";
+} from "@molis-ai/molis-work-contracts/services/work-line";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 

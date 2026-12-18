@@ -1,4 +1,5 @@
 import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import { ActionError, actionErrorFromAvailability, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -258,7 +259,7 @@ export function createInboxPlugin(): PluginDefinition {
     const directoryList = bindDirectoryListHandler(inboxDirectoryListAction, async caller => {
       const entries = waitingEntries().filter(entry => isActiveInboxStatus(entry.status));
       const names = await stageSubjects(entries, caller);
-      return [{ rows: entries.map((entry, index) => ({ id: entry.entry_key, title: inboxEntryTitle(entry, names[index]!.title) })) }];
+      return [{ rows: entries.map((entry, index) => ({ id: entry.entry_key, title: inboxEntryTitle(entry, names[index]!.title, uiText.text) })) }];
     });
     const actions = [directoryList, ...createInboxActionHandlers({ ...sceneRuntime.ports,
       preparePages: (input, caller) => pagesForRequest().preparePages(input, caller),

@@ -4,7 +4,7 @@ export { createConversationBoards } from "./adapters/prologue-conversation-board
 export { createRoundState } from "./adapters/prologue-node-kit.js";
 export { createSessionMessages, sessionsReach } from "./adapters/prologue-messages.js";
 export { attachStartedRound, roundHandle, watchRoundLifecycle } from "./adapters/prologue-run.js";
-export { endedOnPromise, watchRoundFacts } from "./adapters/prologue-stop-guard.js";
+export { watchReplyIds } from "./adapters/prologue-reply-ids.js";
 export { createPrologueConditionCheckers } from "./adapters/prologue-checkers.js";
 export { createWorkGraphs } from "./adapters/prologue-work-graphs.js";
 export { createWorkWaits } from "./adapters/prologue-work-waits.js";

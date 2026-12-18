@@ -1,5 +1,8 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderCodingContent } from "../../page/page-content.js";
+import type { CodingSessionEntry } from "../../projection.js";
+import { escapeHtml, format, icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CODING_SESSION_MARKS } from "../../session-marks.js";
+import { roleNames } from "../subtask-words.js";
 import { codingTranscript } from "../transcript.js";
 import { changeTally } from "./change-tally.js";
 import type { CodingHost } from "./host.js";
@@ -18,19 +21,10 @@ function phaseWords(_L: Page["readText"]): Record<string, string> {
   };
 }
 
-/** What each role is called where the page names a round's or a subtask's role. */
-function roleNames(_L: Page["readText"]): Record<string, string> {
-  return {
-    planner: uiText.text("coding.role.planner"), reader: uiText.text("coding.role.reader"), reviewer: uiText.text("coding.role.reviewer"), coordinator: uiText.text("coding.role.coordinator"), writers: uiText.text("coding.role.writers"),
-    builder: uiText.text("coding.role.builder"), writer: uiText.text("coding.role.writer"), "coding-reader": uiText.text("coding.role.coding-reader"), "coding-reviewer": uiText.text("coding.role.coding-reviewer"),
-    "coding-builder": uiText.text("coding.role.coding-builder"),
-  };
-}
-
 /** Everything the page remembers, empty: no session is chosen and nothing is read. `ports`, `follow` and `earlierWatch` are made by the caller. */
 function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" | "earlierWatch"> {
   return {
-    ROLE_NAMES: roleNames(readText), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
+    ROLE_NAMES: roleNames(), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
     actionSelections: new Map(), adoptedConfigurations: new Map(), allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
     boardAll: { key: "", id: "", value: null }, changeItem: "", characterSelections: new Map(), characterSkills: new Map(), characterTitles: new Map(),
     checkpointBusy: false, checkpointKey: "", checkpointLoading: false,
@@ -56,15 +50,33 @@ function followConversation(page: Page) {
   const { lifetime, q, s, turns } = page;
   if (!window.molisFollow) throw new Error("The page has no scroll follower");
   s.follow = window.molisFollow(turns, { onChange: now => { q("[data-coding-latest]").hidden = Boolean(s.reportRun) || now === "following"; } });
+  // Tab can reveal an earlier control before a pending refresh lands. Keep the place the browser chose.
+  lifetime.listen(turns, "focusin", event => {
+    if (s.follow.state === "following" && event.target instanceof HTMLElement && event.target.matches(":focus-visible")) {
+      s.follow.restore(turns.scrollTop);
+    }
+  });
   lifetime.own(() => s.follow.dispose());
 }
 
 /** Makes the page of a Coding view: its markup found, its memory empty. Null when the view is gone or already mounted. */
 export function createPage(host: CodingHost): Page | null {
-  const root = document.querySelector<HTMLElement>("[data-coding-workbench]"), directory = root?.querySelector<HTMLElement>("[data-coding-directory]");
-  if (!root || !directory) return null;
-  const lifetime = host.mountPluginClient(root);
+  const { root } = host, lifetime = host.mountPluginClient(root);
   if (!lifetime) return null;
+  const initial = host.view.initial.data as { sessions: readonly CodingSessionEntry[] } | undefined;
+  if (!Array.isArray(initial?.sessions)) throw new Error("Coding directory unavailable");
+  root.classList.add("mw-layout-primitives");
+  root.dataset.workSurfaceLabel = uiText.text("coding.directory.name");
+  root.dataset.codingWorkbench = "";
+  root.dataset.characterRunTarget = "";
+  root.dataset.codingPrefix = host.route("");
+  root.innerHTML = renderCodingContent({
+    project_id: host.projectId(), workspace_settings_href: host.route("/settings/workspaces"),
+    face: "sessions", filter: "all", sessions: initial.sessions, tools: [], workspace_path: null,
+    primitives: { escape: escapeHtml, text: uiText.text, icon: name => icon(name as Parameters<typeof icon>[0]), formatDate: value => format.date(value, "date") },
+  });
+  const directory = root.querySelector<HTMLElement>("[data-coding-directory]");
+  if (!directory) throw new Error("Coding directory missing from page");
   const readText = uiText.text, q: Page["q"] = <Found extends Element = HTMLElement>(selector: string) => {
     const found = root.querySelector<Found>(selector);
     if (!found) throw new Error("missing part: " + selector);
@@ -98,7 +110,7 @@ export function mountFoundations(page: Page) {
   followConversation(page);
 }
 
-/** A session's state in words, one literal key each (the table's keys, CODING_SESSION_MARKS, are what the Host's first paint says). */
+/** Use the same state keys on first paint and during updates. */
 function sessionStateWords(readText: Page["readText"]): Record<keyof typeof CODING_SESSION_MARKS, string> {
   return { idle: readText("coding.state.idle"), running: readText("coding.state.running"), paused: readText("coding.state.paused"),
     "waiting-answer": readText("coding.state.waiting-answer"), "waiting-approval": readText("coding.state.waiting-approval"), failed: readText("coding.state.failed"),

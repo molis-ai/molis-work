@@ -6,10 +6,10 @@ import type {
   PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 
-function view(pluginId: string, viewId: string): UiContribution {
+function view(pluginId: string, viewId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.${viewId}`,
@@ -17,7 +17,6 @@ function view(pluginId: string, viewId: string): UiContribution {
       label: viewId,
       slots: [],
     },
-    render: () => `<section data-view="${viewId}"></section>`,
   };
 }
 
@@ -257,7 +256,7 @@ test("RAC-637 a Plugin names no owner for a view: not another Plugin's, and not 
       id,
       contribution: () => {
         const own = view(id, "main");
-        return { views: [{ ...own, descriptor: { ...own.descriptor, plugin_id: claimed(id) } } as UiContribution] };
+        return { views: [{ ...own, descriptor: { ...own.descriptor, plugin_id: claimed(id) } } as UiPageContribution] };
       },
     });
   };

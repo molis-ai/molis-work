@@ -1,17 +1,21 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { workPartition } from "./assistant-service-shared.js";
+import { sessionRef, workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentCollaborationSessionView, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendInput, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { whenThere } from "./assistant-errors.js";
-import { inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { reaskBusy, whenThere } from "./assistant-errors.js";
+import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
+import { attentionChanged } from "../attention-changes.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
 import { handoffBlocked, roundLimit } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
 import { AssistantStepGate } from "./assistant-step-gate.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+
+/** Whose sessions the Assistant's works are: the owner its continuations are registered and asked for under. */
+const ASSISTANT_OWNER = { plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
 
 const owner = (work: StoredWork) => workPartition(work);
 const RUNTIME = "prologue";
@@ -19,7 +23,7 @@ const RUNTIME = "prologue";
 const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", "expired"];
 type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
-  start(work: StoredWork, text: string, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
+  start(work: StoredWork, wait: AgentCollaborationWait, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
@@ -35,6 +39,8 @@ type Ports = {
 export class AssistantContinuations {
   private readonly busy = new Map<string, number>();
   private readonly starts = new Map<string, { requestKey: string; promise: Promise<AgentContinuationStartAnswer> }>();
+  private readonly waitReads = repeatingFailure("assistant", "continuation_state_unreadable");
+  private readonly stopReads = repeatingFailure("assistant", "stop_receipt_unreadable");
   /** The runtime could not be reached to serve the starter: written when it starts failing, again once it has been served. */
   private readonly starterFailures = repeatingFailure("assistant", "continuation_starter_failed");
   /** A work that could not be taken up stays where it was; said once per work until one take-up of it works again. */
@@ -42,6 +48,7 @@ export class AssistantContinuations {
   private readonly inputs = new Map<string, symbol>();
   private readonly stopped = new AbortController();
   private readonly observers = new Set<() => void>();
+  private readonly resumed = new Map<string, () => void>();
   private serving: Promise<void> | undefined;
   private withdraw_: (() => void) | undefined;
   /**
@@ -54,7 +61,7 @@ export class AssistantContinuations {
       goOn: async (work, gate) => { if (gate.path === "hand-back") await ports.changed(work, () => !this.stopped.signal.aborted); else await this.takeUp(work); } });
   }
   get signal(): AbortSignal { return this.stopped.signal; }
-  close(): void { this.stopped.abort(); this.withdraw_?.(); for (const off of this.observers) off(); this.observers.clear(); }
+  close(): void { this.stopped.abort(); this.withdraw_?.(); for (const off of this.observers) off(); this.observers.clear(); for (const off of this.resumed.values()) off(); }
   private works() { return this.ports.store.list(this.ports.actorId, { limit: Number.MAX_SAFE_INTEGER }).filter(work => work.executor.kind === "assistant" && work.session_id && !work.reply_target); }
   /** The existing observed-state projection makes an interrupted or waiting work start the runtime on Host restart. */
   pending(): boolean { return this.works().some(work => !work.continuation_hold && assistantStateResumes(this.ports.store.observed.of(this.ports.actorId, work.work_id))); }
@@ -66,7 +73,11 @@ export class AssistantContinuations {
     if (this.stopped.signal.aborted) return;
     this.serving ??= this.ports.host().then(host => {
       if (this.stopped.signal.aborted) return;
-      this.withdraw_ = agentContinuationStarts(host).serveAssistant(request => this.startFor(request));
+      this.withdraw_ = agentContinuationStarts(host).serve(ASSISTANT_OWNER, request => {
+        // A wait is over: what the person's own pages show of it may have changed.
+        attentionChanged(null);
+        return this.startFor(request);
+      });
       this.starterFailures.worked("home");
     }).catch(error => { this.serving = undefined; this.starterFailures.failed("home", error); throw error; });
     void this.serving.then(() => this.takeUpWaiting()).catch(() => undefined);
@@ -78,28 +89,68 @@ export class AssistantContinuations {
     return view?.wait?.by === "app" ? undefined : view;
   }
   async state(work: StoredWork, fallback: AssistantWorkState, inspectActual = false): Promise<AssistantWorkState> {
-    // A Send's hold over a conversation that has never run a round (its first start failed, with no model set up, say) stays, so no
-    // wait goes on with older words (ASC-34), but there is no turn under it to show as paused or running: it reads as not started.
-    if (work.continuation_hold === "input" && work.executor.kind === "assistant" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
-    if (work.continuation_hold && work.executor.kind === "assistant") return work.continuation_hold === "input" ? "paused" : work.continuation_hold;
+    // Handover ignores a hold, but still needs the receipt of an accepted stop.
+    if (work.delegated_by && work.executor.kind === "assistant" && this.ports.store.requests.pendingStops(this.ports.actorId, work.work_id).some(stop => stop.accepted)) return "needs-check";
+    const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
+    if (fallback === "needs-check" || fallback === "failed") {
+      // A stop can be final while a separate operation (including a memory
+      // write) still needs checking. Only the owner's receipt proves the stop.
+      if (hold !== "stopped") return fallback;
+      try {
+        const end = await assistantWorkEnding(await this.ports.host(), work)?.read();
+        this.stopReads.worked("home");
+        return end?.lifecycle === "ended" && end.ended_reason === "stopped" ? "stopped" : fallback;
+      } catch (error) {
+        // Only the display label depends on this receipt. Keep the original
+        // failure or unresolved operation visible until the owner confirms.
+        this.stopReads.failed("home", error, { work_id: work.work_id });
+        return fallback;
+      }
+    }
+    // The hold blocks a stale continuation, but a failed first start has no turn to pause (ASC-34).
+    if (hold === "input" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
+    if (hold) return hold === "input" ? "paused" : hold;
     // A step held for the person's yes waits on them, whatever the session last said (PWA-156).
     if (work.step_gate && work.executor.kind === "assistant") return "waiting-review";
     if (!["completed", "idle"].includes(fallback)) return fallback;
-    const view = await this.view(work).catch(error => { if (inspectActual) throw error; return undefined; });
-    return view?.wait?.state === "waiting" || view?.continuation?.state === "eligible" ? "waiting-input"
-      : view?.continuation && ["blocked", "needs-reconciliation"].includes(view.continuation.state) ? "needs-check" : fallback;
+    try {
+      const view = await this.view(work), next = view?.continuation;
+      let state: AssistantWorkState = fallback;
+      if (next?.state === "blocked" || next?.state === "needs-reconciliation") state = "needs-check";
+      else if (view?.wait?.state === "waiting" || next?.state === "eligible") {
+        state = "waiting-input";
+        if (view?.wait?.background_subtasks && (next?.state !== "eligible" || next.auto)) {
+          // The parent wakes on a result or a question. Only the current board knows which child needs a person.
+          const board = await (await this.ports.host()).adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
+          if (!board) return "unreadable";
+          if (!board.tasks.some(task => task.state === "waiting" && task.holder?.kind === "session" && task.holder.relation === "subtask")) state = "running";
+        }
+      }
+      this.waitReads.worked("home");
+      return state;
+    } catch (error) {
+      if (inspectActual) throw error;
+      this.waitReads.failed("home", error, { work_id: work.work_id });
+      return "unreadable";
+    }
   }
   /** A user Send invalidates a start being prepared, even before its first await. Its SDK wait is withdrawn separately. */
-  begin(work: StoredWork, text: string, writeDraft = true) {
+  begin(work: StoredWork, text?: string, options?: { writeDraft: boolean; target?: AssistantSendInput["target"] }) {
+    // Re-asking an old card is never an instruction to replace a send in progress.
+    if (text === undefined && this.inputs.has(work.work_id)) throw reaskBusy();
     const token = Symbol(); this.inputs.set(work.work_id, token);
     this.enter(work.work_id);
     const current = () => this.inputs.get(work.work_id) === token;
     const end = () => { if (current()) this.inputs.delete(work.work_id); this.end(work.work_id); };
     try {
       const before = work.continuation_hold;
-      const updated = this.ports.store.update(this.ports.actorId, work.work_id, null, { ...(writeDraft ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
+      // A re-ask or an answer belongs to one question. A refusal must not pause a different
+      // turn or erase its review. Only acceptance may lift the previous hold.
+      const updated = text === undefined || options?.target === "answer" ? work : this.ports.store.update(this.ports.actorId, work.work_id, null,
+        { ...(options?.writeDraft !== false ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
       const settle = (to: StoredWork["continuation_hold"]) => {
-        if (current() && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === "input")
+        if (current() && updated.continuation_hold !== to
+          && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === updated.continuation_hold)
           this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: to }, false);
       };
       // Taken: the round goes on. Not taken (the Send failed before a round took the words): a conversation with no session yet is as
@@ -143,8 +194,11 @@ export class AssistantContinuations {
       };
       const progress = () => { if (!replaying && !ended) this.ports.onProgress?.(); };
       const offRun = adapter.observe(run, view => {
-        if (isTerminalAgentPhase(view.phase)) finish();
-        else progress();
+        if (!isTerminalAgentPhase(view.phase)) { progress(); return; }
+        // A parent ending does not end its background children. Keep the same
+        // subscription used by a resumed child until their own receipts arrive.
+        if (!ended && view.activity.some(step => step.child_run && step.state === "started")) this.watchSubagent(run, work.work_id);
+        finish();
       });
       stops.push(offRun);
       replaying = false;
@@ -157,31 +211,52 @@ export class AssistantContinuations {
       }
       if (adapter.subagents?.subscribe) {
         try {
-          const offSub = await adapter.subagents.subscribe(run, progress);
+          const offSub = await adapter.subagents.subscribe(run, kind => {
+            if (ended || this.stopped.signal.aborted) return;
+            if (kind === "delta") progress();
+            else this.ports.store.subtasksChanged(work.work_id);
+          });
           if (ended || this.stopped.signal.aborted) offSub(); else stops.push(offSub);
         } catch { /* subagent subscription optional */ }
       }
     }).catch(() => undefined);
   }
-  /** Observe a resumed SDK subagent conversation on `/api/events` SSE until its child run settles or the service closes. */
-  watchSubagent(parentRun: AgentRunRef, childId: string): void {
+  /** A parent's original observer ends with the parent. Later commands may resume
+   * several of its children. Share one subscription until all of them settle. */
+  watchSubagent(parentRun: AgentRunRef, workId: string): void {
     void this.ports.host().then(async host => {
       if (this.stopped.signal.aborted) return;
       const port = host.adapter(RUNTIME).subagents;
       if (!port?.subscribe) return;
-      let off: (() => void) | undefined, done = false;
-      const cleanup = () => { if (done) return; done = true; off?.(); this.observers.delete(cleanup); };
-      const checkDone = async () => {
-        if (done || this.stopped.signal.aborted) return;
-        this.ports.onProgress?.();
-        if (!port.conversation) return;
-        const view = await port.conversation(parentRun, childId).catch(() => null);
-        if (view && isTerminalAgentPhase(view.phase)) cleanup();
+      const key = JSON.stringify([parentRun.session_id, parentRun.run_id]);
+      this.resumed.get(key)?.();
+      let off: (() => void) | undefined, done = false, checking = false, changed = false;
+      const cleanup = () => { if (done) return; done = true; this.resumed.delete(key); off?.(); };
+      this.resumed.set(key, cleanup);
+      const check = async () => {
+        if (done) return;
+        this.ports.store.subtasksChanged(workId);
+        changed = true;
+        if (checking) return;
+        checking = true;
+        try {
+          while (!done && changed) {
+            changed = false;
+            const children = await port.list(parentRun);
+            if (!changed && !children.some(child => child.state === "running")) cleanup();
+          }
+        } catch { cleanup(); } finally { checking = false; }
       };
-      off = await port.subscribe(parentRun, () => { void checkDone(); });
-      if (done || this.stopped.signal.aborted) { off(); return; }
-      this.observers.add(cleanup);
-      this.ports.onProgress?.();
+      try {
+        off = await port.subscribe(parentRun, kind => {
+          if (done) return;
+          if (kind === "delta") this.ports.onProgress?.();
+          else void check();
+        });
+      } catch (error) { cleanup(); throw error; }
+      if (done) { off(); return; }
+      // A fast command may have finished between dispatch and subscribe.
+      await check();
     }).catch(() => undefined);
   }
   /** What may go on now among this person's works, taken up once each (the runtime asks again only after a round). */
@@ -196,9 +271,7 @@ export class AssistantContinuations {
   async takeUp(work: StoredWork): Promise<AgentContinuationStartAnswer | undefined> {
     const view = await this.view(work), next = view?.continuation;
     if (!view?.wait || !next || next.state !== "eligible" || !next.auto) return undefined;
-    // The Host asking itself: `startFor` finds the work by project and session and never reads `owner`, which names a plugin's
-    // installation only on a runtime's own ask.
-    return this.startFor({ runtime_id: RUNTIME, project_id: owner(work), session_id: work.session_id!, owner: { plugin_id: "", install_id: "" },
+    return this.startFor({ runtime_id: RUNTIME, project_id: owner(work), session_id: work.session_id!, owner: ASSISTANT_OWNER,
       request_key: next.request_key, wait_id: view.wait.wait_id, taskboard_id: next.taskboard_id, node_id: next.node_id });
   }
 
@@ -277,7 +350,7 @@ export class AssistantContinuations {
     this.enter(work.work_id);
     entered = true;
     try {
-      const started = await this.ports.start(live, view.wait.reason, current, session.latest_run?.ref);
+      const started = await this.ports.start(live, view.wait, current, session.latest_run?.ref);
       const runId = (started as { run_id?: unknown } | undefined)?.run_id;
       return typeof runId === "string" ? { run: { run_id: runId, session_id: request.session_id } } : later("assistant.not_started");
     } catch (error) {

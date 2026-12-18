@@ -92,8 +92,18 @@ test("the chooser opens on the project last opened, shows its brief, and Enter g
   if (!chooser) return;
   const { evaluate, waitFor, navigate, press, view, open, settled, projectId, others, homeDirectory } = chooser;
   await view(1440);
+  await chooser.command("Network.enable", {}, chooser.sessionId);
+  const reads: string[] = [];
+  const routes = ["/api/assistant/surface-kinds", "/api/assistant/executors"];
+  t.after(chooser.on("Network.requestWillBeSent", ({ request }) => {
+    const { pathname } = new URL((request as { url: string }).url);
+    if (routes.some(route => pathname.endsWith(route))) reads.push(pathname);
+  }));
   await open("/");
   await waitFor("document.querySelectorAll('.chooser-dir [role=option]').length === 5");
+  await waitFor(`${JSON.stringify(routes)}.every(route => performance.getEntriesByType("resource").some(entry => new URL(entry.name).pathname.endsWith(route)))`);
+  assert.deepEqual(reads.sort(), routes.map(route => "/projects/" + encodeURIComponent(projectId) + route).sort(),
+    "the first assistant reads use the selected project exactly once, including canceled attempts");
   // Personal space first, then by when each was opened; the one never opened (the seeded order's last) comes after the rest.
   assert.deepEqual(await evaluate<string[]>(rowIds), ["personal", projectId, others[0], others[1], others[2]]);
   assert.equal(await evaluate(selected), projectId);

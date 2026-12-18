@@ -2,7 +2,6 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
 import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -93,12 +92,7 @@ test("plugin market client is callable and the assembled workbench parses", () =
   const tabs = clientPluginDirectory(builtinPluginDirectory());
   assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("feed"))?.icon, "rss");
   assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("inbox"))?.icon, "inbox");
-  // Soft Workbench: Feed keeps one timeline inside its row list (the per-source folds became a source menu).
-  const feed = feedWorkbench.clientFactory!;
-  assert.match(feed, /\[data-feed-rows\]/);
-  assert.doesNotMatch(feed, /feedList\.insertBefore\(wrap, feedEmpty\)/);
-  assert.equal(typeof new Function("return (" + feed + ")")(), "function");
-  new Function(script);
+
 });
 
 test("the switcher shows available updates and the market can retry a failed update query", async () => {

@@ -33,6 +33,7 @@ import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-con
 import { KNOWLEDGE_PERMISSIONS, KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SESSIONS_PERMISSIONS, SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
 import { ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
+import { SURFACES_PROVIDER_ID, surfaceCompositionActions } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SKILLS_PROVIDER_ID, SKILLS_PERMISSIONS, skillAuthoringActions, skillImportActions, skillWorkshopActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { APPEARANCE_PROVIDER_ID, APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLUGIN_DATA_EXPORT_PERMISSION, PLUGIN_DATA_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -70,6 +71,8 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [SKILLS_PROVIDER_ID, [...new Set([...SKILLS_PERMISSIONS, ...asks(Object.values(skillWorkshopActions))])]],
     // The AI kit and the Host's own reporters it gathers: the person's to read (specs/capability-pack/contract-design.md §4.7).
     [KIT_PROVIDER_ID, [KIT_READ_PERMISSION]],
+    // What a surface can be composed from reads the person's own Skill catalog (62-3).
+    [SURFACES_PROVIDER_ID, asks(Object.values(surfaceCompositionActions))],
     // The mainline service asks the providers again as the person; a command's own action is still authorized on its own.
     [MAINLINE_PROVIDER_ID, [MAINLINE_READ_PERMISSION, MAINLINE_CONTROL_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_ARRANGE_PERMISSION]],
     // Requirements and acceptance: the person reads, writes what is asked, and is the only one who accepts or returns.

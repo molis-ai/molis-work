@@ -1,5 +1,5 @@
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
-import type { ComposerDelivery, ComposerFileFact, ComposerMention, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerAttachmentState, ComposerCommonOptions, ComposerDelivery, ComposerFileFact, ComposerMention, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
@@ -38,7 +38,8 @@ export interface ComposerSnapshot {
   /** The command chip, without its function: its × comes back as `composer-act` `chip`. */
   chip: { name: string; source: string; remove: { label: string }; prompt?: { label: string; text: string } } | null;
   mentions: boolean;
-  attachments: { accept?: string; pictures?: { label: string; open: string; close: string } } | null;
+  newDraftOnSend?: ComposerCommonOptions["newDraftOnSend"];
+  attachments: { accept?: string; release?: boolean; pictures?: { label: string; open: string; close: string } } | null;
   sources: boolean;
   /** The page's own object; its owner is always the frame's plugin, whatever the page says. */
   near: ActionSubject | null;
@@ -47,7 +48,8 @@ export interface ComposerSnapshot {
   /** The page's line above the box, without its function: its button is pressed with `composer-act` `notice`. */
   notice: { text: string; tone: "readonly" | "info"; icon?: string; action: { label: string } | null; also?: { label: string } | null } | null;
   submitKeys: boolean;
-  draft: boolean;
+  /** false has no draft, true uses composer ordering, owner orders its own writes. */
+  draft: boolean | "owner";
   running: boolean;
   hold: string | null;
 }
@@ -67,7 +69,7 @@ export type ComposerCalls = {
   stop: [undefined, undefined];
   pause: [undefined, undefined];
   mentions: [string, ComposerMention[]];
-  upload: [File, { state: "attached"; ref: string; title: string } | { state: "failed"; reason: string }];
+  upload: [File, ComposerAttachmentState];
 };
 export type ComposerOp = keyof ComposerCalls;
 
@@ -112,7 +114,7 @@ export type ComposerDown =
   | { type: "composer-call"; id: number; call: number; op: ComposerOp; arg?: unknown }
   | { type: "composer-abort"; id: number; call: number }
   /** A control changed, a command chosen, (`receiver`) another of the page's receivers picked in 「发给」 by the id the page gave, (`notice`) the button of the line above the box, or (`chip`) the command chip's ×. */
-  | { type: "composer-act"; id: number; act: "control" | "command" | "receiver" | "notice" | "chip"; key: string; value?: string }
+  | { type: "composer-act"; id: number; act: "control" | "command" | "receiver" | "notice" | "chip" | "release"; key: string; value?: string }
   | { type: "composer-text"; id: number; text: string }
   | { type: "composer-materials"; id: number; materials: ComposerMaterial[]; files?: ComposerFileFact[] }
   /** How wide and where the bar's input stands, so the page's conversation column aligns with it (`--mw-bar-column` / `--mw-bar-left`), and how far it has grown over the page's foot, so what stands there is lifted clear (`--mw-bar-over`). */

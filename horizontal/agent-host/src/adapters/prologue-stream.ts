@@ -1,3 +1,4 @@
+import { answeredWords } from "./prologue-questions.js";
 import { roundMaterialReads } from "./prologue-material-reads.js";
 import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -39,7 +40,8 @@ export type PrologueControlState = AgentControlState;
 
 /** The event shapes this projection reads. Anything else is left alone. */
 export type PrologueEvent =
-  | { type: "prompt"; role: "system" | "user"; text: string; steerId?: string; source?: "person" | "app" | "peer"; acceptedAtMs?: number; injection?: import("@prologue/sdk").ExactRef<"envelope">; carried?: Extract<ModelEvent, { type: "prompt" }>["carried"]; notice?: AgentTurnView["notice"] }
+  | Extract<ModelEvent, { type: "skill-invoked" }>
+  | { type: "prompt"; role: "system" | "user"; text: string; steerId?: string; source?: "person" | "app" | "peer"; acceptedAtMs?: number; injection?: import("@prologue/sdk").ExactRef<"envelope">; carried?: Extract<ModelEvent, { type: "prompt" }>["carried"]; notice?: AgentTurnView["notice"]; reportedChild?: string; selfUpdate?: true }
   | { type: "text-delta"; text: string }
   | { type: "reasoning-delta"; text: string }
   | { type: "tool-call"; call: { id: string; name: string; input?: Record<string, unknown> } }
@@ -50,7 +52,8 @@ export type PrologueEvent =
   | { type: "usage-recorded"; callId: string; receipt: PrologueUsageReceipt }
   | { type: "compaction-usage-recorded"; callId: string; receipt: PrologueUsageReceipt }
   | { type: "compaction-skipped"; usageRecorded?: boolean }
-  | { type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" }
+  | { type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" }
+  | { type: "objective-checked"; status: "met" | "continue" | "park" | "stalled" }
   | { type: "history-projected"; sourceRun: { kind: "run"; id: string; revision: number }; omitted: number; reason: "unattributed-opening" }
   | { type: "compaction-started" }
   | { type: "compacted"; replaced?: number; usageRecorded?: boolean }
@@ -130,8 +133,6 @@ export interface PrologueStreamState {
   model_failure?: ModelProviderCheckReason;
   error_code?: string;
   material_reads?: ReturnType<typeof roundMaterialReads>;
-  /** The Host held the ending as only a promise, continued it once, and the round still called nothing. */
-  ended_without_acting?: true;
   /** Approvals the Run is stopped on. The bridge mirrors these to the Host queue. */
   awaiting_approval: PrologueApprovalWaiting[];
   /** The ledger events its supplements' receipts are projected from (prologue-inputs.ts). */
@@ -157,9 +158,10 @@ export interface PrologueStreamState {
   turn_changes: AgentTurnChanges[];
   /** What the round suggested, each as its own suggest tool recorded it in its result (never the model's account of it). */
   offers: AgentRunOffer[];
-  /** The catalog reads still under way, by call id, and the Skill bodies the round's reads returned (the catalog's own answers). */
-  skill_read_calls: Map<string, { capability: string; handles: readonly (string | undefined)[] }>;
+  /** The catalog reads still under way, by ledger sequence, and the Skill bodies the round's reads returned (the catalog's own answers). */
+  skill_read_calls: Map<number, { capability: string; handles: readonly (string | undefined)[] }>;
   skill_read_pages?: SkillReadPages;
+  methods?: AgentFrozenStart["skills"];
   skill_reads: AgentRunSkillRead[];
   /** While the Run sleeps on its own: when it wakes. */
   sleeping_until?: string;
@@ -227,7 +229,8 @@ function target(input: Record<string, unknown> | undefined): string {
   return "";
 }
 
-const REASONING_LIMIT = 16_384;
+/** L5-16 bounds diagnostic previews in the activity log. */
+export const ACTIVITY_PREVIEW_CHARS = 16_384;
 
 /** Reasoning ends when anything else begins: text, a tool call, a prompt, a stop. */
 function closeReasoning(state: PrologueStreamState): void {
@@ -327,6 +330,7 @@ export interface RoundDesk {
 export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: AgentFrozenStart): PrologueStreamState {
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
+  state.methods = frozen?.skills;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
@@ -381,28 +385,53 @@ function applyCommandProgress(state: PrologueStreamState, event: PrologueEvent):
 
 function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-call" }>, at: string | null): boolean {
   const call = event.call;
+  // This is a new ledger event. A provider may reuse a call id, even for a simultaneous attempt.
+  // The transport handles duplicate frames by sequence, not by call id.
   if (state.tool_previews) state.tool_previews = state.tool_previews.filter(item => item.call_id !== call.id);
   closeStreaming(state);
   if (call.name === SUBMIT_RESULT_TOOL) state.submission = { call_id: call.id, input: call.input, accepted: false };
   const named = call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
-  state.material_reads?.start(call.id, call.name, call.input);
+  const sequence = state.next_sequence++;
+  state.material_reads?.start(sequence, call.name, call.input);
   const capability = skillReadCapability(call.name, call.input);
-  if (capability) state.skill_read_calls.set(call.id, { capability, handles: skillReadHandles(call.name, call.input) });
+  if (capability) state.skill_read_calls.set(sequence, { capability, handles: skillReadHandles(call.name, call.input) });
   state.activity.push({
     call_id: call.id,
     name: call.name,
     target: named,
+    ...(call.input?.capability_id === named && typeof call.input?.provider_id === "string" && { provider_id: call.input.provider_id }),
     ...(desktopCall(state, call.name, call.input) ? { surface: "desktop" as const } : {}),
     state: "started",
     summary: call.name,
     at,
-    sequence: state.next_sequence++,
+    sequence,
   });
   return true;
 }
 
+/** The SDK emits this once an invocation returns. It can precede or follow the
+ * tool result. Never infer an invocation, its identity or its status from text. */
+function noteSkill(state: PrologueStreamState, event: Extract<ModelEvent, { type: "skill-invoked" }>, at: string | null): boolean {
+  const { skillRef: { id, revision }, mode, source, status, callId } = event;
+  let prior: AgentToolActivity | undefined;
+  for (let i = state.activity.length - 1; i >= 0; i--) {
+    const step = state.activity[i]!;
+    if (step.call_id === callId && (step.name === "invoke-skill" || step.skill)) { prior = step; break; }
+  }
+  if (prior?.skill) return false;
+  const method = state.methods?.find(item => item.runtime_ref?.id === id && item.runtime_ref.revision === revision);
+  const skill = { id, revision, mode, source, status, ...(method ? { name: method.name } : {}) };
+  const result = status === "failed" ? "failed" as const : "completed" as const;
+  if (prior) replaceActivity(state.activity, prior, { skill, ...(prior.state === "started" || prior.state === "completed" ? { state: result } : {}) });
+  else state.activity.push({ call_id: callId, name: "skill", target: "", state: result, summary: "", at, sequence: state.next_sequence++, skill });
+  return true;
+}
+
 function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent, { type: "tool-result" }>, at: string | null): boolean {
-  const index = state.activity.findIndex(entry => entry.call_id === event.callId && entry.state === "started");
+  // The SDK emits parallel tool results in call order. Match their tool as
+  // well as their id. The corresponding reads are held by ledger sequence.
+  const index = state.activity.findIndex(entry => entry.call_id === event.callId && entry.name === event.name
+    && (entry.state === "started" || (entry.skill && entry.output === undefined)));
   if (index < 0) return false;
   if (state.command_preview?.call_id === event.callId) delete state.command_preview;
   const prior = state.activity[index]!;
@@ -411,31 +440,35 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const listed = event.name === "surface-list" && rememberDesktopSurfaces(state, event.text);
   if (event.name === "surface-observe" && prior.surface === "desktop") rememberDesktopObservation(state, event.text);
   if (event.name.startsWith(SUGGEST_TOOL_PREFIX) && event.outcome === "returned") rememberOffer(state, event.text);
-  const skill = state.skill_read_calls.get(event.callId);
-  if (skill) {
-    state.skill_read_calls.delete(event.callId);
+  const { sequence } = prior;
+  const skill = sequence === undefined ? undefined : state.skill_read_calls.get(sequence);
+  if (skill && sequence !== undefined) {
+    state.skill_read_calls.delete(sequence);
     if (event.outcome === "returned" && !event.errorCode) {
       const next = [...state.skill_reads];
       rememberSkillReads(next, skill.capability, event.callId, event.text, skill.handles, state.skill_read_pages);
       if (next.length !== state.skill_reads.length) state.skill_reads = next;
     }
   }
-  const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
+  const materialId = sequence === undefined ? undefined : state.material_reads?.finish(sequence, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
+  const answers = event.name === "ask-user" && event.outcome === "returned" && !event.errorCode ? answeredWords(event.text) : undefined;
+  const output = event.text.slice(0, ACTIVITY_PREVIEW_CHARS);
   state.activity[index] = {
     ...prior,
     ...(materialId ? { read_material_id: materialId } : {}),
     ...failure,
     state: event.errorCode === "EFFECT_RECONCILE_REQUIRED"
       ? "unknown"
-      : event.outcome === "failed"
+      : event.outcome === "failed" || prior.skill?.status === "failed"
         ? "failed"
-        : event.outcome === "returned"
+        : event.outcome === "returned" || (prior.skill?.status === "succeeded" && !event.errorCode)
           ? "completed"
           : "unknown",
     summary: event.errorCode ? `${event.name} · ${event.errorCode}` : event.name,
-    output: event.text.slice(0, 16_384),
-    output_truncated: event.text.length > 16_384,
+    ...(answers ? { answers } : {}),
+    output,
+    output_truncated: output.length < event.text.length,
     at,
     ...(listed ? { surface: "desktop" as const } : {}),
   };
@@ -449,7 +482,7 @@ const PERSON_DECLINED = "EFFECT_NOT_AUTHORIZED: This effect is denied;";
 
 /**
  * The structured failure of a tool result as the runtime reports it: its own code and, for a declined effect, so. A refusal the Host
- * raised is recorded by the Host under the call id when it refuses (`tool_refusal_codes`) and put on the step by `applyToolFailures`;
+ * raised is recorded by the Host under the call id when it refuses (`tool_refusals`) and put on the step by `applyToolFailures`;
  * its words crossing the runtime are never read back for it (decision 90).
  */
 function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick<AgentToolActivity, "error_code" | "ended_by"> {
@@ -459,21 +492,24 @@ function failureOf(event: Extract<PrologueEvent, { type: "tool-result" }>): Pick
 }
 
 /** What the Host recorded about its own refusals of this run's calls, by SDK call id. */
-export interface ToolFailureRecords {
-  /** The permission label of a Host refusal (or an SDK decline); null is an input/tool mismatch with none. */
-  reasons: Record<string, AgentToolActivity["failure_reason"] | null>;
-  /** The platform or owner code the Host refused with, stored when it refused. */
-  codes: Record<string, string>;
-}
+export type ToolFailureRecords = Record<string, {
+  /** A null reason means an input/tool mismatch with no permission label. */
+  reason?: AgentToolActivity["failure_reason"] | null;
+  code?: string;
+  kind?: AgentToolActivity["error_kind"];
+}>;
 
-/** Put the Host's recorded refusals on the failed steps they belong to (one step per call id; an ambiguous id is left alone). */
+/** Put each refusal on its unique failed call. Duplicate ids do not attest which event was refused. */
 export function applyToolFailures(activity: AgentToolActivity[], records: ToolFailureRecords): void {
-  for (const item of [...activity]) {
-    if (item.state !== "failed" || activity.filter(other => other.call_id === item.call_id).length !== 1) continue;
-    const coded = Object.hasOwn(records.codes, item.call_id), reasoned = Object.hasOwn(records.reasons, item.call_id);
-    if (!coded && !reasoned) continue;
-    const { failure_reason: _reason, ...rest } = item, reason = reasoned ? records.reasons[item.call_id] : item.failure_reason;
-    activity[activity.indexOf(item)] = { ...rest, ...(coded ? { error_code: records.codes[item.call_id]! } : {}), ...(reason ? { failure_reason: reason } : {}) };
+  const slots = new Map<string, number | null>();
+  activity.forEach(({ call_id }, index) => {
+    if (Object.hasOwn(records, call_id)) slots.set(call_id, slots.has(call_id) ? null : index);
+  });
+  for (const [id, index] of slots) {
+    if (index === null || activity[index]!.state !== "failed") continue;
+    const { failure_reason, ...rest } = activity[index]!;
+    const { reason = failure_reason, code, kind } = records[id]!;
+    activity[index] = { ...rest, ...(code && { error_code: code }), ...(kind && { error_kind: kind }), ...(reason && { failure_reason: reason }) };
   }
 }
 
@@ -501,15 +537,6 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
     const sequence = state.next_sequence++;
     state.activity.push({ call_id: `model-continue-${sequence}`, name: "continue-writing", target: "回答",
       state: "completed", summary: "回答写到单次输出上限，已让模型从断开处接着写", at, sequence });
-    return true;
-  }
-  if (event.reason === "stop-held") {
-    // The round said what it would do and did nothing: the Host let it continue, once. Shown, not hidden.
-    closeStreaming(state);
-    const sequence = state.next_sequence++;
-    state.activity.push({ call_id: `model-held-${sequence}`, name: "auto-continue", target: "上一段只说了要做什么，没有实际执行",
-      state: "completed", summary: "这一轮只说明了接下来要做什么、没有调用工具，已让它接着实际去做（每轮最多一次）", at, sequence });
-    state.phase = "running";
     return true;
   }
   if (event.reason !== "tool-not-declared") return false;
@@ -610,15 +637,19 @@ const ENDS_RETRY_WAIT = new Set(["text-delta", "reasoning-delta", "tool-call", "
 
 type Handler = (state: PrologueStreamState, event: PrologueEvent, at: string | null, readCall?: ApprovalCallReader) => boolean;
 
+const childCallId = (id: string) => `subagent-${id}`;
+
 function applyPrompt(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
   const prompt = event as Extract<PrologueEvent, { type: "prompt" }>;
   if (prompt.text === "" && !(prompt.source === "peer" && prompt.notice)) return false;
   closeStreaming(state);
+  const report = prompt.source === "peer" && prompt.reportedChild && childCallId(prompt.reportedChild);
   state.turns.push({
+    ...(report && state.activity.some(item => item.name === "subagent" && item.call_id === report) ? { report_for: report } : {}),
     turn_id: `${prompt.role}-${state.turns.length + 1}`,
     kind: prompt.role === "system" ? "system" : prompt.source === "app" || prompt.source === "peer" ? "notice" : "user",
     text: prompt.text,
-    ...(prompt.source === "peer" && !prompt.text && prompt.notice ? { notice: prompt.notice } : {}),
+    ...(prompt.source === "peer" && !prompt.text && prompt.notice ? { notice: prompt.notice, ...(prompt.selfUpdate ? { self_update: true as const } : {}) } : {}),
     at,
     sequence: state.next_sequence++,
     ...steerOf(prompt.role, prompt.steerId),
@@ -637,7 +668,7 @@ function applyReasoningDelta(state: PrologueStreamState, event: PrologueEvent, a
     state.reasoning_index = index;
   }
   const entry = state.activity[index]!, text = (entry.output ?? "") + delta.text;
-  state.activity[index] = { ...entry, output: text.slice(0, REASONING_LIMIT), output_truncated: text.length > REASONING_LIMIT, at };
+  state.activity[index] = { ...entry, output: text.slice(0, ACTIVITY_PREVIEW_CHARS), output_truncated: text.length > ACTIVITY_PREVIEW_CHARS, at };
   return true;
 }
 
@@ -777,10 +808,11 @@ function applyUnknown(state: PrologueStreamState): boolean {
  */
 function applySubagent(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
   const child = event as Extract<ModelEvent, { type: "subagent-started" | "subagent-ended" }>;
-  const call_id = `subagent-${child.ref.id}`, step = state.activity.find(item => item.call_id === call_id);
+  const call_id = childCallId(child.ref.id), step = state.activity.find(item => item.name === "subagent" && item.call_id === call_id);
   if (child.type === "subagent-started") {
     if (step) return false;
-    state.activity.push({ call_id, name: "subagent", target: child.character ?? "", state: "started", summary: "", at, sequence: state.next_sequence++ });
+    state.activity.push({ call_id, name: "subagent", target: child.character ?? "", child_run: { session_id: child.session.id, run_id: child.run.id },
+      state: "started", summary: "", at, sequence: state.next_sequence++ });
     return true;
   }
   if (step?.state !== "started") return false;
@@ -790,6 +822,7 @@ function applySubagent(state: PrologueStreamState, event: PrologueEvent, at: str
 
 /** Every event the stream reads, by type; anything else is an unknown frame. */
 const HANDLERS: Readonly<Record<string, Handler>> = {
+  "skill-invoked": (state, event, at) => noteSkill(state, event as Extract<ModelEvent, { type: "skill-invoked" }>, at),
   "tool-generation": applyToolGeneration,
   "command-progress": applyCommandProgress,
   "subagent-started": applySubagent,
@@ -810,6 +843,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   failed: applyFailed,
   cancelled: (state, _event, _at, readCall) => endRound(state, "cancelled", "Cancelled", readCall, "cancelled"),
   "model-response-repair": applyResponseRepair,
+  // The reply just given stands by itself: with its goal not reached, the model goes on in a new one.
+  "objective-checked": state => { if (state.streaming === "") return false; closeStreaming(state); return true; },
   "memory-recalled": applyMemoryRecalled,
   "memory-context": applyMemoryContext,
   "todo-changed": applyTodoChanged,
@@ -891,19 +926,15 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
   };
 }
 
-/** Clear one pending from the waiting list once it has been answered. */
-/**
- * What a question to the person reads as in the round: a questionnaire's own question (its first, and how many more),
- * else the text it asked with. The `why` of a questionnaire is the model's reason for asking — MiniMax-M3 writes it
- * about the person (“用户拒绝删除这条待办……”) — so it is not what the person reads as the question.
- */
+/** Keep the questions the person saw. A questionnaire's `why` is the model's reason for asking. */
 function askedOf(input: Record<string, unknown> | undefined): string | undefined {
-  const questions = Array.isArray(input?.questions) ? input!.questions as Array<{ prompt?: unknown }> : [];
-  const first = questions.find(item => typeof item?.prompt === "string" && item.prompt.trim());
-  if (first) return clip(`${String(first.prompt).trim()}${questions.length > 1 ? `（等 ${questions.length} 个问题）` : ""}`);
-  return typeof input?.why === "string" ? clip(input.why) : undefined;
+  const prompts = Array.isArray(input?.questions)
+    ? input.questions.flatMap(item => typeof item?.prompt === "string" && item.prompt.trim() ? [item.prompt] : [])
+    : [];
+  return prompts.join("\n") || (typeof input?.why === "string" ? input.why : undefined);
 }
 
+/** Clear one pending from the waiting list once it has been answered. */
 export function settleProloguePending(state: PrologueStreamState, pendingId: string): boolean {
   const before = state.awaiting_approval.length + state.awaiting_input.length;
   state.awaiting_approval = state.awaiting_approval

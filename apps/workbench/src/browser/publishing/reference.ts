@@ -1,6 +1,6 @@
 import type { FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PushReference, PushReferenceVersion } from "@molis-ai/molis-work-contracts/platform/push-publication";
-import { PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
+import { PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import type { PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, icon, renderButton, renderMenuItem, renderSkeleton, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";

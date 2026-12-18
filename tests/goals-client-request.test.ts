@@ -1,7 +1,9 @@
+import { GOALS_DECISION_ACTIONS } from "@molis-ai/molis-work-plugin-goals/page";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { goalEntryActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { pageRequest } from "./fixtures/page-request.js";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
@@ -27,7 +29,7 @@ const json = (status: number, body: unknown) => async () => new Response(JSON.st
 const unreachable = async (): Promise<Response> => { throw new TypeError("Failed to fetch"); };
 // The parts tests mount alone, bundled from src/browser by the Goals build (scripts/build-test-pieces.mjs), and the framed client itself.
 const goalsBundle = (name: string) => readFileSync(new URL(`../plugins/native/goals/dist/${name}-bundle.js`, import.meta.url), "utf8");
-const FRAMED_CLIENT = readFileSync(new URL("../plugins/native/goals/dist/goals-client.js", import.meta.url), "utf8");
+const FRAMED_CLIENT = pageClientScript("goals");
 const GOALS_LIFECYCLE_CLIENT_FACTORY_SCRIPT = goalsBundle("lifecycle"), GOALS_DOCUMENT_CLIENT_FACTORY_SCRIPT = goalsBundle("document");
 // The scripts are page text: run them with the helper standing where the page publishes it.
 const factory = <T>(source: string, request: unknown, document: unknown = undefined): (host: object) => T =>
@@ -97,7 +99,10 @@ test("PG094-09: a Goal document read shows the Host’s refusal, and an unreacha
       querySelector: () => null, prepend() {}, replaceChildren() {},
     };
     const client = factory<{ loadGoalDocument(id: string): Promise<boolean | null> }>(GOALS_DOCUMENT_CLIENT_FACTORY_SCRIPT, request, fakeDocument)({
-      documentPane: pane, documentCollection: "current", route: (path: string) => path, translate: (text: string) => text,
+      documentPane: pane, documentCollection: "current",
+      readGoalView(input: Record<string, string>, signal: AbortSignal) {
+        return request("/api/stage/" + builtinPluginUuid("goals") + "?" + new URLSearchParams(input), { signal });
+      },
       beforeReplace() {}, afterReplace() {}, isAbortError: (error: { name?: string }) => error?.name === "AbortError",
       showError: (fallback: string, error: unknown) => errors.push(request.text(error, fallback)),
     });
@@ -112,7 +117,7 @@ test("PG094-09: a Goal document read shows the Host’s refusal, and an unreacha
   assert.deepEqual(missing.busy, [true, false]);
   assert.deepEqual(gone.splice(0), [{ type: "molis-work:record-gone", detail: { plugin: builtinPluginUuid("goals"), itemId: "GONE" } }], "07-1 S3: the missing Goal's tab is told it is gone");
   const [read] = missing.sent;
-  assert.equal(read!.url, ORIGIN + "/api/goals/GONE/document?view=current");
+  assert.equal(read!.url, ORIGIN + "/api/stage/" + builtinPluginUuid("goals") + "?route_kind=document&view=current&goal_id=GONE");
   assert.equal(read!.method, "GET");
   assert.equal(read!.cache, "no-store");
   assert.equal(read!.headers["x-molis-work-page-session"], undefined);
@@ -128,7 +133,7 @@ test("PG094-09: a Goal document read shows the Host’s refusal, and an unreacha
   assert.deepEqual(gone.splice(0), [], "a 404 without Goals' not-found code does not say the Goal is gone");
 
   // A newer read cancels the older one, which ends quietly.
-  const held: Answer = (sent) => sent.url.includes("/OLD/")
+  const held: Answer = (sent) => new URL(sent.url).searchParams.get("goal_id") === "OLD"
     ? new Promise((_resolve, reject) => sent.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))
     : json(404, { error: "找不到这个 Goal: NEW" })();
   const superseded = await run(held, ["OLD", "NEW"]);
@@ -138,8 +143,7 @@ test("PG094-09: a Goal document read shows the Host’s refusal, and an unreacha
 });
 
 test("PCL-10: the framed client asks the platform to record the two protected Goals decisions by their contract descriptors", () => {
-  // The framed client bundle does not carry the contract, so src/browser/decision-actions.ts keeps a copy; it must stay the contract's.
-  for (const action of [goalEntryActions.decide, goalEntryActions.treeDecide]) {
-    assert.ok(FRAMED_CLIENT.includes(`capability_id:${JSON.stringify(action.capability_id)}`), action.capability_id + " is sent as the contract names it");
+  for (const key of ["decide", "treeDecide"] as const) {
+    assert.deepEqual(GOALS_DECISION_ACTIONS[key], { capability_id: goalEntryActions[key].capability_id, provider_id: builtinPluginUuid("goals") });
   }
 });

@@ -16,7 +16,7 @@ import {
   readRecords,
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
-import { observationBlock } from "./fixtures/observation-block.js";
+import { observationBlock, holdCount } from "./fixtures/observation-block.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -314,7 +314,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
   fx.layer.clearProject("p2");
   assert.equal(readRecords(fx.db()).length, 0);
   assert.equal((fx.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n, 0);
-  assert.equal((fx.db().prepare("SELECT COUNT(*) AS n FROM evaluation_holds WHERE project_id = 'p2'").get() as { n: number }).n, 0);
+  assert.equal(holdCount(fx.db(), "project_id = 'p2'"), 0);
 });
 
 test("F-horiz-runtime-22: holds.put and holds.release honor beforeEffect and revocation before mutating evaluation_holds", async t => {
@@ -347,18 +347,18 @@ test("F-horiz-runtime-22: holds.put and holds.release honor beforeEffect and rev
   revoked = true;
   release.resolve();
   await assert.rejects(putPending, /hold put revoked/);
-  assert.equal((fx.db().prepare("SELECT COUNT(*) AS n FROM evaluation_holds").get() as { n: number }).n, 0);
+  assert.equal(holdCount(fx.db()), 0);
 
   gate = false;
   await fx.service.invoke(person(), observationActions.holdsPut, {
     hold_id: "hold-kept", sample_id: "sample-kept", project_id: "p1", record_ids: [rec.record_id], expires_at: null,
   });
-  assert.equal((fx.db().prepare("SELECT COUNT(*) AS n FROM evaluation_holds").get() as { n: number }).n, 1);
+  assert.equal(holdCount(fx.db()), 1);
 
   const ac = new AbortController();
   ac.abort();
   await assert.rejects(
     fx.service.invoke(person({ signal: ac.signal }), observationActions.holdsRelease, { hold_id: "hold-kept" }), { name: "AbortError" },
   );
-  assert.equal((fx.db().prepare("SELECT COUNT(*) AS n FROM evaluation_holds WHERE hold_id = 'hold-kept'").get() as { n: number }).n, 1);
+  assert.equal(holdCount(fx.db(), "hold_id = 'hold-kept'"), 1);
 });

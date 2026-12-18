@@ -50,6 +50,10 @@ export interface AgentBoardTask {
   readonly after?: readonly string[];
   readonly holder?: AgentBoardHolder;
   readonly attempt?: AgentBoardAttempt;
+  /** A child handed an unfinished step back to this session. Its own record
+   * stays reachable while its authority still identifies this generation.
+   * This is not a current attempt and does not make the child the holder. */
+  readonly returned_by?: { readonly subagent_id: string; readonly session_id: string };
   /** Where it was handed from: a task on another conversation's board. */
   readonly handed_from?: { readonly session_id: string; readonly task_id: string };
   readonly started_at_ms?: number;

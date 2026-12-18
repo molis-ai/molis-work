@@ -1,6 +1,6 @@
 import type { ReadMaterial } from "./assistant-external-sessions.js";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import type { ActionSubject, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantMaterial, AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -120,10 +120,12 @@ export function checkHeldImages(materials: readonly AssistantMaterial[], holds: 
 export async function readPickedPiece(actions: { invoke(definition: { capability_id: string; provider_id: string }, input: unknown): Promise<unknown> },
   views: readonly ActionView[], material: AssistantMaterial & { reference: { subject: ActionSubject } }): Promise<ReadMaterial> {
   const reader = views.find(view => view.capability_id === knowledgeActions.read.capability_id && view.provider.provider_id === KNOWLEDGE_PROVIDER_ID && view.availability.available);
-  if (!reader) throw assistantErrors.unsupported("Cannot read selected project material", { key: "workbench.assistant.error.project-material", args: { title: material.title } });
+  const words = { key: "workbench.assistant.error.project-material", args: { title: material.title } };
+  if (!reader) throw assistantErrors.unsupported("Project knowledge is unavailable", words);
+  // The knowledge service owns the page size. PMAT-42 supplies its ref and offset for the remaining text.
   const read = await actions.invoke({ capability_id: reader.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID },
-    { subject: material.reference.subject, max_chars: 12_000 }).catch(() => {
-    throw assistantErrors.invalid("Cannot read selected project material", { key: "workbench.assistant.error.project-material", args: { title: material.title } });
+    { subject: material.reference.subject }).catch((error: unknown) => {
+    throw assistantErrors.invalid("The selected knowledge source could not be read", words, { source_code: error instanceof ActionError ? error.code : undefined });
   }) as KnowledgeReadResponse;
   return { ...material, title: read.title || material.title, object: { kind: read.subject.kind, id: read.subject.id, version: read.revision, title: read.title || material.title },
     reading: { source: "project-knowledge", subject: read.ref ?? read.subject, remaining: read.remaining, excerpt: read.owner_truncated || read.remaining > 0,

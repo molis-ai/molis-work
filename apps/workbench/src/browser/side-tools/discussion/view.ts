@@ -48,9 +48,11 @@ export function createView(
   const totalUnreadCount = () =>
     Object.values(state.unread || {}).reduce<number>((sum, val) => sum + (typeof val === "number" ? val : val ? 1 : 0), 0);
 
+  // An open column may have put this discussion away to make room for another block.
+  const visibleInSide = () => Boolean(state.dockedRight && document.querySelector<HTMLElement>("[data-discussion-dock]")?.checkVisibility({ visibilityProperty: true }));
   const emitState = () => {
     const unreadCount = totalUnreadCount();
-    const visibleAnywhere = state.bottomActive || (state.dockedRight && document.body?.dataset.sideOpen === "true");
+    const visibleAnywhere = state.bottomActive || visibleInSide();
     document.dispatchEvent(
       new CustomEvent("molis:discussion-state", {
         detail: {
@@ -244,14 +246,14 @@ export function createView(
       bridgeFor(dockContainer)?.update(
         state.room?.id || "",
         dockScroll,
-        Boolean(state.room && !dockContainer.closest("[hidden]") && document.body?.dataset.sideOpen === "true"),
+        Boolean(state.room && visibleInSide()),
       );
     }
     syncPrimaryYield();
     emitState();
   };
 
-  return { paintAll, paintTopics, emitState, setError, syncPrimaryYield, activeTitle, totalUnreadCount, anyBridge };
+  return { paintAll, paintTopics, visibleInSide, emitState, setError, syncPrimaryYield, activeTitle, totalUnreadCount, anyBridge };
 }
 
 export type DiscussionView = ReturnType<typeof createView>;

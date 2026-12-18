@@ -1,7 +1,7 @@
 import { assistantFailure } from "./assistant-error.js";
 import { ACTION_ERROR_TEXT_KEYS, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
 
@@ -26,7 +26,8 @@ export const reportedTask = ({ title, outcome, origin }: Pick<import("./assistan
  */
 export function savedFailure(error: unknown): AssistantWords {
   const failure = assistantFailure(error), { text_key } = failure;
-  const own = text_key !== undefined && (isSharedRefusalTextKey(text_key) || !refusingActivation(error) && isPlatformTextKey(text_key));
+  const own = text_key !== undefined && (isSharedRefusalTextKey(text_key)
+    || !isPluginRaised(error) && !isPluginRaised(failure) && !refusingActivation(error) && !refusingActivation(failure) && isPlatformTextKey(text_key));
   return own ? { owner: "workbench", key: failure.text_key!, ...(failure.text_args ? { args: textArgs(failure.text_args) } : {}) }
     : { owner: "workbench", key: ACTION_ERROR_TEXT_KEYS[actionErrorKind(failure)] };
 }

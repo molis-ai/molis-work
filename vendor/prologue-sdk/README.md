@@ -1,6 +1,14 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `de052c46ae`（2026-12-17，并发读取、快照截断保护与交接核对）
+## 当前包 · 官方 main `5e258a0b0d`（2026-12-18，流式用量只增不减）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,990,213 字节**，SHA-256 为 `62c691b1cbcea4ebe7481e3a6c0ae7ff3b960b8dea1565ccf4d3e67102b183e7`。官方提交为 `5e258a0b0dc3bd9f03cfb0989bf3982b10e29457`，树为 `2cfdac060798cf753e79e66c8e805d6e504f40ad`。用户于 2026-12-18 批准改 SDK 并换包（63-2a 用 MiniMax 真实模型评测时发现）。相对 `de052c46ae` 多一个首父提交 [#260](https://github.com/molis-ai/molis-prologue/pull/260)：
+
+- 同一次调用的用量报数是累计的，只增不减。后一帧报得更小时，保留先前已报的数。MiniMax 等 Anthropic 兼容服务在收尾帧写 `input_tokens: 0`，原来会抹掉开头报的输入，Agent 每次调用都记成 0 输入。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，三份逐字节一致。来源表累计记录 193 个 Prologue 提交。上一份 de052c46ae 包（1,989,975 字节）可按 Git blob `421c1bc60ca43b90dbffe6a9b73f32554aa906e0` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `de052c46ae`（2026-12-17，并发读取、快照截断保护与交接核对）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,989,975 字节**，SHA-256 为 `a43d0d7f31d9a4044a93f34cedcc43b66cfae04c7bdd59172d9343a96a63e5e0`。官方提交为 `de052c46ae8bff0d553120b00446616057857516`，树为 `c014c57784c8e63340f87e5a978451a8c0efa7fd`。用户于 2026-12-15 批准 [62-1A](../../specs/post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 的换包，12-16 确认交接决定 B。相对 Work main 采用的 `ba95126191` 多两个首父提交 [#258](https://github.com/molis-ai/molis-prologue/pull/258) 和 [#259](https://github.com/molis-ai/molis-prologue/pull/259)。
 

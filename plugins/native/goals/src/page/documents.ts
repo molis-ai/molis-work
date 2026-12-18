@@ -3,7 +3,9 @@ import { buildDecisionGroups, countGoalDecisions } from "../decision-groups.js";
 import type { GoalsDocumentView as WebGoalView } from "../document-view.js";
 import { buildGoalsNavigationItems } from "../navigation-model.js";
 import { partOfChildViews } from "../tree-presentation.js";
-import type { GoalsRendererFactories } from "./factories.js";
+import { createDocumentRenderer } from "../document-ui.js";
+import { createDialogsRenderer } from "../dialogs-ui.js";
+import { createFactorsRenderer } from "../factors-ui.js";
 import { createGoalsFragmentRenderer } from "./fragments.js";
 import { renderGoalInputsHtml } from "./inputs.js";
 import type { GoalsPagePorts } from "./ports.js";
@@ -12,11 +14,10 @@ import type { GoalsPageView } from "./view.js";
 
 /** A Goal's document, its fragments and dialogs, composed from the Goals owners' renderers. */
 export function createGoalsDocuments<TView extends GoalsPageView>(
-  ports: Pick<GoalsPagePorts<TView>, "readText" | "goalsL" | "formatDate" | "prefixLocalLinks" | "creatableKinds">
+  ports: Pick<GoalsPagePorts<TView>, "readText" | "formatDate" | "prefixLocalLinks" | "creatableKinds" | "eventReviewVersion">
     & { goals: ReturnType<typeof createGoalsRenderers<TView>> },
-  factories: GoalsRendererFactories,
 ) {
-  const { readText, goalsL, formatDate, prefixLocalLinks, goals, creatableKinds } = ports;
+  const { readText, formatDate, prefixLocalLinks, goals, creatableKinds } = ports;
   const {
     sectionHeading, renderFocusSectionDeck, renderGoalTreeProposalDecision, renderReference,
     renderStatus, renderVisibleGoalStatus, visibleGoalStatusIcon,
@@ -41,7 +42,7 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
   }
   const dataJson = (view: TView): string => JSON.stringify(clientData(view)).replaceAll("<", "\\u003c");
 
-  const goalsFactorsRenderer = factories.factors({ translate: goalsL, escapeHtml, icon, renderFocusSectionDeck });
+  const goalsFactorsRenderer = createFactorsRenderer({ translate: readText, escapeHtml, icon, renderFocusSectionDeck });
 
   function renderGoalFactors(item: WebGoalView, view: TView): string {
     return goalsFactorsRenderer(item, {
@@ -50,8 +51,9 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
     });
   }
 
-  const goalsDocumentRenderer = factories.document({
-    translate: goalsL, escapeHtml, icon, formatDate, renderVisibleGoalStatus, renderStatus, sectionHeading,
+  const goalsDocumentRenderer = createDocumentRenderer({
+    eventReviewVersion: ports.eventReviewVersion,
+    translate: readText, escapeHtml, icon, formatDate, renderVisibleGoalStatus, renderStatus, sectionHeading,
   });
 
   const { renderTrashGoalDocument } = goalsDocumentRenderer;
@@ -92,7 +94,7 @@ export function createGoalsDocuments<TView extends GoalsPageView>(
   });
 
   /** Event history content remains with the execution/records owner, not the route adapter. */
-  const goalsDialogsRenderer = factories.dialogs({ translate: goalsL, escapeHtml, icon });
+  const goalsDialogsRenderer = createDialogsRenderer({ translate: readText, escapeHtml, icon });
 
   const { renderGoalTrashDialog } = goalsDialogsRenderer;
 

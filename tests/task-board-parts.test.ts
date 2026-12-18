@@ -29,6 +29,16 @@ test("what the person opened or closed by hand wins over what the job is doing",
   assert.equal(job[1]!.children!.length, 5, "folding returns new lines and leaves the board's own");
 });
 
+test("a finished parent cannot hide an active descendant, or inherit a fold choice from Object", () => {
+  const lines = [line("toString", "done", { phase: true, children: [line("old", "done")] }),
+    line("constructor", "running", { phase: true, children: [line("a", "done"), line("b", "done"),
+      line("c", "done", { children: [line("decision", "waiting"), line("uncertain", "checking")] })] })];
+  assert.deepEqual(ids(fold(lines)), ["toString", "constructor", "a", "b", "c", "decision", "uncertain"]);
+  const closed = foldTaskLines(lines, { opened: { ["constructor"]: false }, finished: String, finishedLabel: "done",
+    collapsed: (one, children) => children.some(taskIsLive) ? { ...one, note: "check" } : one });
+  assert.deepEqual(closed.map(one => one.note), [undefined, "check"]);
+});
+
 test("a task that has not started is not a control, the open one is current, and names are text", () => {
   const html = renderTaskBoard({ label: "Tasks", lines: [line("<b>", "running", { current: true, worker: { icon: "edit", tone: "purple" }, note: "2 min" }), line("later", "queued")] });
   assert.match(html, /<button type="button" class="mw-task-line" aria-current="true"[^>]*data-task="&lt;b&gt;"/u);
@@ -67,4 +77,30 @@ test("91-2T a plugin that declares the task-board feature gets the rules its boa
   const sheet = pluginFrameServedStylesheet("feature-task-board")!;
   for (const name of [".mw-tasks", ".mw-task-line", ".mw-task-mark", ".mw-task-glance", ".mw-record-tabs", ".mw-record-path", ".mw-record-steps", ".mw-command-record"]) assert.ok(sheet.includes(name), name);
   assert.doesNotMatch(sheet, /#[0-9a-f]{3,8}\b/iu, "every colour is a token of the skin");
+});
+
+test("completed groups stay distinct when a task id itself ends in the completion suffix", () => {
+  const stage = (id: string) => line(id, "running", { children: [
+    ...[1, 2, 3].map(n => line(id + n, "done")), line(id + "current", "running"),
+  ] });
+  const plan = [stage("edit"), stage("edit+")];
+  const closed = fold(plan);
+  const visible = ids(closed);
+  assert.equal(new Set(visible).size, visible.length, "two stages and their completion rows must have four different targets");
+  const first = closed[0]!.children![0]!.id;
+  const reversed = fold([...plan].reverse(), { [first]: true });
+  assert.deepEqual(ids(reversed[1]!.children!), ["edit1", "edit2", "edit3", "editcurrent"]);
+  assert.equal(reversed[0]!.children![0]!.name, "done 3", "only the selected stage opens");
+});
+
+test("a record stays visible when the last job finishes, until the person closes its stage", () => {
+  const source = [line("read", "done", { phase: true, children: [
+    line("first", "done"), line("second", "done"), line("third", "done", { current: true }),
+    line("edited", "done", { phase: true, children: [line("held", "done")] }),
+  ] })];
+  assert.deepEqual(ids(fold(source)), ["read", "first", "second", "third", "edited"]);
+  assert.deepEqual(ids(fold(source, { read: false })), ["read"]);
+  const pending = line("next", "running");
+  assert.deepEqual(ids(fold([{ ...source[0]!, children: [...source[0]!.children!, pending] }])),
+    ["read", "first", "second", "third", "edited", "next"]);
 });

@@ -17,13 +17,18 @@ export interface PageReport { readonly url: string; readonly title: string }
 
 /** What the workbench hands the Issue page's client. */
 export type IssuesHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal" | "onRefresh"> & {
+  "root" | "route" | "pluginRoute" | "pluginId" | "drafts" | "confirmBox" | "readRefusal" | "onRefresh" | "showToast" | "returns"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
   status?(state: string): void;
   page?(): PageReport | null | undefined;
 };
 
 export type CaptureState = "organizing" | "attention";
+/**
+ * Why a capture waits for the person: Issue asked a question (`question`), named it but left the type to them (`pick`), or could not
+ * name it (`failed`). The first two are the person's turn; a failure is said quietly (DESIGN.md: amber only for the person's turn).
+ */
+export type CaptureWait = "failed" | "question" | "pick";
 /** A capture that has not become a record yet: the words and pictures, and where it stands. */
 export interface Pending {
   id: string;
@@ -34,7 +39,7 @@ export interface Pending {
   note?: IssueNote;
   failure?: unknown;
   missingShots?: boolean;
-  kind?: "failed" | "question";
+  kind?: CaptureWait;
   restored?: boolean;
   manual?: boolean;
   shots?: number;
@@ -78,7 +83,6 @@ export interface IssuesElements {
   readonly composer: HTMLFormElement;
   readonly editor: HTMLFormElement;
   readonly list: HTMLElement;
-  readonly toastBox: HTMLElement;
   readonly gone: HTMLElement;
   readonly desc: HTMLTextAreaElement;
   readonly titleInput: HTMLInputElement;
@@ -97,8 +101,6 @@ export interface IssuesState {
   fresh: string | null;
   dirtyRows: Set<string>;
   readEpoch: number;
-  toastTimer: number | undefined;
-  toastRun: (() => Promise<void>) | null;
   reported: string;
   importing: number;
   restoring: boolean;
@@ -123,10 +125,12 @@ export interface IssuesPage {
   api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T>;
   read(id: string, signal?: AbortSignal): Promise<Issue>;
   run(work: () => Promise<unknown>): void;
-  toast(text: string, action?: string, then?: (() => Promise<void>) | null): void;
+  /** A line on the workbench's own toast queue; `undo` puts 撤销 on it. */
+  toast(text: string, undo?: () => Promise<void>): void;
   primary(key: string, yes?: boolean): void;
   confirm(title: string, text: string, label: string, run?: () => Promise<unknown>): Promise<boolean>;
-  flag(note?: IssueNote, missingShots?: boolean, failure?: unknown): void;
+  /** The note above the editor; `ask` when it is Issue asking the person something (the person's turn). */
+  flag(note?: IssueNote, missingShots?: boolean, failure?: unknown, ask?: boolean): void;
   pick(type?: string): void;
   fit(area: HTMLElement): void;
   values(): EditorData;

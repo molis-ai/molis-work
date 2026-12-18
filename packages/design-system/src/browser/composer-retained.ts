@@ -1,35 +1,53 @@
-import type { ComposerDraftAdapter } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { composerDraftKey } from "../composer-rules.js";
-import type { Composer, Item } from "./composer-state.js";
+import { letGo, type Composer, type EditorSnapshot } from "./composer-state.js";
+import type { Kept, Submitted } from "./composer-storage.js";
 
-type Kept = Pick<Composer, "delivery" | "items" | "phase" | "failure" | "recovery" | "check" | "requestId"> & { revision: number; submitted?: { text: string; items: readonly Item[]; revision: number }; current?: Composer };
-const roots = new WeakMap<HTMLElement, Map<string | ComposerDraftAdapter | symbol, Kept>>();
-/**
- * Same-document selections belong to their draft. No File or owner reference is copied into persistent storage. A mount that keeps
- * no draft keeps nothing past itself either: its own key is new each time.
- */
-export function retainComposer(c: Composer) {
-  let draftsHere = roots.get(c.root);
-  if (!draftsHere) roots.set(c.root, draftsHere = new Map());
-  const { draft } = c.options;
-  const key = !draft ? Symbol(c.id) : "adapter" in draft ? draft.adapter : composerDraftKey({ project: document.body.dataset.projectId || "home",
-    install: c.root.closest<HTMLElement>("[data-plugin-owner]")?.dataset.pluginOwner || document.body.dataset.pluginId || "workbench",
-    entry: c.options.entry, conversation: draft.conversation });
-  let kept = draftsHere.get(key);
-  if (!kept) draftsHere.set(key, kept = { delivery: "next-boundary", items: [], phase: "", failure: "", check: null, requestId: "", revision: 0 });
-  const state = kept;
+export function retainComposer(c: Composer, state: Kept) {
+  const pictures = (mount: Composer) => {
+    for (const item of state.items) if (!item.thumb && item.file?.type.startsWith("image/") && (item.state === "attached" || mount.options.attachments?.pictures)) {
+      item.thumb = URL.createObjectURL(item.file);
+    }
+  };
   state.current = c;
+  pictures(c);
   const retain = <Key extends keyof Kept>(name: Key) => Object.defineProperty(c, name, { get: () => state[name], set: (value: Kept[Key]) => { state[name] = value; } });
-  for (const name of ["delivery", "items", "phase", "failure", "recovery", "check", "requestId"] as const) retain(name);
+  for (const name of ["heldDrafts", "delivery", "items", "phase", "failure", "recovery", "check", "requestId"] as const) retain(name);
   return {
     current: () => state.current,
-    submitted: () => state.submitted ?? { text: "", items: [], revision: 0 },
+    submitted: () => state.submitted,
+    restore(text: string) {
+      if (state.selection?.text === text) c.field.setSelectionRange(...state.selection.range);
+      state.selection = undefined;
+    },
+    recover(saved: EditorSnapshot) {
+      state.items = saved.items; state.delivery = saved.delivery; state.requestId = saved.requestId;
+      saved.restoreTarget?.();
+      const current = state.current;
+      if (!current) {
+        state.selection = { text: saved.text, range: saved.selection };
+        return;
+      }
+      pictures(current);
+      current.field.value = saved.text; current.field.setSelectionRange(...saved.selection);
+      window.molisFit?.(current.field);
+    },
     revision: () => state.revision,
     edit: () => { state.revision += 1; },
-    remember: (submitted: { text: string; items: readonly Item[]; revision: number }) => { state.submitted = submitted; },
+    remember: (submitted?: Submitted) => { state.submitted = submitted; },
     release() {
-      if (state.current === c) state.current = undefined;
-      for (const item of state.items) if (item.state === "reading") Object.assign(item, { state: "failed", retry: true, reason: c.fill(c.labels.retryFile, { name: item.title }) });
+      if (state.current !== c) return;
+      state.current = undefined;
+      // Blob URLs are scoped to the visible mount. A retained File can create
+      // another on return without keeping a global URL for a closed view.
+      const held = new Set([...state.items, ...(state.submitted?.items ?? []), ...state.heldDrafts.flatMap(saved => saved.items)]);
+      if (!c.options.draft) {
+        state.submitted = undefined;
+        letGo([...held]);
+        return;
+      }
+      for (const item of held) if (item.thumb) { URL.revokeObjectURL(item.thumb); delete item.thumb; }
+      const { value, selectionStart, selectionEnd, selectionDirection } = c.field;
+      state.selection = value ? { text: value, range: [selectionStart, selectionEnd, selectionDirection] } : undefined;
+      for (const item of held) if (item.state === "reading") Object.assign(item, { state: "failed", retry: true, reason: c.fill(c.labels.retryFile, { name: item.title }) });
     },
   };
 }

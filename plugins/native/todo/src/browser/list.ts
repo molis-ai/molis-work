@@ -1,4 +1,4 @@
-import { iconSvg, make } from "./dom.js";
+import { make } from "./dom.js";
 import { groupsFor, renderRow, summaryText } from "./list-rows.js";
 import type { ListPayload, TodoPage } from "./types.js";
 
@@ -48,27 +48,10 @@ export function installList(page: TodoPage): void {
     review: "todo.view.review",
   };
 
-  page.renderList = () => {
-    const top = el.list.scrollTop;
-    el.loading.hidden = true;
+  /** The view buttons with their counts, the summary line and 「更多」: what says how much the list holds. */
+  page.paintListChrome = () => {
     page.$("[data-todo-more]").hidden = state.listCursor === null;
-    el.rowsEl.replaceChildren();
-    const emptyKey = state.query ? "search" : state.view;
-    el.empty.hidden = state.items.length > 0;
-    page.$("[data-todo-empty-title]").textContent = EMPTY_TITLE[emptyKey] ? uiText.text(EMPTY_TITLE[emptyKey]) : "";
-    page.$("[data-todo-empty-text]").textContent = EMPTY_TEXT[emptyKey] ? uiText.text(EMPTY_TEXT[emptyKey]) : "";
-    for (const group of groupsFor(page)) {
-      if (!group.title) { for (const item of group.items) el.rowsEl.append(renderRow(page, item)); continue; }
-      const fold = make("details", "mw-collection-fold todo-group");
-      fold.open = true;
-      fold.dataset.todoGroup = group.key;
-      const head = make("summary");
-      head.innerHTML = `<span class="mw-collection-caret">${iconSvg("chevron-down")}</span>`;
-      head.append(make("strong", "", group.title), make("span", "", String(group.items.length)));
-      fold.append(head);
-      for (const item of group.items) fold.append(renderRow(page, item));
-      el.rowsEl.append(fold);
-    }
+    // A count covers what the list holds: with one page read, the line says how much of it is shown.
     el.summary.textContent = state.listCursor === null ? summaryText(page) : uiText.text("todo.summary.page", { shown: state.items.length, total: state.listTotal });
     el.summary.hidden = !el.summary.textContent;
     el.bench.querySelectorAll<HTMLElement>("[data-todo-view]").forEach((button) => {
@@ -79,8 +62,46 @@ export function installList(page: TodoPage): void {
       if (view !== "review") button.textContent = label + (count && !["all", "closed"].includes(view) ? ` ${count}` : "");
       mark(button);
     });
+  };
+
+  page.renderList = () => {
+    const top = el.list.scrollTop;
+    // Rows are drawn anew: the keyboard comes back to the same todo, or to the one now in its place.
+    const focused = document.activeElement instanceof HTMLElement && el.rowsEl.contains(document.activeElement) ? document.activeElement : null;
+    const focusedRow = focused?.closest<HTMLElement>("[data-todo-row]");
+    const focusedId = focusedRow?.dataset.todoRow ?? "";
+    const focusedAt = focusedRow ? [...el.rowsEl.querySelectorAll("[data-todo-row]")].indexOf(focusedRow) : -1;
+    const onDone = Boolean(focused?.matches("[data-todo-done]"));
+    el.loading.hidden = true;
+    el.rowsEl.replaceChildren();
+    const emptyKey = state.query ? "search" : state.view;
+    el.empty.hidden = state.items.length > 0;
+    page.$("[data-todo-empty-title]").textContent = EMPTY_TITLE[emptyKey] ? uiText.text(EMPTY_TITLE[emptyKey]) : "";
+    page.$("[data-todo-empty-text]").textContent = EMPTY_TEXT[emptyKey] ? uiText.text(EMPTY_TEXT[emptyKey]) : "";
+    page.$("[data-todo-search-clear]").hidden = !state.query;
+    for (const group of groupsFor(page)) {
+      if (!group.title) { for (const item of group.items) el.rowsEl.append(renderRow(page, item)); continue; }
+      // A heading inside the listbox names its rows; it is not a control, so one list keeps one tab stop and one selection.
+      const box = make("div", "todo-group");
+      box.setAttribute("role", "group");
+      box.dataset.todoGroup = group.key;
+      const head = make("div", "todo-group-head");
+      head.id = `todo-group-${group.key}`;
+      head.append(make("strong", "", group.title), make("span", "mw-num", String(group.items.length)));
+      box.setAttribute("aria-labelledby", head.id);
+      box.append(head);
+      for (const item of group.items) box.append(renderRow(page, item, group.key));
+      el.rowsEl.append(box);
+    }
+    page.paintListChrome();
     page.renderBatch();
     el.list.scrollTop = top;
+    if (focusedRow) {
+      const rows = [...el.rowsEl.querySelectorAll<HTMLElement>("[data-todo-row]")];
+      const row = rows.find(entry => entry.dataset.todoRow === focusedId) ?? rows[Math.min(focusedAt, rows.length - 1)];
+      const target = row && onDone ? row.querySelector<HTMLElement>("[data-todo-done]") : row;
+      (target ?? el.bench.querySelector<HTMLElement>('[data-todo-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
+    }
   };
 
   let lastQuery = "", loadedSize = 0;

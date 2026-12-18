@@ -543,7 +543,7 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("horizontal/surfaces", "@molis-ai/molis-work-contracts/services/surface-composition", {
     maturity: "slice",
-    capabilities: ["surfaces.compose", "surfaces.correct"],
+    capabilities: ["surfaces.candidates", "surfaces.compose", "surfaces.correct"],
     extraWorkspaceDependencies: ["@molis-ai/molis-work-plugin-sdk"]
   }),
   // The plugin studio is a platform capability (47-1 C, user 2026-11-22): only the plugins it makes are plugins.

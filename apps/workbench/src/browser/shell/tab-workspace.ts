@@ -1153,6 +1153,7 @@ export function createTabWorkspace(host: TabHost) {
       return;
     event.preventDefault();
     places.closeCover();
+    strip.focusActiveTab();
   });
   /* The entry that opened a cover closes it when chosen again, and the menu it sits in closes with it. */
   window.addEventListener(

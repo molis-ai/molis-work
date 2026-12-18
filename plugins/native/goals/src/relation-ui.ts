@@ -1,12 +1,10 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { goalRelationTypes, type GoalRelationRecord } from "./contract/goals.js";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { goalRelationLabel, relationWord } from "./relation-presentation.js";
 import { sortGoalTreeItems as sortGoals } from "./tree-order.js";
 import type { GoalsRelationItem, GoalsRelationView, GoalsRelationUiPrimitives } from "./relation-ui-model.js";
 
-export const GOALS_RELATION_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.relations.v1";
-function createRelationRenderer(primitives: GoalsRelationUiPrimitives) {
+export function createRelationRenderer(primitives: GoalsRelationUiPrimitives) {
   const { escapeHtml, icon } = primitives;
 /** The reasons a relation was drawn and removed, each only when one was given (BP goals relation reason optional). */
 function relationReasons(created: string | null | undefined, removed: string | null | undefined): string {
@@ -148,20 +146,3 @@ function renderRelationEditor(item: GoalsRelationItem, view: GoalsRelationView):
 
   return { renderRelations, renderRelationForm };
 }
-export type GoalsRelationRenderer = ReturnType<typeof createRelationRenderer>;
-export type GoalsRelationUiModel = { primitives: GoalsRelationUiPrimitives } & (
-  | { kind: "relations"; args: Parameters<GoalsRelationRenderer["renderRelations"]> }
-  | { kind: "form"; args: Parameters<GoalsRelationRenderer["renderRelationForm"]> }
-);
-
-/** Which surface each renderer method mounts (W5-06): the shell builds its renderer from this, and the descriptor lists these. */
-export const GOALS_RELATION_UI_SURFACES = { renderRelations: "relations", renderRelationForm: "form" } as const satisfies Record<keyof GoalsRelationRenderer, GoalsRelationUiModel["kind"]>;
-export const goalsRelationUiContribution: UiContribution<GoalsRelationUiModel> = {
-  descriptor: { contribution_id: GOALS_RELATION_UI_CONTRIBUTION_ID, kind: "embedded", label: "Goal relations",
-    surfaces: Object.values(GOALS_RELATION_UI_SURFACES).map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })), slots: [] },
-  render({ surface, model }) {
-    if (surface !== model.kind) throw new Error("Goals relation surface does not match its model");
-    const renderer = createRelationRenderer(model.primitives);
-    return model.kind === "form" ? renderer.renderRelationForm(...model.args) : renderer.renderRelations(...model.args);
-  },
-};

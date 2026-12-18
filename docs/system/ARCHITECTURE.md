@@ -105,7 +105,7 @@ Server Plugin 是 Team 决定安装的能力，可以有自己的私有 Store �
 
 ## 7. UI 嵌入
 
-插件把视图声明到工作台的固定位置（slot：`navigator`、`stage`、`settings`、`island`、`side`，即目录、主区、设置、浮层、侧栏），不出自己的整页。Plugin 可以向 UI Host 声明视图、命令、Inspector、Slot 和 Embed；被嵌入的 Plugin 必须显式开放 Slot 和接受的 Contribution Contract。宿主控制位置、生命周期、权限和错误隔离，被嵌入内容不能直接读宿主 Store 或内部组件。
+插件把视图声明到工作台的固定位置（slot：`navigator`、`stage`、`settings`、`island`、`side`，即导航、主区、设置、个人区入口、侧栏）。Local Host 只为页面提供可序列化数据。浏览器在每个位置独立的 `srcdoc` 隔离框内按需加载该插件的客户端和样式，弹层由所属页面在框内打开。Plugin 可以向 UI Host 声明视图、命令、Inspector、Slot 和 Embed；被嵌入的 Plugin 必须显式开放 Slot 和接受的 Contribution Contract。宿主控制位置、生命周期、权限和错误隔离，被嵌入内容不能直接读宿主 Store 或内部组件。
 
 AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和视觉基础迁入 Workbench / UI Host / Design System。Cutover 已将各产品页面迁入对应插件，并将跨产品 UI 组合归 Workbench；当前实现与边界见 [`UI-PLATFORM.md`](../platform/UI-PLATFORM.md)。
 
@@ -123,7 +123,7 @@ AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和�
 
 ## 9. 端到端例子
 
-构建把所有随附插件的声明、词典和图标写到 `dist/builtin-plugins/catalog.json`，每个 UUID 目录存放代码入口和 `meta.json`。项目和个人空间都按这份清单与已确认的安装记录判断成员关系。声明个人范围的插件可以在单个分区关闭。每个分区中，服务和动作都由同一个运行实例提供。
+构建把每个随附插件打成标准插件包，用宿主自己的包检查核过后，按包摘要展开在 `dist/preinstalled-plugins/<plugin_uuid>/<包摘要>/`；预装清单 `preinstalled.json` 列出每个包的 UUID、摘要和 Manifest。运行时只读用到的那个文件。项目和个人空间都按这份清单与已确认的安装记录判断成员关系。声明个人范围的插件可以在单个分区关闭。每个分区中，服务和动作都由同一个运行实例提供。
 
 以 Gmail 新邮件进入 Feed 为例：
 

@@ -1,5 +1,3 @@
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-
 (() => {
   document.addEventListener("click", (event) => {
     const copy = (event.target as HTMLElement).closest<HTMLElement>("[data-catalog-copy]");
@@ -19,61 +17,51 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
       seconds = (seconds + 7) % 3600;
       paintElapsed();
     }, 400);
-  // A log that keeps growing: it follows while at the end; scrolled up, the lines wait behind the button.
+  // The gallery shows one example at a time. Start on first sight and
+  // keep replays local to the visible example, with a finite number of steps.
+  function playback(view: HTMLElement, interval: number, frame: (step: number) => boolean) {
+    let timer: ReturnType<typeof setInterval>;
+    const play = () => {
+      first.disconnect(); clearInterval(timer);
+      let step = 0;
+      frame(step);
+      timer = setInterval(() => { if (!frame(++step)) clearInterval(timer); }, interval);
+    };
+    const first = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) play();
+    });
+    first.observe(view);
+    view.closest("figure")!.querySelector("[data-catalog-replay]")!.addEventListener("click", play);
+    window.addEventListener("pagehide", event => { if (!event.persisted) { first.disconnect(); clearInterval(timer); } });
+  }
   const log = document.querySelector<HTMLElement>("[data-catalog-follow]"),
     latest = document.querySelector<HTMLElement>("[data-catalog-latest]");
-  const follow =
-    log &&
-    window.molisFollow?.(log, {
-      onChange: (state: string) => {
-        if (state === "following") latest!.hidden = true;
-      },
-    });
-  let line = 0;
-  if (follow)
-    setInterval(() => {
+  if (log && latest && window.molisFollow) {
+    const follow = window.molisFollow(log, { onChange: state => { latest.hidden = state === "following"; } });
+    latest.addEventListener("click", () => follow.toLatest());
+    playback(log, 700, line => {
+      if (!line) { log.replaceChildren(); follow.resume(); return true; }
       const row = document.createElement("div");
-      row.textContent = globalThis.t.text("workbench.catalog-board.core.follow-line", { line: ++line });
+      row.textContent = globalThis.t.text("workbench.catalog-board.core.follow-line", { line });
       log.append(row);
-      if (follow.state === "following") follow.pin();
-      else latest!.hidden = false;
-    }, 700);
-  latest?.addEventListener("click", () => follow?.toLatest());
-  // Newly written text, the way a reply comes in: short pieces at a model's pace, the same reveal in both, only the blur differs.
-  const sampleLines = () => [
-    globalThis.t.text("workbench.catalog-board.core.stream-line-1"),
-    globalThis.t.text("workbench.catalog-board.core.stream-line-2"),
-    globalThis.t.text("workbench.catalog-board.core.stream-line-3"),
-  ];
-  const streams = [...document.querySelectorAll<HTMLElement>("[data-catalog-stream]")],
-    replay = document.querySelector<HTMLElement>("[data-catalog-stream-replay]");
-  let timer: ReturnType<typeof setInterval>;
-  const play = () => {
-    clearInterval(timer);
-    streams.forEach((box) => box.replaceChildren());
-    // Pieces are cut by code point, as a model's stream is: an emoji sequence may still arrive in two pieces.
-    const parts = sampleLines().map((part) => [...part]),
-      total = parts.flat().length;
-    let at = 0;
-    const html = (upto: number) =>
-      parts
-        .map((part, i) => part.slice(0, Math.max(0, upto - parts.slice(0, i).flat().length)).join(""))
-        .filter(Boolean)
-        .map((part) => "<p>" + escapeHtml(part) + "</p>")
-        .join("");
-    timer = setInterval(() => {
-      at = Math.min(total, at + 3 + Math.floor(Math.random() * 4));
-      streams.forEach((box) => window.molisStreamText?.(box, html(at), { reveal: at < total }));
-      if (at >= total) clearInterval(timer);
-    }, 60);
-  };
-  replay?.addEventListener("click", play);
-  document
-    .querySelector<HTMLElement>("[data-catalog-stream-slow]")
-    ?.addEventListener("change", (event) =>
-      streams.forEach((box) => box.toggleAttribute("data-slow", (event.target as HTMLInputElement).checked)),
-    );
-  if (streams.length) play();
+      follow.pin();
+      return line < 28; // The CUI-16 example, at the board's normal log cadence.
+    });
+    window.addEventListener("pagehide", event => { if (!event.persisted) follow.dispose(); });
+  }
+  const sample = document.querySelector("[data-catalog-bursts]");
+  if (sample) {
+    const bursts = JSON.parse(sample.textContent!) as string[][];
+    for (const box of document.querySelectorAll<HTMLElement>("[data-catalog-stream]")) {
+      const slow = box.closest("figure")!.querySelector<HTMLInputElement>("[data-catalog-stream-slow]")!;
+      slow.addEventListener("change", () => box.toggleAttribute("data-slow", slow.checked));
+      playback(box, 60, step => {
+        if (!step) window.molisStreamText?.(box, "");
+        else for (const html of bursts[step - 1]!) window.molisStreamText?.(box, html, { reveal: true, pace: true });
+        return step < bursts.length;
+      });
+    }
+  }
   // The media zoom: the button says what it does next, as a preview's own control would.
   const media = document.querySelector<HTMLElement>("[data-catalog-media]"),
     button = document.querySelector<HTMLElement>("[data-catalog-media-zoom]");

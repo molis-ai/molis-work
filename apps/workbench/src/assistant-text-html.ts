@@ -2,12 +2,32 @@ import { DIRECTORY_NOTICE_KEYS, type AssistantNotice, type AssistantSavedText } 
 import type { UiSayTool } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assistantCodeHtml, assistantInlineHtml, assistantListHtml, assistantRepairListLine, ASSISTANT_LIST_ITEM, type AssistantTextPorts } from "./assistant-text-parts.js";
 
+const OPEN = '<div class="assistant-rich">';
+
 /** Assistant-only Markdown projection, with the same block rules as its original browser renderer. */
 export function renderAssistantTextHtml(text: string, ports: AssistantTextPorts): string {
-  return `<div class="assistant-rich">${blocks(text, ports)}</div>`;
+  return `${OPEN}${blocks(text, ports)}</div>`;
 }
 
-function blocks(text: string, ports: AssistantTextPorts): string {
+/**
+ * One active turn. The caller already holds everything it displayed; only the last
+ * unclosed block stays here. Offsets count JS string units on both sides of the wire.
+ * A replacement (including a changed set of object links) starts a fresh turn.
+ */
+export function streamAssistantText(ports: AssistantTextPorts) {
+  let tail = "", sealed = 0, children = 0;
+  return (delta: string) => {
+    const from = sealed, keep = children, head = from ? "" : OPEN;
+    const source = tail + delta;
+    let consumed = 0, fixed = 0;
+    const html = blocks(source, ports, (end, length, count) => { consumed = end; fixed = length; children = keep + count; });
+    tail = source.slice(consumed);
+    sealed += head.length + fixed;
+    return { from, keep, open: OPEN.length, html: head + html + "</div>" };
+  };
+}
+
+function blocks(text: string, ports: AssistantTextPorts, seal?: (end: number, htmlLength: number, children: number) => void): string {
   const source = String(text || "");
   // Only mixed or CR line endings need a separate record of the original separators.
   const parts = source.includes("\r") ? source.split(/(\r\n|[\r\n])/) : null;
@@ -17,10 +37,24 @@ function blocks(text: string, ports: AssistantTextPorts): string {
   const isTableAt = (at: number) => lines[at]!.includes("|") && at + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[at + 1]!);
   const cells = (line: string) => line.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(cell => cell.trim());
   const startsBlock = (at: number) => openingFence.test(lines[at]!) || ASSISTANT_LIST_ITEM.test(assistantRepairListLine(lines, at)) || /^#{1,6}\s/.test(lines[at]!) || /^\s*>/.test(lines[at]!) || isRule(lines[at]!) || isTableAt(at);
-  let index = 0, html = "";
+  // List repair can change a line and look one line ahead. Count offsets before
+  // repair. A trailing CR might still acquire its LF on the next packet.
+  const offsets: number[] = [];
+  if (seal) {
+    let at = 0;
+    for (const [i, line] of lines.entries()) { offsets.push(at); at += line.length + (parts?.[i * 2 + 1]?.length ?? 1); }
+  }
+  let index = 0, html = "", count = 0, atomic = true;
   while (index < lines.length) {
     const line = lines[index]!;
+    // A heading, rule or closed fence is complete at its newline. Otherwise
+    // leave the lookahead for lists and tables in the active suffix.
+    if (seal && index && (atomic || index + 3 < lines.length) && !(offsets[index] === source.length && source.endsWith("\r"))) {
+      seal(offsets[index]!, html.length, count);
+    }
     if (!line.trim()) { index += 1; continue; }
+    count++;
+    atomic = true;
     const fence = openingFence.exec(line);
     if (fence) {
       const mark = fence[1]!;
@@ -28,7 +62,7 @@ function blocks(text: string, ports: AssistantTextPorts): string {
       const start = ++index;
       while (index < lines.length && !close.test(lines[index]!)) index += 1;
       const code = parts ? parts.slice(2 * start, 2 * index - 1).join("") : lines.slice(start, index).join("\n");
-      html += assistantCodeHtml(code, fence[2]!.trim(), ports);
+      html += assistantCodeHtml(code, fence[2]!.trim(), ports, false, index < lines.length);
       index += 1; continue;
     }
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
@@ -37,6 +71,7 @@ function blocks(text: string, ports: AssistantTextPorts): string {
       html += `<${tag} class="assistant-rich-heading">${assistantInlineHtml(heading[2]!.replace(/\s+#+\s*$/, ""), ports)}</${tag}>`; index += 1; continue;
     }
     if (isRule(line)) { html += "<hr>"; index += 1; continue; }
+    atomic = false;
     if (/^\s*>/.test(line)) {
       const quoted: string[] = [];
       while (index < lines.length && /^\s*>/.test(lines[index]!)) {
@@ -55,12 +90,13 @@ function blocks(text: string, ports: AssistantTextPorts): string {
       while (index < lines.length && lines[index]!.includes("|") && lines[index]!.trim()) { html += `<tr>${cells(lines[index]!).map((value, at) => cell("td", value, at)).join("")}</tr>`; index += 1; }
       html += "</tbody></table></div>"; continue;
     }
-    if (ASSISTANT_LIST_ITEM.test(assistantRepairListLine(lines, index))) { const list = assistantListHtml(lines, index, ports); html += list.html; index = list.end; continue; }
+    if (ASSISTANT_LIST_ITEM.test(assistantRepairListLine(lines, index))) { const list = assistantListHtml(lines, index, ports); html += list.html; count += list.count - 1; index = list.end; continue; }
     const paragraph: string[] = [];
     while (index < lines.length && lines[index]!.trim() && (!paragraph.length || !startsBlock(index))) {
       paragraph.push(assistantInlineHtml(lines[index]!, ports)); index += 1;
     }
     html += `<p>${paragraph.join("<br>")}</p>`;
+    atomic = index < lines.length - 1 && !lines[index]!.trim();
   }
   return html;
 }

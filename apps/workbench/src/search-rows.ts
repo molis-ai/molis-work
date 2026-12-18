@@ -1,6 +1,6 @@
-import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host/platform-surfaces";
-/** Platform-owned pages' search rows (derived from `PLATFORM_SURFACES`; contains no plugins). */
+import { PLATFORM_SURFACE_SEARCH_ROWS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
+
+/** Platform-owned pages only. Plugin rows come from the current directory. */
 export function platformSearchRows(): Array<[string, string, string]> {
-  return PLATFORM_SURFACES.filter(surface => "search_row" in surface)
-    .map(({ id, search_row }) => [id, search_row.selector, search_row.attribute]);
+  return Object.entries(PLATFORM_SURFACE_SEARCH_ROWS).map(([id, row]) => [id, row.selector, row.attribute]);
 }

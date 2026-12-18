@@ -9,6 +9,7 @@
     "client.mjs",
     "manifest.json",
     "locales",
+    "prompts",
     "README.md"
   ],
   "dependencies": {

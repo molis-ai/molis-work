@@ -9,7 +9,7 @@
 ## 1. 只有一种插件、唯一 `plugin_uuid`、服务与账号分离及懒启动生命周期（决定 95）
 
 - **只有一种插件 & 纯 UUID 身份（去 `kind`、去短名、去版本、去签名）**：
-  - 删 Manifest 顶层 `kind`，`connection_services` / `integrations` / `actions` / `permissions` / `pages` / `settings` 全为任意插件可选声明，声明即开口子；同一份插件随应用带与外装走同一条路对照验收，差异只减不增。
+  - Manifest 不设顶层 `kind`。按需声明 `connection_services`、`integrations`、`actions`、`ui.views` 和 `settings_entries`。按实际能力核对 `permissions`，声明本身不授予权限。同一份插件随应用带与外装走同一条路对照验收，差异只减不增。
   - 所有插件（内置、创作台生成、外部安装）全仓唯一以小写 `plugin_uuid` 识别（`129-5` 已清零内置短名与对照表）；严查残留短 slug 路由、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
   - `1.0.0` 前必须按名硬拒 Manifest 顶层未知字段、安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键以及退役字段（`kind`、`version`、`capabilities.consumes`、`signature`、`upgrade_compatibility`；决定 88 `A1` / 决定 92 ③ / 决定 95；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。
 - **服务归平台、账号归用户、插件只声明（决定 95）**：
@@ -31,7 +31,8 @@
   - 核实全部有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认分区主库 `molis-work.db` 无插件业务表残留。
   - 插件严禁直接 `import` 另一插件代码或跨库 SQL 查询他人的 `.db`；跨插件协同必须经 `services.actions.directory` 以 `ActionReference`（`{ capability_id }`）委托调用，并在可选兄弟插件未启用时优雅降级。
 - **插件页面的挂载和隔离**
-  - 分开查初始 HTML 由谁生成、插件客户端在哪里执行。客户端应按需在隔离的 `srcdoc` 中运行并共用轻量基础样式（`molis-work-plugin-base.css` 小于 80 KB）。对照 [129-2 的范围](../../../specs/post-anticorruption-roadmap/reference/batches/129.md#batch-129-item-2) 与 [`delivery-status.json`](../../../specs/post-anticorruption-roadmap/reference/delivery-status.json) 中 `batch-129-item-2`（`129-2`）的当前清单区分已迁移与尚在推进的入口，已迁移入口退回旧路径或绕过隔离时按实际影响报告。
+  - 按 [129-2 的范围](../../../specs/post-anticorruption-roadmap/reference/batches/129.md#batch-129-item-2) 和受检版本的[交付记录](../../../specs/post-anticorruption-roadmap/reference/delivery-status.json)核对页面。沿 `start` 返回的 `UiPageContribution.descriptor` 追到隔离 `srcdoc` 中按需加载的 `client.mjs`。内置与外装插件都在 `host.root` 绘制，沿用轻量基础样式（`molis-work-plugin-base.css` 小于 82 KB）。检查首屏、翻页、对象读取和刷新是否只传本次挂载获准的数据，撤权、切换实例或取消后旧结果能否覆盖当前内容。区分插件页面 HTML、业务原文和平台自己的可信界面。
+  - 从实际入口验证主区、右栏和设置。打开工作台目录，核对当前可见插件声明的只读列表、定位条目和收起后的状态（决定 104）。验证项目直达链接，静态 `settings_overview` 不得执行插件代码或获得页面授权。`workbench.overlay` 标识主区内打开的面板，核对打开、取消、焦点恢复和确认后仅提交一次。`plugin dev` 返回的 `pages` 只证明登记情况，操作要在可见框内验证。
   - **对象、位置、实例各指什么？** 沿[对象移位与嵌入](../../../docs/system/CALL-CHAINS.md#对象移位与嵌入)追到宿主选定的根。移动同一标签保留编辑和位置键，双开与不同嵌入槽分别核对授权和实例，启动恢复不能覆盖新选择。插件需要区分位置时读 `host.placeKey`，按结构化目标打开对象。允许读取 `host.search` 的公开参数、按对象存业务数据。无需区分位置的页面可以不读位置键。
   - **隐藏后哪些工作还在运行？** 同源父文档逐层下发 `molis:frame-visible`，隔离框走端口。检查新增承载文档、复显重读与销毁清理，子页不能读外层 DOM 推断位置或可见性。隐藏期间保留挂载和草稿是允许的，持续测量或订阅累积要用[实测](06-ui-craft-and-gui-operations.md#静置与动态定位)判断。
   - **右栏只有一条声明与打开路径**：插件只经 `ui.views[slot="side"]` 声明；平台页签与插件页签共用工作台的一份描述、同一条排序与打开路径（`molis:side-open` → `state.side`）。新增右栏能力时追到这条路径，查有无第二份登记表、第二份右栏状态或按插件名与出身的分支。不该拦：平台自己的页面由宿主直接绘制、插件视图进隔离框，挂载方式不同属正常。
@@ -59,5 +60,5 @@
 - **旧包袱彻底清零**：确认旧 14.5K 行刚性 JSON-DSL 审讯机、11 组件树与 4.14 MB `studio-replay` 锁死回放夹具已无任何残留代码、配置或死词条。
 - **新三大支柱边界（决定 70 / 71）**：
   1. **特化 Coding Agent**：复用 Prologue 循环直接编写标准 `PluginDefinition`（TS/HTML/CSS），**作为平台独立能力运行，绝不依赖项目安装 `Coding` 插件**；草稿与产出插件产权归个人层。
-  2. **透明可编辑的 `PluginStudioAdvancedSettings`**：将 `S01..S22` 平台集成、分页流式与 `mw-*` UI 规范注入 Builder 系统提示词，**必须纯属可开关/可改写的软指引，绝不在运行期硬拒生成的自绘插件**（且确认 `skills/molis-plugin-dev/` 的更新与 Builder 指引保持同步）。
+  2. **透明可编辑的 `PluginStudioAdvancedSettings`**。核对[构建助手提示词](../../../horizontal/plugin-studio/prompts/plugin-builder.md)和本轮实际采用的[开发标准](../../../horizontal/plugin-studio/src/settings.ts)。平台集成、分页流式和界面规范必须是可开关、可改写的软指引，不能在运行期据此拒绝自绘插件。作者技能变更时核对两处指引是否一致，勿假定创作台自动读取技能正文。
   3. **隔离测试沙箱（`Isolated Test Sandbox`）**：并发沙箱预览拥有独立临时分库、`ExtensionHost` 与实时 `srcdoc` 预览地址；同一草稿反复试装覆盖同一插件，从已装插件修改才生成新 `plugin_uuid`（可选迁移在沙箱用旧数据副本实跑通过后才允许替换安装）；确认保留了 `as-*` 7 组创作台进度动效关键帧。

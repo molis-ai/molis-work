@@ -36,7 +36,7 @@ export function renderPersonalMenuItems(primitives: SettingsDirectoryPrimitives,
 
 export function renderSettingsNav(
   primitives: SettingsDirectoryPrimitives,
-  groups: readonly { group: string; sections: readonly { id: string; label: string; icon: PluginIconName; addressQuery?: string; addressHash?: string; generation?: string; digest?: string }[] }[],
+  groups: readonly { group: string; sections: readonly { id: string; label: string; icon: PluginIconName; kind?: "host" | "plugin"; addressQuery?: string; addressHash?: string; generation?: string; digest?: string }[] }[],
   preset: string,
   label: string,
   pluginId: string,
@@ -56,6 +56,7 @@ export function renderSettingsNav(
       density: "compact",
       current: section.id === preset,
       attrs: { "data-settings-section": section.id,
+        ...(section.kind === "plugin" ? { "data-settings-plugin-page": true } : {}),
         ...(formOwners?.has(section.id) ? { "data-settings-form-owner": formOwners.get(section.id) } : {}),
         ...(section.addressQuery ? { "data-settings-address-query": section.addressQuery } : {}),
         ...(section.addressHash ? { "data-settings-address-hash": section.addressHash } : {}),

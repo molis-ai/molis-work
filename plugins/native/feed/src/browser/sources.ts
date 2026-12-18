@@ -1,3 +1,4 @@
+import { refreshSurface } from "./refresh.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
 import { feedRunFailure, feedRunHttpStatus, type FeedRunFailure } from "../run-failure.js";
@@ -75,7 +76,7 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
     let button = q<HTMLButtonElement>("[data-feed-account-picker]", region);
     if (!button) { button = document.createElement("button"); button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.dataset.feedAccountPicker = "true"; select?.after(button); }
     button.textContent = choice?.label || uiText.text("feed.sources.choose-account-connection"); button.disabled = Boolean(choice);
-    // The native select is a server-rendered label only. Its directory is never sent to the plugin frame.
+    // The frame sees only the selected label. The account directory stays with the host.
     if (select) select.hidden = true;
     region.dataset.feedChoiceLoaded = "true";
     status(region, uiText.text(choice ? "feed.sources.source-has-account-use-another-disconnect-source-first" : "feed.sources.choose-account-source-saves-once"));
@@ -212,8 +213,8 @@ export function feedSources(page: FeedPage) {
    */
   const moreRuns = async (button: HTMLButtonElement) => {
     const id = button.dataset.feedRunSource!, ledger = button.previousElementSibling;
-    const html = await host.view.readDocument({ input: { ...page.input(), runs: JSON.stringify({ source_id: id, cursor: button.dataset.feedRunPage! }) }, signal: page.signal() });
-    const earlier = new DOMParser().parseFromString(html, "text/html").querySelector(`[data-feed-run-ledger="${CSS.escape(id)}"]`);
+    const surface = await refreshSurface(host, { ...page.input(), runs: JSON.stringify({ source_id: id, cursor: button.dataset.feedRunPage! }) }, page.signal());
+    const earlier = surface.querySelector(`[data-feed-run-ledger="${CSS.escape(id)}"]`);
     if (!ledger?.isConnected) return;
     ledger.append(...earlier?.children ?? []);
     const next = earlier?.nextElementSibling;

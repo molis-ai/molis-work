@@ -31,6 +31,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
+  /** The plugin's own check of the conversation's goal (`conversation_board.goal_verifier_action`), called with this round's grant. */
+  checkGoal?(input: import("./agent-conversations.js").AgentGoalCheckInput, signal: AbortSignal): Promise<import("./agent-conversations.js").AgentGoalCheckResult>;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(): void;
   /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
@@ -195,6 +197,8 @@ export function agentTextMaterialContent(material: AgentTextMaterial, maxChars =
 
 /** A Skill a round was frozen with (`AgentRunView.frozen.skills`), without its body (specs/capability-pack/contract-design.md §2.5). */
 export interface AgentFrozenSkill {
+  /** Exact method registered in this runtime, for matching invocation receipts on replay. No body or arguments. */
+  runtime_ref?: { id: string; revision: number };
   ref: SkillSelection;
   /** `own`: the starting plugin's own `agent.skills`; `catalog`: another plugin's Manifest `methods`, read from `system.skills`. */
   origin: "own" | "catalog";
@@ -339,8 +343,6 @@ interface AgentFrozenStartFields {
   model_id: string;
   /** Host-frozen context selection policy, absent when not wired for this runtime. */
   compaction?: { prompt_id: string; hash: string; above_tokens: number };
-  /** The ending review's prompt (D1②), the person's edit included; absent when the Agent declares none. */
-  ending_review?: { prompt_id: string; hash: string; user_revision?: number };
   /**
    * The window this Run was packed against (the model's own, narrowed only by an explicit budget cap), and whether the provider's input
    * count already includes cached prompt tokens. `stated_window_tokens` is recorded when a budget cap narrowed the model's stated window;
@@ -624,7 +626,6 @@ export interface AgentFrozenRole {
   /** Separate selection prompt: never composed into the executing role. */
   compaction?: { prompt: AgentPromptText; above_tokens: number; window_ratio?: number };
   /** Separate review prompt, the same: never composed into the executing role. */
-  ending_review?: { prompt: AgentPromptText };
   /**
    * The Host assigns project and task prompts to the slot after the selected Character. The reply language is `round_tail`: the
    * round's own word, sent at the tail of the round's dynamic system part, never inside the cached instructions (decision 92 ⑤).

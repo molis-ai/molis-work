@@ -304,17 +304,14 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
       system?: unknown;
       tools?: Array<{ name: string; description: string }>;
     };
-    if (!body.tools?.length) {
-      return doneText('{"last":"result","changed":""}');
-    }
     const isChild = body.messages.some((message) => message.role === "user" && JSON.stringify(message.content).includes("CHILD_READ_CHECK"));
     if (isChild) {
       childVisited = true;
-      assert.equal(body.tools.some((tool) => tool.name.includes("find-symbol")), false, "workspace child does not carry session pack tools");
+      assert.equal(body.tools!.some((tool) => tool.name.includes("find-symbol")), false, "workspace child does not carry session pack tools");
       return doneText("Verified src/a.ts via child reader.");
     }
     parentStep += 1;
-    const symbol = body.tools.find((tool) => tool.name.includes("find-symbol"));
+    const symbol = body.tools!.find((tool) => tool.name.includes("find-symbol"));
     symbolDescription = symbol?.description ?? "";
     const symbolTool = symbol?.name;
     assert.ok(symbolTool, "coordinator parent receives scoped coding.find-symbol tool");

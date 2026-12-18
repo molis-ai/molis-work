@@ -18,7 +18,7 @@ import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-eve
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
 import { dispatchRuntimePluginRoute } from "./plugin-route-operations.js";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
-import { captureRuntimeStageOwner, projectHomeStageLocation, runtimeSideView } from "./project-plugin-stages.js";
+import { captureRuntimeStageOwner, projectHomeStageLocation, runtimePanelView } from "./project-plugin-stages.js";
 import { announceProjectOpened } from "./workspace-settings-events.js";
 import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
@@ -30,7 +30,7 @@ import type { InstalledRelease } from "./installed-release.js";
 import { installedRepairStage } from "./installed-stage-section.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
 import { pluginFrameDeclarations, stageDataAction } from "@molis-ai/molis-work-app-workbench";
-import { INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderInstalledPluginBody, renderPluginDocumentShell,
+import { INSTALLED_PLUGIN_PAGE_CLASS, renderPluginDocumentShell,
   type PluginDirectoryEntry, type UnavailablePluginStage } from "./workbench-renderer.js";
 
 /**
@@ -123,10 +123,10 @@ export interface InstalledPluginHttpOptions extends Omit<InstalledPluginHostOpti
   pageCsp?: string;
 }
 
-/** A stored package's stage in the workbench, the name it was published under, and what its Manifest declares. */
-export interface InstalledPluginStage {
-  pluginId: string; surface: string; label: string; directory: PluginDirectoryEntry;
-  stage?: string; unavailable?: UnavailablePluginStage;
+/** The directory and recovery information for installed packages. Pages come from the declared stage contributions. */
+interface InstalledPluginEntry {
+  directory: PluginDirectoryEntry;
+  unavailable?: UnavailablePluginStage;
 }
 
 /** This Host's secret for the addresses of page code: drawn once per Host process, never written down or sent anywhere. */
@@ -193,19 +193,15 @@ function installedPluginPage(input: {
   return { authorization, page };
 }
 
-/**
- * The project's stored packages as workbench stages beside the shipped ones. Each stage frames the plugin's page
- * and loads only when opened.
- */
-export async function installedPluginStages(options: InstalledPluginHttpOptions): Promise<InstalledPluginStage[]> {
+export async function installedPluginEntries(options: InstalledPluginHttpOptions): Promise<InstalledPluginEntry[]> {
   if (!options.homeDirectory) return [];
   const home = options.homeDirectory;
   const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: home }), prefix = options.routePrefix ?? "";
   const catalog = projectPluginCatalog(home);
-  return installed.records().flatMap((item): InstalledPluginStage[] => {
+  return installed.records().flatMap((item): InstalledPluginEntry[] => {
     const damaged = installed.recovery.damaged(item);
     const repair = damaged && installedRepairStage(damaged, "project", prefix);
-    if (repair) return [{ pluginId: item.plugin_id, surface: repair.unavailable.surface, label: repair.directory.name, ...repair }];
+    if (repair) return [repair];
     const release = installed.releaseFor(item.plugin_id);
     if (!release) return [];
     const surface = release.pluginId, words = installedPluginWords(release), label = words.name;
@@ -216,7 +212,7 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
       const failure = installed.recoveryErrors.get(item.plugin_id);
       const code = item.last_error_code;
       const upgrade = describePluginTablesRefusal(home, item.plugin_id, options.store.path, { code });
-      if (upgrade) return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: {
+      if (upgrade) return [{ directory, unavailable: {
         surface, label, scope: "project", reason: failure ?? "", plugin_id: item.plugin_id, code,
         upgrade: { title: label, reason: upgrade.reason, diagnostic_id: upgrade.diagnostic_id, reload_href: null },
       } }];
@@ -225,11 +221,11 @@ export async function installedPluginStages(options: InstalledPluginHttpOptions)
     const code = installed.recoveryErrors.code(item.plugin_id) ?? null;
     if (reason !== undefined && item.state !== "disabled" && item.state !== "quarantined"
         && words.ui.views.some(view => view.slot === "stage")) {
-      return [{ pluginId: item.plugin_id, surface, label, directory, unavailable: { surface, label, scope: "project", reason, plugin_id: item.plugin_id, code, restart: null } }];
+      return [{ directory, unavailable: { surface, label, scope: "project", reason, plugin_id: item.plugin_id, code, restart: null } }];
     }
     if (item.state !== "running" || installed.recoveryErrors.has(item.plugin_id)
         || !installedStageReleaseMatches(item, release, installed.platformFor(item.plugin_id).supervisor.manifest(item.plugin_id))) return [];
-    return [{ pluginId: item.plugin_id, surface, label, directory, stage: installedStageSection({ pluginId: item.plugin_id, label, prefix, installation: installedStageIdentity("project", item) }) }];
+    return [{ directory }];
   });
 }
 
@@ -320,24 +316,26 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     assertStageInstallation("project", current(), expected ?? installedStageIdentity("project", record));
     const platform = installed.platformFor(pluginId);
     const entry = manifest && { manifest };
-    const viewId = url.searchParams.get("side");
-    const side = entry && viewId !== null ? runtimeSideView(platform, entry, viewId) : undefined;
-    const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : side?.owner;
+    const side = url.searchParams.get("side"), settings = url.searchParams.get("settings");
+    const viewId = side ?? settings, slot = settings !== null ? "settings" : "side";
+    if (settings !== null && (side !== null || !projection))
+      throw new ActionError("actions.input_invalid", "Invalid page surface", { text_key: "common.error.invalid" });
+    const panel = entry && viewId !== null ? runtimePanelView(platform, entry, slot, viewId) : undefined;
+    const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : panel?.owner;
     if (!owner) throw new ActionError("actions.provider_changed", "Stage instance changed", { text_key: "workbench.project.error.plugin-changed" });
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? "web-user", projectId: options.projectId,
       prefix, release, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner,
-        side && viewId !== null ? { view_id: viewId, surface: side.mount.surface } : undefined) });
+        panel && viewId !== null ? { view_id: viewId, surface: panel.mount.surface, slot } : undefined) });
     if (projection) {
       sendLocalWebJson(response, 200, document);
       return true;
     }
     const main = projectHomeStageLocation(owner.entry.manifest, owner.view);
-    const mount = side?.mount ?? (main && { contribution_id: owner.view.descriptor.contribution_id, surface: main.surface, target_slot_id: "workbench.main" });
+    const mount = panel?.mount ?? (main && { contribution_id: owner.view.descriptor.contribution_id, surface: main.surface, target_slot_id: "workbench.main" });
     return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, side_view_id: viewId ?? undefined, lang: htmlLang(),
-      title: installedPluginWords(release).name, ...(owner.view.render ? { html: renderInstalledPluginBody(pluginId) } : {
-        mount, query: !side && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
-      }), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
+      title: installedPluginWords(release).name, mount, query: !panel && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
+      project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));
   } catch (error) {
     sendLocalWebRefusal(response, error);

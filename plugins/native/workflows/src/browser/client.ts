@@ -10,7 +10,6 @@ import type { WorkflowsPage } from "./page.js";
 import { wirePopover } from "./pop-events.js";
 import { wireRoot } from "./root-events.js";
 import { restoreDrafts } from "./save.js";
-import { wireToast } from "./toast.js";
 import { mountWorkflowsWorkbench } from "./workbench.js";
 import type { WorkflowsHost } from "./types.js";
 
@@ -53,7 +52,6 @@ export function workflowsClient(host: WorkflowsHost) {
   const { signal } = host.scope;
   mountWorkflowsWorkbench(root);
   const page = createPage(host, root);
-  wireToast(page);
   restoreDrafts(page);
   document.addEventListener("molis-work:model-ready", () => { onModelReady(page).catch((error) => page.failure(error)); }, { signal });
   wireClicks(page);
@@ -67,8 +65,7 @@ export function workflowsClient(host: WorkflowsHost) {
   observer.observe(root, { attributes: true, attributeFilter: ["hidden"] });
   host.scope.own(() => {
     observer.disconnect();
-    clearTimeout(page.toastId);
-    clearTimeout(page.saveId);
+    page.autosave?.controller.dispose(); page.autosave = null;
     for (const edit of page.pendingEdits.values()) clearTimeout(edit.timer);
     page.pendingEdits.clear();
   });

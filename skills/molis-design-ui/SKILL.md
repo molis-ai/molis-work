@@ -15,6 +15,7 @@ Open the current checkout's `docs/design/DESIGN.md` at the relevant section. Con
 - **Buttons, tags, borders or themes.** Read `Appearance`. Compare rest, focus and selection. Remove a layer and check whether the object, input boundary and action are still clear.
 - **Editing, navigation, the work line or scrolling.** Read `Interaction` and `Surfaces`. Trace the trigger to the state change. Inspect where the person lands after failure and return. For a plugin, try the main task with the directory closed. Keep placement and layout local to the view.
 - **A write lost its reply.** Follow [Interaction](../../docs/design/DESIGN.md#interaction). Try a lost reply after a successful save. Verify the person can check the result without sending it twice or losing newer edits and attachments.
+- **Something moves between areas, plugins or tabs.** Read `Motion` (spatial transfer). Use the platform channel or `host.transfer`, never a flight of your own.
 - **New shared behavior.** Read `Verification`. Inspect a real caller and its catalog counterpart. Decide whether to compose existing parts, extend a shared behavior or keep a specialized interaction local.
 
 ## Match the method to the change

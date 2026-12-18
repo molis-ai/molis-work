@@ -1,5 +1,4 @@
 import type { AgentCollaborationPort, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type HostAgentContinuationReadyPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginHostEvents } from "@molis-ai/molis-work-plugin-runtime";
 
@@ -9,15 +8,16 @@ const RUNTIME = "prologue";
 
 /**
  * Who starts a continuation that may go on by itself (specs/work-line/spec.md, result return; user decision 2026-11-15): the
- * runtime asks the Home's one starter, and only when the session has no round going or starting. A session the Assistant owns
- * is started by the Assistant (its own checks: the work stopped, a person's Send under way, the cap on rounds in a row). A
- * session a plugin owns is told to that installation as `host.agent.continuation.ready@1` through its project's platform, and
- * the answer is `later`: the plugin starts its next round itself, under the request key, with its own authority. Nothing here
- * keeps a copy of the continuation; the task graph holds it, and a plugin that is not running hears of it when it next reads.
+ * runtime asks the Home's one starter, and only when the session has no round going or starting. The session's owner (its plugin
+ * and installation) decides, the same way for every owner: one that registered its own start here starts it with its own checks
+ * (the Assistant: the work stopped, a person's Send under way, the cap on rounds in a row); for any other, the owner's project's
+ * platform tells the installation as `host.agent.continuation.ready@1` and the answer is `later`: the plugin starts its next round
+ * itself, under the request key, with its own authority. Nothing here keeps a copy of the continuation; the task graph holds it,
+ * and an owner that is not running hears of it when it next reads.
  */
 export interface AgentContinuationStarts {
-  /** The Assistant's start; one at a time. The returned function withdraws it. */
-  serveAssistant(start: (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>): () => void;
+  /** An owner's own start for its sessions' continuations; one per owner. The returned function withdraws it. */
+  serve(owner: AgentContinuationStartRequest["owner"], start: (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>): () => void;
   /** A project's platform hears the continuations of its plugins' sessions. The returned function stops it. */
   observeProject(projectId: string, listener: (request: AgentContinuationStartRequest) => void): () => void;
 }
@@ -37,10 +37,15 @@ const HUBS = new WeakMap<ContinuationStartHost, { hub: AgentContinuationStarts; 
 export function agentContinuationStarts(host: ContinuationStartHost): AgentContinuationStarts {
   const known = HUBS.get(host);
   if (known) { known.serve(); return known.hub; }
-  let assistant: ((request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>) | undefined;
+  const owners = new Map<string, (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>>();
+  const ownerKey = (owner: AgentContinuationStartRequest["owner"]) => JSON.stringify([owner.plugin_id, owner.install_id]);
   const projects = new Map<string, Set<(request: AgentContinuationStartRequest) => void>>();
   const hub: AgentContinuationStarts = {
-    serveAssistant(start) { assistant = start; return () => { if (assistant === start) assistant = undefined; }; },
+    serve(owner, start) {
+      const key = ownerKey(owner);
+      owners.set(key, start);
+      return () => { if (owners.get(key) === start) owners.delete(key); };
+    },
     observeProject(projectId, listener) {
       const listeners = projects.get(projectId) ?? new Set();
       listeners.add(listener); projects.set(projectId, listeners);
@@ -53,14 +58,15 @@ export function agentContinuationStarts(host: ContinuationStartHost): AgentConti
     if (served || !host.descriptors().some(descriptor => descriptor.runtime_id === RUNTIME)) return;
     served = true;
     host.adapter(RUNTIME).collaboration?.serveStarts(async request => {
-      // A wait is over: what the pages show of it may have changed.
-      attentionChanged(request.owner.plugin_id === ASSISTANT_PLUGIN_ID ? null : request.project_id);
-      if (request.owner.plugin_id === ASSISTANT_PLUGIN_ID) return assistant ? assistant(request) : { later: { code: "assistant.not_attached" } };
+      const own = owners.get(ownerKey(request.owner));
+      if (own) return own(request);
+      // A wait is over: what the project's pages show of it may have changed.
+      attentionChanged(request.project_id);
       const listeners = projects.get(request.project_id);
       // The owner's project is not open now: it reads the continuation when it next starts and takes it up then.
       if (!listeners?.size) return { later: { code: "agent.continuation_owner_not_running" } };
       for (const listener of [...listeners]) { try { listener(request); } catch { /* one project's fault stays its own */ } }
-      return { later: { code: "agent.continuation_app_starts", note: "插件自己接着做" } };
+      return { later: { code: "agent.continuation_app_starts" } };
     });
   };
   HUBS.set(host, { hub, serve });

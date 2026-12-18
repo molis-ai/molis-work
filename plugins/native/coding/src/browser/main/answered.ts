@@ -1,1 +1,1 @@
-export { codingQuestionAnswered as questionAnswered } from "../../question-answered-client.js";
+export { codingQuestionAnswered as questionAnswered } from "../../page/question-answered-client.js";

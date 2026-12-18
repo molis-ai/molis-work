@@ -1,6 +1,6 @@
 import type { InteractionClient } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PageMessage } from "./page-messages.js";
-import type { el } from "./stage.js";
+import { dockRow, type el } from "./stage.js";
 import type { ReadText, View } from "./types.js";
 import type { createConversation } from "./conversation.js";
 
@@ -18,11 +18,14 @@ export const createStepRow = (input: {
   setReviewWord(node: Element | null, words: string): void;
   jumpTo(node: HTMLElement): void; bindText(node: HTMLElement): void;
   drawn: ReturnType<typeof createConversation>["drawn"]; view(): View | null; open(): boolean;
+  settled(draw: () => void): void;
   other(id: string): void; reply(message: PageMessage): void; take(message: PageMessage): void;
 }) => {
   const { row, thread, el, setReviewWord } = input;
   let offer: { message: PageMessage; unconfirmed: boolean } | null, offerNode: HTMLElement | null, unfolded = false, shownWork: string | undefined;
+  const visible = dockRow(row, input.settled);
   let stepWords: StepWords[] = [];
+  let previous: string | undefined;
   const press = (node: HTMLElement, control: HTMLButtonElement | null | undefined) => { input.jumpTo(node); if (control && !control.disabled) control.click(); };
   // A step's id names the record it leads to (review:, question:, card:, or an outcome's own key), as the conversation keys it.
   const at = (node: HTMLElement | null | undefined, name: string, value: string) => node?.querySelector<HTMLButtonElement>("[data-" + name + '="' + CSS.escape(value) + '"]');
@@ -92,15 +95,18 @@ export const createStepRow = (input: {
     const more = row.querySelector<HTMLElement>('[data-ix-steps-more]');
     if (more) setReviewWord(more, globalThis.t.text('workbench.assistant-view-html.count-more', { count: Number(more.dataset.ixStepsMore) }));
   };
-  const paint = () => {
+  const draw = () => {
     const view = input.view(), open = input.open(), work = view?.work.work_id;
     // An outcome's record is drawn whole by its owner; its result buttons open as a reply's do, bound once per drawing.
     for (const node of thread.querySelectorAll<RecordElement>("[data-ix-record]")) if (node.ixBound !== node.firstChild) { input.bindText(node); node.ixBound = node.firstChild; }
-    if (work !== shownWork) { shownWork = work; unfolded = false; }
-    const html = open && view ? (unfolded ? view.next_all_html : view.next_html) || "" : "";
-    const { key, words } = rowContent(html);
-    input.drawn(row, html, { onStep: (_: unknown, button: HTMLElement) => go(button.dataset.ixStepId!) }, key);
-    stepWords = words;
+    if (work !== shownWork) { shownWork = work; unfolded = false; previous = undefined; }
+    const html = !open && offer ? "" : (unfolded ? view?.next_all_html : view?.next_html) || "";
+    if (previous !== html) {
+      const { key, words } = rowContent(html);
+      input.drawn(row, html, { onStep: (_: unknown, button: HTMLElement) => go(button.dataset.ixStepId!) }, key);
+      stepWords = words;
+      previous = html;
+    }
     retitle();
     // The suggestion keeps its one button while it stands: a new button on every paint (a resize, a poll) would play its entrance again.
     if (offer) {
@@ -108,8 +114,10 @@ export const createStepRow = (input: {
       if (!group) { group = el("div", "mw-ix-steps"); group.dataset.overflowFade = ""; group.role = "group"; group.ariaLabel = globalThis.t.text("workbench.assistant-step-row.next"); row.append(group); }
       if (offerNode?.parentNode !== group) group.append(offerNode ||= offerStep());
     }
-    row.hidden = !row.querySelector<HTMLElement>(".mw-ix-step");
+    const hasSteps = !!row.querySelector<HTMLElement>(".mw-ix-step");
+    visible(hasSteps && (open || !!offer), hasSteps);
   };
+  const paint = () => input.settled(draw);
   row.addEventListener("click", (event) => {
     if (!(event.target as HTMLElement).closest?.("[data-ix-steps-more]")) return;
     unfolded = true; paint();

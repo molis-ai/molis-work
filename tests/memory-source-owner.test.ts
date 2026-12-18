@@ -16,7 +16,7 @@ import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-wor
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
+import { titleReply } from "./fixtures/background-calls.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -48,10 +48,9 @@ async function localModel(t: test.TestContext, response: (turn: number) => Respo
   let calls = 0, formationCalls = 0;
   const server = createServer(async (request, reply) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
-    const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-    const review = endingReviewAnswer(body, () => []);
+    const raw = Buffer.concat(chunks).toString("utf8"), body = JSON.parse(raw), title = titleReply(raw);
     const result = request.url?.startsWith("/formation/") ? (formationCalls++, formationReply(body))
-      : review === undefined ? await response(++calls) : cogniaScriptedResponse(undefined, review);
+      : title === undefined ? await response(++calls) : cogniaScriptedResponse(undefined, title);
     reply.writeHead(result.status, { "content-type": "text/event-stream" }); reply.end(await result.text());
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

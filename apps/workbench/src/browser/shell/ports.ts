@@ -168,10 +168,6 @@ declare global {
   var molisWorkPersonalAccessCard: boolean | undefined;
   var molisWorkAttentionSequence: () => number;
   var molisWorkOpenPlugin: DeferredHost["openPlugin"] | undefined;
-  var molisWorkbenchPositionFrom: (frame: Element) => { navigationFrom(): (result: unknown) => boolean; changed(): void } | null;
-  interface Window {
-    molisWorkbenchPositionFrom?: typeof molisWorkbenchPositionFrom;
-  }
   var __molisSideLinks: boolean | undefined;
-  var molisCraft: { turn(node: HTMLElement, back: boolean): void } | undefined;
+  var molisCraft: import("@molis-ai/molis-work-plugin-sdk/page-globals").MolisCraft | undefined;
 }

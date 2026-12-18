@@ -16,7 +16,7 @@ import {
   assertPluginReviewHeld, pluginOperationOf, reviewProposalVersion,
   type AgentReviewQueue, type ProloguePluginOperationPort, type ReviewAuthority,
 } from "@molis-ai/molis-work-service-agent-host";
-import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, pluginCallSignal, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, isPluginRaised, platformRefusal, pluginCallSignal, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { ownedTextRef, pluginTextOwner, type TextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reviewAuthority } from "./plugin-callers.js";
 import { activePermissionService } from "./permission-host.js";
@@ -117,200 +117,215 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
   };
   const ports = () => {
     const found = options.ports();
-    if (!found) throw new ActionError("actions.connection_required", "Review service is unavailable", { text_key: "common.error.unavailable" });
+    if (!found) throw new ActionError("actions.unavailable", "Review service is unavailable", { text_key: "common.error.unavailable" });
     return found;
   };
 
   const client = Object.freeze<PluginReviewsClient>({
     async prepare<Result>(given: PluginReviewRequest, handlers: PluginReviewHandlers<Result>): Promise<PluginReviewTicket> {
-      const scope = currentPluginInvocation();
-      if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
-        throw new ActionError("actions.forbidden", "Review preparation requires a writable command from this plugin", { text_key: "common.error.forbidden" });
-      }
-      if (!plain(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("Review requires check and execute handlers");
-      const request = structuredClone(given);
-      const declaration = kindOf(request?.kind);
-      const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
-      const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, pluginCallSignal(context, undefined, grant));
-      // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
-      const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
-      let preparing = true;
-      const assertCallCurrent = () => {
-        assertActive();
-        if (preparing) assertCapturedPluginActionCurrent(scope, context);
-        assertPluginReviewHeld(authority, declaration.kind);
-      };
-      assertCallCurrent();
-      if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("Invalid review operation ID");
-      if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("Review requires a workspace ID");
-      if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("Missing or invalid review proposal fingerprint");
-      let document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
-      if (request.quiet_directories !== undefined && (!Array.isArray(request.quiet_directories) || request.quiet_directories.length > 16
-        || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("Invalid list of idle workspace IDs");
-      if (request.quiet_derived !== undefined && (!Array.isArray(request.quiet_derived) || request.quiet_derived.length > 16
-        || request.quiet_derived.some(name => typeof name !== "string" || !DERIVED_NAME.test(name)))) throw invalid("Invalid list of derived directories");
-      const quietDerived = [...(request.quiet_derived ?? [])];
-      if (quietDerived.length && !declaration.writes_workspace) throw invalid("Only write reviews can reserve derived directories");
-      const removal = request.remove_derived === undefined ? undefined : structuredClone(request.remove_derived);
-      if (removal && (!plain(removal) || typeof removal.name !== "string" || !declaration.writes_workspace || document.kind !== "operation"
-        || typeof removal.discard_changes !== "boolean" || !DERIVED_NAME.test(removal.name) || quietDerived.length !== 1 || quietDerived[0] !== removal.name)) throw invalid("Removal requires a reserved worktree and a discard decision");
-      const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
-      const place = async () => {
-        const where = await resolvePlace(ports(), projectId, request.workspace_id, declaration.writes_workspace, request.quiet_directories ?? []);
-        for (const name of quietDerived) where.quiet.push(await derivedDirectory(where.workspace.canonical_path, context.install_id, name));
-        if (quietDerived.length) {
-          const runtime = await ports().runtime();
-          if (!runtime) throw new ActionError("actions.connection_required", "Runtime unavailable for directory usage checks", { text_key: "common.error.unavailable" });
-          await runtime.assertDirectoriesIdle(where.quiet);
+      // Track errors thrown by the plugin's own `check` handler so Host refusals are vouched while raw plugin callback errors are never vouched.
+      let callbackFailure: { cause: unknown } | undefined;
+      try {
+        const scope = currentPluginInvocation();
+        if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
+          throw new ActionError("actions.forbidden", "Review preparation requires a writable command from this plugin", { text_key: "common.error.forbidden" });
         }
-        const permissions = home ? activePermissionService(home) : undefined;
-        if (permissions) {
-          const subject = { kind: "plugin", pluginUuid: manifest.plugin_uuid } as const;
-          const permCaller = { principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid } as const, project_id: projectId, call_id: scope.caller.call_id };
-          const checkPath = (resourcePath: string) => {
-            const decision = permissions.check({
-              scope: { kind: "partition", partitionId: projectId },
-              subject,
-              caller: permCaller,
-              capability: capability.dirRead(request.workspace_id),
-              effect: "read",
-              resourcePath,
-            });
-            if (decision.verdict === "deny" && decision.floorId === "C-03") {
-              throw new ActionError("actions.forbidden", "Review target failed the C-03 path check", { text_key: "common.error.path-protected" });
-            }
-          };
-          checkPath(where.workspace.canonical_path);
-          if (document.kind === "file-changes") {
-            for (const file of document.files) checkPath(path.resolve(where.workspace.canonical_path, file.path));
+        if (!plain(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("Review requires check and execute handlers");
+        const request = structuredClone(given);
+        const declaration = kindOf(request?.kind);
+        const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
+        const authority: ReviewAuthority = reviewAuthority(caller, declaration.kind, pluginCallSignal(context, undefined, grant));
+        // The plugin that called this action, as the Host issued its caller: whose finished run a `source_run` may be. Never from input.
+        const calling = scope.caller.host_plugin ? { plugin_id: scope.caller.host_plugin.plugin_id, install_id: scope.caller.host_plugin.install_id } : null;
+        let preparing = true;
+        const assertCallCurrent = () => {
+          assertActive();
+          if (preparing) assertCapturedPluginActionCurrent(scope, context);
+          assertPluginReviewHeld(authority, declaration.kind);
+        };
+        assertCallCurrent();
+        if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("Invalid review operation ID");
+        if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("Review requires a workspace ID");
+        if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("Missing or invalid review proposal fingerprint");
+        let document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
+        if (request.quiet_directories !== undefined && (!Array.isArray(request.quiet_directories) || request.quiet_directories.length > 16
+          || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("Invalid list of idle workspace IDs");
+        if (request.quiet_derived !== undefined && (!Array.isArray(request.quiet_derived) || request.quiet_derived.length > 16
+          || request.quiet_derived.some(name => typeof name !== "string" || !DERIVED_NAME.test(name)))) throw invalid("Invalid list of derived directories");
+        const quietDerived = [...(request.quiet_derived ?? [])];
+        if (quietDerived.length && !declaration.writes_workspace) throw invalid("Only write reviews can reserve derived directories");
+        const removal = request.remove_derived === undefined ? undefined : structuredClone(request.remove_derived);
+        if (removal && (!plain(removal) || typeof removal.name !== "string" || !declaration.writes_workspace || document.kind !== "operation"
+          || typeof removal.discard_changes !== "boolean" || !DERIVED_NAME.test(removal.name) || quietDerived.length !== 1 || quietDerived[0] !== removal.name)) throw invalid("Removal requires a reserved worktree and a discard decision");
+        const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
+        const place = async () => {
+          const where = await resolvePlace(ports(), projectId, request.workspace_id, declaration.writes_workspace, request.quiet_directories ?? []);
+          for (const name of quietDerived) where.quiet.push(await derivedDirectory(where.workspace.canonical_path, context.install_id, name));
+          if (quietDerived.length) {
+            const runtime = await ports().runtime();
+            if (!runtime) throw new ActionError("actions.unavailable", "Runtime unavailable for directory usage checks", { text_key: "common.error.unavailable" });
+            await runtime.assertDirectoriesIdle(where.quiet);
           }
+          const permissions = home ? activePermissionService(home) : undefined;
+          if (permissions) {
+            const subject = { kind: "plugin", pluginUuid: manifest.plugin_uuid } as const;
+            const permCaller = { principal: { kind: "plugin", plugin_uuid: manifest.plugin_uuid } as const, project_id: projectId, call_id: scope.caller.call_id };
+            const checkPath = (resourcePath: string) => {
+              const decision = permissions.check({
+                scope: { kind: "partition", partitionId: projectId },
+                subject,
+                caller: permCaller,
+                capability: capability.dirRead(request.workspace_id),
+                effect: "read",
+                resourcePath,
+              });
+              if (decision.verdict === "deny" && decision.floorId === "C-03") {
+                throw new ActionError("actions.forbidden", "Review target failed the C-03 path check", { text_key: "common.error.path-protected" });
+              }
+            };
+            checkPath(where.workspace.canonical_path);
+            if (document.kind === "file-changes") {
+              for (const file of document.files) checkPath(path.resolve(where.workspace.canonical_path, file.path));
+            }
+          }
+          const source = sourceRun ? await resolveSourceRun(ports(), projectId, sourceRun, calling, where.workspace) : undefined;
+          return { ...where, source };
+        };
+        const first = await place();
+        if (removal && document.kind === "operation") {
+          document = { ...document, fields: [...document.fields, { label_text: { owner: "workbench", key: "workbench.review.remove-directory" }, value: await derivedDirectory(first.workspace.canonical_path, context.install_id, removal.name) }], boundary_text: { owner: "workbench", key: removal.discard_changes ? "workbench.review.discard-worktree" : "workbench.review.clean-worktree" } };
         }
-        const source = sourceRun ? await resolveSourceRun(ports(), projectId, sourceRun, calling, where.workspace) : undefined;
-        return { ...where, source };
-      };
-      const first = await place();
-      if (removal && document.kind === "operation") {
-        document = { ...document, fields: [...document.fields, { label_text: { owner: "workbench", key: "workbench.review.remove-directory" }, value: await derivedDirectory(first.workspace.canonical_path, context.install_id, removal.name) }], boundary_text: { owner: "workbench", key: removal.discard_changes ? "workbench.review.discard-worktree" : "workbench.review.clean-worktree" } };
-      }
-      assertCallCurrent();
-      const operation: AgentPluginOperation = {
-        operation_id: request.operation_id, workspace_id: request.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
-        directory: first.workspace.canonical_path, plugin_text: pluginNameText(manifest),
-        ...(first.quiet.length || first.source ? { quiet_directories: [...first.quiet, ...first.source ? [first.source.directory] : []] } : {}),
-        ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, provider_id: manifest.plugin_uuid } } : {}),
-        ...(sourceRun ? { source_run: sourceRun } : {}),
-      };
-      const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document, removal });
-      let reviewId = "";
-      // At approval and right before execution: the installation still holds the kind, and the folder and the source are as they were.
-      // While the review is being asked, the plugin's call must still be current too.
-      const platformCheck = async () => {
         assertCallCurrent();
-        const now = await place();
-        if (now.workspace.canonical_path !== first.workspace.canonical_path || now.source?.directory !== first.source?.directory || JSON.stringify(now.quiet) !== JSON.stringify(first.quiet)) {
-          throw new ActionError("actions.conflict", "Review directory or source changed", { text_key: "workbench.plugin-reviews.error.preview-changed" });
-        }
-        assertCallCurrent();
-        return now;
-      };
-      // The plugin's own check. After the approval it is part of the execution: it gets the same execution-bound executor `execute` gets,
-      // since no action call of the plugin is running then (reads bind to a call, writes to the review's execution).
-      const pluginCheck = async (given: PluginReviewExecution) => {
-        await handlers.check(given);
-        assertCallCurrent();
-      };
-      /** One execution of the approved review: the writing executor bound to it, refused once `close` ran (S-git-plugin-command-scope ⑩). */
-      const openExecution = (now: Awaited<ReturnType<typeof place>>, assertCurrent?: () => void) => {
-        const controller = new AbortController();
-        const stillCurrent = () => {
-          controller.signal.throwIfAborted();
-          assertCurrent?.();
+        const operation: AgentPluginOperation = {
+          operation_id: request.operation_id, workspace_id: request.workspace_id, kind: declaration.kind, writes_workspace: declaration.writes_workspace,
+          directory: first.workspace.canonical_path, plugin_text: pluginNameText(manifest),
+          ...(first.quiet.length || first.source ? { quiet_directories: [...first.quiet, ...first.source ? [first.source.directory] : []] } : {}),
+          ...(declaration.reconcile_action ? { reconcile_action: { capability_id: declaration.reconcile_action.capability_id, provider_id: manifest.plugin_uuid } } : {}),
+          ...(sourceRun ? { source_run: sourceRun } : {}),
+        };
+        const fingerprint = reviewProposalVersion({ plugin: request.proposal_fingerprint, kind: declaration.kind, operation, document, removal });
+        let reviewId = "";
+        // At approval and right before execution: the installation still holds the kind, and the folder and the source are as they were.
+        // While the review is being asked, the plugin's call must still be current too.
+        const platformCheck = async () => {
+          assertCallCurrent();
+          const now = await place();
+          if (now.workspace.canonical_path !== first.workspace.canonical_path || now.source?.directory !== first.source?.directory || JSON.stringify(now.quiet) !== JSON.stringify(first.quiet)) {
+            throw new ActionError("actions.conflict", "Review directory or source changed", { text_key: "workbench.plugin-reviews.error.preview-changed" });
+          }
+          assertCallCurrent();
+          return now;
+        };
+        // The plugin's own check. After the approval it is part of the execution: it gets the same execution-bound executor `execute` gets,
+        // since no action call of the plugin is running then (reads bind to a call, writes to the review's execution).
+        const pluginCheck = async (given: PluginReviewExecution) => {
+          try { await handlers.check(given); }
+          catch (error) { callbackFailure = { cause: error }; throw error; }
           assertCallCurrent();
         };
-        const execution: PluginReviewVcsExecution = {
-          install: { plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation },
-          signal: controller.signal,
-          async beforeEffect() { stillCurrent(); },
-          check: stillCurrent,
-          review: { review_id: reviewId, kind: declaration.kind, workspace_id: request.workspace_id, directory: now.workspace.canonical_path,
-            paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument), ...(removal ? { remove_derived: { ...removal } } : {}) },
-          ...(sourceRun && now.source ? { source_run: { ...sourceRun, directory: now.source.directory } } : {}),
-          calling,
+        /** One execution of the approved review: the writing executor bound to it, refused once `close` ran (S-git-plugin-command-scope ⑩). */
+        const openExecution = (now: Awaited<ReturnType<typeof place>>, assertCurrent?: () => void) => {
+          const controller = new AbortController();
+          const stillCurrent = () => {
+            controller.signal.throwIfAborted();
+            assertCurrent?.();
+            assertCallCurrent();
+          };
+          const execution: PluginReviewVcsExecution = {
+            install: { plugin_id: manifest.plugin_uuid, install_id: context.install_id, installation_generation: context.installation_generation },
+            signal: controller.signal,
+            async beforeEffect() { stillCurrent(); },
+            check: stillCurrent,
+            review: { review_id: reviewId, kind: declaration.kind, workspace_id: request.workspace_id, directory: now.workspace.canonical_path,
+              paths: document.kind === "file-changes" ? document.files.map(file => file.path) : [], document: structuredClone(reviewDocument), ...(removal ? { remove_derived: { ...removal } } : {}) },
+            ...(sourceRun && now.source ? { source_run: { ...sourceRun, directory: now.source.directory } } : {}),
+            calling,
+          };
+          // 109-2 wiring: plugin-vcs-service — the writing executor bound to this one execution.
+          const vcs = options.vcsWriteClientFor?.(execution);
+          const given: PluginReviewExecution = vcs ? { vcs } : {};
+          return { given, async close() {
+            controller.abort();
+            await vcs?.close();
+          } };
         };
-        // 109-2 wiring: plugin-vcs-service — the writing executor bound to this one execution.
-        const vcs = options.vcsWriteClientFor?.(execution);
-        const given: PluginReviewExecution = vcs ? { vcs } : {};
-        return { given, async close() {
-          controller.abort();
-          await vcs?.close();
-        } };
-      };
-      await scope.caller.beforeEffect();
-      assertCallCurrent();
-      const port = await ports().operations();
-      if (!port) throw new ActionError("actions.connection_required", "Review executor is unavailable", { text_key: "common.error.unavailable" });
-      const reviewDocument = pluginDocumentOf(document);
-      const stored = await port.prepare({ project_id: projectId, proposal_fingerprint: fingerprint, operation, document }, {
-        authority,
-        async check() {
-          const now = await platformCheck();
-          // While the review is being asked the plugin's own command is running: its reads bind to that call, and nothing writes yet.
-          if (preparing) return pluginCheck({});
-          // The person's approval: the check runs as part of the approved execution, with an executor bound to it and closed right after.
-          const approval = openExecution(now);
-          try { await pluginCheck(approval.given); } finally { await approval.close(); }
-        },
-        async execute(assertCurrent) {
-          const now = await platformCheck();
-          assertCurrent();
-          // One executor for the whole execution: made before the plugin's last check, closed once `execute` settles.
-          const run = openExecution(now, assertCurrent);
-          try {
-            await pluginCheck(run.given);
+        await scope.caller.beforeEffect();
+        assertCallCurrent();
+        const port = await ports().operations();
+        if (!port) throw new ActionError("actions.unavailable", "Review executor is unavailable", { text_key: "common.error.unavailable" });
+        const reviewDocument = pluginDocumentOf(document);
+        const stored = await port.prepare({ project_id: projectId, proposal_fingerprint: fingerprint, operation, document }, {
+          authority,
+          async check() {
+            const now = await platformCheck();
+            // While the review is being asked the plugin's own command is running: its reads bind to that call, and nothing writes yet.
+            if (preparing) return pluginCheck({});
+            // The person's approval: the check runs as part of the approved execution, with an executor bound to it and closed right after.
+            const approval = openExecution(now);
+            try { await pluginCheck(approval.given); } finally { await approval.close(); }
+          },
+          async execute(assertCurrent) {
+            const now = await platformCheck();
             assertCurrent();
-            const release = declaration.writes_workspace && home
-              ? holdFolders(home, { directories: [now.workspace.canonical_path, ...now.quiet, ...now.source ? [now.source.directory] : []], plugin_text: pluginNameText(manifest) })
-              : () => {};
+            // One executor for the whole execution: made before the plugin's last check, closed once `execute` settles.
+            const run = openExecution(now, assertCurrent);
             try {
-              if (quietDerived.length) {
-                const runtime = await ports().runtime();
-                if (!runtime) throw new ActionError("actions.connection_required", "Runtime unavailable for directory usage checks", { text_key: "common.error.unavailable" });
-                await runtime.assertDirectoriesIdle(now.quiet);
-              }
-              await handlers.execute(run.given);
-            } finally { release(); }
-          } finally { await run.close(); }
-        },
-      });
-      preparing = false;
-      reviewId = stored.review_id;
-      return { review_id: stored.review_id };
+              await pluginCheck(run.given);
+              assertCurrent();
+              const release = declaration.writes_workspace && home
+                ? holdFolders(home, { directories: [now.workspace.canonical_path, ...now.quiet, ...now.source ? [now.source.directory] : []], plugin_text: pluginNameText(manifest) })
+                : () => {};
+              try {
+                if (quietDerived.length) {
+                  const runtime = await ports().runtime();
+                  if (!runtime) throw new ActionError("actions.unavailable", "Runtime unavailable for directory usage checks", { text_key: "common.error.unavailable" });
+                  await runtime.assertDirectoriesIdle(now.quiet);
+                }
+                await handlers.execute(run.given);
+              } finally { release(); }
+            } finally { await run.close(); }
+          },
+        });
+        preparing = false;
+        reviewId = stored.review_id;
+        return { review_id: stored.review_id };
+      } catch (error) {
+        if (error instanceof ActionError && !isPluginRaised(error) && !(callbackFailure && error === callbackFailure.cause)) {
+          platformRefusal(error);
+        }
+        throw error;
+      }
     },
 
     async list(input) {
-      const scope = currentPluginInvocation();
-      if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Review records require a call from the owning plugin", { text_key: "common.error.forbidden" });
-      if (input !== undefined && (!plain(input) || Object.keys(input).some(name => name !== "kind" && name !== "workspace_id")
-        || input.kind !== undefined && typeof input.kind !== "string" || input.workspace_id !== undefined && typeof input.workspace_id !== "string")) throw invalid("Invalid review kind or workspace filter");
-      const check = () => {
-        assertActive();
-        assertPluginReadCurrent(context);
-      };
-      check();
-      const queue = await ports().queue();
-      await queue.refresh(projectId);
-      check();
-      const kinds = new Set(declared.map(entry => entry.kind));
-      // Only this very installation's own reviews (S-50): what the queue recorded for this plugin and installation, never another's.
-      return Object.freeze(queue.list(projectId)
-        .filter(row => row.plugin_id === manifest.plugin_uuid && row.reference.owner.install_id === context.install_id)
-        .flatMap(row => {
-          const operation = pluginOperationOf(row);
-          if (!operation || !kinds.has(operation.kind) || input?.kind !== undefined && operation.kind !== input.kind
-            || input?.workspace_id !== undefined && operation.workspace_id !== input.workspace_id) return [];
-          return [recordOf(row, operation, queue.receipt(row.review_id))];
-        })
-        .sort((a, b) => b.requested_at.localeCompare(a.requested_at)));
+      try {
+        const scope = currentPluginInvocation();
+        if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Review records require a call from the owning plugin", { text_key: "common.error.forbidden" });
+        if (input !== undefined && (!plain(input) || Object.keys(input).some(name => name !== "kind" && name !== "workspace_id")
+          || input.kind !== undefined && typeof input.kind !== "string" || input.workspace_id !== undefined && typeof input.workspace_id !== "string")) throw invalid("Invalid review kind or workspace filter");
+        const check = () => {
+          assertActive();
+          assertPluginReadCurrent(context);
+        };
+        check();
+        const queue = await ports().queue();
+        await queue.refresh(projectId);
+        check();
+        const kinds = new Set(declared.map(entry => entry.kind));
+        // Only this very installation's own reviews (S-50): what the queue recorded for this plugin and installation, never another's.
+        return Object.freeze(queue.list(projectId)
+          .filter(row => row.plugin_id === manifest.plugin_uuid && row.reference.owner.install_id === context.install_id)
+          .flatMap(row => {
+            const operation = pluginOperationOf(row);
+            if (!operation || !kinds.has(operation.kind) || input?.kind !== undefined && operation.kind !== input.kind
+              || input?.workspace_id !== undefined && operation.workspace_id !== input.workspace_id) return [];
+            return [recordOf(row, operation, queue.receipt(row.review_id))];
+          })
+          .sort((a, b) => b.requested_at.localeCompare(a.requested_at)));
+      } catch (error) {
+        if (error instanceof ActionError && !isPluginRaised(error)) platformRefusal(error);
+        throw error;
+      }
     },
   });
   return { client };
@@ -403,7 +418,7 @@ async function resolvePlace(ports: PluginReviewsHostPorts, projectId: string, wo
 async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string, source: PluginVcsSourceRun,
   calling: { plugin_id: string; install_id: string } | null, output: ProjectWorkspaceRef): Promise<{ directory: string }> {
   const runtime = await ports.runtime();
-  if (!runtime) throw new ActionError("actions.connection_required", "Agent runtime unavailable for source lookup", { text_key: "common.error.unavailable" });
+  if (!runtime) throw new ActionError("actions.unavailable", "Agent runtime unavailable for source lookup", { text_key: "common.error.unavailable" });
   // A conversation deleted since (by its owner, or with its project) took its rounds along: the source is gone.
   const session = await runtime.readSession({ runtime_id: "prologue", session_id: source.session_id }).catch((error: unknown) => {
     if ((error as { code?: unknown } | null)?.code === "agent.session_unknown") throw vcsErrors.source_missing("Source session was deleted", { key: "workbench.plugin-reviews.error.session-deleted" }, { reason: "run" });
@@ -425,7 +440,7 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
     await runtime.assertDirectoriesIdle([output.canonical_path, directory.canonical_path]);
     return { directory: directory.canonical_path };
   }
-  if (!runtime.subagents) throw new ActionError("actions.connection_required", "Subagent service is unavailable", { text_key: "common.error.unavailable" });
+  if (!runtime.subagents) throw new ActionError("actions.unavailable", "Subagent service is unavailable", { text_key: "common.error.unavailable" });
   const children = await runtime.subagents.list(ref), child = children.find(item => item.subagent_id === source.subagent_id);
   if (!child || !["completed", "failed", "cancelled"].includes(child.state) || children.some(item => ["running", "reconcile-required"].includes(item.state))) {
     throw vcsErrors.source_unsettled("Source subagent is missing or a subagent has not settled", { key: "workbench.plugin-reviews.error.subtask-pending" });
@@ -446,7 +461,7 @@ export function pluginSourceRunResolver(ports: () => PluginReviewsHostPorts | un
     async resolveSourceRun(caller: { readonly plugin_id: string; readonly install_id: string; readonly project_id: string | null }, source_run: PluginVcsSourceRun): Promise<{ readonly directory: string }> {
       if (!caller.project_id) throw new ActionError("actions.forbidden", "Source lookup requires a project", { text_key: "common.error.forbidden" });
       const found = ports();
-      if (!found) throw new ActionError("actions.connection_required", "Review service is unavailable", { text_key: "common.error.unavailable" });
+      if (!found) throw new ActionError("actions.unavailable", "Review service is unavailable", { text_key: "common.error.unavailable" });
       const output = await found.defaultDirectory(caller.project_id);
       if (!output) throw new ActionError("actions.conflict", "Project has no default workspace", { text_key: "workbench.plugin-reviews.error.no-default" });
       return resolveSourceRun(found, caller.project_id, sourceRunOf(source_run), { plugin_id: caller.plugin_id, install_id: caller.install_id }, output);

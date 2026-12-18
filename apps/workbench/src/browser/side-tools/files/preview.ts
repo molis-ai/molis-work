@@ -82,7 +82,7 @@ export function renderPreview(body: HTMLElement, { readText, kit: { renderFilePr
     (note ? '<p class="side-files-problem">' + esc(note) + "</p>" : "") +
     (file.truncated
       ? '<p class="side-files-truncated">' +
-        esc(globalThis.t.text("workbench.side-panel-files.only-beginning-shown-open-its-plugin-full-content")) +
+        esc(globalThis.t.text("workbench.side-panel-files.partial-content")) +
         "</p>"
       : "");
   if (type === "application/pdf" && pdfUrl) {

@@ -360,7 +360,7 @@ test("a plugin page cannot send or answer with a one-round folder or invoke work
   t.after(() => finish.resolve());
   await connectorAssistantModel(t, f.home, (_body, turn) => turn === 1
     ? { name: "change-capability", input: { capability_id: write.capability_id, provider_id, input: { text: "Venue" } } }
-    : "Done.", undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+    : "Done.", f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
   const sent = await f.web.post<AssistantSendResult>(f.prefix + "/api/assistant/send", { request_id: crypto.randomUUID(), text: "Save the venue" });
   const work = "/api/assistant/works/" + sent.work.work_id;
   const review = await untilSetup(async () => (await f.web.get<AssistantWorkView>(f.prefix + work)).reviews[0], "note review");

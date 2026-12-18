@@ -11,10 +11,10 @@ import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugi
 import { ensureStorageSpace, LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import { GOALS_PLUGIN_ID, goalsManifest, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
-import { renderMolisWorkWeb } from "./workbench-renderer-fixture.js";
+import { feedFixture, goalFixture, renderMolisWorkWeb } from "./workbench-renderer-fixture.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { recordInstallation } from "./fixtures/plugin-installations.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { inboxFixture } from "./fixtures/inbox-frame.js";
 import { pageText } from "./fixtures/page-text.js";
 
 const BOARD = "board";
@@ -187,22 +187,19 @@ test("Goal pending decisions appear in Inbox and on the Goal document, not in Fe
     assert.ok(entry);
     const view = buildMolisWorkWebView(data.store, data.app, { projectId: BOARD });
     const home = renderMolisWorkWeb(view);
-    const goalPage = renderMolisWorkWeb(view, "root");
-    // T403's cold owner document is the HTML the bridge puts into the real opaque Inbox frame.
-    const documents = pluginDocuments(home);
-    const inbox = documents.filter(document => document.includes("data-inbox-workbench"));
-    assert.equal(inbox.length, 1, "the rendered page carries one actual Inbox owner document");
+    const goalPage = goalFixture(view, "root");
+    const feed = feedFixture(view);
+    const inbox = inboxFixture(view);
     assert.match(home, /data-desktop-directory="root"/);
-    assert.match(home, /data-inbox-directory/);
-    assert.match(home, /data-inbox-workbench/);
-    assert.match(inbox[0]!, /data-inbox-subject-type="goal_decision"/);
-    assert.match(inbox[0]!, /data-inbox-subject-id="root"/);
-    assert.ok(inbox[0]!.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
-    const link = inbox[0]!.match(/<a\b[^>]*href="\/goals\/root"[^>]*>([\s\S]*?)<\/a>/u);
+    assert.doesNotMatch(home, /data-inbox-(directory|workbench)/);
+    assert.match(inbox, /data-inbox-subject-type="goal_decision"/);
+    assert.match(inbox, /data-inbox-subject-id="root"/);
+    assert.ok(inbox.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
+    const link = inbox.match(/<a\b[^>]*href="\/goals\/root"[^>]*>([\s\S]*?)<\/a>/u);
     assert.ok(link, "the decision opens its own Goal");
     assert.ok(link[1]!.includes(pageText("zh", "inbox")("inbox.ui.open-goal")));
-    assert.doesNotMatch(documents.join("\n"), /data-feed-entry-id="decision:/);
-    assert.doesNotMatch(documents.join("\n"), /data-feed-detail="decision:/);
+    assert.doesNotMatch(feed, /data-feed-entry-id="decision:/);
+    assert.doesNotMatch(feed, /data-feed-detail="decision:/);
     assert.match(goalPage, /data-goal-decision-panel/);
     assert.match(goalPage, /data-goal-tree-decision-form/);
   } finally {

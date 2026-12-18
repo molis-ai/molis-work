@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { groupByGoal, type CodingSessionEntry, type CodingSessionState } from "./projection.js";
-import { renderCodingSessionGroup } from "./ui.js";
+import { renderCodingSessionGroup } from "./page/session-rows.js";
 
 export interface CodingBoardSpecimen {
   readonly id: string;

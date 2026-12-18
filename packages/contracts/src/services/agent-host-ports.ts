@@ -232,8 +232,9 @@ export interface AgentSubagentsCapability {
   conversation?(run: AgentRunRef, subagentId: string): Promise<AgentSubagentConversation>;
   /** Trusted synchronous effect fence against the original child attempt and retained ancestor authority. */
   assertCurrent?(run: AgentRunRef, subagentId: string, childRun: AgentRunRef): void;
-  /** Ephemeral invalidation only; subscribe before reading original facts. */
-  subscribe?(run: AgentRunRef, changed: () => void): Promise<() => void>;
+  /** Ephemeral invalidation only; subscribe before reading original facts.
+   * A delta only changes the open child's content, not the list of children. */
+  subscribe?(run: AgentRunRef, changed: (kind?: "delta") => void): Promise<() => void>;
   command?(run: AgentRunRef, subagentId: string, input: AgentSubagentCommand, control: AgentSubagentControl): Promise<AgentSubagentRequestResult>;
   /** Read the original request, including after its target attempt ended; never retries. */
   checkRequest?(run: AgentRunRef, subagentId: string, requestId: string, actorId: string): Promise<AgentSubagentRequestResult>;

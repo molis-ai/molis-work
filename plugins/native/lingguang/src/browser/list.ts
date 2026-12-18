@@ -122,7 +122,7 @@ export function installList(page: LingguangPage): void {
     return rows.find((row) => row.dataset.lingguangId === focusedId) ?? rows[0];
   };
   const patchPreview = (record: SparkSummary) => {
-    const row = el.rowsEl.querySelector(`[data-lingguang-id="${record.id}"]`);
+    const row = el.rowsEl.querySelector(`[data-lingguang-id="${CSS.escape(record.id)}"]`);
     if (!row) return;
     const title = row.querySelector("[data-lingguang-preview]");
     if (title) title.textContent = record.title;

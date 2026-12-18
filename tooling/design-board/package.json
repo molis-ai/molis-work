@@ -21,7 +21,7 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && ../../node_modules/.bin/esbuild src/browser/catalog.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --outfile=dist/catalog-client.js",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && ../../node_modules/.bin/esbuild src/browser/catalog.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --outfile=dist/catalog-client.js && ../../node_modules/.bin/esbuild src/browser/plugin-rows.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --outfile=dist/plugin-rows.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.browser.json"
   },
   "dependencies": {

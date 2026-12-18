@@ -67,7 +67,7 @@ export class PrologueActionReviews {
   async noteRefusedQuery(callId: string | undefined, reference: ExactActionReference, input: unknown, error: ActionError): Promise<void> {
     const account = error.details?.account;
     if (typeof account === "string") this.#refusedQueries.add(reviewProposalVersion([reference, input, account]));
-    await this.refused(callId, error.code).catch(() => undefined);
+    await this.refused(callId, error.code, error.kind).catch(() => undefined);
   }
 
   async prepare(origin: EffectOrigin | undefined, tool: string, args: unknown, view: ActionView, input: unknown, client: AgentActionClient, reversible = false): Promise<void> {

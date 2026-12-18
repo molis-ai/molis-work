@@ -1,6 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { GoalEventAcknowledgementBy, GoalEventAcknowledgementCategory, GoalEventAcknowledgementTreatment, GoalEventSystemPayload } from "./contract/goals.js";
-import { RUNTIME_DISPLAY_NAMES } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { GoalsDocumentUiPrimitives } from "./document-ui-model.js";
 import { acknowledgementReferenceTitle } from "./event-title.js";
 
@@ -8,7 +7,7 @@ type Acknowledgement = Extract<GoalEventSystemPayload, { operation: "input_ackno
 type Translate = GoalsDocumentUiPrimitives["translate"];
 
 /** What the timeline needs besides the payload: who wrote the record (its meta line already shows it) and who wrote the record answered. */
-export interface AcknowledgementContext { actorId: string; acknowledgedActorKind: "user" | "runtime" | null }
+export interface AcknowledgementContext { actorId: string; acknowledgedActorKind: "user" | "runtime" | null; runtimeName: string | null }
 
 const SESSION_ID_SHOWN = 8;
 
@@ -36,7 +35,7 @@ export function renderAcknowledgementBody(
   escapeHtml: GoalsDocumentUiPrimitives["escapeHtml"],
 ): string {
   const sentence = uiText.text("goals.event-acknowledgement-body.who-read-what-title-cursor-cursor", {
-    who: whoRead(payload.by, context.actorId, readText),
+    who: whoRead(payload.by, context),
     cursor: String(payload.read_cursor),
     what: whatRead(payload.reference.category, context.acknowledgedActorKind === "user", readText),
     title: acknowledgementReferenceTitle(payload.reference),
@@ -55,14 +54,10 @@ function whatRead(category: GoalEventAcknowledgementCategory, mine: boolean, _L:
   return mine ? uiText.text("goals.event-acknowledgement-body.decision") : uiText.text("goals.event-acknowledgement-body.decision-2");
 }
 
-function whoRead(by: GoalEventAcknowledgementBy, actorId: string, _readText: Translate): string {
+function whoRead(by: GoalEventAcknowledgementBy, { actorId, runtimeName }: AcknowledgementContext): string {
   const session = by.session_id ? by.session_id.slice(0, SESSION_ID_SHOWN) : "";
   if (by.channel === "assistant") return session ? uiText.text("goals.event-acknowledgement-body.assistant-session-session", { session }) : uiText.text("goals.event-acknowledgement-body.assistant");
   if (by.channel === "agent") return uiText.text("goals.event-acknowledgement-body.agent-actor", { actor: actorId });
-  const runtime = by.runtime_id === null ? uiText.text("goals.event-acknowledgement-body.external-ai") : runtimeName(by.runtime_id);
+  const runtime = runtimeName ?? uiText.text("goals.event-acknowledgement-body.external-ai");
   return session ? uiText.text("goals.event-acknowledgement-body.runtime-session-session", { runtime, session }) : uiText.text("goals.event-acknowledgement-body.runtime-session", { runtime });
-}
-
-function runtimeName(runtimeId: string): string {
-  return Object.hasOwn(RUNTIME_DISPLAY_NAMES, runtimeId) ? RUNTIME_DISPLAY_NAMES[runtimeId as keyof typeof RUNTIME_DISPLAY_NAMES] : runtimeId;
 }

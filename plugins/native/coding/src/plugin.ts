@@ -12,8 +12,8 @@ import { codingEventTypes } from "./events.js";
 import { createCodingPresentationHandlers } from "./presentation.js";
 import { codingManifest } from "./manifest.js";
 import { codingMethods, codingSkills } from "./skills.js";
-import { codingSettingsContribution, codingUiView } from "./ui.js";
-import { CodingSessionStore, toDirectoryEntries } from "./store.js";
+import { codingSettingsContribution, codingUiContribution } from "./ui.js";
+import { CodingSessionStore } from "./store.js";
 import { codingSurface } from "./routes.js";
 import { codingGoalTitles } from "./goal-titles.js";
 import { codingArtifactPreviewHandler } from "./artifact-preview.js";
@@ -52,8 +52,7 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       // Without it nothing here can keep a session, so the plugin does not start.
       const database = context.services?.database;
       if (!database) throw new Error("Coding requires a database to store sessions");
-      // The directory draws at once and cannot wait for an action, so the titles it shows are the ones the routes last read from Goals
-      // (goal-titles.ts); the routes and the directory share this one cache.
+      // The initial directory and later route reads share the last titles read from Goals.
       // A session row changed, by a page's command or a background job (a round followed, a wake, an observation): open Coding pages,
       // the background-work overview and, when its time or state moved, search read that session again.
       const sessionChanged = (id: string, indexed: boolean) => tellSessionChanged(context, id, indexed ? ["self", "overview", "search"] : ["self", "overview"]);
@@ -66,10 +65,9 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       if (!context.host_started_at) throw new Error("Coding requires host_started_at to detect interrupted jobs");
       const startedAt = context.host_started_at;
       return {
-        // The page's session directory is read from this store at render, not by the Host from Coding's tables.
-        views: [codingUiView(() => toDirectoryEntries(sessions.list(context.project_id ?? ""), goalTitles.known)), codingSettingsContribution],
+        views: [codingUiContribution, codingSettingsContribution],
         routes: surface.routes,
-        actions: [...surface.actions, ...createCodingPresentationHandlers(context.project_id ?? "", sessions, context.actor_id), codingArtifactPreviewHandler(versionUuid => codingFixedVersions(context).readJson(versionUuid, CODING_REPORT_TYPE)), codingResultDocumentHandler(context), codingBackgroundTasksHandler(context, sessions, startedAt), codingWorkEventsHandler(context, sessions)],
+        actions: [...surface.actions, ...createCodingPresentationHandlers(context.project_id ?? "", sessions, context.actor_id, goalTitles.known), codingArtifactPreviewHandler(versionUuid => codingFixedVersions(context).readJson(versionUuid, CODING_REPORT_TYPE)), codingResultDocumentHandler(context), codingBackgroundTasksHandler(context, sessions, startedAt), codingWorkEventsHandler(context, sessions)],
         // A wait one of this installation's sessions was waiting on is over and it may go on: the Host tells only this
         // installation (`host.agent.continuation.ready@1`), and Coding starts the session's next round itself (wake-loop.ts).
         onEvent: (event, delivery) => {

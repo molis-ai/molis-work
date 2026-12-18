@@ -177,6 +177,11 @@ export interface AgentTurnSteer {
   questions?: AgentInputQuestion[];
 }
 
+/** Only the runtime's personal text or its preserved raw personal original qualifies. */
+export function personalInputText(text: string, receipt: Pick<AgentTurnSteer, "source" | "original">): string | undefined {
+  return receipt.source === "person" ? text : receipt.source === "host" && receipt.original?.source === "person" ? receipt.original.text : undefined;
+}
+
 /** A supplement selects exact material references; their text is read separately on demand. */
 export type AgentInputMaterial = { readonly via: "materials.read" | "knowledge.read"; readonly ref: MaterialRef; readonly read_revision: string };
 export type AgentInputSendRequest = Omit<AgentInputSend, "original"> & { runtime_id: string; session_id: string; run_id: string; materials?: readonly AgentInputMaterial[] };

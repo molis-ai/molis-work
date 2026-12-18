@@ -1,5 +1,5 @@
 import { listArg, escapeHtml as esc, icon, renderAlert, renderBadge, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard, renderTextarea } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { act, actOptions, choices, nextMark, plainMark, section, said, slot, sourceMark, unavailableMark, when } from "./parts.js";
+import { act, actOptions, choices, loadingLine, nextMark, plainMark, section, said, slot, sourceMark, unavailableMark, when } from "./parts.js";
 import type { BriefChange, BriefPage, BriefProposal, BriefVersion, BriefView, Cite, Claim, NextMark, NextOption } from "./types.js";
 
 const PRODUCER_WORD = { assistant: "work-brief.version.by.assistant", person: "work-brief.version.by.person", task: "work-brief.version.by.task" } as const;
@@ -34,7 +34,7 @@ const shownOf = (page: BriefPage): BriefView | null => page.state.old ?? page.st
 
 function versionHistory(page: BriefPage, shown: BriefVersion): string {
   const { history, historyLoading, busy } = page.state;
-  if (!history) return historyLoading ? `<p class="wb-pop-note" aria-busy="true">${esc(globalThis.t.text("work-brief.page.loading"))}</p>` : act(globalThis.t.text("work-brief.page.retry"), "versions-retry");
+  if (!history) return historyLoading ? loadingLine() : act(globalThis.t.text("work-brief.page.retry"), "versions-retry");
   const rows = history.items.length < 2 && !history.next_cursor ? `<p class="wb-pop-note">${esc(globalThis.t.text("work-brief.version.none"))}</p>` : `<ul class="mw-items">${history.items.map(row =>
     `<li class="mw-item">${plainMark("history")}<span><strong>${esc(globalThis.t.text("work-brief.version.label", { version: row.version }))}</strong><small>${esc(`${when(row.as_of)} · ${globalThis.t.text(PRODUCER_WORD[row.produced_by.kind])}`)}</small></span><span class="mw-item__end">${
       row.fixed ? renderBadge({ label: globalThis.t.text("work-brief.version.fixed"), tone: "neutral" }) : ""}${row.version === shown.version ? renderBadge({ label: globalThis.t.text("work-brief.version.shown"), tone: "info" })
@@ -49,7 +49,7 @@ function versionControl(page: BriefPage, view: BriefView): string {
   const tag = shown.fixed ? globalThis.t.text("work-brief.version.fixed") : shown.version === current ? globalThis.t.text("work-brief.version.current") : "";
   const pop = open ? renderPopover({ preview: true, className: "wb-pop wb-pop--end", body: versionHistory(page, shown) }) : "";
   return `<span class="wb-anchor">${act(`${globalThis.t.text("work-brief.version.label", { version: shown.version })}${tag ? " · " + tag : ""}`, "pop", { icon: "history", value: "ver",
-    attrs: { "aria-expanded": String(open), "aria-haspopup": "dialog" } })}${pop}</span>`;
+    attrs: { "aria-expanded": String(open), "aria-haspopup": "dialog", "data-wb-focus": "pop:ver" } })}${pop}</span>`;
 }
 
 function headerActions(page: BriefPage, view: BriefView | null): string {
@@ -81,7 +81,7 @@ function sources(version: BriefVersion): string {
 function footnotes(page: BriefPage, claim: Claim, index: number, names: Map<string, string>): string {
   return claim.cites.map((cite, at) => {
     const key = `cite:${claim.claim_id}:${at}`, open = page.state.pop === key;
-    return `<span class="wb-anchor"><button type="button" class="wb-fn" data-wb-act="pop" data-wb-value="${esc(key)}" aria-expanded="${open}" aria-haspopup="dialog" aria-label="${
+    return `<span class="wb-anchor"><button type="button" class="wb-fn" data-wb-act="pop" data-wb-value="${esc(key)}" data-wb-focus="pop:${esc(key)}" aria-expanded="${open}" aria-haspopup="dialog" aria-label="${
       esc(globalThis.t.text("work-brief.cite.label", { index: `${index}.${at + 1}` }))}"${cite.gap ? " data-stale" : ""}>${index}.${at + 1}</button>${open ? citeCard(cite, names) : ""}</span>`;
   }).join("");
 }
@@ -98,8 +98,9 @@ function claimEditor(claim: Claim | null, busy: boolean): string {
   const id = claim?.claim_id ?? "+";
   return `<form class="wb-edit" data-wb-form="claim" data-wb-value="${esc(id)}">${renderTextarea({ name: "text", value: claim?.text ?? "", rows: 3,
     attrs: { "aria-label": globalThis.t.text(claim ? "work-brief.claim.edit" : "work-brief.claim.add-placeholder"), required: true, "data-wb-focus": "editor" } })}<div class="wb-actions">${
-    act(globalThis.t.text("work-brief.claim.save"), "save-claim", { variant: "primary", type: "submit", disabled: busy })}${act(globalThis.t.text("work-brief.claim.cancel"), "cancel-edit", { variant: "ghost" })}${
-    claim ? act(globalThis.t.text("work-brief.claim.remove"), "remove-claim", { variant: "ghost", value: id, disabled: busy }) : ""}</div></form>`;
+    // Taking the sentence out stands apart; Cancel then the save, left to right (DESIGN.md「Irreversible or external action」).
+    claim ? act(globalThis.t.text("work-brief.claim.remove"), "remove-claim", { variant: "ghost", value: id, disabled: busy, className: "wb-actions__aside" }) : ""}${
+    act(globalThis.t.text("work-brief.claim.cancel"), "cancel-edit", { variant: "ghost" })}${act(globalThis.t.text("work-brief.claim.save"), "save-claim", { variant: "primary", type: "submit", disabled: busy })}</div></form>`;
 }
 
 function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<string, string>): string {
@@ -110,7 +111,8 @@ function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<stri
   const change = !old && state.delta?.changes.find(entry => (entry.kind === "claim" || entry.kind === "cite") && entry.claim_id === claim.claim_id);
   const gap = claim.cites.find(cite => cite.gap === "gone" || cite.gap === "unreadable")?.gap;
   const tags = [claim.supplied_by === "owner" ? renderBadge({ label: globalThis.t.text("work-brief.claim.owner"), tone: "neutral" }) : "", claim.edited && claim.supplied_by !== "owner" ? renderBadge({ label: globalThis.t.text("work-brief.claim.edited"), tone: "neutral" }) : "",
-    claim.no_basis ? renderBadge({ label: globalThis.t.text("work-brief.claim.no-basis"), tone: "warning" }) : "", gap ? renderBadge({ label: globalThis.t.text("work-brief.claim.unreadable"), tone: "warning" }) : "",
+    // Amber is only the person's turn: a sentence without a basis, or with one that cannot be read now, is a quiet note on it.
+    claim.no_basis ? renderBadge({ label: globalThis.t.text("work-brief.claim.no-basis"), tone: "neutral" }) : "", gap ? renderBadge({ label: globalThis.t.text("work-brief.claim.unreadable"), tone: "neutral" }) : "",
     change ? renderBadge({ label: globalThis.t.text(change.kind === "claim" && change.change === "added" ? "work-brief.claim.added" : "work-brief.claim.changed"), tone: "info" }) : ""].join("");
   let after = gap ? renderAlert({ tone: "info", role: null, title: globalThis.t.text("work-brief.claim.gap.title"), body: globalThis.t.text(gap === "gone" ? "work-brief.claim.gap.gone" : "work-brief.claim.gap.unreadable") }) : "";
   if (old && state.thenNow === "now") {
@@ -118,7 +120,8 @@ function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<stri
     if (!now) after += `<p class="wb-now" data-craft-turn>${esc(globalThis.t.text("work-brief.old.now-gone"))}</p>`;
     else if (now.text !== claim.text) after += `<p class="wb-now" data-craft-turn><strong>${esc(globalThis.t.text("work-brief.old.now-is"))}</strong>${esc(now.text)}</p>`;
   }
-  const edit = old || state.head?.proposal ? "" : act(globalThis.t.text("work-brief.claim.edit"), "edit-claim", { variant: "ghost", icon: "edit", iconOnly: true, value: claim.claim_id, className: "wb-claim__edit" });
+  const edit = old || state.head?.proposal ? "" : act(globalThis.t.text("work-brief.claim.edit"), "edit-claim", { variant: "ghost", icon: "edit", iconOnly: true, value: claim.claim_id, className: "wb-claim__edit",
+    attrs: { "data-wb-focus": `edit:${claim.claim_id}` } });
   return `<li class="wb-claim"${change ? " data-craft-new" : ""}><div class="wb-claim__text">${tags}${esc(claim.text)}${footnotes(page, claim, index, names)}${edit}</div>${after}</li>`;
 }
 
@@ -135,8 +138,8 @@ function proposalFoot(page: BriefPage, proposal: BriefProposal, version: BriefVe
   const placed = new Set(version.claims.map(claim => claim.claim_id));
   const loose = proposal.conflicts.filter(conflict => !placed.has(conflict.claim_id)).map(conflict => conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)).join("");
   const ready = proposal.conflicts.every(conflict => page.state.picks[conflict.claim_id]);
-  return `${loose}<div class="wb-actions">${act(globalThis.t.text("work-brief.proposal.apply"), "resolve", { variant: "primary", disabled: !ready || Boolean(page.state.busy) })}${
-    act(globalThis.t.text("work-brief.proposal.discard"), "discard", { variant: "ghost", disabled: Boolean(page.state.busy) })}</div>`;
+  return `${loose}<div class="wb-actions">${act(globalThis.t.text("work-brief.proposal.discard"), "discard", { variant: "ghost", disabled: Boolean(page.state.busy) })}${
+    act(globalThis.t.text("work-brief.proposal.apply"), "resolve", { variant: "primary", disabled: !ready || Boolean(page.state.busy) })}</div>`;
 }
 
 function claims(page: BriefPage, view: BriefView): string {
@@ -149,7 +152,7 @@ function claims(page: BriefPage, view: BriefView): string {
   if (old) return list + basis;
   const proposal = view.proposal ? proposalFoot(page, view.proposal, version) : "";
   const own = view.proposal ? "" : state.editing === "+" ? claimEditor(null, Boolean(state.busy))
-    : `<div class="wb-actions">${act(globalThis.t.text("work-brief.claim.add"), "edit-claim", { variant: "ghost", icon: "plus", value: "+" })}${act(globalThis.t.text("work-brief.claim.ask"), "ask", { variant: version.claims.length ? "ghost" : "secondary", icon: "sparkles" })}</div>`;
+    : `<div class="wb-actions">${act(globalThis.t.text("work-brief.claim.add"), "edit-claim", { variant: "ghost", icon: "plus", value: "+", attrs: { "data-wb-focus": "edit:+" } })}${act(globalThis.t.text("work-brief.claim.ask"), "ask", { variant: version.claims.length ? "ghost" : "secondary", icon: "sparkles" })}</div>`;
   return list + proposal + own + basis;
 }
 
@@ -176,7 +179,7 @@ function changeRow(change: BriefChange, version: BriefVersion): string {
 function changes(view: BriefView): string {
   const version = view.version!;
   if (version.base_version === null) return `<p class="wb-muted">${esc(globalThis.t.text("work-brief.change.first"))}</p>`;
-  if (!view.changes) return `<p class="wb-muted" aria-busy="true">${esc(globalThis.t.text("work-brief.page.loading"))}</p>`;
+  if (!view.changes) return loadingLine();
   if (!view.changes.length) return `<p class="wb-muted">${esc(globalThis.t.text("work-brief.change.none"))}</p>`;
   return `<ul class="mw-items">${view.changes.map(change => changeRow(change, version)).join("")}</ul>`;
 }
@@ -219,9 +222,9 @@ function next(page: BriefPage, view: BriefView): string {
 export function renderBrief(page: BriefPage): string {
   const { state, host } = page, view = shownOf(page);
   const title = globalThis.t.text("work-brief.page.title"), project = host.projectTitle();
-  if (state.error) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, null),
-    panel: renderAlert({ tone: "danger", role: "alert", title: globalThis.t.text("work-brief.page.failed"), body: state.error, actions: [actOptions(globalThis.t.text("work-brief.page.retry"), "reload", { icon: "refresh" })] }) });
-  if (!view) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, null), panel: `<p class="wb-muted" aria-busy="true">${esc(globalThis.t.text("work-brief.page.loading"))}</p>` });
+  if (state.error !== null) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, null),
+    panel: renderAlert({ tone: "danger", role: "alert", title: globalThis.t.text("work-brief.page.failed"), attrs: { "data-wb-failure": "" } }) });
+  if (!view) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, null), panel: loadingLine() });
   if (!view.version) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, view),
     panel: renderEmpty({ icon: "note", title: globalThis.t.text("work-brief.empty.title"), body: globalThis.t.text("work-brief.empty.body"),
       action: `<div class="mw-empty__actions">${act(globalThis.t.text("work-brief.empty.refresh"), "refresh", { variant: "primary", size: "md", icon: "refresh", disabled: Boolean(state.busy) })}${act(globalThis.t.text("work-brief.empty.ask"), "ask", { size: "md", icon: "sparkles" })}</div>` }) });

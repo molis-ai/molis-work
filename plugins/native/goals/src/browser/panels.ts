@@ -12,7 +12,11 @@ export interface PanelsHost {
 /** The factor tabs and event readers of a Goal's document. */
 export function panelsClient(host: PanelsHost) {
   const { documentPane, activateFocusSection, queueSave, openEventReader, getHash, replaceHash } = host;
-  const readHash = () => (getHash ? getHash() : location.hash).slice(1);
+  // The same frame can show another Goal before the workbench URL changes.
+  const hashTarget = () => {
+    const id = decodeURIComponent((getHash ? getHash() : location.hash).slice(1));
+    return id && documentPane.contains(document.getElementById(id)) ? id : "";
+  };
   const goalFactorKeys = ["relations", "rules"];
   const eventReaderFromTargetId = (targetId: string) => {
     if (!targetId) return "";
@@ -25,7 +29,7 @@ export function panelsClient(host: PanelsHost) {
     return "";
   };
 
-  const eventReaderFromHash = () => eventReaderFromTargetId(decodeURIComponent(readHash()));
+  const eventReaderFromHash = () => eventReaderFromTargetId(hashTarget());
 
   const openEventReaderFromHash = () => {
     const reader = eventReaderFromHash();
@@ -44,10 +48,7 @@ export function panelsClient(host: PanelsHost) {
     return "";
   };
 
-  const goalFactorFromHash = () => {
-    const targetId = decodeURIComponent(readHash());
-    return goalFactorFromTargetId(targetId);
-  };
+  const goalFactorFromHash = () => goalFactorFromTargetId(hashTarget());
 
   const setGoalFactor = (factorName: string, persist = true, updateHash = false) => {
     const article = documentPane.querySelector<HTMLElement>("[data-goal-view]");

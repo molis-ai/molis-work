@@ -19,7 +19,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { crossEntrySchedule as subject, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
 import { zh } from "./fixtures/schedule-host.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -58,7 +58,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
     undefined,
   ];
   const network: unknown[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     assert.ok(typeof init?.body === "string" || init?.body instanceof Uint8Array);
     const body: unknown = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body)); network.push(body);
     assert.ok(network.length <= calls.length, "the scripted model must finish each actual round");
@@ -138,7 +138,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
     authority: async work => assistantRoundActions(home.host, work, () => new Set()), projectTitle: async () => project.display_name }, "web-user");
   t.after(async () => { service.continuations.close(); await adapter.close(); db.close(); });
   const requests: unknown[] = [];
-  const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
+  const modelEndpoint = await loopbackModel(t, answeringTitles(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     assert.ok(typeof init?.body === "string" || init?.body instanceof Uint8Array); const body: unknown = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body)); requests.push(body);
     assert.ok(requests.length <= 2, "the model receives the refusal and ends the actual round");
     return requests.length === 1 ? reply({ name: "change-capability", input: { capability_id: create.capability_id, provider_id: create.provider.provider_id,

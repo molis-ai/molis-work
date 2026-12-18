@@ -1,4 +1,4 @@
-import type { AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AgentMemorySourceRef, AgentMemorySourceSnapshot, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 /** An original's identity never changes with its consuming Run, Work, queue job or retry. */
@@ -17,11 +17,6 @@ export function readMemoryInputSource(ref: AgentMemorySourceRef): MemoryInputIde
     || !["original", "supplement"].includes(fields[2])) return undefined;
   const identity: MemoryInputIdentity = { actor_id: fields[0], session_id: fields[1], kind: fields[2], input_id: fields[3] };
   return memoryInputSource(identity).event_id === ref.event_id ? identity : undefined;
-}
-
-/** Only the runtime's personal text or its preserved raw personal original qualifies. */
-export function personalInputText(text: string, receipt: Pick<AgentTurnSteer, "source" | "original">): string | undefined {
-  return receipt.source === "person" ? text : receipt.source === "host" && receipt.original?.source === "person" ? receipt.original.text : undefined;
 }
 
 /** Candidate material is a projection of owner facts; SourcePort still rereads each reference at commit. */

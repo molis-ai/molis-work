@@ -39,8 +39,8 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const GIT = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 const refused = { code: "agent.review_not_permitted" }, WITHDRAWN = { code: "agent.review_already_decided" };
-// A Host refusal handed to a plugin names only a shared word, by kind, so the stop is told apart by the English diagnostic that stays on the error.
-const STOPPED_WHILE_ASKED = { code: "actions.forbidden", text_key: "common.error.forbidden", message: /Plugin instance stopped/u };
+// Host `assertActive` refusals are vouched (`platformRefusal`), so stopping the plugin preserves `common.error.plugin-unavailable` across its door.
+const STOPPED_WHILE_ASKED = { code: "actions.forbidden", text_key: "common.error.plugin-unavailable", message: /Plugin instance stopped/u };
 const CALLER_STOPPED = { code: "actions.forbidden", text_key: "common.error.plugin-unavailable", message: /Plugin instance stopped/u };
 const READ = "workspace:read", VCS = "vcs:run";
 const pluginId = (name: string) => testPluginUuid(`com.example.${name}`);
@@ -529,7 +529,7 @@ test("PG035-WRITER-03 the writers' inputs are the actions' schemas: a named plug
 test("S-50 PG035-WRITER-03 a large resolution submitted in chunks is reviewed and written whole", { timeout: 60_000 }, async t => {
   const f = await gitHomeHost(t, { plugins: [builtinPluginUuid("git"), builtinPluginUuid("coding")], pluginManifests: [codingManifest], host: { completeText: undefined } });
   const { web } = await serveTestHost(t, { home: f.home, host: f.host });
-  await connectorAssistantModel(t, f.home, () => "Done.", undefined, f.withCatalog);
+  await connectorAssistantModel(t, f.home, () => "Done.", f.withCatalog);
   const projectApi = `/projects/${f.projectId}/api`;
   const coding = `${projectApi}/plugins/${codingManifest.plugin_uuid}`;
   const writers = `${coding}/workspaces/${f.workspaceId}/writers`;

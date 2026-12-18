@@ -1,14 +1,18 @@
-import { services } from "../../service-actions.js";
-import { githubAccountReader } from "../../accounts.js";
+import { pluginDefinition } from "../../plugin-definition.js";
+import { accountFetch } from "../../account-fetch.js";
 import { cliMethods } from "../../cli-methods.js";
+import githubActions from "./actions.js";
+import { githubWhoami } from "./provider.js";
 import { researchSource } from "./research-source.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
+  PluginAccountReader,
+  PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { githubAccountPresentation } from "./account-presentation.js";
 
 export { createGithubProvider, githubWhoami, type GithubFetch, type GithubWhoamiResult } from "./provider.js";
@@ -21,7 +25,7 @@ export const githubIntegrationManifest = {
     publisher_id: "io.adeptify",
   },
   runtime: { scope: "home" },
-  entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "sources:read_repository", reason: "读取你输入的仓库里的文件，包括本机 Git 有权读取的私有仓库", reason_text: { key: "github.repository.read" } },
     { permission: "network:github.com", reason: "读取 GitHub 账号数据，并执行你确认的外部操作", reason_text: { key: "github.permission.network.reason" } },
@@ -33,12 +37,12 @@ export const githubIntegrationManifest = {
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.github"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "github" } },
-  actions: services.get("github")?.actions.map(action => action.definition),
+  actions: githubActions.actions.map(action => action.definition),
   connection_services: [{
     guides: connectionGuide,
     service_id: "github",
-    additional_scopes: services.get("github")?.additional_scopes,
-    scope_upgrade: services.get("github")?.scope_upgrade,
+    additional_scopes: githubActions.additional_scopes,
+    scope_upgrade: githubActions.scope_upgrade,
     mark: { svg_path: "assets/marks/github.svg" },
     title: "GitHub",
     group_id: "code",
@@ -87,16 +91,20 @@ export const githubIntegrationManifest = {
   ],
 } as const satisfies PluginManifest;
 
+const githubAccountReader: PluginAccountReader = {
+  identity: control => githubWhoami({ token: "host-account", fetchImpl: accountFetch(control) }),
+};
+
 export function createGithubIntegrationPlugin(input: {
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
-}) {
+}): PluginDefinition {
   const manifest = githubIntegrationManifest;
-  return definePlugin({
+  return pluginDefinition({
     manifest,
     async start(context) {
       return {
-        actions: services.get("github")?.actions.map(action => action.handler),
+        actions: githubActions.actions.map(action => action.handler),
         accounts: { github: githubAccountReader },
         sources: { "research-library": researchSource(manifest), github: pollingSource({
           manifest, now: input.now,

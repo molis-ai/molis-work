@@ -637,16 +637,16 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${SHELL} .immersive-plugin-stage { isolation: isolate; }
   /* What the next Send carries, then the next steps: rows of the input itself, over the words (capsule-composer.ts). A chip each; the object on show, not added, is dashed with + to add it. */
   ${ASSIST} .assistant-strip-row{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
-  ${ASSIST} .assistant-strip-chip{display:inline-flex;flex:none;align-items:center;gap:4px;max-width:240px;height:32px;padding:0 0 0 8px;border:0;border-radius:8px;background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-size:12px}
+  ${ASSIST} .assistant-strip-chip{display:inline-flex;flex:none;align-items:center;gap:4px;max-width:240px;height:32px;padding:0 0 0 8px;border:0;border-radius:var(--capsule-radius);background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-size:12px}
   ${ASSIST} .assistant-strip-chip.is-optional{box-shadow:none;outline:1px dashed var(--line-strong);outline-offset:-1px;color:var(--muted)}
   ${ASSIST} .assistant-strip-chip.is-work{padding:0 8px;color:var(--muted);cursor:pointer}
   ${ASSIST} .assistant-strip-chip.is-landing{background:var(--accent-soft);box-shadow:none}
   ${ASSIST} .assistant-strip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  ${ASSIST} button.assistant-strip-label { height: 100%; padding: 0; border: 0; border-radius: 6px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+  ${ASSIST} button.assistant-strip-label { height: 100%; padding: 0; border: 0; border-radius: var(--capsule-radius); color: inherit; background: transparent; font: inherit; cursor: pointer; }
   ${ASSIST} button.assistant-strip-label:is(:hover,[aria-expanded=true]) { color: var(--accent-strong); }
   ${ASSIST} button.assistant-strip-label:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset,-1px); }
   ${ASSIST} .assistant-strip-note{color:var(--faint);white-space:nowrap}
-  ${ASSIST} .assistant-strip-act{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);font:inherit;cursor:pointer}
+  ${ASSIST} .assistant-strip-act{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:var(--capsule-radius);background:transparent;color:var(--muted);font:inherit;cursor:pointer}
   ${ASSIST} :is(.assistant-strip-act,.is-work):hover{background:var(--nav-hover);color:var(--ink)}
   ${ASSIST} :is(.assistant-strip-act,.is-work):focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset,-1px)}
   ${ASSIST} .assistant-notice-actions{display:flex;gap:6px;justify-content:flex-end}

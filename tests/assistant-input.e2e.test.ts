@@ -233,6 +233,13 @@ test("CUI-17: Esc only closes the menu, the queue waits for a real next round, a
     await putInput(browser, "先查成本，不再查销售额");
     await browser.click(menu); await browser.click("[data-composer-delivery=interrupt]");
     assert.equal(posts.length, 2, "choosing a mode doesn't submit it");
+    assert.ok(await browser.evaluate(`(() => {
+      const button = document.querySelector('[data-assistant-composer] [data-composer-send]');
+      const label = button.querySelector('[data-slot=button-label]');
+      const rect = label.getBoundingClientRect();
+      return label.innerText === button.title && rect.width >= label.scrollWidth - 1
+        && rect.left >= 0 && rect.right <= innerWidth && rect.bottom <= button.getBoundingClientRect().top;
+    })()`), "show the selected interrupt action in full before submission");
     await key(browser, "Enter");
     await browser.waitFor(ready);
     assert.equal(posts[2]?.delivery, "interrupt"); assert.equal(posts[2]?.steer_run_id, round.run_id);
@@ -257,7 +264,7 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
   const check = async (width: number, running: boolean) => {
     await browser.setViewport(width, 820, width < 500);
     await command("Emulation.setTouchEmulationEnabled", { enabled: width <= 600 }, sessionId);
-    const boxes = await evaluate<Record<string, { x: number; y: number; w: number; h: number; hit: boolean }>>(`new Promise(resolve =>
+    const boxes = await evaluate<Record<string, { x: number; y: number; w: number; h: number; hit: boolean; round: boolean }>>(`new Promise(resolve =>
       requestAnimationFrame(() => requestAnimationFrame(() => {
         const entries = [];
         for (const [name, selector] of Object.entries({ field: 'textarea', add: '[data-composer-add]', receiver: '[data-composer-receiver]',
@@ -266,13 +273,16 @@ test("CUI-19: touch targets stay clear and a press on Add cannot become Stop or 
           if (!el?.checkVisibility()) continue;
           const { left, top, width: w, height: h } = el.getBoundingClientRect();
           const x = left + w / 2, y = top + h / 2;
-          entries.push([name, { x, y, w, h, hit: el.contains(document.elementFromPoint(x, y)) }]);
+          const radius = getComputedStyle(el).borderRadius;
+          const round = w === h && radius.split(' ').every(corner => parseFloat(corner) >= (corner.endsWith('%') ? 50 : h / 2));
+          entries.push([name, { x, y, w, h, round, hit: el.contains(document.elementFromPoint(x, y)) }]);
         }
         resolve(Object.fromEntries(entries));
       })))`);
     for (const name of ["field", "add", "receiver", "reset", "send", "menu", ...(running ? ["stop"] : []), ...(width < 500 ? ["more"] : [])]) {
       const box = boxes[name];
       assert.ok(box?.hit && box.x - box.w / 2 >= 0 && box.x + box.w / 2 <= width && (width > 600 || box.w >= 44 && box.h >= 44), `${width} ${name}: ${JSON.stringify(box)}`);
+      if (!["field", "receiver", "reset"].includes(name)) assert.ok(box.round, `${width} ${name} has a round target`);
     }
     return boxes.send!;
   };

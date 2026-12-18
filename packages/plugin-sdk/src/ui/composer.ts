@@ -219,8 +219,10 @@ function sendControl(options: MwComposerOptions, state: ShellState | undefined, 
     const choice = options.delivery ?? "next-boundary";
     // Idle, the ordinary choice is the plain Send (a new turn), not a supplement of one that is not running.
     const supplement = idle && choice === "next-boundary" ? { name: labels.send, title: labels.sendTitle } : labels.modes[choice];
+    const explicit = choice !== "next-boundary";
     return `<div class="mw-btn-group" role="group" aria-label="${escapeHtml(labels.deliveryGroup)}">${
-      renderButton({ label: supplement.name, variant: "primary", size: "sm", disabled: empty || busy, attrs: { title: supplement.title, "data-composer-send": "" } })
+      renderButton({ label: supplement.name, variant: "primary", size: "sm", disabled: empty || busy,
+        ...(explicit ? { icon: "send" } : {}), attrs: { title: supplement.title, "data-composer-send": "", "data-composer-mode": explicit ? choice : undefined } })
     }<div class="mw-compose__anchor">${toggle}<div class="mw-compose__menu" data-compose-menu hidden></div></div></div>`;
   }
   return renderButton({ label: options.labels.send, variant: "primary", size: "icon", icon: "send", iconOnly: true, loading: state === "sending", disabled: empty || busy, attrs: { title: options.labels.sendTitle, "data-composer-send": "" } });

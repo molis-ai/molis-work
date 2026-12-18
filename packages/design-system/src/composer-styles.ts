@@ -104,6 +104,7 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   /* The bar is one size: its own touch rule (600px and below, or a finger) sizes all of it, so a page's wider narrow rule (760px) does not enlarge its settings alone beside a desktop ＋ and send. */
   @media (min-width: 601px) and (pointer: fine) { .mw-composer__controls .mw-select { min-height: var(--control-h, 32px); font-size: 13px; } }
   .mw-composer__end { flex: none; max-width: 100%; }
+  .mw-composer__end [data-composer-mode] > svg { display: none; }
   /* Send and Add share a stable hit area, including the longer English label. */
   .mw-composer__end .mw-btn-group > [data-composer-send] { min-width: 4.5em; }
   @container mw-composer (max-width: 480px) {

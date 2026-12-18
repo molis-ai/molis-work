@@ -51,7 +51,7 @@ export const ASSISTANT_BOARD_STYLES = `
   ${PANEL} .assistant-main > .assistant-board { padding:6px 20px 12px 24px }
   [data-assistant-island] .assistant-task-input,
   [data-assistant-island][data-child-record] :is(.assistant-composer,.assistant-next-row,.assistant-context-strip) { display:none }
-  [data-assistant-island][data-child-record] .assistant-task-input { display:block; min-height:var(--bar-input-h,74px) }
+  [data-assistant-island][data-child-record] .assistant-task-input { display:block; min-height:calc(var(--capsule-h) + 2 * var(--capsule-pad)) }
   .assistant-task-record { flex:1; min-height:0 }
   .assistant-task-record .mw-subtask { box-shadow:none; border:0; border-radius:0; background:none }
   .assistant-task-record :is(.mw-subtask__head,.mw-subtask__parent,.mw-subtask__intro > h3) { display:none }
@@ -59,7 +59,6 @@ export const ASSISTANT_BOARD_STYLES = `
   .assistant-task-record .mw-subtask__context:not(:has(button[data-subtask-action])) { display:none }
   .assistant-task-record .mw-subtask__thread { padding:8px 20px 16px }
   .assistant-task-input .mw-subtask__composer { padding:0; background:none; border:0 }
-  .assistant-task-input .mw-subtask__composer .mw-composer { box-shadow:var(--lift-2) }
   @media(max-width:760px),(pointer:coarse) {
     .assistant-board .mw-task-line:is(button),.assistant-board-glance .mw-task-glance,.assistant-board-ring { min-height:44px }
     .assistant-records .mw-record-tab > button[role=tab] { padding-inline:5px }

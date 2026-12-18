@@ -129,7 +129,7 @@ export const GOALS_MOMENTUM_STYLES = `
   .goal-document .companion-runtime { display: none; }
   .goal-purpose > section { padding: 12px 0; border-color: var(--line); }
 
-  @media (min-width: 1181px) and (max-width: 1320px) {
+  @container plugin-stage (min-width: 1181px) and (max-width: 1320px) {
     body[data-desktop-shell="true"] .goal-title-row h1 { font-size: 24px; }
     body[data-desktop-shell="true"] .goal-now-body { grid-template-columns: minmax(0, 1fr); align-items: start; }
   }
@@ -141,7 +141,7 @@ export const GOALS_MOMENTUM_STYLES = `
   .goal-title-heading { min-width: 0; display: flex; align-items: center; gap: 8px; }
   .goal-title-status--narrow { display: none; }
 
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     body[data-desktop-shell="true"] .goal-title-kicker,
     .goal-title-kicker { display: none; }
     body[data-desktop-shell="true"] .goal-title-heading,
@@ -165,14 +165,14 @@ export const GOALS_MOMENTUM_STYLES = `
     .document-pane[aria-busy="true"] :is([data-goal-view], .goal-document-loading) { animation-duration: 0s; }
   }
 
-  @media (min-width: 761px) {
+  @container plugin-stage (min-width: 761px) {
     .workspace > .goal-momentum { grid-column: 3; grid-row: 2; min-width: 0; min-height: 0; }
     .workspace[data-workspace-mode="focus"] > .goal-momentum { display: none !important; }
     .workspace[data-workspace-mode="graph"] > .goal-momentum { display: grid; grid-row: 1 / -1; }
     body[data-desktop-shell="true"] .workspace[data-workspace-mode="graph"] .goal-momentum .graph-toolbar-copy { display: none; }
   }
 
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     .workspace > .goal-momentum { grid-column: 1; grid-row: 1; }
     .goal-momentum { padding: 12px; gap: 12px; }
     .goal-momentum .graph-zoom button { width: 44px; height: 44px; }
@@ -227,7 +227,7 @@ export const GOALS_MOMENTUM_STYLES = `
     .goal-now { padding: 16px; }
   }
 
-  @media (min-width: 761px) {
+  @container plugin-stage (min-width: 761px) {
     html[data-density="compact"] body[data-board-view] .tree-chrome { padding: 4px 8px; gap: 4px 4px; }
     html[data-density="compact"] body[data-board-view] .tree-search input { height: 26px; border-radius: 5px; }
     html[data-density="compact"] body[data-board-view] .navigator-view-switch { padding: 1px; border-radius: 6px; }

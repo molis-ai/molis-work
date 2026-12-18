@@ -10,7 +10,7 @@ export const GOALS_DOCUMENT_STYLES = `
   .goal-title-row h1 { line-height: 1.2; letter-spacing: -.035em; }
   .goal-title-outcome { max-width: 68ch; margin-top: 12px; line-height: 1.65; }
   .goal-more > summary { border: 0; border-radius: 8px; background: transparent; }
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     body[data-desktop-shell="true"] .goal-title-row h1,
     .goal-title-row h1 { max-width: none; font-size: 24px; }
   }
@@ -24,7 +24,7 @@ export const GOALS_DOCUMENT_STYLES = `
   .goal-header { padding-bottom: 24px; }
   .goal-hero,
   .goal-workspace-panels { min-width: 0; border: 1px solid var(--line); background: var(--paper); overflow: clip; }
-  @media (min-width: 761px) {
+  @container plugin-stage (min-width: 761px) {
     html[data-density="compact"] body[data-board-view] .goal-document { width: min(100%, 960px); }
     html[data-density="compact"] body[data-board-view] .goal-hero { padding: 24px 32px 0; }
     html[data-density="compact"] body[data-board-view] .goal-workspace-panels { padding: 24px 32px 56px; }
@@ -100,7 +100,7 @@ export const GOALS_DOCUMENT_STYLES = `
     [data-goal-view] .focus-section-card-reveal .relation-row > svg { display: none; }
     [data-goal-view] .focus-section-card-reveal .relation-deactivate-open { min-height: 34px; border-top: 1px solid var(--line); border-left: 0; justify-content: flex-end; }
   }
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     body[data-desktop-shell="true"] .goal-document,
     .goal-document { gap: 12px; }
     .goal-hero { border-radius: 12px; }

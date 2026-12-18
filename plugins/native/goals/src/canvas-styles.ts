@@ -58,7 +58,7 @@ export const GOAL_CANVAS_STYLES = `
   }
   /* A phone has room for the title and its status: the progress, relations and creator columns step aside instead of running off the screen.
      The title comes first: a long status gives way at 45% and is read whole from its tooltip. */
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     body.immersive-workbench .goal-stage-list .tree-entry { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
     body.immersive-workbench .goal-stage-list .tree-entry > :is(.tree-progress, .tree-relations, .tree-created-meta) { display: none !important; }
   }
@@ -82,7 +82,7 @@ export const GOAL_CANVAS_STYLES = `
   /* The two-column rows have no names to show. These rules follow the base one above because a media or container query adds no
      specificity: placed before it, they lost the cascade and the names stayed, wider than the narrow list (VUX-40). The names'
      own grid needs ~660px of list content, so 720px of container leaves the list's 48px padding room before showing them. */
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     body.immersive-workbench .goal-stage-list .tree-columns { display: none; }
   }
   @container goal-board (max-width: 720px) {
@@ -217,7 +217,8 @@ export const GOAL_CANVAS_STYLES = `
   .goal-stage-list .tree-relations > summary::-webkit-details-marker,
   .goal-stage-list .tree-relations > summary::marker { display: none; }
   .goal-stage-list .tree-relations-copy { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-variant-numeric: tabular-nums; }
-  .goal-stage-list .tree-relations.is-waiting .tree-relations-copy { color: var(--amber); }
+  /* A prerequisite still open is waiting, not the person's turn: neutral words. Amber stays for what waits on the person. */
+  .goal-stage-list .tree-relations.is-waiting .tree-relations-copy { color: var(--ink-soft); }
   .goal-stage-list .tree-relations.is-blocked .tree-relations-copy { color: var(--red); }
   .goal-stage-list .tree-relations.is-ready .tree-relations-copy { color: var(--green); }
   .goal-stage-list .tree-relations > summary:hover .tree-relations-copy { color: var(--ink); }
@@ -257,7 +258,6 @@ export const GOAL_CANVAS_STYLES = `
   .goal-kanban-card { transition: border-color var(--dur-hover), background-color var(--dur-hover); flex: none; display: grid; gap: 4px; min-width: 0; padding: 8px 8px; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; text-align: left; cursor: pointer; }
   .goal-kanban-card:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); }
   .goal-kanban-card.is-selected { border-color: var(--ink); }
-  .goal-kanban-card.is-complete strong { color: color-mix(in srgb, var(--ink) 82%, var(--muted)); }
   .goal-kanban-card strong { font-size: 13px; line-height: 1.3; font-weight: var(--weight-control, 500); letter-spacing: -.012em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .goal-kanban-card-outcome { color: color-mix(in srgb, var(--ink) 78%, var(--muted)); font-size: 12px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .goal-kanban-card-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -286,13 +286,12 @@ export const GOAL_CANVAS_STYLES = `
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 8px; height: 36px; min-height: 36px; padding: 0 12px 0 32px; background: transparent; border: 0; border-radius: 6px; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card:hover { background: color-mix(in srgb, var(--ink) 4.5%, transparent); border-color: transparent; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card.is-selected { background: var(--nav-active); border-color: transparent; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card.is-complete strong { color: color-mix(in srgb, var(--ink) 48%, var(--muted)); }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card-outcome,
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card-meta { display: none; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card strong { grid-column: 2; grid-row: 1; display: block; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 20px; letter-spacing: -.011em; color: var(--ink); white-space: nowrap; text-overflow: ellipsis; -webkit-line-clamp: unset; -webkit-box-orient: unset; overflow: hidden; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card:focus-visible { outline-offset: var(--focus-stroke-inset); }
   }
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     @container goal-board (max-width: 839px) {
       .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { padding: 4px 8px 16px; }
       .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary, .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { height: 44px; min-height: 44px; }
@@ -317,11 +316,10 @@ export const GOAL_CANVAS_STYLES = `
   }
   .goal-canvas-node > .goal-status { display: inline-flex; align-items: center; gap: 4px; grid-row: 3; grid-column: 1; align-self: end; width: max-content; padding: 0; border: 0; background: transparent; max-width: none; font-size: 12px; font-weight: 400; color: var(--mw-object-status-tone); }
   .goal-canvas-node:focus-visible, .goal-canvas-open:focus-visible, .goal-canvas-frame:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  .goal-canvas-viewport.is-reject { background-color: color-mix(in srgb, var(--amber) 8%, var(--canvas)); }
+  .goal-canvas-viewport.is-reject { background-color: color-mix(in srgb, var(--red) 6%, var(--canvas)); }
   .goal-canvas-node:hover { border-color: color-mix(in srgb, var(--ink) 22%, var(--line)); }
   .goal-canvas-node.is-selected { border-color: var(--ink); }
   .goal-canvas-node.is-complete { background: var(--paper); }
-  .goal-canvas-node.is-complete strong { color: color-mix(in srgb, var(--ink) 82%, var(--muted)); }
   .goal-canvas-node.is-expanded-node { visibility: hidden; }
   .goal-canvas-node strong { grid-column: 1 / -1; grid-row: 1; padding-right: 56px; font-size: 15px; line-height: 1.35; font-weight: var(--weight-control, 500); letter-spacing: -.018em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .goal-canvas-node-outcome { grid-column: 1 / -1; grid-row: 2; color: color-mix(in srgb, var(--ink) 78%, var(--muted)); font-size: 13px; line-height: 1.5; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -396,7 +394,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-shell :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   .goal-canvas-shell ::selection { background: var(--blue-soft); color: var(--ink); }
   .goal-canvas-shell :is(input, textarea) { caret-color: var(--blue); }
-  @media (max-width: 600px) {
+  @container plugin-stage (max-width: 600px) {
     .goal-canvas-tools { justify-content: flex-end; }
     .goal-canvas-node { width: 240px; }
     .goal-canvas-shell .event-form :is(input, textarea, select) { font-size: 16px; }
@@ -405,7 +403,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-frame-canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; background-color: var(--canvas); background-image: radial-gradient(circle, color-mix(in srgb, var(--muted) 36%, transparent) .9px, transparent 1px); background-size: 22px 22px; }
   .goal-frame-canvas.is-panning { cursor: grabbing; user-select: none; }
   .goal-frame-canvas.is-drop { background-color: color-mix(in srgb, var(--blue-soft) 42%, var(--canvas)); }
-  .goal-frame-canvas.is-reject { background-color: color-mix(in srgb, var(--amber) 8%, var(--canvas)); }
+  .goal-frame-canvas.is-reject { background-color: color-mix(in srgb, var(--red) 6%, var(--canvas)); }
   .goal-frame-world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; }
   .goal-frame-surface .frame-block { position: absolute; width: 232px; min-height: 0; padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 12px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; text-align: left; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
   .goal-frame-surface .frame-block:hover { border-color: color-mix(in srgb, var(--ink) 20%, var(--line)); }
@@ -463,8 +461,13 @@ export const GOAL_CANVAS_STYLES = `
   .goal-frame-surface .frame-picker-list button > span { grid-column:2; grid-row:1 / 3; align-self:center; color:var(--muted); font-size:12px; }
   .goal-frame-surface .frame-picker > footer { border-top:1px solid var(--line); }
   .goal-frame-surface .frame-picker > footer > span { color:var(--muted); font-size:12px; line-height:1.5; }
-  @media (max-width:760px) { .goal-frame-surface .frame-picker > header button, .goal-frame-surface .frame-picker > footer button { min-width:44px; min-height:44px; } .goal-frame-surface .frame-picker-tools :is(input,select) { min-height:44px; font-size:16px; } }
-  @media (max-width:760px), (pointer: coarse) {
+  @container plugin-stage (max-width: 760px) { .goal-frame-surface .frame-picker > header button, .goal-frame-surface .frame-picker > footer button { min-width:44px; min-height:44px; } .goal-frame-surface .frame-picker-tools :is(input,select) { min-height:44px; font-size:16px; } }
+  @container plugin-stage (max-width: 760px) {
+    .goal-frame-surface :is(.frame-picker, .frame-goal-actions, .frame-empty) { --control-h: 44px; }
+    .goal-frame-surface .frame-goal-actions button, .goal-frame-surface .frame-empty button, .goal-frame-surface .frame-picker > header button { min-height: 44px; }
+    .goal-frame-surface .frame-picker > header button { min-width: 44px; }
+    .goal-frame-surface .frame-picker-tools :is(input, select) { font-size: 16px; }
+  } @media (pointer: coarse) {
     .goal-frame-surface :is(.frame-picker, .frame-goal-actions, .frame-empty) { --control-h: 44px; }
     .goal-frame-surface .frame-goal-actions button, .goal-frame-surface .frame-empty button, .goal-frame-surface .frame-picker > header button { min-height: 44px; }
     .goal-frame-surface .frame-picker > header button { min-width: 44px; }
@@ -472,12 +475,14 @@ export const GOAL_CANVAS_STYLES = `
   }
   .goal-frame-surface .frame-empty strong { font-size:15px; font-weight: var(--weight-title, 600); color:var(--ink); }
   .goal-frame-surface .frame-empty p { max-width:36ch; margin:0; color:var(--ink-soft); font-size:13px; line-height:1.6; }
-  @media(max-width:760px) { .goal-frame-surface .frame-goal-summary { padding:24px 16px; } .goal-frame-surface .frame-goal-heading { align-items:flex-start; flex-direction:column; gap:4px; } .goal-frame-surface .frame-goal-heading h1 { font-size:20px; } .goal-frame-surface .frame-goal-actions button { min-height:44px; } }
+  @container plugin-stage (max-width: 760px) { .goal-frame-surface .frame-goal-summary { padding:24px 16px; } .goal-frame-surface .frame-goal-heading { align-items:flex-start; flex-direction:column; gap:4px; } .goal-frame-surface .frame-goal-heading h1 { font-size:20px; } .goal-frame-surface .frame-goal-actions button { min-height:44px; } }
 
   html[data-craft-still] .goal-canvas-node *::after { animation: none !important; }
-  @media (max-width: 760px), (pointer: coarse) {
+  @container plugin-stage (max-width: 760px) {
+    body.immersive-workbench .goal-frame-surface .frame-goal-actions button { min-height: 44px; }
+  } @media (pointer: coarse) {
     body.immersive-workbench .goal-frame-surface .frame-goal-actions button { min-height: 44px; }
   }
-  @media (max-width: 600px) {
+  @container plugin-stage (max-width: 600px) {
   }
 `;

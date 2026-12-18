@@ -14,9 +14,6 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
   .goal-event-document .overview-heading h2 { font-size: 12px; font-weight: var(--weight-title, 600); margin: 0; }
   .goal-event-document .overview-tools { margin-left: auto; }
   .goal-event-document .overview-timestamp { font-size: 11px; color: var(--muted); }
-  .goal-event-document .state-pill { display: inline-flex; align-items: center; gap: 4px; color: var(--blue); font-size: 11px; }
-  .goal-event-document .state-pill.is-amber { color: var(--amber); }
-  .goal-event-document .state-pill.is-green { color: var(--green); }
   .goal-event-document .overview-lead { font-size: 13px; font-weight: 400; margin: 4px 0 0; line-height: 1.65; }
   .goal-event-document .overview-grid { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 24px; margin-top: 12px; }
   .goal-event-document .overview-grid h3 { font-size: 11px; font-weight: var(--weight-title, 600); color: var(--muted); margin: 0 0 4px; }
@@ -43,7 +40,7 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
   .goal-event-document .timeline-mark { z-index:1; display:grid; place-items:center; width:18px; height:18px; border-radius:5px; background:var(--paper); border:1px solid var(--line); font:12px/1 var(--font); color:var(--muted); }
   .goal-event-document .timeline-entry.is-result .timeline-mark { color:var(--green); }
   .goal-event-document .timeline-entry.is-decision .timeline-mark { color:var(--blue); }
-  .goal-event-document .timeline-entry.is-problem .timeline-mark { color:var(--amber); }
+  .goal-event-document .timeline-entry.is-problem .timeline-mark { color:var(--ink-soft); }
   .goal-event-document .timeline-type { display:inline-block; font-weight: 400; padding:1px 4px; background:var(--control-fill); border-radius:4px; }
   .goal-event-document .timeline-actor { margin-left:4px; }
   .goal-event-document .history-state { display:inline-flex; align-items:center; width:fit-content; padding:4px 8px; margin-top:4px; border:1px solid var(--line); border-radius:4px; font:400 11px/1.4 var(--font); color:var(--ink-soft); }
@@ -55,7 +52,7 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
   .goal-event-document .history-relation-link { display:grid; gap:4px; padding-left:16px; font-size:12px; color:var(--muted); }
   .goal-event-document .timeline-entry.is-result .timeline-dot i { border-color: var(--green); background: var(--green); }
   .goal-event-document .timeline-entry.is-decision .timeline-dot i { border-color: var(--blue); background: var(--blue); }
-  .goal-event-document .timeline-entry.is-problem .timeline-dot i { border-color: var(--amber); background: var(--amber); }
+  .goal-event-document .timeline-entry.is-problem .timeline-dot i { border-color: var(--ink-soft); background: var(--ink-soft); }
   .goal-event-document .timeline-entry[aria-current="true"] { background: var(--nav-active); }
   .goal-event-document .timeline-copy { min-width: 0; }
   .goal-event-document .timeline-copy strong { display: -webkit-box; font-size: 11px; font-weight: var(--weight-control, 500); line-height: 1.55; overflow: hidden; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -86,7 +83,9 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
   .goal-event-document .closure-deliverables [data-closure-deliverable-list] input[type="checkbox"] { width: auto; margin: 0; padding: 0; }
   .goal-event-document .closure-deliverables [data-closure-deliverable-list] small { color: var(--muted); white-space: nowrap; }
   .goal-event-document .event-form small, .goal-event-document .form-lead, .goal-event-document .form-note { color: var(--muted); font-size: 11px; }
-  .goal-event-document .event-form input, .goal-event-document .event-form select, .goal-event-document .event-form textarea { width: 100%; min-width: 0; padding: 8px 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--paper); color: var(--ink); }
+  /* Choices are the platform's select (mw-select); only its width is the form's. */
+  .goal-event-document .event-form .mw-select { width: 100%; min-width: 0; }
+  .goal-event-document .event-form input, .goal-event-document .event-form textarea { width: 100%; min-width: 0; padding: 8px 8px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--paper); color: var(--ink); }
   .goal-event-document .check-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; }
   .goal-event-document .composer-bottom { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
   .goal-event-document .type-field-row { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
@@ -161,12 +160,12 @@ export const GOALS_EVENT_DOCUMENT_STYLES = `
   @media (prefers-reduced-motion: reduce) { .goal-event-document .event-form[aria-busy=true] .event-form-body { animation-duration: 0s; } }
   .goal-event-document .event-conflict:not([hidden]) { flex: none; max-height: 25dvh; overflow: auto; }
   .goal-event-document .event-form-actions { display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; margin: 0; }
-  @media (max-width: 760px) {
+  @container plugin-stage (max-width: 760px) {
     .goal-event-document .event-form-heading { padding: 16px 16px 12px; }
     .goal-event-document .event-form-body { padding: 4px 16px 16px; }
     .goal-event-document .event-form-bottom { padding: 12px 16px; }
   }
   .goal-event-document .event-form-help { color: var(--muted); font-size: 12px; line-height: 1.6; }
   .goal-event-document .event-form-actions .mw-btn { min-height: 36px; }
-  @media (max-width: 760px) { .goal-event-document .event-form-actions .mw-btn { min-height: 44px; } }
+  @container plugin-stage (max-width: 760px) { .goal-event-document .event-form-actions .mw-btn { min-height: 44px; } }
 `;

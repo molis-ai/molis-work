@@ -121,7 +121,7 @@ export interface AgentCompactionDeclaration {
 export interface AgentConversationBoardDeclaration {
   /**
    * One of the plugin's own actions, written with `defineGoalCheckAction`: asked whether a conversation's goal is reached once its tasks
-   * are finished. Absent: the goal is reached when its tasks are.
+   * are finished. Absent: the goal is reached when its tasks are, and a round that cannot use the board leaves it waiting.
    */
   goal_verifier_action?: string;
 }

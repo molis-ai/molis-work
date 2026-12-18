@@ -151,6 +151,12 @@ test("a conversation goes on in a fresh session with its board, goal, pause and 
 
   const board = await c.at.adapter.conversationBoard!.read(next);
   assert.deepEqual(board.tasks.map(task => [task.title, task.state, task.holder?.kind === "session" && task.holder.relation]), [["写提醒", "done", "self"], ["发出去", "waiting", "self"]]);
+  // The session it went on from holds nothing any more: ending or deleting it leaves the conversation's board as it is, and it is not reopened.
+  const lifecycle = c.at.adapter.sessionLifecycle!;
+  assert.deepEqual(await lifecycle.end(c.session), { cancelled: [] });
+  assert.deepEqual(await lifecycle.remove(c.session), { cancelled: [] });
+  assert.deepEqual((await c.at.adapter.conversationBoard!.read(next)).tasks, board.tasks);
+  await assert.rejects(lifecycle.unarchive(c.session), { code: "agent.session_busy", text_key: "workbench.handoff.closed" });
   await c.at.adapter.conversation!.closeGoal(next);
   // The next plan is numbered after the one the earlier session left on the same board.
   const run = await ended(c.at.adapter, await c.start("名单有了，重新列一下", next, withPlan));
@@ -186,6 +192,28 @@ test("a conversation set to ask before each next step starts it only after the p
   const done = await ended(adapter, await c.start("可以了，发吧", c.session, { continue_plan_of: run.run_id, ...withPlan }));
   assert.equal(done.phase, "completed", done.stop_reason);
   assert.equal((await adapter.conversation!.read(c.session)).goal?.state, "met");
+});
+
+test("handing the next step to a sub-task waits for the person's yes too", { timeout: 60_000 }, async t => {
+  // The coordinator hands its second step to a child role, whose character is offered to it by id.
+  const handOut = (seen: string) => ({ name: "dispatch-subagent", input: { idempotencyKey: "send", instruction: "发出去", character: /molis-child-[0-9a-f-]{36}/.exec(seen)![0] } });
+  const c = await conversation(t, [() => openTask("draft", "写提醒"), finish("draft"), handOut, () => "先停在这里。"]);
+  await c.at.adapter.conversation!.setStepPause(c.session, "ask_before_next_step");
+  const run = await c.start("开始吧", c.session, { role_id: "coordinator" });
+  const review = await until(() => c.queue.list("project", "pending")[0]);
+  assert.deepEqual(review.document, { kind: "step-continuation", finished: { cell_id: "draft", title: "写提醒" }, next: { cell_id: "send", title: "发出去" } });
+  await c.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "reject", actor_id: "user" });
+  assert.equal((await ended(c.at.adapter, run)).phase, "completed");
+  assert.equal(c.seen.length, 4, "no sub-task started");
+});
+
+test("a round that cannot use the board ends with its reply while the goal waits, unless the plugin checks it", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [() => "看完了。"]);
+  await c.at.adapter.conversation!.setGoal(c.session, { description: "看一遍提醒" });
+  const done = await ended(c.at.adapter, await c.start("看一遍", c.session, { role_id: "reader" }));
+  assert.equal(done.phase, "completed", done.stop_reason);
+  assert.equal(c.seen.length, 1, "the round was not sent on");
+  assert.equal((await c.at.adapter.conversation!.read(c.session)).goal?.state, "open");
 });
 
 test("stopping a round that asks for its next step takes the question away and leaves the goal open", { timeout: 60_000 }, async t => {

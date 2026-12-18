@@ -43,8 +43,8 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       });
       if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id,
         earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}) });
-      await index.update(saved.ref.id, held => { held.continued_by = next.id; });
       await boards.moved(saved.ref.id, next.id);
+      await index.update(saved.ref.id, held => { held.continued_by = next.id; });
       state.sessions.set(next.id, next);
       return { ...ref, session_id: next.id };
     },

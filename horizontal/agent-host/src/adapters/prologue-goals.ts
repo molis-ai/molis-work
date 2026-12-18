@@ -65,10 +65,12 @@ export function goalVerifier(deps: {
   held(run: string): boolean;
   runtimeId: string;
 }): Verifier {
-  return async ({ session, run, params, signal }) => {
+  return async ({ session, run, params, signal, board }) => {
     if (deps.held(run.id)) return { status: "park" };
-    const standing = goalStanding(await deps.readBoard(session.id), (params ?? {}) as GoalScope, session.id);
     const check = deps.check(run.id);
+    // A round off the board opens no task for the goal: only the plugin's own check can say more, and without one the goal waits.
+    if (!board && !check) return { status: "park" };
+    const standing = board ? goalStanding(await deps.readBoard(session.id), (params ?? {}) as GoalScope, session.id) : undefined;
     // The plugin is asked last: only once nothing of the goal is left to do on the board.
     if (!check || standing === "continue" || standing === "park") return { status: standing ?? "continue" };
     const goal = await deps.readGoal(session.id);

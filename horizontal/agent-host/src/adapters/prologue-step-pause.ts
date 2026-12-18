@@ -9,18 +9,25 @@ import { ENDED_CELL, type ConversationBoards } from "./prologue-conversation-boa
 import type { RoundState } from "./prologue-node-kit.js";
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 
-/** The only way a round begins a step of its board (the SDK has it hold one at a time), so the only place to ask. */
-const TAKE_UP_STEP = "board-open";
+/** How a round begins a step of its board: it takes one up itself, or hands a new or ready one to a sub-task. */
+const TAKE_UP_STEP = "board-open", HAND_OUT_STEP = "dispatch-subagent";
 
 /** When the person last started a round here: steps finished after that were not followed by their word. A round that went on by itself is not one. */
 const personSpoke = (index: SessionIndex) => Date.parse([...index.attempts].reverse().find(attempt => attempt.run_id && !attempt.by_itself)?.started_at ?? "") || 0;
 
-/** The step a `board-open` would begin and the one finished before it, or undefined when nothing was finished since the person spoke. */
-async function nextStep(boards: ConversationBoards, index: SessionIndex, input: { node?: string; id?: string; title?: string }): Promise<AgentStepContinuationReviewDocument | undefined> {
-  const { nodes } = await boards.read(index.ref.id), since = personSpoke(index);
-  const [finished] = nodes.filter(node => ENDED_CELL.includes(node.state) && (node.endedAtMs ?? 0) > since && node.assignee?.kind === "session" && node.assignee.id === index.ref.id)
+/** This conversation's own session and the sub-tasks it handed steps to: a step any of them finished was this conversation's. */
+const ownSessions = (index: SessionIndex) => new Set([index.ref.id,
+  ...index.attempts.flatMap(attempt => [...(attempt.child_openings ?? []).map(opening => opening.session.id), ...Object.keys(attempt.subagent_nodes ?? {})])]);
+
+/**
+ * The step a `board-open` or a sub-task's dispatch would begin and the one finished before it, or undefined when nothing was finished since
+ * the person spoke. A dispatch names a step only when it hands over a ready one; otherwise its instruction says what the new step is.
+ */
+async function nextStep(boards: ConversationBoards, index: SessionIndex, input: { node?: string; id?: string; title?: string; idempotencyKey?: string; instruction?: string }): Promise<AgentStepContinuationReviewDocument | undefined> {
+  const { nodes } = await boards.read(index.ref.id), since = personSpoke(index), own = ownSessions(index);
+  const [finished] = nodes.filter(node => ENDED_CELL.includes(node.state) && (node.endedAtMs ?? 0) > since && node.assignee?.kind === "session" && own.has(node.assignee.id))
     .sort((a, b) => b.endedAtMs! - a.endedAtMs!);
-  const cell_id = input.node ?? input.id, title = input.title ?? nodes.find(node => node.id === cell_id)?.title;
+  const cell_id = input.node ?? input.id ?? input.idempotencyKey, title = input.title ?? nodes.find(node => node.id === cell_id)?.title ?? input.instruction;
   return finished && cell_id && title ? { kind: "step-continuation", finished: { cell_id: finished.id, title: finished.title }, next: { cell_id, title } } : undefined;
 }
 
@@ -50,7 +57,7 @@ export function registerStepPause(deps: { readonly runtime: Runtime; readonly in
     if (signal.aborted) ended(); else signal.addEventListener("abort", ended, { once: true });
     try { return await answered; } finally { signal.removeEventListener("abort", ended); }
   };
-  runtime.hooks.register({ id: "molis-step-pause", event: "tool-before", toolFilter: [TAKE_UP_STEP], timeoutMs: Infinity, handler: async ({ origin, input }) => {
+  runtime.hooks.register({ id: "molis-step-pause", event: "tool-before", toolFilter: [TAKE_UP_STEP, HAND_OUT_STEP], timeoutMs: Infinity, handler: async ({ origin, input }) => {
     const saved = origin?.session && origin.run ? await index.read(origin.session) : undefined;
     if (!saved || saved.parent_run || saved.step_pause_mode !== "ask_before_next_step") return { kind: "allow" };
     const run = { session_id: saved.ref.id, run_id: origin!.run! }, held = () => ({ kind: "deny" as const, why: toolReply(TOOL_PROMPTS.stepHeld, state.activeRuns.get(run.run_id)?.selectPrompt) });

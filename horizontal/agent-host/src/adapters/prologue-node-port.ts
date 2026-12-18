@@ -300,7 +300,9 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   };
   /** The round running in the conversation stops first; only then are its cells cancelled (the board never stops a run). */
   const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
-    const { session } = await open(ref);
+    const { index, session } = await open(ref);
+    // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
+    if (index.continued_by) return { cancelled: [] };
     const ended = await deps.conversationBoards.end(ref.session_id, async () => {
       const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
       if (active?.live()) await active.stop?.();
@@ -359,11 +361,16 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         if (session.state !== "archived") await session.archive();
         return (await read(ref)).view;
       },
-      async unarchive(ref) { const { session } = await open(ref); if (session.state !== "active") await session.restore(); return (await read(ref)).view; },
+      async unarchive(ref) {
+        const { index, session } = await open(ref);
+        if (index.continued_by) throw agentErrors.session_busy("Conversation continues in a later session", { key: "workbench.handoff.closed" });
+        if (session.state !== "active") await session.restore();
+        return (await read(ref)).view;
+      },
       end,
       async remove(ref) {
-        const ended = await end(ref);
-        await deps.conversationBoards.remove(ref.session_id);
+        const { index } = await open(ref), ended = await end(ref);
+        if (!index.continued_by) await deps.conversationBoards.remove(ref.session_id);
         return ended;
       },
       async removeProject(projectId) {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { dispatchCli, type CliCommandPorts, cliFlagValue, resolveEnvCliLocale, withCliText, type CliTextFn } from "@molis-ai/molis-work-app-cli";
+import { cliText, dispatchCli, type CliCommandPorts, cliFlagValue, resolveEnvCliLocale, withCliText, type CliTextFn } from "@molis-ai/molis-work-app-cli";
 import { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { resolveConfiguredHome } from "./product-home.js";
 import { readWorkbenchText } from "./ui-error-words.js";

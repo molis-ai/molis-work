@@ -25,11 +25,13 @@ export function assistantWorkEnding(host: AgentHost, work: StoredWork) {
   if (!subject || !store) return undefined;
   return {
     read: () => store.read(subject),
+    blocked: () => store.blockedEnd(subject),
+    resumeStop: (epoch: string, control: AgentActionReviewControl) => store.beginEnd(subject, epoch, "stopped", control),
     finish: (epoch: string, control: AgentActionReviewControl) => store.finishEnd(subject, epoch, control),
     async begin(reason: string, control: AgentActionReviewControl) {
       const current = await store.read(subject);
       const ending = await store.beginEnd(subject, current?.epoch ?? null, reason, control);
-      return (finishControl: AgentActionReviewControl = control) => store.finishEnd(subject, ending.epoch, finishControl);
+      return { epoch: ending.epoch, finish: (finishControl: AgentActionReviewControl = control) => store.finishEnd(subject, ending.epoch, finishControl) };
     },
   };
 }
@@ -57,8 +59,8 @@ export async function inAssistantWorkEffect<T>(adapter: AgentRuntimeAdapter, con
 export async function beginAssistantWorkEnds(host: AgentHost, store: AssistantStore, works: readonly StoredWork[], reason: string, caller?: AgentActionReviewControl) {
   const endings: Array<{ readonly work: StoredWork; readonly finish: (control?: AgentActionReviewControl) => Promise<unknown> }> = [];
   for (const work of works) {
-    const finish = await assistantWorkEnding(host, work)?.begin(reason, assistantEndControl(store, work, caller));
-    if (finish) endings.push({ work, finish });
+    const ending = await assistantWorkEnding(host, work)?.begin(reason, assistantEndControl(store, work, caller));
+    if (ending) endings.push({ work, finish: ending.finish });
   }
   return async (withCaller = true) => {
     if (withCaller) {
@@ -90,15 +92,15 @@ export function assistantPermissionCaller(caller: ActionExecutionContext, page?:
     assertCurrent: () => { caller.signal?.throwIfAborted(); requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous"); page?.assertCurrent(); } };
 }
 
-const originalRunEnded = (view: AgentRunView): boolean =>
+export const originalRunEnded = (view: AgentRunView): boolean =>
   isTerminalAgentPhase(view.phase) || (view.phase === "reconcile-required" && view.ended_at !== null);
 
 /**
  * Stops an original Run and waits for its terminal receipt.
  * When `deferRunningSettlement` is true and the Run was actively executing (`phase === "running"`, e.g. unwinding an
  * in-flight tool), returns `false` after `runningWaitMs` instead of blocking the HTTP stop call for 10s, while keeping
- * its observer attached to call `onSettled` once the Run reaches a terminal phase; callers MUST NOT call `finishEnd`
- * before settlement.
+ * its observer attached only when an `onSettled` callback needs it. A caller with its own durable
+ * observer can resume from the original run reference. Never call finishEnd before settlement.
  */
 export async function stopOriginalRunWithSettlement(
   adapter: AgentRuntimeAdapter,
@@ -108,6 +110,8 @@ export async function stopOriginalRunWithSettlement(
     readonly timeoutMs?: number;
     readonly deferRunningSettlement?: boolean;
     readonly runningWaitMs?: number;
+    readonly onSending?: () => void;
+    readonly onAccepted?: () => void;
     readonly onSettled?: () => void;
     readonly onDispose?: (dispose: () => void) => void;
   } = {},
@@ -146,7 +150,11 @@ export async function stopOriginalRunWithSettlement(
       };
       unsubscribe = adapter.observe(run, view => { if (originalRunEnded(view)) notifySettled(); });
     });
-    await inAssistantWorkEffect(adapter, control, () => adapter.control(run, { kind: "stop" }));
+    await inAssistantWorkEffect(adapter, control, () => {
+      options.onSending?.();
+      return adapter.control(run, { kind: "stop" });
+    });
+    options.onAccepted?.();
     if (originalRunEnded(await adapter.read(run))) {
       notifySettled();
     } else if (!done) {
@@ -156,7 +164,7 @@ export async function stopOriginalRunWithSettlement(
           settle(false);
         }, runningWaitMs);
       } else {
-        timer = setTimeout(() => fail(assistantErrors.state("Stop acknowledgement pending", { key: "workbench.assistant.error.stop-pending" })), timeoutMs);
+        timer = setTimeout(() => fail(assistantErrors.state("The original run has not settled after accepting stop", { key: "workbench.subtask-conversation.unknown" }, { control_accepted: true }, "check_result")), timeoutMs);
       }
     }
     const settled = await waiting;
@@ -166,6 +174,7 @@ export async function stopOriginalRunWithSettlement(
       settledByEvent = true;
       return true;
     }
+    if (!options.onSettled) return false;
     handedOff = true;
     options.onDispose?.(() => {
       if (settledByEvent) return;

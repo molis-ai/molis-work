@@ -3,7 +3,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { RISK_READ, riskActions } from "./actions.js";
 import { RISK_DATABASE } from "./database.js";
 import { RISK_PLUGIN_ID } from "./identity.js";
-import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
+import { localizeManifestActions, skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT } from "./manifest-action-text.js";
 import { riskMethods } from "./methods.js";
 import { riskPresentation, riskPresentationActions } from "./presentation.js";
@@ -26,7 +26,7 @@ export const riskManifest: PluginManifest = {
   summary: "Record project risks, track them by status, and review them when due.", summary_text: { key: "risk.directory.summary" },
   market: { category: "plan" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "artifact:write", reason: "将所选内容固定为可发布的版本", reason_text: { key: "risk.permission.artifact-write.reason" } },
     ...ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取或管理项目里的风险", reason_text: { key: "risk.permission.action.reason" } })),
@@ -36,7 +36,7 @@ export const riskManifest: PluginManifest = {
   home: { refresh: {} },
   presentation: riskPresentation,
   actions: localizeManifestActions([...RISK_ACTIONS, ...riskPublication.actions], ACTION_TEXT),
-  methods: riskMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
+  methods: riskMethods.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
   // What another plugin's background task may be let read, one switch per group (specs/proactive-assistant/schedule-task-reads.md §3.2).
   read_groups: [{ group_id: "risk", title: "风险", title_text: { key: "risk.read-group.risk.title" },
     description: "项目里的风险、它们的关联与进展", description_text: { key: "risk.read-group.risk.description" },
@@ -61,6 +61,9 @@ export const riskManifest: PluginManifest = {
         ],
       }],
     },
+    // A risk's row on the overview (browser/overview.ts): ⌘/Ctrl- or middle-click opens that risk in its own tab behind, and in a
+    // risk's own tab another row opens there too; the view takes the object by id (`accepts_objects`, `molis-work:select-item`).
+    record_row: { selector: "[data-risk-row][data-risk-id]", id_dataset: "riskId" },
     contributions: [RISK_UI_CONTRIBUTION_ID],
     views: [
       { view_id: "overview", refresh: { revalidate_on_visible: true }, slot: "navigator", title: "风险", title_text: { key: "risk.view.overview" }, contribution_id: RISK_UI_CONTRIBUTION_ID, icon: "shield", hue: "orange",

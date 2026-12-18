@@ -1,3 +1,5 @@
+import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import type { PagesPage } from "./page.js";
 
@@ -17,9 +19,10 @@ export function showNote(page: PagesPage, text: string, isError?: boolean, exter
 }
 
 /** Says a failure on the note line, in its own words or the fallback. */
-export function noteFailure(page: PagesPage, error: unknown, fallback: string) {
+export function noteFailure(page: PagesPage, error: unknown, fallback: string, steps?: UiFailureSteps) {
+  if (page.lifetime?.signal?.aborted || isAbort(error)) return;
   showNote(page, fallback, true);
-  if (page.note) molisWorkRequest.show(page.note, error, fallback);
+  if (page.note) molisWorkRequest.show(page.note, error, fallback, steps);
 }
 
 /** The shared box (host.confirmBox): with a run function the request goes out inside it and a refusal is said there. */
@@ -45,7 +48,7 @@ export function askName(page: PagesPage, message: string, initial: string, save:
       event.preventDefault();
       if (busy) return;
       busy = true; bad.hidden = true; ok.setAttribute("data-loading", ""); ok.insertAdjacentHTML("afterbegin", '<span class="mw-spinner" aria-hidden="true"></span>');
-      try { await save(input.value); nameDialog.close("ok"); } catch (error) { molisWorkRequest.show(bad, error, uiText.text("pages.error.save")); bad.hidden = false; input.focus(); }
+      try { await save(input.value); nameDialog.close("ok"); } catch (error) { if (isAbort(error)) return; molisWorkRequest.show(bad, error, uiText.text("pages.error.save")); bad.hidden = false; input.focus(); }
       finally { busy = false; ok.removeAttribute("data-loading"); ok.querySelector(".mw-spinner")?.remove(); }
     };
     nameDialog.showModal(); input.focus(); input.select();

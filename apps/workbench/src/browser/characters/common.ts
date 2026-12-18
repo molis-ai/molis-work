@@ -1,9 +1,18 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
+import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 
 
 /** The page's one request helper (packages/ui-host request-client): control headers, one origin, plain Errors with `code`. */
 export const pageRequest = (): UiRequest => molisWorkRequest;
+
+/** Both task pickers read the role's actual ceiling with this scope's live catalog. */
+export function taskRoles(projectId: string, workId: string | undefined, signal: AbortSignal) {
+  const route = "/projects/" + encodeURIComponent(projectId) + "/api/assistant/characters" + (workId ? "?work=" + encodeURIComponent(workId) : "");
+  return pageRequest()<{ catalog: CharacterRoleCatalog | null; role_tools: readonly string[] }>(route, {
+    signal, fallback: globalThis.t.text("workbench.characters.request-failed"),
+  });
+}
 
 export type Method = "GET" | "POST" | "PUT";
 /** One Characters request: the page's API prefix is already applied; a failure says `角色请求失败` unless the answer explains itself. */

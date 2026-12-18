@@ -3,7 +3,7 @@ import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin"
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type TextArgs, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
 import { sideViewPlaceKey } from "./side-view-document.js";
-import { renderPluginFrameSurface } from "./plugin-frame.js";
+import { renderPlatformFrameSurface } from "./plugin-frame.js";
 import { t as uiText, escapeHtml, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, renderIconSprite, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, type DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
@@ -42,14 +42,13 @@ function resolveToolbarLabel(label: string | TextRef, fallback: string, locale: 
   }
 }
 
-/** A Home plugin can be opened before any project exists. The same contribution and client also mount in Workbench. */
+/** Standalone document for a platform surface, also available before the first project. */
 export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginManifest, "name" | "plugin_uuid"> & { readonly ui?: Pick<PluginManifest["ui"], "search_row" | "record_row" | "style_features" | "page_routes"> & { readonly views?: PluginManifest["ui"]["views"] } } }, html: string | null, message: string | null, controlToken: string,
-  locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, sideViewId?: string, project?: { project_id: string; display_name?: string }, frame?: string, lifecycle = true): string {
+  locale: Pick<WorkbenchRendererPorts["locale"], "readText" | "htmlLang"> & Pick<WorkbenchRendererPorts, "accountRegistration"> & { appearance?: WorkbenchAppearance }, retry = false, sideViewId?: string, project?: { project_id: string; display_name?: string }): string {
   const { htmlLang, appearance } = locale;
   const side = Boolean(sideViewId);
   const name = escapeHtml(entry.manifest.name), id = entry.manifest.plugin_uuid;
-  // A page drawn by a document of its own (an installed package's) is framed whole; any other is the plugin's HTML in the common opaque frame.
-  const live = Boolean(frame || html);
+  const live = Boolean(html);
   const client = pluginSurfaceClients().find(item => item.id === id);
   const route = project ? `/projects/${encodeURIComponent(project.project_id)}` : "";
   const ui = entry.manifest.ui;
@@ -79,7 +78,6 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
       placeKey: sideViewId ? sideViewPlaceKey(id, sideViewId) : `home:${id}`,
       plugin_id: entry.manifest.plugin_uuid,
       bundle: client?.bundle ?? id,
-      assets: client?.assets ?? [],
       ...declarations,
       ...(toolbarActions?.length ? { toolbarActions } : {}),
     },
@@ -103,8 +101,8 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
     body.home-plugin-page .home-model-settings select{background-repeat:no-repeat;background-position:right 8px center;background-size:14px 14px}
     </style>`, body_html: `${renderIconSprite()}
     ${side && live ? "" : `<header>${side ? "" : `<a class="mw-btn mw-btn--ghost" href="/">${escapeHtml(uiText.text("workbench.home-plugin-page.back-personal-space-projects"))}</a>`}<strong>${name}</strong>
-      ${lifecycle ? `<button class="mw-btn mw-btn--ghost" type="button" data-home-lifecycle="${retry ? "retry" : live ? "disable" : "enable"}">${escapeHtml(uiText.text(retry ? "workbench.home-plugin-page.retry-startup" : live ? "workbench.home-plugin-page.disable-plugin" : "workbench.home-plugin-page.enable-plugin"))}</button>` : ""}</header>`}
-    <main class="home-plugin-main" data-side-view-root>${frame ? `<iframe src="${escapeHtml(frame)}" title="${name}" style="display:block;flex:1;min-width:0;height:100%;border:0;background:var(--paper)"></iframe>` : html ? renderPluginFrameSurface(html, id, entry.manifest.name, false) : `<div class="mw-empty" role="alert"><h1 data-mw-state="${retry ? "unavailable" : "disabled"}">${name} ${escapeHtml(uiText.text("workbench.home-plugin-page.unavailable"))}</h1>${message === null ? `<p>${uiText("workbench.home-plugin-page.plugin-disabled")}</p>` : `<p translate="no">${escapeHtml(message)}</p>`}</div>`}</main>
+      <button class="mw-btn mw-btn--ghost" type="button" data-home-lifecycle="${retry ? "retry" : live ? "disable" : "enable"}">${escapeHtml(uiText.text(retry ? "workbench.home-plugin-page.retry-startup" : live ? "workbench.home-plugin-page.disable-plugin" : "workbench.home-plugin-page.enable-plugin"))}</button></header>`}
+    <main class="home-plugin-main" data-side-view-root>${html ? renderPlatformFrameSurface({ id, title: entry.manifest.name, hidden: false }, html) : `<div class="mw-empty" role="alert"><h1 data-mw-state="${retry ? "unavailable" : "disabled"}">${name} ${escapeHtml(uiText.text("workbench.home-plugin-page.unavailable"))}</h1>${message === null ? `<p>${uiText("workbench.home-plugin-page.plugin-disabled")}</p>` : `<p translate="no">${escapeHtml(message)}</p>`}</div>`}</main>
     <p role="status" data-home-status hidden></p>
     <dialog class="mw-dialog home-model-settings" data-home-model-settings aria-labelledby="home-model-title">
       <div class="mw-dialog__shell mw-form"><header class="mw-form__header"><h2 id="home-model-title">${escapeHtml(uiText.text("workbench.home-plugin-page.models"))}</h2><button class="mw-btn mw-btn--ghost" type="button" data-home-model-back hidden>${escapeHtml(uiText.text("workbench.home-plugin-page.back-model-settings"))}</button><button class="mw-btn mw-btn--ghost" type="button" data-home-model-close autofocus>${escapeHtml(uiText.text("common.control.close"))}</button></header>

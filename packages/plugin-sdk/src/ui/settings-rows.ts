@@ -1,4 +1,5 @@
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
+import type { SettingsPageContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MwTone } from "./feedback.js";
 import { icon, type PluginIconName } from "./icon.js";
 
@@ -146,4 +147,22 @@ export function renderListToolbar(options: {
     options.more ? `<details class="mw-list-toolbar__more"><summary class="mw-btn mw-btn--secondary mw-btn--sm">${escapeHtml(options.more.label)}${icon("chevron-down")}</summary><div class="mw-list-toolbar__more-body">${options.more.body}</div></details>` : ""
   }${options.end ? `<span class="mw-list-toolbar__end">${options.end}</span>` : ""}</div>
   </div>`;
+}
+
+/** Same non-interactive rows on the authorized page and in the script-free project chooser. */
+export function renderSettingsOverview({ overview, projects, project }: SettingsPageContext): string {
+  if (!overview) return "";
+  const sections = overview.sections.map(({ title, label, rows, note }) => renderSettingsSection({
+    title, attrs: { "aria-label": label ?? title },
+    body: (note ? `<p class="mw-settings-section__note">${escapeHtml(note)}</p>` : "") + rows.map(row => renderSettingRow(row)).join(""),
+  })).join("");
+  const chooser = !project && overview.projects ? renderSettingsSection({
+    title: overview.projects.title, attrs: { "aria-label": overview.projects.title },
+    body: `<p class="mw-settings-section__note">${escapeHtml(overview.projects.hint)}</p>` + projects.map(item => renderSettingRow({
+      name: item.name,
+      control: `<a class="mw-btn mw-btn--ghost" href="/settings/${encodeURIComponent(overview.section_id)}?project=${encodeURIComponent(item.project_id)}" aria-label="${escapeHtml(item.name)}">${icon("chevron-right")}</a>`,
+    })).join(""),
+  }) : "";
+  return `<header class="settings-heading"><div class="settings-heading-title"><h1>${escapeHtml(overview.title)}</h1></div>
+    <p>${escapeHtml(overview.description)}</p></header>${sections}${chooser}`;
 }

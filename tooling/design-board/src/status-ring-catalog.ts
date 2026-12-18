@@ -26,7 +26,7 @@ const RING_FAMILY_KEY: Record<StateRingFamily, string> = {
   trashed: "workbench.catalog-board.ds.ring-fam-trashed",
 };
 
-const RING_STATE_KEY: Record<StateRingState, string> = {
+export const RING_STATE_KEY: Record<StateRingState, string> = {
   idle: "workbench.catalog-board.ds.ring-state-idle",
   ready: "workbench.catalog-board.ds.ring-state-ready",
   doing: "workbench.catalog-board.ds.ring-state-doing",

@@ -23,8 +23,6 @@ export const codingPrompts: readonly PromptDeclaration[] = [
     title: { key: "coding.agent-prompt.coding-writers.title" } },
   { prompt_id: "coding-compaction", kind: "agent", class: "editable", reply_language: "none",
     title: { key: "coding.agent-prompt.coding-compaction.title" }, purpose: { key: "coding.agent-prompt.coding-compaction.purpose" } },
-  { prompt_id: "coding-ending-review", kind: "agent", class: "editable", reply_language: "none",
-    title: { key: "coding.agent-prompt.coding-ending-review.title" }, purpose: { key: "coding.agent-prompt.coding-ending-review.purpose" } },
   { prompt_id: "coding.commit-draft", kind: "instruction", class: "editable", reply_language: "follow",
     title: { key: "coding.agent-prompt.coding-commit-draft.title" }, purpose: { key: "coding.agent-prompt.coding-commit-draft.purpose" },
     used_by: [{ key: "coding.agent-prompt.coding-commit-draft.used-by-1" }],

@@ -407,7 +407,7 @@ const choices = (declared: unknown, value: unknown, readText: ActionFieldTextRea
 /**
  * A card as the person reads it (specs/ai-interaction-experience H2), whoever keeps it: its input field by field, labelled from the
  * action's input schema; a field with declared choices by its label, a day or a moment to be picked, the raw value being what runs; the
- * object it acts on by its title. This is the `AssistantCard` the platform draws (`services.interaction.cardHtml`).
+ * object it acts on by its title. Pass this `AssistantCard` to `services.interaction.card` for the localized view.
  */
 export function actionCardView(card: ActionCard & { readonly run_id?: string | null; readonly from?: AssistantCard["from"]; readonly source_object?: AssistantCard["source_object"] }, reader?: ActionFieldTextReader): AssistantCard {
   const readText: ActionFieldTextReader = reader ?? tryUiText;

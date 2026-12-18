@@ -44,6 +44,7 @@ const PAGE_TITLE = {
   connections: "workbench.settings-sections.service-connections",
   runtimes: "workbench.settings-sections.external-ai-tools",
   authorizations: "workbench.settings-sections.permissions-and-allowances",
+  evaluation: "workbench.settings-evaluation.title",
   projects: "workbench.settings-renderer.project-settings",
 } as const;
 const ROW_LABEL = {
@@ -58,6 +59,7 @@ const ROW_LABEL = {
   assistant: "workbench.settings-sections.assistant",
   characters: "workbench.settings-sections.characters",
   kit: "workbench.kit.title",
+  evaluation: "workbench.settings-sections.evaluation",
   connections: "workbench.settings-sections.service-connections",
   runtimes: "workbench.settings-sections.external-ai-tools",
   authorizations: "workbench.settings-sections.permissions-and-allowances",
@@ -75,6 +77,7 @@ const ROW_GROUP = {
   assistant: "workbench.settings-sections.ai",
   characters: "workbench.settings-sections.ai",
   kit: "workbench.settings-sections.ai",
+  evaluation: "workbench.settings-sections.ai",
   connections: "workbench.settings-sections.tools-and-access",
   runtimes: "workbench.settings-sections.tools-and-access",
   authorizations: "workbench.settings-sections.permissions",
@@ -101,6 +104,9 @@ const SECTIONS = [
   { id: "assistant", title: PAGE_TITLE.assistant, hash: "#contributions", row: { label: ROW_LABEL.assistant, icon: "message", group: ROW_GROUP.assistant, order: 30 } },
   { id: "characters", row: { label: ROW_LABEL.characters, icon: "user", group: ROW_GROUP.characters, order: 35 } },
   { id: "kit", row: { label: ROW_LABEL.kit, icon: "sparkles", group: ROW_GROUP.kit, order: 45 } },
+  // 评测: how the Assistant does on prepared questions and on the person's own (63-2). It mounts the evaluation the first time it opens (BLIND-26);
+  // draft is a reply to make a question of (project:work:run), from the reply's 「…」.
+  { id: "evaluation", title: PAGE_TITLE.evaluation, query: "draft", row: { label: ROW_LABEL.evaluation, icon: "clipboard", group: ROW_GROUP.evaluation, order: 46 } },
   // Prompts, every capability and the judgment rules have no row of their own: they open under 能力包.
   // prompts: settings-prompts.ts reads role (and project/desktop from the defaults).
   { id: "prompts", title: PAGE_TITLE.prompts, query: "role", under: "kit" },

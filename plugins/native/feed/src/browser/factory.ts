@@ -3,7 +3,7 @@ import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { FEED_PAGE_SIZE } from "../contract/feed-page.js";
-import { readFeedDocument } from "./refresh.js";
+import { feedSurface, refreshSurface } from "./refresh.js";
 import { feedStage, FILTER_FIELDS } from "./stage.js";
 import { feedSources } from "./sources.js";
 import { feedRules } from "./rule-authoring.js";
@@ -35,11 +35,14 @@ export interface FeedPage {
 }
 
 /** Each declared surface has its own root, requests and selection; only the Host owns pane/tab state. */
-export function feedClient(host: FeedHost): void {
+export default function feedClient(host: FeedHost): void {
   let epoch = 0, reads = new AbortController();
   let drawingSignal: AbortSignal | undefined;
   const pending = new Set<() => void>();
   const { root, scope } = host;
+  const first = feedSurface(host, host.view.initial);
+  for (const attr of first.attributes) if (attr.name !== "hidden") root.setAttribute(attr.name, attr.value);
+  root.replaceChildren(...first.childNodes);
   const page: FeedPage = {
     host, selection: "all", panel: "messages",
     q: <T extends HTMLElement = HTMLElement>(selector: string, within: ParentNode = root) => within.querySelector<T>(selector),
@@ -83,7 +86,7 @@ export function feedClient(host: FeedHost): void {
     messagesStale = false;
     const input = page.input();
     if (more) input.page_size = String(Number(input.page_size) + FEED_PAGE_SIZE);
-    const next = await readFeedDocument(page, input, signal).catch(error => {
+    const next = await refreshSurface(host, input, signal).catch(error => {
       check();
       const reason = molisWorkRequest.text(error);
       if (reason && error instanceof Error) error.message = uiText.text("feed.factory.list-refresh-failed-input-kept") + " " + reason;
@@ -327,6 +330,3 @@ export function feedClient(host: FeedHost): void {
     else host.showToast(uiText.text("feed.factory.original-capture-rule-doesn-t-exist-may-have"));
   }
 }
-
-declare const host: FeedHost;
-feedClient(host);

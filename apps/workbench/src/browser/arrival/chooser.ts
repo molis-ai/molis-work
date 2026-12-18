@@ -13,9 +13,8 @@ export function startChooser(ui: Pick<ShellUi, "interaction" | "receipts">) {
     return id && id !== "personal" ? "/projects/" + encodeURIComponent(id) + path : path;
   };
   mountAttention({ translate: globalThis.t.text, route, projectId: null, home: true, openItem: () => {} });
-  const assistant = createAssistant(chooserAssistantHost(ui, route));
   bindSearch();
-  mountChooser(assistant);
+  mountChooser(chooserAssistantHost(ui, route));
   // The Host sends an address with no page here (its fragment, which no server sees): say so once, and keep the projects' own address.
   if (location.hash === "#page-not-found") {
     history.replaceState(history.state, "", location.pathname + location.search);
@@ -57,7 +56,7 @@ interface Selection {
  * the Assistant per project, and go in. It never decides what a project is — the brief is the Host's — and it never
  * blocks: every key and click works before anything has arrived.
  */
-function mountChooser(assistant: ReturnType<typeof createAssistant>) {
+function mountChooser(host: Host) {
   const arrival = window.molisArrival;
   const root = document.querySelector<HTMLElement>('.arrival[data-screen="chooser"]');
   const dataNode = document.getElementById("arrival-data");
@@ -93,16 +92,15 @@ function mountChooser(assistant: ReturnType<typeof createAssistant>) {
   else arrival.settleWordmark(wordmark);
 
   /* ───────── The Assistant in the bar speaks for the project being looked at ───────── */
-  const aboutSelection = () => {
+  const selectedProject = () => {
     const id = state.selected && state.selected !== PERSONAL ? state.selected : "";
     document.body.dataset.routePrefix = id ? "/projects/" + encodeURIComponent(id) : "";
     document.body.dataset.projectId = id;
-    if (!state.selected || state.selected === PERSONAL) {
-      assistant?.setProject(null);
-      return;
-    }
-    assistant?.setProject({ id: state.selected, title: nameOf(state.selected) });
+    return id ? { id, title: nameOf(id) } : null;
   };
+  // Resolve the initial partition before reading its drafts, material kinds and executors.
+  const assistant = createAssistant({ ...host, project: selectedProject() });
+  const aboutSelection = () => assistant?.setProject(selectedProject());
 
   /* ───────── The bar's left block and the way in ───────── */
   const paintBar = () => {
@@ -360,7 +358,6 @@ function mountChooser(assistant: ReturnType<typeof createAssistant>) {
   const first = data.selected;
   restoreRows();
   refreshTimes();
-  aboutSelection();
   const base = cold ? 120 : 40;
   arrival.cascade($$(".mw-dir-row", list), { delay: base, step: 28 });
   arrival.arrive(

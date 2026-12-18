@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isProjectReference, renderArtifactReference as render } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchUiHost, artifactReferenceUiContribution } from "@molis-ai/molis-work-app-workbench";
+import { isProjectReference, renderArtifactReference } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
 installHostUiText();
+const host = createWorkbenchUiHost([]);
+const render = (value: string, label = value) => {
+  const html = host.mountDeclared({ contribution_id: artifactReferenceUiContribution.descriptor.contribution_id, surface: "reference", model: { value, label } }).html;
+  assert.equal(html, renderArtifactReference(value, label));
+  return html;
+};
 
 test("Workbench mounts Artifact links with the unchanged file endpoint", () => {
   const html = runWithLocale("zh", () => render("project://notes/result.md#summary", "Results <2026>"));

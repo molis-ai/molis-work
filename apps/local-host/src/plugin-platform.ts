@@ -1,8 +1,8 @@
-import { definitionOrigin, onPluginActivationRevoked, pluginActivationOpen, pluginHoldsNow, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { onPluginActivationRevoked, platformRefusal, pluginActivationOpen, pluginHoldsNow, pluginRefusalDoor, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hasIntegrationDeclarations } from "./integration-declarations.js";
 import { integrationRegistryFor } from "./integration-registry.js";
 import { installedIcons, installedLocalePacks } from "./installed-code-definition.js";
-import { buildRegistration } from "./plugin-registry.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { SYSTEM_OUTPUT_SOURCES } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { openPluginInstallationDirectory } from "./plugin-installation-directory.js";
@@ -281,9 +281,8 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
     // A closing platform offers nothing, and the stop that follows ends this start like any other.
     if (closed || !directoryHome || !hasIntegrationDeclarations(definition.manifest)) return;
     const registry = integrationRegistryFor(directoryHome);
-    const origin = definitionOrigin(definition);
     const reader = identity.localePacks(definition) ?? installedLocalePacks(definition);
-    const icons = installedIcons(definition) ?? buildRegistration(origin.manifest)?.iconDataUris;
+    const icons = installedIcons(definition);
     const { plugin_id, install_id, installation_generation } = activation;
     const current = () => {
       if (closed || !pluginActivationOpen(activation)) return null;
@@ -338,7 +337,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const abortDue = (pluginId?: string) => {
     for (const active of activeDue) {
       if (pluginId === undefined || active.pluginId === pluginId) {
-        active.controller.abort(new ActionError("actions.plugin_unavailable", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+        active.controller.abort(platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" })));
       }
     }
   };
@@ -379,9 +378,12 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       const current = () => !closed && supervisor.state(pluginId)?.status === "running" && supervisor.state(pluginId)?.install_id === installId;
       if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
       if (!contribution.onDue) return undefined;
+      const source = supervisor.activeInstance(pluginId)?.source?.();
+      const manifest = source?.manifest ?? supervisor.manifest(pluginId);
+      const refusals = manifest ? pluginRefusalDoor(pluginTextOwner(manifest).prefix, source?.activation ?? contribution) : undefined;
       const handler = contribution.onDue, controller = new AbortController();
       const beforeEffect = () => {
-        if (controller.signal.aborted || !current()) throw new ActionError("actions.plugin_unavailable", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
+        if (controller.signal.aborted || !current()) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
       };
       const context: PluginDueContext = { project_id: options.project_id, plugin_id: pluginId, install_id: installId, signal: controller.signal, beforeEffect };
       let resolveDone!: () => void;
@@ -389,10 +391,11 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       const active = { pluginId, controller, done };
       activeDue.add(active);
       try {
-        const outcome = await outsidePluginAction(() => Promise.resolve().then(() => {
+        const invoke = () => {
           beforeEffect();
           return handler.call(contribution, structuredClone(delivery), context);
-        }));
+        };
+        const outcome = await outsidePluginAction(() => Promise.resolve().then(() => refusals ? refusals.guard(invoke) : invoke()));
         return outcome ?? undefined;
       } finally {
         activeDue.delete(active);

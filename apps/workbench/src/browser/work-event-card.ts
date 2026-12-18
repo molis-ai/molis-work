@@ -21,12 +21,13 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
-import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLATFORM_RECEIVE_STATION, type UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderCardOwn, renderCardProcess, renderCardResult, renderEventCard, renderEventPage, renderStateGlyph, type StateGlyph } from "../work-line-parts.js";
 import type { createPositionViews } from "./project-position.js";
 import type { LineEventPress, WorkBarHost } from "./work-bar.js";
 import type { AcceptanceOverview } from "./work-acceptance.js";
 import { keepNote, type WorkTasks } from "./work-tasks.js";
+import { placeOfObject, requestTransfer } from "./shell/spatial-transfer.js";
 
 export type PositionViews = ReturnType<typeof createPositionViews>;
 /** `composed`: the event's owner declared a display for it (false for the Assistant's own works, whose tab is the conversation). */
@@ -40,7 +41,7 @@ export interface EventCardLine {
   facts(event: WorkLineEvent): string;
   /** The same two facts apart, for the page the platform draws: who registered it, and how it stands. */
   parts(event: WorkLineEvent): { owner: string; state: string; glyph: StateGlyph };
-  rows(subject: ActionSubject): string;
+  rows: WorkTasks["rows"];
   /** What those tasks ask the person to decide, drawn (WLN-10). */
   decisions: WorkTasks["decisions"];
   /** What was asked of the event and of the tasks done for it, and how each item stands: the summary and the way into the requirement column (PWA-144). */
@@ -92,9 +93,12 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
         const address = location.origin + objectLink(document.body.dataset.projectId ?? "", to);
         shelf = "busy"; paint();
         void request(host.route("/api/mainline/receive"), { body: { station, source: { kind: event.subject.kind, id: event.subject.id }, title: event.title, text: [event.title, event.content, address].filter(Boolean).join("\n") } })
-          .then(() => {
+          .then((answer) => {
             shelf = "done";
             placed = station;
+            // The card's result flies to where it went (spatial transfer): the Shelf, or the station's plugin.
+            const went = station === PLATFORM_RECEIVE_STATION ? { kind: "shelf" as const } : placeOfObject((answer as { open?: { surface?: string; project_id?: string } } | null)?.open, document.body.dataset.projectId ?? null);
+            if (went) requestTransfer({ to: went });
           }, (error: unknown) => { shelf = ""; request.toast?.(document.querySelector("[data-toast]") as never, error); }).finally(paint);
       }
     }, { signal: gone.signal });
@@ -187,14 +191,15 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
       // The name alone repeats the head: it stays only where it is what is asked (its 打开 is the way to answer).
       body.hidden = slim && !owners && body.childElementCount > 0 && Boolean(registered);
       if (nothing) nothing.hidden = Boolean(registered) || done || (body.childElementCount > 0 && !body.hidden) || !ask.hidden;
-      const next = line.rows(card.subject);
-      const tasksHead = done ? `done:${uiText.text("workbench.work-line.process")}:` : `${uiText.text("workbench.work-line.tasks-behind")}:`;
-      const drawn = tasksHead + next;
+      const { html: next, includesEvent } = line.rows(card.subject);
+      // A task recorded as its own event was not delegated to somebody else.
+      const label = done || includesEvent ? uiText("workbench.work-line.process") : uiText("workbench.work-line.tasks-behind");
+      const drawn = `${done}:${label}:${next}`;
       if (drawn === rows) return;
       rows = drawn;
       tasks.hidden = !next;
       tasks.className = done ? "" : "work-card-tasks";
-      tasks.innerHTML = !next ? "" : done ? renderCardProcess(next) : `<small>${uiText("workbench.work-line.tasks-behind")}</small>${next}`;
+      tasks.innerHTML = !next ? "" : done ? renderCardProcess(next) : `<small>${label}</small>${next}`;
     };
     // The owner's words are the preview only where it declared no display: drawn once the display has been read.
     const read = () => { void objects?.update().then(() => {
@@ -245,6 +250,8 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
       parked.unshift({ card, slot, handle: draw(slot, card, true) });
       if (open) keep();
       showSide();
+      // 「停到侧边」: the card flies into the column's conversation block (spatial transfer, T-07).
+      if (open) queueMicrotask(() => requestTransfer({ to: { kind: "side-panel", tab: "conversation" } }));
     }
     if (open) { document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "conversation", focus: false }, cancelable: true })); }
   };

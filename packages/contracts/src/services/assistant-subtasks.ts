@@ -22,7 +22,8 @@ export interface AssistantSubtaskResumeAnswer {
 
 
 /** Stored in the existing request owner; the original Send result remains its current branch. */
-export type AssistantRequestResult = AssistantSendResult | { outcome: "stopped"; work: AssistantWork; run_id: string };
+export type AssistantRequestResult = AssistantSendResult | { outcome: "stopped" | "taken-back"; work: AssistantWork; run_id: string };
+export interface AssistantTakeBack { request_id: string; subtask: AssistantSubtaskBinding }
 
 
 /** A decision on the original Work review, bound to its exact child execution. */

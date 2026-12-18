@@ -44,7 +44,7 @@ const stageIcon = (icon: string) => (files: PackageFiles, manifest: PluginManife
   const contribution_id = `${manifest.plugin_uuid}.notes`;
   manifest.ui = { contributions: [contribution_id], views: [{ view_id: "notes", slot: "stage", title: "Notes", icon }] };
   files["index.mjs"] = files["index.mjs"]!.replace("views: []",
-    `views: [{ descriptor: { contribution_id: ${JSON.stringify(contribution_id)}, kind: "primary-page", label: "Notes", slots: [] }, render: () => "<p>Notes</p>" }]`);
+    `views: [{ descriptor: { contribution_id: ${JSON.stringify(contribution_id)}, kind: "primary-page", label: "Notes", slots: [] } }]`);
 };
 const outsideTheSet = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes("not-a-glyph") && declarationIssues(error).includes("不在平台图标集里");
 

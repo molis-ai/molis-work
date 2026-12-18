@@ -1,6 +1,7 @@
+import type { ToolFailureRecords } from "./prologue-stream.js";
 import { feedbackFor } from "../gateway-feedback.js";
 import { modelActionFailure, roundReadResults } from "./prologue-action-invocation.js";
-import { ActionError, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { EffectOrigin } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
@@ -13,13 +14,10 @@ import type { RunDeps } from "./prologue-run.js";
 import type { RoundMcp } from "./prologue-round-mcp.js";
 import { actionWorkVerdict, workToolVerdict, type PrologueWorkDelegation } from "./prologue-delegations.js";
 import type { PrologueStartInput } from "./prologue.js";
-import type { RoundState } from "./prologue-node-kit.js";
-
-type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : never;
 
 /**
- * The round's actions: the capability gateway's tools, or one tool per frozen action. What the round really keeps,
- * forgets and changes is counted for the stop check; a call to a capability that is gone is refused before review.
+ * The round's actions: the capability gateway's tools, or one tool per frozen action. A call to a capability
+ * that is gone is refused before review.
  * Scenario-specific per-round tools and hooks plug in through `extensions` with uniform lifecycle cleanup.
  */
 export function roundGateway(
@@ -34,20 +32,21 @@ export function roundGateway(
   const { state, runtime } = deps;
   const feedback = feedbackFor(input.selectPrompt);
   // A Host refusal is stored by call id when it happens (its label and its code), so the step never reads it back from its words.
-  const recordRefusal = async (origin: EffectOrigin | undefined, refusal: { reason?: AgentToolActivity["failure_reason"] | null; code?: string }) => {
+  const recordRefusal = async (origin: EffectOrigin | undefined, refusal: ToolFailureRecords[string]) => {
     if (origin?.session !== input.session_id || !origin.run || !origin.toolCall || !await deps.index.read(input.session_id)) return;
     await deps.index.update(input.session_id, saved => {
       const attempt = saved.attempts.find(item => item.run_id === origin.run);
       if (!attempt) return;
-      if (refusal.reason !== undefined) (attempt.tool_refusals ??= {})[origin.toolCall!] = refusal.reason;
-      if (refusal.code) (attempt.tool_refusal_codes ??= {})[origin.toolCall!] = refusal.code;
+      const id = origin.toolCall!;
+      const previous = attempt.tool_refusals && Object.hasOwn(attempt.tool_refusals, id) ? attempt.tool_refusals[id] : undefined;
+      attempt.tool_refusals = { ...attempt.tool_refusals, [id]: { ...previous, ...refusal } };
     });
   };
   // The run each gateway call came from, as its hook saw it, so a refusal the tool itself raises later is stored on the same attempt.
   const callOrigins = new Map<string, EffectOrigin>();
-  const refusedInTool = async (callId: string | undefined, code: string) => {
+  const refusedInTool = async (callId: string | undefined, code: string, kind?: ActionError["kind"]) => {
     const origin = callId ? callOrigins.get(callId) : undefined;
-    if (origin) await recordRefusal(origin, { code });
+    if (origin) await recordRefusal(origin, { code, kind });
   };
   const actionController = new AbortController();
   const reviews = new PrologueActionReviews(input.session_id, () => {
@@ -55,24 +54,9 @@ export function roundGateway(
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   }, refusedInTool, work);
   state.actionReviews.set(input.session_id, reviews);
-  // A round the person gave no memory (switched off) keeps nothing, so any claim of keeping is held too.
-  const memory = input.action_gateway?.client.memory;
-  const memoryDone: Memory = { keep: 0, forget: 0, off: !memory, without: { keep: !!memory && !memory.remember, forget: !!memory && !memory.forget } };
-  if (input.action_gateway) state.memoryRounds.set(input.session_id, memoryDone); else state.memoryRounds.delete(input.session_id);
   const client = input.action_gateway?.client;
-  const changesDone = client ? { client, invoked: [] as ExactActionReference[] } : undefined;
-  if (changesDone) state.changeRounds.set(input.session_id, changesDone); else state.changeRounds.delete(input.session_id);
-  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback, client: { ...client,
-    ...(work && work.permission.mode !== "original" ? { direct: undefined } : {}),
-    invoke: async (...args: Parameters<typeof client.invoke>) => { const result = await client.invoke(...args); changesDone!.invoked.push(args[0]); return result; },
-    ...(memory ? { memory: {
-      ...(memory.remember ? { remember: async (...args: Parameters<NonNullable<typeof memory.remember>>) => { const kept = await memory.remember!(...args); memoryDone.keep += 1; return kept; } } : {}),
-      list: memory.list.bind(memory),
-      ...(memory.forget ? { forget: async (...args: Parameters<NonNullable<typeof memory.forget>>) => { const result = await memory.forget!(...args); if (result.forgotten) memoryDone.forget += 1; return result; } } : {}),
-      ...(memory.erase ? { erase: memory.erase.bind(memory) } : {}),
-      ...(memory.propose ? { propose: memory.propose.bind(memory) } : {}),
-    } } : {}),
-  } } : input.action_gateway;
+  const gatewayForRun = input.action_gateway && client ? { ...input.action_gateway, feedback,
+    client: work && work.permission.mode !== "original" ? { ...client, direct: undefined } : client } : input.action_gateway;
   const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
     // Large reads keep only their names and identities beside the SDK ledger. The ledger owns success or failure.
@@ -138,7 +122,7 @@ export function roundGateway(
           return verdict ?? { kind: "allow" as const };
         } catch (error) {
           await recordRefusal(context.origin, { reason: error instanceof ActionError && ["assistant.action_revoked", "actions.missing"].includes(error.code) ? "unavailable" : "not-authorized",
-            ...(error instanceof ActionError ? { code: error.code } : {}) });
+            ...(error instanceof ActionError ? { code: error.code, kind: error.kind } : {}) });
           // The model reads the code first (as in `gatewayProblem`'s reasons); the step takes its code from the record above, not these words.
           return { kind: "deny" as const, why: error instanceof ActionError ? modelActionFailure(error) : feedback("reviewUnavailable") };
         }

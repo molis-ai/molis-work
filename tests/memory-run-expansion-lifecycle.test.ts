@@ -9,7 +9,6 @@ import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-me
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
 type Request = CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
@@ -36,8 +35,7 @@ async function start(f: Fixture, task: string, definition: MemorySearchAction = 
 }
 function scripted(seen: Request[], definition: MemorySearchAction = memoryActions.list, count = 1, beforeFirst?: () => Promise<void>) {
   return async (given: CodingProviderRequest) => {
-    const request = given as Request, review = endingReviewAnswer(request, () => []);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const request = given as Request;
     const selection = memorySelectionAnswer(request);
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(request);

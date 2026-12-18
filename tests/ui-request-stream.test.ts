@@ -68,6 +68,25 @@ test("RAC-35 missing terminal, broken input, duplicate terminal and data after t
   }
 });
 
+test("a damaged write keeps the caller's words and a check action specific to writes", async () => {
+  const fallback = "请在原对话核对结果";
+  const broken = fixture(() => new Response(line(progress) + "{"));
+  await assert.rejects(broken.request.stream("/reply", { fallback }),
+    { message: fallback, code: "ui_host.invalid_response", status: 200, recovery: "check_result" });
+  await assert.rejects(broken.request.stream("/read", { fallback, readOnly: true }),
+    { message: fallback, code: "ui_host.invalid_response", status: 200, recovery: null });
+  assert.equal(broken.sent.length, 2);
+});
+
+test("a stream cut off after progress follows the query or write recovery, without trying again", async () => {
+  const ended = fixture(() => new Response(line(progress)));
+  await assert.rejects(ended.request.stream("/read", { readOnly: true }),
+    { code: "ui_host.unreachable", status: 200, recovery: "retry" });
+  await assert.rejects(ended.request.stream("/reply"),
+    { code: "ui_host.outcome_unknown", status: 200, recovery: "check_result" });
+  assert.equal(ended.sent.length, 2);
+});
+
 test("RAC-35 caller cancellation and unmounted scopes refuse queued progress/results and cancel the reader", async () => {
   for (const mode of ["signal", "scope", "callback"] as const) {
     const stream = chunks(line(progress) + line({ ...progress, text_delta: "late" }) + line({ type: "result", result: "late" }), 1024, false);

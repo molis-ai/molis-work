@@ -157,6 +157,12 @@ test("96-1 editing a task reads that one task by its id, never the list; a repea
     assert.deepEqual(reads, ["get:" + once.task_id], "the edit reads only the task it changes");
     assert.ok(!statements.some(sql => /FROM schedule_conversation_tasks(?:\s+WHERE\s+(?!task_id\s*=)|\s+ORDER\s+BY)/i.test(sql)), "no statement lists the project's tasks");
     assert.deepEqual([edited.task.repeat, edited.task.run_at], ["none", new Date(at).toISOString()], "the one-off rule the page left out is kept");
+    // The search index reads every task's content in turn, so each of those reads is of that one task too.
+    reads.length = statements.length = 0;
+    const content = await actions.invoke(scheduleActions.subject, { subject_id: once.task_id });
+    assert.equal(content.title, "复查供应商");
+    assert.deepEqual(reads, ["get:" + once.task_id], "reading one task's content never reads the list");
+    assert.ok(!statements.some(sql => /FROM schedule_conversation_tasks(?:\s+WHERE\s+(?!task_id\s*=)|\s+ORDER\s+BY)/i.test(sql)), "no statement lists the project's tasks");
     // Another project's task id is not one of this project's tasks: it is not found, and that task is as it was.
     await assert.rejects(actions.invoke(scheduleActions.updateTask, { task_id: elsewhere.task_id, title: "改", instructions: "改", time: "10:00" }), { code: "schedule.task_not_found" });
     assert.deepEqual(there.ports.getTask(elsewhere.task_id)?.title, "别处");

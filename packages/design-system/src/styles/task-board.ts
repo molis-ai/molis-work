@@ -26,7 +26,7 @@ export const TASK_BOARD_STYLES = `
   /* The stages after the open one stand clear of its tasks. */
   .mw-task-line:not([data-stage]) + .mw-task-line[data-stage] { margin-top: 10px; }
   .mw-task-line__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .mw-task-line__note { flex: none; margin-inline-start: auto; padding-inline-start: 10px; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .mw-task-line__note { flex: none; margin-inline-start: auto; padding-inline-start: 10px; color: var(--muted); font-size: 12px; font-weight: 400; }
   .mw-task-line[data-state="waiting"] > .mw-task-line__note { color: var(--amber); }
   .mw-task-line[data-state="failed"] > .mw-task-line__note { color: var(--red); }
 
@@ -41,14 +41,20 @@ export const TASK_BOARD_STYLES = `
     svg { width: 11px; height: 11px; }
     &:is([data-state="running"], [data-state="held"], [data-state="checking"])::before { content: ""; position: absolute; inset: 0; box-sizing: border-box; border-radius: 50%; border: 1.4px solid color-mix(in srgb, var(--mark-tone) 22%, transparent); }
     &[data-state="running"] { color: color-mix(in srgb, var(--mark-tone) 84%, var(--ink)); svg { width: 9px; height: 9px; } }
-    &[data-state="running"]:not([data-still])::before { border-top-color: var(--mark-tone); animation: mw-task-turn 1.8s linear infinite; }
+    &[data-state="running"]:not([data-still])::before {
+      border-top-color: var(--mark-tone);
+      /* A slow revolution on the running leaf. The mark stays legible without motion. */
+      @media (prefers-reduced-motion: no-preference) {
+        animation: mw-task-spin calc(3 * var(--dur-moment)) var(--ease-quint) infinite;
+      }
+    }
     &[data-state="running"]:empty::before, &[data-state="held"]:empty::before, &[data-state="checking"]::before { inset: 2px; }
     &[data-state="held"] { --mark-tone: var(--faint); svg { width: 9px; height: 9px; } }
     &[data-state="checking"]::before { border-style: dashed; border-color: var(--muted); }
     &[data-state="waiting"]::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
     &[data-state="failed"] { color: var(--red); }
   }
-  @keyframes mw-task-turn { to { transform: rotate(1turn); } }
+  @keyframes mw-task-spin { to { transform: rotate(1turn); } }
 
   .mw-task-glance {
     display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 32px; margin: 0; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
@@ -84,17 +90,17 @@ export const TASK_BOARD_STYLES = `
     [aria-current] { color: var(--ink); }
     span[tabindex]:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; border-radius: 4px; }
   }
-  .mw-record-path__fact { flex: none; font-size: 12.5px; }
+  .mw-record-path__fact { flex: none; font-size: 13px; }
 
   .mw-record-steps { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; > li { display: flex; align-items: center; gap: 8px; min-height: 26px; color: var(--muted); font-size: 13px; } > li[data-state="running"] { color: var(--ink); } }
   .mw-command-record {
     min-width: 0;
-    pre { margin: 0; overflow-x: auto; color: var(--ink-soft); font: 12.5px/1.85 var(--font-mono); }
+    pre { margin: 0; overflow-x: auto; color: var(--ink-soft); font: 13px/1.85 var(--font-mono); }
     pre:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
     b { display: inline-block; margin-bottom: 4px; color: var(--ink); font-weight: 600; &::before { content: "$ "; color: var(--muted); font-weight: 400; } }
     [data-tone="error"] { color: var(--red); }
     > p { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; color: var(--muted); font-size: 13px; }
   }
   @media (pointer: coarse) { .mw-task-line { min-height: 44px; } .mw-record-tab, .mw-task-glance { min-height: 44px; } }
-  @media (prefers-reduced-motion: reduce) { .mw-task-mark[data-state="running"]::before { animation: none; } .mw-task-line, .mw-task-glance > svg { transition: none; } }
+  @media (prefers-reduced-motion: reduce) { .mw-task-line, .mw-task-glance > svg { transition: none; } }
 `;

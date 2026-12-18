@@ -160,7 +160,6 @@
     "goals.error.management-required": "请在本机的管理界面设置目标资料库。",
     "goals.error.goal-view": "请选择当前、已归档或回收站中的目标。",
     "goals.error.progress-view": "只能查看当前目标和已归档目标的进展。",
-    "goals.error.progress-missing": "找不到这个目标的进展。",
     "goals.error.goal-unavailable": "这个目标已归档或已不存在。",
     "goals.error.priority-invalid": "优先级请填 0 到 100 之间的数字。",
     "goals.error.status-invalid": "不支持这个工作状态，请重新选择。",

@@ -34,8 +34,12 @@ export function childTaskView(port: MessagePort, scope: FrameScope, initial?: Re
         cancelReturnFocus();
         focusFrame = requestAnimationFrame(() => {
           focusFrame = 0;
-          if (!scope.visible || !document.hasFocus() || document.activeElement !== document.body) return;
-          (entry.isConnected ? entry : document.getElementById(entry.id))?.focus({ preventScroll: true });
+          if (!scope.visible || !document.hasFocus()) return;
+          const target = entry.isConnected ? entry : document.getElementById(entry.id);
+          if (!target || (document.activeElement !== document.body && document.activeElement !== target)) return;
+          // The parent may have scrolled while the task was open, even when focus stayed on its button.
+          target.focus({ preventScroll: true });
+          target.scrollIntoView({ block: "nearest", inline: "nearest" });
         });
       };
       if (document.hasFocus()) restore();

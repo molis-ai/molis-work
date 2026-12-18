@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
 // What can be pressed in the 「工作台骨架」 chapter: the directory, the split, the blocks on the right, and the task board's
 // lines, which open a record in a tab of their own conversation. Every panel is already on the page; this only shows and hides.
+import { wireWeekly } from "./catalog-weekly.js";
 const all = <T extends HTMLElement = HTMLElement>(scope: ParentNode, selector: string) => [...scope.querySelectorAll<T>(selector)];
 const one = <T extends HTMLElement = HTMLElement>(scope: ParentNode, selector: string) => scope.querySelector<T>(selector);
 
@@ -55,6 +56,7 @@ function showPage(bench: HTMLElement, id: string): void {
 }
 
 export function wireCatalogWorkspace(): void {
+  for (const demo of all(document, "[data-weekly]")) wireWeekly(demo);
   for (const tabs of all(document, "[data-ws-tabs]")) for (const tab of all(tabs, "[data-record-tab]")) tab.parentElement!.hidden = Boolean(tab.dataset.recordTab) && tab.dataset.recordTab !== tabs.dataset.wsTabs;
   document.addEventListener("click", (event) => {
     const origin = event.target as Element, hit = (selector: string) => origin.closest<HTMLElement>(selector);

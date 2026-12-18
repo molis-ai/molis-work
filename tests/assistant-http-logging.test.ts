@@ -190,12 +190,13 @@ async function httpFixture(t: TestContext) {
   };
 }
 
-async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFixture>>) {
+async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFixture>>, withNotes = false) {
   let modelCalls = 0;
   const model = createServer((request, response) => {
     request.resume(); modelCalls++;
     const answer = modelCalls === 1 ? cogniaScriptedResponse({ name: "ask-user", input: { why: "确认时长", questions: [
       { id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" },
+      ...(withNotes ? [{ id: "notes", type: "text", prompt: "备注" }] : []),
     ] } }) : cogniaModelResponse("问卷已完成。");
     response.writeHead(200, Object.fromEntries(answer.headers));
     void answer.text().then(text => response.end(text));
@@ -337,8 +338,15 @@ test("An HTTP answer returning late keeps the newer question draft from another 
     const pending_id = q.pending.pending_id;
     const answer = f.request(q.path + "/answer", { run_id: q.run.ref.run_id, pending_id, pending_revision: q.pending.pending_revision, values: { n0: "60" } });
     await Promise.race([entered.promise, answer.then(response => assert.fail(`Unexpected early reply ${response.status}`))]);
+    const original = { run_id: q.run.ref.run_id, pending_id, pending_revision: q.pending.pending_revision };
+    for (const mismatch of [{ pending_id: "closed-in-another-round" }, { pending_revision: original.pending_revision! + 1 }]) {
+      const invalid = await f.request(q.path + "/question-draft", { ...original, ...mismatch, values: { n0: "90" } });
+      assert.equal(invalid.status, 409, "a delayed receipt only covers the same question and revision");
+      assert.equal((await invalid.json()).code, "assistant.stale");
+    }
+    assert.deepEqual(f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts, { [pending_id]: { n0: "60" } });
     const newer = { n0: "75" };
-    const saved = await f.request(q.path + "/question-draft", { pending_id, values: newer });
+    const saved = await f.request(q.path + "/question-draft", { ...original, values: newer });
     assert.equal(saved.status, 200, await saved.clone().text());
     const readDraft = () => f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).question_drafts?.[pending_id];
     assert.deepEqual(readDraft(), newer);
@@ -346,7 +354,75 @@ test("An HTTP answer returning late keeps the newer question draft from another 
     const accepted = await answer;
     assert.equal(accepted.status, 200, await accepted.clone().text());
     await until(() => q.adapter.read(q.run.ref), value => value.phase === "completed", "the original question completed");
+    const expired = await f.request(q.path + "/question-draft", { ...original, values: { n0: "90" } });
+    assert.equal(expired.status, 409, "a finished submission no longer holds the editor open");
+    assert.equal((await expired.json()).code, "assistant.stale");
     assert.deepEqual(readDraft(), newer);
     assert.equal(q.modelCalls(), 2);
   } finally { finish.resolve(); await q.close(); await f.close(); }
+});
+
+test("CUI-17: a delayed move into an answered card cannot consume the original composer draft", { timeout: 60_000 }, async t => {
+  const f = await httpFixture(t), q = await questionnaire(t, f, true);
+  try {
+    const original = { run_id: q.run.ref.run_id, pending_id: q.pending.pending_id, pending_revision: q.pending.pending_revision };
+    const initial = await f.request(q.path + "/draft", { draft: "会后写纪要" });
+    assert.equal(initial.status, 200);
+    const moved = await f.request(q.path + "/question-draft", {
+      ...original, values: { n0: "60", t1: "会后写纪要" }, draft_revision: (await initial.json()).work.draft_revision,
+    });
+    assert.equal(moved.status, 200, await moved.clone().text());
+    const stored = f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id);
+    assert.equal(stored.draft, "");
+    assert.deepEqual(stored.question_drafts?.[q.pending.pending_id], { n0: "60", t1: "会后写纪要" });
+    const draft = "给另一份议程留出 75 分钟。";
+    const saved = await f.request(q.path + "/draft", { draft });
+    assert.equal(saved.status, 200);
+    const { work } = await saved.json();
+    const move = { ...original, values: { n0: "60", t1: draft }, draft_revision: work.draft_revision };
+    for (const changed of [{ run_id: "other" }, { pending_revision: original.pending_revision! + 1 }]) {
+      const response = await f.request(q.path + "/question-draft", { ...move, ...changed });
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).code, "assistant.stale");
+      assert.equal(f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id).draft, draft);
+    }
+    assert.equal(q.modelCalls(), 1);
+    const answered = await f.request(q.path + "/answer", { ...original, values: { n0: "45", t1: "本次只排一项" } });
+    assert.equal(answered.status, 200);
+    await until(() => q.adapter.read(q.run.ref), value => value.phase === "completed", "the first window answered");
+    const review = await f.service.read(q.work.work_id);
+    const asked = review.rounds[0]!.activity.find(step => step.verb === "ask");
+    assert.equal(asked?.target, "时长\n备注");
+    assert.equal(asked?.answer, "45\n本次只排一项");
+    const late = await f.request(q.path + "/question-draft", move);
+    const after = f.store.get(LOCAL_PERSON_ACTOR_ID, q.work.work_id);
+    assert.equal(after.draft, draft);
+    assert.equal(after.draft_revision, work.draft_revision);
+    assert.equal(after.question_drafts?.[q.pending.pending_id], undefined);
+    assert.equal(late.status, 409);
+    assert.equal((await late.json()).code, "assistant.stale");
+    assert.equal(q.modelCalls(), 2);
+  } finally { await q.close(); await f.close(); }
+});
+
+test("CUI-01: a failed current Run read cannot open an idle snapshot without a listener", { timeout: 60_000 }, async t => {
+  const f = await httpFixture(t), q = await questionnaire(t, f);
+  try {
+    const outage = new Error("cannot read the pending question");
+    const read = q.adapter.read.bind(q.adapter);
+    const down = t.mock.method(q.adapter, "read", async (ref: typeof q.run.ref) => {
+      if (ref.run_id === q.run.ref.run_id) throw outage;
+      return read(ref);
+    });
+    const observed: string[] = [];
+    const subscribe = () => f.service.read(q.work.work_id, { capture({ run }) { observed.push(run.ref.run_id); } });
+    await assert.rejects(subscribe(), error => error === outage);
+    assert.deepEqual(observed, []);
+    down.mock.restore();
+    const restored = await subscribe();
+    assert.equal(restored.work.state, "waiting-input");
+    assert.equal(restored.rounds.at(-1)?.awaiting_input[0]?.pending_id, q.pending.pending_id);
+    assert.deepEqual(observed, [q.run.ref.run_id]);
+    assert.equal(q.modelCalls(), 1);
+  } finally { await q.close(); await f.close(); }
 });

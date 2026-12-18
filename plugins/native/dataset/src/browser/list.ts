@@ -1,5 +1,6 @@
 import { datasetDisplayTitle } from "../display-title.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { formatDirectoryDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { textCell } from "./dom.js";
 import type { DatasetPage, Summary } from "./types.js";
@@ -134,24 +135,24 @@ export function installList(page: DatasetPage): void {
 
   // Report unreadable lists in place, with retry; the normal note lives in the editor.
   page.listFailed = (error) => {
-    if (!page.scope.alive) return;
+    if (!page.scope.alive || isAbort(error)) return;
     el.empty.hidden = true;
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");
-    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p><button class="mw-btn mw-btn--secondary" type="button"></button>';
-    const hint = box.querySelector("p")!, retry = box.querySelector("button")!;
+    box.innerHTML = '<span class="mw-empty__mark"><svg aria-hidden="true"><use href="#icon-circle-alert"></use></svg></span><strong></strong><p></p>';
+    const hint = box.querySelector("p")!;
     box.querySelector("strong")!.textContent = uiText.text("dataset.list.failed-title");
-    hint.textContent = (error as Error | null)?.message || uiText.text("dataset.list.failed-hint");
-    retry.textContent = uiText.text("dataset.list.retry");
-    retry.addEventListener("click", () => {
-      retry.disabled = true;
+    const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("dataset.list.failed-hint"), { retry });
+    const retry = () => {
+      if (!page.scope.alive || !box.isConnected) return;
+      const button = hint.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
+      if (button) button.disabled = true;
       void page.loadList().then(() => { if (page.scope.alive) box.remove(); }, (next: unknown) => {
-        if (!page.scope.alive) return;
-        retry.disabled = false;
-        hint.textContent = (next as Error | null)?.message || uiText.text("dataset.list.failed-hint");
+        if (page.scope.alive && box.isConnected && !isAbort(next)) show(next);
       });
-    }, { signal: page.scope.signal });
+    };
+    show(error);
     el.rowsEl.replaceChildren(box);
   };
 }

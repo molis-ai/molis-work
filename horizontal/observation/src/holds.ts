@@ -11,6 +11,7 @@ import {
   type ObservationHoldReleaseResult,
   type ObservationHoldView,
 } from "@molis-ai/molis-work-contracts/services/observation";
+import { holdsKept } from "./hold-tables.js";
 import { assertPersonCaller, authorizeObservationUse, resolveLiveReadableProjects } from "./access.js";
 import { observationErrors } from "./errors.js";
 import { readStoredSettings } from "./management-state.js";
@@ -78,6 +79,7 @@ export function computeEvaluationHoldsSummary(
   nowIso: string,
   readableProjects?: ReadonlySet<string>,
 ): { readonly count: number; readonly bytes: number; readonly retention_days: number } {
+  if (!holdsKept(db)) return { count: 0, bytes: 0, retention_days: DEFAULT_RETENTION_DAYS };
   const rows = rowsAs<{ sample_id: string; seq: number; project_id: string | null }>(db.prepare(`
     SELECT h.sample_id AS sample_id, r.seq AS seq, r.project_id AS project_id
     FROM evaluation_holds h
@@ -147,6 +149,7 @@ export async function handleHoldsPut(
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
 
+  deps.writer.openHolds();
   return deps.writer.withDatabaseForAction(db => {
     const now = deps.env.now();
     const nowIso = now.toISOString();
@@ -249,6 +252,7 @@ export async function handleHoldsRelease(
   caller.signal?.throwIfAborted();
   if (!deps.writer.hasDatabase()) return { released_hold_ids: [], released_record_count: 0 };
   return deps.writer.withDatabaseForAction(db => {
+    if (!holdsKept(db)) return { released_hold_ids: [], released_record_count: 0 };
     const where: string[] = [];
     const params: string[] = [];
     if (input.hold_id !== undefined) {
@@ -321,7 +325,7 @@ export async function handleHoldsList(
   }
 
   return deps.writer.withDatabaseForAction(db => {
-    const rows = rowsAs<StoredHoldRow>(
+    const rows = !holdsKept(db) ? [] : rowsAs<StoredHoldRow>(
       db.prepare(`SELECT * FROM evaluation_holds ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC, hold_id ASC`).all(...params),
     ).filter((row) => !(readable && row.project_id !== null && !readable.has(row.project_id)));
     return {

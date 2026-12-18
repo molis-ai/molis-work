@@ -7,6 +7,8 @@ import type { BrowserPage } from "./browser-host.js";
 import { BrowserSurfaceNodes } from "./surface-nodes.js";
 
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+// Namespace for range references issued by this driver, independent of page content.
+export const OBSERVATION_ID_PREFIX = "browser-";
 const unavailable = () => browserErrors.load_failed("Browser observation expired", { key: "workbench.computer.error.observation-expired" });
 
 /** The retained observation, screenshot allowlist and activity timer belong to this context, never a session name. */
@@ -78,7 +80,7 @@ export class BrowserSurfaceRound {
 
   beginObservation(assertCurrent: () => void) {
     assertCurrent();
-    const observation: NonNullable<BrowserSurfaceRound["observation"]> = { id: `browser-${randomUUID()}`, assertCurrent };
+    const observation: NonNullable<BrowserSurfaceRound["observation"]> = { id: OBSERVATION_ID_PREFIX + randomUUID(), assertCurrent };
     this.observation = observation;
     return {
       id: observation.id,

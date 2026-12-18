@@ -1,7 +1,7 @@
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { BrowserPageState, BrowserControlMode } from "@molis-ai/molis-work-contracts/services/browser";
-import { surfaceReviews, type SurfaceReview } from "../reviews.js";
+import { reviewFieldText, reviewWordsText, surfaceReviews, type SurfaceReview } from "../reviews.js";
 import { browserButton } from "./chrome.js";
 import { setSite } from "./sites.js";
 
@@ -108,7 +108,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
         : "";
     const details = fields
       .filter((field) => !isSiteField(field))
-      .map((field) => "<dt>" + esc(field.label) + "</dt><dd>" + esc(field.value) + "</dd>")
+      .map((field) => "<dt>" + esc(reviewWordsText(field.label_text)) + "</dt><dd>" + esc(reviewFieldText(field)) + "</dd>")
       .join("");
     const choices =
       held || !row.decisions.approve.available
@@ -124,7 +124,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
       '<div class="side-browser-approval-copy" role="group" aria-labelledby="side-browser-approval-title" tabindex="0">' +
       note +
       "<p>" +
-      esc(doc.summary || globalThis.t.text("workbench.side-panel-browser.assistant-wants-act-page")) +
+      esc(reviewWordsText(doc.summary_text) || globalThis.t.text("workbench.side-panel-browser.assistant-wants-act-page")) +
       "</p><dl>" +
       details +
       "</dl></div>" +
@@ -146,7 +146,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
       (next?.getClientRects().length ? next : fallback).focus({ preventScroll: true });
     }
     if (!visible()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "browser" } }));
-    say(globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm-what", { what: doc.summary || "" }), true);
+    say(globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm-what", { what: reviewWordsText(doc.summary_text) }), true);
   };
   const decide = async (decision: "approve" | "reject", site?: string) => {
     const id = reviewing;

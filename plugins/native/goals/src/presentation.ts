@@ -1,3 +1,4 @@
+import { goalObject } from "./goal-object.js";
 import { defineDirectoryListAction, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { eventDirectoryPresentation, eventDirectoryPresentationFromBatch, goalWithoutEvents } from "./event-document-model.js";
 import { goalWorkSatisfied } from "./tree-presentation.js";
@@ -34,15 +35,7 @@ const itemNext = defineItemNextAction("goals.items.next", { kind: "goal", title:
 export const goalsPresentationActions = [values, overview, directoryList, itemCreate, itemNext];
 
 export const goalsPresentation = {
-  objects: [{
-    kind: "goal",
-    fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "updated_at", role: "updated_at" }, { key: "summary", role: "summary" }],
-    status: { field: "status", map: { open: { ring: "running" }, completed: { ring: "done" }, cancelled: { ring: "cancelled" },
-      pending_decision: { ring: "answer", attention: "needs_decision" }, pending_acceptance: { ring: "answer", attention: "needs_acceptance" },
-      changed_after_completion: { ring: "done", attention: "needs_acceptance" } } },
-    forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "updated_at"] },
-      card: { fields: ["title", "status", "updated_at", "summary"] }, peek: { fields: ["title", "status", "updated_at", "summary"] } },
-    text: { lines: ["title", "status", "updated_at", "summary"] },
+  objects: [{ ...goalObject,
     item: { create: `${itemCreate.capability_id}`, next: `${itemNext.capability_id}` },
   }],
   overview: { capability_id: overview.capability_id, start: [start] },

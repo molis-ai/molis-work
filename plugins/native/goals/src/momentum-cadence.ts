@@ -1,5 +1,5 @@
 import type { GoalMomentumGoalInput, GoalMomentumCadence, GoalMomentumCadenceBucket } from "./momentum-model.js";
-import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { addLocalDays, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAppliedGoalCompletion } from "./decision-view.js";
 
 const PROGRESS_EVENT_PREFIXES = ["goal.work_event.", "goal.event_state.", "goal.event_config.", "contract_", "relation."];

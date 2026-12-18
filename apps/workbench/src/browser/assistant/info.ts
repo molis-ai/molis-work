@@ -1,3 +1,4 @@
+import { represented } from "./board-lines.js";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWork, AssistantMaterial, AssistantHandover } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createChoosers } from "./choosers.js";
@@ -76,7 +77,11 @@ export function createInfo({
   island.querySelector<HTMLElement>("[data-info-details-open]")?.addEventListener("click", () => setDetails(true)); detailsPane?.querySelector<HTMLElement>("[data-info-details-close]")?.addEventListener("click", () => setDetails(false, true));
   detailsPane?.addEventListener("keydown", (event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setDetails(false, true); } });
   // The column was asked for something else (a tab, a list's key in the input, an event opened): the details give way.
-  if (infoColumn && "MutationObserver" in window) new MutationObserver(() => setDetails(false)).observe(infoColumn, { attributes: true, attributeFilter: ["data-info"] });
+  if (infoColumn && "MutationObserver" in window) {
+    const observer = new MutationObserver(() => setDetails(false));
+    observer.observe(infoColumn, { attributes: true, attributeFilter: ["data-info"] });
+    session.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  }
   const metaRow = (label: string, ...content: (string | Node)[]) => { const term = el("dt", "", label), detail = el("dd"); detail.append(...content); return [term, detail]; };
   // 上下文, the last card of 信息: who the words go to, how it works, what the next words carry, where the work is kept.
   // Read from what the input is set to; a row with nothing to say is left out.
@@ -101,7 +106,7 @@ export function createInfo({
     stripPanel.paintStrip(); paintContext(work);
     if (!metaEl) return;
     const signature = JSON.stringify([work?.work_id, work?.executor, work?.scope, work && isLive(work.state), choices.roleButtonLabel(),
-      targeting.nextExec, targeting.nextScope, targeting.nextMode, choices.executors, executorSession(targeting.nextExec)]);
+      targeting.nextExec, targeting.nextScope, targeting.nextMode, choices.executors, choices.executorIssue(), executorSession(targeting.nextExec)]);
     if (metaEl.dataset.signature === signature) return;
     metaEl.dataset.signature = signature;
     kit.keepFocus(metaEl, () => {
@@ -135,8 +140,8 @@ export function createInfo({
         }
       } else {
         // A new work: who carries it and where it lives are chosen here, before its first message.
-        const who = choices.executorChoices().map((one) => ({ id: one.id, label: one.label, hint: one.hint }));
-        rows.push(...metaRow(readText("workbench.assistant-island.who-will-do"), kit.segmented(readText("workbench.assistant-island.who-does"), who, targeting.nextExec, (id) => { targeting.nextExec = id; if (id !== "assistant") targeting.nextChar = undefined; paintAim(); paintSum(); })));
+        const who = choices.executorChoices();
+        rows.push(...metaRow(readText("workbench.assistant-island.who-will-do"), kit.segmented(readText("workbench.assistant-island.who-does"), who, targeting.nextExec, (id) => { if (id === targeting.nextExec) return; targeting.nextExec = id; targeting.nextMode = ""; if (id !== "assistant") targeting.nextChar = undefined; paintAim(); paintSum(); })));
         if (choices.allowsCharacter()) rows.push(...metaRow(readText("workbench.assistant-island.role"), characterPicker()));
         if (targeting.nextExec !== "assistant" && choices.modeOffer()) {
           const offer = choices.modeOffer()!;
@@ -156,7 +161,7 @@ export function createInfo({
     if (!sideDot) return;
     const objects = work && session.view!.objects ? session.view!.objects : [];
     const children = work && session.view!.delegated ? session.view!.delegated : [];
-    const look = objects.some((o) => o.state !== "current") || children.some((child) => WAITING.has(child.state))
+    const look = objects.some((o) => o.state !== "current") || children.some((child) => WAITING.has(child.state) && !represented(session, child.work_id))
       || Boolean(work && (session.view!.memory_candidates === null || session.view!.memory_candidates?.length));
     sideDot.hidden = !look;
   };

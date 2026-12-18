@@ -20,6 +20,7 @@ import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/p
 import type { BackgroundTaskRow, BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { format, icon, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EARLIER_AFTER, WORK_LISTS, workListName, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackLook, renderStackOtherItems, renderWorkOverview, workState, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
+import { afterPress } from "./after-press.js";
 import { installAcceptance } from "./work-acceptance.js";
 import { installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-event-card.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef } from "./work-tasks.js";
@@ -127,6 +128,7 @@ function paintWaiting(waiting: number): void {
 interface FootParts { readonly line: HTMLElement; readonly state: HTMLElement }
 interface ListParts extends FootParts { readonly column: HTMLElement; readonly tabs: HTMLElement; readonly lists: HTMLElement; readonly body: HTMLElement; readonly sources: HTMLElement | null; readonly heading: HTMLElement; readonly dialog: HTMLElement }
 interface ListReads {
+  settled(draw: () => void): void;
   wing(id: WorkListId): WorkLineEvent[];
   /** The sources that could not be read, drawn. */
   issues(): string;
@@ -328,7 +330,7 @@ function installLists({ line, state, column, tabs, lists, body, sources, heading
     } else show(open);
   }).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });
   line.toggleAttribute("data-dialog-open", !dialog.hidden);
-  return { draw, show, shown: () => open, setParkedItem, rows: (id: WorkListId) => read.wing(id).length || id === "now" && read.unplaced() ? rowsOf(id, false, () => false) : "" };
+  return { draw: (fresh?: (event: WorkLineEvent) => boolean) => read.settled(() => draw(fresh)), show, shown: () => open, setParkedItem, rows: (id: WorkListId) => read.wing(id).length || id === "now" && read.unplaced() ? rowsOf(id, false, () => false) : "" };
 }
 
 /** Semantic selector for restoring focus across a card stack redraw when button positions shift (e.g. `more` drops to 0). */
@@ -349,7 +351,7 @@ interface StackItem { readonly id: string; draw(more: number): string }
  * of what is under way, next and done — at once when nothing waits, else behind one line. A card the person is on is not swapped
  * under them (POLISH-42).
  */
-function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
+function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { settled(draw: () => void): void; waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
   let front = "", all = false;
   const close = (give = false) => {
     if (pop.hidden) return;
@@ -419,7 +421,7 @@ function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> 
   document.addEventListener("molis-work:place-changed", () => close());
   window.addEventListener("molis:surface-interaction", () => close());
   window.addEventListener("blur", () => close());
-  return { paint, close, open };
+  return { paint: (prefer?: string) => read.settled(() => paint(prefer)), close, open };
 }
 
 export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
@@ -497,8 +499,12 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const wing = (id: WorkListId) => [...events.values()].filter(event => groupOf(event) === id).sort((a, b) => Number(a.wing !== id) - Number(b.wing !== id) || a.rank - b.rank);
 
   // A row of a list: the event, then the tasks behind it under it, a sub-agent's step one level further in.
-  const rowOf = (event: WorkLineEvent, fresh: boolean) => `<div class="work-list-item"${event.suggestion ? " data-suggested" : ""}>${renderLineEvent(view(event, fresh))}${tasks.rows(event.subject)}</div>`;
+  const rowOf = (event: WorkLineEvent, fresh: boolean) => `<div class="work-list-item"${event.suggestion ? " data-suggested" : ""}>${renderLineEvent(view(event, fresh))}${tasks.rows(event.subject).html}</div>`;
+  // A read can arrive at any moment: the rows and cards it changes are not drawn again while one of them is pressed.
+  const parkedLists = document.querySelector<HTMLElement>("[data-side-parked]");
+  const settled = afterPress(target => [pop, column, parkedLists].some(part => part?.contains(target)));
   const list = installLists({ line, state, column, tabs, lists, body, sources, heading, dialog }, {
+    settled,
     wing, row: rowOf, unplaced: () => tasks.unplaced(), waiting: () => waitingCount(), current: id => {
       const event = events.get(id);
       return event ? keyOf(event.subject) === focused : false;
@@ -548,7 +554,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
       ...(other ? [{ id: "other-items", draw: (more: number) => renderStackOtherItems({ n: other, more }) }] : []),
     ];
   };
-  const cardStack = installStack({ state, stack, pop, overview }, { waiting: waitingItems, counted: () => paintWaiting(waitingCount()), checking: () => asOf, running: () => wing("now").length,
+  const cardStack = installStack({ state, stack, pop, overview }, { settled, waiting: waitingItems, counted: () => paintWaiting(waitingCount()), checking: () => asOf, running: () => wing("now").length,
     groups: () => (["now", "next", "done"] as const).map(id => ({ id, n: wing(id).length, rows: list.rows(id) })), issues: () => [...new Set(issues.map(issue => issue.title))].map(renderLineUnreadable).join("") });
   // The key that opens the conversation: a dot when a reply came while it was closed. A conversation that waits on the person is an
   // event on the line with its own card, like any other (there is no main conversation).
@@ -571,7 +577,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   document.addEventListener("pointerdown", event => {
     const target = event.target instanceof Element ? event.target : null;
     // This rail button explicitly opens the conversation. A deferred dismissal would undo its click.
-    if (target?.closest("[data-discussion-return-bottom]")) return;
+    // A citation is still part of the conversation. Its reader returns to
+    // the sentence and must survive the delayed workspace dismissal.
+    if (target?.closest("[data-discussion-return-bottom], [data-side-files-preview][data-returnable]")) return;
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
     // After the press has ended and its click has gone out, not on the press: putting the conversation away lays the page
     // out again (a side panel that shared the width takes it back), and a key that moved from under the pointer between

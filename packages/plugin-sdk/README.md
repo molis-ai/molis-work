@@ -77,7 +77,7 @@
 | 子路径 | 职责与核心导出 |
 | --- | --- |
 | `.`（[src/index.ts](src/index.ts)） | `definePlugin`、`pollingSource`、`parsePluginManifest`、`manifestAdvisories`、`defineAction`、`bindActionHandler`、`defineErrorCodes`、`pageByKey`、`redactSecrets`、`SECRET_TOKEN_PATTERNS`、`canonicalJsonText`、`objectLink` 等 |
-| `/ui` | 纯字符串 HTML 部件（`icon`、`renderPluginStageShell`、`renderButton`、`renderAlert`、`renderComposer`、`renderPresentationForm` 等）与文字/外观工具（`t`、`say`、`format`、`parseLocalePack`、`resolveManifestText`），零 DOM / Node 依赖 |
+| `/ui` | 用 `mountPluginStage(host.root, …)` 在隔离框已有的根节点挂载页面。部件（`icon`、`renderButton`、`renderAlert`、`renderComposer`、`renderPresentationForm` 等）返回 HTML，文字和外观工具包括 `t`、`say`、`format`、`parseLocalePack`、`resolveManifestText`。 |
 | `/browser` | 零 import 浏览器 DOM 工具（`placeFloating`、`followScroll`、`requiredQuery`、`pluginRequest`、`jsonComparisonText`），以及读失败的 `stepOf`（失败点名的下一步）、`isAbort`、`createFailureToast`。页面的失败一律交给共用失败视图：行内用 `molisWorkRequest.show(el, error, fallback, steps)`，提示条用 `createFailureToast`；它们带诊断编号和失败点名的下一步，不要把失败读成文字（`error.message`）自己画 |
 | `/page-drafts` | `DraftStore`、`formDraft`、`saveOnDraftFlush`：绑定平台 `host.drafts` 与 `molis-work:draft-flush` 离开前保存流程（10 秒确认机制、仅保存文本草稿、不存密码/隐藏项） |
 | `/refresh` | `createRefreshHandlers`：桥接 `host.onRefresh` 与 `host.invalidate`（按视图可见性合并刷新，撤销/卸载自动中止 `AbortSignal`） |
@@ -96,6 +96,8 @@
 | `/execution` | 执行生命周期（`createExecutionLifetime`）与动作声明检查稳定入口 |
 
 ### 子任务浮窗对话
+
+在 Manifest 的 `ui.style_features` 声明 `subtask-conversation`。使用输入栏时也声明 `composer`。浮窗有独立的页面框，正文在标题和输入栏之间滚动。关闭浮窗会把焦点还给原页面中打开它的控件。
 
 在自己的框内用 `/ui` 的 `renderInteractionQuestion`、`renderInteractionOperation`、`renderInteractionNextSteps` 展示问题、操作和下一步。传递字段、选项、状态和动作标识。组件按文本展示标签与原文，选择组用 `aria-checked` 表示单选、`aria-pressed` 表示多选。操作的页面链接只接受站内路径。
 

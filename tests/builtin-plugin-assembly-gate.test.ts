@@ -58,8 +58,7 @@ test("PSD-04 the list of shipped plugins is read by two workbench files and no o
 });
 
 /** Started by `createPluginPlatform` in each project: the declared project instances, and nothing written by hand (BL-616). */
-const RUNTIME_ASSEMBLED: ReadonlyMap<string, string> = new Map(
-  PROJECT_RUNTIME_ENTRIES.map(entry => [entry.manifest.plugin_uuid, entry.package_name] as const));
+const RUNTIME_ASSEMBLED: ReadonlySet<string> = new Set(PROJECT_RUNTIME_ENTRIES.map(entry => entry.manifest.plugin_uuid));
 
 /**
  * Built-in plugins assembled by hand at build time, each with the decision that keeps it, the user's date and the open BACKLOG
@@ -102,7 +101,7 @@ test("a plugin listed as Runtime-assembled really is started by the supervisor",
     assert.equal(module[declaration.factory_export], declaration.create, `${entry.manifest.plugin_uuid}: ${declaration.factory_export} is what the package exports`);
     assert.deepEqual(JSON.parse(JSON.stringify(declaration.create().manifest)), entry.manifest, `${entry.manifest.plugin_uuid}: its project instance runs the registration's Manifest`);
   }
-  const overlap = [...RUNTIME_ASSEMBLED.keys()].filter(id => APPROVED_BUILD_TIME_EXCEPTIONS.has(id));
+  const overlap = [...RUNTIME_ASSEMBLED].filter(id => APPROVED_BUILD_TIME_EXCEPTIONS.has(id));
   assert.deepEqual(overlap, [], "an id cannot be on both lists");
 });
 
@@ -292,10 +291,10 @@ test("RAC-571 a project's Runtime installs every registration's factory, once ea
     // A plugin with a library in each partition (batch 107) is installed once in the Home's install table, and runs in each partition.
     const installs = openHomePluginStore(home);
     const homeRecords = (() => { try { return new SqlitePluginRuntimeRepository(installs.db).list(); } finally { installs.db.close(); } })();
-    for (const [id, packageName] of RUNTIME_ASSEMBLED) {
+    for (const id of RUNTIME_ASSEMBLED) {
       const manifest = PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === id)!.manifest, pluginId = manifest.plugin_uuid;
       const installed = (manifest.databases?.partition ? homeRecords : records).filter(record => record.plugin_id === pluginId && record.state !== "uninstalled");
-      assert.equal(installed.length, 1, `${id} (${packageName}) is installed once in the project`);
+      assert.equal(installed.length, 1, `${id} (${manifest.name}) is installed once in the project`);
       assert.equal(installed[0]!.install_id, pluginId, `${id} is installed under its own plugin UUID`);
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

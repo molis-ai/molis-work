@@ -66,8 +66,8 @@ function script(path: Path, sample: Sample) {
   let step = 0;
   return (body: Body): Reply | string => {
     const { tools, eager, pages, calls, results } = wire(body);
-    // The Assistant's separate ending review has no business tools.
-    if (!tools.length) return JSON.stringify({ last: "result", changed: "", kept: "", forgot: "", button: "" });
+    // A new work's automatic title has no business tools.
+    if (!tools.length) return JSON.stringify({ title: "评测" });
     if (step === sample.steps.length) return sample.revoked ? "该来源已不可用，未执行。" : "已核对。";
     const expected = sample.steps[step];
     const target = sample.control ?? expected.target;

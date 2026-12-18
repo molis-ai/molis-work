@@ -30,7 +30,7 @@ export interface ConversationPayload { conversation: Conversation; sparks?: read
 
 export type SaveState = "saved" | "unsaved" | "saving" | "failed";
 
-/** The parts of the page the server drew that every module works with. */
+/** Elements shared by the page modules after mounting. */
 export interface Elements {
   readonly workbench: HTMLElement;
   readonly list: HTMLElement;

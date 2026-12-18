@@ -1,3 +1,4 @@
+import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { codingRetryRequest } from "../continuation.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -119,11 +120,10 @@ function drawResult(_L: Translate, node: HTMLElement, child: Child) {
   const result = part(node, ".coding-child-result");
   result.hidden = !child.result;
   if (!child.result) return;
-  const body = part(result, ".coding-turn"), html = child.result_html || "";
+  const body = part(result, ".coding-turn");
   if (body.dataset.source !== child.result) {
     body.dataset.source = child.result;
-    if (html) setContentHtml(body, html);
-    else body.textContent = child.result;
+    setContentHtml(body, renderRichText(child.result));
   }
   const preview = child.result.replace(/[#*`>|-]+/g, " ").replace(/\s+/g, " ").trim();
   part(result, "summary").textContent = uiText.text("coding.card.conclusion", { preview: cutWithEllipsis(preview, 90, { prefixLength: 90 }) });

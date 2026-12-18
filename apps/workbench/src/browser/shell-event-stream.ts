@@ -57,6 +57,8 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       if (!frame || !Number.isSafeInteger(frame.seq) || typeof id !== "string") return;
       const epoch = id.split(":")[0];
       if (!epoch || id !== epoch + ":" + frame.seq) return;
+      // A picture of something moving is no change to have missed: it moves no cursor, so nobody reads again for want of it.
+      if (frame.kind === "transfer_hint") { for (const item of readers) item.frame(frame); return; }
       const previousCursor = last ?? atRender;
       let missed = false;
       if (previousCursor && frame.kind !== "reset") {
@@ -146,7 +148,7 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
             if (!Number.isSafeInteger(frame.seq)) continue;
             heard = true; lost = false; delay = 1000;
             const prev = last ?? atRender;
-            if (channel) try { localStorage.setItem(key, id); } catch { /* volatile transport */ }
+            if (channel && frame.kind !== "transfer_hint") try { localStorage.setItem(key, id); } catch { /* volatile transport */ }
             channel?.postMessage({ id, frame, ...(prev ? { prev } : {}) }); receive(id, frame, false);
           }
         }

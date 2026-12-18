@@ -1,6 +1,6 @@
 import { closeTaskFloatContent, forgetTaskFloatContent, openTaskFloatContent } from "../task-float-content.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
-import { readOwnPageDocument, validStageInput } from "./view.js";
+import { validStageInput } from "./view.js";
 
 export interface TaskFrame {
   frame: HTMLIFrameElement;
@@ -17,45 +17,46 @@ export function pageTaskFloat(options: {
   mount(root: HTMLElement, context: TaskFrameContext): Promise<TaskFrame>;
 }) {
   const { root, frame, scope, port, pageId, route } = options, owner = {};
-  let cached: TaskFrame | undefined, intent = 0, latest: Readonly<Record<string, string>> = {};
+  let cached: TaskFrame | undefined, intent = 0, mountedFor = 0, latest: Readonly<Record<string, string>> = {};
   const denied = (error: unknown) => Boolean(error && typeof error === "object" && "status" in error && [401, 403, 404].includes(Number(error.status)));
   scope.own(() => { intent++; forgetTaskFloatContent(owner); });
   scope.whenVisible(() => () => { intent++; closeTaskFloatContent(owner); });
   return async (message: Extract<FrameUp, { type: "task-open" }>) => {
     if (!Number.isSafeInteger(message.id) || message.id < 1) return;
-    const token = ++intent, input = Object.freeze({ ...message.input }); let html = "";
+    const token = ++intent, input = Object.freeze({ ...message.input });
     const current = (signal?: AbortSignal) => { scope.assertCurrent(signal); if (!scope.visible || token !== intent) throw new DOMException("Task view changed", "AbortError"); };
-    const sourceGrant = async (signal: AbortSignal) => {
-      try { await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } }); }
-      catch (error) { current(signal); if (denied(error)) forgetTaskFloatContent(owner); throw error; }
-      current(signal); cached?.taskInput(input);
+    const source = root.querySelector(":scope > script[data-plugin-initial]");
+    const checkSource = async (signal: AbortSignal) => {
+      try {
+        await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } });
+      } catch (error) { current(signal); if (denied(error)) forgetTaskFloatContent(owner); throw error; }
+      current(signal);
     };
     try {
-      if (!scope.visible || !root.dataset.pluginContribution || !validStageInput(message.input)) throw new Error("Task view unavailable");
+      if (!source || !scope.visible || !root.dataset.pluginContribution || !validStageInput(message.input)) throw new Error("Task view unavailable");
       latest = input;
-      const view = await openTaskFloatContent(owner, async (holder, navigation) => {
+      await openTaskFloatContent(owner, async (holder, navigation) => {
         const content = holder.ownerDocument.createElement("div");
         for (const key of ["pluginClient", "pluginContribution", "pluginSurface", "pluginSlot", "pluginOwner", "pluginProducer", "pluginIntegrated"] as const)
           if (root.dataset[key] !== undefined) content.dataset[key] = root.dataset[key];
         content.style.cssText = "height:100%;width:100%;min-height:0;min-width:0";
-        const document = holder.ownerDocument.createElement("script"); document.type = "application/json"; document.dataset.pluginDocument = ""; document.textContent = JSON.stringify(html);
-        content.append(document); holder.append(content);
+        content.append(source.cloneNode(true));
+        holder.append(content);
         let projected: TaskFrame | undefined;
         const leave = () => {
           if (!projected || cached !== projected || !projected.scope.alive) return;
           navigation.close(true);
         };
-        projected = await options.mount(content, { input: () => latest, close: leave });
+        // A second open can arrive during mount. Record the selection actually sent with the initial frame.
+        projected = await options.mount(content, { input() { mountedFor = intent; return latest; }, close: leave });
         if (!scope.alive || !holder.isConnected) { projected.scope.dispose(); throw new DOMException("Task view closed", "AbortError"); }
         cached = projected;
         const mounted = projected;
-        return { projected: mounted, destroy() { if (cached === mounted) cached = undefined; mounted.scope.dispose(); content.remove(); } };
+        return { destroy() { if (cached === mounted) cached = undefined; mounted.scope.dispose(); content.remove(); } };
       }, {
         onClose: returnFocus => { intent++; if (scope.alive && scope.visible && returnFocus) { frame.focus(); port.postMessage({ type: "task-return-focus", id: message.id } satisfies FrameDown); } },
         async prepare(signal) {
-          try { html = await readOwnPageDocument(root, route, pageId, scope, signal); }
-          catch (error) { current(signal); if (denied(error)) forgetTaskFloatContent(owner); throw error; }
-          current(signal);
+          await checkSource(signal);
           if (cached) {
             if (!cached.scope.alive) return { discard: true };
             try { await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": cached.pageId } }); }
@@ -63,9 +64,12 @@ export function pageTaskFloat(options: {
             current(signal);
           }
         },
-        beforeShow: sourceGrant,
+        async beforeShow(signal) {
+          await checkSource(signal);
+          if (mountedFor !== token) cached?.taskInput(input);
+        },
       });
-      current(); view.projected.taskInput(input);
+      current();
       port.postMessage({ type: "task-opened", id: message.id } satisfies FrameDown);
     } catch (error) {
       if (scope.alive) port.postMessage({ type: "task-opened", id: message.id, error: error instanceof Error ? error.message : "Task view unavailable" } satisfies FrameDown);

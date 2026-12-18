@@ -23,7 +23,7 @@ export type DatasetRequest = <T>(method: "GET" | "POST", path: string, body?: Re
 /** What the person has typed into the editor: the title, the description and the table as the cells hold it. */
 export interface Draft { title: string; description: string; columns: Column[]; rows: Row[] }
 
-/** The elements mounted by the browser client. Those that may be missing are `null`: the page works without them. */
+/** Mounted elements. Optional controls are `null` when absent. */
 export interface Elements {
   readonly bench: HTMLElement;
   readonly list: HTMLElement;

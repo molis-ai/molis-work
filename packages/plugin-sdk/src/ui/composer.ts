@@ -64,6 +64,11 @@ export interface MwComposerLabels {
   reading: string;
   remove: string;
   retryFile: string;
+  /** A source card on each attachment name. Supply its close button and optional
+   * picture action and ordinal ("Attachment {n}") to enable inline inspection. */
+  previewClose?: string;
+  previewOpen?: string;
+  previewPosition?: string;
   /** Send stops while a row of the strip cannot go: "移除附不上的那一项再发". */
   blocked: string;
   /** The restored draft's line ("已恢复上次没发出的草稿 · {time}") and its button ("清空草稿"). */
@@ -135,6 +140,8 @@ export type MwComposerOptions = {
   | { kind: "ai"; labels: MwComposerAiLabels; delivery?: AgentSteerMode; receiver?: MwComposerReceiver; state?: "sending" | "running" | "failed" | "unknown";
       /** The target still runs while a supplement failed; request feedback does not turn that Run idle. */
       running?: boolean;
+      /** A receiver without a stop action keeps its delivery control even when the editor is empty. */
+      canStop?: boolean;
       /** The target also takes 下一轮再做 while no turn runs (a work that has run before): the split button and its menu are drawn idle too. */
       idleDelivery?: boolean;
       /** Pause as the target words it now (暂停, 继续…), drawn beside stop while a turn runs; `busy` while the change is on its way. */
@@ -203,17 +210,19 @@ function startGroup(options: MwComposerOptions, disabled: boolean): string {
 function sendControl(options: MwComposerOptions, state: ShellState | undefined, empty: boolean): string {
   const busy = state === "sending" || state === "unknown" || state === "disabled";
   const idle = state !== "running" && !(options.kind === "ai" && options.running);
-  if (options.kind === "ai" && !busy && (!idle || options.idleDelivery || options.delivery && options.delivery !== "next-boundary")) {
+  if (options.kind === "ai" && (!idle || options.idleDelivery || options.delivery && options.delivery !== "next-boundary")) {
     const { labels } = options;
     const toggle = renderButton({
-      label: labels.delivery, variant: "primary", size: "icon", icon: "chevron-down", iconOnly: true,
+      label: labels.delivery, disabled: busy, variant: "primary", size: "icon", icon: "chevron-down", iconOnly: true,
       attrs: { title: labels.delivery, "data-compose-menu-toggle": "", "aria-expanded": "false", "aria-haspopup": "menu" },
     });
     const choice = options.delivery ?? "next-boundary";
     // Idle, the ordinary choice is the plain Send (a new turn), not a supplement of one that is not running.
     const supplement = idle && choice === "next-boundary" ? { name: labels.send, title: labels.sendTitle } : labels.modes[choice];
+    const explicit = choice !== "next-boundary";
     return `<div class="mw-btn-group" role="group" aria-label="${escapeHtml(labels.deliveryGroup)}">${
-      renderButton({ label: supplement.name, variant: "primary", size: "sm", disabled: empty, attrs: { title: supplement.title, "data-composer-send": "" } })
+      renderButton({ label: supplement.name, variant: "primary", size: "sm", disabled: empty || busy,
+        ...(explicit ? { icon: "send" } : {}), attrs: { title: supplement.title, "data-composer-send": "", "data-composer-mode": explicit ? choice : undefined } })
     }<div class="mw-compose__anchor">${toggle}<div class="mw-compose__menu" data-compose-menu hidden></div></div></div>`;
   }
   return renderButton({ label: options.labels.send, variant: "primary", size: "icon", icon: "send", iconOnly: true, loading: state === "sending", disabled: empty || busy, attrs: { title: options.labels.sendTitle, "data-composer-send": "" } });
@@ -227,13 +236,14 @@ function sendControl(options: MwComposerOptions, state: ShellState | undefined, 
 function endGroup(options: MwComposerOptions, state: ShellState | undefined): string {
   const mic = options.voice ? renderButton({ label: options.voice, variant: "ghost", size: "icon", icon: "mic", iconOnly: true,
     attrs: { title: options.voice, "aria-disabled": "true", "data-composer-voice": "" } }) : "";
-  const running = options.kind === "ai" && (state === "running" || options.running) && !["sending", "unknown", "disabled"].includes(state ?? "");
+  // A supplement's receipt does not change the target run or the position of Stop.
+  const running = options.kind === "ai" && (state === "running" || options.running) && state !== "disabled";
   const pause = running && options.pause ? renderButton({ label: options.pause.label, variant: "ghost", size: "sm", disabled: options.pause.busy === true,
     attrs: { title: options.pause.title, "data-composer-pause": "" } }) : "";
-  const stop = running ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
+  const stop = running && options.canStop !== false ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
   const empty = !options.text?.trim(), chosen = options.kind === "ai" && options.delivery && options.delivery !== "next-boundary";
   // A delivery chosen for the next words stays in sight, as the split button that says it.
-  return `<div class="mw-composer__end">${mic}${pause}${stop}${running && empty && !chosen ? "" : sendControl(options, state, empty)}</div>`;
+  return `<div class="mw-composer__end">${mic}${pause}${stop}${stop && empty && !chosen ? "" : sendControl(options, state, empty)}</div>`;
 }
 
 /**

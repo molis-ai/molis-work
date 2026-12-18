@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required } from "./dom.js";
 import { lingguangRequest } from "./request.js";
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -39,6 +40,7 @@ export function createPage(host: LingguangHost, life: Scope, workbench: HTMLElem
     },
     // A failure reads as the platform shows one: its words, its diagnostic ID, and the next step it names that this page can take.
     showFailure(error: unknown, fallback = readText("lingguang.error.request"), steps?: UiFailureSteps) {
+      if (!life.alive || isAbort(error)) return;
       el.note.hidden = false;
       el.note.classList.add("is-error");
       molisWorkRequest.show(el.note, error, fallback, steps);

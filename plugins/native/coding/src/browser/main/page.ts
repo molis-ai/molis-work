@@ -1,9 +1,9 @@
 import type { CodingImages } from "./images.js";
 import type { ComposerHandle, ComposerMention, ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { codingComposerLabels } from "../../composer-labels.js";
-import { createCodingTimeline } from "../../timeline.js";
-import { createCodingTurnChanges } from "../../turn-changes-client.js";
-import { createCodingCodePaint } from "../../code-paint-client.js";
+import { createCodingTimeline } from "../../page/timeline.js";
+import { createCodingTurnChanges } from "../../page/turn-changes-client.js";
+import type { createCodingCodePaint } from "./code-paint.js";
 import type { ActionRef } from "../actions.js";
 import type { actionsClient } from "../actions.js";
 import type { CharacterRef } from "../characters.js";
@@ -168,9 +168,7 @@ export interface Refs {
   inputReceipts: InputReceipts;
   integrations: WriterIntegration;
   paintBlock: ReturnType<typeof createCodingCodePaint>["paintBlock"];
-  paintInto: ReturnType<typeof createCodingCodePaint>["paintInto"];
   paintRows: ReturnType<typeof createCodingCodePaint>["paintRows"];
-  pieceNode: ReturnType<typeof createCodingCodePaint>["pieceNode"];
   planProgress: PlanProgress;
   /** What `@` names in the composer: the workspace's files and their definitions (mentions.ts). */
   mentions: (query: string, signal: AbortSignal) => Promise<readonly ComposerMention[]>;

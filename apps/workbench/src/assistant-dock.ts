@@ -40,6 +40,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
               ${renderMenu({ className: "assistant-more", attrs: { id: "assistant-more", "data-assistant-more-menu": "", hidden: "", "aria-label": uiText.text("workbench.assistant-dock.more") },
                 items: renderMenuItem({ label: uiText.text("workbench.assistant-dock.start-new-piece-work"), iconName: "plus", attrs: { "data-assistant-new": "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.all-work"), iconName: "list", attrs: { "data-assistant-works-toggle": "", "aria-controls": "assistant-works" } })
+                  + renderMenuItem({ label: uiText.text("workbench.assistant-dock.pause"), iconName: "pause", attrs: { "data-assistant-control": "pause", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.details"), iconName: "info", attrs: { "data-info-details-open": "", "aria-controls": "info-details" } })
                   + renderMenuItem({ label: uiText.text("workbench.discussion.dock-right"), iconName: "panel", attrs: { "data-discussion-dock-right": "", hidden: "" } }) })}
             </header>
@@ -49,7 +50,6 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
               <span class="assistant-state" data-assistant-strip-state></span>
               <span class="assistant-strip-now" data-assistant-strip-now></span>
               <span class="assistant-strip-actions">
-                <button class="assistant-control" type="button" data-assistant-control="pause" hidden>${uiText("workbench.assistant-dock.pause")}</button>
                 <button class="assistant-control" type="button" data-assistant-control="resume" hidden>${uiText("workbench.assistant-dock.continue")}</button>
                 <button class="assistant-control assistant-control--stop" type="button" data-assistant-control="stop" hidden>${uiText("workbench.assistant-dock.stop")}</button><button class="assistant-control" type="button" data-assistant-control="stop" data-keep-connections hidden>${uiText("workbench.assistant-dock.stop-task-keep-connecting")}</button>
               </span>

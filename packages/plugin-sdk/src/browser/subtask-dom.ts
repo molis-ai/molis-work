@@ -39,22 +39,27 @@ function messageNode(document: Document, message: MwSubtaskMessage, existing?: H
   return node;
 }
 function detailNode(document: Document, detail: MwSubtaskDetail, open: boolean, existing?: HTMLElement): HTMLElement {
-  const node = (existing ?? document.createElement("details")) as HTMLDetailsElement;
+  const tag = detail.title === undefined ? "div" : "details";
+  const node = existing?.localName === tag ? existing : document.createElement(tag);
   node.className = "mw-subtask__detail"; node.dataset.subtaskDetail = detail.id;
-  if (!existing) node.innerHTML = '<summary></summary><div class="mw-subtask__detail-body" translate="no"></div><div class="mw-subtask__answers"></div>';
-  const summary = node.querySelector("summary")!;
-  if (summary.textContent !== detail.title) summary.textContent = detail.title;
+  if (node !== existing) node.innerHTML = '<div class="mw-subtask__detail-body" translate="no"></div><div class="mw-subtask__answers"></div>';
+  if (detail.title !== undefined && "open" in node) {
+    if (node !== existing) node.prepend(document.createElement("summary"));
+    const summary = node.querySelector("summary")!;
+    if (summary.textContent !== detail.title) summary.textContent = detail.title;
+    if (node.open !== open) node.open = open;
+  }
   const body = node.querySelector<HTMLElement>(".mw-subtask__detail-body")!;
   if (!body.hasAttribute("data-subtask-owner-mounted")) patch(body, htmlOf(detail.content, document), true);
   patch(node.querySelector<HTMLElement>(".mw-subtask__answers")!, (detail.actions ?? []).map(subtaskAction).join(""));
-  if (node.open !== open) node.open = open;
   return node;
 }
 function keyed<T extends { readonly id: string }>(root: HTMLElement, rows: readonly T[], key: string, render: (row: T, old?: HTMLElement) => HTMLElement) {
   const existing = new Map(Array.from(root.children).map(node => [(node as HTMLElement).getAttribute(key)!, node as HTMLElement]));
   let cursor = root.firstElementChild;
   for (const row of rows) {
-    const node = render(row, existing.get(row.id)); existing.delete(row.id);
+    const old = existing.get(row.id), node = render(row, old);
+    if (node === old) existing.delete(row.id);
     if (node !== cursor) root.insertBefore(node, cursor);
     cursor = node.nextElementSibling;
   }
@@ -137,14 +142,22 @@ export function subtaskDom(root: HTMLElement, labels: () => MwSubtaskConversatio
   };
   details.addEventListener("toggle", toggled, true);
   return {
-    releaseDetails: releaseAll, holdDetails: (held: boolean) => { for (const body of mounts.keys()) body.inert = held; },
+    holdDetails: (held: boolean) => { for (const body of mounts.keys()) body.inert = held; },
     find, draw, show,
     laidOut() { if (restoreOuter !== undefined) { surface.scrollTop = restoreOuter; restoreOuter = undefined; } },
     composer: find("composer"),
     forget() { if (target) places.delete(target); restoreOuter = undefined; expanded.clear(); first = true; follower?.resume(); clear(); },
-    idle() { patch(find("head"), subtaskHeader(undefined, labels())); },
+    idle() {
+      surface.setAttribute("aria-label", labels().messages);
+      patch(find("head"), subtaskHeader(undefined, labels()));
+    },
     latest() { latest.hidden = true; follower?.toLatest(); },
-    hide() { remember(); first = true; follower?.dispose(); follower = undefined; root.hidden = true; },
+    hide() {
+      remember(); first = true; follower?.dispose(); follower = undefined; root.hidden = true;
+      target = undefined; restoreOuter = undefined;
+      clear(); find("head").replaceChildren();
+      surface.setAttribute("aria-label", labels().messages);
+    },
     destroy() { follower?.dispose(); details.removeEventListener("toggle", toggled, true); for (const type of inputEvents) root.removeEventListener(type, intervene, true); places.clear(); root.replaceChildren(); },
   };
 }

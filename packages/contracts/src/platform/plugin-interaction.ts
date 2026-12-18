@@ -1,3 +1,4 @@
+import type { InteractionOperationView, InteractionQuestionView, InteractionStepRow } from "./ui-interaction.js";
 import type { AgentPendingQuestion } from "../services/agent-interaction.js";
 import type { AssistantCard } from "../services/assistant-cards.js";
 
@@ -14,23 +15,21 @@ export interface PluginInteractionNextSteps {
   readonly cards: readonly AssistantCard[];
   /**
    * The round is over: the row also offers the result of its card that ran last, as a step pressing that result's 「打开」 by the
-   * selector `[data-card="<card_id>"] [data-ix-press="open"]` (the page keeps each card's html in an element carrying `data-card`).
+   * selector `[data-card="<card_id>"] [data-ix-press="open"]` (the page keeps each card in an element carrying `data-card`).
    */
   readonly finished?: boolean;
   readonly follow_ups?: readonly PluginInteractionStep[];
 }
 
 /**
- * The platform's interaction pieces as html, the same the Assistant shows (specs/ai-interaction-experience A1, H2, AC-25): a waiting
- * question's card, an action card, and the next-step row. Drawn in the language of the call it runs in, from what the plugin passes
- * and nothing else: it reads and writes no record, needs no permission, and every string the plugin passes is escaped (or, for a
- * card result's link, drawn only when it stays on this Home). A sandboxed plugin reaches it through the broker.
+ * Prepare localized, serializable controls from the supplied values. No record reads or writes and no grant.
+ * The browser draws them with the public SDK. One brokered client serves every activation (S-56).
  */
 export interface PluginInteractionClient {
   /** `reask`: a question that can no longer be answered offers 「请 AI 重新问」. */
-  questionHtml(question: AgentPendingQuestion, options?: { readonly reask?: boolean }): Promise<string>;
+  question(question: AgentPendingQuestion, options?: { readonly reask?: boolean }): Promise<InteractionQuestionView>;
   /** `redo`: a stale card offers a fresh preparation; only a keeper that can make one passes it. */
-  cardHtml(card: AssistantCard, options?: { readonly redo?: boolean }): Promise<string>;
-  /** The row, or an empty string when there is no step. */
-  nextStepsHtml(input: PluginInteractionNextSteps): Promise<string>;
+  card(card: AssistantCard, options?: { readonly redo?: boolean }): Promise<InteractionOperationView>;
+  /** The label and ordered steps, including an empty list when there are none. */
+  nextSteps(input: PluginInteractionNextSteps): Promise<InteractionStepRow>;
 }

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { runInNewContext } from "node:vm";
-import { PLUGIN_SETTINGS_EDITOR } from "../apps/workbench/dist/scripts/settings.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { CHOOSER_CLIENT_SCRIPT } from "../apps/workbench/dist/arrival/chooser-client.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -323,44 +323,36 @@ function matchesDescendant(node: TestElement, selector: string, root: TestElemen
 }
 
 // ---------------------------------------------------------------------------
-// 1. PLUGIN_SETTINGS_EDITOR: sync defaultValue/defaultChecked/defaultSelected
+// 1. Settings editor: sync defaultValue/defaultChecked/defaultSelected
 //    and clear stale dataset.original after save
 // ---------------------------------------------------------------------------
-test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelected and clears stale data-original after save", async () => {
-  const docListeners = new Map<string, (event: any) => Promise<void> | void>();
+test("R3-1 the settings editor syncs defaultValue/defaultChecked/defaultSelected and clears stale data-original after save", async () => {
   const sent: Array<Record<string, unknown>> = [];
   let nextReply: { value: unknown; revision: string; source: string } = { value: "a\r\nb", revision: "rev-2", source: "project" };
   let holdSave: PromiseWithResolvers<void> | null = null;
 
-  runInNewContext(PLUGIN_SETTINGS_EDITOR, {
-    document: { addEventListener: (type: string, fn: (event: any) => void) => docListeners.set(type, fn) },
-    t: { text: (key: string) => key },
+  const scope = { alive: true };
+  const { submitSetting } = browserModule("settings/editor");
+  const { saveSetting } = browserModule("plugin-frame/setting-parent", {
     crypto: { randomUUID: () => "req-1" },
-    molisWorkRequest: Object.assign(async (_url: string, init: { body: Record<string, unknown> }) => {
+    molisWorkRequest: Object.assign(async (url: string, init: { body: Record<string, unknown>; scope: unknown }) => {
+      assert.equal(url, "/api/settings/plugin-entries/write");
+      assert.equal(init.scope, scope);
+      assert.deepEqual(Object.keys(init).sort(), ["body", "scope"]);
       sent.push(init.body);
       if (holdSave) await holdSave.promise;
-      return { values: [{ key: init.body.key, state: "ok", value: nextReply.value, revision: nextReply.revision, source: nextReply.source }] };
-    }, { show: (out: TestElement, error: Error) => { out.textContent = error.message; } }),
+      return { values: [{ key: init.body.key, state: "ok", ...nextReply }] };
+    }, { text: (error: Error) => error.message }),
   });
-
-  const submit = docListeners.get("submit")!;
-  assert.ok(submit);
+  const data = { sources: { project: "Project" }, rows: [{ key: "note", field: { layer: "project" } }], saved: "Saved" };
+  const submit = ({ target }: { target: TestElement; defaultPrevented: boolean; preventDefault(): void }) =>
+    submitSetting(target, data, (out: TestElement, error: Error) => { out.textContent = error.message; },
+      (change: unknown) => saveSetting({ identity: { plugin_id: "plugin-1" }, form: data }, change, scope));
 
   const makeRow = (field: TestElement) => {
-    const section = new TestElement("section");
-    section.dataset = {
-      dynamicPluginSettings: "plugin-1",
-      dynamicPluginProject: "proj-1",
-      pluginScope: "project",
-      pluginInstallId: "inst-1",
-      installationGeneration: "1",
-      manifestDigest: "sha256:abc",
-      settingSources: JSON.stringify({ project: "Project" }),
-    };
     const form = new TestElement("form");
     form.setAttribute("data-plugin-setting-editor", "");
     form.setAttribute("data-plugin-setting-key", "note");
-    form.setAttribute("data-plugin-setting-layer", "project");
     form.setAttribute("data-plugin-setting-revision", "rev-1");
     const source = new TestElement("span");
     source.setAttribute("data-plugin-setting-source", "");
@@ -368,7 +360,6 @@ test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelec
     const button = new TestElement("button");
     button.type = "submit";
     form.append(source, output, field, button);
-    section.append(form);
     Object.assign(form, { elements: { namedItem: (n: string) => (n === "value" ? field : null) } });
     return { form, field, output, button };
   };
@@ -385,6 +376,8 @@ test("R3-1 PLUGIN_SETTINGS_EDITOR syncs defaultValue/defaultChecked/defaultSelec
   draft.value = "still typing";
   await submitStale();
   assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.plugin_id, "plugin-1");
+  assert.equal(sent[0]!.layer, "project");
   assert.equal(sent[0]!.expected_revision, "rev-1");
   holdSave.reject(new Error("revision conflict"));
   await saving;
@@ -506,9 +499,10 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
   const live = makeRailDoc([tileA, tileB, tileC]);
 
   let nextDoc = makeRailDoc([]);
-  const readers = new Set<{ frame: (event: { kind: string; partition_id: string | null }) => void }>();
+  const readers = new Set<{ frame: (event: { seq: number; kind: string; partition_id: string | null }) => void }>();
   const streamKey = JSON.stringify(["molis-work-events", undefined, "/api/events"]);
   const streams = new Map([[streamKey, { readers, rendered: new Set(), catchUp() {}, start() {}, stop() {}, reconnect() {} }]]);
+  let pageCursor = "00000000-0000-0000-0000-000000000001:1", pageReads = 0;
 
   const doc = {
     body: live.body,
@@ -530,8 +524,8 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
     window: { molisShellStreams: streams, addEventListener() {}, removeEventListener() {} },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     CustomEvent: class { constructor(public type: string, public detail?: unknown) {} },
-    DOMParser: class { parseFromString() { return { body: nextDoc.body, querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : null, querySelectorAll: () => [] }; } },
-    molisWorkRequest: async () => "<html></html>",
+    DOMParser: class { parseFromString() { return { body: nextDoc.body, querySelector: (s: string) => s === ".plugin-rail-items" ? nextDoc.container : s === 'meta[name="molis-work-event-cursor"]' ? { content: pageCursor } : null, querySelectorAll: () => [] }; } },
+    molisWorkRequest: async () => { pageReads++; return "<html></html>"; },
     t: { text: (key: string) => key },
   };
   membershipCtx.globalThis = membershipCtx;
@@ -547,7 +541,7 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
     makeTile("alpha", "core", "Alpha"),
     makeTile("beta", "tool", "Beta"),
   ]);
-  sseFrame!({ kind: "directory", partition_id: "proj-1" });
+  sseFrame!({ seq: 2, kind: "directory", partition_id: "proj-1" });
   await settle();
   await settle();
 
@@ -562,10 +556,26 @@ test("R3-2 plugin-membership patchTiles reorders existing tiles across zones in 
 
   // Second identical directory update must perform zero redundant insertBefore calls (preserves focus).
   live.container.resetInsertBeforeCalls();
-  sseFrame!({ kind: "directory", partition_id: "proj-1" });
+  sseFrame!({ seq: 3, kind: "directory", partition_id: "proj-1" });
   await settle();
   await settle();
   assert.equal(live.container.insertBeforeCalls, 0, "unchanged order must not move DOM nodes");
+
+  // A frame the page last followed already holds (its cursor is at or past the frame) is not read again: a change made here
+  // reads the page after the server published that change, and its echo would redraw the rail under the next press.
+  pageCursor = "00000000-0000-0000-0000-000000000001:9";
+  sseFrame!({ seq: 4, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  const reads = pageReads;
+  for (const seq of [5, 9]) sseFrame!({ seq, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, reads, "frames up to the followed page's cursor are already in it");
+  sseFrame!({ seq: 10, kind: "directory", partition_id: "proj-1" });
+  await settle();
+  await settle();
+  assert.equal(pageReads, reads + 1, "a later frame is read");
 });
 
 // ---------------------------------------------------------------------------

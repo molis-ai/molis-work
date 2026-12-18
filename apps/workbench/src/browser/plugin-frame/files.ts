@@ -1,4 +1,5 @@
 import type { UiPageFiles, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope, FrameUp } from "./types.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -46,15 +47,24 @@ export function pageFiles(port: MessagePort, scope: FrameScope, request: UiReque
       watchMedia();
       void (async () => {
         const response = await request<Response>(path, { as: "response", scope, signal: entry.controller.signal });
-        if (!response.ok) throw new Error(request.text(await response.json()));
-        let blob = await response.blob(); scope.assertCurrent();
+        if (!response.ok) {
+          const failure = await readRefusedResponse(response, request.text(null));
+          scope.assertCurrent(entry.controller.signal);
+          throw failure;
+        }
+        let blob = await response.blob(); scope.assertCurrent(entry.controller.signal);
         if (element instanceof HTMLIFrameElement) {
           if (await blob.slice(0, 5).text() !== "%PDF-") throw new Error("Media type refused");
           blob = new Blob([blob], { type: "application/pdf" });
         } else if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(blob.type)) throw new Error("Media type refused");
         if (media.get(element) !== entry || !element.isConnected) return;
         entry.address = URL.createObjectURL(blob); element.src = entry.address;
-      })().catch(error => { if (!entry.controller.signal.aborted && element.isConnected) { element.setAttribute("title", request.text(error)); element.dispatchEvent(new Event("error")); } });
+      })().catch(error => {
+        if (!entry.controller.signal.aborted && media.get(element) === entry && element.isConnected && (error as { name?: string } | null)?.name !== "AbortError") {
+          element.setAttribute("title", request.text(error));
+          element.dispatchEvent(new Event("error"));
+        }
+      });
     },
   };
 }

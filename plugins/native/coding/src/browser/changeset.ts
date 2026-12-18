@@ -1,31 +1,17 @@
-import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { drawChange, type ChangeData } from "./change-view.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
-interface ChangeFile {
-  readonly path: string;
-  readonly kind: string;
-  readonly added_lines: number;
-  readonly removed_lines: number;
-  readonly review: { readonly decision: string; readonly execution: string };
-}
+type ChangeFile = ChangeData["change"]["files"][number];
 
 /** A file a round wrote several times: whether its writes read as one net change, and that change's lines when they do. */
 interface NetGroup { readonly path: string; readonly available: boolean; readonly reason?: string; readonly indices: readonly number[]; readonly added_lines?: number; readonly removed_lines?: number }
 
-/** A round's changes, as `GET …/changeset` answers them. */
-interface Changeset {
-  readonly html: string;
-  readonly change: { readonly files: readonly ChangeFile[] };
-  readonly view_mode: string;
-  readonly net_groups?: readonly NetGroup[];
-  readonly patch?: string;
-  readonly version?: number;
-  readonly reference?: ArtifactReference | null;
-  readonly output?: ArtifactReference | null;
-  readonly saved_at?: string | number;
+interface Changeset extends ChangeData {
+  readonly net_groups: readonly NetGroup[];
+  readonly patch: string;
 }
 
 /** A remark on one line of a change, kept until it is sent back. */
@@ -246,7 +232,7 @@ function singleFile(r: Reader, runValue: string, path: string, n: number, file: 
 function manyWrites(r: Reader, runValue: string, files: readonly ChangeFile[], path: string, list: readonly number[], group: HTMLElement) {
   const { lifetime } = r.ports;
   const head = el("div", "", "coding-change-file-head"), writes = el("span", uiText.text("coding.change.writes", { count: list.length }), "coding-change-kind");
-  const netGroup = (r.value?.net_groups || []).find(item => item.path === path);
+  const netGroup = r.value?.net_groups.find(item => item.path === path);
   if (netGroup && !netGroup.available && netGroup.reason) writes.title = netGroup.reason;
   head.append(fileIcon(), pathLabel(path), writes);
   group.append(head);
@@ -316,6 +302,26 @@ function drawReference(r: Reader, result: Changeset, scrollToStart: boolean) {
   output.textContent = selected ? uiText.text("coding.change.is-output") : uiText.text("coding.change.set-output");
 }
 
+function present(r: Reader, data: ChangeData, showNet: boolean, scrollToStart: boolean) {
+  const { ports } = r, { q } = ports;
+  const { html, patch, net_groups, view_mode } = drawChange(data, r.index, showNet, r.layout);
+  const result = { ...data, patch, net_groups };
+  r.value = result;
+  ports.onRead?.(r.runId, result.change.files, net_groups);
+  r.net = view_mode === "net";
+  r.netIndices = r.net ? net_groups.find(group => group.indices.includes(r.index))?.indices || null : null;
+  const body = q("[data-coding-change-body]");
+  setContentHtml(body, html);
+  body.dataset.codePath = result.change.files[r.index]?.path || "";
+  renderFiles(r, result.change.files, r.runId);
+  if (r.net) {
+    const whole = ports.root.querySelector("[data-coding-change-files] .is-net[aria-pressed=true]");
+    whole?.append(counts(body.querySelectorAll(".mw-diff-rows li[data-kind=insert],.mw-diff-split code[data-kind=insert]").length, body.querySelectorAll(".mw-diff-rows li[data-kind=delete],.mw-diff-split code[data-kind=delete]").length));
+  }
+  drawReference(r, result, scrollToStart);
+  renderComments(r);
+}
+
 /** Reads (or, to fix them, saves) a round's changes and draws them. */
 async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, versionUuid?: string, mode = "auto", targetPath?: string) {
   const { ports, message } = r, { q, api, lifetime } = ports;
@@ -348,29 +354,14 @@ async function open(r: Reader, nextRun: string, save = false, nextIndex = 0, ver
   q<HTMLButtonElement>("[data-coding-change-patch]").disabled = true;
   message.textContent = save ? uiText.text("coding.change.saving") : uiText.text("coding.change.reading");
   try {
-    const result = await api<Changeset>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(nextRun) + "/changeset?change_index=" + r.index + "&net=" + mode + "&layout=" + r.layout + (versionUuid ? "&version_uuid=" + encodeURIComponent(versionUuid) : ""), save ? "POST" : "GET");
+    const data = await api<ChangeData>("/sessions/" + encodeURIComponent(id) + "/runs/" + encodeURIComponent(nextRun) + "/changeset" +
+      (versionUuid ? "?version_uuid=" + encodeURIComponent(versionUuid) : ""), save ? "POST" : "GET");
     if (r.ticket !== token || id !== ports.current()) return;
-    if (targetPath && result.change.files[r.index]?.path !== targetPath) {
-      const matched = result.change.files.findIndex(file => file.path === targetPath);
-      if (matched >= 0 && matched !== r.index) {
-        await open(r, nextRun, false, matched, versionUuid, mode);
-        return;
-      }
+    if (targetPath && data.change.files[r.index]?.path !== targetPath) {
+      const matched = data.change.files.findIndex(file => file.path === targetPath);
+      if (matched >= 0) r.index = matched;
     }
-    r.value = result;
-    ports.onRead?.(nextRun, result.change.files, result.net_groups || []);
-    r.net = result.view_mode === "net";
-    r.netIndices = r.net ? (result.net_groups || []).find(group => group.indices.includes(r.index))?.indices || null : null;
-    const body = q("[data-coding-change-body]");
-    setContentHtml(body, result.html);
-    body.dataset.codePath = result.change.files[r.index]?.path || "";
-    renderFiles(r, result.change.files, nextRun);
-    if (r.net) {
-      const whole = ports.root.querySelector("[data-coding-change-files] .is-net[aria-pressed=true]");
-      whole?.append(counts(body.querySelectorAll(".mw-diff-rows li[data-kind=insert],.mw-diff-split code[data-kind=insert]").length, body.querySelectorAll(".mw-diff-rows li[data-kind=delete],.mw-diff-split code[data-kind=delete]").length));
-    }
-    drawReference(r, result, scrollToStart);
-    renderComments(r);
+    present(r, data, mode !== "0", scrollToStart);
   } catch (error) {
     if (!lifetime.alive) return;
     if (r.ticket === token) {
@@ -449,14 +440,14 @@ async function returnRemarks(r: Reader, target: HTMLButtonElement) {
 }
 
 /** Switches the layout of the diff and draws it again where the person was reading. */
-async function setLayout(r: Reader, next: string | undefined) {
+function setLayout(r: Reader, next: string | undefined) {
   if (next === r.layout || (next !== "unified" && next !== "split")) return;
   r.layout = next;
   try { localStorage.setItem(LAYOUT_KEY, r.layout); } catch { /* storage refused: the choice lasts for this page */ }
   showLayout(r);
   if (r.runId && r.value) {
     r.anchor = anchorOf(r);
-    await open(r, r.runId, false, r.index, r.fixed, r.net ? "1" : "0");
+    present(r, r.value, r.net, false);
   }
 }
 
@@ -473,7 +464,7 @@ async function onClick(r: Reader, event: Event) {
     r.opened.add(group);
     unfold(button.closest("ol"), group);
   } else if (button.hasAttribute("data-coding-change-layout")) {
-    await setLayout(r, button.dataset.codingChangeLayout);
+    setLayout(r, button.dataset.codingChangeLayout);
   } else if (button.hasAttribute("data-coding-change-open")) {
     ports.onRunOpen();
     await open(r, button.dataset.codingChangeOpen ?? "", false, 0, undefined, "auto", button.dataset.codingChangePath || undefined);

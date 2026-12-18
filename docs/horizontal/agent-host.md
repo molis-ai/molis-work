@@ -66,7 +66,7 @@ MCP proposals enter the review queue with the SDK's durable tool name and real a
 
 ## Where to read the code
 
-`horizontal/agent-host/src/index.ts` (registration and start authority), `src/reviews.ts` (review queue), `src/capability-registration.ts` (exposed actions and their authority), `src/session-actions.ts` (collaboration waits and input supplements), `src/adapters/` (the Prologue adapter and projections). Tests: `tests/agent-host.test.ts`, `tests/prologue-approval-bridge.test.ts`, `tests/prologue-stream.test.ts`, `tests/agent-review-lifecycle.test.ts`.
+`horizontal/agent-host/src/index.ts` (registration and start authority), `src/reviews.ts` (review queue), `src/capability-registration.ts` (exposed actions and their authority), `src/session-actions.ts` (collaboration waits and input supplements), `src/conversation-actions.ts` (a conversation's goal, step pause, next session and side question, see the [AI handbook](../platform/PROLOGUE-AI.md#conversation-goal)), `src/adapters/` (the Prologue adapter and projections). Tests: `tests/agent-host.test.ts`, `tests/prologue-approval-bridge.test.ts`, `tests/prologue-stream.test.ts`, `tests/agent-review-lifecycle.test.ts`.
 
 ## Display times in restored runs
 

@@ -425,7 +425,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     assert.ok(state);
     for (const [locale, reason] of [["zh", "插件页面读取失败"], ["en", "The plugin page could not be loaded"]] as const) {
       const { html, unavailable } = runWithLocale(locale, () => renderProjectRuntimeStages(state, store, {
-        shown, drawn: [], views: prepared.views, model: () => ({}),
+        shown, drawn: [], views: prepared.views,
       }));
       assert.deepEqual(html, []);
       assert.deepEqual(unavailable.map(stage => [stage.surface, stage.reason]), [[FORM_PLUGIN_ID, reason]]);

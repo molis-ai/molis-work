@@ -4,6 +4,7 @@ import type {
   IntegrationSourceReadMethod,
   PluginConnectionServiceDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { ATLASSIAN_GATEWAY } from "./targets.js";
 
 export type CatalogServiceRequestProfile = Pick<
   PluginConnectionServiceDeclaration,
@@ -14,9 +15,6 @@ const BEARER: { readonly token: ConnectorRequestCredential; readonly oauth: Conn
   token: "bearer",
   oauth: "bearer",
 };
-
-/** Where an Atlassian OAuth token is sent for a site (`ConnectorRequestTenant.gateway`). */
-export const ATLASSIAN_GATEWAY: NonNullable<ConnectorRequestTenant["gateway"]> = { origin: "https://api.atlassian.com", path: "/ex/{service}/{cloud_id}" };
 
 const ATLASSIAN_SITE: ConnectorRequestTenant = {
   domain: "atlassian.net",

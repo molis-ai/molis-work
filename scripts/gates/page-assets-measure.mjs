@@ -77,6 +77,7 @@ export async function measureServed(root, probe = []) {
 
   const assetsModule = await distModule(root, "apps/local-host/dist/web-assets.js", "the host's asset server");
   const pageAssets = await distModule(root, "apps/workbench/dist/page-assets.js", "the workbench stylesheets and client script");
+  const { PLUGIN_FRAME_STYLE_FEATURES } = await distModule(root, "packages/contracts/dist/platform/ui.js", "the frame stylesheet declarations");
   const packsModule = await distModule(root, "apps/workbench/dist/plugin-workbench.js", "the registered plugin packs");
   if (typeof assetsModule.createLocalWebAssets !== "function") return fail("apps/local-host/dist/web-assets.js no longer exports createLocalWebAssets");
   for (const name of ["renderMolisWorkWorkbenchStylesheet", "renderMolisWorkPluginBaseStylesheet", "renderMolisWorkWorkbenchClientScript", "renderMolisWorkArrivalStylesheet", "renderMolisWorkSettingsStylesheet"]) {
@@ -90,14 +91,12 @@ export async function measureServed(root, probe = []) {
     ptyClientFilePath: () => path.join(root, "dist/web/pty-client.js"),
     renderer: { renderMolisWorkWorkbenchStylesheet, renderMolisWorkPluginBaseStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet },
   });
-  // Measure the Host page shared by declared packages at a representative Manifest UUID.
+  // An installed package shares a static sheet. Its client.mjs belongs to the pinned installation.
   const installed = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
   const packPaths = [
-    `${PLUGIN_PACK_PREFIX}${installed}.js`, `${PLUGIN_PACK_PREFIX}${installed}.css`,
-    ...packsModule.BUILTIN_PLUGIN_WORKBENCH.filter((pack) => pack.clientFactory).map((pack) => `${PLUGIN_PACK_PREFIX}${pack.plugin_uuid}.js`),
-    // Additional client bundles declared by a plugin's registration (e.g. Pages' editor bundle).
-    ...packsModule.BUILTIN_PLUGIN_WORKBENCH.flatMap((pack) => pack.clientAssets ?? []),
-    // Every plugin sheet the host serves at /assets/molis-work-plugins/<id>.css (PG-070, PEQ-08, 102-1).
+    `${PLUGIN_PACK_PREFIX}${installed}.css`,
+    ...packsModule.BUILTIN_PLUGIN_WORKBENCH.filter((pack) => pack.clientFactory || pack.platformClient).map((pack) => `${PLUGIN_PACK_PREFIX}${pack.plugin_uuid}.js`),
+    ...PLUGIN_FRAME_STYLE_FEATURES.map((feature) => `${PLUGIN_PACK_PREFIX}feature-${feature}.css`),
     ...packsModule.BUILTIN_PLUGIN_WORKBENCH.filter((pack) => packsModule.pluginFrameServedStylesheet(pack.plugin_uuid)).map((pack) => `${PLUGIN_PACK_PREFIX}${pack.plugin_uuid}.css`),
   ];
   const measured = {};

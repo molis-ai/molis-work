@@ -3,7 +3,7 @@ import { joinMaterialText, type MaterialText } from "@molis-ai/molis-work-contra
 import { codingData, taskFields, type CodingTask } from "./model-data.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentCommandOutput, AgentReviewReceipt, AgentReviewRequest, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { activeLeafSteps } from "./recovery-parts.js";
+import { activeLeafSteps } from "./active-steps.js";
 import { codingErrors } from "./words.js";
 import { roundTaskText, type CodingRunView } from "./rounds.js";
 

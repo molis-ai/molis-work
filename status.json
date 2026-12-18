@@ -1,6 +1,6 @@
 {
   "revision": "38c1a3e00fd5fe73a287a7c1ee40af096beb60b8",
-  "generatedAt": "2026-12-18T03:56:42Z",
+  "generatedAt": "2026-12-18T04:00:15Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -4993,8 +4993,8 @@
       "batch": "91",
       "title": "助理流式回答、任务板与输入",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

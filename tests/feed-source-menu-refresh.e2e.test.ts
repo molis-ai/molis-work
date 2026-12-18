@@ -274,10 +274,13 @@ test('91B-0b Feed restores each tab’s filters through frame reuse, split and r
   const pane = (index: number) => pluginFrameBrowser(t, b, plugin, undefined,
     `[data-tab-pane]:nth-of-type(${index}) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
   const left = await pane(1), right = await pane(2);
+  // 91B-2: search reads the list once typing pauses, so the helper waits for that read rather than for the keystroke.
   const search = async (view: Child, text: string) => {
+    const reads = await view.evaluate<number>('t403Reads.total');
     await view.click('[data-feed-search]');
     await view.evaluate("document.querySelector('[data-feed-search]').select()");
     await b.command('Input.insertText', { text }, b.sessionId);
+    await view.waitFor(`t403Reads.total > ${reads} && t403Reads.pending === 0`);
   };
   const expectList = async (view: Child, text: string, item: string, quick: string) => {
     await view.waitFor(`document.querySelector('[data-feed-search]')?.value === '${text}' && t403Reads.pending === 0
@@ -577,4 +580,43 @@ test("Global search opens the selected source in its owner's declared record vie
   await b.click(tab + " [data-tab-close]");
   await b.waitFor(`!document.querySelector('${tab}') && !document.querySelector('[data-work-surface="${plugin}"] iframe[data-plugin-frame]')`);
   assert.equal(await b.evaluate(notice), false);
+});
+
+test("91B-2 Feed: the list stays beside the article, opening turns the row's ring to read, and 忽略 steps the row out and is undone from the workbench's toast", { timeout: 120_000 }, async t => {
+  const b = await browser(t);
+  const service = createLocalFeedSourceService(b.store.db, b.projectId!);
+  const { source } = await service.register({ kind: "web_query", query: "reading", name: "Reading" });
+  const at = Date.now();
+  const [first, second, third] = ["Alpha note", "Bravo note", "Charlie note"].map((title, index) => service.feed.ingestItem({
+    source, externalId: title, title, summary: "", body: title, occurredAt: new Date(at - index * 60_000).toISOString(), attention: false,
+  }).item.item_id);
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const row = (id: string) => `[data-feed-item-id="${id}"][data-feed-entry-id]`;
+  await view.waitFor(`document.querySelector('${row(second!)}')?.checkVisibility()`);
+  assert.equal(await view.evaluate(`document.querySelector('${row(second!)} svg.mw-state-ring').dataset.mwState`), "unread");
+
+  // Opening marks the article read, and the row's ring says so in place; the list and its search stay beside the article.
+  await view.click(row(second!));
+  await view.waitFor(`document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility()
+    && document.querySelector('${row(second!)} svg.mw-state-ring')?.dataset.mwState === 'read'`);
+  assert.equal(await view.evaluate(`[document.querySelector('[data-feed-search]'), document.querySelector('${row(first!)}'), document.querySelector('${row(third!)}')].every(node => node.checkVisibility())`), true,
+    "the column keeps its search and rows while an article is open");
+
+  // 忽略 asks nothing: the row leaves where it stood, the count follows and the keyboard lands on the row that took its place.
+  await view.click(`[data-feed-detail="${second}"] [data-feed-action=archive]`);
+  await view.waitFor(`!document.querySelector('${row(second!)}') && document.activeElement?.matches('${row(third!)}') && document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility() === false`);
+  assert.equal(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].filter(node => node.checkVisibility()).length"), 2);
+  const toast = "document.querySelector('[data-toast]')";
+  await b.waitFor(`${toast}?.textContent.includes('已忽略「Bravo note」') && ${toast}.querySelector('[data-toast-action]')`, 10_000);
+  const ignored = feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT disposition FROM feed_items WHERE item_id = ?").get(second) as { disposition: string };
+  assert.equal(ignored.disposition, "archived");
+
+  // 撤销 brings it back to Feed, in its place, with the keyboard on it.
+  await b.click("[data-toast-action]");
+  await view.waitFor(`document.activeElement?.matches('${row(second!)}')`);
+  assert.deepEqual(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].filter(node => node.checkVisibility()).map(node => node.dataset.feedEntryTitle)"),
+    ["Alpha note", "Bravo note", "Charlie note"]);
+  const restored = feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT disposition FROM feed_items WHERE item_id = ?").get(second) as { disposition: string };
+  assert.equal(restored.disposition, "inbox", "restored to Feed, where it was");
 });

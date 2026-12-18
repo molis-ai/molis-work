@@ -30,6 +30,7 @@ import { existingPartitionPluginHost, partitionPluginHostFor, PartitionPeers, re
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveConfiguredHome } from "./product-home.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
+import { isPreinstalledDefinition } from "./preinstalled-packages.js";
 
 export interface ProjectPluginPorts {
   /** Settled person-reviewed plugin operations, sent to the installation that asked as `host.review.settled@1` (X-6). */
@@ -423,7 +424,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
     // C-10: only the definition the build registered can exercise its confirmation.
-    if (!uninstalled && ports.recordBuildMemberPermissions && platform.runtime.owns(entry.definition)) {
+    if (!uninstalled && ports.recordBuildMemberPermissions && isPreinstalledDefinition(entry.definition)) {
       await ports.recordBuildMemberPermissions([scope.plugin_id]);
     }
     const report = await platform.start([{ ...entry, enabled: !uninstalled }], { openingPartition: options.openingPartition });

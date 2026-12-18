@@ -32,7 +32,7 @@ const OWNER_MISMATCH: ActionAvailability = {
  * `instance` is the activation's record as it started: its calls run as that instance, and only its services serve them.
  */
 export function pluginActionProvider(manifest: PluginManifest, contribution: PluginContribution, instance: PluginInstance, providerId: string, projectId: string | undefined,
-  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void; official?: boolean; ownerActorId?: string }): ActionProviderRegistration {
+  state: { record(): PluginInstanceRecord | null; live(): boolean; checkGrant(permission: string): void; ownerActorId?: string }): ActionProviderRegistration {
   const installId = instance.install_id, { installation_generation } = instance;
   // The name where it is kept and shown later: the Manifest's `name_text` bound to this plugin, falling back to its `name` as written.
   const words = pluginTextOwner(manifest);
@@ -63,7 +63,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
   };
   return {
     provider: { provider_id: providerId, plugin_install_id: installId, plugin_id: manifest.plugin_uuid, title: manifest.name, text_prefix: words.prefix, kind: "plugin",
-      ...(manifest.summary ? { summary: manifest.summary } : {}), ...(state.official ? { official: true } : {}),
+      ...(manifest.summary ? { summary: manifest.summary } : {}),
       ...(nameText ? { title_text: nameText } : {}), ...(projectId ? { project_id: projectId } : {}) },
     definitions: manifest.actions ?? [], handlers: (contribution.actions ?? []).map(h => {
       const definition = manifest.actions!.find(d => d.capability_id === h.capability_id)!;
@@ -126,7 +126,7 @@ const OFF_HERE = { available: false, code: "actions.plugin_disabled", reason: "P
  * A direct call gets the project's refusal before any plugin code runs. Enabling the plugin withdraws this registration.
  */
 export function registerPluginOffHere(registry: ActionRegistryPort, manifest: PluginManifest,
-  provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string; readonly official?: boolean }): () => void {
+  provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string }): () => void {
   const refuse = () => { throw actionErrorFromAvailability(OFF_HERE); };
   const actions = manifest.actions ?? [];
   return registry.registerProvider({

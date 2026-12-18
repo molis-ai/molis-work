@@ -6,7 +6,7 @@ export {
   MemoryPluginConsentLedger, PermissionConsentLedger, PLUGIN_CONSENT_CAPABILITY_PREFIX, pluginConsentCapability, pluginConsentsFromGrant,
 } from "./consent-ledger.js";
 export type { PermissionConsentBackend, PluginConsentEntry, PluginConsentLedger } from "./consent-ledger.js";
-export { assertConsentsDeclared, consentGranter, consentStands, consentSubject, declarationsNeedingConsent, ownerBuildConsents } from "./consent-rules.js";
+export { assertConsentsDeclared, consentStands, consentSubject, declarationsNeedingConsent, preinstallConsents } from "./consent-rules.js";
 export type { PluginRuntimeDatabase } from "./repository.js";
 export { PLUGIN_STATEMENT_SQLITE_VERSION, assertPluginHomeSchema, inspectPluginHomeSchema, pluginProjectDatabaseErrors, type PluginProjectDatabaseRecord, type PluginProjectSchemaInspector, type PluginSchemaObject, type PluginSchemaShape } from "./project-database.js";
 
@@ -29,7 +29,7 @@ export type { PluginModelDispatch, PluginModelGate, PluginModelPort } from "./mo
 export { MemoryPluginRuntimeRepository } from "./memory-repository.js";
 export { NativePluginExecutor } from "./native-executor.js";
 export { pluginPackageDigest, pluginManifestDigest } from "./identity.js";
-export { assertIdUnowned, assertOwnedNames, ownsDefinition, resolveActionProviderId, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
+export { assertIdUnowned, assertOwnedNames, isListedDefinition, resolveActionProviderId, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
 export { loadDevelopmentLocalePacks, loadDevelopmentPlugin, readDevelopmentManifest } from "./development-loader.js";
 export { assertPluginLocales, inspectPluginLocales, refuseLocaleProblems, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleManifest, type PluginLocaleRead, type PluginLocaleReader } from "./locale-packs.js";
 export { assertContributionMatchesManifest, offeredManifest, viewContributionId, type PluginStartNotice } from "./contribution.js";

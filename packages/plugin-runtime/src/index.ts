@@ -6,8 +6,9 @@ import { lifecycleGuarded, type LifecycleGuardedRepository } from "./lifecycle-m
 import { assertContributionMatchesManifest, offeredManifest, undeliveredStateMachines, type PluginStartNotice } from "./contribution.js";
 import { definitionOrigin, platformDefinition } from "./platform-definitions.js";
 import { pluginManifestDigest } from "./identity.js";
-import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertPresentationAdmitted, followHostBuild, installationGrants, normalizeGrants, prepareInstallationData, recordToFollow, assertStartable, replacementRecord, type PresentationAdmission } from "./install-rules.js";
-import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, ownsDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
+import { UNINSTALL_PENDING, pendingOwnerFiles, uninstallRefusal, type UninstallOptions, abandonRefusal, assertPresentationAdmitted, installationGrants, normalizeGrants, prepareInstallationData, preinstalledReplacement, assertStartable, replacementRecord, type PresentationAdmission } from "./install-rules.js";
+import { resolveActionProviderId, assertInstallIdentity, assertOwnedNames, assertStartIdentity, isIdentityFailure, isListedDefinition, type InProcessAdmission, type PluginOwners, type ReleasePackages } from "./install-identity.js";
+import { preinstallConsents } from "./consent-rules.js";
 import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
@@ -50,7 +51,7 @@ export interface PluginInstallInput {
   /** Install means grant: left out, the install holds every permission the Manifest declares (an existing install of the same content replays what it holds). */
   grants?: string[];
   retain_private_data?: boolean;
-  /** Consents to the declarations of the Manifest that ask for them (a default wiring, a default input group). An install of code the Host's build owns is recorded as agreeing to all of them by the Host. */
+  /** The person's consents to the declarations of the Manifest that ask for them (a default wiring, a default input group). */
   consents?: readonly PluginConsentGrant[];
 }
 
@@ -75,7 +76,7 @@ export class PluginRuntime implements PluginRuntimeApi {
     private readonly options: { now?: () => Date; hostStartedAt?: string; maxRecoveryAttempts?: number; assertPresentation?: PresentationAdmission; 
       /** Where consents are recorded (the Home's ledger). Without one a Runtime records none, so nothing it installs has any consent in effect. */
       consents?: PluginConsentLedger;
-      /** What the Host's build owns (`PluginOwners`); required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process without owning a shipped id, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
+      /** What the Host's build owns (`PluginOwners`): the platform's ids and the release's list of preinstalled packages; required even for a Host shipping no plugins (S-75). `inProcess`: the definitions its own code lets run in the process, exactly these objects (BL-588, S-75 ⑥); none given, nothing is checked (a test's bare Runtime; a gate has every production construction name it). */
       owners: PluginOwners; inProcess?: InProcessAdmission;
       /** The packages the release carries in its bundled folder: their UUIDs install only as that folder's package (P-13). None given, none. */
       releaseIds?: ReleasePackages;
@@ -113,11 +114,6 @@ export class PluginRuntime implements PluginRuntimeApi {
     return this.options.servicePermits ? this.options.servicePermits(record, permission) : record.grants.includes(permission);
   }
 
-  /** Whether the Host's build owns this definition (`PluginOwners.owns`): its start list follows the build and agrees to its declarations. */
-  owns(definition: PluginDefinition): boolean {
-    return ownsDefinition(this.options.owners, definition);
-  }
-
   register(given: PluginDefinition): void {
     const definition = platformDefinition(given); validateManifest(definition.manifest);
     const key = definitionKey(definition);
@@ -139,14 +135,52 @@ export class PluginRuntime implements PluginRuntimeApi {
   install(given: PluginInstallInput): PluginLifecycleReceipt {
     const input = { ...given, definition: platformDefinition(given.definition) };
     const existing = this.repository.get(input.definition.manifest.plugin_uuid);
-    const owner = assertInstallIdentity(input, this.options.owners, this.options.inProcess, this.options.releaseIds, existing?.package_digest);
+    assertInstallIdentity(input, this.options.owners, this.options.inProcess, this.options.releaseIds, existing?.package_digest);
     assertOwnedNames(input.definition.manifest, this.options.owners);
-    const receipt = this.installRecord(input, owner, existing);
-    recordInstallConsents(this.options.consents, receipt.install, owner, input.consents ?? [], this.now());
+    const receipt = this.installRecord(input, existing);
+    recordInstallConsents(this.options.consents, receipt.install, "user", input.consents ?? [], this.now());
     return receipt;
   }
 
-  private installRecord(input: PluginInstallInput, owner: boolean, readCurrent?: PluginInstanceRecord | null): PluginLifecycleReceipt {
+  /**
+   * Installs the package the release's list names for its UUID, or moves an installation of it onto that package (129-6 ②): refused for
+   * any other definition (S-34, S-75). A first install holds every permission its Manifest declares and the consents installing the
+   * application gives (`preinstallConsents`, recorded as `host_build`; one revoked is never given again). A replacement is the same
+   * installation (`preinstalledReplacement`): its id, generation, install time, state and kept-data choice stay, its grants become what
+   * the new Manifest declares. An uninstalled installation stays uninstalled (only the person installs it again). Nothing starts.
+   */
+  installPreinstalled(given: PluginDefinition): PluginLifecycleReceipt {
+    const definition = platformDefinition(given), manifest = definition.manifest;
+    if (!isListedDefinition(this.options.owners, definition)) {
+      throw pluginErrors.id_namespace_conflict(`Not the release's own package of plugin ${manifest.plugin_uuid}`, { key: "workbench.plugin-runtime.error.already-included" });
+    }
+    validateManifest(manifest);
+    assertInstallIdentity({ definition }, this.options.owners, this.options.inProcess, this.options.releaseIds);
+    assertOwnedNames(manifest, this.options.owners);
+    const installId = installIdentity(manifest), current = this.repository.get(installId);
+    if (current?.state === "uninstalled") throw pluginErrors.state_invalid("A preinstalled plugin the person uninstalled stays uninstalled", { key: "workbench.plugin-runtime.error.not-installed" });
+    if (current && current.execution !== "sandbox") throw pluginErrors.definition_conflict("Cannot change the execution boundary of an installed plugin", { key: "common.error.invalid" });
+    const digest = pluginManifestDigest(manifest), now = this.now();
+    if (current && current.package_digest === definition.package_digest && current.manifest_digest === digest) {
+      this.register(definition);
+      return this.receipt("install", current, true);
+    }
+    assertPresentationAdmitted(manifest, this.options.assertPresentation);
+    this.register(definition);
+    const record: PluginInstanceRecord = this.claimingOwnerFiles(current
+      ? preinstalledReplacement(current, manifest, definition.package_digest!, selectedEntrypoint(manifest, current.deployment), now)
+      : {
+          install_id: installId, installation_generation: randomUUID(), plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher?.publisher_id ?? "",
+          package_digest: definition.package_digest!, manifest_digest: digest, deployment: "local", selected_entrypoint: selectedEntrypoint(manifest, "local"),
+          grants: installationGrants(manifest), execution: "sandbox", state: "installed", recovery_count: 0, last_error_code: null,
+          installed_at: now, updated_at: now, uninstalled_at: null, retain_private_data: true,
+        }, manifest);
+    this.repository.saveFrom(current, record, manifest);
+    recordInstallConsents(this.options.consents, record, "host_build", preinstallConsents(manifest, id => this.options.owners.preinstalled.has(id)), now);
+    return this.receipt("install", record, false);
+  }
+
+  private installRecord(input: PluginInstallInput, readCurrent?: PluginInstanceRecord | null): PluginLifecycleReceipt {
     const manifest = input.definition.manifest;
     validateManifest(manifest);
     const installId = installIdentity(manifest);
@@ -160,20 +194,13 @@ export class PluginRuntime implements PluginRuntimeApi {
     // C-12/S-75 ⑥: the execution boundary of an installation never changes, whatever its content.
     if (current && current.execution !== (input.definition.execution ?? "host")) throw pluginErrors.definition_conflict("Cannot change the execution boundary of an installed plugin", { key: "common.error.invalid" });
     const digest = pluginManifestDigest(manifest);
-    const follow = recordToFollow(current, manifest, digest, owner);
-    assertPresentationAdmitted(manifest, this.options.assertPresentation, { retained: follow ? undefined : current });
+    assertPresentationAdmitted(manifest, this.options.assertPresentation, { retained: current });
     // Decision 70: one installation per UUID and no version numbers. The same content (the package's digest, or the Manifest's when there
     // is no package) is the same installation; other content is a replacement the person confirms (`upgrade`), never a silent install.
-    if (!follow && current && current.state !== "uninstalled" && installedContent(current) !== (input.definition.package_digest ?? digest)) {
+    if (current && current.state !== "uninstalled" && installedContent(current) !== (input.definition.package_digest ?? digest)) {
       throw pluginErrors.upgrade_required("Changed plugin content requires replacement approval", { key: "workbench.plugin-runtime.error.confirm-replacement" });
     }
-    if (follow) {
-      this.register(input.definition);
-      const moved = this.claimingOwnerFiles(followHostBuild(follow, input.deployment, manifest, digest, entrypoint, this.now()), manifest);
-      this.repository.saveFrom(current, moved, manifest);
-      return this.receipt("install", moved, false);
-    }
-    const grants = installationGrants(owner ? manifest : input.definition.manifest, owner, input.grants);
+    const grants = installationGrants(manifest, input.grants);
     prepareInstallationData(this.executor, current, record => this.installationCleanup(record));
     this.register(input.definition);
     if (current && current.state !== "uninstalled") {
@@ -652,7 +679,7 @@ export class PluginRuntime implements PluginRuntimeApi {
         const ownerActorId = executorActorId ?? actions.actor_id ?? activation.actor_id;
         const registration = pluginActionProvider(manifest, contribution, activation,
           resolveActionProviderId(record), actions.project_id, { record: () => this.repository.get(record.install_id), live: () => this.contexts.has(record.install_id),
-            checkGrant: permission => { this.capturePermission(record.install_id, permission); }, official: this.owns(definition), ownerActorId });
+            checkGrant: permission => { this.capturePermission(record.install_id, permission); }, ownerActorId });
         this.actionDisposers.set(record.install_id, actions.registry.registerProvider(registration));
       }
       const machines = undeliveredStateMachines(definition.manifest, contribution);

@@ -9,8 +9,7 @@ import { pluginManifestDigest } from "./identity.js";
  * permission for every permission its Manifest declares; an install over the same content asks for the same. There is no switch after
  * installing: the person turns a plugin off by disabling or uninstalling it.
  */
-export function installationGrants(manifest: PluginManifest, owner: boolean, requested?: string[]): string[] {
-  if (owner) return hostBuildGrants(manifest);
+export function installationGrants(manifest: PluginManifest, requested?: string[]): string[] {
   return normalizeGrants(manifest, requested ?? declaredPermissions(manifest));
 }
 
@@ -41,15 +40,7 @@ export function declaredPermissions(manifest: PluginManifest): string[] {
 }
 
 /**
- * What code the Host's build owns holds: every permission its Manifest declares (install means grant,
- * user decision 2026-11-28). An installation already there that follows a new build holds what that build declares.
- */
-export function hostBuildGrants(manifest: PluginManifest): string[] {
-  return normalizeGrants(manifest, declaredPermissions(manifest));
-}
-
-/**
- * What a start asks for when its entry names no grants, for a plugin that is not of the Host's build: what the existing
+ * What a start asks for when its entry names no grants: what the existing
  * installation (including an uninstalled row of the same UUID, SLIM-03) already holds while the Manifest still declares
  * all of it, so neither restart nor reinstall resets grants; otherwise every declared permission.
  */
@@ -168,27 +159,11 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]): 
 }
 
 /**
- * The record a plugin of the Host's build is to be moved onto, or null. A plugin of the Host's build runs the Host's build
- * whatever its install record holds (decision 70: content, never a version; docs/releases/POLICY.md section 7), and always holds every
- * permission that build declares, so a record
- * of this very build that holds anything else is moved too.
- * Null when the plugin is not of the Host's build, has no installation (an uninstalled row is installed afresh, under the kept-data rule),
- * or its record already is the build with exactly its declared permissions.
+ * The record a preinstalled package's replacement saves (129-6 ②): the same installation (install id, generation, install time, state,
+ * the kept-data choice), now running the release's package for its UUID, holding every permission that package's Manifest declares. The
+ * deployment cannot change.
  */
-export function recordToFollow(current: PluginInstanceRecord | null, manifest: PluginManifest, digest: string, owner: boolean): PluginInstanceRecord | null {
-  if (!owner || !current || current.state === "uninstalled") return null;
-  const declared = declaredPermissions(manifest);
-  return current.manifest_digest !== digest || current.grants.length !== new Set(declared).size
-    || declared.some(permission => !current.grants.includes(permission)) ? current : null;
-}
-
-/**
- * The record moved onto the build's Manifest. It stays the same installation: install_id, installation generation, state,
- * install time and the retained-data choice are untouched, so private data stays attached; the deployment cannot change.
- * It holds every permission the new Manifest declares (`hostBuildGrants`), whatever the build's content.
- */
-export function followHostBuild(current: PluginInstanceRecord, deployment: PluginDeployment, manifest: PluginManifest, digest: string, entrypoint: string, at: string): PluginInstanceRecord {
-  if (current.deployment !== deployment) throw pluginErrors.state_invalid("Starting a plugin cannot change its deployment", { key: "common.error.invalid" });
-  return { ...current, publisher_id: manifest.publisher?.publisher_id ?? "", manifest_digest: digest, selected_entrypoint: entrypoint,
-    grants: hostBuildGrants(manifest), updated_at: at };
+export function preinstalledReplacement(current: PluginInstanceRecord, manifest: PluginManifest, packageDigest: string, entrypoint: string, at: string): PluginInstanceRecord {
+  return { ...current, publisher_id: manifest.publisher?.publisher_id ?? "", package_digest: packageDigest, manifest_digest: pluginManifestDigest(manifest),
+    selected_entrypoint: entrypoint, grants: installationGrants(manifest), updated_at: at };
 }

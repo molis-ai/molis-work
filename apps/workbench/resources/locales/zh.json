@@ -816,6 +816,8 @@
     "workbench.capability-library.system-skills--skills-sources-read.description": "本人复制别的技能时按 ref 读它的字段和来源；或者按 skill_id 读自己那份的来源最新内容，并套上当初换掉的占位符。什么都不保存。",
     "workbench.capability-library.system-skills--skills-trials-run.title": "试用技能",
     "workbench.capability-library.system-skills--skills-trials-run.description": "拿一个已知答案试用正在写的技能：在技能适用的入口（助理、插件场景）各跑一次；改自己的技能时现在生效的那个并排跑，复制别的技能时原来那个并排跑；再把各个结果和认可的结果对照，给出一致、有几处不同或判断不了。只调文字模型、不调任何工具，所以改不了项目、发不出去；试用记录和真实工作分开，什么都不保存。没有配置文字模型时说明去哪里配置。",
+    "workbench.capability-library.system-surfaces--surfaces-candidates.title": "列出操作面能用的东西",
+    "workbench.capability-library.system-surfaces--surfaces-candidates.description": "列出你在这里能用、AI 也可以提议的动作、已连接的 MCP 工具和已启用的技能。只列出，不运行，也不包含技能正文。",
     "workbench.capability-library.system-surfaces--surfaces-compose.title": "组合操作面",
     "workbench.capability-library.system-surfaces--surfaces-compose.description": "按当前请求、位置和对象排出该显示哪些东西、各用什么形态、显示哪些字段、带哪些操作；不含对象字段的值或预备输入（首页上插件在概况里交的开头几句话照原样带上）；不调用模型",
     "workbench.capability-library.system-surfaces--surfaces-correct.title": "纠正操作面",

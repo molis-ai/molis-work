@@ -529,6 +529,8 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 不同位置共用一份对象声明。读取、动作、挂载位和自查方法见[插件对象呈现](../../skills/molis-plugin-dev/ui.md#object-presentation)与 [Plugin SDK](../../packages/plugin-sdk/README.md)。展示方式见[表格与卡片](../design/DESIGN.md#tables-and-cards)。
 
+动作和技能不用另外声明，就能被选进平台拼出来的操作面。什么样的会被选到、怎么写才容易选对，见[操作面上的动作与技能](../../skills/molis-plugin-dev/ui.md#actions-and-skills-on-composed-surfaces)。
+
 ## 系统搜索
 
 插件的内容经共同动作目录进入系统搜索（`search.query`，工作台 ⌘K、助理、工作流与 MCP 共用），插件不写索引、不调用搜索服务：

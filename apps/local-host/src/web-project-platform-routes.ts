@@ -60,6 +60,7 @@ import { contextualPorts, projectRoutePrefix, readProjectUi, type ProjectRequest
 import type { WebRoute } from "./web-route-table.js";
 import { handleObservationShellHttp } from "./observation-shell-entry.js";
 import { handleObservationHttp } from "./observation-http.js";
+import { handleEvaluationHttp } from "./evaluation/http.js";
 import { handleBlueprintHttp } from "./blueprint-http.js";
 
 // The project's own platform routes (specs/archive/repository-anti-corruption W5-07). None names a plugin package; the plugin
@@ -309,6 +310,8 @@ export const directoryRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
   // The shell's UI stages in this project, through the same door as the Home's (observation-collection §4).
   { id: "observation-ui", handle: ({ request, response, url, localHost, hostReference }) => handleObservationShellHttp(request, response, url, localHost, hostReference) },
   { id: "observation-api", handle: ({ request, response, url, localHost, hostReference }) => handleObservationHttp(request, response, url, localHost, hostReference) },
+  // 设置 › 评测 opened inside a project: the evaluation is the Home's, the same as from the Home.
+  { id: "evaluation-api", handle: ({ request, response, url, localHost }) => handleEvaluationHttp(request, response, url, localHost) },
   { id: "placement", handle: ({ request, response, url, localHost, hostReference }) =>
     handlePlacementHttp(request, response, url, () => bindLocalWebActions(localHost, hostReference, LOCAL_OWNER_PERMISSIONS)) },
   { id: "publishing", handle: ({ request, response, url, localHost, hostReference }) =>

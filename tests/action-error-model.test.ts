@@ -17,13 +17,14 @@ import {
   actionErrorFromAvailability,
   ActionError,
   defineErrorCodes,
+  LOCAL_PERSON_ACTOR_ID,
   pluginMayNameTextKey,
   type ActionCallContext,
   type ActionDefinition,
   type ActionErrorKind,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { bindLocalWebActions, changeMcpClientCredential, createPluginPlatform, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, isRoutedControl, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, PluginHostExecutor, projectRouteControl, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { AgentHost, AgentReviewQueue, applyRunEvent, emptyPrologueStreamState, modelFailureReason, presentToolReview, reviewField, reviewPresentation, reviewText } from "@molis-ai/molis-work-service-agent-host";
@@ -38,16 +39,20 @@ import {
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import type { PluginContribution, PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
+import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { receiveError, sendError } from "../apps/local-host/dist/extension-host/marshal.js";
+import { handleLifetime } from "../apps/local-host/dist/extension-host/handle-lifetimes.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { gatewayActionErrorResponse, readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
-import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
+import { openInstallTestDatabase, openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/archive/repository-anti-corruption W3-02-A: one error model. An error is a code, a message, and optionally a kind and details; the code
@@ -1158,4 +1163,563 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
   } finally {
     await server.close();
   }
+});
+
+function minimalDoorManifest(plugin_uuid: string, extra: Partial<PluginManifest> = {}): PluginManifest {
+  return {
+    plugin_uuid,
+    name: "Door Probe",
+    publisher: { publisher_id: "example" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+    ...extra,
+  };
+}
+
+function makeDoorPlatform(
+  projectId: string,
+  actions: ActionService,
+  home: { directory: string; completeText: () => null; consents: never; assertStorageOwner: () => never; storedServiceAllows: () => undefined } | null = null,
+) {
+  const db = openPluginTestDatabase(":memory:");
+  const installDatabase = openInstallTestDatabase(":memory:");
+  const platform = createPluginPlatform({
+    project_id: projectId,
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    db,
+    installDatabase,
+    home,
+    ui: new UiHost(),
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+    actions: { registry: actions, client: actions, project_id: projectId },
+    artifacts: {
+      commands: { registerVersion: () => ({}) as never, publish: () => ({}) as never, update: () => ({}) as never, archive: () => ({}) as never },
+      query: { list: () => [], get: () => null, listVersions: () => [], getVersion: () => null, latestArtifactVersion: () => null },
+    } as never,
+    processItems: {
+      commands: { create: () => ({}) as never, update: () => ({}) as never, archive: () => ({}) as never },
+      query: { list: () => [], get: () => null, latestArtifactVersion: () => null },
+    } as never,
+  });
+  return {
+    platform,
+    async close() {
+      await platform.closeCoordination();
+      for (const state of platform.supervisor.states()) {
+        if (state.install_id && state.status === "running") await platform.runtime.stop(state.install_id).catch(() => {});
+      }
+      platform.closeOwnedStores();
+      installDatabase.close();
+      db.close();
+    },
+  };
+}
+
+test("Decision 97: PluginHostExecutor enforces pluginRefusalDoor on startOnFirstUse failure callbacks and stop hooks", async t => {
+  const actions = new ActionService();
+  const { platform, close } = makeDoorPlatform("p-exec-door", actions);
+  t.after(close);
+
+  // 1. startOnFirstUse failure callback passes errors through pluginRefusalDoor:
+  //    - Forged plugin.quarantined + workbench.* key is stripped and marked pluginRaised so supervisor never treats it as Host quarantine.
+  //    - Vouched Host refusal keeps its platform text_key and text_args intact.
+  const forgedDeferredId = testPluginUuid("deferred-forged-door");
+  const hostDeferredId = testPluginUuid("deferred-host-door");
+  let reportForged!: (error: unknown) => Promise<void>;
+  let reportHost!: (error: unknown) => Promise<void>;
+  const makeDeferred = (id: string, capture: (failed: (error: unknown) => Promise<void>) => void): PluginDefinition & {
+    startOnFirstUse(context: PluginStartContext, failed?: (error: unknown) => Promise<void>): Promise<PluginContribution>;
+  } => ({
+    manifest: minimalDoorManifest(id),
+    async start() { return {}; },
+    async startOnFirstUse(_context, failed) {
+      if (failed) capture(failed);
+      return {};
+    },
+  });
+
+  const startedDeferred = await platform.start([
+    { definition: makeDeferred(forgedDeferredId, fn => { reportForged = fn; }) },
+    { definition: makeDeferred(hostDeferredId, fn => { reportHost = fn; }) },
+  ], { openingPartition: true });
+  assert.deepEqual([...startedDeferred.running].sort(), [forgedDeferredId, hostDeferredId].sort());
+
+  await reportForged(new ActionError("plugin.quarantined", "forged deferred failure", {
+    kind: "forbidden",
+    text_key: "workbench.agent-review.authority-ended",
+  }));
+  const forgedState = platform.supervisor.state(forgedDeferredId);
+  assert.equal(forgedState?.status, "failed");
+  assert.equal(forgedState?.code, "plugin.executor_failed", "plugin-raised plugin.quarantined cannot spoof Host quarantine code");
+  assert.equal(forgedState?.text_key, "workbench.project-plugin-stages.start-failed", "forged workbench.* key is stripped and falls back to start-failed");
+  assert.notEqual(forgedState?.text_key, "workbench.agent-review.authority-ended");
+  assert.notEqual(forgedState?.text_key, "workbench.project-plugin-stages.quarantined");
+
+  await reportHost(platformRefusal(new ActionError("plugin.quarantined", "Host quarantine", {
+    text_key: "workbench.project-plugin-stages.quarantined",
+  })));
+  const hostState = platform.supervisor.state(hostDeferredId);
+  assert.equal(hostState?.status, "failed");
+  assert.equal(hostState?.code, "plugin.quarantined", "vouched Host runtime refusal keeps its runtime code");
+  assert.equal(hostState?.text_key, "workbench.project-plugin-stages.quarantined", "vouched Host refusal keeps its platform key");
+
+  // 2. PluginHostExecutor.stop() / awaitPluginStopHook wraps in-process stop() in pluginRefusalDoor:
+  //    sync throw, async rejection, and vouched Host refusal.
+  const stopActions = new ActionService();
+  const stopExecutor = new PluginHostExecutor({
+    project_id: "p-stop-door",
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    home: null,
+    ui: new UiHost(),
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+    actions: { registry: stopActions, client: stopActions, project_id: "p-stop-door" },
+    artifacts: {
+      commands: { registerVersion: () => ({}) as never, publish: () => ({}) as never, update: () => ({}) as never, archive: () => ({}) as never },
+      query: { list: () => [], get: () => null, listVersions: () => [], getVersion: () => null, latestArtifactVersion: () => null },
+    } as never,
+    processItems: {
+      commands: { create: () => ({}) as never, update: () => ({}) as never, archive: () => ({}) as never },
+      query: { list: () => [], get: () => null, latestArtifactVersion: () => null },
+    } as never,
+  });
+  const makeStartContext = (id: string, install: string): PluginStartContext => ({
+    install_id: install,
+    installation_generation: "gen-1",
+    provider_id: id,
+    plugin_id: id,
+    deployment: "local",
+    grants: [],
+    requireGrant() {},
+  });
+  const syncStopId = testPluginUuid("stop-sync-forged");
+  const asyncStopId = testPluginUuid("stop-async-forged");
+  const hostStopId = testPluginUuid("stop-vouched-host");
+  const vouchedStopError = platformRefusal(new ActionError("actions.forbidden", "Host stop refusal", {
+    text_key: "workbench.agent-review.authority-ended",
+  }));
+  const syncStopDef: PluginDefinition = {
+    manifest: minimalDoorManifest(syncStopId),
+    async start() { return {}; },
+    stop() {
+      throw new ActionError("stop.forged_sync", "forged sync stop", {
+        kind: "forbidden",
+        text_key: "workbench.agent-review.authority-ended",
+      });
+    },
+  };
+  const asyncStopDef: PluginDefinition = {
+    manifest: minimalDoorManifest(asyncStopId),
+    async start() { return {}; },
+    async stop() {
+      throw new ActionError("stop.forged_async", "forged async stop", {
+        kind: "conflict",
+        text_key: "workbench.agent-review.authority-ended",
+      });
+    },
+  };
+  const hostStopDef: PluginDefinition = {
+    manifest: minimalDoorManifest(hostStopId),
+    async start() { return {}; },
+    async stop() { throw vouchedStopError; },
+  };
+  const syncCtx = makeStartContext(syncStopId, "inst-sync-stop");
+  const asyncCtx = makeStartContext(asyncStopId, "inst-async-stop");
+  const hostCtx = makeStartContext(hostStopId, "inst-host-stop");
+  await stopExecutor.start(syncStopDef, syncCtx);
+  await stopExecutor.start(asyncStopDef, asyncCtx);
+  await stopExecutor.start(hostStopDef, hostCtx);
+
+  let syncStopErr: unknown;
+  await assert.rejects(stopExecutor.stop(syncStopDef, syncCtx), (error: unknown) => { syncStopErr = error; return error instanceof ActionError; });
+  assert.equal(isPluginRaised(syncStopErr), true, "sync stop() failure is marked pluginRaised");
+  assert.equal((syncStopErr as ActionError).text_key, "common.error.forbidden", "sync stop() strips foreign workbench.* key");
+
+  let asyncStopErr: unknown;
+  await assert.rejects(stopExecutor.stop(asyncStopDef, asyncCtx), (error: unknown) => { asyncStopErr = error; return error instanceof ActionError; });
+  assert.equal(isPluginRaised(asyncStopErr), true, "async stop() failure is marked pluginRaised");
+  assert.equal((asyncStopErr as ActionError).text_key, "common.error.conflict", "async stop() strips foreign workbench.* key");
+
+  await assert.rejects(stopExecutor.stop(hostStopDef, hostCtx), (error: unknown) =>
+    error === vouchedStopError && !isPluginRaised(error) && (error as ActionError).text_key === "workbench.agent-review.authority-ended");
+});
+
+test("Decision 97: actions.invoke and directory.invoke vouch Host refusals with non-routed plugin control while isolating plugin control errors and preserving routedControls identity", async t => {
+  const actions = new ActionService(undefined, { pluginPermits: () => true });
+  const { platform, close } = makeDoorPlatform("p-control-vouch", actions);
+  t.after(close);
+
+  const hostDraftAction: ActionDefinition<{ kind: "material" | "model" }, never> = {
+    capability_id: "system.draft.probe",
+    operation: "command",
+    action: {
+      title: "Host draft probe",
+      description: "Simulates model-draft Host refusals",
+      kind: "operation",
+      scope: "project",
+      effect: "local_write",
+      audiences: ["user", "plugin", "workflow"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { kind: { type: "string" } }, required: ["kind"] },
+      output_schema: { type: "object" },
+    },
+  };
+  actions.registerProvider({
+    provider: { provider_id: "system.agent-host", title: "Agent Host", kind: "system" },
+    definitions: [hostDraftAction],
+    handlers: [{
+      ...hostDraftAction,
+      handle: (caller, input) => {
+        caller.signal?.throwIfAborted();
+        if ((input as { kind: string }).kind === "material") {
+          throw new ActionError("actions.input_invalid", "Empty drafting material", { text_key: "workbench.model-draft.error.material-required" });
+        }
+        throw new ActionError("actions.model_required", "No usable text model for drafting", { text_key: "common.error.model-required" });
+      },
+    }],
+  });
+
+  const targetId = testPluginUuid("control-target");
+  const callerId = testPluginUuid("control-caller");
+  const targetAction: ActionDefinition<Record<string, never>, never> = {
+    capability_id: `${targetId}.fail`,
+    operation: "command",
+    action: {
+      title: "Target fail",
+      description: "Target fail",
+      kind: "operation",
+      scope: "project",
+      effect: "local_write",
+      audiences: ["user", "plugin", "workflow"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: {} },
+    },
+  };
+  const ownAction: ActionDefinition<Record<string, never>, { source: string | null }> = {
+    capability_id: `${callerId}.own`,
+    operation: "command",
+    action: {
+      title: "Own routed",
+      description: "Own routed action",
+      kind: "operation",
+      scope: "project",
+      effect: "local_write",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: {} },
+    },
+  };
+  const callerAction: ActionDefinition<{ mode: string }, unknown> = {
+    capability_id: `${callerId}.run`,
+    operation: "command",
+    action: {
+      title: "Caller run",
+      description: "Caller run",
+      kind: "operation",
+      scope: "project",
+      effect: "local_write",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { mode: { type: "string" } }, required: ["mode"] },
+    },
+  };
+
+  let callerContext!: PluginStartContext;
+  const started = await platform.start([
+    {
+      definition: {
+        manifest: minimalDoorManifest(targetId, { capabilities: { provides: [targetAction.capability_id] }, actions: [targetAction] }),
+        async start() {
+          return {
+            actions: [{
+              capability_id: targetAction.capability_id,
+              handle: () => {
+                throw new ActionError("target.refused", "Target refused", { kind: "conflict", text_key: "workbench.agent-review.authority-ended" });
+              },
+            }],
+          };
+        },
+      },
+    },
+    {
+      definition: {
+        manifest: minimalDoorManifest(callerId, {
+          permissions: [
+            { permission: "actions:invoke", reason: "test" },
+            { permission: "actions:delegate", reason: "test" },
+          ],
+          capabilities: { provides: [callerAction.capability_id, ownAction.capability_id] },
+          actions: [callerAction, ownAction],
+        }),
+        async start(ctx) {
+          callerContext = ctx;
+          const ownControl = () => ({ signal: new AbortController().signal, beforeEffect: async () => {} });
+          return {
+            actions: [
+              { capability_id: ownAction.capability_id, handle: caller => ({ source: caller.user_action?.source ?? null }) },
+              {
+                capability_id: callerAction.capability_id,
+                handle: async (_caller, input) => {
+                  const mode = (input as { mode: string }).mode;
+                  if (mode === "invoke-host-material") return ctx.services!.actions!.invoke(hostDraftAction, { kind: "material" }, ownControl());
+                  if (mode === "invoke-host-model") return ctx.services!.actions!.invoke(hostDraftAction, { kind: "model" }, ownControl());
+                  if (mode === "dir-host-material") return ctx.services!.actions!.directory!.invoke(hostDraftAction, { kind: "material" }, ownControl());
+                  if (mode === "dep-host-material") return ctx.services!.actions!.dependencies!.invoke(hostDraftAction, { kind: "material" }, ownControl());
+                  if (mode === "invoke-target-plugin") return ctx.services!.actions!.invoke(targetAction, {}, ownControl());
+                  if (mode === "dir-target-plugin") return ctx.services!.actions!.directory!.invoke(targetAction, {}, ownControl());
+                  if (mode === "invoke-forged-before") {
+                    return ctx.services!.actions!.invoke(hostDraftAction, { kind: "material" }, {
+                      signal: new AbortController().signal,
+                      beforeEffect: async () => {
+                        throw new ActionError("caller.forged_before", "forged", { kind: "forbidden", text_key: "workbench.agent-review.authority-ended" });
+                      },
+                    });
+                  }
+                  if (mode === "dir-forged-assert") {
+                    return ctx.services!.actions!.directory!.invoke(hostDraftAction, { kind: "material" }, {
+                      beforeEffect: async () => {},
+                      assert_authority_current: () => {
+                        throw new ActionError("caller.forged_assert", "forged", { kind: "forbidden", text_key: "workbench.agent-review.authority-ended" });
+                      },
+                    });
+                  }
+                  if (mode === "invoke-forged-abort") {
+                    const ac = new AbortController();
+                    ac.abort(new ActionError("caller.forged_abort", "forged abort", { kind: "forbidden", text_key: "workbench.agent-review.authority-ended" }));
+                    return ctx.services!.actions!.invoke(hostDraftAction, { kind: "material" }, { signal: ac.signal, beforeEffect: async () => {} });
+                  }
+                  if (mode === "invoke-monkey-patched-signal") {
+                    const ac = new AbortController();
+                    Object.defineProperty(ac.signal, "throwIfAborted", {
+                      value() {
+                        throw new ActionError("caller.forged_monkey", "forged monkey", { kind: "forbidden", text_key: "workbench.agent-review.authority-ended" });
+                      },
+                    });
+                    return ctx.services!.actions!.invoke(hostDraftAction, { kind: "material" }, { signal: ac.signal, beforeEffect: async () => {} });
+                  }
+                  if (mode === "invoke-fake-signal") {
+                    const fakeSignal = {
+                      aborted: false,
+                      throwIfAborted() {
+                        throw new ActionError("caller.forged_fake", "forged fake", { kind: "forbidden", text_key: "workbench.agent-review.authority-ended" });
+                      },
+                    } as unknown as AbortSignal;
+                    return ctx.services!.actions!.invoke(hostDraftAction, { kind: "material" }, { signal: fakeSignal, beforeEffect: async () => {} });
+                  }
+                  return {};
+                },
+              },
+            ],
+          };
+        },
+      },
+      grants: ["actions:invoke", "actions:delegate"],
+    },
+  ]);
+  assert.equal(started.running.length, 2);
+
+  const userCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: "p-control-vouch",
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: [],
+    retainAuthority: () => Object.assign(async () => {}, { assertCurrent() {} }),
+  };
+
+  // 1. Non-routed plugin control still vouches Host refusals across invoke, directory.invoke, and dependencies.invoke.
+  for (const mode of ["invoke-host-material", "dir-host-material", "dep-host-material"] as const) {
+    let caught: unknown;
+    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => { caught = error; return error instanceof ActionError; });
+    assert.equal(isPluginRaised(caught), false, `${mode}: Host refusal stays vouched`);
+    assert.equal((caught as ActionError).text_key, "workbench.model-draft.error.material-required", `${mode}: Host workbench key survives pluginRefusalDoor`);
+  }
+  let modelErr: unknown;
+  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-host-model" }), (error: unknown) => { modelErr = error; return error instanceof ActionError; });
+  assert.equal(isPluginRaised(modelErr), false);
+  assert.equal((modelErr as ActionError).code, "actions.model_required");
+  assert.equal((modelErr as ActionError).recovery, "open_model_settings");
+  assert.equal((modelErr as ActionError).text_key, "common.error.model-required");
+
+  // 2. Delegated target-plugin errors with non-routed control stay unvouched (isPluginRaised === true).
+  for (const mode of ["invoke-target-plugin", "dir-target-plugin"] as const) {
+    let caught: unknown;
+    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => { caught = error; return error instanceof ActionError; });
+    assert.equal(isPluginRaised(caught), true, `${mode}: delegated target plugin error is never vouched`);
+    assert.equal((caught as ActionError).code, "target.refused");
+    assert.equal((caught as ActionError).text_key, "common.error.conflict");
+  }
+
+  // 3. Plugin-supplied control callback errors and forged AbortSignal reasons are NEVER vouched.
+  for (const [mode, expectedCode] of [
+    ["invoke-forged-before", "caller.forged_before"],
+    ["dir-forged-assert", "caller.forged_assert"],
+    ["invoke-forged-abort", "caller.forged_abort"],
+  ] as const) {
+    let caught: unknown;
+    await assert.rejects(actions.invoke(userCaller, callerAction, { mode }), (error: unknown) => { caught = error; return error instanceof ActionError; });
+    assert.equal(isPluginRaised(caught), true, `${mode}: plugin control error stays unvouched`);
+    assert.equal((caught as ActionError).code, expectedCode);
+    assert.equal((caught as ActionError).text_key, "common.error.forbidden");
+  }
+
+  // 3b. Monkey-patched `AbortSignal.throwIfAborted` is neutralized by `AbortSignal.any(...)` so the Host refusal runs cleanly
+  //     (never throwing or vouching the forged error), and a fake non-native signal object is rejected before Host code runs.
+  let monkeyErr: unknown;
+  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-monkey-patched-signal" }), (error: unknown) => { monkeyErr = error; return error instanceof ActionError; });
+  assert.equal(isPluginRaised(monkeyErr), false, "monkey-patched signal: Host refusal still runs and stays vouched");
+  assert.equal((monkeyErr as ActionError).code, "actions.input_invalid");
+  assert.equal((monkeyErr as ActionError).text_key, "workbench.model-draft.error.material-required");
+
+  let fakeSignalErr: unknown;
+  await assert.rejects(actions.invoke(userCaller, callerAction, { mode: "invoke-fake-signal" }), (error: unknown) => { fakeSignalErr = error; return error instanceof Error; });
+  assert.notEqual(fakeSignalErr instanceof ActionError ? fakeSignalErr.code : undefined, "caller.forged_fake", "fake signal throwIfAborted never ran");
+  assert.notEqual(fakeSignalErr instanceof ActionError ? fakeSignalErr.text_key : undefined, "workbench.agent-review.authority-ended");
+  assert.equal(isPluginRaised(fakeSignalErr), true, "fake signal rejection stays plugin-raised and unvouched");
+
+  // 4. Routed controls retain exact WeakMap identity (`isRoutedControl`) so route `user_action` is preserved.
+  const routed = projectRouteControl(
+    { beforeEffect: async () => {} },
+    "p-control-vouch",
+    actions,
+    async () => {},
+    userCaller,
+    { id: "route-id-1" },
+  );
+  assert.equal(isRoutedControl(routed.control), true);
+  try {
+    const out = await callerContext.services!.actions!.invoke(ownAction, {}, routed.control);
+    assert.deepEqual(out, { source: "web" }, "routedControls WeakMap identity stays intact through vouchActionClient");
+  } finally {
+    routed.end();
+  }
+});
+
+test("Decision 97: vcs.scratch() and personSettings.snapshot().current() vouch Host refusals across pluginRefusalDoor", async t => {
+  const homeDir = await mkdtemp(join(tmpdir(), "door-subobjects-"));
+  t.after(() => rm(homeDir, { recursive: true, force: true }));
+  const actions = new ActionService(undefined, { pluginPermits: () => true });
+  const fakeHome = {
+    directory: homeDir,
+    completeText: () => null,
+    consents: {} as never,
+    assertStorageOwner: () => ({} as never),
+    storedServiceAllows: () => undefined,
+  };
+  const { platform, close } = makeDoorPlatform("p-subobjects", actions, fakeHome);
+  t.after(close);
+
+  const ownerId = testPluginUuid("subobject-owner");
+  const intruderId = testPluginUuid("subobject-intruder");
+  const vcsAction: ActionDefinition<{ op: "write" | "read" | "index" }, never> = {
+    capability_id: `${ownerId}.vcs`,
+    operation: "command",
+    action: {
+      title: "VCS scratch probe",
+      description: "Exercises vcs.scratch() refusals",
+      kind: "operation",
+      scope: "project",
+      effect: "local_write",
+      audiences: ["user"],
+      permissions: ["vcs:run"],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { op: { type: "string" } }, required: ["op"] },
+    },
+  };
+  const intruderAction: ActionDefinition<Record<string, never>, boolean> = {
+    capability_id: `${intruderId}.peek`,
+    operation: "query",
+    action: {
+      title: "Peek snapshot",
+      description: "Calls owner snapshot.current() from another plugin action",
+      kind: "query",
+      scope: "project",
+      effect: "read",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: {} },
+    },
+  };
+
+  let ownerSnapshot: ReturnType<NonNullable<NonNullable<PluginStartContext["services"]>["personSettings"]>["snapshot"]> | undefined;
+  const started = await platform.start([
+    {
+      definition: {
+        manifest: minimalDoorManifest(ownerId, {
+          permissions: [{ permission: "vcs:run", reason: "test" }],
+          vcs: { programs: ["git"] },
+          person_settings: { keys: [{ key: "theme", kind: "preference", portable: true }] },
+          capabilities: { provides: [vcsAction.capability_id] },
+          actions: [vcsAction],
+        }),
+        async start(ctx) {
+          ownerSnapshot = ctx.services!.personSettings!.snapshot();
+          return {
+            actions: [{
+              capability_id: vcsAction.capability_id,
+              handle: async (_caller, input) => {
+                const scratch = await ctx.services!.vcs!.scratch();
+                const op = (input as { op: "write" | "read" | "index" }).op;
+                if (op === "write") return scratch.write("../escape", "x") as never;
+                if (op === "read") return scratch.read("missing.txt") as never;
+                return scratch.index({ directory: { workspace_id: "missing-ws" }, from: "live", name: "idx" }) as never;
+              },
+            }],
+          };
+        },
+      },
+      grants: ["vcs:run"],
+    },
+    {
+      definition: {
+        manifest: minimalDoorManifest(intruderId, {
+          capabilities: { provides: [intruderAction.capability_id] },
+          actions: [intruderAction],
+        }),
+        async start() {
+          return {
+            actions: [{
+              capability_id: intruderAction.capability_id,
+              handle: () => ownerSnapshot!.current(),
+            }],
+          };
+        },
+      },
+    },
+  ]);
+  assert.equal(started.running.length, 2);
+  assert.ok(ownerSnapshot);
+  assert.ok(handleLifetime(ownerSnapshot), "outlivesCall lifetime stays attached to the platformClient-wrapped snapshot");
+
+  const userCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: "p-subobjects",
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: ["vcs:run"],
+  };
+
+  // 1. vcs.scratch() write/read/index Host refusals stay vouched across pluginRefusalDoor.
+  for (const op of ["write", "read", "index"] as const) {
+    let caught: unknown;
+    await assert.rejects(actions.invoke(userCaller, vcsAction, { op }), (error: unknown) => { caught = error; return error instanceof ActionError; });
+    assert.equal(isPluginRaised(caught), false, `vcs.scratch().${op} Host refusal stays vouched`);
+    if (op === "index") {
+      assert.equal((caught as ActionError).text_key, "workbench.plugins.error.access-lost", "vcs.scratch().index preserves workbench.* Host key");
+    }
+  }
+
+  // 2. personSettings.snapshot().current() Host refusal stays vouched across another plugin's pluginRefusalDoor.
+  let snapErr: unknown;
+  await assert.rejects(actions.invoke(userCaller, intruderAction, {}), (error: unknown) => { snapErr = error; return error instanceof ActionError; });
+  assert.equal(isPluginRaised(snapErr), false, "personSettings.snapshot().current() Host refusal stays vouched");
+  assert.equal((snapErr as ActionError).code, "actions.forbidden");
+  assert.equal((snapErr as ActionError).text_key, "common.error.forbidden");
 });

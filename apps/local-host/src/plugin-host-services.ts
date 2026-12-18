@@ -11,9 +11,9 @@ import { pluginProjectsFor } from "./plugin-projects-service.js";
 import { pluginAgentsFor } from "./plugin-agent-service.js";
 import { installedPageRelease, pluginPagesFor } from "./plugin-page-authority.js";
 import { pluginPageActions } from "./plugin-page-actions.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionInvokeTransport } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { declaresOnly, pluginErrors, type PluginActionClient, type PluginActionDirectory, type PluginContextLedgerClient, type PluginDatabase, type PluginDefinition, type PluginExecutionControl, type PluginManifest, type PluginModelClient, type PluginOwnerFilesClient, type PluginPredecessorClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginSourcePullClient } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -361,27 +361,146 @@ function vouchHostRefusal<T>(run: () => T): T {
   } catch (error) { throw vouch(error); }
 }
 
+function guardCallback<Args extends unknown[], R>(
+  noteFailure: (error: unknown) => void,
+  fn: (...args: Args) => R,
+): (...args: Args) => R {
+  return (...args) => {
+    try {
+      const result = fn(...args);
+      if (result && (typeof result === "object" || typeof result === "function") && typeof (result as { readonly then?: unknown }).then === "function") {
+        return Promise.resolve(result).catch((error: unknown) => { noteFailure(error); throw error; }) as R;
+      }
+      return result;
+    } catch (error) {
+      noteFailure(error);
+      throw error;
+    }
+  };
+}
+
+/**
+ * Wrap a non-routed plugin-supplied `PluginExecutionControl` so errors thrown by its own callbacks, property getters, or
+ * abort reason are tracked and never vouched as Host refusals, while genuine Host refusals remain vouched.
+ * Never call on a Host-issued routed control (`isRoutedControl(control)`), which must retain its exact WeakMap identity.
+ */
+function guardPluginControl(
+  control: PluginExecutionControl,
+  noteFailure: (error: unknown) => void,
+  signals: AbortSignal[],
+): PluginExecutionControl {
+  const wrap = <Args extends unknown[], R>(fn: (...args: Args) => R): ((...args: Args) => R) => guardCallback(noteFailure, fn);
+  // Bridge plugin-supplied signals onto a fresh native AbortSignal so fake signal objects or monkey-patched
+  // `throwIfAborted`/`reason` own properties cannot throw forged ActionErrors inside Host code.
+  const bridgeSignal = (raw: AbortSignal): AbortSignal => {
+    const safe = AbortSignal.any([raw]);
+    signals.push(safe);
+    return safe;
+  };
+  try {
+    const {
+      signal, beforeEffect, page_context, locale, assert_authority_current,
+      retainBackgroundAuthority, query_only, assert_memory_sources_current,
+      project_id, project_title,
+    } = control;
+    const guardedSignal = signal !== undefined ? bridgeSignal(signal) : undefined;
+    return {
+      ...(guardedSignal !== undefined ? { signal: guardedSignal } : {}),
+      ...(page_context !== undefined ? { page_context } : {}),
+      ...(locale !== undefined ? { locale } : {}),
+      ...(query_only !== undefined ? { query_only } : {}),
+      ...(project_id !== undefined ? { project_id } : {}),
+      ...(project_title !== undefined ? { project_title } : {}),
+      beforeEffect: typeof beforeEffect === "function" ? wrap(() => beforeEffect.call(control)) : beforeEffect,
+      ...(typeof assert_authority_current === "function"
+        ? { assert_authority_current: wrap(() => assert_authority_current.call(control)) }
+        : assert_authority_current !== undefined ? { assert_authority_current } : {}),
+      ...(typeof assert_memory_sources_current === "function"
+        ? { assert_memory_sources_current: wrap(sources => assert_memory_sources_current.call(control, sources)) }
+        : assert_memory_sources_current !== undefined ? { assert_memory_sources_current } : {}),
+      ...(typeof retainBackgroundAuthority === "function"
+        ? {
+          retainBackgroundAuthority: wrap(() => {
+            const retained = retainBackgroundAuthority.call(control);
+            if (typeof retained !== "function") return retained;
+            const { assertCurrent, signal: retainedSignal, dispose } = retained;
+            const guardedRetainedSignal = retainedSignal !== undefined ? bridgeSignal(retainedSignal) : undefined;
+            return Object.assign(wrap(() => retained()), {
+              assertCurrent: typeof assertCurrent === "function" ? wrap(() => assertCurrent.call(retained)) : assertCurrent,
+              ...(guardedRetainedSignal !== undefined ? { signal: guardedRetainedSignal } : {}),
+              ...(typeof dispose === "function" ? { dispose: wrap(() => dispose.call(retained)) } : dispose !== undefined ? { dispose } : {}),
+            });
+          }),
+        }
+        : retainBackgroundAuthority !== undefined ? { retainBackgroundAuthority } : {}),
+    };
+  } catch (error) {
+    noteFailure(error);
+    throw error;
+  }
+}
+
+function guardPluginTransport(
+  transport: ActionInvokeTransport | undefined,
+  noteFailure: (error: unknown) => void,
+): ActionInvokeTransport | undefined {
+  if (!transport || typeof transport !== "object") return transport;
+  try {
+    const { on_progress } = transport;
+    if (typeof on_progress !== "function") return transport;
+    return { on_progress: guardCallback(noteFailure, event => on_progress.call(transport, event)) };
+  } catch (error) {
+    noteFailure(error);
+    throw error;
+  }
+}
+
+function vouchControlledInvoke<T>(
+  control: PluginExecutionControl | undefined,
+  transport: ActionInvokeTransport | undefined,
+  run: (control: PluginExecutionControl | undefined, transport: ActionInvokeTransport | undefined) => T,
+): T {
+  const callbackFailures = new WeakSet<object>();
+  const signals: AbortSignal[] = [];
+  const noteFailure = (error: unknown) => { if (error && typeof error === "object") callbackFailures.add(error); };
+  const fromPluginControl = (error: unknown): boolean =>
+    Boolean(error && typeof error === "object" && callbackFailures.has(error))
+    || signals.some(signal => {
+      try { return Boolean(signal.aborted && error === signal.reason); }
+      catch { return true; }
+    });
+  const vouch = (error: unknown): unknown =>
+    error instanceof ActionError && !isPluginRaised(error) && !fromPluginControl(error) ? platformRefusal(error) : error;
+  try {
+    const guardedControl = control !== undefined && control !== null && typeof control === "object" && !isRoutedControl(control)
+      ? guardPluginControl(control, noteFailure, signals)
+      : control;
+    const guardedTransport = guardPluginTransport(transport, noteFailure);
+    const result = run(guardedControl, guardedTransport);
+    return result instanceof Promise ? result.catch((error: unknown) => { throw vouch(error); }) as T : result;
+  } catch (error) {
+    throw vouch(error);
+  }
+}
+
 function vouchActionDirectory(directory: PluginActionDirectory): PluginActionDirectory {
   return Object.freeze<PluginActionDirectory>({
     discover: () => vouchHostRefusal(() => directory.discover()),
     discoverOne: reference => vouchHostRefusal(() => directory.discoverOne(reference)),
     check: (reference, input) => vouchHostRefusal(() => directory.check(reference, input)),
-    invoke: (reference, input, control) => control === undefined || isRoutedControl(control)
-      ? vouchHostRefusal(() => directory.invoke(reference, input, control))
-      : directory.invoke(reference, input, control),
+    invoke: (reference, input, control) => vouchControlledInvoke(control, undefined, guarded => directory.invoke(reference, input, guarded)),
   });
 }
 
 function vouchActionClient(actions: PluginActionClient): PluginActionClient {
-  // Never replace `control` (`routedControls` checks identity) and never vouch plugin-supplied `control` callbacks or delegated plugin errors.
+  // Never replace Host-issued `routedControls` (WeakMap identity); isolate non-routed plugin controls so plugin callback/abort errors stay unvouched while Host refusals remain vouched.
   return Object.freeze<PluginActionClient>({
     availability: actions.availability,
     discover: () => vouchHostRefusal(() => actions.discover()),
     discoverOne: reference => vouchHostRefusal(() => actions.discoverOne(reference)),
     invokeQuery: (reference, input) => vouchHostRefusal(() => actions.invokeQuery(reference, input)),
-    invoke: (definition, input, control, transport) => control === undefined || isRoutedControl(control)
-      ? vouchHostRefusal(() => actions.invoke(definition, input, control, transport))
-      : actions.invoke(definition, input, control, transport),
+    invoke: (definition, input, control, transport) => vouchControlledInvoke(control, transport, (guardedControl, guardedTransport) =>
+      actions.invoke(definition, input, guardedControl, guardedTransport)),
     ...(actions.directory ? { directory: vouchActionDirectory(actions.directory) } : {}),
     ...(actions.dependencies ? { dependencies: vouchActionDirectory(actions.dependencies) } : {}),
   });

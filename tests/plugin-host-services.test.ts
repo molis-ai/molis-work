@@ -13,7 +13,7 @@ import type {
   PluginHostServices,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { MemoryPluginEventsRepository, MemoryPluginWiringRepository, PluginEventBus, PluginInputGraph, PluginRuntime, PluginSupervisor, portArtifactId } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -39,7 +39,7 @@ function demoAction(capability_id: string): ActionDefinition<{ value: string }, 
 const CAPABILITY = demoAction("demo.read.v1");
 const FORBIDDEN = demoAction("demo.secret.v1");
 
-function view(pluginId: string): UiContribution {
+function view(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -47,7 +47,6 @@ function view(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 

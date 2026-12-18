@@ -40,6 +40,7 @@ export function subtaskDraft(store: UiPageDrafts, target: string) {
       if (!signal.aborted && writing === serial) remember(saved);
       return saved.text;
     },
+    serializesWrites: true,
     write: text => update(saved => text === saved.text ? saved : { ...saved, text, revision: saved.revision + 1 }, remember),
     // The original request settles only its own draft revision, including after this composer has been replaced.
     sent: async () => {},

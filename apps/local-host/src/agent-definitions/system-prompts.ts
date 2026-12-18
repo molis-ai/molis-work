@@ -49,6 +49,9 @@ export const SKILL_TRIAL_JUDGE = definePlatformPrompt({
   body: promptBody("skills.trial-judge"),
 });
 
+/** The evaluation's judge: one delivered text against its points. Fixed, so a score moves only with the work or with this body's hash. */
+export const EVALUATION_JUDGE = internalPrompt("system:evaluation", "evaluation.judge", promptBody("evaluation.judge"));
+
 /** 「告诉助理怎么改」 while a Skill is written: one sentence changes the form's fields. It only proposes; the person saves. */
 export const SKILL_REVISE = definePlatformPrompt({
   owner_id: "system:skills", prompt_id: "skills.revise", kind: "instruction", class: "editable", reply_language: "follow",

@@ -18,7 +18,6 @@ import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-wor
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -363,8 +362,7 @@ test("MEM-V0-A4-L Session observations are precise, sticky across ABA/failure, a
 test("MEM-V0-A4-L nonempty task memory stays current after start returns and the actual tool requests another dispatch", { timeout: 40_000 }, async t => {
   const seen: Request[] = [];
   const f = await codingProductHost(t, request => {
-    const given = request as Request, review = endingReviewAnswer(given, () => []);
-    if (review !== undefined) return cogniaScriptedResponse(undefined, review);
+    const given = request as Request;
     const selection = memorySelectionAnswer(given);
     if (selection) return cogniaScriptedResponse({ name: "submit_answer", input: selection });
     seen.push(given);

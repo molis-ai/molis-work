@@ -1,6 +1,6 @@
 import { pagesPrompts } from "./prompts.js";
 import { PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS } from "./actions.js";
-import { localizeManifestActions, localizeManifestPermissions } from "@molis-ai/molis-work-plugin-sdk";
+import { localizeManifestActions, localizeManifestPermissions, skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { pagesContentActions } from "./content-actions.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -28,9 +28,9 @@ export const pagesManifest: PluginManifest = {
   summary: "Write documents and export them to Markdown or PDF.", summary_text: { key: "pages.directory.summary" },
   market: { category: "write" },
   // Offered to other Agents for business work; bodies in ./skills.ts.
-  methods: pagesSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools] })),
+  methods: pagesSkills.map(({ body: _body, ...declared }) => ({ ...declared, tools: [...declared.tools], body: skillBodyPath(declared.skill_id) })),
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Declaration order is match order: the fixed paths come before the ones that take a document id.
   databases: { partition: PAGES_DATABASE },
   routes: [

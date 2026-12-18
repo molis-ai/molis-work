@@ -160,7 +160,6 @@
     "goals.error.management-required": "この端末の管理画面で目標ライブラリを設定してください。",
     "goals.error.goal-view": "現在の目標、アーカイブ済みの目標、ゴミ箱の目標から選んでください。",
     "goals.error.progress-view": "進捗を確認できるのは、現在の目標とアーカイブ済みの目標だけです。",
-    "goals.error.progress-missing": "この目標の進捗が見つかりません。",
     "goals.error.goal-unavailable": "この目標はアーカイブ済みか、すでに削除されています。",
     "goals.error.priority-invalid": "優先度は 0 から 100 までの数値で入力してください。",
     "goals.error.status-invalid": "この作業状態は使えません。別の状態を選んでください。",

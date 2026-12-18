@@ -11,6 +11,7 @@ export interface GoalsProposalView {
 }
 export interface GoalsProposalUiPrimitives extends GoalsDecisionPresentationPrimitives {
   icon(name: "tree" | "chevron-down" | "blocked" | "check"): string;
+  proposalReviewVersion(proposalId: string): string;
   renderList(values: string[], empty: string): string;
 }
 

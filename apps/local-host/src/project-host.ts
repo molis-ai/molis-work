@@ -69,7 +69,8 @@ import { pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 import { pluginInstallProviderFor } from "./plugin-install-composition.js";
 import { appearanceForHome, closeHomeAppearance } from "./ui-locale-memory.js";
 import { closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
-import { closeHomeEvaluation, evaluationEnabled, evaluationForHome } from "./evaluation-host.js";
+import { closeHomeEvaluation, evaluationEnabled, evaluationForHome } from "./evaluation/host.js";
+import { openConfiguredModels } from "./configured-models.js";
 import type { HostCompleteText } from "./host-complete-text.js";
 import { SystemFunctionsActions } from "./judgment-rules-actions.js";
 import type { DeclaredSceneRule } from "@molis-ai/molis-work-module-judgment-rules";
@@ -166,6 +167,8 @@ export interface MolisWorkLocalHostOptions {
    * scripts pass `true`. Without it a deleted project's evaluation rows still go with the Home's observation block.
    */
   evaluation?: boolean;
+  /** An evaluation room's alone: the platform actions whose answers a question holds (`LocalHostOptions.recordedAnswer`). */
+  recordedAnswer?: LocalHostOptions<MolisWorkProjectRuntime>["recordedAnswer"];
   /**
    * While this Host never binds a catalog, every plugin the app ships counts as a member of its partitions. Only for a Host whose Home
    * never has a catalog, so nothing there was ever switched off and C-09 is not at stake: a test's, the one that seeds a demo project in a
@@ -249,6 +252,7 @@ export class MolisWorkLocalHost {
   /** Calls under way through any runner `configurePersonalPlanning` handed out; the Home is released only after they end. */
   private readonly catalogCalls = catalogCallGate();
   private webCatalog?: { home: string; access: ReturnType<typeof createWebCatalogAccess> };
+  private evaluationMounted = false;
   private readonly systemFunctions?: SystemFunctionsActions;
   private readonly recommendations?: AutomationRecommender;
   private agents?: { home: string; service: AgentHostComposition };
@@ -298,6 +302,7 @@ export class MolisWorkLocalHost {
       assertProjectAvailable: projectId => { if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, projectId); },
       actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
       admitActionProvider: (provider, scenes) => admitProviderRules(options.homeDirectory, provider, scenes),
+      ...(options.recordedAnswer ? { recordedAnswer: options.recordedAnswer } : {}),
       pluginPermits: actionPermission(() => this.permissions?.service),
       inputAuthority: (caller, definition, provider, input) => {
         const document = documentAuthority(caller, definition, provider, input);
@@ -418,7 +423,7 @@ export class MolisWorkLocalHost {
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,
         permissions: async () => (await readyAgentHost(this.plugins))?.workDelegations("prologue") })] : []),
       stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) } : undefined),
-      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), ...(evaluationEnabled(options) ? [evaluationForHome(options.homeDirectory, callerClient).provider()] : []), pluginStudioActionProvider(options.homeDirectory, () => ownerFilesRoot(options.homeDirectory!, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(this), sandbox: () => pluginStudioSandboxFor(options.homeDirectory!) }), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory), options.homeDirectory), pluginInstallProviderFor(options.homeDirectory, this.plugins, options.completeText, options.systemSkillsDirectory, this.permissions!.service), withConnectorsKitReport(connectorAccountActionProvider(options.homeDirectory, (...args) => this.connectorMcp!.remember(...args), this.projectMcp, caller => this.inspectActions(caller, this.host.projects().find(project => project.project_id === caller.project_id)), caller => caller.project_id ? this.actionClient(this.host.projects().find(project => project.project_id === caller.project_id)!) : this.homeActionClient(), { manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, this.shelf, reference => this.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)), (projectId == null ? undefined : this.host.projects().find(project => project.project_id === projectId) ?? null)), projectNames: async () => new Map(this.catalogRunner ? await this.catalogRunner({ homeDirectory: options.homeDirectory }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const)) : []) }, this.permissions?.service), options.homeDirectory, this.plugins)] : []),
+      ...(options.homeDirectory ? [acceptanceProvider(callerClient, this, projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId)), pluginDataActionProvider({ homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) }), appearanceForHome(options.homeDirectory).provider(), pluginStudioActionProvider(options.homeDirectory, () => ownerFilesRoot(options.homeDirectory!, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioAgentFor(this), sandbox: () => pluginStudioSandboxFor(options.homeDirectory!) }), skillCatalogProviderFor(options.homeDirectory, this.plugins, options.systemSkillsDirectory, options.completeText), pluginConsentProvider(new HomeConsentLedger(options.homeDirectory), options.homeDirectory), pluginInstallProviderFor(options.homeDirectory, this.plugins, options.completeText, options.systemSkillsDirectory, this.permissions!.service), withConnectorsKitReport(connectorAccountActionProvider(options.homeDirectory, (...args) => this.connectorMcp!.remember(...args), this.projectMcp, caller => this.inspectActions(caller, this.host.projects().find(project => project.project_id === caller.project_id)), caller => caller.project_id ? this.actionClient(this.host.projects().find(project => project.project_id === caller.project_id)!) : this.homeActionClient(), { manifest: (installId, pluginId, projectId) => installedPluginManifestFor(installId, pluginId, this.shelf, reference => this.withProject(reference, runtime => installedPluginManifest(runtime.store.db, installId)), (projectId == null ? undefined : this.host.projects().find(project => project.project_id === projectId) ?? null)), projectNames: async () => new Map(this.catalogRunner ? await this.catalogRunner({ homeDirectory: options.homeDirectory }, catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const)) : []) }, this.permissions?.service), options.homeDirectory, this.plugins)] : []),
     ];
     if (home) platform.push(hostBlueprints(home, this, () => this.catalogRunner, callerClient,
       async () => (await readyAgentHost(this.plugins))?.descriptors() ?? []));
@@ -427,6 +432,7 @@ export class MolisWorkLocalHost {
     this.projectCatalogActions = registerHostPlatformProviders(this.host, platform, catalogOwner, () => this.prepareHomeActions(), this.callReports,
       [...workspaceProviders, ...(this.recommendations ? [automationRecommendationProvider()] : [])],
       (caller, enabled) => this.recordEnabledConsent(caller, enabled));
+    if (evaluationEnabled(options)) this.mountEvaluation();
     if (options.homeDirectory) {
       // Remote MCP servers connected in 服务连接: what each last offered is back in the directory at start.
       this.connectorMcp = createConnectorMcpDirectory({ localHost: this, homeDirectory: options.homeDirectory, permissions: this.permissions?.service });
@@ -959,12 +965,12 @@ export class MolisWorkLocalHost {
   close(): Promise<void> {
     return closeHomeStorageLifetime(this, this.closing, [
         ["joined-scene-rules", () => this.stopJoinedRuleRefresh?.()],
-        ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
+        ["shell-events", () => this.stopShellEvents?.()], ["page-drafts", () => this.draftReferences.close()], ["evaluation", () => closeHomeEvaluation(this.personalPlanningHome)], ["search", () => this.search?.close()], ["placement", () => this.placement?.close()],
         ["projects", async () => {
           if (!this.host) return;
           await this.host.close();
         }], ["partition-plugins", () => existingPartitionPluginHost(this.options.homeDirectory)?.close()], ["functions", () => this.systemFunctions?.dispose()],
-        ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.personalPlanningHome)], ["evaluation", () => closeHomeEvaluation(this.personalPlanningHome)], ["assistant", () => this.assistantStore?.close()],
+        ["agents", () => this.agents?.service.dispose()], ["shelf", () => this.shelf?.close()], ["studio-sandbox", async () => { if (this.options.homeDirectory) await closePluginStudioSandbox(this.options.homeDirectory); }], ["extension-host", async () => { if (this.options.homeDirectory) await closeHomeExtensionHost(this.options.homeDirectory); }], ["permissions", () => this.permissions?.close()], ["observation", () => this.observation?.close()], ["sessions", () => this.sessions?.close()], ["appearance", () => closeHomeAppearance(this.personalPlanningHome)], ["assistant", () => this.assistantStore?.close()],
     ], async () => { await Promise.all([this.catalogCalls.close(), this.webCatalog?.access.close()]); }, [["connectors", () => closeConnectorResources(this.options.homeDirectory, this.connectorMcp)],
       ["home-side", () => releaseHomeSide(this)]]);
   }
@@ -979,6 +985,23 @@ export class MolisWorkLocalHost {
 
   projects(): LocalHostStatus["projects"] {
     return this.host.projects();
+  }
+
+  /**
+   * Mounts the evaluation, once: at the start for a Host made with it, otherwise when the person first opens its page (BLIND-26). Until then the
+   * Home's directory has no `evaluation.*` action and nothing of it runs.
+   */
+  mountEvaluation(): void {
+    const home = this.options.homeDirectory;
+    if (!home || this.evaluationMounted) return;
+    this.evaluationMounted = true;
+    const owner = evaluationForHome(home, { clientFor: caller => callerOwnClient(this, caller), person: signal => this.localPersonContext(undefined, signal), completion: this.options.completeText,
+      withModels: async read => {
+        if (this.catalogRunner) return this.catalogRunner({ homeDirectory: home }, catalog => read(catalog.models));
+        const opened = openConfiguredModels(home);
+        try { return read(opened?.store); } finally { opened?.storage.close(); }
+      } });
+    this.host.actionRegistry().registerProvider(owner.provider());
   }
 
   /** Synchronous count of active plugin background executions and command-kept jobs across open projects. */

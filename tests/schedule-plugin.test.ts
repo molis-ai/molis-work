@@ -201,7 +201,7 @@ test("读一条定时任务：先说每天几点跑、是否已停用，再是�
     repeat: "daily", run_at: null, subject: null,
     notify_important: true, enabled: false, unread: false, job_id: null, last_run_at: null, last_error: null,
     created_at: "2026-09-29T00:00:00.000Z", updated_at: "2026-09-29T00:00:00.000Z", turns: [], clock_label: "09:00", next_due_at: null };
-  const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: () => [task], pageTasks: unused, getTask: unused,
+  const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: unused, pageTasks: unused, getTask: id => id === task.task_id ? task : null,
     createTask: unused, updateTask: unused, deleteTask: unused, setTaskEnabled: unused, openTask: unused });
   const read = handlers.find(row => row.capability_id === "schedule.subject.read");
   assert.ok(read);

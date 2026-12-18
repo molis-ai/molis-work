@@ -25,9 +25,7 @@ interface Entry {
   readonly project: LocalHostProjectReference;
   readonly vote?: ProtectedReviewEntry["vote"];
 }
-const door = webEntryDoor<Entry>("project:approvals", () => {
-  throw new ActionError("actions.forbidden", "Project approval requires a protected entry", { text_key: "workbench.agent-review.entry-refused" });
-});
+const door = webEntryDoor<Entry>("project:approvals");
 
 /** Resolve the person's authority once in the project that owns the review. */
 export function projectReviewPerson({ host, project }: Entry, signal: AbortSignal | undefined, assertCurrent: () => void) {

@@ -10,11 +10,10 @@ import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
 import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, WEB_LOCALES, webLanguage } from "./web-locale.js";
 
-// Centralized Host error localization & sanitization edge (single source: `apps/workbench/resources/locales/*.json`).
-// Layer 1 maps structured ActionError code / kind / HTTP status to `common.error.*`.
-// Layer 2 detects technical/raw/opposite-language leaks (Prologue codes, SYNC_*, AJV pointers,
-// raw driver/network/OS paths, horizontal/account English messages in zh/ja, Chinese in en/ja)
-// and replaces them cleanly while preserving `code`, `details`, and `call_id` / `diagnostic_id`.
+// Centralized Host error localization edge (single source: `apps/workbench/resources/locales/*.json`).
+// Resolves owned `text_key` (or plugin dictionary words for a plugin's own refusal), sync/model reasons,
+// then structured code / kind / HTTP status to `common.error.*`; never forwards raw `Error.message`,
+// while preserving `code`, `details`, `recovery`, and `call_id` / `diagnostic_id`.
 
 const COMMON_ERROR_KEYS = [
   "common.error.invalid",
@@ -200,9 +199,16 @@ export function readWorkbenchText(key: string, localeOverride?: string | null, a
   return readWorkbenchRef({ owner: workbenchPlatformText.owner, key, ...(args?.length ? { args } : {}) }, localeOverride);
 }
 
+const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
+const MODEL_SETTINGS_PAGE = "workbench.settings-sections.models";
+
 /** A saved Host message already binds its owner and arguments. Render it with the same locale selection and cached packs. */
 export function readWorkbenchRef(ref: Extract<OwnedTextRef, { key: string }>, localeOverride?: string | null): string {
   const locale = resolveWorkbenchLocale(localeOverride ?? activeLocale() ?? pageLocale() ?? DEFAULT_WEB_LOCALE);
+  // Resolve the model settings page name at exit time in the viewer's locale rather than baking it at raise time (Decision 97).
+  if (ref.key === TEXT_MODEL_MISSING_FOR && !ref.args?.some(arg => arg.name === "page")) {
+    ref = { ...ref, args: [...(ref.args ?? []), ...textArgs({ page: readWorkbenchText(MODEL_SETTINGS_PAGE, locale) })] };
+  }
   if (hasHostUiText()) return say.text(ref, { locale });
   return fallbackReaderFor(locale).text(ref);
 }
@@ -357,14 +363,6 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
 }
 
 
-/**
- * A machine gateway's `{ error, code?, ... }` body (`R-07`): the same words a page reads, with its code; a message, a path or a stack
- * trace never leaves. A plugin's own words reach a gateway through `gatewayActionErrorResponse`.
- */
-export function sanitizeGatewayErrorBody(status: number, value: unknown, localeOverride?: string | null): unknown {
-  return localizeWebErrorBody(status, value, localeOverride);
-}
-
 function workbenchHasKey(key: string): boolean {
   const messages = workbenchPlatformText.pack(workbenchPlatformText.default)?.messages;
   return Boolean(messages && Object.hasOwn(messages, key));
@@ -422,6 +420,8 @@ export function resolveActionErrorText(error: unknown, localeOverride?: string |
   if (typeof candidate.text_key !== "string" || !candidate.text_key.trim()) return null;
   const activation = refusingActivation(error);
   if (activation) return pluginRefusalWords(candidate, pluginTextReader(activation), localeOverride);
+  // A plugin-raised error without a recorded activation may still name only shared refusal words, never arbitrary `workbench.*` keys.
+  if (isPluginRaised(error)) return sharedRefusalWords(candidate, localeOverride);
   const key = candidate.text_key.trim();
   if (!workbenchHasKey(key)) return null;
   return readWorkbenchText(key, localeOverride, actionErrorTextArgs(candidate.text_args));
@@ -455,17 +455,18 @@ export function gatewayActionErrorResponse(
 ): { status: number; body: ActionErrorBody } {
   // A plugin's own failure never reads a sentence only the platform says; the Host's own, passed on by a plugin's action, still does.
   const response = actionErrorResponse(error), activation = refusingActivation(error), owned = isPluginRaised(error);
+  const { platform_ref: _ref, ...cleanBody } = response.body;
   if (!owned) {
-    const modelFailure = pluginModelFailure(response.body, locale);
-    if (modelFailure !== null) return { status: response.status, body: { ...stripTextKey(response.body), ...modelFailure } };
+    const modelFailure = pluginModelFailure(cleanBody, locale);
+    if (modelFailure !== null) return { status: response.status, body: { ...stripTextKey(cleanBody), ...modelFailure } };
   }
-  const key = response.body.text_key;
+  const key = cleanBody.text_key;
   const mayName = activation !== undefined || typeof key !== "string"
     || (options && "pluginTextPrefix" in options ? isSharedRefusalTextKey(key) : workbenchHasKey(key.trim()));
   const own = mayName ? resolveActionErrorText(error, locale) : null;
-  if (own !== null) return { status: response.status, body: { ...response.body, error: own } };
+  if (own !== null) return { status: response.status, body: { ...cleanBody, error: own } };
   // No words of its own that this caller may read: the key goes, and the words are its code's (never the message).
-  const body = typeof key === "string" ? stripTextKey(response.body) : response.body;
+  const body = typeof key === "string" ? stripTextKey(cleanBody) : cleanBody;
   const { keyed: _keyed, ...words } = bodyWords(body as unknown as Record<string, unknown>, response.status, locale, undefined, owned);
   return { status: response.status, body: { ...body, ...words } };
 }
@@ -484,12 +485,18 @@ function webRefusalWords(error: unknown, { status, body }: ReturnType<typeof act
 /** Build a localized, sanitized `{ status, body }` from any thrown failure, preserving `code` and `details`. */
 export function localizeActionErrorResponse(error: unknown, localeOverride?: string | null): { status: number; body: ActionErrorBody } {
   const response = actionErrorResponse(error);
-  const words = webRefusalWords(error, response, localeOverride);
+  const { platform_ref: _ref, ...cleanBody } = response.body;
+  const owned = isPluginRaised(error);
+  const words = webRefusalWords(error, { status: response.status, body: cleanBody }, localeOverride);
   if (words !== null) {
-    const recovery = (isPluginRaised(error) ? undefined : pluginModelFailure(response.body)?.recovery) ?? response.body.recovery;
-    return { status: response.status, body: { ...response.body, error: words, ...(recovery ? { recovery } : {}) } };
+    // If a plugin-raised error carried a platform key that `resolveActionErrorText` rejected, strip it so it never rides along in `body.text_key`.
+    const foreignPlatformKey = owned && typeof cleanBody.text_key === "string" && isPlatformTextKey(cleanBody.text_key)
+      && resolveActionErrorText(error, localeOverride) === null;
+    const body = foreignPlatformKey ? stripTextKey(cleanBody) : cleanBody;
+    const recovery = (owned ? undefined : pluginModelFailure(body)?.recovery) ?? body.recovery;
+    return { status: response.status, body: { ...body, error: words, ...(recovery ? { recovery } : {}) } };
   }
-  const localized = localizeWebErrorBody(response.status, response.body, localeOverride) as ActionErrorBody;
+  const localized = localizeWebErrorBody(response.status, cleanBody, localeOverride) as ActionErrorBody;
   return { status: response.status, body: localized };
 }
 
@@ -509,13 +516,4 @@ export function localizeWebErrorMessage(
   if (words !== null) return words;
   if (response.body.code === "actions.execution_failed" && !response.body.text_key) return readErrorWord(fallbackKey, locale);
   return bodyWords(response.body as unknown as Record<string, unknown>, response.status, locale).error;
-}
-
-/**
- * Sanitize an error message before storing/showing it in an assistant notice `{ label, original }`.
- * Keeps clean domain messages in the active locale; replaces technical leaks or opposite-language
- * strings with a warm localized sentence.
- */
-export function sanitizeErrorForNotice(error: unknown, fallbackKey: CommonErrorKey = "common.error.internal"): string {
-  return localizeWebErrorMessage(error, fallbackKey);
 }

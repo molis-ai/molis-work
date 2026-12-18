@@ -8,9 +8,9 @@
 
 **构建登记。** 每个内置插件包在 `src/registration.ts` 导出 `registration`，由包的 `./registration` 暴露。每项登记包含 `manifest`、`create`、`package_name` 和 `factory_export`。工厂从 `src/plugin.ts` 导出。一个包提供多个插件时，按顺序导出登记数组，构建把每项的 Manifest 传给工厂。各插件有各自的语言文件时，登记项用 `readLocale` 读取，见[服务插件目录](../../plugins/official-integrations/catalog/src/registration.ts)。
 
-`scripts/build-builtin-plugins.mjs` 从工作区插件包读取登记，为每个 UUID 写入隔离入口和静态资料。宿主的 [plugin-registry.ts](../../apps/local-host/src/plugin-registry.ts) 读取 `dist/builtin-plugins/catalog.json`，检查重复 UUID、平台保留标识和指向构建外插件的 `enable_with` 依赖。读取目录无需执行插件代码。
+`scripts/build-builtin-plugins.mjs` 从工作区插件包读取登记，把每个插件打成和外装相同的标准代码包（`manifest.json`、`index.mjs`、可选的 `client.mjs`、语言文件、提示词与方法正文、图标），用宿主自己的包检查核过，按包摘要展开在 `dist/preinstalled-plugins/<plugin_uuid>/<包摘要>/`，并写一份预装清单 `preinstalled.json`。所以内置插件的 Manifest 和外装包一样：入口写 `./index.mjs`，方法与技能写明正文路径（`skillBodyPath`）。宿主的 [plugin-registry.ts](../../apps/local-host/src/plugin-registry.ts) 读取预装清单，检查重复 UUID、平台保留标识和指向构建外插件的 `enable_with` 依赖。读取清单无需打开包，也不执行插件代码。
 
-**工作台页面。** `plugins/native` 下的包在 `package.json` 的 `molis-work` 块声明 `"registration": "./registration"`，在登记文件同时导出 `workbench: PluginWorkbenchRegistration`，提供界面贡献、帧内样式和页面客户端。`workbench.order` 只控制资源顺序。运行 `node scripts/generate-plugin-registry.mjs` 生成工作台和宿主的页面插件登记及依赖，再运行 `pnpm install`。`pnpm health:check` 检查生成结果。主区由宿主根据 Manifest 的 `views` 和 `stage_data` 渲染，工作台读取宿主提供的 `shown_plugins`，详见[宿主接入](../../skills/molis-plugin-dev/host.md)。
+**工作台页面。** `plugins/native` 下的包在 `package.json` 的 `molis-work` 块声明 `"registration": "./registration"`，在登记文件同时导出 [`workbench: PluginWorkbenchRegistration`](../../packages/contracts/src/platform/plugin-registration.ts)。`contributions` 和 `start()` 的 `views` 共用页面声明。按需提供帧内 `stylesheet`，用 `clientFactory: new URL("./client.mjs", import.meta.url)` 指向打包后的页面模块，见 [Feed 登记](../../plugins/native/feed/src/registration.ts)。`workbench.order` 只控制资源顺序。运行 `node scripts/generate-plugin-registry.mjs` 生成工作台和宿主的页面插件登记及依赖，再运行 `pnpm install`。`pnpm health:check` 检查生成结果。工作台用宿主提供的 `shown_plugins` 组织导航，插件在自己的隔离框中绘制页面，详见[宿主接入](../../skills/molis-plugin-dev/host.md)。
 
 平台合同变了（Manifest 字段、actions / action_scenes、MCP、事件、Slot、plugin-stage、来源和服务声明），同一任务内更新该 Skill 与本页，不要只改代码。
 
@@ -26,9 +26,9 @@
 
 ## 一套标准：官方插件与生成插件
 
-创作台细化时从任务的 `iconNames` 选择 `design.icon`，写入安装包清单的 stage 视图。生成插件的提交部件通过 `connectionNeed` 请求第 13 批的原处连接卡。
+创作台把 `src/index.ts` 和可选的 `src/client.ts` 分别打包成 `index.mjs` 和 `client.mjs`。视图图标在 `ui.views[].icon` 声明。页面提交时需要连接账号，用 `host.connectionNeed` 请求原处连接卡。
 
-`skills/molis-plugin-dev` 是做插件的唯一标准：手写插件按它交付，插件创作台（Coding Agent）读同一份 Skill 写标准插件代码。这里不再维护第二份章节清单。分批推出的新合同在首次可用时同步作者章节及 SDK 用例。设计中的分区、总览、依赖和推送能力按[统一分区的交付分工](../../specs/unified-partition-plugins/spec.md#author-delivery)逐批接入。
+手写和生成插件都按 `skills/molis-plugin-dev` 交付。助理按需读取[随包提供的作者章节](../../plugins/content/plugin-development/skill-sources.json)。创作台用[构建助手提示词](../../horizontal/plugin-studio/prompts/plugin-builder.md)和[高级设置中的开发标准](../../horizontal/plugin-studio/src/settings.ts)指导生成。分批推出的新合同在首次可用时同步作者章节及 SDK 用例。设计中的分区、总览、依赖和推送能力按[统一分区的交付分工](../../specs/unified-partition-plugins/spec.md#author-delivery)逐批接入。
 
 - 创建、调试、打包和独立测试见[作者指南](../../skills/molis-plugin-dev/authoring.md)。
 - 先看人要完成的任务，再按[场景](../design/DESIGN.md#composition)选择部件。插件视图可以为业务设计专用布局。[插件视图指南](../../skills/molis-plugin-dev/ui.md)说明宿主合同与常见接法。
@@ -41,11 +41,13 @@
 - 联网读资料（`materials:fetch`）：本人同意后可按 `C-04` 边界读取公开 HTTPS 网页（不列域名范围）；插件如需收窄单次读取可自行传 `allowedDomains`。本机代理使用 fake-IP 模式时，带名单读取放行 `198.18.0.0/15`。
 - 定时提醒（`services.due` / `reminders.*`）与定时执行（`schedules.*`）经公共目录与 Schedule 服务按分区隔离执行；外部结果不明时保留 `unknown` 状态、不自动重放，由本人核销处理。
 
-改这些章节会直接改变插件创作台的行为：改完用一次真实生成验证。
+创作台的 `plugin_builder.sandbox.preview` 返回预览地址、动作和贡献 ID 等信息。[沙箱中的页面](../../horizontal/plugin-studio/src/sandbox-preview-html.ts)可用 `host.root`、`host.invokeAction` 和简化的 `host.onRefresh`，目前没有 `host.view`、`host.mount` 和 `host.scope`。依赖首屏查询、授权和挂载生命周期的路径要在隔离 Home 中安装后验证。
+
+改作者章节后，可用[随包技能测试](../../tests/system-skill-packs.test.ts)离线核对助理读到的正文。改创作台输入后，用一次真实生成验证。
 
 ## 创建和运行
 
-这条路径用于开发者运行自己信任的源码，完成第一次真实的插件结果；不是官方市场安装，也不是不可信代码沙箱。本例用 `--source local-results` 给模板加一个本地服务和轮询来源。试跑时它产生一个个人 Artifact 版本、读回该版本、保存私人计数，并返回 UI HTML。
+这条路径只用于运行自己信任的源码，不能用来隔离不可信代码。本例用 `--source local-results` 给模板加一个本地服务和轮询来源。试跑时它产生一个个人 Artifact 版本、读回该版本、保存私人计数，并列出已登记的页面表面。
 
 先构建仓库：根目录的 `pnpm build` 包含 Plugin SDK、Contracts、Plugin Runtime、Plugin CLI 与 Local Host；工具链版本见仓库根的 `AGENTS.md`，安装与构建命令见 [CLI 与开发](../cli-and-development.md)。
 
@@ -64,9 +66,9 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 `node dist/cli/main.js` 就是 Molis Work 本体的命令 `molis-work`，contracts、SDK 两个包里没有它。装过 Home 的（见[安装](../installation.md)）也可以写 `~/.molis-work/bin/molis-work plugin …`，参数一样。安装 npm 产品包的项目可用 `npx --no-install molis-work` 调同一个入口。仓库里的独立工具 `molis-work-plugin`（`tooling/plugin-cli`）能 `create`、`pack`，但今天装不到仓库外面（[BL-plugin-cli-standalone-install](../../specs/backlog/BL-plugin-cli-standalone-install.md)），也没有 Host：`dev`、`install` 在它上面报 `plugin.host_required`，要换成 `molis-work plugin …`。插件代码跑在 `molis-work` 的进程里，Node 版本跟它走（24.15.x，仓库的 `.nvmrc`）。
 
-`dev` 会在开发状态目录安装并启动插件，按清单授予权限，对声明的第一个来源做健康检查和一次轮询，最后卸载实例并撤销授权。JSON 输出包含健康状态、轮询结果、各个成果版本、核对的语言 `locale`、运行中登记的页面 `pages` 和最终安装记录。页面按贡献 ID 和表面 ID 列出。退出码 0 表示健康检查和轮询成功。
+`dev` 会在开发状态目录安装并启动插件，按清单授予权限，有来源时在未绑定账号的情况下对首个来源做健康检查和一次轮询，最后卸载实例并撤销授权。JSON 输出包含健康状态、轮询结果、各个成果版本、核对的语言 `locale`、运行中登记的页面 `pages` 和最终安装记录。`pages` 每项为 `{ contribution_id, surface }`。命令不启动浏览器，也不运行页面代码。退出码 0 表示健康检查和轮询成功。
 
-要试用页面，先把生成的项目打包装入隔离 Home。打开工作台中的插件，浏览器加载 `client.mjs`，默认导出从 `host.view.initial.data` 读取真实结果并在 `host.root` 展示。切换语言后重开，检查复数、列表和原文。开发命令不启动浏览器，也不运行页面代码。
+要试用页面，把生成的项目打包，安装到隔离 Home。安装实例有自己的状态。打开工作台中的插件，确认 `client.mjs` 从 `host.view.initial.data` 读取本次安装的查询结果，在 `host.root` 展示。切换语言后重开，检查复数、列表和原文。
 
 不写 `--state` 时每次用一个新的临时状态目录；写了同一个 `--state` 目录再跑，新进程会从开发数据库恢复私人计数并生成下一版本，已产生的 Artifact 保留。缺少显式源码执行选项不会执行插件。开发代码可以访问进程和文件系统，Host grant 只限制提供给插件的 API，不能阻止任意 JS 自行执行其他操作。
 
@@ -103,14 +105,24 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 **Refresh advisories.** The SDK’s `manifestAdvisories` inspects the JSON as authored, including topics skipped by the runtime reader. Author validation, packing and Studio builds can report the same field-level notes. Package code is inspected as text when available. These notes are informational throughout development, preview and installation. [Manifest blocks and refresh](../../skills/molis-plugin-dev/elements.md)
 
+## 问题卡、操作卡和下一步
+
+子任务会话调用 `createSubtaskQuestions` 时，在浏览器端提供 `render(question)`。把原问题和 `services.interaction.question(question)` 生成的 `view` 一起交给 `remember`，挂载时用 `renderInteractionQuestion(question.view)` 绘制。草稿与提交仍绑定到原任务、运行轮次和问题版本。
+
+在 `ui.style_features` 中声明 `interaction`。插件动作需要补充信息时返回 `InteractionRequestResult`。页面路由给 `interaction.view` 加上本次请求语言的字段说明。浏览器用 `@molis-ai/molis-work-plugin-sdk/ui` 的 `renderInteractionQuestion(view)` 绘制，再用 `host.interaction(card, { onSubmit })` 绑定并读取答案。保留 `interaction_id`，拒绝后的 `details.errors` 按字段显示。替换或关闭卡片时销毁原绑定。
+
+插件自己管理一轮工作时，`services.interaction.question(question)`、`.card(actionCardView(card))` 和 `.nextSteps(input)` 只根据调用方给的值准备展示数据。三者都不读写记录，也不授权执行。把结果随页面数据传到框里。操作卡用 `renderInteractionOperation(view)`。下一步在有条目时用 `renderInteractionNextSteps(row.steps, row.label, { max: row.steps.length })`。每个操作仍需通过原动作校验权限和版本。参考 [Form 追问](../../plugins/native/form/src/browser/draft.ts) 和 [Coding 轮次](../../plugins/native/coding/src/interaction-data.ts)。
+
 <a id="workbench-directory"></a>
 ## 主页面和可选目录
+
+在 `ui.contributions` 列出贡献 ID，用 `ui.views[].contribution_id` 引用，默认是 `<plugin_uuid>.<view_id>`。多个视图可以共用一项贡献。[插件入口](../../examples/plugin-sample/index.mjs)在 `start()` 的 `views` 中为每项贡献返回一份 `{ descriptor }`，由宿主填入 `plugin_id`。主页面用 `kind: "primary-page"`。表面的 `format: "declarative-html"` 描述挂载格式，首屏和后续更新都由[页面客户端](../../skills/molis-plugin-dev/ui.md#mount-the-page)在框内生成。
 
 先关掉目录，确认人能在主页面找到内容、打开对象、继续工作。画布、编辑器和列表各用适合自己的布局。列表按需选用 SDK 的 [`renderListDetailStage`、`renderSelectionBar`](../../packages/plugin-sdk/src/ui/list-stage.ts) 和 [`renderDirectoryRow`](../../packages/plugin-sdk/src/ui/directory.ts)。`focus` 和 `split` 是容器的 `mode` 参数。无需声明布局、固定返回键或为切换器预留右上角。
 
 ### 只用列表组件
 
-以文章阅读为例。列表和正文沿用页面自己的渲染结果。这里的两个 HTML 片段由现有渲染器安全生成，标签用当前语言的文案。
+以文章阅读为例。页面在框内生成列表和正文，插入 HTML 前转义外来文字，标签用当前语言的文案。
 
 ```ts
 import { renderListDetailStage } from "@molis-ai/molis-work-plugin-sdk/ui"
@@ -145,7 +157,9 @@ bindDirectoryListHandler(directoryList, () => [
 - 分组名是本人起的就用 `title`，是插件自己的词就用 `title_text`。没有分组含义就只给一组。
 - 写动作按常写 `invalidates`，或用 `services.ui.invalidate` 通知，开着的目录会自己重读。不用轮询，也不另存一份。
 
-集合和对象怎样在主页面里接住，沿用现有的打开入口：
+目录返回的对象如果都在页面上，可以像[便笺样例](../../examples/plugin-sample/client.mjs)一样，用 `ui.record_row` 声明行选择器和对象编号的 `id_dataset`。当同一页还声明了 `ui.search_row`，打开记录标签时先按编号查记录行，找不到时再按同一编号查搜索行。如果对象可能在下一页或筛选范围外，监听根节点的 `molis-work:select-item`，接到目标时调用 `event.preventDefault()` 并按 `detail.itemId` 读取对象。返回列表时保留原有筛选和位置。
+
+页面主动打开集合或对象时，沿用已有的打开入口。
 
 ```ts
 // 打开「草稿」。主页面需要能定位 drafts。
@@ -210,11 +224,13 @@ host.openItem(host.pluginId, article.id, article.title)
 
 - `storage`：字符串 get/set/delete，仅自身安装数据；同空间已启用的插件都拿得到，每次调用问权限服务 `storage:private`（本机写，按同空间默认放行，第 113 批 P3）。支持的 Host 还提供可选 `compareAndSet(key, expected, value)`，原子地按旧值更新；null 表示仅在 key 不存在时创建。冲突返回 false 且不写入。需要此能力的插件须检查方法是否存在，不能用 get/set 模拟；它不是跨 key 事务或团队同步。
 - `artifacts`：同步 publish 个人内容、按 id + version read；Host 按安装实例自动注册到共同动作 Kernel，绑定项目、用户、生产者并检查实时 grant。通过 Artifact type/schema 互通，不要求指定哪个插件生产；这类私有 SDK 动作不导出成普通 MCP 工具。
-- `ui` registers the installation’s declared contributions. Call `services.ui.invalidate(target)` after changes originating outside an action. A successful command emits its declared topics or defaults to `self`. Declare `search` on writes that change an indexed row. Use `result_subject` to identify the object whose read authority the Host should verify. Clients opt in with `host.onRefresh` and reread using the current page grant. A viewless plugin can notify its declared aggregates. A hint with `subjects` omitted covers the whole topic in the publishing partition, including after an object is deleted. [UI lifecycle](UI-PLATFORM.md#原生客户端生命周期)
+- `ui` 管理贡献和刷新。常规页面在 `start` 返回的 `views` 中列出，宿主填写 `plugin_id`。显式调用 `services.ui.register` 和 `unregister` 需要声明并获授 `ui:register`，只能登记清单中的自身贡献。正常安装后，动作以外的变化可用 `services.ui.invalidate(target)` 通知，无需另申请登记权限。[创作台沙箱](../../apps/local-host/src/plugin-studio-sandbox.ts)只在有 `ui:register` 时提供 `services.ui`。
+  - 命令成功后自动通知 `invalidates` 声明的主题，默认是 `self`。写入影响索引时加上 `search`。可用 `result_subject` 指明宿主需核验读取权限的对象。没有页面的插件也能通知声明的聚合视图。
+  - 客户端用 `host.onRefresh` 订阅，按当前页面授权重新读取。省略 `subjects` 表示发布分区内的整个主题，删除对象后也适用。见[客户端生命周期](UI-PLATFORM.md#原生客户端生命周期)。
 
 这些是公开 Contract，不向作者开放 Store、SQL 或其他模块内部路径。缺权限、停用的旧上下文和未声明的类型/界面贡献都会被实际 owner 拒绝。本样例不请求网络、不自动 Team 分享；分享仍是用户明确选择的业务操作。
 
-子任务浮窗使用 [SDK 对话适配](../../packages/plugin-sdk/README.md#子任务浮窗对话)。如果等待入口已经返回完整对话，适配器可直接用该投影绘制首屏和更新。尝试额度由 Agent Host 投影是否可增加，页面沿原命令和精确执行引用提交。
+子任务浮窗使用 [SDK 对话适配](../../packages/plugin-sdk/README.md#子任务浮窗对话)。在 `ui.style_features` 声明 `subtask-conversation`，需要输入栏时再声明 `composer`。浮窗由原页面用 `host.view.openTask(input)` 打开，在自己的框里读取 `host.view.task.input`。如果等待入口已经返回完整对话，适配器可直接用该投影绘制首屏和更新。尝试额度由 Agent Host 投影是否可增加，页面沿原命令和精确执行引用提交。
 
 **物理隔离单测默认入口（决定 85）**：仓库内新增插件与模块单元测试，默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness`（与 `IsolatedHostBoundaryError` / `ISOLATED_HOST_CROSS_PLUGIN_DENIED`），`<5 ms` 在内存中启动、**挂载零个无关内置插件**，支持显式 `stubs` 模拟单个跨边界调用，防「改 A 崩 B」；改到存量插件时按童子军法则顺手将其重型整机单测迁移至 `createIsolatedPluginHarness` 并清重复（详见 [`skills/molis-plugin-dev/authoring.md`](../../skills/molis-plugin-dev/authoring.md) 与 [`packages/test-kit/README.md`](../../packages/test-kit/README.md)）。不要在单插件单测里启动整机 `local-host` + 20 个无关内置插件。
 
@@ -241,7 +257,7 @@ host.openItem(host.pluginId, article.id, article.title)
 | `services.due` + `PluginDefinition.onDue` | 不需要声明权限：只能登记、读取本插件在本分区自己的到期项（`apps/local-host/src/plugin-partition-services.ts` 的 `pluginDueFor`）；不再使用已退役的 `services.scheduler` 与 `background.wakeups` | 通过 `services.due.register({ entry_key, due_at })` 登记到期唤醒、`services.due.list({ cursor, page_size })` 游标分页读取；到点后由宿主冷唤醒该分区内插件并回调 `PluginDefinition.onDue(entries, context)`（内置与外装同链，调用前先查 `context.beforeEffect()`；离线错过不补跑，见 D14 与 [elements.md](../../skills/molis-plugin-dev/elements.md)）。 |
 | `services.installations` | `plugins:read` | 返回当前项目的安装 ID、安装代次、名称、包里写的作者和状态（无插件版本号）。`list()` 排除已卸载记录，`get(id)` 保留其最小状态，供业务主人收尾。 |
 | `services.projects` | `projects:exist`（读：同空间已启用的插件都有这项服务，每次调用问权限服务；本人收回或停用后调用被拒） | `exist(ids)` 只回答你传进来的项目 id 现在还在不在：`{id: boolean}`，每个传入的 id 一条（重复的算一条），不列项目、不返回名字或状态，也不返回你没问的 id。先去重，再按每批至多 200 个只查所问的活跃分区，每个 id 须为不含空字符的非空字符串。宿主读不到项目目录时报错，不会说成「已删除」；权限服务不放行时调用被拒（`plugin.grant_denied`），实例停用后调用没有回答。Home 实例和项目实例都能用；沙箱用 `sdk.projects.exist(ids)`，操作声明 `effects.projects: ["exist"]`。应用包清单只从已校验合同派生这一项权限，仍逐项比对完整清单形状，不接受任意新增权限；安装即授权，安装后就持有它，效果批准与 Runtime 当前 grant 同时满足才回答。用途：你自己存了项目 id 做出处，要知道出处还在不在（Shelf 据此在副本上标「项目已删除」，BL-680，S-96）。 |
-| `services.agents.run` | `agent:run` 与已声明的 role，任务、标题、可选工作区 id 和时限。可用工具的只读角色可选一项本安装的 `report_action` | 复用本 Home 的 Prologue。报告动作须向 Agent 开放，仅限写入本插件数据的项目内 `local_write` 命令，按本轮授权与动作权限派发。处理器可以写自己的私有存储，后续动作调用只读。需要人审或委托的命令，以及拥有进程级文件或网络权限的安装，均不能绑定。返回完整正文、运行引用，以及可选的最后一次成功动作回执 `report`。等待人工交互、超时或失去权限时取消本次运行。须在对应 concurrent command 或保留 job 内使用。 |
+| `services.agents.run` | `agent:run` 与已声明的 role，任务、标题、可选 `goal`（本人的原话，见 `agent.conversation_board`）、工作区 id 和时限。可用工具的只读角色可选一项本安装的 `report_action` | 复用本 Home 的 Prologue。报告动作须向 Agent 开放，仅限写入本插件数据的项目内 `local_write` 命令，按本轮授权与动作权限派发。处理器可以写自己的私有存储，后续动作调用只读。需要人审或委托的命令，以及拥有进程级文件或网络权限的安装，均不能绑定。返回完整正文、运行引用，以及可选的最后一次成功动作回执 `report`。等待人工交互、超时或失去权限时取消本次运行。须在对应 concurrent command 或保留 job 内使用。 |
 | `services.notifications` | `notifications:write`；通知键、标题、摘要、正文与可选目标插件 id | `deliver(transaction, input)` 把通知作为平台自己的队列行与业务记录同笔提交；提交后由平台交给项目里 Manifest 声明了 `notifications.receive` 的插件（现在是 Feed，收进「插件发送的通知」来源并按规则判断，D6-2），没有这样的插件时通知留在队列里、有了再交。提交后在原调用中等待 `receipt.settle()`（等的是这次交付）；重复键是同一条通知（回执的 `notification_id` 相同、`created` 为 false），回滚的回执不能触发交付。插件想**接收**通知：Manifest 写 `notifications: { receive: { capability_id, version } }`，指向自己的一个只给 `workflow` 受众的 command，动作里认调用者是 `PLUGIN_NOTIFICATION_DELIVERY_ACTOR`，别的调用一律拒绝。 |
 | `services.scenes` | `scenes:use`；Manifest 要有自己的 `action_scenes` | 自己声明的消费场景：`usages`、`discoverScenes`、`discoverScenesFor`、`targets`、`bind`、`runScene`，方法名同内核的场景客户端，只是不传调用者。批量只读的 `discoverScenesFor` 要求每条引用带动作 id、版本和提供方，每个输入位置返回一组场景，保留输入顺序与重复项。只在本插件正在执行的动作里用，原调用者与安装权限在调用前后都检查；别人的场景、没声明的场景或版本以 `plugin.scene_not_declared` 拒绝。别的插件登记了同号场景时两份并存，服务自动点名本插件，只到自己的那份。`bind`、`runScene` 不能出自查询动作，`runScene` 要等判断结果，只能出自 `scheduling: "concurrent"` 的动作。内核对函数与场景兼容、受众、权限的检查一条不放宽。 |
 | `services.judgments` | `judgments:read` / `judgments:write`；Manifest 要有自己的 `action_scenes` | 自己声明的消费场景的判断账（Home 的 Functions 库）。`latest(sceneId)` 返回当前项目里**本安装自己记的**、每个对象最新的一条（任何调用里可读；别的插件声明同一场景号也读不到，行随本安装的数据走，卸载不保留数据或丢弃保留的数据时删掉）；`record(input)` 记一条判断，函数键由平台从 `input.function` 推出，对象必须属于当前项目、种类在场景的 `subject_kinds` 里，别人的场景以 `plugin.scene_not_declared` 拒绝。写的条件与 `services.attention` 一致：声明了 `judgments:write` 的并行动作，或自己场景的可写回调（场景的 `permissions` 声明了它，回调先等过 `caller.beforeEffect()`）；取消、撤权、停用之后不写。**判断账不在插件的项目事务里**：`record` 自己提交，先记判断、再写项目库，项目库失败时那一行仍在。采用判断前核对 `scene_provenance` 只挡得住对象已不在、内容变了的行；对象仍在、内容没变时，回滚之后这一行照样被采用，所以不要把 `latest()` 当作自己的行已经落下的证据，以自己的项目库为准。 |
@@ -400,11 +416,15 @@ The person’s project page can collect a full `source_context` from each visibl
 
 ### 全局插件设置的数据
 
-`settings` view 可用 `settings_data: { action }` 声明本 Manifest 自己的只读、面向 `user`、只有一个版本的查询；宿主在个人 Home 按原本地所有者权限调用，结果交给同步 `SettingsPageModel.data`。项目与打开设置的项目仍在固定 `context` 中。需要 Agent 运行时列表的页另声明 `settings_runtimes: true`，结果在 `context.runtimes`；不声明就不查询并给未请求的空集合，查询失败沿原 ActionError/HTTP 错误链呈现，不伪装空列表。这个可选字段只许 `settings` 槽使用且只能为 `true`，不依赖有无 `settings_data`，不增加动作、权限、超时或重试政策。当前只有 Coding 消费列表并显式声明。
+在 `ui.views` 声明 `slot: "settings"`，贡献使用 `kind: "settings-page"`，表面指向 `workbench.settings`。可以只提供设置页。页面打开时，浏览器在它自己的隔离框中加载同一个 `client.mjs`。用 `host.mount?.target_slot_id === "workbench.settings"` 选择设置布局。从 `host.view.initial.settings` 读取项目列表、当前 `project` 和声明需要的运行时。插件在 `host.root` 绘制内容，监听和清理资源的方式与主视图相同。
 
-设置页需要额外地址参数时，在该 view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`。外壳转交地址时只保留默认 `project`/`desktop` 和当前导航声明的参数、片段；query 名为 `[A-Za-z0-9_-]{1,32}`，hash 为 `#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}`，各至多 8 项且不重复。`project`、`desktop`、`settings`、`settingsPath`、`embed` 属于外壳，不能声明；非法声明由 SDK 解析拒绝。`plugin`、`q`、`filter`、`format`、`section` 并非通用设置入口控制名，可由自己的设置页显式声明。
+- `settings_data: { action }` 指向本 Manifest 中面向 `user`、只有一个版本的只读查询。宿主核验当前安装后，以本地所有者权限传入 `{}` 查询。框从 `host.view.initial.data` 取得结果。只声明 `settings_mcp_connections: true` 而没有查询时，项目内的 `data.mcp_connections` 提供可选连接的公开字段。
+- 需要 Agent 运行时列表时声明 `settings_runtimes: true`，从 `settings.runtimes` 读取。未声明则跳过查询，返回空集合。查询失败沿用 ActionError 和 HTTP 错误。
+- 可选的 `settings_overview` 使用 `TextRef` 声明说明、分组、各行的名称与提示，及项目选择文字。未选择项目或项目未启用插件时，浏览器可用 SDK 的 `renderSettingsOverview(settings)` 绘制静态概览。静态概览不运行插件客户端，也不发放页面授权。项目未启用插件时不传项目数据，启用操作由外壳提供。已授权的插件也可以用这个函数展示同一组内容。
 
-全局设置的贡献发现与这两项声明对内置插件和已安装插件同链兑现（宿主从运行中的 Manifest 读设置页，`apps/local-host/src/web-catalog-settings.ts`）。设置页的组织方式见[设计指南](../design/DESIGN.md#surfaces)。
+设置页需要额外地址参数时，在该 view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`。外壳转交地址时只保留默认 `project` 和当前导航声明的参数、片段；query 名为 `[A-Za-z0-9_-]{1,32}`，hash 为 `#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}`，各至多 8 项且不重复。`project`、`settings`、`settingsPath`、`embed` 属于外壳，不能声明；非法声明由 SDK 解析拒绝。`plugin`、`q`、`filter`、`format`、`section` 并非通用设置入口控制名，可由自己的设置页显式声明。
+
+[宿主](../../apps/local-host/src/web-catalog-settings.ts)根据 Manifest 发现设置页。从工作台设置目录进入时默认使用当前项目。从设置页内的链接切换项目时，以链接的 `project` 为准，省略它可回到项目选择。工作台所在项目保持不变。只需通用设置项时可声明 `settings_entries`。工作台在隔离框里展示表单，按声明的项目、安装实例和设置层级提交变更。表单不加载插件脚本或样式，也不发放页面授权。切换设置分区会保留表单的未保存输入，离开工作台前参与草稿检查。移除设置入口时一并释放表单。设置页的组织方式见[设计指南](../design/DESIGN.md#surfaces)。
 
 ### 舞台的数据
 
@@ -412,11 +432,17 @@ The person’s project page can collect a full `source_context` from each visibl
 
 插件用同一份 `…_PLUGIN_ID` 常量填写 `manifest.plugin_uuid`、指向自己的 `open.surface`、搜索和文件来源、工作事件与同步位置。打开另一个插件时，从声明或目标对象取其 UUID。插件样式用自己的类或数据属性选择元素。
 
-打开舞台的视图（`stage` 或首个 `navigator`）可在 `stage_data.action` 指定本 Manifest 唯一、面向 `user` 的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区和目录从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。右栏按各自的入口读取所需内容。
+打开舞台用首个 `stage` 视图，没有时用首个 `navigator`。可在该视图的 `stage_data.action` 指定本 Manifest 中面向 `user`、只有一个版本的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。工作台左侧的目录单独调用插件声明的目录查询。右栏用 `host.invokeAction` 按需读取，设置页用 `settings_data`。
+
+列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
+
+命中页面地址的舞台可在数据中返回 `presentation`，其中 `title` 是页签标题，`open_stage` 指定是否打开其主区，`address_item` 标识地址指向的记录。工作台只采纳当前地址归属方的声明，使用文本显示标题。需要分开记住当前、归档与回收站的目录宽度时，给 `presentation.collection` 传 `current`、`archive` 或 `trash`。
 
 在 `stage_data.context` 中声明 `"creatable_kinds"`、`"artifacts"` 后，页面可从 `host.view.initial.context` 和刷新结果的 `context` 读取当前项目支持的创建类型和关联成果。需要成果时，查询返回 `artifact_subject_id`，用 `renderSubjectArtifacts(context.artifacts)` 在框内展示固定版本。卡片显示正文和来源文字，点标题或查看版本进入工作台中的对应版本，文件预览和下载由成果库提供。每次读取都要有插件当前的成果读取授权，拒绝时 `unavailable` 提供提示。文件原件、存储路径和无关版本不随卡片下发。
 
-列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
+首页的表单起点由动作的 `intake.start.open` 声明。将 `view_id` 指向入口视图，`panel` 指向同一贡献的 `workbench.overlay` 表面。工作台核对动作、视图、表面和安装实例后，通知现有主框。像 [Goals](../../plugins/native/goals/src/browser/factory.ts) 一样在 `host.root` 监听 `molis-work:select-item`，按 `event.detail.panel` 在框内打开并聚焦表单。Esc 收起并恢复焦点，确认提交才发起写入。
+
+需要在任务浮窗中打开本页的另一条记录时，用 `await host.view.openTask({ id })` 传入定位用的字符串。浮窗独立授权，只能打开当前贡献。页面首次挂载时，从 `host.view.task.input` 读取这次定位。用 `host.scope.own(host.view.task.subscribe(show))` 接收复用浮窗时的新定位。在浮窗中调用 `host.view.task.close()` 或按 Esc 关闭。让打开浮窗的控件使用稳定的 `id`，便于关闭后恢复焦点。
 
 从首页打开记录时，工作台核对当前安装和对象读取器返回的 `open.surface`。默认主区会收到 `molis-work:select-item` 的 `detail.itemId`，记录标题用作标签名。指向同一贡献声明的其他主区时，目标框从 `detail.view` 取得记录 ID。页面就绪后再聚焦对应记录。工作台把焦点交给框的那次选择，要等框真正拿到焦点才送到页面（浏览器不让没拿到焦点的隔离框用脚本移动焦点），页面在 `select-item` 里直接 `focus()` 即可；焦点在送到前去了别处，选择照常送到，只是不带焦点。
 
@@ -424,7 +450,11 @@ The person’s project page can collect a full `source_context` from each visibl
 
 用 `stage_data.frame_assets` 声明素材列表的首次查询参数（无参数时写 `{}`，参数名必须在 `input` 或 `read_input` 中）。声明后，其他页面可以在来源页未打开时选择它提供的素材。读操作按 `UiStageProjection` 返回 `frame_assets.items` 与可选的下一页输入 `next_input`。每次使用都向原安装重新读取，来源标识由工作台签发。连接选择器只接受本页最近一次读取中 `connection_slots` 提供的 `slot_id` 与 `record_key` 组合。
 
-用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
+使用 `host.frameAssets.readBlock(target, signal)` 读取跨页引用。对象查询在 `frame_reading` 提供 `body`、`source`、`time`、`empty` 和可选的 `original`（链接与标签）。授权的页面只收到这些展示字段。成果引用按指定的 `version_uuid` 返回译好的类型名称、版号和可见内容。导入文档只在来源为有效的 HTTP(S) 地址时返回 `source_url`。本地路径、原件和私有元数据不会随引用发送。
+
+用 `@molis-ai/molis-work-plugin-sdk/rich-text` 的 `renderFrameReading(block)` 在框内绘制，普通字段按文本展示。富正文只保留 SDK 允许的内容元素与链接。自行展示来源链接时，可用 `@molis-ai/molis-work-plugin-sdk/ui` 的 `safeExternalHref(value)` 取得 HTTP(S) 地址。返回 `null` 时只显示正文。打开链接仍需用户主动操作。
+
+主区用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。传 `input: {}` 可清空这些参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询，绘制前调用 `host.scope.assertCurrent(signal)` 并确认当前选择未改变。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 
 `readData` 请求失败时，框内可读取 `message`、`code`、`status`、`callId`、`recovery`。把错误交给 SDK 的失败提示，用 `stepOf(error)` 核对可用操作。保留已显示的内容，等人选择重试。HTTP 响应正文留在框外。
 
@@ -529,6 +559,8 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 不同位置共用一份对象声明。读取、动作、挂载位和自查方法见[插件对象呈现](../../skills/molis-plugin-dev/ui.md#object-presentation)与 [Plugin SDK](../../packages/plugin-sdk/README.md)。展示方式见[表格与卡片](../design/DESIGN.md#tables-and-cards)。
 
+动作和技能不用另外声明，就能被选进平台拼出来的操作面。什么样的会被选到、怎么写才容易选对，见[操作面上的动作与技能](../../skills/molis-plugin-dev/ui.md#actions-and-skills-on-composed-surfaces)。
+
 ## 系统搜索
 
 插件的内容经共同动作目录进入系统搜索（`search.query`，工作台 ⌘K、助理、工作流与 MCP 共用），插件不写索引、不调用搜索服务：
@@ -628,6 +660,8 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 重新提问只能在工作空闲时开启新的一轮。要是另一轮仍在运行，保留原草稿，等它结束后再试。不能把重新提问当作补充、打断、排队或回答。先按会话、轮次和问题核对原卡已关闭。用 SDK 的 `questionDraftMaterial` 从已保存的卡片生成只读资料，启动时传 `reask: true`、`task: QUESTION_REASK.task`，把资料放在 `text_materials`。宿主选用 `system:agent-host/question.reask`。草稿未提交、未确认，不构成本人输入证明或授权。显示文字从词条读取，不能代替任务。
 
+`agent.conversation_board: { goal_verifier_action }` 让插件自己判断对话目标是否达成。动作用 `defineGoalCheckAction(capability_id, permissions)` 写，处理器按插件保存的内容回答 `met`、`continue`、`park` 或 `stalled`，不看模型怎么说。不声明时，目标的任务都办完就算达成；用不了任务板的角色开不了任务，这时一轮按回复结束，目标留着。目标、每步先问、换新会话接着做、从某一轮分出新对话和旁问都用 `agentConversationActions`，插件不另写循环、也不另存一份状态。做法和限制见 [AI 手册](PROLOGUE-AI.md#conversation-goal)，可运行的例子是 `examples/plugin-sample` 的 `helper.*`。
+
 `agent.work_policies: true` 表示角色和委派角色使用宿主登记的五段可改写工作策略。宿主逐段解析，按完整主人和标识记录使用。插件无需复制它们，声明也不授予任务板或其他工具权限。
 
 ## 能力包：插件在里面怎样出现
@@ -708,7 +742,9 @@ Manifest 顶层不写 `kind`。提供代码入口的插件用代码包，声明�
 | --- | --- |
 | `manifest.json` | 与 `payload.manifest` 逐字段相同的清单 |
 | `index.mjs` | 插件代码：一个自包含的 ES module，默认导出它的 `PluginDefinition`，与自带插件同一写法；只在 ExtensionHost 里运行 |
-| `client.mjs` | 可选：插件页面的脚本，一个自包含的 ES module，载入每个页面的 `srcdoc` iframe |
+| `client.mjs` | 有页面时提供自包含的 ES 模块。可见的授权页面在自己的 `srcdoc` 框内调用默认导出，参数为 `host` |
+
+`plugin pack` 优先打包根目录中的 `index.mjs`、`client.mjs`。某个入口不存在时，分别查找 `src/index.ts`、`src/client.ts`。
 
 动作、库、后台作业、设置与界面都照本手册前面各节在 Manifest 与 `PluginDefinition` 里写，和自带插件一样；安装确认列出 Manifest 的 `permissions`（同意即授予全部），插件要用的密钥只在连接卡片里填（S-57）。
 
@@ -969,9 +1005,7 @@ HTML 与 PDF/文档解析复用 Host 的可终止 worker 生命周期；不能�
 
 Pages 的 prepareImport 是 Host 注入端口：公共 MaterialDocumentReader 负责 UTF 编码、ZIP/DOCX 和容量限制，插件的 preparePagesImport 只将公共正文转换为编辑器文档。预览和提交共用装配，解析等待后复核权限与取消，再沿原事务提交；批次损坏不能导致部分写入。
 
-Builder 的截图评审把 presentation、design、host、unverified 问题分开：只有截图/目标有效、呈现属性受支持的意见进入有限自动修订，其余显示为未自动修改。合同示例的本地空存储规则同时检查 output 与 includes/outputIncludes/expect，矛盾在设计阶段返回，不交给代码 Agent 制造假记录。
-
-工作台客户端首次打开时从原注册目录加载，UI 依赖由其 `clientAssets` 声明。Host 先保留原 surface 根、准备依赖，再调用 client factory；同一页面已打开的实例继续留存，隐藏只暂停其 UI 读取。客户端所需能力从注入的 Host 取，不依赖组合脚本的私有变量。设置与公共层叠沿现有 shell 提供。资源失败按钮只重载 UI，不能作为重新发出模型或副作用请求的依据。
+页面通过 `ui.style_features` 声明所需的组件样式，客户端只使用本框的 `host` 和公开 SDK。隐藏时框可能保留。用 `host.scope.whenVisible` 启停依赖可见性的读取与订阅，用 `host.scope.own` 登记卸载清理。资源加载失败时，重试只重载界面，不重发模型或副作用请求。
 
 ### 跟随主区对象的侧栏与原线程助理回复
 
@@ -1107,7 +1141,7 @@ await caller.beforeEffect(); // 写业务记录之前
 可信同步绑定在插件自身的 registration.sync 中声明；Module 持有的 Home 内容按 home-store 的 path/owner 引用现有 HomeStoreDeclaration.replication，Host 校验主人后调用，插件不 import Module 实现。项目 section 墓碑在同一事务以空行集完成 owner restore，保留本机编辑高水位，不重建业务对象。
 ### 打包的插件客户端公共类型
 
-Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/ui` 的 `UiPluginClientHost`，宿主构造同一类型，插件用 `Pick` 取实际消费的字段。`UiClientTranslate`、`UiClientScope` 与 `UiRequest` 形状由合同提供；全局 `molisWorkRequest` 仅在 Plugin SDK 公共入口声明，浏览器文件以类型导入纳入；作用域请求在卸载时取消，迟到结果被拒绝。宿主从 Manifest 提供展示身份 `pluginId`，`pluginRoute(path)` 拼当前项目与插件路径，`route(path)` 保留平台路径语义；这些展示字段不授予权限，父框架仍用可信安装与页面授权。源码中的 DOM 类型作为泛型参数，contracts 不依赖 DOM 或私有实现。现有问卷卡通过 `UiPageInteraction` 返回读取、报错、聚焦和销毁操作。
+从 `@molis-ai/molis-work-plugin-sdk` 导入 `UiPluginClientHost`、`UiClientTranslate`、`UiClientScope` 和 `UiRequest` 类型。Todo 与 Form 用 `Pick` 取实际消费的字段。SDK 主入口声明全局 `molisWorkRequest` 的类型。浏览器文件需要 `window` 上的页面助手类型时用 `import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals"`。作用域请求在卸载时取消，迟到结果被拒绝。宿主从 Manifest 提供展示身份 `pluginId`，`pluginRoute(path)` 拼当前项目与插件路径，`route(path)` 保留平台路径语义；这些展示字段不授予权限，父框架仍用可信安装与页面授权。源码中的 DOM 类型作为泛型参数，contracts 不依赖 DOM 或私有实现。现有问卷卡通过 `UiPageInteraction` 返回读取、报错、聚焦和销毁操作。
 
 ## 有限委托声明
 

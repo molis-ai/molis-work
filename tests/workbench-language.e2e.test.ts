@@ -183,6 +183,9 @@ test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and neve
   const route = "/projects/" + b.projectId + `/?openPlugin=${builtinPluginUuid("coding")}`;
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await child.waitFor("typeof t === 'function'", 25000);
+  // The frame gets its words before it loads Coding. Keep checking for foreign content at both stages.
+  assert.equal(await child.evaluate("document.querySelector('[data-git-browser], [data-files-browser]') === null"), true);
+  await child.clientReady(25000);
   assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
   const words = "[t.text('git.commit.label'),t.text('coding.files.reading'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
   assert.deepEqual(await child.evaluate(words), ["这句话暂时显示不了", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);

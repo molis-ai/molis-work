@@ -239,6 +239,51 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.waitFor("document.querySelectorAll('[data-tab-pane][data-at-top]').length === 1");
 });
 
+test("the project home opened beside the work comes back after a reload, with every tab and the split", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  await b.settle();
+  // A lone pane's tabs stand in the title bar; side by side, each pane has its own strip.
+  const read = () => b.evaluate<{ tabs: string[]; shown: string[] }[]>(`[...document.querySelectorAll('[data-tab-pane]')].map(pane => ({
+    tabs: [...document.querySelectorAll('[data-titlebar-tabs][data-chrome-pane="' + pane.dataset.tabPane + '"] [data-tab-id], [data-tab-pane="' + pane.dataset.tabPane + '"] [data-tab-strip] [data-tab-id]')].map(tab => tab.dataset.tabId),
+    shown: [...pane.querySelectorAll('[data-tab-pane-body] > [data-work-surface]')].filter(node => node.getClientRects().length).map(node => node.dataset.workSurface),
+  }))`);
+  const [before] = await read();
+  assert.ok(before!.tabs.length >= 2, `two plugins are open: ${before!.tabs}`);
+  const home = await b.box('[data-directory-list] [data-directory-place="home"]');
+  for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, x: home.left + home.width / 2, y: home.top + home.height / 2, button: "left", clickCount: 1, modifiers: 1 }, b.sessionId);
+  await b.waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
+  await b.settle();
+  const beside = [before!, { tabs: [], shown: ["home"] }];
+  assert.deepEqual(await read(), beside, "the work keeps its tabs, and the home stands beside it with none");
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-tab-pane]')");
+  await b.settle();
+  assert.deepEqual(await read(), beside);
+});
+
+test("a plugin's page opening the project home with an id leaves no home tab, so a reload keeps the tabs", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!b) return;
+  b.observePageClient(TODO, "window.uiForTest = host;");
+  const child = await pluginFrameBrowser(t, b, TODO);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${TODO}` }, b.sessionId));
+  await child.waitFor("window.uiForTest");
+  // At the home the title bar steps aside, so its tabs are read whether they show or not.
+  const tabs = () => b.evaluate<string[]>("[...document.querySelectorAll('[data-titlebar-tabs] [data-tab-id]')].map(tab => tab.dataset.tabId)");
+  const before = await tabs();
+  assert.equal(before.length, 1, "Todo's own tab");
+  await child.evaluate("uiForTest.openItem('home', 'any', 'Any')");
+  await b.waitFor("document.querySelector('[data-tab-home][aria-current]')");
+  assert.deepEqual(await tabs(), before, "the home shows without a tab of its own");
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-tab-pane]')");
+  assert.deepEqual(await tabs(), before);
+});
+
 test("the input is one row while the words fit, and the last line of a page is readable above the bar", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;
@@ -248,6 +293,28 @@ test("the input is one row while the words fit, and the last line of a page is r
   await b.command("Input.insertText", { text: "Move the entry to the east gate" }, b.sessionId);
   await b.settle();
   assert.equal((await b.box(".mw-capsule")).height, rest.height, "a short sentence stays on the row");
+  assert.deepEqual(await b.evaluate(`(() => {
+    const menu = getComputedStyle(document.querySelector('.mw-bar-circle:not([hidden])'));
+    return ['[data-work-state]', '.work-expand', '[data-composer-add]', '[data-composer-send]'].filter(selector => {
+      const key = document.querySelector('.work-line-slot ' + selector);
+      if (!key) return true;
+      const style = getComputedStyle(key);
+      return ['width', 'height', 'borderRadius', 'boxShadow'].some(prop => style[prop] !== menu[prop]);
+    });
+  })()`), [], "the input uses the work line's round menu keys");
+  // A sentence that fitted the desktop has to wrap when the same window becomes narrow.
+  await b.setViewport(320, 800);
+  await b.settle();
+  assert.ok(await b.evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(input)});
+    const key = document.querySelector('.work-line-slot [data-composer-add]');
+    const menu = document.querySelector('.mw-bar-circle:not([hidden])');
+    return key.offsetWidth === menu.offsetWidth && document.activeElement === field
+      && field.clientWidth >= 44 && field.scrollHeight <= field.clientHeight + 2;
+  })()`), "the narrow field keeps its target and shows the entire draft");
+  await b.setViewport(1440, 900);
+  await b.settle();
+  assert.equal((await b.box(".mw-capsule")).height, rest.height, "the draft fits back on one row");
   await b.command("Input.insertText", { text: " and tell the volunteers, the venue and everyone who signed up that the doors open at half past six" }, b.sessionId);
   await b.settle();
   const tall = await b.box(".mw-capsule");
@@ -334,10 +401,10 @@ test("choosing a plugin keeps the next key in the workbench and releases a late 
       await todo.waitFor(visibleFocus);
     } else await b.waitFor(visibleFocus);
 
-    // A warm page already has a frame. There is no new load to move focus out of the hidden panel.
+    // A warm page already has a frame. The circle only holds the focus out of the hidden panel; the page chosen takes it.
     await b.plugin(PAGES);
     await b.settle();
-    await b.waitFor("document.hasFocus() && document.activeElement.matches('button[data-bar-menu=plugins]')");
+    await b.waitFor(`document.hasFocus() && document.activeElement.matches('iframe[data-plugin-frame="${PAGES}"]')`);
     await b.key("Tab");
     await b.waitFor("document.hasFocus() && document.activeElement !== document.body && document.activeElement.checkVisibility()");
   } finally {

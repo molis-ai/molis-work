@@ -208,7 +208,7 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
     async start() {
       options.starts?.push(version);
       if (options.failStart) throw new Error(version + " cannot start");
-      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] }, render: () => "<p></p>" }] };
+      return { views: [{ descriptor: { contribution_id: ID + ".main", kind: "primary-page", label: "m", slots: [] } }] };
     },
     async stop() {},
   } as PluginDefinition;

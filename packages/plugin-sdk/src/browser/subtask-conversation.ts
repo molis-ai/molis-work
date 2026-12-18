@@ -7,7 +7,7 @@ import type { SubtaskConversationHandle, SubtaskConversationOptions, SubtaskConv
 import { patch, subtaskDom } from "./subtask-dom.js";
 import { subtaskReader } from "./subtask-read.js";
 
-/** Mount the shared conversation inside the caller's existing task float. No main-input or shell DOM is consulted. */
+/** The caller owns placement. Only the active target may render or accept an action. */
 export function createSubtaskConversation(root: HTMLElement, options: SubtaskConversationOptions): SubtaskConversationHandle {
   const dom = subtaskDom(root, () => options.labels, (body, original, detail) => options.mountDetail?.(body, original, detail, async action => {
     const signal = reader.signal();
@@ -29,8 +29,10 @@ export function createSubtaskConversation(root: HTMLElement, options: SubtaskCon
     if (!view) { feedback(readFailed ? labels.readFailed : labels.loading, readFailed ? "retry" : undefined); return; }
     actions.observe(view, composer.local(view));
     const operation = actions.get(view.target);
-    const hold = operation?.state === "working" ? labels.working : operation?.state === "unknown" && view.pending?.blocking !== false ? operation.recovered?.message ?? labels.unknown : undefined;
+    const hold = readFailed ? labels.readFailed : operation?.state === "working" ? labels.working : operation?.state === "unknown" && view.pending?.blocking !== false ? operation.recovered?.message ?? labels.unknown : undefined;
     const blocked = (action: NonNullable<MwSubtaskConversationView["actions"]>[number]) => hold && !(operation?.state === "unknown" && action.pendingSafe) ? { ...action, disabled: action.disabled ?? hold } : action;
+    const focused = root.ownerDocument.activeElement;
+    const onControl = focused && root.contains(focused) && focused.closest("[data-subtask-details], [data-subtask-context], [data-subtask-feedback]");
     dom.draw({ ...view, actions: view.actions?.map(blocked), details: view.details?.map(detail => ({ ...detail, actions: detail.actions?.map(blocked) })) });
     dom.holdDetails(Boolean(hold));
     dom.composer.hidden = false;
@@ -39,6 +41,12 @@ export function createSubtaskConversation(root: HTMLElement, options: SubtaskCon
     else if (operation?.state === "unknown") feedback(operation.recovered?.message ?? labels.unknown, "check", operation.recovered?.check.label);
     else if (readFailed) feedback(labels.readFailed, "retry");
     else feedback(operation?.state === "failed" ? operation.reason ?? labels.actionFailed : "");
+    // A submitted form becomes inert before it disappears. Keep Escape and reading in
+    // this thread without moving someone who has already focused another control.
+    const now = root.ownerDocument.activeElement;
+    if (onControl && (now === root.ownerDocument.body || (now === focused && focused.closest("[inert], :disabled")))) {
+      dom.find("thread").focus({ preventScroll: true });
+    }
   }
   function accept(result: SubtaskConversationRead) {
     readFailed = false;
@@ -48,7 +56,11 @@ export function createSubtaskConversation(root: HTMLElement, options: SubtaskCon
       dom.forget(); dom.idle(); feedback(result.reason, "retry");
     } else { view = result.view; paint(); }
   }
-  function close() { reader.stop(); dom.hide(); composer.close(); dom.releaseDetails(); target = undefined; }
+  function close() {
+    reader.stop(); dom.hide(); composer.close();
+    dom.composer.replaceChildren(); dom.composer.hidden = true;
+    target = undefined; view = undefined;
+  }
   async function open(next: string) {
     if (dead) return;
     const returning = backFocus?.parent === next ? backFocus : undefined;
@@ -85,11 +97,7 @@ export function createSubtaskConversation(root: HTMLElement, options: SubtaskCon
         : [...(view.actions ?? []), ...(view.details ?? []).flatMap(detail => detail.actions ?? [])].find(item => item.id === button.dataset.subtaskAction && item.ref === button.dataset.subtaskActionRef);
       if (!action && !button.hasAttribute("data-subtask-check")) return;
       if (!button.closest("[data-subtask-context], .mw-subtask__answers, [data-subtask-feedback]")) return;
-      const original = view, focused = root.ownerDocument.activeElement;
-      await actions.run(original, action, reader.signal()!);
-      if (target === original.target && focused === button && !button.isConnected && root.ownerDocument.activeElement === root.ownerDocument.body) {
-        (dom.find("context").querySelector<HTMLElement>("button:not(:disabled)") ?? dom.find("head").querySelector<HTMLElement>("button"))?.focus();
-      }
+      await actions.run(view, action, reader.signal()!);
     }
   }
   const listener = (event: MouseEvent) => { void clicked(event).catch(() => { readFailed = true; paint(); }); };

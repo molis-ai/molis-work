@@ -42,18 +42,39 @@ export const taskIsLive = (line: TaskLine): boolean => MOVING.has(line.state) ||
 /**
  * What of a long job is worth showing: a part with something under way stays open, every other part is one line, and a run of
  * more than two finished tasks at the head of an open part becomes one line that says how many. `opened` holds what the person
- * opened or closed by hand (a task's id, or its id with `+` for the finished run) and always wins.
+ * opened or closed by hand. For a finished run use the folded row's own id (normally the stage id with `+`).
  */
-export function foldTaskLines(lines: readonly TaskLine[], options: { opened?: Readonly<Record<string, boolean>>; finished: (count: number) => string; finishedLabel: string; finishedAttrs?: (id: string) => Record<string, AttrValue> }): TaskLine[] {
-  const opened = options.opened ?? {};
-  return lines.map((line) => {
+export function foldTaskLines(lines: readonly TaskLine[], options: {
+  opened?: Readonly<Record<string, boolean>>;
+  /** Keep the path to the focused control and the open record when work completes. */
+  focused?: string;
+  finished: (count: number) => string;
+  finishedLabel: string;
+  finishedAttrs?: (id: string) => Record<string, AttrValue>;
+  /** A folded stage may still have questions, failures or outcomes to check. */
+  collapsed?: (line: TaskLine, children: readonly TaskLine[]) => TaskLine;
+}): TaskLine[] {
+  const opened = (id: string) => options.opened && Object.hasOwn(options.opened, id) ? options.opened[id] : undefined;
+  // One suffix unavailable to *any* real id. Distinct parents then have
+  // distinct completion rows, independent of order and of which ones are open.
+  let suffix = "+";
+  const reserve = (line: TaskLine) => {
+    while (line.id.endsWith(suffix)) suffix += "+";
+    line.children?.forEach(reserve);
+  };
+  lines.forEach(reserve);
+  const reading = (line: TaskLine): boolean => line.id === options.focused || !!line.current || !!line.children?.some(reading);
+  const group = (line: TaskLine): TaskLine => {
     const { children, ...own } = line;
-    if (!children?.length || !(opened[line.id] ?? taskIsLive(line))) return own;
-    const first = children.findIndex(child => child.state !== "done"), run = first < 0 ? children.length : first, key = `${line.id}+`;
-    const fold = run > 2 && taskIsLive(line) && !opened[key];
+    if (!children?.length) return own;
+    if (!(opened(line.id) ?? (taskIsLive(line) || children.some(reading)))) return options.collapsed?.(own, children) ?? own;
+    const first = children.findIndex(child => child.state !== "done" || taskIsLive(child) || reading(child));
+    const run = first < 0 ? children.length : first, key = line.id + suffix;
+    const fold = run > 2 && taskIsLive(line) && !opened(key);
     const head: TaskLine[] = fold ? [{ id: key, name: options.finished(run), state: "done", stateLabel: options.finishedLabel, opens: true, attrs: { "aria-expanded": "false", ...options.finishedAttrs?.(key) } }] : [];
-    return { ...own, children: [...head, ...foldTaskLines(fold ? children.slice(run) : children, options)] };
-  });
+    return { ...own, children: [...head, ...(fold ? children.slice(run) : children).map(group)] };
+  };
+  return lines.map(group);
 }
 
 /**
@@ -69,7 +90,7 @@ export function renderTaskMark(options: { state: TaskLineState; label: string; w
 function renderLine(line: TaskLine, depth: number): string {
   const children = line.children ?? [], inner = children.some(taskIsLive), headed = Boolean(line.phase && inner);
   const mark = headed ? "" : renderTaskMark({ state: line.state, label: line.stateLabel, ...(line.worker ? { worker: line.worker } : {}), still: inner });
-  const note = line.note && !(inner && !line.phase) ? `<span class="mw-task-line__note mw-num">${escapeHtml(line.note)}</span>` : "";
+  const note = line.note && !(inner && !line.phase && line.state === "running") ? `<span class="mw-task-line__note mw-num">${escapeHtml(line.note)}</span>` : "";
   const attrs = renderAttrs({ "data-task": line.id, "data-state": line.state, "data-stage": line.phase, "data-phase": headed, style: depth ? `--depth:${depth}` : undefined, title: line.name, ...line.attrs });
   const body = `${mark}<span class="mw-task-line__name">${escapeHtml(line.name)}</span>${note}`;
   const row = line.opens ? `<button type="button" class="mw-task-line"${line.current ? ' aria-current="true"' : ""}${attrs}>${body}</button>` : `<div class="mw-task-line"${attrs}>${body}</div>`;

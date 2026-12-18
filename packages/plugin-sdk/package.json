@@ -20,6 +20,7 @@
     },
     "./rich-text": {
       "types": "./dist/rich-text.d.ts",
+      "browser": "./dist/browser/rich-text.js",
       "import": "./dist/rich-text.js"
     },
     "./diff-view": {

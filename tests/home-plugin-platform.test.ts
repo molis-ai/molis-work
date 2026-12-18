@@ -130,7 +130,7 @@ test("W3-06-F-07 a project instance's operations keep POST protection, revision 
   const panel = { contribution_id: probe.id + ".panel", kind: "embedded" as const, label: "Panel", slots: [] };
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [panel.contribution_id], views: [{ view_id: "panel", slot: "island", title: "Panel" }] } };
   const start = probe.definition.start;
-  probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: panel, render: () => "<p>Panel</p>" }] });
+  probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: panel }] });
   const { home, host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition] } });
   const one = await project("Operations"), prefix = `/projects/${one.project_id}`;
   const route = (operation: string) => `${prefix}/api/plugins/${probe.id}/${operation}`;

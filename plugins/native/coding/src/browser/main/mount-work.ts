@@ -1,6 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codeLanguage, codeTokens, growCodeTokens } from "@molis-ai/molis-work-plugin-sdk/highlight";
-import { createCodingCodePaint } from "../../code-paint-client.js";
+import { createCodingCodePaint } from "./code-paint.js";
 import { actionsClient } from "../actions.js";
 import { changesetClient } from "../changeset.js";
 import { characterChoice } from "../characters.js";
@@ -137,9 +136,7 @@ function mountChoices(page: Page) {
 
 /** Colours the code the conversation shows, and keeps the diffs in the page coloured as they grow. */
 function mountCodePaint(page: Page) {
-  const { lifetime, refs, root, s } = page, paint = createCodingCodePaint(codeTokens, growCodeTokens, codeLanguage);
-  refs.pieceNode = paint.pieceNode;
-  refs.paintInto = paint.paintInto;
+  const { lifetime, refs, root, s } = page, paint = createCodingCodePaint();
   refs.paintBlock = paint.paintBlock;
   refs.growCode = paint.growCode;
   refs.paintRows = paint.paintRows;

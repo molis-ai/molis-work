@@ -5,4 +5,5 @@ export { registerCatalogBoardText, resolveCatalogSay, type CatalogSay } from "./
 export { COMPOSITION_BUDGET } from "./catalog-composition.js";
 export { CAPABILITY_PACK_BOARD_STYLES } from "./catalog-capability-packs.js";
 export { WORK_RECORDS_BOARD_STYLES } from "./catalog-work-records.js";
-export { DEV_BOARD_PLUGIN_SPECIMENS, type BoardPluginSpecimenProvider, type PluginBoardSpecimen, type PluginBoardSpecimenPorts } from "./plugin-specimens.js";
+export { DEV_BOARD_PLUGINS } from "./plugin-specimens.js";
+export { PLUGIN_ROWS_CLIENT_SCRIPT } from "./board-clients.js";

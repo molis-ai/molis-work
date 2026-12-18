@@ -12,7 +12,7 @@ const scopeKey = (reference: LocalHostProjectReference | undefined) =>
 
 /** Several reads can share the person's directory snapshot. A confirmed operation binds only its own current request. */
 export function assistantPersonActions(localHost: MolisWorkLocalHost,
-  makeContext: (reference: LocalHostProjectReference | undefined, decision?: AssistantPersonDecision) => Promise<ActionCallContext>) {
+  makeContext: (reference: LocalHostProjectReference | undefined, decision?: AssistantPersonDecision, signal?: AbortSignal) => Promise<ActionCallContext>) {
   const contexts = new Map<string, { at: number; context: Promise<ActionCallContext> }>();
   const directories = new Map<string, { at: number; views: Promise<readonly ActionView[]> }>();
   const personContext = (reference: LocalHostProjectReference | undefined): Promise<ActionCallContext> => {
@@ -23,14 +23,16 @@ export function assistantPersonActions(localHost: MolisWorkLocalHost,
     context.catch(() => { if (contexts.get(key)?.context === context) contexts.delete(key); });
     return context;
   };
-  const personClient = (reference: LocalHostProjectReference | undefined, decision?: AssistantPersonDecision, workId?: string): PersonActions => {
+  const personClient = (reference: LocalHostProjectReference | undefined, decision?: AssistantPersonDecision, workId?: string, signal?: AbortSignal): PersonActions => {
     const client = reference ? localHost.actionClient(reference) : localHost.homeActionClient();
-    if (decision) {
-      const context = makeContext(reference, decision);
+    // An in-flight preview belongs to a single page and cannot share another page's cancellation or grants.
+    if (decision || signal) {
+      const context = makeContext(reference, decision, signal);
       return {
         discover: async () => client.discover(await context),
         discoverOne: async action => client.discoverOne(await context, action),
         invoke: async (action, input) => {
+          if (!decision) return client.invoke(await context, action, input);
           const caller = { ...await context, user_action: decision.entry };
           await decision.beforeEffect();
           if (action.provider_id !== AUTOMATION_ADOPTION_PROVIDER_ID) return client.invoke(caller, action, input);

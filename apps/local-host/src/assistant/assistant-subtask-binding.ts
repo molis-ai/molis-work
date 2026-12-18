@@ -28,13 +28,36 @@ export function assertSubtaskRun(binding: AssistantSubtaskBinding, latest: Pick<
 export async function assertSubtaskGraph(adapter: AgentRuntimeAdapter, work: StoredWork, parent: StoredWork): Promise<void> {
   const own = work.delegated_by, graphs = adapter.collaboration?.boards;
   if (!own || !graphs) throw assistantErrors.scope("Cannot verify subtask owner", { key: "workbench.assistant.error.subtask-unverified" });
-  assertSubtaskNodes(await graphs.read(own.taskboard_id), work, parent);
+  if (!sameAssignment(await graphs.read(own.taskboard_id), work, parent)) throw reassigned();
 }
 
-export function assertSubtaskNodes(nodes: readonly AgentBoardCell[], work: StoredWork, parent: StoredWork): void {
+/** A part's steps on its delegating work's graph: the one it was handed out as, and those named after it (follow-ups, the person's rounds). */
+export const partSteps = (nodes: readonly AgentBoardCell[], child: StoredWork) => nodes.filter(node => node.node_id === child.delegated_by!.node_id || node.node_id.startsWith(`${child.delegated_by!.node_id}.`));
+
+/** Keep the same assignment through an asynchronous action, even if it
+ * changes twice between two reads. Other tasks and state changes are fine. */
+export function watchSubtaskGraph(adapter: AgentRuntimeAdapter, work: StoredWork, parent: StoredWork) {
+  const own = work.delegated_by, boards = adapter.collaboration?.boards;
+  if (!own || !boards) throw assistantErrors.scope("Cannot verify the original assignment", { key: "workbench.assistant.error.subtask-unverified" });
+  let changed = false;
+  const dispose = boards.watch(own.taskboard_id, nodes => {
+    if (!nodes || !sameAssignment(nodes, work, parent)) changed = true;
+  });
+  return { dispose, assertCurrent() {
+    if (changed) throw reassigned();
+  } };
+}
+
+function reassigned() {
+  return assistantErrors.stale("The original step no longer belongs to this session", { key: "workbench.assistant.error.subtask-owner" });
+}
+
+function sameAssignment(nodes: readonly AgentBoardCell[], work: StoredWork, parent: StoredWork): boolean {
   const own = work.delegated_by;
-  if (!own) throw assistantErrors.scope("Cannot verify subtask owner", { key: "workbench.assistant.error.subtask-unverified" });
-  const root = nodes.find(node => node.node_id === "work"), child = nodes.find(node => node.node_id === own.node_id);
-  if (!root || root.parent || root.session_id !== parent.session_id || child?.parent !== root.node_id || child.session_id !== work.session_id)
-    throw assistantErrors.stale("Subtask owner changed or work taken back", { key: "workbench.assistant.error.subtask-owner" });
+  if (!own) return false;
+  const root = nodes.find(node => node.node_id === "work");
+  if (!root || root.parent || root.session_id !== parent.session_id) return false;
+  const steps = partSteps(nodes, work);
+  return steps.some(step => step.node_id === own.node_id)
+    && steps.every(step => step.parent === root.node_id && step.session_id === work.session_id);
 }

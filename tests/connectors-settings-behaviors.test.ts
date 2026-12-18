@@ -20,11 +20,10 @@ import {
   catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
 import { startService, tokenCard } from "./fixtures/integration-plugins.js";
-import { feedManifest, feedUiContribution, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
-import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
+import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import { DEMO_PROJECT_ID, PLATFORM_PLUGIN_REGISTRATIONS, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { connectorAccountActions, readConnectorAccount } from "../apps/local-host/dist/connectors/actions.js";
 import { connectorDirectory, listConnectorSettingsCards } from "../apps/local-host/dist/connectors/directory.js";
@@ -462,14 +461,9 @@ test("the next step names the plugin that takes the account's sources by its cur
 });
 
 test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors", () => {
-  const host = new UiHost();
-  host.register(ownedContribution(feedUiContribution, FEED_PLUGIN_ID));
   const words = registeredBuiltinText(feedManifest);
   assert.ok(words);
-  const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => host.render({
-    contribution_id: feedUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: {
+  const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => renderFeedWorkbench({
       route_prefix: "/projects/project-test",
       preset: "feed",
       entries: [],
@@ -478,9 +472,7 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
       source_catalog: [],
       connector_auth: { github: { bound: false }, gmail: { bound: true } },
       primitives: { ...feedPrimitives, text: pageText("zh", "feed") },
-      demo: false,
       active: true,
-    },
   })));
   assert.match(panel, /打开外部连接/);
   assert.match(panel, /href="\/settings\/connectors\?connector=github&amp;project=project-test"/);

@@ -107,6 +107,8 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-handlers[hidden]{display:none}
 .side-files-body{position:relative;flex:1;min-height:0;overflow:auto;padding:16px 20px 32px;font-size:13px;line-height:1.7;color:var(--ink)}
 .side-files-body pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace)}
+.side-files-preview[data-returnable] .file-preview-text{background:transparent;font:inherit}
+.side-files-preview[data-returnable] mark{background:var(--accent-soft);color:var(--ink);box-shadow:0 0 0 2px var(--accent-soft);border-radius:var(--r-xs,4px)}
 .side-files-image{height:100%;min-height:96px;border-radius:var(--r-row)}
 .side-files-body iframe{display:block;width:100%;height:100%;min-height:480px;border:0;border-radius:8px}
 .side-files-body.is-frame{padding:0;overflow:hidden}
@@ -183,6 +185,6 @@ dialog.mw-dialog.knowledge-import{width:min(520px,calc(100vw - 32px));max-height
  .side-files{grid-template-columns:minmax(220px,300px) minmax(0,1fr)}
  .side-files-browse{border-right:1px solid var(--line)}
  .side-files-browse[hidden]{display:flex}
- .side-files-back{display:none}
+ [data-side-files-preview]:not([data-returnable]) .side-files-back{display:none}
 }
 `;

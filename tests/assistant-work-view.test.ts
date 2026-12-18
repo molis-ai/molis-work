@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentSessionRef, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
 
 const REQUIRED = ["archived", "created_at", "draft", "draft_revision", "executor", "origin", "revision", "scope", "session_id", "state", "title", "updated_at", "work_id"];
@@ -58,7 +60,13 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
 test("decision 91 a work's own rounds are paged, never dropped, and every half-written answer is kept", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   t.after(() => db.close());
-  const host = { adapter: () => ({ readSession: async () => null, read: async () => null }), reviews: { list: () => [] } };
+  const host = { adapter: () => ({
+    async readSession(session: AgentSessionRef): Promise<AgentSessionView> {
+      return { session, owner: { project_id: personalPartition.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "web-user" },
+        title: "很长的一项工作", runs: [], latest_run: null };
+    },
+    async read() { throw new Error("Expired run details"); },
+  }), reviews: { list: () => [] } };
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
   const work = store.create({ actor_id: "web-user", title: "很长的一项工作", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   store.update("web-user", work.work_id, null, { session_id: "session-1" }, false);
@@ -80,6 +88,8 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
   const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
   const asked = Array.from({ length: 7 }, (_, index) => [`pending-${index}`, { answer: `第 ${index} 个回答 🟢\n${"细节".repeat(100)}` }] as const);
   for (const [pendingId, values] of asked) drafts.save(work.work_id, pendingId, values);
+  assert.throws(() => drafts.save(work.work_id, "pending-0", []), { code: "assistant.invalid" });
+  assert.throws(() => drafts.save(work.work_id, "pending-0", { answer: "changed" }, 0), { code: "assistant.invalid" });
   assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked), "all of them, as written");
 });
 

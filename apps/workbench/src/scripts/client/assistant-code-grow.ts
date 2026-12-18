@@ -1,6 +1,6 @@
 /**
  * Code blocks in the Assistant's streamed replies (specs/visual-ui-experience §code-diff, VUX-33). A reply is drawn again
- * whole on the Host as it streams; `assistantCodeColours(grow, tokens)` (given the SDK's `growCodeTokens` and `codeTokens`, `/highlight`)
+ * from its active block on the Host as it streams; `assistantCodeColours(grow, tokens)` (given the SDK's `growCodeTokens` and `codeTokens`, `/highlight`)
  * passes the same-language block with the longest matching prefix to the SDK. This lets the SDK resume colouring at
  * the affected line when a block grows or an earlier line is corrected. In the page, `createAssistantCodeGrow` gives
  * `molisStreamText`'s `grow` for the code figure and its fold button.
@@ -50,9 +50,9 @@ declare function requestAnimationFrame(step: () => void): number;
  * Later frames each colour a slice while the block is in the page. A block that grows keeps the coloured pieces that did
  * not change and goes on from there.
  */
-export function createAssistantCodeGrow(readText: (key: string, values?: Record<string, string | number>) => string) {
+export function createAssistantCodeGrow(readText: (key: string, values?: Record<string, string | number>) => string, painted?: (figure: GrowElement) => void) {
   type Mark = [string, number];
-  type Job = { text: string; marks: Mark[]; at: number; done: number; nodes: GrowNode[]; rest: GrowText };
+  type Job = { figure?: GrowElement; text: string; marks: Mark[]; at: number; done: number; nodes: GrowNode[]; rest: GrowText };
   const SLICE = 16000, jobs = new WeakMap<GrowElement, Job>();
   const marksOf = (paint: string): Mark[] => {
     const [legend = "", list] = paint.split("|"), kinds = legend.split(" ");
@@ -68,7 +68,7 @@ export function createAssistantCodeGrow(readText: (key: string, values?: Record<
     }
     for (let at = 0; at < fresh.length; at += 4096) job.rest.before(...fresh.slice(at, at + 4096));
     job.nodes.push(...fresh); job.rest.data = job.text.slice(job.done);
-    if (job.at < job.marks.length) requestAnimationFrame(() => step(code, job)); else if (!job.rest.data) job.rest.remove();
+    if (job.at < job.marks.length) requestAnimationFrame(() => step(code, job)); else { if (!job.rest.data) job.rest.remove(); if (job.figure) painted?.(job.figure); }
   };
   // A figure drawn coloured whole (under a slice) gives its pieces from its nodes, so it can go on growing past one.
   const jobOf = (code: GrowElement, text: string): Job => jobs.get(code) ?? (() => {
@@ -84,7 +84,7 @@ export function createAssistantCodeGrow(readText: (key: string, values?: Record<
     while (shared < text.length && shared < last.text.length && text.charCodeAt(shared) === last.text.charCodeAt(shared)) shared += 1;
     while (kept < last.at && kept < marks.length && marks[kept]![0] === last.marks[kept]![0] && marks[kept]![1] === last.marks[kept]![1] && done + marks[kept]![1] <= shared) { done += marks[kept]![1]; kept += 1; }
     for (const node of last.nodes.slice(kept)) node.remove();
-    const job: Job = { text, marks, at: kept, done, nodes: last.nodes.slice(0, kept), rest: last.rest };
+    const job: Job = { figure, text, marks, at: kept, done, nodes: last.nodes.slice(0, kept), rest: last.rest };
     job.rest.data = text.slice(done);
     if (code.lastChild?.nodeName === "BR") code.lastChild.remove();
     code.append(job.rest);
@@ -95,15 +95,21 @@ export function createAssistantCodeGrow(readText: (key: string, values?: Record<
   };
   // Folding is the person's once they used it: a block still being written does not fold again past them.
   const bindMore = (figure: GrowElement) => figure.querySelector(".assistant-code-more")?.addEventListener("click", (event) => {
-    figure.toggleAttribute("data-folded"); figure.dataset.foldChosen = "";
+    figure.toggleAttribute("data-folded"); figure.dataset.userToggled = "";
+    const tail = figure.querySelector("[data-fold-tail]");
+    if (figure.hasAttribute("data-folded")) { if (tail) tail.setAttribute("hidden", "until-found"); else painted?.(figure); }
+    else if (tail?.hasAttribute("hidden")) tail.toggleAttribute("hidden");
+    event.currentTarget.setAttribute("aria-expanded", String(!figure.hasAttribute("data-folded")));
     event.currentTarget.textContent = figure.hasAttribute("data-folded") ? readText("workbench.assistant-code-grow.show-all-n-n", { n: figure.dataset.lines ?? "" }) : readText("workbench.assistant-code-grow.collapse");
   });
   // A code block that changed stays the same figure: its leading pieces that did not change stay, the rest is put in, and
-  // its line count, copy text and fold follow. Another language puts the block in anew.
+  // its line count, copy text and fold follow. A newly recognised language only changes the caption and colouring.
   const growCode = (kept: GrowElement, next: GrowElement): boolean => {
     if (!kept.matches(".assistant-code[data-bound]") || !next.matches(".assistant-code")) return false;
     const code = kept.querySelector("pre > code"), incoming = next.querySelector("pre > code");
-    if (!code || !incoming || kept.querySelector(".assistant-code-lang")?.textContent !== next.querySelector(".assistant-code-lang")?.textContent) return false;
+    if (!code || !incoming) return false;
+    const language = kept.querySelector(".assistant-code-lang"), label = next.querySelector(".assistant-code-lang")?.textContent;
+    if (language && label && language.textContent !== label) language.textContent = label;
     if (next.dataset.paint) paint(kept, next);
     else {
       jobs.delete(code);
@@ -117,7 +123,14 @@ export function createAssistantCodeGrow(readText: (key: string, values?: Record<
     const lines = kept.querySelector(".assistant-code-lines");
     if (lines) lines.textContent = next.querySelector(".assistant-code-lines")?.textContent ?? "";
     const more = next.querySelector(".assistant-code-more"), mine = kept.querySelector(".assistant-code-more");
-    if (more && !mine) { kept.append(more); bindMore(kept); if (!("foldChosen" in kept.dataset)) kept.setAttribute("data-folded", ""); }
+    if (more && !mine) {
+      // A closed block in history starts folded, but closing it in front of
+      // someone reading its last lines must never pull those lines away.
+      more.textContent = readText("workbench.assistant-code-grow.collapse");
+      more.setAttribute("aria-expanded", "true");
+      kept.append(more); bindMore(kept);
+    }
+    else if (!more && mine) { mine.remove(); if (kept.hasAttribute("data-folded")) kept.toggleAttribute("data-folded"); }
     else if (mine && kept.hasAttribute("data-folded")) mine.textContent = readText("workbench.assistant-code-grow.show-all-n-n", { n: kept.dataset.lines ?? "" });
     return true;
   };

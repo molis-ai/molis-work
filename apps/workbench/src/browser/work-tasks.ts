@@ -171,7 +171,7 @@ export interface WorkTasks {
   /** 「改」 under a reply (WLN-32): that task's card with where it can go, as soon as the table has the task. */
   place(subject: ActionSubject): void;
   /** The tasks done for one event, as a list and the event's information draw them under it (WLN-09): what waits on the person first, a sub-agent's step under its task. */
-  rows(subject: ActionSubject): string;
+  rows(subject: ActionSubject): { html: string; includesEvent: boolean };
   /** The tasks that have not ended and are done for no event of the line: 不属于事件 at the end of 在办, counted in none of the three. */
   unplaced(): string;
   /** What the tasks done for one event ask the person, drawn (WLN-10): the ones that wait first, each answered on its own. */
@@ -393,7 +393,10 @@ export function installTasks(host: WorkBarHost, line: TaskPanelLine): WorkTasks 
       paintCard();
       return true;
     },
-    rows: subject => tree(serving(subject)),
+    rows(subject) {
+      const list = serving(subject);
+      return { html: tree(list), includesEvent: list.some(task => keyOf(task.subject) === keyOf(subject)) };
+    },
     unplaced: () => tree(tasks.filter(task => !ended(task) && !servedBy(task))),
     decisions: subject => {
       const list = ordered(serving(subject));

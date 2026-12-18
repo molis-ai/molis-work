@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
+import { preinstalledBodies, preinstalledHasClient } from "../apps/local-host/dist/preinstalled-packages.js";
 import { BUILTIN_DEFINITIONS, SHIPPED_PARTS } from "./fixtures/builtin-definitions.js";
 
 /**
@@ -22,8 +23,23 @@ test("RAC-192 the built-in definitions are the whole catalog", () => {
     .filter(id => !id.startsWith("system.")).sort();
   const catalog = projectRuntimeDeclarations();
   assert.deepEqual(listed, catalog.map(entry => entry.manifest.plugin_uuid).sort(), "include plugins without a workbench surface");
-  assert.deepEqual(catalog.filter(entry => entry.workbench).map(entry => entry.manifest.plugin_uuid).sort(),
-    BUILTIN_PLUGIN_CATALOG.map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every surface");
+  assert.deepEqual(catalog.filter(entry => preinstalledHasClient(entry)).map(entry => entry.manifest.plugin_uuid).sort(),
+    BUILTIN_PLUGIN_CATALOG.filter(entry => entry.workbench.clientFactory).map(entry => entry.manifest.plugin_uuid).sort(), "the workbench and Host agree on every page");
+});
+
+test("129-6 each preinstalled package ships the prompts, methods and skills its plugin's own definition carries", () => {
+  const listed = new Map(projectRuntimeDeclarations().map(entry => [entry.manifest.plugin_uuid, entry]));
+  let compared = 0;
+  for (const { definition, manifest } of SHIPPED_PARTS) {
+    const entry = listed.get(manifest.plugin_uuid);
+    if (!entry) continue; // Shelf is the platform's own part, not a preinstalled package.
+    const packaged = preinstalledBodies(entry), id = manifest.plugin_uuid;
+    assert.deepEqual(packaged.prompt_bodies ?? {}, definition.prompt_bodies ?? {}, `${id}: prompts`);
+    assert.deepEqual(packaged.methods ?? [], definition.methods ?? [], `${id}: methods`);
+    assert.deepEqual(packaged.agent_skills ?? [], definition.agent_skills ?? [], `${id}: agent skills`);
+    compared += 1;
+  }
+  assert.equal(compared, listed.size, "every preinstalled package is compared");
 });
 
 test("RAC-192 every built-in Agent declaration's definition ships a body for each prompt and method it names", () => {
@@ -39,7 +55,6 @@ test("RAC-192 every built-in Agent declaration's definition ships a body for eac
     assert.deepEqual(Object.keys(definition.prompt_bodies ?? {}).sort(), [...prompts].sort(), `${id} ships a prompt file nothing declares`);
     if (!declared) continue;
     if (declared.compaction) assert.ok(body(declared.compaction.prompt_id), `${id} declares compaction prompt ${declared.compaction.prompt_id} without a body`);
-    if (declared.ending_review) assert.ok(body(declared.ending_review.prompt_id), `${id} declares ending review prompt ${declared.ending_review.prompt_id} without a body`);
     for (const skill of declared.skills ?? []) {
       const method = definition.agent_skills?.find(s => s.skill_id === skill.skill_id);
       assert.ok(method?.body.trim(), `${id} declares method ${skill.skill_id} without a body`);

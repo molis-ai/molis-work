@@ -19,7 +19,11 @@ const whenOf = (task: ScheduleConversationTaskView) => {
 };
 const contentOf = (task: ScheduleConversationTaskView) => [whenOf(task), task.instructions, ...task.turns.map(turn => turn.text)].filter(Boolean).join("\n\n");
 
-export function createScheduleSearchHandlers(projectId: string, tasks: () => readonly ScheduleConversationTaskView[]): ActionHandlerBinding[] {
+/** `task` reads one task by id: the search index reads every task's content in turn, and must not read the whole list for each. */
+export function createScheduleSearchHandlers(projectId: string, { tasks, task: taskOf }: {
+  tasks(): readonly ScheduleConversationTaskView[];
+  task(taskId: string): ScheduleConversationTaskView | null;
+}): ActionHandlerBinding[] {
   const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Schedule request targets a different project", { text_key: "common.error.forbidden" }); };
   return [
     bindSearchEntriesHandler(scheduleSearchActions.entries, caller => { scoped(caller); return tasks().map(task => ({
@@ -27,7 +31,7 @@ export function createScheduleSearchHandlers(projectId: string, tasks: () => rea
       updated_at: task.updated_at, content: "context" as const, open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } })); }),
     bindActionHandler(scheduleSearchActions.subject, (input, caller) => {
       scoped(caller);
-      const task = tasks().find(entry => entry.task_id === input.subject_id);
+      const task = taskOf(input.subject_id);
       if (!task) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
       return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, content: contentOf(task),
         open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }, input, caller);

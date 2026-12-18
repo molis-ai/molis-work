@@ -20,6 +20,7 @@ import { currentPluginInvocation, definitionOrigin, type PluginLocaleReader } fr
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { registeredByHost } from "./host-code-registration.js";
 import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
+import { preinstalledIcons } from "./preinstalled-packages.js";
 import { registeredBuiltinText } from "./ui-text-provider.js";
 import { openPersonalPlugins } from "./home-side.js";
 import { installedAuthPins } from "./connectors/install-auth.js";
@@ -392,11 +393,12 @@ let builtinDeclarations: IntegrationDeclarations | undefined;
 export function builtinIntegrationDeclarations(): IntegrationDeclarationsView & Pick<IntegrationDeclarations, "assertFree"> {
   if (!builtinDeclarations) {
     const declarations = new IntegrationDeclarations(HOST_CORE_CONNECTION_SERVICES);
-    for (const { manifest, iconDataUris } of PLATFORM_PLUGIN_REGISTRATIONS) {
+    for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) {
+      const { manifest } = entry;
       if (!hasIntegrationDeclarations(manifest)) continue;
       const source = { reader: registeredBuiltinText(manifest) };
       assertConnectorText(manifest, source);
-      declarations.declare(manifest, source, iconDataUris);
+      declarations.declare(manifest, source, preinstalledIcons(entry));
     }
     builtinDeclarations = declarations;
   }

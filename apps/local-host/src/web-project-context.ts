@@ -12,7 +12,7 @@ import { bindLocalWebActions, bindWebEntryActions, localWebActionContext, type L
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { molisWorkHostProjectReference, type MolisWorkProjectRuntime } from "./project-host.js";
 import { projectPluginEpoch } from "./project-catalog.js";
-import type { ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
+import type { ProjectPluginHttpPorts } from "./project-plugin-http.js";
 import type { ContextualHttpPorts } from "./contextual/contextual-http.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import type { ResolvedWebBoardOptions } from "./web-types.js";
@@ -55,7 +55,7 @@ export interface ProjectRuntimeContext extends ProjectRequestContext {
   readonly homeActions: ReturnType<typeof bindLocalWebActions>;
   readonly webEntryActions: ReturnType<typeof bindWebEntryActions>;
   readonly pluginServices: ProjectPluginServices;
-  readonly pluginPorts: ProjectPluginSurfacePorts;
+  readonly pluginPorts: ProjectPluginHttpPorts;
   readonly readPageRoute: () => Promise<ProjectPageRoute | null>;
   readonly readWebView: () => Promise<MolisWorkWebView>;
   readonly readArtifactDisplay: ReadArtifactDisplay;
@@ -70,7 +70,7 @@ export function readProjectUi(context: ProjectRequestContext) {
 }
 
 /** The services every project plugin surface is given: the unified action client, the Home, its plugins and settled reviews. */
-type ProjectPluginServices = Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations" | "servicePermits">;
+type ProjectPluginServices = Pick<ProjectPluginHttpPorts, "dependencyCheck" | "actions" | "homeDirectory" | "observeReviewSettlements" | "observeContinuations" | "servicePermits">;
 
 export function projectRequestContext(context: WebRequestContext, options: ResolvedWebBoardOptions): ProjectRequestContext {
   const { localHost, composition, serverOptions } = context;

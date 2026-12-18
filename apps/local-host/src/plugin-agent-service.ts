@@ -30,9 +30,10 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       const role = manifest.agent?.roles.find(item => item.role_id === input.role_id);
       if (!role) throw new ActionError("actions.forbidden", "Plugin did not declare the agent role", { text_key: "common.error.forbidden" });
       if (typeof input.task !== "string" || !input.task.trim() || typeof input.title !== "string" || !input.title.trim()
+        || input.goal !== undefined && (typeof input.goal !== "string" || !input.goal.trim())
         || input.workspace_id !== undefined && (typeof input.workspace_id !== "string" || !input.workspace_id)
         || input.timeout_ms !== undefined && (!Number.isSafeInteger(input.timeout_ms) || input.timeout_ms <= 0)) {
-        throw new ActionError("actions.input_invalid", "Invalid agent task, title, workspace or timeout", { text_key: "common.error.invalid" });
+        throw new ActionError("actions.input_invalid", "Invalid agent task, title, goal, workspace or timeout", { text_key: "common.error.invalid" });
       }
       const reports = input.report_action !== undefined;
       if (reports && (typeof input.report_action !== "string" || !input.report_action)) throw new ActionError("actions.input_invalid", "Invalid agent report action name", { text_key: "common.error.invalid" });
@@ -79,7 +80,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       };
       try {
         const runtime = pluginAgentRuntime(home);
-        if (!runtime) throw new ActionError("actions.connection_required", "Agent service is not connected", { text_key: "common.error.unavailable" });
+        if (!runtime) throw new ActionError("actions.unavailable", "Agent service is not connected", { text_key: "common.error.unavailable" });
         await beforeEffect(); await lifetime.wait(runtime.ready); assertCurrent();
         let report: unknown;
         const reported = () => report !== undefined;
@@ -129,6 +130,11 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
   try {
     const session = await effect(() => runtime.agentHost.createSession(PROLOGUE_RUNTIME_ID, { ...owner, title: input.title }, authority));
     check();
+    const { goal } = input;
+    if (goal !== undefined) {
+      await effect(() => adapter.conversation!.setGoal(session, { description: goal }));
+      check();
+    }
     // Prologue keeps the full task and supplies a round-scoped reader when it exceeds the inline budget.
     handle = await effect(() => runtime.agentHost.start(PROLOGUE_RUNTIME_ID, { ...owner, session, task: input.task, ...(gateway ? { action_gateway: true } : {}) }, authority));
     check();

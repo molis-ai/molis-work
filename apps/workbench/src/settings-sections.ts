@@ -39,12 +39,11 @@ function globalSettingsSections(
   dynamicPlugins: readonly DynamicPluginSettingsNavItem[] = [],
 ): GlobalSettingsSection[] {
   const hostSections = listedSettingsSections();
-  const builtinPluginNav = listPluginSettingsNavItems(shown);
-  const coveredPluginIds = new Set(builtinPluginNav.map(item => item.plugin_id));
-  const coveredSectionIds = new Set([...hostSections.map(item => item.id), ...builtinPluginNav.map(item => item.section_id)]);
+  const reserved = new Set<string>(hostSections.map(item => item.id));
   const bySection = new Map<string, DynamicPluginSettingsNavItem>();
-  for (const item of dynamicPlugins) {
-    if (coveredPluginIds.has(item.plugin_id) || coveredSectionIds.has(item.section_id)) continue;
+  const candidates: DynamicPluginSettingsNavItem[] = [...listPluginSettingsNavItems(shown), ...dynamicPlugins];
+  for (const item of candidates) {
+    if (reserved.has(item.section_id)) continue;
     const prior = bySection.get(item.section_id);
     if (!prior || (!prior.installation_generation && item.installation_generation) || (!prior.manifest_digest && item.manifest_digest)) {
       bySection.set(item.section_id, item);
@@ -53,18 +52,6 @@ function globalSettingsSections(
   const dynamicNav = [...bySection.values()];
   const placed = [
     ...hostSections.map(({ id, row }) => ({ id, label: settingsRowLabel(id), icon: row.icon, group: settingsGroupLabel(id), order: row.order, kind: "host" as const, addressQuery: "", addressHash: "", generation: undefined as string | undefined, digest: undefined as string | undefined })),
-    ...builtinPluginNav.map((item) => ({
-      id: item.section_id,
-      label: item.label,
-      icon: item.icon as PluginIconName,
-      order: item.order ?? Number.MAX_SAFE_INTEGER,
-      group: "",
-      kind: "plugin" as const,
-      addressQuery: item.address.query,
-      addressHash: item.address.hash,
-      generation: undefined as string | undefined,
-      digest: undefined as string | undefined,
-    })),
     ...dynamicNav.map((item) => ({
       id: item.section_id,
       label: item.label,

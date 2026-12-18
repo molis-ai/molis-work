@@ -61,11 +61,11 @@ test("collection selection preserves requested/active precedence without default
   const compact = renderer.renderGoalRefreshDirectory(model, current);
   const stage = renderer.renderGoalStageList(model, current);
   const chrome = renderer.renderTreeChrome(model);
-  assert.doesNotMatch(stage, /data-directory-panel/);
   assert.match(compact, /共 3 个目标/);
   assert.match(chrome, /tree-create[^>]*>[\s\S]*新建目标/);
   assert.match(chrome, /class="[^"]*tree-filter-trigger"[^>]*data-tree-filter-trigger/);
   assert.match(stage, /data-goal-stage-list/);
+  assert.doesNotMatch(stage, /data-directory-panel/);
   assert.match(stage, /data-goal-list-view/);
   assert.match(stage, /data-goal-collection-fold="current"[^>]*\sopen/);
   assert.match(stage, /class="mw-collection-mark"/);
@@ -87,11 +87,11 @@ test("collection selection preserves requested/active precedence without default
       refresh: renderer.renderGoalRefreshDirectory(model, collection),
     };
   });
-  assert.doesNotMatch(archive.stage, /data-directory-panel/);
   assert.match(archive.refresh, /Can be restored any time/);
   assert.doesNotMatch(archive.refresh, /data-global-search|tree-search|data-archive-link|data-trash-link|data-directory-panel/);
   assert.match(archive.stage, /data-goal-collection-fold="archive"[^>]*\sopen/);
   assert.match(archive.stage, /data-collection-open/);
+  assert.doesNotMatch(archive.stage, /data-directory-panel/);
   assert.match(archive.stage, /data-tree-root/);
   const empty = buildGoalCollectionModel({ ...model, goals: [] }, undefined, false, false, t.text);
   assert.equal(empty.selected, undefined);

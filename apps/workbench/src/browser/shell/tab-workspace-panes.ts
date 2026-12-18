@@ -264,6 +264,14 @@ export function createPanes(
     if (tab) return tab.kind === "system" ? null : tab.id;
     return pane.id + ":view";
   };
+  // A cover stays attached after its first visit. Moving it would reload its frames and lose drafts.
+  const showCover = (current?: HTMLElement) => {
+    const host = workspace.exclusiveEl;
+    if (!host) return;
+    host.hidden = !current;
+    if (current && current.parentElement !== host) host.append(current);
+    for (const child of host.children) child.toggleAttribute("hidden", child !== current);
+  };
   const apply = (opening?: Pane) => {
     if (workspace.applying) {
       workspace.applyQueued = true;
@@ -284,17 +292,7 @@ export function createPanes(
         const node = [...document.querySelectorAll<HTMLElement>('[data-work-surface="' + workspace.state.exclusive + '"]')].find(
           (candidate) => !candidate.closest<HTMLElement>("[data-surface-host]"),
         );
-        if (workspace.exclusiveEl) {
-          workspace.exclusiveEl.hidden = false;
-          [...workspace.exclusiveEl.children].forEach((child) => {
-            if (child !== node) workspace.pool.append(child);
-          });
-          if (node) {
-            // Moving a node drops the focus and the scroll place inside it, so one already here stays where it is.
-            if (node.parentElement !== workspace.exclusiveEl) workspace.exclusiveEl.append(node);
-            node.hidden = false;
-          }
-        }
+        showCover(node);
         workspace.ops.normalizeLayout(workspace.state);
         markSplit();
         workspace.state.panes.forEach((pane) => {
@@ -310,10 +308,7 @@ export function createPanes(
       }
       const wasExclusive = workspace.root.hasAttribute("data-exclusive");
       workspace.root.removeAttribute("data-exclusive");
-      if (workspace.exclusiveEl) {
-        workspace.exclusiveEl.hidden = true;
-        [...workspace.exclusiveEl.children].forEach((child) => workspace.pool.append(child));
-      }
+      showCover();
       // However the cover went away (a tab, the bar, history), its category column goes with it.
       workspace.places.leaveCoverDirectory();
       workspace.ops.normalizeLayout(workspace.state);
@@ -534,7 +529,7 @@ export function createPanes(
         }
       });
       collectMounted().forEach((node) => {
-        if (mountedNow.has(node) || node.parentElement === workspace.pool) return;
+        if (mountedNow.has(node) || node.parentElement === workspace.pool || node.parentElement === workspace.exclusiveEl) return;
         workspace.rememberScroll(node);
         const object = workspace.clones.mountedObjects.get(node);
         if (object) {

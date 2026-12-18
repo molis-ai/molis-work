@@ -4,6 +4,7 @@ import { projectDirectoryWords } from '@molis-ai/molis-work-ui-host';
 import { isPluginSceneName } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { builtinActiveSkillScenes, skillAudienceActive, skillSceneChoicesOf, type ActiveSkillScene } from './memory/memory-plugin-scene.js';
 import { buildRegistration } from './plugin-registry.js';
+import { preinstalledIcons } from './preinstalled-packages.js';
 import { directoryWordResolver, manifestWordResolver, registeredInstallationText } from './ui-text-provider.js';
 import { activeLocale } from './web-locale.js';
 /** A preview binds the package bytes to the person, project and installation they reviewed. */
@@ -490,8 +491,10 @@ export class PluginInstallService {
     const targetLocale = locale ?? activeLocale();
     return installedPluginViews(entries.map(entry => {
       const { record, manifest } = entry;
-      if (!hasStoredPackage(record)) return { ...entry, localePacks: registeredInstallationText(record),
-        iconDataUris: manifest && buildRegistration(manifest)?.iconDataUris };
+      if (!hasStoredPackage(record)) {
+        const build = manifest && buildRegistration(manifest);
+        return { ...entry, localePacks: registeredInstallationText(record), iconDataUris: build ? preinstalledIcons(build) : undefined };
+      }
       try {
         const { localePacks, iconDataUris } = this.ports.packages.load(record.plugin_id, record.package_digest).packaged;
         return { ...entry, localePacks, iconDataUris };

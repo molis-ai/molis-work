@@ -95,3 +95,14 @@ export interface InteractionOperationView {
   /** `note`: one sentence the platform adds about the result itself, such as an answer cut short at the model's output limit. */
   result?: { title: string; body: string; note?: string; actions?: InteractionAction[]; details?: { title: string; body: string } };
 }
+
+/**
+ * One step beside a composer: a view of an existing record, never an execution by itself (§15.6). `waiting` marks a step
+ * that waits on the person (an amber dot); `waitingLabel` is what a screen reader hears for it, in the caller's words.
+ */
+export interface InteractionNextStep { id: string; label: string; source: string; primary?: boolean; busy?: boolean; disabled?: boolean; waiting?: boolean; waitingLabel?: string }
+
+export interface InteractionStepRow {
+  label: string;
+  steps: InteractionNextStep[];
+}

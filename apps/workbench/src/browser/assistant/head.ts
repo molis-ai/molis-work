@@ -2,7 +2,8 @@ import type { AssistantWork, AssistantCharacter } from "@molis-ai/molis-work-con
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import type { createInfo } from "./info.js";
-import { el, keyed } from "./stage.js";
+import { el, keyed, typeableOrCap } from "./stage.js";
+import { workLink } from "./work-list.js";
 import type { Starter } from "./starters.js";
 import type {
   ReadText, Host, Session, Selection, Display, Subject, LineEvent, View, Round, Put, WaitingRow,
@@ -138,10 +139,10 @@ export function createHead({
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setMore(false, true); return; }
     if (event.key === "Tab") { setMore(false); return; }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = [...moreMenu.querySelectorAll<HTMLElement>("[role=menuitem]")], at = items.indexOf(document.activeElement as HTMLElement);
+    const items = [...moreMenu.querySelectorAll<HTMLElement>("[role=menuitem]:not([hidden]):not(:disabled)")], at = items.indexOf(document.activeElement as HTMLElement);
     event.preventDefault(); items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   });
-  document.addEventListener("pointerdown", (event) => { if (moreMenu && !moreMenu.hidden && event.target instanceof Element && !moreMenu.contains(event.target) && !moreKey.contains(event.target)) setMore(false); }, true);
+  document.addEventListener("pointerdown", (event) => { if (moreMenu && !moreMenu.hidden && event.target instanceof Element && !moreMenu.contains(event.target) && !moreKey.contains(event.target)) setMore(false); }, { capture: true, signal: session.signal });
   island.querySelector<HTMLElement>("[data-assistant-ask-assistant]")?.addEventListener("click", () => { leaveDiscussion(); askAssistant(); input.focus(); });
   discDockRightBtn?.addEventListener("click", () => {
     leaveDiscussion();
@@ -193,10 +194,12 @@ export function createHead({
     if (recent.length) {
       parts.push(el("p", "assistant-empty-title", readText("workbench.assistant-tabs.continue-recent-work")));
       recent.forEach((work) => {
-        const btnEl = el("button", "assistant-start assistant-start--work"); btnEl.type = "button";
+        const btnEl = workLink(work.work_id, "assistant-start assistant-start--work", () => {
+          void switchTo(work.work_id);
+          typeableOrCap(input, session.signal);
+        });
         const mark = markOf(work); if (mark) btnEl.dataset.mark = mark;
         btnEl.append(el("span", "assistant-tab-mark"), el("span", "assistant-start-title", work.title), el("span", "assistant-start-state", stateLabel(work.state)));
-        btnEl.addEventListener("click", () => { void switchTo(work.work_id); });
         parts.push(btnEl);
       });
     }
@@ -251,7 +254,8 @@ export function createHead({
     if (session.curId && !session.curEvent) targeting.pendingChar = ref || null;
     else {
       targeting.nextChar = ref || null; targeting.talkDraft = choices.roleKey(targeting.nextChar?.ref);
-      if (targeting.nextChar) { targeting.nextScope = session.project ? "project" : "personal"; targeting.nextExec = "assistant"; }
+      targeting.nextExec = "assistant"; targeting.nextMode = "";
+      if (targeting.nextChar) targeting.nextScope = session.project ? "project" : "personal";
       if (session.curEvent) await switchTo(null);
     }
     drawHead(); paintAim(); info.paintSum(); input.focus();
@@ -278,7 +282,7 @@ export function createHead({
   // heard it wait; folded once it no longer waits. 「去处理」 opens the event; nothing opens or takes the caret by itself. The
   // conversation's own work waiting is not one of these rows: what it asks is already in front, on its own card.
   let waitingNow: WaitingRow[] = [], waitingShown = "";
-  const waitingHere = () => Boolean(host.lineWaiting) && !session.curEvent && !workById(session.curId)?.reply_target;
+  const waitingHere = () => Boolean(host.lineWaiting) && !session.board && !session.curEvent && !workById(session.curId)?.reply_target;
   const waitingOthers = () => { const own = session.curId ? eventKey({ kind: WORK_KIND, id: session.curId! }) + "|" : null; return host.lineWaiting!().filter((row) => !own || !row.key.startsWith(own)); };
   function waitingRows(_work: AssistantWork | null, rounds: Round[], at = -1, put?: Put) {
     // (Without a placer: the rows are read again, and those of tasks this page no longer shows here go.)

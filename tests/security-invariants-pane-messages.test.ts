@@ -1080,93 +1080,28 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
     entryPoints: [entry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "frameAssetsMod",
   }).outputFiles[0]!.text;
 
-  const parseHtmlAttrs = (html: string) => {
-    const elements: Array<{ tag: string; attrs: Record<string, string>; dataset: Record<string, string>; text: string }> = [];
-    const camel = (s: string) => s.replace(/-([a-z])/gu, (_m, c: string) => c.toUpperCase());
-    const decode = (s: string) => s.replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&amp;/gu, "&");
-    for (const m of html.matchAll(/<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*>([^<]*)/gu)) {
-      const attrs: Record<string, string> = {}, dataset: Record<string, string> = {};
-      for (const a of (m[2] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
-        const key = a[1]!.toLowerCase(), val = decode(a[2] ?? a[3] ?? a[4] ?? "");
-        attrs[key] = val;
-        if (key.startsWith("data-")) dataset[camel(key.slice(5))] = val;
-      }
-      elements.push({ tag: m[1]!.toLowerCase(), attrs, dataset, text: decode(m[3] ?? "") });
-    }
-    return elements;
-  };
-  const makeTemplate = () => {
-    let raw = "";
-    const content = {
-      querySelectorAll(sel: string) {
-        if (sel.includes("[data-frame-asset][data-frame-subject-kind]")) {
-          return parseHtmlAttrs(raw)
-            .filter(el => Object.hasOwn(el.attrs, "data-frame-asset") && Object.hasOwn(el.attrs, "data-frame-subject-kind"))
-            .map(el => ({ dataset: el.dataset, querySelector: () => ({ textContent: el.text }) }));
-        }
-        return [];
-      },
-    };
-    return { get innerHTML() { return raw; }, set innerHTML(v: string) { raw = String(v); }, content };
-  };
-  class FakeDOMParser {
-    parseFromString(html: string) {
-      const parsed = parseHtmlAttrs(html);
-      const docLang = parsed.find(el => el.tag === "html")?.attrs.lang ?? "zh";
-      const sections: Array<{ dataset: Record<string, string>; hasAttribute(name: string): boolean; querySelector(sel: string): { textContent: string } | null }> = [];
-      for (const m of html.matchAll(/<section([^>]*)><script[^>]*data-plugin-document[^>]*>([\s\S]*?)<\/script><\/section>/gu)) {
-        const el = parseHtmlAttrs(`<section${m[1]!}>`)[0]!;
-        const scriptText = m[2]!;
-        sections.push({
-          dataset: el.dataset,
-          hasAttribute: (name: string) => Object.hasOwn(el.attrs, name.toLowerCase()),
-          querySelector: (sel: string) => sel.includes("data-plugin-document") ? { textContent: scriptText } : null,
-        });
-      }
-      return {
-        documentElement: { lang: docLang },
-        querySelector(sel: string) {
-          const attrMatch = /^\[([^\]]+)\]$/u.exec(sel);
-          if (attrMatch) {
-            const attr = attrMatch[1]!.toLowerCase();
-            const hit = parsed.find(el => Object.hasOwn(el.attrs, attr));
-            return hit ? { getAttribute: (name: string) => hit.attrs[name.toLowerCase()] ?? null } : null;
-          }
-          return null;
-        },
-        querySelectorAll(sel: string) {
-          return sel.includes("[data-plugin-contribution]") ? sections : [];
-        },
-      };
-    }
-  }
-
-  const makeOwnerRoot = (owner: string, client: string, producer: string, initialPayload: string) => ({
+  const makeOwnerRoot = (owner: string, client: string, producer: string, assets: Record<string, string>) => ({
     isConnected: true,
     dataset: { pluginOwner: owner, pluginClient: client, pluginProducer: producer, pluginContribution: owner + ".ui", pluginSurface: "workbench", pluginSlot: "workbench.main" },
     querySelector(sel: string) {
-      return sel === "script[data-plugin-document]" ? { textContent: JSON.stringify(initialPayload) } : null;
+      return sel === ":scope > script[data-plugin-initial]" ? { textContent: JSON.stringify({ query: true, assets }) } : null;
     },
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 600, height: 400 }),
   });
 
-  const feedInitial = `<div data-frame-assets-input='{"page":"1"}'></div>`;
-  const feedPage1 = `<div data-frame-asset="feed" data-frame-subject-kind="feed_item" data-frame-asset-id="f1" data-frame-asset-title="Feed Page 1"></div><div data-frame-assets-next-input='{"page":"2"}'></div>`;
-  const notesInitial = `<div data-frame-asset="note" data-frame-subject-kind="note_item" data-frame-asset-id="n1" data-frame-asset-title="Authorized Note"></div>`;
-  const notesReloadWithLate = notesInitial + `<div data-frame-asset="note" data-frame-subject-kind="note_item" data-frame-asset-id="n2" data-frame-asset-title="Late Arriving Note"></div>`;
-
-  const feedRoot = makeOwnerRoot("feed-owner", builtinPluginUuid("feed"), "feed-prod-1", feedInitial);
-  const notesRoot = makeOwnerRoot("notes-owner", "notes", "notes-prod-1", notesInitial);
-  let notesReloadHtml = notesInitial;
+  const feedRoot = makeOwnerRoot("feed-owner", builtinPluginUuid("feed"), "feed-prod-1", { page: "1" });
+  const notesRoot = makeOwnerRoot("notes-owner", "notes", "notes-prod-1", {});
+  const note = (id: string) => ({ kind: "note", reference: { kind: "note_item", id }, id, title: "Authorized Note" });
+  const notesInitial = { data: { frame_assets: { items: [note("n1")] } } };
+  const notesReloadWithLate = { data: { frame_assets: { items: [note("n1"), note("n2")] } } };
+  let notesPage = notesInitial;
+  let dragId = 0;
   let seq = 0;
   const deletedPages: string[] = [];
   let page2Refused = false;
-
-  const pageShellHtml = () => `<html lang="zh"><body>`
-    + `<section data-plugin-producer="feed-prod-1" data-plugin-owner="feed-owner" data-plugin-contribution="feed-owner.ui" data-plugin-surface="workbench" data-plugin-slot="workbench.main"><script data-plugin-document>${JSON.stringify(feedInitial)}</script></section>`
-    + `<section data-plugin-producer="notes-prod-1" data-plugin-owner="notes-owner" data-plugin-contribution="notes-owner.ui" data-plugin-surface="workbench" data-plugin-slot="workbench.main"><script data-plugin-document>${JSON.stringify(notesReloadHtml)}</script></section>`
-    + `</body></html>`;
-
+  const answer = (producer: string, page: unknown) => new Response(JSON.stringify({ producer, page }), {
+    status: 200, headers: { "content-language": "zh", "content-type": "application/json" },
+  });
   const molisWorkRequest = Object.assign(async (url: string, init: { as?: string; method?: string; headers?: Record<string, string>; body?: Record<string, unknown> } = {}) => {
     if (init.method === "DELETE" && url.includes("/api/host/plugin-pages/")) {
       deletedPages.push(url.split("/").at(-1)!);
@@ -1174,9 +1109,12 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
     }
     if (url.endsWith("/api/host/plugin-pages")) return { page_id: "tmp-page-" + (++seq) };
     if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
-    if (init.as === "text") return pageShellHtml();
+    if (init.as === "response" && url.includes("/api/stage/notes?")) return answer("notes-prod-1", notesPage);
     if (init.as === "response" && url.includes(`/api/stage/${builtinPluginUuid("feed")}`)) {
-      if (url.includes("page=1")) return new Response(feedPage1, { status: 200, headers: { "content-language": "zh" } });
+      if (url.includes("page=1")) return answer("feed-prod-1", { data: { frame_assets: {
+        items: [{ kind: "feed", reference: { kind: "feed_item", id: "f1" }, id: "f1", title: "Feed Page 1" }], next_input: { page: "2" },
+      } } });
+      assert.ok(url.includes("page=2"));
       page2Refused = true;
       return new Response(JSON.stringify({ error: "Forbidden", code: "actions.forbidden" }), { status: 403, headers: { "content-type": "application/json" } });
     }
@@ -1186,7 +1124,7 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
   const doc = {
     documentElement: { lang: "zh" },
     body: { dataset: { routePrefix: "/projects/p1" } },
-    createElement: (tag: string) => tag === "template" ? makeTemplate() : { dataset: {}, style: {}, addEventListener() {}, remove() {} },
+    createElement: () => ({ dataset: {}, style: {}, addEventListener() {}, remove() {} }),
     querySelectorAll: (sel: string) => sel.includes("[data-plugin-producer]") ? [feedRoot, notesRoot] : [],
   };
   const loc = { origin: ORIGIN, pathname: "/projects/p1/", search: "" };
@@ -1195,9 +1133,8 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
   const ctxGlobals: Record<string, unknown> = {
     window: win, parent: win, document: doc, location: loc,
     URLSearchParams, CSS: { escape: (v: string) => v },
-    DOMParser: FakeDOMParser,
     MutationObserver: class { observe() {} disconnect() {} },
-    crypto: { randomUUID: () => "drag-handle-1" },
+    crypto: { randomUUID: () => "drag-handle-" + (++dragId) },
     molisWorkRequest,
   };
   const ctx = vm.createContext(ctxGlobals);
@@ -1207,7 +1144,7 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
       list(): Promise<Array<{ id: string; reference: { kind: string; id: string } }>>;
       localDrag(payload: { handle: string; reference: { kind: string; id: string } }): Promise<{ id: string } | undefined>;
     };
-    pageFrameAssets: (port: { postMessage(msg: unknown): void }, scope: Record<string, unknown>, root: unknown, frame: unknown) => void;
+    pageFrameAssets: (port: { postMessage(msg: unknown): void }, scope: Record<string, unknown>, root: unknown, frame: unknown) => { project(page: typeof notesInitial): void };
   };
 
   // FBR-05/FBR-06: Feed page 2 returns 403 -> ALL Feed candidates (including page 1) disappear, while authorized Notes stays available.
@@ -1225,11 +1162,17 @@ test("S-30 FBR-05 FBR-06 cold frame-assets pagination drops all candidates on la
     observe() {}, own() {},
     whenVisible(fn: () => (() => void) | void) { fn(); },
   };
-  mod.pageFrameAssets({ postMessage(msg) { const m = msg as { handle?: string }; if (m.handle) publishedHandle = m.handle; } }, fakeScope, notesRoot, fakeFrame);
+  const producer = mod.pageFrameAssets({ postMessage(msg) { const m = msg as { handle?: string }; if (m.handle) publishedHandle = m.handle; } }, fakeScope, notesRoot, fakeFrame);
+  producer.project(notesInitial);
   assert.equal(publishedHandle, "drag-handle-1");
-  notesReloadHtml = notesReloadWithLate;
+  notesPage = notesReloadWithLate;
   const okOriginal = await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n1" } });
   assert.equal(okOriginal?.id, "n1", "original projected reference resolves through its live handle");
   const refusedLate = await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n2" } });
   assert.equal(refusedLate, undefined, "old drag handle refuses later-arriving reference outside its original projection");
+  const oldHandle = publishedHandle;
+  producer.project(notesReloadWithLate);
+  assert.notEqual(publishedHandle, oldHandle);
+  assert.equal(await mod.frameAssets.localDrag({ handle: oldHandle, reference: { kind: "note_item", id: "n1" } }), undefined);
+  assert.equal((await mod.frameAssets.localDrag({ handle: publishedHandle, reference: { kind: "note_item", id: "n2" } }))?.id, "n2");
 });

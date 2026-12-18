@@ -10,16 +10,24 @@ export const statusLabel = (status: RiskStatus) => globalThis.t.text(STATUS_WORD
 export const levelLabel = (level: RiskLevel) => globalThis.t.text(LEVEL_WORD[level]);
 export const axisLabel = (axis: keyof typeof AXIS_WORD) => globalThis.t.text(AXIS_WORD[axis]);
 
-const STATUS_MARK: Record<RiskStatus, { tone: "attention" | "progress" | "hold" | "done"; state: "answer" | "running" | "paused" | "done" }> = {
-  open: { tone: "attention", state: "answer" }, mitigating: { tone: "progress", state: "running" },
+/**
+ * A risk's status on the state ring. None of them is work running, so none spins: an open risk is not yet handled (idle), one being
+ * mitigated is in hand (`doing`, the still ring of the running family), an accepted one is held as it is (paused). Amber is kept for
+ * what waits on the person (DESIGN.md「Palette」), which an open risk does not by itself.
+ */
+const STATUS_MARK: Record<RiskStatus, { tone: "idle" | "progress" | "hold" | "done"; state: "idle" | "doing" | "paused" | "done" }> = {
+  open: { tone: "idle", state: "idle" }, mitigating: { tone: "progress", state: "doing" },
   accepted: { tone: "hold", state: "paused" }, closed: { tone: "done", state: "done" },
 };
-export const statusMark = (status: RiskStatus) => renderStatusMark({ label: statusLabel(status), ...STATUS_MARK[status] });
+export const statusMark = (status: RiskStatus) => renderStatusMark({ label: statusLabel(status), plain: true, ...STATUS_MARK[status] });
 
-const LEVEL_TONE: Record<RiskLevel, "danger" | "warning" | "neutral"> = { high: "danger", medium: "warning", low: "neutral" };
+/** A risk that is accepted or closed steps back in a list; its row still opens it (DESIGN.md「Rows at rest」). */
+export const atRest = (status: RiskStatus) => status === "accepted" || status === "closed";
+
 const LEVEL_INDEX: Record<RiskLevel, number> = { low: 1, medium: 2, high: 3 };
+/** The level in words; the severity grid beside it carries the colour, so the words stay neutral. */
 export const levelBadge = (axis: "impact" | "likelihood", level: RiskLevel) =>
-  renderBadge({ label: `${axisLabel(axis)} ${levelLabel(level)}`, tone: LEVEL_TONE[level] });
+  renderBadge({ label: `${axisLabel(axis)} ${levelLabel(level)}`, tone: "neutral" });
 
 /** Where the risk sits: impact up, likelihood across; the lit cell's tone is its seriousness, and the words say both axes. */
 export function severityGrid(risk: Pick<RiskRecord, "impact" | "likelihood">, size: "small" | "large" = "small") {
@@ -36,10 +44,10 @@ export function act(label: string, action: string, options: Omit<MwButtonOptions
   return renderButton({ variant: "secondary", size: "sm", ...rest, label, attrs: { ...attrs, "data-rk-act": action, ...(value === undefined ? {} : { "data-rk-value": value }) } });
 }
 
-/** A row of choices, one pressed. */
+/** A row of choices, one pressed; each keeps the focus across a redraw of the page (`data-rk-focus`). */
 export function choices(label: string, action: string, items: readonly { value: string; label: string }[], current: string) {
   return `<div class="mw-toggle-group" role="group" aria-label="${esc(label)}">${items.map(item => renderToggle({ label: item.label, pressed: item.value === current,
-    attrs: { "data-rk-act": action, "data-rk-value": item.value } })).join("")}</div>`;
+    attrs: { "data-rk-act": action, "data-rk-value": item.value, "data-rk-focus": `${action}:${item.value}` } })).join("")}</div>`;
 }
 
 export const section = (title: string, body: string, extra = "", name = "") =>
@@ -48,3 +56,6 @@ export const section = (title: string, body: string, extra = "", name = "") =>
 export const prose = (value: string) => (value.trim() ? `<p class="rk-prose">${esc(value)}</p>` : `<p class="rk-muted">—</p>`);
 
 export const when = (iso: string | null | undefined) => (iso ? globalThis.format.date(iso, "datetime") : "");
+
+/** A read still under way: the platform's loading line, whose ring and words appear only past the wait threshold. */
+export const loading = () => `<p class="mw-loading rk-loading" role="status" aria-busy="true">${esc(globalThis.t.text("risk.overview.loading"))}</p>`;

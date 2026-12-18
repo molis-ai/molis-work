@@ -1,63 +1,89 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AssistantControl, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantControl, AssistantSubtaskBinding } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ExecutorControl, WorkExecutor } from "./assistant-executor.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { assistantErrors, pendingSubtaskReceipt } from "./assistant-errors.js";
 import { assertSubtaskGraph, assertSubtaskRun, assertSubtaskWork } from "./assistant-subtask-binding.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, beginAssistantWorkEnds, inAssistantWorkEffect, stopOriginalRun, stopOriginalRunWithSettlement } from "./assistant-work-permissions.js";
 import { RUNTIME } from "./assistant-service-shared.js";
 
-/** The original Work permission owner revokes admission before stopping or taking back its execution. */
-export async function takeBackAssistantWork(child: StoredWork, parent: StoredWork | undefined, ports: {
+export type BoundExecutor = (work: StoredWork, control: ExecutorControl) => Promise<WorkExecutor>;
+
+/** Take back only the execution that the person inspected. The exclusive
+ * transition invalidates other pending inputs before we inspect the graph. */
+export async function takeBackAssistantWork(binding: AssistantSubtaskBinding, ports: {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>; latestRun(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
-  endOpen(work: StoredWork, control: AgentActionReviewControl): Promise<void>; read(workId: string): Promise<AssistantWorkView>;
-}, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
+  endOpen(work: StoredWork, control: AgentActionReviewControl): Promise<void>; executor: BoundExecutor;
+}, caller?: AgentActionReviewControl): Promise<void> {
   const { store, actorId } = ports;
-  if (!child.delegated_by || !parent) throw assistantErrors.invalid("Work is not a delegated child", { key: "workbench.assistant.error.not-subtask" });
+  const child = assertSubtaskWork(store, actorId, binding);
   const release = store.permissionTransitions.holdWorkPermissions([child.work_id]);
   try {
     const host = await ports.host(), ending = assistantWorkEnding(host, child), control = assistantEndControl(store, child, caller);
+    await control.beforeEffect();
     assertAssistantSessionSettled(host, child);
-    if (child.delegated_by.taken_back_at && (await ending?.read())?.lifecycle !== "ending") throw assistantErrors.invalid("Subtask already taken back", { key: "workbench.assistant.error.taken-back" });
-    const finish = await ending?.begin("taken-back", control);
+    await assertSubtaskGraph(host.adapter(RUNTIME), child, store.get(actorId, binding.parent_work_id));
+    const executor = child.executor.kind === "plugin" ? await ports.executor(child, { beforeEffect: async () => control.beforeEffect(), assert_authority_current: control.assertCurrent }) : undefined;
+    const latest = executor ? (await executor.read(binding.executor_session_id!, 1)).runs.at(-1) : await ports.latestRun(host, child);
+    control.assertCurrent();
+    assertSubtaskWork(store, actorId, binding);
+    assertSubtaskRun(binding, latest);
+    const takeBack = await ending?.begin("taken-back", control);
+    // The plugin controls the exact run in its own business session. Never
+    // substitute the last Assistant run for a later handover.
+    if (executor && latest && !isTerminalAgentPhase(latest.phase)) await executor.control(binding.executor_session_id!, latest.ref.run_id, { kind: "stop" });
     await ports.endOpen(child, control);
-    const latest = await ports.latestRun(host, child);
-    if (latest && !isTerminalAgentPhase(latest.phase)) {
+    if (!executor && latest && !isTerminalAgentPhase(latest.phase)) {
       if (ending) await stopOriginalRun(host.adapter(RUNTIME), latest.ref, control);
       else await inAssistantWorkEffect(host.adapter(RUNTIME), control, () => host.adapter(RUNTIME).control(latest.ref, { kind: "stop" }));
-      host.reviews.cancelPending(latest.ref.run_id, "用户把这个子任务收回了");
+      host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.child-taken-back" });
     }
     await control.beforeEffect(); control.assertCurrent();
-    store.update(actorId, child.work_id, null, { delegated_by: { ...child.delegated_by, taken_back_at: child.delegated_by.taken_back_at ?? new Date().toISOString() } }, false);
-    await finish?.();
-    return ports.read(parent.work_id);
+    assertSubtaskWork(store, actorId, binding);
+    store.update(actorId, child.work_id, null, { delegated_by: { ...child.delegated_by!, taken_back_at: new Date().toISOString() } }, false);
+    await takeBack?.finish();
   } finally { release(); }
+}
+
+/** The business session belongs to the current executor. The earlier
+ * Assistant session can stay on the Work after a handover. */
+async function activePluginRun(work: StoredWork, ports: { store: AssistantStore; executor: BoundExecutor }, caller?: AgentActionReviewControl) {
+  if (work.executor.kind !== "plugin" || !work.executor.session_id) return;
+  const session = work.executor.session_id, effect = assistantEndControl(ports.store, work, caller);
+  const executor = await ports.executor(work, { beforeEffect: async () => { await effect.beforeEffect(); }, assert_authority_current: effect.assertCurrent });
+  const run = (await executor.read(session, 1)).runs.at(-1);
+  effect.assertCurrent();
+  if (run && !isTerminalAgentPhase(run.phase)) return { executor, session, runId: run.ref.run_id };
 }
 
 /** Controls both a live round and a parked work. Stopping a wait does not pretend its already committed effects vanished. */
 export async function controlAssistantWork(work: StoredWork, control: Exclude<AssistantControl, { kind: "withdraw" | "stop-following" }>, ports: {
   actorId: string; store: AssistantStore; continuations: AssistantContinuations; delegations: AssistantDelegations;
-  host(): Promise<AgentHost>; executor(work: StoredWork, control: ExecutorControl): Promise<WorkExecutor>;
+  host(): Promise<AgentHost>; executor: BoundExecutor;
   latest(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
   cancelSetups?(sessionId: string): void;
+  onDelayedStop(workId: string): void;
 }, caller?: AgentActionReviewControl, closeForDeletion?: (work: StoredWork, host: AgentHost, control: AgentActionReviewControl) => Promise<void>): Promise<void> {
   if (!["pause", "resume", "stop"].includes(control?.kind)) throw assistantErrors.invalid("Unknown assistant operation", { key: "common.error.invalid" });
   if ("keep_connections" in control && (control.kind !== "stop" || typeof control.keep_connections !== "boolean")) throw assistantErrors.invalid("Invalid keep_connections option", { key: "common.error.invalid" });
   if (control.kind === "stop" && control.keep_connections && (work.executor.kind !== "assistant" || !ports.cancelSetups)) throw assistantErrors.state("Work cannot retain connections after stopping", { key: "workbench.assistant.error.keep-connections" });
   if (control.subtask) {
     if (control.kind !== "stop" || control.keep_connections) throw assistantErrors.invalid("Subtask stop must target its bound run", { key: "common.error.invalid" });
-    const binding = control.subtask, endAccess = ports.store.permissionTransitions.holdWorkPermissions([work.work_id]);
+    const binding = control.subtask;
+    let endAccess: (() => void) | undefined, owner: ReturnType<typeof assistantWorkEnding>;
     const release = ports.continuations.blockStart(work.work_id);
-    let revision = work.revision;
+    let revision = work.revision, issued = false, accepted = false, epoch: string | undefined;
     const current = () => {
       caller?.assertCurrent();
       const own = assertSubtaskWork(ports.store, ports.actorId, binding);
       if (own.revision !== revision) throw assistantErrors.stale("Work changed before stop", { key: "workbench.assistant.error.refresh-work" });
     };
     try {
+      endAccess = ports.store.permissionTransitions.holdWorkPermissions([work.work_id]);
       const host = await ports.host();
       let admitted = false;
       const beforeEffect = async () => {
@@ -69,41 +95,66 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       };
       await beforeEffect();
       assertAssistantSessionSettled(host, work);
-      const finish = await assistantWorkEnding(host, work)?.begin("stopped", { beforeEffect, assertCurrent: current });
+      owner = assistantWorkEnding(host, work);
+      const stopping = await owner?.begin("stopped", { beforeEffect, assertCurrent: current });
+      epoch = stopping?.epoch;
       admitted = true;
       if (work.executor.kind === "plugin") {
         const executor = await ports.executor(work, { beforeEffect, assert_authority_current: current });
+        issued = true;
         await executor.control(work.executor.session_id!, binding.run.run_id, { kind: "stop" });
       } else {
         const adapter = host.adapter("prologue");
         if (!adapter.withEffect) throw assistantErrors.unsupported("Missing stop commit guard", { key: "common.error.invalid" });
         // A later personal Send changes the Work revision before its first await. The old stop then fails at the SDK write.
         current();
-        revision = ports.store.update(ports.actorId, work.work_id, revision, { continuation_hold: "stopped" }, false).revision;
-        await adapter.withEffect({ beforeEffect, assert_current: current }, async () => { await beforeEffect(); current(); await stopOriginalRun(adapter, binding.run, { beforeEffect, assertCurrent: current }); });
+        const settled = await adapter.withEffect({ beforeEffect, assert_current: current }, async () => {
+          await beforeEffect(); current();
+          return stopOriginalRunWithSettlement(adapter, binding.run, { beforeEffect, assertCurrent: current }, {
+            deferRunningSettlement: true,
+            onSending: () => { current(); issued = true; },
+            onAccepted: () => {
+              accepted = true;
+              // Persist before the first post-stop read. A restart must know which
+              // lifetime to settle even if this page never sees a response.
+              if (control.request_id) ports.store.requests.recordStop(ports.actorId, control.request_id, work.work_id, "stopping", binding.run, epoch);
+              if (ports.store.get(ports.actorId, work.work_id).revision === revision) {
+                revision = ports.store.update(ports.actorId, work.work_id, revision, { continuation_hold: "stopped" }, false).revision;
+              }
+            },
+          });
+        });
         // The stop has already been admitted. Session-wide cleanup must still belong to this same input generation.
         if (ports.store.get(ports.actorId, work.work_id).revision === revision) {
           current(); if (work.session_id) ports.cancelSetups?.(work.session_id);
         }
-        host.reviews.cancelPending(binding.run.run_id, "这一轮已停止");
+        host.reviews.cancelPending(binding.run.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
+        if (!settled) throw assistantErrors.state("Waiting for the original stop receipt", { key: "workbench.subtask-conversation.unknown" }, { control_accepted: true }, "check_result");
       }
-      await finish?.();
-    } finally { release(); endAccess(); }
+      await stopping?.finish();
+    } catch (error) {
+      const refused = !issued || (error instanceof ActionError && error.details?.control_accepted === false);
+      if (!accepted && refused && control.request_id) {
+        const blocked = owner?.blocked();
+        ports.store.requests.recordStop(ports.actorId, control.request_id, work.work_id, "not-sent", binding.run, epoch ?? blocked?.epoch);
+        if (blocked?.lifecycle === "open") throw pendingSubtaskReceipt(error, "The original permission closure needs checking");
+        if (epoch || blocked) ports.onDelayedStop(work.work_id);
+      }
+      if (!accepted || !control.request_id) throw error;
+      ports.onDelayedStop(work.work_id);
+      throw pendingSubtaskReceipt(error, "The original stop still needs its receipt");
+    } finally { release(); endAccess?.(); }
     return;
   }
   if (work.executor.kind === "plugin") {
-    const session = work.executor.session_id;
-    if (!session && closeForDeletion) return;
     const release = ports.store.permissionTransitions.holdWorkPermissions([work.work_id], control.kind === "stop");
-    const effect = assistantEndControl(ports.store, work, caller);
     try {
-      const executor = await ports.executor(work, { beforeEffect: async () => { await effect.beforeEffect(); }, assert_authority_current: effect.assertCurrent });
-      const latest = session ? (await executor.read(session, 1)).runs.at(-1) : undefined;
-      if (!latest || isTerminalAgentPhase(latest.phase)) {
+      const active = await activePluginRun(work, ports, caller);
+      if (!active) {
         if (closeForDeletion) return;
         throw assistantErrors.state("Work has no active turn", { key: "workbench.assistant.error.no-round" });
       }
-      await executor.control(session!, latest.ref.run_id, { kind: control.kind });
+      await active.executor.control(active.session, active.runId, { kind: control.kind });
     } finally { release(); }
     return;
   }
@@ -118,10 +169,15 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
     const latest = await ports.latest(host, work);
     const wait = await ports.continuations.view(work);
-    const rounds = await Promise.all(children.map(async child => ({ child, run: await ports.latest(host, child), wait: await ports.continuations.view(child) })));
+    // An archived or taken-back assignment has already stopped. Keep it in
+    // permission/deletion cleanup without contacting its former executor.
+    const assigned = children.filter(child => !child.archived && !child.delegated_by?.taken_back_at);
+    const rounds = await Promise.all(assigned.map(async child => child.executor.kind === "plugin"
+      ? { child, plugin: await activePluginRun(child, ports, caller) }
+      : { child, run: await ports.latest(host, child), wait: await ports.continuations.view(child) }));
     for (const member of [work, ...children]) assertAssistantSessionSettled(host, member);
     const running = latest && !isTerminalAgentPhase(latest.phase);
-    const activeChildren = rounds.filter(item => item.wait?.wait || item.run && !isTerminalAgentPhase(item.run.phase));
+    const activeChildren = rounds.filter(item => item.plugin || item.wait?.wait || item.run && !isTerminalAgentPhase(item.run.phase));
     const ending = control.kind === "stop" ? assistantWorkEnding(host, work) : undefined;
     const retry = (await ending?.read())?.lifecycle === "ending";
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
@@ -171,9 +227,13 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     if (running) {
       if (control.kind === "stop" && ending) await stopForControl(latest.ref, effect);
       else { await effect.beforeEffect(); effect.assertCurrent(); await host.adapter(RUNTIME).control(latest.ref, { kind: control.kind }); }
-      if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, "这一轮已停止");
+      if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
     }
-    for (const { child, run, wait: childWait } of activeChildren) {
+    for (const { child, plugin, run, wait: childWait } of activeChildren) {
+      if (plugin) {
+        await plugin.executor.control(plugin.session, plugin.runId, { kind: "stop" });
+        continue;
+      }
       const childControl = assistantEndControl(ports.store, child, caller);
       await childControl.beforeEffect(); childControl.assertCurrent();
       ports.store.update(ports.actorId, child.work_id, null, { continuation_hold: "stopped" }, false);
@@ -182,7 +242,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       if (run && !isTerminalAgentPhase(run.phase)) {
         if (assistantWorkEnding(host, child)) await stopForControl(run.ref, childControl);
         else { await childControl.beforeEffect(); childControl.assertCurrent(); await host.adapter(RUNTIME).control(run.ref, { kind: "stop" }); }
-        host.reviews.cancelPending(run.ref.run_id, "委托它的工作已停止");
+        host.reviews.cancelPending(run.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.parent-stopped" });
       }
     }
     if (closeForDeletion) {

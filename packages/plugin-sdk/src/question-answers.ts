@@ -1,12 +1,10 @@
 /**
  * What a question card sends back, as an Agent run takes it (specs/ai-interaction-experience A1, A2, T1).
  *
- * The Host draws one question card for every surface that shows an Agent's waiting questions (the Assistant, Coding), and
- * names its fields by what they answer: in a questionnaire, `q<n>` for choice question `n`, and `t<n>`, `n<n>`, `d<n>`,
- * `w<n>`, `r<n>` for a text, number, date, date-and-time or reference question; `pick` and `text` for a question asked in words with options
- * beside it. The card's shared client reads the fields back by those names; this turns them into the run's answer, the same
- * way in the page and on the Host. The name is only how a field is read: whether the answer fits its question is the
- * Runtime's to judge, against the question it holds, so a field sent under another name is refused there, not here.
+ * The Assistant and plugin pages share a field convention. A questionnaire uses `q<n>` for choice question `n`,
+ * and `t<n>`, `n<n>`, `d<n>`, `w<n>` and `r<n>` for text, number, date, date and time, and reference questions.
+ * A single prompt uses `pick` and `text`. The shared client reads these fields into an answer. The Runtime checks
+ * the answer against its pending question, including whether each field belongs to that question.
  *
  * A questionnaire is answered question by question (every question once, one left untouched as an empty pick or `null`); a
  * number that reads as one goes as a number and anything else as written, for the rules to refuse; a date and time goes in

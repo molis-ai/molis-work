@@ -3,7 +3,7 @@ import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/pl
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { functionsActionProvider } from "@molis-ai/molis-work-module-judgment-rules";
 import { functionsConnectionStatus, openFunctionsService } from "../apps/local-host/dist/judgment-rules-host.js";
-import { MolisWorkLocalHost, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 
 function registeredFunctionActions(service: import("@molis-ai/molis-work-module-judgment-rules").FunctionsService) {
   const actions = new ActionService();
@@ -19,7 +19,6 @@ import { pageText } from "./fixtures/page-text.js";
 import { INTERACTION_TEXTURE_STYLES } from "@molis-ai/molis-work-design-system";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { renderMolisWorkSettings } from "./workbench-renderer-fixture.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
 import { choiceCriteriaFollowContext, HOME_DOCK_SCENE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleAuthoringCatalog, type TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -433,6 +432,7 @@ test("Functions client clears leftover preview text when switching records and h
 });
 
 test("system judgment editor and connection settings render without plugin contributions", () => {
+  installHostUiText();
   const stage = renderFunctionsWorkbench({ functions: [], primitives });
   assert.match(stage, /capabilities-system-editor/);
   assert.doesNotMatch(stage, /desktop-work-surface|data-plugin-surface/);
@@ -582,36 +582,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   const runtimesContent = runtimes.match(/<div class="settings-content">([\s\S]*?)<\/div>\s*<\/main>/)?.[1] ?? "";
   assert.notEqual(runtimesContent, "");
   assert.doesNotMatch(runtimesContent, /data-functions-settings|class="capabilities-settings-document"|TypeSafe API Key/);
-  const settingsHtml = renderMolisWorkSettings({
-    section: "functions",
-    plugin_settings_html: renderFunctionsSettings({
-      settings: { has_credential: true, source: "ui" },
-      primitives,
-    }),
-    runtimes: [],
-    projects: [],
-    web_service: {
-      provider: "macos-launchagent",
-      state: "absent",
-      supported: true,
-      owned: false,
-      running: false,
-      label: "Web",
-      plist_path: "",
-      command: [],
-      stdout_log: "",
-      stderr_log: "",
-      message: "",
-    },
-    diagnostics: {
-      home_directory: "/tmp",
-      installation_state: "ready",
-      version: "0.2.0",
-      release_directory: "/tmp",
-      project_count: 0,
-      launchers: [],
-    },
-  });
+  const settingsHtml = await (await fetch(`${origin}/settings/functions`)).text();
   assert.match(settingsHtml, /data-functions-settings/);
   assert.match(settingsHtml, /href="\/settings\/connections/);
 });

@@ -22,21 +22,17 @@ import {
 } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import {
-  activeLeafSteps,
-  buildEnvironmentChecklistHtml,
-  buildRoundMaterialsHtml,
   codingContinuation,
   codingHistoryDigest,
-  codingTimelineWords,
-  createCodingTimeline,
-  formatBoardProgressSummary,
   historySummaryMaterial,
   executionSteps,
   isValidFibonacciStoryPoints,
   parseCodingPlan,
-  parseStepProgressPercent,
-  stepPointsBadge,
 } from "@molis-ai/molis-work-plugin-coding";
+import { activeLeafSteps } from "../plugins/native/coding/dist/active-steps.js";
+import { buildEnvironmentChecklistHtml, buildRoundMaterialsHtml, formatBoardProgressSummary, parseStepProgressPercent, stepPointsBadge } from "../plugins/native/coding/dist/page/recovery-parts.js";
+import { codingTimelineWords } from "../plugins/native/coding/dist/page/timeline-words.js";
+import { createCodingTimeline } from "../plugins/native/coding/dist/page/timeline.js";
 import {
   applyUnknownCommandOutcomes,
   assertPinnedMaterialResult,

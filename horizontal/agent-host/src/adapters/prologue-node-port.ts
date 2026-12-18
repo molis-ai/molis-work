@@ -18,6 +18,8 @@ import { rolePromptReader } from "./prologue-role-materials.js";
 import { childPromptDelivery, childRoleRestorer, childTail } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { conversationBoardPort } from "./prologue-board-view.js";
+import { conversationPort } from "./prologue-conversations.js";
+import { GOAL_VERIFIER, type goalVerifier } from "./prologue-goals.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-delegations.js";
@@ -38,7 +40,7 @@ import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./
 import { workPaths } from "./prologue-conversation-board.js";
 import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
 import { startPrologueRun, type RunDeps } from "./prologue-run.js";
-import { watchRoundFacts } from "./prologue-stop-guard.js";
+import { watchReplyIds } from "./prologue-reply-ids.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { runModelParams } from "./prologue-run-params.js";
 import type { createPrologueSchedule } from "./prologue-schedule.js";
@@ -78,7 +80,8 @@ export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
  * from pieces) still type-checks.
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
-  boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {
+  boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean,
+  checkGoal: ReturnType<typeof goalVerifier>) {
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
     app: options.app,
@@ -95,6 +98,8 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     collaborationHost: createCollaborationHost(dispatchChecks, starts),
     // Which boards a conversation's round may read or write: the conversation boards' rule, answered by the Host (prologue-conversation-board.ts).
     boardAccess,
+    // Whether a conversation's goal is reached: its tasks on the board, then its plugin's own check (prologue-goals.ts).
+    objectiveVerifiers: { [GOAL_VERIFIER]: checkGoal },
     // Who a conversation's AI may write to outside its session tree: the Host's one criterion (prologue-messages.ts).
     sessionsReach,
     // What a step may wait on outside the runtime: the Host's checkers, each look checked again against the round (prologue-checkers.ts).
@@ -295,11 +300,15 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   };
   /** The round running in the conversation stops first; only then are its cells cancelled (the board never stops a run). */
   const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
-    await open(ref);
-    return deps.conversationBoards.end(ref.session_id, async () => {
+    const { index, session } = await open(ref);
+    // A session the conversation went on from holds nothing any more: its board, goal and inputs are the later session's.
+    if (index.continued_by) return { cancelled: [] };
+    const ended = await deps.conversationBoards.end(ref.session_id, async () => {
       const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
       if (active?.live()) await active.stop?.();
     });
+    if (session.state === "active") await session.closeObjective();
+    return ended;
   };
   return {
     lifecycle: {
@@ -352,11 +361,16 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         if (session.state !== "archived") await session.archive();
         return (await read(ref)).view;
       },
-      async unarchive(ref) { const { session } = await open(ref); if (session.state !== "active") await session.restore(); return (await read(ref)).view; },
+      async unarchive(ref) {
+        const { index, session } = await open(ref);
+        if (index.continued_by) throw agentErrors.session_busy("Conversation continues in a later session", { key: "workbench.handoff.closed" });
+        if (session.state !== "active") await session.restore();
+        return (await read(ref)).view;
+      },
       end,
       async remove(ref) {
-        const ended = await end(ref);
-        await deps.conversationBoards.remove(ref.session_id);
+        const { index } = await open(ref), ended = await end(ref);
+        if (!index.continued_by) await deps.conversationBoards.remove(ref.session_id);
         return ended;
       },
       async removeProject(projectId) {
@@ -368,7 +382,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
           const session = await deps.runtime.sessions.open(index.ref);
           if (!session || session.state === "purged") continue;
           await end(ref);
-          await deps.conversationBoards.remove(index.ref.id);
+          if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
         }
         for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
         await deps.conversationBoards.removeProject(projectId);
@@ -628,8 +642,8 @@ async function continueSubagentAttempt(
     const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     labels.set(child.session.id, effects);
-    const stopGuard = state.stopGuards.get(child.session.id);
-    if (stopGuard) stopGuard.task = opening.text;
+    const scope = state.replyScopes.get(child.session.id);
+    if (scope) scope.task = opening.text;
   } else if (reader) {
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
@@ -689,7 +703,7 @@ async function continueSubagentAttempt(
   if (childController) {
     state.childActionControllers.delete(child.session.id);
     state.actionControllers.set(newRunId, childController);
-    watchRoundFacts(state, continued.run);
+    watchReplyIds(state, continued.run);
   }
   if (rootRef) state.runRoots.set(newRunId, rootRef);
   const bridgeFailed = async () => {
@@ -712,7 +726,7 @@ async function continueSubagentAttempt(
   const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
   unsubContinued = continued.run.subscribe(event => {
     observeSupplement(event);
-    for (const changed of state.subagentListeners) changed(parentRun.run_id);
+    for (const changed of state.subagentListeners) changed(parentRun.run_id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
     if (isTerminalEventType(event.type)) {
       if (!continuedDone) {
         continuedDone = true;
@@ -794,7 +808,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
     workspaces: true as const,
     ...port,
     async subscribe(run, changed) {
-      const listen = (parentRunId: string) => { if (parentRunId === run.run_id) changed(); };
+      const listen = (parentRunId: string, kind?: "delta") => { if (parentRunId === run.run_id) changed(kind); };
       deps.state.subagentListeners.add(listen);
       const stopSdk = deps.runtime.subagents.subscribe(event => {
         if (event.handle.parentRun.id === run.run_id) changed();
@@ -856,7 +870,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     async readToolFailures(run) {
       const saved = await deps.index.read(run.session_id);
       const attempt = saved?.attempts.find(item => item.run_id === run.run_id);
-      const reasons = { ...attempt?.tool_refusals }, codes = { ...attempt?.tool_refusal_codes };
+      const records: import("./prologue-stream.js").ToolFailureRecords = Object.assign(Object.create(null), attempt?.tool_refusals);
       const pendings = await runtime.effects.pendings.readByOrigin({ session: run.session_id, run: run.run_id });
       for (const pending of pendings) {
         const origin = pending.origin;
@@ -864,9 +878,9 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
           || origin?.session !== run.session_id || origin.run !== run.run_id || !origin.toolCall) continue;
         const effect = runtime.effects.get(pending.effectRef);
         if (effect?.state === "denied" && effect.proposal.origin?.session === run.session_id
-          && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) reasons[origin.toolCall] = "declined";
+          && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) records[origin.toolCall] = { ...records[origin.toolCall], reason: "declined" };
       }
-      return { reasons, codes };
+      return records;
     },
     readStepBoard: run => stepBoards.read(run),
     messages: {
@@ -935,6 +949,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     projectBoard: projectBoardPort(deps),
     conversationBoard: conversationBoardPort(runtime, deps.conversationBoards, deps.index),
+    conversation: conversationPort(deps),
     images: createPrologueImageIntake(runtime, deps.options.storageRoot, RUN_MATERIAL_BYTES.item),
     memory: deps.platformMemory.capability,
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),

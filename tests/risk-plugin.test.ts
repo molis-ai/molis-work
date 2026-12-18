@@ -1083,3 +1083,78 @@ test("Risk isolates linkSlots, searchTimer, searchSeq and drafts per mounted ins
   assert.equal(toastCalls[0]!.target.isConnected, false, "unmounting removes SDK failure toast");
   pageB.unmount();
 });
+
+test("91B-2 Risk UI: a review round that ends while its risk is open is marked once, as the person's turn only when it asks for their look", async () => {
+  const record = (risk_id: string) => ({ risk: { risk_id, title: risk_id, statement: "stmt", impact: "high", likelihood: "medium", treatment: "", owner_name: null,
+    status: "mitigating", closed_at: null, revision: 1, created_by: "owner", created_at: "2026-10-16T00:00:00.000Z", updated_at: "2026-10-16T00:00:00.000Z" }, links: [], events: [] });
+  const waiting: RiskReview = { task_id: "t1", at: "2026-12-01T09:00:00.000Z", state: "scheduled", focus: "", last_run_at: null, result: null, failure: null };
+  const ended = (at: string, important: boolean): RiskReview => ({ ...waiting, state: "done", last_run_at: at, result: { text: "Nothing new", important, at } });
+  let review: RiskReview = waiting;
+  class El {
+    innerHTML = ""; outerHTML = ""; textContent = ""; className = ""; value = "";
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    isConnected = true;
+    setAttribute(k: string, v: string) { this.attrs.set(k, v); }
+    getAttribute(k: string) { return this.attrs.get(k) ?? null; }
+    hasAttribute(k: string) { return this.attrs.has(k); }
+    removeAttribute(k: string) { this.attrs.delete(k); }
+    append() {} appendChild(node: El) { return node; } replaceChildren() {} remove() {} contains() { return true; }
+    addEventListener() {} removeEventListener() {}
+    matches() { return false; }
+    closest() { return null; }
+    bySelector = new Map<string, El>();
+    querySelector(sel: string): El | null { return this.bySelector.get(sel) ?? null; }
+    querySelectorAll(): El[] { return []; }
+  }
+  const body = new El(), root = new El(), section = new El(), result = new El();
+  root.bySelector.set("[data-risk-body]", body);
+  body.bySelector.set("[data-rk-section=review]", section);
+  body.bySelector.set("[data-rk-section=review] [data-rk-result]", result);
+  const marks: string[] = [];
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  let refresh: ((change: { signal: AbortSignal }) => Promise<void>) | undefined;
+  const controller = new AbortController();
+  const host = {
+    root, side: false,
+    mountPluginClient: () => ({ alive: true, signal: controller.signal, own() {},
+      listen(_target: unknown, name: string, cb: (event: unknown) => void) { (listeners.get(name) ?? listeners.set(name, []).get(name)!).push(cb); return () => {}; } }),
+    drafts: { read: async () => null, write: async () => true, remove: async () => {} },
+    invokeAction: async (ref: { capability_id: string }, input: { risk_id?: string }) => {
+      if (ref.capability_id === "risk.list") return { items: [], next_cursor: null, owners: [] };
+      if (ref.capability_id === "risk.get") return record(input.risk_id ?? "");
+      if (ref.capability_id === "risk.review.get") return { state: "ok", review };
+      return {};
+    },
+    confirm: async () => true, readRefusal: () => null, surfaceFor: () => null, openItem() {}, openPlugin() {},
+    onRefresh: (cb: typeof refresh) => { refresh = cb; return () => {}; },
+    view: { surfaceSlot: () => ({ dispose() {} }) },
+  };
+  const ctx = {
+    format: { date: (v: string) => v },
+    document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new El(), addEventListener() {}, removeEventListener() {} },
+    HTMLElement: El, HTMLInputElement: El, HTMLTextAreaElement: El, CSS: { escape: (s: string) => s },
+    window: { molisCraft: { ask: (node: unknown) => marks.push(`ask:${node === result}`), land: (node: unknown) => marks.push(`land:${node === result}`) } },
+    AbortController, CustomEvent, Event, setTimeout, clearTimeout,
+  };
+  const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
+  mount(host);
+  const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+  const openRisk = async (itemId: string) => { for (const fn of listeners.get("molis-work:select-item") ?? []) fn({ detail: { itemId }, preventDefault() {} }); await settle(); };
+  const again = async () => { await refresh!({ signal: controller.signal }); await settle(); };
+  await settle();
+
+  await openRisk("r1");
+  assert.deepEqual(marks, [], "a review read for the first time is not news");
+  review = ended("2026-12-01T09:05:00.000Z", true);
+  await again();
+  assert.deepEqual(marks, ["ask:true"], "a conclusion that asks for the person's look rings once on the result");
+  await again();
+  assert.deepEqual(marks, ["ask:true"], "reading the same conclusion again marks nothing");
+  review = ended("2026-12-08T09:05:00.000Z", false);
+  await again();
+  assert.deepEqual(marks, ["ask:true", "land:true"], "a quiet conclusion only lands");
+  await openRisk("r2");
+  assert.deepEqual(marks, ["ask:true", "land:true"], "another risk opened with its conclusion already there is not news");
+  controller.abort();
+});

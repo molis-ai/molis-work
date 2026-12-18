@@ -8,8 +8,8 @@ import { loadOverview, renderOverview } from "./overview.js";
 import { failureWords, isPermission, riskPage } from "./page.js";
 import { statusLabel } from "./parts.js";
 import { renderRecord } from "./record.js";
-import { customAt, renderReview, reviewAt } from "./review.js";
-import type { RiskEvent, RiskHost, RiskLevel, RiskLink, RiskPage, RiskRecord, RiskReview, RiskStatus } from "./types.js";
+import { clock, customAt, renderReview, reviewAt, reviewCalendar, reviewPick, settleCalendar, stepDay } from "./review.js";
+import type { ReviewPick, RiskEvent, RiskHost, RiskLevel, RiskLink, RiskPage, RiskRecord, RiskReview, RiskStatus } from "./types.js";
 
 /**
  * The risk page (specs/risk-plugin/implementation.md §4.1): the overview, one risk's record and the new-risk form on the stage; one risk,
@@ -51,6 +51,8 @@ function draw(page: RiskPage): void {
     : state.view === "idle" ? renderEmpty({ icon: "shield", title: globalThis.t.text("risk.side.idle"), body: globalThis.t.text("risk.side.idle-body") }) : renderRecord(page);
   showReadFailure(page);
   placeLinks(page);
+  const calendar = body.querySelector<HTMLElement>("[data-rk-calendar]");
+  if (calendar && state.reviewPick) settleCalendar(calendar, state.reviewPick);
   if (state.pop === "link") body.querySelector<HTMLInputElement>("#rk-link-query")?.focus();
   else if (state.pop === "linked") body.querySelector<HTMLInputElement>("#rk-linked-query")?.focus();
   else if (state.pop === "review") body.querySelector<HTMLInputElement>("#rk-review-focus")?.focus();
@@ -125,6 +127,8 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
   const riskId = state.record?.risk.risk_id;
   if (!riskId) return;
   const current = () => !signal?.aborted && page.scope.alive && state.view === "record" && state.recordEpoch === expectedEpoch && state.record?.risk.risk_id === riskId;
+  // The review shown until now on this same risk (a first read has none): a round that ends while the record is open is seen arriving.
+  const before = state.review?.state === "ok" ? state.review.review : null;
   try {
     const answer = await page.call<ReviewAnswer>("risk.review.get", { risk_id: riskId });
     if (!current()) return;
@@ -138,6 +142,16 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
   if (!current()) return;
   if (region === "record") page.render();
   else updateReviewSection(page);
+  const result = state.review?.state === "ok" ? state.review.review?.result : null;
+  if (before && result && result.at !== before.result?.at) arrived(page, result.important);
+}
+
+/** A review round's conclusion that came in while the risk is open: one ring when it asks for the person's look, else one wash. */
+function arrived(page: RiskPage, important: boolean): void {
+  const result = page.body.querySelector("[data-rk-section=review] [data-rk-result]");
+  if (!result) return;
+  if (important) window.molisCraft?.ask(result);
+  else window.molisCraft?.land(result);
 }
 
 /** A write refused for who-may-write reasons is said once for that write; the page stays as it was, and the next try is the person's (spec slimming §5.4). */
@@ -229,7 +243,14 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
   if (!risk) return;
   const epoch = page.state.recordEpoch;
   const days = (submitter as HTMLButtonElement | null)?.value ?? "custom";
-  const at = days === "custom" ? customAt((form.elements.namedItem("at") as HTMLInputElement | null)?.value ?? "") : reviewAt(Number(days));
+  let at: string | null;
+  if (days === "custom") {
+    const typed = form.elements.namedItem("time") as HTMLInputElement | null;
+    const time = clock(typed?.value ?? "");
+    if (!page.state.reviewPick?.day) { page.toast(globalThis.t.text("risk.review.pick-day"), true); return; }
+    if (!time) { page.toast(globalThis.t.text("risk.review.time-invalid"), true); typed?.focus(); return; }
+    at = customAt(page.state.reviewPick.day, time);
+  } else at = reviewAt(Number(days));
   if (!at) { page.toast(globalThis.t.text("risk.review.pick-time"), true); return; }
   const focus = ((form.elements.namedItem("focus") as HTMLInputElement | null)?.value ?? "").trim();
   const answer = await write<{ review: RiskReview }>(page, "risk.review.schedule", { risk_id: risk.risk_id, at, ...(focus ? { focus } : {}) });
@@ -237,6 +258,7 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
   if (!answer) { page.render(); return; }
   page.state.review = { state: "ok", review: answer.review };
   page.state.pop = "";
+  page.state.reviewPick = null;
   page.toast(answer.review.state === "scheduled" ? globalThis.t.text("risk.review.scheduled-at", { when: globalThis.format.date(at, "datetime") }) : globalThis.t.text(answer.review.state === "paused" ? "risk.review.paused" : "risk.review.done"));
   page.render();
 }
@@ -275,8 +297,9 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
       for (const item of result.items) {
         if (!filter && item.kind === "risk" && item.id === page.state.record?.risk.risk_id) continue;
         const disabled = !filter && linked?.some(link => link.subject.kind === item.kind && link.subject.id === item.id);
-        list.insertAdjacentHTML("beforeend", `<li class="mw-item rk-found__item" role="button" tabindex="0" data-rk-act="${filter ? "set-linked" : "link"}"
-          data-rk-value="${esc(item.kind + "\n" + item.id)}" data-rk-label="${esc(item.label)}"${disabled ? ' aria-disabled="true"' : ""}><span><strong>${esc(item.label)}</strong><small>${esc(filter ? item.plugin_title : item.snippet || item.plugin_title)}</small></span></li>`);
+        // One already linked stays in the list, stepped back and not chosen again.
+        list.insertAdjacentHTML("beforeend", `<li class="rk-found__item" role="button" tabindex="0" data-rk-act="${filter ? "set-linked" : "link"}"
+          data-rk-value="${esc(item.kind + "\n" + item.id)}" data-rk-label="${esc(item.label)}"${disabled ? ' aria-disabled="true" data-dimmed' : ""}><span><strong>${esc(item.label)}</strong><small>${esc(filter ? item.plugin_title : item.snippet || item.plugin_title)}</small></span></li>`);
       }
       if (result.next_cursor !== null) {
         const row = document.createElement("li"), more = document.createElement("button");
@@ -348,7 +371,13 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     }
     case "edit": if (risk) { page.draft = draftOf(risk); state.editing = true; page.render(); page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus(); } return;
     case "cancel-edit": state.editing = false; page.render(); return;
-    case "pop": state.pop = state.pop === value ? "" : value as typeof state.pop; page.render(); return;
+    case "pop":
+      state.pop = state.pop === value ? "" : value as typeof state.pop;
+      state.reviewPick = state.pop === "review" ? reviewPick(state.review?.state === "ok" ? state.review.review : null) : null;
+      page.render();
+      // A popover opened near the foot of the page is scrolled into view rather than left under its edge.
+      if (state.pop) page.body.querySelector(".rk-anchor .rk-pop")?.scrollIntoView({ block: "nearest" });
+      return;
     case "set-status": state.pop = ""; await setStatus(page, value as RiskStatus); return;
     case "unlink": if (risk) { const answer = await write(page, "risk.links.remove", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page); else page.render(); } return;
     case "link": if (risk && element.getAttribute("aria-disabled") !== "true") { const answer = await write(page, "risk.links.add", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page, globalThis.t.text("risk.record.linked")); else page.render(); } return;
@@ -402,6 +431,49 @@ function onSubmit(page: RiskPage, event: SubmitEvent): void {
   }
 }
 
+/** The review picker's calendar is redrawn in place, so what is typed in the rest of the popover stays as it is. */
+function repaintCalendar(page: RiskPage, pick: ReviewPick, focus?: string): void {
+  const calendar = page.body.querySelector<HTMLElement>("[data-rk-calendar]");
+  if (!calendar) return;
+  calendar.outerHTML = reviewCalendar(pick);
+  const next = page.body.querySelector<HTMLElement>("[data-rk-calendar]");
+  if (!next) return;
+  settleCalendar(next, pick);
+  if (focus) next.querySelector<HTMLButtonElement>(`td[data-date="${CSS.escape(focus)}"] .mw-calendar__day`)?.focus();
+}
+
+/** A click in the calendar: a month back or forward, or a day picked (a day of the next or last month shows that month). */
+function onCalendar(page: RiskPage, target: Element): void {
+  const pick = page.state.reviewPick;
+  if (!pick) return;
+  const step = target.closest<HTMLElement>("[data-calendar-step]");
+  if (step) {
+    const to = new Date(pick.year, pick.month + Number(step.dataset.calendarStep), 1);
+    Object.assign(pick, { year: to.getFullYear(), month: to.getMonth() });
+    repaintCalendar(page, pick);
+    page.body.querySelector<HTMLElement>(`[data-rk-calendar] [data-calendar-step="${step.dataset.calendarStep === "1" ? "1" : "-1"}"]`)?.focus();
+    return;
+  }
+  const button = target.closest<HTMLButtonElement>(".mw-calendar__day"), day = button?.closest<HTMLElement>("td[data-date]")?.dataset.date;
+  if (!button || button.disabled || !day) return;
+  Object.assign(pick, stepDay(day, 0));
+  repaintCalendar(page, pick, day);
+}
+
+/** Arrow keys walk the days (a week up or down), into the month before or after as they need to. */
+function onCalendarKey(page: RiskPage, key: KeyboardEvent): boolean {
+  const steps: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+  const pick = page.state.reviewPick, from = (key.target as Element).closest<HTMLElement>("[data-rk-calendar] td[data-date]")?.dataset.date;
+  if (!pick || !from || !(key.key in steps)) return false;
+  key.preventDefault();
+  const to = stepDay(from, steps[key.key]!);
+  const shown = page.body.querySelector<HTMLButtonElement>(`[data-rk-calendar] td[data-date="${CSS.escape(to.day)}"]:not(.mw-calendar__outside) .mw-calendar__day`);
+  if (shown) { shown.focus(); return true; }
+  Object.assign(pick, { year: to.year, month: to.month });
+  repaintCalendar(page, pick, to.day);
+  return true;
+}
+
 function onSelectItem(page: RiskPage, event: Event): void {
   const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | undefined>).detail;
   if (typeof detail?.itemId !== "string" || !detail.itemId) return;
@@ -423,6 +495,7 @@ export function mountRisk(host: RiskHost): void {
   };
   scope.listen(body, "click", event => {
     const target = event.target as Element;
+    if (target.closest("[data-rk-calendar]")) { event.preventDefault(); onCalendar(page, target); return; }
     const button = target.closest<HTMLElement>("[data-rk-act]");
     if (button && body.contains(button)) {
       if (button.matches("button[type=submit]")) return;
@@ -440,7 +513,15 @@ export function mountRisk(host: RiskHost): void {
     const key = event as KeyboardEvent;
     const target = key.target as HTMLElement;
     if ((key.key === "Enter" || key.key === " ") && target.matches("[data-rk-open], li[data-rk-act]")) { key.preventDefault(); target.click(); return; }
-    if (key.key === "Escape" && page.state.pop) { key.preventDefault(); page.state.pop = ""; page.render(); }
+    if (onCalendarKey(page, key)) return;
+    if (key.key === "Escape" && page.state.pop) {
+      // The popover closes and the focus goes back to what opened it.
+      key.preventDefault();
+      const was = page.state.pop;
+      Object.assign(page.state, { pop: "", reviewPick: null });
+      page.render();
+      page.body.querySelector<HTMLElement>(was === "linked" ? "[data-rk-act=pick-linked]" : `[data-rk-act=pop][data-rk-value="${was}"]`)?.focus();
+    }
     else if (key.key === "Escape" && page.state.editing) { key.preventDefault(); page.state.editing = false; page.render(); }
   });
   scope.listen(body, "change", event => {
@@ -464,6 +545,7 @@ export function mountRisk(host: RiskHost): void {
     else if (kind === "linked-search") searchLinks(page, target.value, true);
     else if ((kind === "new" || kind === "edit") && target.form) readDraft(page, target.form);
     else if (kind === "note" && target.name === "note") page.state.noteDraft = target.value;
+    else if (kind === "review" && target.name === "time" && page.state.reviewPick) page.state.reviewPick.time = target.value;
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
   scope.listen(root, "molis-work:select-item", event => onSelectItem(page, event));

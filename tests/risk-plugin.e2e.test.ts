@@ -3,6 +3,7 @@ import test from "node:test";
 import { RISK_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-risk";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { openRiskDatabase } from "./fixtures/plugin-home-stores.js";
 
 test("Risk opens a saved risk in the side panel, edits it there and expands the same record on the stage", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["risk"] });
@@ -40,4 +41,72 @@ test("Risk opens a saved risk in the side panel, edits it there and expands the 
   await side.click("[data-rk-act=expand]");
   await stage.waitFor(`document.querySelector('.rk-two')?.innerText.includes(${JSON.stringify(plan)})`);
   assert.ok(await stage.evaluate(`document.querySelector('[data-risk-body]').innerText.includes(${JSON.stringify(title)})`));
+});
+
+test("91B-2 Risk: the list stands still and steps back, a row opens behind, and a review's day comes from the page's own calendar", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["risk", "schedule"] });
+  assert.ok(browser);
+  const { origin, projectId, navigate, command, sessionId, homeDirectory } = browser;
+  const stage = await pluginFrameBrowser(t, browser, id);
+  const url = origin + "/projects/" + projectId + "/?openPlugin=" + id;
+  const open = () => navigate(() => command("Page.navigate", { url }, sessionId));
+  const press = async (key: string, code: string, keyCode: number) => {
+    await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode: keyCode }, sessionId);
+    await command("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: keyCode }, sessionId);
+  };
+  await browser.setViewport(1440, 900);
+  await open();
+  await stage.waitFor("document.querySelector('[data-rk-act=new]')?.checkVisibility()");
+  const db = openRiskDatabase(homeDirectory, projectId!), at = new Date().toISOString();
+  try {
+    for (const [riskId, title, status] of [["r-open", "Supplier may slip", "open"], ["r-mitigating", "Key engineer away", "mitigating"],
+      ["r-accepted", "Review moves a day", "accepted"], ["r-closed", "Budget approval late", "closed"]]) {
+      db.prepare(`INSERT INTO risk_items (risk_id,title,statement,impact,likelihood,treatment,owner_name,status,revision,created_by,created_at,updated_at,closed_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(riskId, title, "What may happen.", "high", "medium", "", null, status, 1, "local-person", at, at, status === "closed" ? at : null);
+    }
+  } finally { db.close(); }
+  await open();
+  await stage.waitFor("document.querySelectorAll('[data-risk-row]').length === 3");
+
+  // Nothing on the list is running work, the page has one primary action, and the accepted risk steps back while the others do not.
+  const spinning = "[...document.querySelectorAll('svg[data-ring-family=running]')].filter(ring => ring.dataset.mwState !== 'doing' && ring.checkVisibility()).length";
+  assert.equal(await stage.evaluate(spinning), 0);
+  assert.equal(await stage.evaluate("[...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility()).length"), 1);
+  assert.deepEqual(await stage.evaluate("[...document.querySelectorAll('[data-risk-row]')].map(row => [row.dataset.riskId, row.hasAttribute('data-dimmed')])"),
+    [["r-open", false], ["r-mitigating", false], ["r-accepted", true]]);
+
+  // ⌘/Ctrl-click on a row (its record_row) opens that risk in a tab behind; the list stays where it was.
+  await stage.evaluate("document.querySelector('[data-risk-id=r-mitigating]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))");
+  await browser.waitFor("document.querySelector('[data-tab-kind=item][data-item-id=r-mitigating]')");
+  assert.equal(await browser.evaluate("document.querySelector('[data-tab-kind=item][data-item-id=r-mitigating]').classList.contains('is-active')"), false);
+  assert.ok(await stage.evaluate("document.querySelector('[data-risk-id=r-mitigating]').checkVisibility()"));
+
+  // The review picker: presets, then a calendar where days gone by cannot be picked and the arrow keys walk the days.
+  await stage.click("[data-risk-id=r-mitigating]");
+  await stage.waitFor("document.querySelector('[data-rk-section=review] [data-rk-act=pop]')?.checkVisibility()");
+  await stage.click("[data-rk-section=review] [data-rk-act=pop]");
+  await stage.waitFor("document.querySelector('[data-rk-calendar]')?.checkVisibility()");
+  assert.equal(await stage.evaluate("document.querySelectorAll('input[type=date], input[type=time], input[type=datetime-local]').length"), 0);
+  const today = await stage.evaluate<string>("(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })()");
+  const tomorrow = await stage.evaluate<string>("(() => { const d = new Date(); d.setDate(d.getDate() + 1); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })()");
+  assert.equal(await stage.evaluate(`[...document.querySelectorAll('[data-rk-calendar] td[data-date]')].every(cell => cell.querySelector('button').disabled === (cell.dataset.date < ${JSON.stringify(today)}))`), true);
+  await stage.evaluate("document.querySelector('[data-rk-calendar] .mw-calendar__day[tabindex=\"0\"]').focus()");
+  assert.equal(await stage.evaluate("document.activeElement.closest('td').dataset.date"), today);
+  await press("ArrowRight", "ArrowRight", 39);
+  await stage.waitFor(`document.activeElement?.closest('td')?.dataset.date === ${JSON.stringify(tomorrow)}`);
+  await press(" ", "Space", 32);
+  await stage.waitFor(`document.querySelector('[data-rk-calendar] td[data-date="${tomorrow}"] .mw-calendar__day')?.getAttribute('aria-pressed') === 'true'`);
+
+  // A time that is not one is said and nothing is scheduled; a real one schedules the review, shown as waiting, not running.
+  const typeTime = (value: string) => stage.evaluate(`(() => { const box = document.querySelector('#rk-review-time'); box.value = ${JSON.stringify(value)};
+    box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await typeTime("7pm");
+  await stage.click("[data-rk-form=review] button[value=custom]");
+  await stage.waitFor("document.activeElement?.id === 'rk-review-time'");
+  assert.ok(await stage.evaluate("document.querySelector('[data-rk-calendar]')?.checkVisibility()"), "the picker stays open with what was picked");
+  await typeTime("1430");
+  await stage.click("[data-rk-form=review] button[value=custom]");
+  await stage.waitFor("document.querySelector('[data-rk-section=review] .rk-review [data-mw-state]')?.dataset.mwState === 'ready'");
+  assert.match(await stage.evaluate<string>("document.querySelector('.rk-review-at').textContent"), /14:30/u);
+  assert.equal(await stage.evaluate(spinning), 0);
 });

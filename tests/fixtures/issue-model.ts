@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { asideReply } from "./ending-review.js";
+import { asideReply } from "./background-calls.js";
 import { requestAsWorkTitle } from "./work-title.js";
 import { pluginPromptBody, systemTextOf } from "./prompt-body.js";
 
@@ -29,10 +29,10 @@ export interface IssueModelBehavior {
   unusable?: boolean;
   /** Issue's naming call is held until resolved: the capture stays "organizing" meanwhile. */
   firstReply?: Promise<void>;
-  /** Issue's naming call: too little to go on, so the one question comes back. In the Assistant: one free-text question. */
+  /** Issue's naming call: too little to go on, so the one question comes back. The Assistant can also ask a multi-field question. */
+  question?: "free-text" | { why: string; questions: readonly object[] };
   /** A structured ask-user card on the next ordinary Assistant call, before the scripted reply. */
   folderQuestion?: string;
-  question?: "free-text";
   unavailable?: boolean;
   title?: string;
   type?: "bug" | "experience" | "feature";
@@ -75,12 +75,12 @@ export async function issueModel(t: TestContext, home: string, behavior: IssueMo
     }
     await behavior.held;
     requests.push(body);
-    const ask = { name: "ask-user", input: { why: ISSUE_ASK } };
+    const ask = { name: "ask-user", input: typeof behavior.question === "object" ? behavior.question : { why: ISSUE_ASK } };
     // One planned tool call per model turn; after the plan, the round ends in words.
     const folder = behavior.folderQuestion;
     if (folder) delete behavior.folderQuestion;
     const plan = behavior.replyText ? [] : behavior.remember ? [{ name: "remember", input: { ...behavior.remember, scope: "personal" } }]
-      : behavior.question === "free-text" ? [ask] : [];
+      : behavior.question ? [ask] : [];
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(folder ? { name: "ask-user", input: { why: folder,
       questions: [{ id: "project-folder", type: "text", prompt: folder, required: false }] } } : plan[turn++], behavior.replyText));
   });

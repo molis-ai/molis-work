@@ -1,10 +1,9 @@
 import { renderArtifactReference } from "@molis-ai/molis-work-plugin-sdk/ui";
-export { isProjectReference } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 
-export const ARTIFACT_REFERENCE_UI_CONTRIBUTION_ID = "io.molis.work.native.artifacts.reference.v1";
+const ARTIFACT_REFERENCE_UI_CONTRIBUTION_ID = "io.molis.work.native.artifacts.reference.v1";
 
-export interface ArtifactReferenceUiModel {
+interface ArtifactReferenceUiModel {
   readonly value: string;
   readonly label: string;
 }

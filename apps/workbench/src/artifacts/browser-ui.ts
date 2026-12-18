@@ -1,11 +1,11 @@
 import type { OwnedTextRef, UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText, icon, renderHelpButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText, icon, renderArtifactSourceLink, renderHelpButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { artifactSubjectId, isImportedDocumentVersion } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactVersionPath, type ArtifactBrowserView, type ArtifactPluginInput } from "./browser-view.js";
 import { platformNavigationLabel } from "../platform-surfaces.js";
 import { renderArtifactPortInputs } from "./port-input-ui.js";
 
-const versionName = (version: number) => uiText.text("workbench.browser-ui.version-number", { version });
+const versionName = (version: number) => uiText.text("common.artifact.version-number", { version });
 const typeName = (version: ArtifactBrowserView["versions"][number], title: ArtifactBrowserUiModel["typeTitle"]) =>
   title?.(version) ?? uiText.text(isImportedDocumentVersion(version) ? "workbench.browser-ui.imported-file-type" : "workbench.browser-ui.other-type");
 
@@ -102,20 +102,11 @@ function documentPreview(artifact: NonNullable<ArtifactBrowserView["selected"]>,
   const fileHandlerAttrs = languagePreview ? "" : ` data-artifact-file-name="${p.escape(originalName)}"${mime ? ` data-artifact-file-mime="${p.escape(mime)}"` : ""} data-artifact-file-url="${p.escape(file)}"`;
   const fileHandlersSlot = languagePreview ? "" : `<span class="artifact-file-handlers" data-artifact-file-handlers hidden></span>`;
   const actions = `<p class="artifact-document-actions"><a class="mw-btn mw-btn--secondary" href="${p.escape(file)}" download data-artifact-download>${uiText(original ? "common.artifact.download-original-file" : "common.artifact.download-text")}</a>${fileHandlersSlot}</p>`;
-  let sourceLink = "";
-  if (typeof payload.source_url === "string" && payload.source_url) {
-    try {
-      const url = new URL(payload.source_url);
-      if (url.protocol === "http:" || url.protocol === "https:") {
-        sourceLink = `<a href="${p.escape(url.href)}" target="_blank" rel="noopener noreferrer">${uiText("common.artifact.open-source-document")}</a>`;
-      }
-    } catch { /* Imported metadata must never become an executable link. */ }
-  }
   const warnings = model.importedDocumentWarnings?.(artifact) ?? [];
   const warningRows = warnings.filter(warning => !languagePreview || "key" in warning)
     .map(warning => `<li${"literal" in warning ? ' translate="no"' : ""}>${say(warning)}</li>`).join("");
   return `<section class="artifact-document-preview" aria-label="${uiText("common.artifact.document-body")}"${fileHandlerAttrs}>
-    ${sourceLink ? `<p class="artifact-document-source">${sourceLink}</p>` : ""}
+    ${typeof payload.source_url === "string" ? renderArtifactSourceLink(payload.source_url) : ""}
     ${warnings.length ? `<aside class="artifact-document-warnings"><h2>${uiText("common.artifact.import-notes")}</h2>${warningRows ? `<ul>${warningRows}</ul>` : ""}</aside>` : ""}
     ${actions}${model.presentation ? "" : `${image}${payload.content ? `<h2>${uiText("common.artifact.document-body")}</h2>${languagePreview ? "" : `<div class="artifact-document-body" translate="no">${p.escape(payload.content)}</div>`}` : ""}`}
   </section>`;

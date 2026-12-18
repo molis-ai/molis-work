@@ -4,14 +4,14 @@ import type {
 } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
 import { folderPicker } from "./folders.js";
 import { createAttachments } from "./attachments.js";
 import type { createCatalog } from "./catalog.js";
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
-import type { createDrafts, Draft, Flight } from "./drafts.js";
+import type { createDrafts, Draft } from "./drafts.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
 import type { createLayout } from "./layout.js";
@@ -25,8 +25,7 @@ import type { ReadText, Host, Session, Selection, Display, Editor, Api } from ".
 
 interface Options {
   api: Api;
-  sendToOpen: () => boolean;
-  paintSendTo: () => void;
+  refreshDiscussion: () => void;
   switchTo: (id: string | null) => Promise<void>;
   scopeLabel: (scope: AssistantWork["scope"], title?: string) => string;
   info: ReturnType<typeof createInfo>;
@@ -70,7 +69,7 @@ interface Options {
 }
 
 export function createComposer({
-  api, sendToOpen, paintSendTo, switchTo, scopeLabel, info, targeting, choices, openSendTo, newDraftKey, heading,
+  api, refreshDiscussion, switchTo, scopeLabel, info, targeting, choices, openSendTo, newDraftKey, heading,
   paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, receipts, conversation, sender,
   starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks,
   worksToggle, materials, notifications, layout, sideToggle, panel, display, island, setPanel, input,
@@ -85,7 +84,9 @@ export function createComposer({
       || (work ? work.executor.kind !== "assistant" || work.reply_target || work.delegated_by || isLive(work.state) : targeting.nextExec !== "assistant")) return null;
     return JSON.stringify([session.project.id, session.curId, session.curEvent]);
   });
-  const upload = createAttachments({ readText, api });
+  // Each adapter owns its own attachment references. Dropping a conversation
+  // releases the files even if it was not mounted when access ended.
+  const attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();
 
   function enterDiscussion(threadId = "") {
     const page = globalThis.molisBarReceivers?.front() || null;
@@ -107,7 +108,7 @@ export function createComposer({
   document.addEventListener("molis:discussion-return-bottom", (event) => {
     enterDiscussion((event as CustomEvent<{threadId?: string}>).detail?.threadId || "");
     input.focus();
-  });
+  }, { signal: session.signal });
   document.addEventListener("molis:discussion-state", (event) => {
     const detail = (event as CustomEvent<{target?: {threadId: string}; showUnreadDot?: boolean}>).detail || {};
     if (display.discussionMode) {
@@ -116,8 +117,8 @@ export function createComposer({
       syncComposer();
     }
     if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
-    if (sendToOpen()) paintSendTo();
-  });
+    refreshDiscussion();
+  }, { signal: session.signal });
   /** Who the next Send goes to: the work in front, a discussion topic, or a new work — 助理 by default (POLISH-11: this page's own place is never said); a place is named first only when it is not this page's (#1919), so words typed here are not filed elsewhere unseen. */
   const receiverNow = () => {
     const work = getWork();
@@ -139,7 +140,7 @@ export function createComposer({
     if (about && !work?.reply_target) return { open, icon: "sparkles" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
     // A new work of the Assistant's, on a page that takes no words of its own, is what the input is for: it needs no name.
     if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return null;
-    if (!work) return { open, icon: "sparkles" as const, label: place + (targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? choices.executorOffer(targeting.nextExec)!.title : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")),
+    if (!work) return { open, icon: "sparkles" as const, label: place + (targeting.nextExec !== "assistant" ? choices.executorOffer(targeting.nextExec)?.title || choices.executorIssue() : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")),
     };
     const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
     // With a page in front that takes words, say plainly that this Send goes to the Assistant, not to that page.
@@ -161,8 +162,8 @@ export function createComposer({
     // With the side pane shown, its summary (「谁来做」「方式」, the Character) is where these are chosen, as before K3: one place for
     // each choice, so the composer does not repeat them (implementation-plan §3.2's 「更多」 is the narrow composer's fold, not this).
     if (island.hasAttribute("data-side-shown")) return list;
-    if (!work && choices.executorsHere() && targeting.nextExec !== "assistant") list.push({ kind: "select", id: "executor", label: readText("workbench.assistant-dock.who-does"),
-      options: choices.executorChoices().map((one) => ({ value: one.id, label: one.label + (one.id === targeting.nextExec && materials.executorSession(one.id) ? " · " + readText("workbench.assistant-island.session") : "") })), value: targeting.nextExec,
+    if (!work && targeting.nextExec !== "assistant") list.push({ kind: "select", id: "executor", label: readText("workbench.assistant-dock.who-does"),
+      options: choices.executorChoices().map((one) => ({ value: one.id, disabled: one.disabled, label: one.label + (one.id === targeting.nextExec && materials.executorSession(one.id) ? " · " + readText("workbench.assistant-island.session") : "") })), value: targeting.nextExec,
       change: (value) => { targeting.nextExec = value; targeting.nextMode = ""; if (value !== "assistant") targeting.nextChar = undefined; paintAim(); info.paintSum(); } });
     // A new work that continues a session open on the page runs in that session's own mode, shown once it is the work's.
     const offer = choices.modeOffer();
@@ -187,7 +188,7 @@ export function createComposer({
       "after-run": answering ? why : queue };
   };
   let composer: ComposerHandle | null = null, mountedFor: string | null = null, draftHere: Draft | null = null;
-  let painted = "", inFlight: Flight | null = null;
+  let painted = "";
   /* One input (unified-input-voice §10.3, O2): a framed page in front that takes words (Coding's session) is the receiver; the
      bar mounts the composer on its options, and the Assistant's own parts around the box step aside while it is. */
 
@@ -201,7 +202,11 @@ export function createComposer({
   };
   function askAssistant() { const page = globalThis.molisBarReceivers?.front() || null; if (page && editorState.declined !== page) { editorState.declined = page; syncComposer(); heading.drawHead(); } }
   // Closing the Assistant hands the bar back to the page in front, even one the person had chosen the Assistant over.
-  if (panel) new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+  if (panel) {
+    const observer = new MutationObserver(() => { if (panel.hidden) editorState.declined = null; syncComposer(); });
+    observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    session.signal.addEventListener("abort", () => observer.disconnect(), { once: true });
+  }
 
   /** One Send from the composer: the work it is for is the one in front now, whatever the person opens while it is on its way. */
   const sendNow = async (sent: ComposerSubmission): Promise<ComposerOutcome> => {
@@ -218,9 +223,13 @@ export function createComposer({
     }
     const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem, mine = { text: sent.text, mount: mountedFor };
     const before = id ? drafts.draftFor(id).prepare!(sent.text) : undefined;
-    editorState.sending += 1; inFlight = mine; if (id) drafts.going.set(id, mine);
+    const owner = draftHere!;
+    editorState.sending += 1; if (id) drafts.going.set(id, mine);
     try {
-      const outcome = await submit(sent, before, projectOnce);
+      // submit captures the visible destination before the composer starts the next edit.
+      const pending = submit(sent, before, projectOnce);
+      receipts.submitted(owner);
+      const outcome = await pending;
       const settleProjectSend = async () => {
         if (!projectOnce) return;
         if (session.currentWorkItem?.id === projectOnce.id) {
@@ -233,14 +242,14 @@ export function createComposer({
         }
       };
       if (outcome.state === "sent") await settleProjectSend();
-      if (projectOnce && outcome.state === "unknown") return { ...outcome, check: async () => {
+      if (outcome.state === "unknown") return { ...outcome, check: async () => {
         const state = await outcome.check();
         if (state === "sent") await settleProjectSend();
         return state;
       } };
       return outcome;
     } finally {
-      editorState.sending -= 1; if (inFlight === mine) inFlight = null;
+      editorState.sending -= 1;
       if (id && drafts.going.get(id) === mine) {
         drafts.going.delete(id);
         drafts.later.delete(id);
@@ -287,15 +296,30 @@ export function createComposer({
       if (!drafts.draftAdapters.has(mountedFor)) drafts.draftAdapters.set(mountedFor, globalThis.molisWorkDiscussion.draftAdapter(display.discussionThreadId));
       draftHere = drafts.draftAdapters.get(mountedFor)!;
     } else draftHere = drafts.draftFor(session.curId);
+    let upload = attachments.get(draftHere);
+    if (!upload) attachments.set(draftHere, upload = createAttachments({ readText, api }));
+    materials.bindDraft(draftHere);
+    receipts.bind(display.discussionMode ? null : draftHere);
     painted = shown();
     // The SDK keys retained attachments and unconfirmed sends by adapter identity.
     // It awaits write() for persistence. Only prepare() consumes the work's revision.
     composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere as ComposerDraftAdapter },
+      notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => {
+        // Only the original, unedited opening can be put away after reload.
+        // Even retyping the same words or adding a single file keeps the new draft.
+        if (session.signal.aborted || editorState.boundPage || display.discussionMode || draftHere?.savedEdit !== edit || hasMaterials()) return;
+        void draftHere.sent?.();
+        void switchTo(id);
+      }),
+      captureTarget: receipts.captureTarget,
+      sendContext: display.discussionMode ? undefined : () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id]),
+      newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
       mentionChoices: folders.choices, chip: folders.chip,
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
-      attachments: { accept: upload.accept, upload: (file) => upload.upload(file) }, onMaterials: () => materials.paintMats(),
+      attachments: upload, onMaterials: () => materials.paintMats(),
       near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
-      required: () => !display.discussionMode && getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
+      required: () => !display.discussionMode && receipts.expired() ? readText("workbench.assistant-send.review-target")
+        : !display.discussionMode && getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
       stop: () => control("stop"),
       submit: sendNow });
     const work = getWork(); composer!.setRunning(!display.discussionMode && Boolean(work && isLive(work.state)));
@@ -306,9 +330,15 @@ export function createComposer({
   };
   /** Keeps the composer on the receiver in front; redrawn only when what it shows changed, so a poll never closes its menu. */
   function syncComposer() {
-    if (!window.molisComposer) return;
+    if (session.signal.aborted || !window.molisComposer) return;
     const page = display.discussionMode ? null : pageInFront();
     const desiredMount = composerKey();
+    // Once the first message has a work, its editor is still the very same draft.
+    if (!page && !display.discussionMode && draftHere && mountedFor !== desiredMount && draftHere === drafts.draftAdapters.get(desiredMount)) {
+      editorState.mountedEditor = mountedFor = desiredMount;
+      editorState.handedOver = false;
+      painted = "";
+    }
     // The person opened another receiver: the composer moves now, even with a Send on its way (its outcome is the Host's and the
     // thread's). A new work's first Send moving it to that work waits until the composer has settled the Send.
     if ((page ? editorState.boundPage !== page : mountedFor !== desiredMount) && !(editorState.sending && editorState.handedOver && !page)) {
@@ -326,31 +356,51 @@ export function createComposer({
     if (display.discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.();
   }
   const asOutcome = (res: Awaited<ReturnType<typeof sender.post>>, id: string): ComposerOutcome => res.consumed === false ? { state: "failed", message: readText("workbench.assistant-composer.the-original-send-is-confirmed-the-draft-here") } : ({ state: "sent", ...(res.elsewhere ? { elsewhere: true } : {}),...(res.outcome === "repeated" || res.outcome === "queued" ? { receipt: { input_id: "send." + id, replayed: res.outcome === "repeated", delivered: res.outcome === "queued" ? "queued" : "run" } } : {}) });
-  // The failure's own next step (a settings link, nothing for an unknown outcome) replaces the composer's "send again" (`failedStatus`).
-  const recoveryOf = (error: SendError): { recovery?: ActionRecovery } => {
-    const recovery = error.recovery ?? error.body?.recovery;
-    return isActionRecovery(recovery) ? { recovery } : {};
-  };
   async function submit(sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce): Promise<ComposerOutcome> {
-    const text = sent.text.trim(), into = !projectOnce && session.curId && receipts.into(), fill = into && conversation.fills.get(into.pending_id);
+    const text = sent.text.trim(), into = !projectOnce && session.curId && receipts.into(), fill = into && conversation.fillFor(into);
+    if (into && !fill) return { state: "failed", feedback: "page", message: readText("workbench.assistant-send.review-target") };
     if (fill && sent.materials.length) return { state: "failed", message: readText("workbench.assistant-composer.this-questionnaire-field-accepts-text-only-remove-the") };
-    if (fill) return Promise.resolve(before).then(revision => fill(into.draft_from_composer!, text, revision)).then(() => { host.showToast?.(readText("workbench.assistant-send.written-into-form-goes-back-only-when-press")); return { state: "sent" }; }, (error) => ({ state: "failed", message: error.message }));
-    const { materials, over, positions } = upload.take(sent.materials);
+    if (fill) return Promise.resolve(before).then(revision => fill(into.draft_from_composer!, text, revision)).then(saved => {
+      if (saved) host.showToast?.(readText("workbench.assistant-send.written-into-form-goes-back-only-when-press"));
+      return { state: "sent" };
+    }, error => ({
+      state: "failed", message: error.message,
+      // A closed question cannot be retried. The target chip offers an explicit change of recipient.
+      ...(error.code === "assistant.stale" ? { feedback: "page" as const } : {}),
+    }));
+    const { materials, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
     const folder = folders.current();
-    const asked = { workspace_id: folder?.workspace_id, projectOnce, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
-    const outcome = (error: SendError): ComposerOutcome => ["ui_host.outcome_unknown", "assistant.pending_request"].includes(error.code!) ? { state: "unknown", check: () => { editorState.sending += 1;
-      return error.checkSend().then(state => { if (state === "sent") folders.take(folder); return state; }).finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); }); } }
-      : { state: "failed", message: error.message, ...recoveryOf(error),
+    const asked = { workspace_id: folder?.workspace_id, projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
+    const outcome = (error: SendError): ComposerOutcome => {
+      const { checkSend } = error;
+      if (checkSend) return { state: "unknown", check: () => {
+        editorState.sending += 1;
+        return checkSend().then(state => { if (state === "sent") folders.take(folder); return state; }).finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); });
+      } };
+      return { state: "failed", message: error.message, recovery: stepOf(error) ?? undefined,
+        feedback: error.feedback,
         unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
+    };
     return sender.post(text, asked).then(res => {
       if (res.consumed) folders.take(folder);
       return asOutcome(res, sent.request_id);
     }, outcome);
   }
   /** Words sent for the person by a page or by search, not typed in the box: what the person is writing stays where it is. */
-  const say = (text: string, extra: Extra) => { editorState.sending += 1; return sender.post(text, extra).catch((error) => { if (!String(input.value || "").trim()) starters.setWords(text); showError(error); })
-    .finally(() => { editorState.sending -= 1; syncComposer(); }); };
+  const say = (text: string, extra: Extra) => {
+    const mount = editorState.mountedEditor;
+    editorState.sending += 1;
+    return sender.post(text, extra).catch(error => {
+      if (mount !== editorState.mountedEditor || session.signal.aborted) return;
+      if (!extra.written_by && !input.value.trim()) starters.setWords(text);
+      showError(error);
+    }).finally(() => {
+      editorState.sending -= 1;
+      syncComposer();
+      if (!session.signal.aborted && mount === editorState.mountedEditor) composer?.refresh("lines");
+    });
+  };
   // Files the side pane takes go where every file goes: onto the composer's strip, whose upload reads them; 待发送 names what
   // the strip carries (a read file as a picture or a file, a pick as the object it is), told again by the composer's onMaterials.
   // A page in front takes no files; say so instead of dropping them (the words are the side pane's existing line).
@@ -358,8 +408,12 @@ export function createComposer({
     if (editorState.boundPage) { host.showToast?.(readText("workbench.side-panel-browser.files-were-not-given-page"), true); return; }
     composer?.attach(chosen);
   }
-  globalThis.molisBarReceiverChanged = () => syncComposer();
-  const stripPending = () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? upload.material(one.ref)?.kind || "file" : "object", title: one.title }));
+  globalThis.molisBarReceiverChanged = syncComposer;
+  session.signal.addEventListener("abort", () => {
+    if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined;
+  }, { once: true });
+  const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
+  const stripPending = () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title }));
   const externalMentions = () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []);
   function pickFile() { compose.querySelector<HTMLElement>("[data-composer-add]")?.click(); }
 
@@ -377,12 +431,12 @@ export function createComposer({
   }, true);
   // What opens from the island besides the composer's own menus, and the button focus returns to.
   type Popover = [HTMLElement | null, (open: boolean) => void, ...(HTMLElement | null)[]];
-  const popovers = (): Popover[] => [[workNav, setWorks, worksToggle], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger, notifications.you]];
+  const popovers = (): Popover[] => [[workNav, setWorks, island.querySelector<HTMLElement>("[data-assistant-more]"), worksToggle, island.querySelector<HTMLElement>("[data-assistant-panel-close]")], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger, notifications.you]];
   document.addEventListener("pointerdown", (event) => {
     const t = event.target as Node;
     if (!island.isConnected || t?.nodeType !== 1) return;
     for (const [pop, close, ...btns] of popovers()) if (pop && !pop.hidden && !pop.contains(t) && !btns.some((b) => b?.contains(t))) close(false);
-  });
+  }, { signal: session.signal });
   document.addEventListener("keydown", (event) => {
     if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || (event.target as Element)?.closest?.("dialog[data-position-dialog][open], .mw-presentation__more[open]")) return;
     const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
@@ -395,9 +449,14 @@ export function createComposer({
     stop();
     if (display.presentation?.on) { display.presentation.set(false); island.querySelector<HTMLElement>("[data-assistant-expand]")?.focus(); }
     else { setPanel(false); input.focus(); }
-  });
+  }, { signal: session.signal });
+  const rememberChoice = (event: Event) => {
+    if (!editorState.boundPage && !display.discussionMode) receipts.edit(Boolean(input.value), event.type === "molis-work:composer-draft-restored");
+  };
+  input.addEventListener("input", rememberChoice, { signal: session.signal });
+  input.addEventListener("molis-work:composer-draft-restored", rememberChoice, { signal: session.signal });
   const destroyComposer = () => composer?.destroy();
   const getDraft = () => draftHere;
 
-  return { syncComposer, askAssistant, stripPending, leaveDiscussion, externalMentions, addFiles, pickFile, getDraft, enterDiscussion, openConversation, say, destroyComposer };
+  return { syncComposer, askAssistant, stripPending, hasMaterials, leaveDiscussion, externalMentions, addFiles, pickFile, getDraft, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer };
 }

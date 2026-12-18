@@ -4,6 +4,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
+  "files": ["src/browser/stage-ui.ts", "src/browser/workbench.ts"],
   "include": [
     "src/**/*.ts"
   ],

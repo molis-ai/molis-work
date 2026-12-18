@@ -43,6 +43,8 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   // The box and its controls are the workbench bar's (one input): set in the top document.
   const barFill = (selector: string, value: string) => b.evaluate(`(()=>{const node=document.querySelector(${JSON.stringify(selector)});node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}));node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   const open = async (plugin: string) => {
+    await b.click("[data-bar-menu=plugins]");
+    await b.waitFor("document.querySelector('[data-plugin-find]') === document.activeElement");
     await b.click(`[data-plugin-strip] [data-work-surface-open="${plugin}"]`);
     await b.waitFor(`document.querySelector('[data-work-surface="${plugin}"]').getBoundingClientRect().width > 100 && !document.querySelector('[data-work-surface="${plugin}"]').hidden`, 30_000);
     active = views[plugin]!;
@@ -249,6 +251,15 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   assert.equal(await evaluate(`document.querySelector('${coding} [data-coding-rename]').getBoundingClientRect().height > 0`), true, 'compact session settings retain rename');
   await b.evaluate(codingAdd("context"));
   await capture("coding-mobile");
+  // The frame's actions dialog must release its modal focus before the workbench takes over.
+  await b.evaluate(codingAdd("actions"));
+  await click("[data-coding-actions-settings]");
+  const access = "document.querySelector('[data-runtime-settings] [data-mcp-access]')";
+  await b.waitFor(`${access}?.checkVisibility() && !${access}.closest('[inert]')`, 30_000);
+  await b.click("[data-settings-return-bar] [data-return-bar-back]");
+  await b.waitFor(`!document.querySelector('[data-settings-return-bar]')?.checkVisibility() && ${CODING_TAKEN}`, 30_000);
+  assert.equal(await b.evaluate(`document.querySelector('${CODING_BOX}').value`), "second session draft");
+  assert.equal(await evaluate("!!document.querySelector('[data-coding-actions-dialog][open]')"), false);
   await click(`${coding} [data-coding-results-open]`);
   // 07-1 S3: a phone's strip shows the current tab only; the others are opened from 全部标签.
   await b.click("[data-titlebar-tabs] [data-tab-all]");
@@ -310,7 +321,7 @@ test('received saved history is readable on a narrow new-device page without rev
  if((init?.method||'GET')==='GET'&&/\\/api\\/plugins\\/4195638c-0ef3-4d89-9f95-e97baad5e8c8\\/sessions\\/[^/]+(?:\\/runs)?$/.test(path)&&(response.ok||path.endsWith('/runs'))){const value=await response.json();window.historyCalls.push(path);value.runs=[];value.saved_history={total:25,offset:path.endsWith('/runs')?0:5,runs:[{run_id:path.endsWith('/runs')?'earlier-source-run':'saved-source-run',outcome:'completed',messages:[{role:'user',text:'原设备的完整请求 <script>window.historyXss=true</script>'},{role:'assistant',text:'已保存的完整答复 — 尾部标记'},{role:'tool',text:'原执行回执只供阅读'}]}]};return Response.json(value);}return response;};})();`},b.sessionId);
  await b.navigate(()=>b.command('Page.navigate',{url:b.origin+'/projects/'+b.projectId+'/'},b.sessionId));await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("coding")}"]`);await b.surfaceReady(builtinPluginUuid("coding"));await frame.waitFor("Boolean(document.querySelector('[data-coding-new]')?.checkVisibility()) && !document.querySelector('[data-coding-new]').disabled",30_000);await frame.click('[data-coding-new]',1,'center',30_000);
  await frame.waitFor("document.querySelector('[data-coding-saved-history]')?.textContent.includes('尾部标记')",30_000);assert.equal(await frame.evaluate('Boolean(window.historyXss)'),false);assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-coding-turns] [data-coding-welcome]'))"),false,'saved history is not an empty new conversation');
- assert.equal(await frame.evaluate("document.querySelector('[data-coding-saved-history]').querySelectorAll('[data-coding-continue], [data-coding-approve], [data-coding-question], [data-coding-nudge]').length"),0);
+ assert.equal(await frame.evaluate("document.querySelector('[data-coding-saved-history]').querySelectorAll('[data-coding-continue], [data-coding-approve], [data-coding-question]').length"),0);
  await b.command('Emulation.setDeviceMetricsOverride',{width:390,height:900,deviceScaleFactor:1,mobile:false},b.sessionId);assert.equal(await frame.evaluate('document.documentElement.scrollWidth<=innerWidth'),true);
  if(shouldSaveReviewScreenshots()){const shot=await b.command<{data:string}>('Page.captureScreenshot',{format:'png'},b.sessionId);await mkdir('.impeccable/qa/review',{recursive:true});await writeFile('.impeccable/qa/review/coding-saved-history-390.png',Buffer.from(shot.data,'base64'));}
  await frame.evaluate("document.querySelector('[data-coding-saved-history] button').scrollIntoView({block:'center'})");await frame.click('[data-coding-saved-history] button',1,'center',30_000);await frame.waitFor("document.querySelector('[data-coding-saved-history]')?.textContent.includes('earlier-source-run')",30_000);

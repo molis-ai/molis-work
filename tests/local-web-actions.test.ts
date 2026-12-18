@@ -600,7 +600,7 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   const owner = definePlugin({ manifest: ownerManifest, async start(context) { return { views: [{ descriptor: {
     contribution_id: `${ownerId}.main`, kind: "primary-page", label: "Stage", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "html" }],
-  }, render: () => "<section data-stage-authority-probe></section>" }], actions: [{ ...entry, handle: async (_caller, input) => {
+  } }], actions: [{ ...entry, handle: async (_caller, input) => {
     counts.entry++; const mode = (input as { mode?: string }).mode;
     if (mode === "metadata-query") return context.services!.actions!.invokeQuery(hostTarget, { function_key: "absent", input: "" });
     if (mode === "metadata-directory") return context.services!.actions!.directory!.invoke(hostTarget, { function_key: "absent", input: "" });

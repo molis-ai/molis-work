@@ -1,4 +1,4 @@
-import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { generated, onClick, selectForm } from "./commands.js";
 import { formDraft } from "./draft.js";
@@ -109,5 +109,5 @@ export function formClient(host: FormClientHost): void {
     note: (text, isError) => draftNote(page, text, isError), failure: (error, steps) => showFailure(page, error, { steps, scope: "draft" }),
     reread: () => rereadForm(page) });
   listen(page);
-  void loadList(page).catch((error: unknown) => { showFailure(page, error); listFailed(page, error); });
+  void loadList(page).catch((error: unknown) => { if (host.scope.alive && !isAbort(error)) listFailed(page, error); });
 }

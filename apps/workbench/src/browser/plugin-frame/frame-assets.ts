@@ -1,8 +1,8 @@
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import type { UiStageProjection, UiPageData, UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFrameBlock, UiStageProjection, UiPageData, UiFrameAssetConsumer, UiFrameAssetReference, UiFrameBlockTarget, UiSerializedFrameAsset } from "@molis-ai/molis-work-contracts/platform/ui";
 import { framePage } from "./document.js";
-import { readFrameData, validStageInput, readInputPageDocument, readOwnPageDocument } from "./view.js";
+import { readFrameData, validStageInput } from "./view.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
 export interface FrameAsset {
@@ -21,21 +21,7 @@ const reference = (value: unknown): value is UiFrameAssetReference => Boolean(va
   && "kind" in value && typeof value.kind === "string" && value.kind.length <= 100
   && "id" in value && typeof value.id === "string" && value.id.length > 0 && value.id.length <= 1000);
 
-/** Only the original Frame display fields leave inert owner HTML; no owner DOM, URL, handler or business state is adopted. */
-function project(html: string, source: HTMLElement): FrameAsset[] {
-  const template = document.createElement("template"); template.innerHTML = html;
-  return [...template.content.querySelectorAll<HTMLElement>("[data-frame-asset][data-frame-subject-kind]")].flatMap(row => {
-    const d = row.dataset, ref = { kind: d.frameSubjectKind ?? "", id: d.frameAssetId ?? "" };
-    const kind = d.frameAsset ?? "";
-    if (!reference(ref) || !FRAME_ASSET_KIND.test(kind)) return [];
-    const readingSurface = WORK_SURFACE.test(d.frameReadingSurface ?? "") ? d.frameReadingSurface! : "";
-    const readingObject = FRAME_READING_ID.test(d.frameReadingObject ?? "") ? d.frameReadingObject! : "";
-    return [{ kind, id: d.frameAssetId!, title: d.frameAssetTitle || row.querySelector("strong")?.textContent || "", caption: d.frameAssetCaption || "",
-      readingSurface, readingObject,
-      reading: { reason: d.frameReadingReason || "", relation: d.frameReadingRelation || "", next: d.frameReadingNext || "", status: d.frameReadingStatus || "" }, reference: ref, source }];
-  });
-}
-
+/** Allow only display fields of declared items to cross to a different page. */
 function assetItem(item: Omit<UiSerializedFrameAsset, "sourceId">, source: HTMLElement): FrameAsset[] {
   if (!item || !reference(item.reference) || item.reference.id !== item.id || typeof item.kind !== "string" || !FRAME_ASSET_KIND.test(item.kind)) return [];
   const text = (value: unknown) => typeof value === "string" ? value : "";
@@ -48,48 +34,30 @@ function assetItem(item: Omit<UiSerializedFrameAsset, "sourceId">, source: HTMLE
     reading: { reason: text(reason), relation: text(relation), next: text(next), status: text(status) } }];
 }
 
-/** A cold picker gets a temporary page for the exact rendered producer, independently of visibility or client mount. */
+/** The picker opens a temporary page for the declared producer even when its frame has never been mounted. */
 async function* load(root: HTMLElement, signal?: AbortSignal): AsyncGenerator<FrameAsset> {
-  if (!root.isConnected || !root.dataset.pluginProducer) throw new Error("View unavailable");
+  let input: UiPageData["request"] = framePage(root)?.assets;
+  if (!root.isConnected || !root.dataset.pluginProducer || !input) throw new Error("View unavailable");
   const producer = root.dataset.pluginProducer;
   const grant = await molisWorkRequest<{ page_id: string }>(route("/api/host/plugin-pages"), { signal, body: {
     plugin_id: root.dataset.pluginOwner, producer,
     mount: { contribution_id: root.dataset.pluginContribution, surface: root.dataset.pluginSurface, target_slot_id: root.dataset.pluginSlot },
   } });
   try {
-    const initial = framePage(root)?.assets;
-    if (initial) {
-      let input: UiPageData["request"] = initial;
-      const seen = new Set<string>();
-      do {
-        const page = await readFrameData(root, route, grant.page_id, undefined, { input, signal });
-        if (root.dataset.pluginProducer !== producer) throw new Error("View unavailable");
-        const assets = (page.data as UiStageProjection | undefined)?.frame_assets;
-        if (!assets) return;
-        for (const item of assets.items) yield* assetItem(item, root);
-        input = assets.next_input;
-        if (input !== undefined) {
-          if (!validStageInput(input)) throw new Error("View unavailable");
-          const key = JSON.stringify(Object.entries(input).sort());
-          if (seen.has(key)) throw new Error("View unavailable");
-          seen.add(key);
-        }
-      } while (input);
-      return;
-    }
-    let html = await readOwnPageDocument(root, route, grant.page_id, undefined, signal);
-    const inputOf = (name: string) => new DOMParser().parseFromString(html, "text/html").querySelector("[" + name + "]")?.getAttribute(name);
-    let input = inputOf("data-frame-assets-input");
     const seen = new Set<string>();
     do {
-      if (input) {
-        if (seen.has(input)) throw new Error("View unavailable");
-        seen.add(input);
-        html = await readInputPageDocument(root, route, grant.page_id, JSON.parse(input), undefined, signal);
-      }
+      const page = await readFrameData(root, route, grant.page_id, undefined, { input, signal });
       if (root.dataset.pluginProducer !== producer) throw new Error("View unavailable");
-      yield* project(html, root);
-      input = input ? inputOf("data-frame-assets-next-input") : null;
+      const assets = (page.data as UiStageProjection | undefined)?.frame_assets;
+      if (!assets) return;
+      for (const item of assets.items) yield* assetItem(item, root);
+      input = assets.next_input;
+      if (input !== undefined) {
+        if (!validStageInput(input)) throw new Error("View unavailable");
+        const key = JSON.stringify(Object.entries(input).sort());
+        if (seen.has(key)) throw new Error("View unavailable");
+        seen.add(key);
+      }
     } while (input);
   } finally {
     void molisWorkRequest(route("/api/host/plugin-pages/" + encodeURIComponent(grant.page_id)), { method: "DELETE", body: {}, keepalive: true }).catch(() => { /* Leaving the document revokes its temporary page too. */ });
@@ -100,8 +68,7 @@ export const frameAssets = {
   async list(signal?: AbortSignal): Promise<FrameAsset[]> {
     const items = new Map<string, FrameAsset>();
     for (const root of document.querySelectorAll<HTMLElement>("[data-plugin-producer]:not([data-pane-clone])")) {
-      const payload: unknown = JSON.parse(root.querySelector("script[data-plugin-document]")?.textContent ?? "null");
-      if (!framePage(root)?.assets && (typeof payload !== "string" || !project(payload, root).length && !payload.includes("data-frame-assets-input"))) continue;
+      if (!framePage(root)?.assets) continue;
       try {
         const owned: FrameAsset[] = [];
         for await (const asset of load(root, signal)) owned.push(asset);
@@ -128,30 +95,34 @@ export const frameAssets = {
 /** Each visible producer has one short drag handle; it is neither a page credential nor write authority. */
 export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement) {
   const producer = root.dataset.pluginProducer;
-  let handle = "", payload = "";
+  let handle = "";
   let rows = new Map<string, FrameAsset>();
   const controls = new Map<string, HTMLElement>();
   const clear = () => { sources.delete(handle); handle = ""; for (const node of controls.values()) node.remove(); controls.clear(); };
   // Whether the page around this document is shown comes with the scope (its parent says so); only this frame is measured here.
   const visible = () => scope.alive && scope.visible && root.isConnected && !frame.hidden && frame.checkVisibility({ visibilityProperty: true });
-  const documentPayload = () => root.querySelector("script[data-plugin-document]")?.textContent ?? "";
-  const current = () => visible() && producer === root.dataset.pluginProducer && payload === documentPayload();
+  const current = () => visible() && producer === root.dataset.pluginProducer;
   const publish = () => port.postMessage({ type: "frame-asset-source", handle } satisfies FrameDown);
   const renew = () => {
     if (handle && current()) return;
     clear();
-    payload = documentPayload();
-    if (payload) {
-      const html: unknown = JSON.parse(payload);
-      rows = new Map(typeof html === "string" ? project(html, root).map(asset => [key(asset.reference), asset]) : []);
-    }
     if (producer && current() && rows.size) {
       handle = crypto.randomUUID(); const active = handle;
       sources.set(active, { root, current: ref => handle === active && current() && rows.has(key(ref)) });
     }
     publish();
   };
-  scope.observe(new MutationObserver(renew), root, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["data-plugin-producer"] });
+  const project = (page: UiPageData) => {
+    if (page.object || !framePage(root)?.assets) return;
+    const assets = (page.data as UiStageProjection | undefined)?.frame_assets;
+    clear();
+    rows = new Map();
+    if (Array.isArray(assets?.items)) {
+      for (const item of assets.items) for (const asset of assetItem(item, root)) rows.set(key(asset.reference), asset);
+    }
+    renew();
+  };
+  scope.observe(new MutationObserver(renew), root, { attributes: true, attributeFilter: ["data-plugin-producer"] });
   scope.observe(new MutationObserver(renew), frame, { attributes: true, attributeFilter: ["hidden"] });
   scope.whenVisible(() => { renew(); return () => { clear(); publish(); }; });
   scope.own(clear);
@@ -185,17 +156,7 @@ export function pageFrameAssets(port: MessagePort, scope: FrameScope, root: HTML
     }
     for (const [id, node] of controls) if (!kept.has(id)) { node.remove(); controls.delete(id); }
   };
-  return { layout, project(page: UiPageData) {
-    if (page.object || !framePage(root)?.assets) return page;
-    const assets = (page.data as UiStageProjection | undefined)?.frame_assets;
-    clear();
-    rows.clear();
-    if (Array.isArray(assets?.items)) {
-      for (const item of assets.items) for (const asset of assetItem(item, root)) rows.set(key(asset.reference), asset);
-    }
-    renew();
-    return page;
-  } };
+  return { layout, project };
 }
 
 /** A child proposes only small empty slots. The Host owns their references, labels and native dragstart. */
@@ -310,24 +271,24 @@ export function pageFrameAssetsConsumer(
       } else if (message.type === "frame-assets-read-block") {
         const target = message.target;
         if (!target || typeof target !== "object") throw new Error("Invalid block target");
-        let html: string;
+        let block: UiFrameBlock;
         if (target.kind === "stage") {
           if (!WORK_SURFACE.test(target.surface) || !FRAME_READING_ID.test(target.objectId)) throw new Error("Invalid block target");
-          html = await molisWorkRequest<string>(
+          block = await molisWorkRequest<UiFrameBlock>(
             routePrefix("/api/stage/" + encodeURIComponent(target.surface) + "/objects/" + encodeURIComponent(target.objectId) + "?surface=frame-block"),
-            { as: "text", headers: { "x-molis-plugin-page": pageId }, scope, signal },
+            { headers: { "x-molis-plugin-page": pageId }, scope, signal },
           );
         } else if (target.kind === "artifact") {
           if (!isUuid(target.version_uuid)) throw new Error("Invalid block target");
-          html = await molisWorkRequest<string>(
+          block = await molisWorkRequest<UiFrameBlock>(
             routePrefix("/artifacts/versions/" + target.version_uuid),
-            { as: "text", accept: [404], headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal },
+            { headers: { "x-molis-work-fragment": "frame-block", "x-molis-plugin-page": pageId }, scope, signal },
           );
         } else {
           throw new Error("Invalid block target");
         }
         scope.assertCurrent(signal);
-        send({ html });
+        send({ block });
       }
     } catch (error) {
       if (scope.alive && !controller.signal.aborted) {
@@ -380,6 +341,10 @@ export function childFrameAssetsConsumer(port: MessagePort, scope: FrameScope): 
       return (await call(id => ({ type: "frame-assets-resolve", id, sourceId: asset.sourceId!, reference: asset.reference }), signal)).asset ?? undefined;
     },
     drag: async (value, signal) => (await call(id => ({ type: "frame-assets-drag", id, value }), signal)).asset ?? undefined,
-    readBlock: async (target: UiFrameBlockTarget, signal?: AbortSignal) => (await call(id => ({ type: "frame-assets-read-block", id, target }), signal)).html ?? "",
+    readBlock: async (target: UiFrameBlockTarget, signal?: AbortSignal) => {
+      const { block } = await call(id => ({ type: "frame-assets-read-block", id, target }), signal);
+      if (!block || block.kind !== target.kind) throw new Error("Missing frame reading");
+      return block;
+    },
   };
 }

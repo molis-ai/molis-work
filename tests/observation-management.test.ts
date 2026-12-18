@@ -23,7 +23,7 @@ import {
   type ObservationEnvironment,
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
-import { observationBlock } from "./fixtures/observation-block.js";
+import { observationBlock, withHoldTables } from "./fixtures/observation-block.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -976,7 +976,7 @@ for (const reason of ["manual_cleanup", "disk_cap"] as const) {
     const id = (n: number) => seed.record_id + "-" + n;
     const seqOf = (n: number) => db.prepare("SELECT seq FROM records WHERE record_id = ?").get(id(n))!.seq!;
     db.prepare("INSERT INTO record_evidence SELECT ?, digest FROM record_evidence WHERE seq = ?").run(seqOf(count - 1), seed.seq!);
-    db.exec("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at) VALUES ('h','evaluation','sample','p1','now','now')");
+    withHoldTables(db).exec("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at) VALUES ('h','evaluation','sample','p1','now','now')");
     db.prepare("INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES ('h', ?, ?)").run(id(1), seqOf(1));
     // The last row is a different kind. Keep it in the manual filter and just inside the disk budget.
     db.prepare("UPDATE records SET fact = 'present.latest' WHERE seq = ?").run(seqOf(count));

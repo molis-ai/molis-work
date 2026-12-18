@@ -433,6 +433,33 @@ test("PFG-22 a saved layout naming a plugin nobody knows any more is still curre
   assert.deepEqual(saved, JSON.parse(JSON.stringify(state)), "nothing in it is changed by reading it");
 });
 
+// 口径 3, 4: the home is not a tab, and a layout saved with one is started again, so opening it beside must not write one.
+test("PFG-23 the project home opened beside is a pane with no tab of its own, and the saved layout is read back whole", () => {
+  for (const itemId of [undefined, "any"]) {
+    const ops = grouped(), state = ops.create(), left = ops.focused(state);
+    ops.openItem(state, GOALS_PLUGIN_ID, "CORE", "Core");
+    ops.openBeside(state, "home", itemId, itemId);
+    const right = ops.focused(state);
+    assert.equal(state.panes.length, 2);
+    assert.notEqual(right.id, left.id);
+    assert.deepEqual([right.tabs, right.activeTabId, ops.shownPlugin(right)], [[], null, "home"]);
+    assert.equal(left.tabs.find((tab) => tab.id === left.activeTabId)?.itemId, "CORE", "the pane it came from keeps what it showed");
+    const saved = JSON.parse(JSON.stringify(state));
+    assert.equal(isCurrentTabWorkspace(saved), true);
+    ops.normalizeLayout(saved);
+    assert.deepEqual(saved, JSON.parse(JSON.stringify(state)), "both panes and their tabs come back as they were");
+
+    // Into a pane already on the right: its tabs stay, and the home shows in front of them.
+    ops.openItem(state, PAGES_PLUGIN_ID, "DOC", "Doc");
+    const tabs = right.tabs.map((tab) => tab.id);
+    state.focusedPaneId = left.id;
+    ops.openBeside(state, "home", itemId, itemId);
+    assert.equal(state.panes.length, 2);
+    assert.deepEqual([ops.focused(state).id, right.tabs.map((tab) => tab.id), ops.shownPlugin(right)], [right.id, tabs, "home"]);
+    assert.equal(isCurrentTabWorkspace(JSON.parse(JSON.stringify(state))), true);
+  }
+});
+
 test("opening beside puts a second item of the same plugin in a pane to the right, and reuses that pane afterwards", () => {
   const state = ops.create();
   ops.openItem(state, CODING_PLUGIN_ID, "session-a", "A");

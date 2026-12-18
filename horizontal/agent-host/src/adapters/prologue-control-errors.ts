@@ -1,4 +1,4 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPrologueError, type PrologueErrorCode } from "@prologue/sdk";
 import { agentErrors } from "../errors.js";
 
@@ -28,4 +28,14 @@ export function controlFailure(error: unknown): ActionError {
   const runtimeCode = isPrologueError(error) ? error.code : undefined;
   const raised = (runtimeCode && SDK_CONTROL_CODES[runtimeCode]?.()) || agentErrors.control_failed("Run control failed", { key: "common.error.internal" });
   return new ActionError(raised.code, raised.message, { kind: raised.kind, text_key: raised.text_key ?? "common.error.internal", text_args: raised.text_args, cause: error, ...(runtimeCode ? { details: { runtime_code: runtimeCode } } : {}) });
+}
+
+/** Only before dispatch. A failure after stop was submitted cannot authorize a retry. */
+export function stopNotSubmitted(error: unknown): ActionError {
+  const failure = controlFailure(error);
+  return new ActionError(failure.code, failure.message, {
+    kind: failure.kind, text_key: failure.text_key ?? ACTION_ERROR_TEXT_KEYS[failure.kind ?? "internal"],
+    text_args: failure.text_args, recovery: failure.recovery,
+    details: { ...failure.details, control_accepted: false }, cause: failure.cause ?? failure,
+  });
 }

@@ -43,7 +43,7 @@ export function failureWords(page: RiskPage, error: unknown, fallback: string): 
 
 function initialState(): RiskPageState {
   return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], next: null, overviewError: null,
-    loading: true, record: null, recordError: null, review: null, reviewError: null, recordId: "", editing: false, pop: "", busy: false,
+    loading: true, record: null, recordError: null, review: null, reviewError: null, recordId: "", editing: false, pop: "", reviewPick: null, busy: false,
     overviewEpoch: 0, recordEpoch: 0, noteDraft: "" };
 }
 
@@ -55,7 +55,7 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
   if (side) root.dataset.riskSide = "";
   mountPluginStage(root, {
     dataset: "risk", label: uiText.text("risk.view.overview"),
-    body: `<div class="rk mw-layout-primitives" data-risk-body aria-live="polite"><p class="rk-muted" aria-busy="true">${uiText("risk.overview.loading")}</p></div>`,
+    body: `<div class="rk mw-layout-primitives" data-risk-body aria-live="polite"><p class="mw-loading rk-loading" role="status" aria-busy="true">${uiText("risk.overview.loading")}</p></div>`,
   });
   const body = root.querySelector<HTMLElement>("[data-risk-body]")!;
   const style = document.createElement("style");

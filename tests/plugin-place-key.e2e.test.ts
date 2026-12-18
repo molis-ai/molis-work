@@ -11,7 +11,7 @@ import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-fra
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { until } from "./fixtures/workbench-audit-browser.js";
 
-const observePageHost = `window.molisWorkbenchPluginFactories = new Proxy({}, {
+const observeShelfHost = `window.molisWorkbenchPluginFactories = new Proxy({}, {
   set(target, key, factory) {
     target[key] = host => {
       window.pageHost = host;
@@ -28,22 +28,16 @@ test("91B-0b a delayed record stays with the chosen copy, even if focus changes 
   if (!browser) return;
   await browser.setViewport(1680, 960);
   browser.observePageClient(builtinPluginUuid("pages"), "window.pageHost = host;");
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, {
-    set(target, key, factory) {
-      target[key] = host => {
-        window.pageHost = host;
-        window.records = []; window.selections = [];
-        host.root.addEventListener("molis-work:select-item", event => selections.push(event.detail.itemId));
-        const register = host.onOpenRecord;
-        host.onOpenRecord = handler => register((request, signal) => {
-          records.push([host.placeKey, request.id]);
-          return handler(request, signal);
-        });
-        return factory(host);
-      };
-      return true;
-    }
-  });`);
+  browser.observePageClient(plugin, `
+    window.pageHost = host;
+    window.records = []; window.selections = [];
+    host.root.addEventListener("molis-work:select-item", event => selections.push(event.detail.itemId));
+    const register = host.onOpenRecord;
+    host.onOpenRecord = handler => register((request, signal) => {
+      records.push([host.placeKey, request.id]);
+      return handler(request, signal);
+    });
+  `);
   const surface = `[data-work-surface="${plugin}"]:not([hidden])`;
   const pane = (index: number) => pluginFrameBrowser(t, browser, plugin, undefined,
     `[data-tab-pane]:nth-of-type(${index}) ${surface} > iframe[data-plugin-frame="${plugin}"]`);
@@ -188,7 +182,8 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   // Read the public host each real page receives, including pages whose mount is null.
   browser.observePageClient(issues, "window.pageHost = host;");
   browser.observePageClient(builtinPluginUuid("pages"), "window.pageHost = host; window.openingUrl = [host.ownPathname(), host.ownHash()];");
-  await pluginFrameInitScript(t, browser, observePageHost);
+  browser.observePageClient(plugin, "window.pageHost = host; window.openingUrl = [host.ownPathname(), host.ownHash()];");
+  await pluginFrameInitScript(t, browser, observeShelfHost);
   const pane = (index: number) => pluginFrameBrowser(t, browser, plugin, undefined,
     `[data-tab-pane]:nth-of-type(${index}) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
   const left = await pane(1), right = await pane(2);
@@ -318,7 +313,7 @@ test("91B-0b an embed waits for the target and drops a revoked, failed or closed
   try { itemId = store.create({ title: "Embedded page", body: { type: "doc", content: [{ type: "paragraph" }] } }).id; }
   finally { store.close(); }
   browser.observePageClient(builtinPluginUuid("pages"), "window.pageHost = host; window.openingUrl = [host.ownPathname(), host.ownHash()];");
-  await pluginFrameInitScript(t, browser, observePageHost);
+  browser.observePageClient(goals, "window.pageHost = host;");
   await browser.navigate(() => browser.command("Page.navigate", {
     url: `${browser.origin}/projects/${projectId}/?openPlugin=${goals}`,
   }, browser.sessionId));
@@ -477,17 +472,11 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
   if (!browser) return;
   await browser.setViewport(1440, 900);
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, {
-    set(target, key, factory) {
-      target[key] = host => {
-        window.pageHost = host;
-        window.selected = [];
-        host.root.addEventListener("molis-work:select-item", event => selected.push(event.detail.itemId));
-        return factory(host);
-      };
-      return true;
-    }
-  });`);
+  browser.observePageClient(plugin, `
+    window.pageHost = host;
+    window.selected = [];
+    host.root.addEventListener("molis-work:select-item", event => selected.push(event.detail.itemId));
+  `);
   await browser.navigate(() => browser.command("Page.navigate", {
     url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}&openItem=CORE`,
   }, browser.sessionId));

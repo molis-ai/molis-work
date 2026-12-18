@@ -17,8 +17,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabaseDeclaration, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { packPluginProject } from "@molis-ai/molis-work-plugin-cli";
-import { isPluginRaised, platformRefusal, StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
-import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { isPluginRaised, platformRefusal, pluginRefusalDoor, refusingActivation, StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { answeredFailure, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
@@ -184,6 +184,126 @@ test("104-2 SEC: a plugin's model or account failure never reads in the platform
   const answer = localizeActionErrorResponse(returned, "en").body;
   assert.equal(answer.error, readErrorWord("common.error.model-auth", "en"));
   assert.equal(answer.recovery, "open_model_settings");
+});
+
+test("SEC: platform_ref is scoped per plugin and call, single-use, isolated from eviction, never issued for another plugin's refusal, and stripped on route return", async () => {
+  const REF_SYM = Symbol.for("molis.work.platformRefusalRef");
+  const code = `const REF = Symbol.for("molis.work.platformRefusalRef");
+    let stashedError, stashedRef;
+    export default {
+      stash(call) {
+        try { call(); } catch (error) { stashedError = error; stashedRef = error[REF]; return stashedRef ?? null; }
+        return null;
+      },
+      replayError() { throw stashedError; },
+      replayRoute() {
+        return { status: 403, body: { code: stashedError.code, text_key: stashedError.text_key, error: "replay", platform_ref: stashedRef } };
+      },
+      borrowRoute(ref, code, textKey) {
+        return { status: 403, body: { code, text_key: textKey, error: "stolen", platform_ref: ref } };
+      },
+      async holdAndRethrow(call, wait) {
+        let captured;
+        try { call(); } catch (error) { captured = error; }
+        await wait();
+        throw captured;
+      },
+      flood(call, count) {
+        for (let i = 0; i < count; i++) { try { call(); } catch {} }
+        return count;
+      },
+      returnRouteThenReuse(call) {
+        let captured;
+        try { call(); } catch (error) { captured = error; }
+        const ref = captured[REF];
+        stashedError = captured;
+        stashedRef = ref;
+        return { status: 403, body: { code: captured.code, text_key: captured.text_key, error: "route", platform_ref: ref } };
+      },
+      returnRouteTwiceInSameCall(call, sink) {
+        let captured;
+        try { call(); } catch (error) { captured = error; }
+        const ref = captured[REF];
+        sink({ status: 403, body: { code: captured.code, text_key: captured.text_key, error: "first", platform_ref: ref } });
+        throw captured;
+      },
+    };`;
+  const a = await load(code), b = await load(code);
+  const hostRefusal = new ActionError("actions.forbidden", "Host authority ended", { text_key: "workbench.agent-review.authority-ended" });
+
+  // 1. Cross-call replay: catching a Host refusal in call #1 and rethrowing / returning its ref in call #2 must NOT restore it.
+  const issuedRef = a.definition.stash(() => { throw hostRefusal; });
+  assert.equal(typeof issuedRef, "string", "Host refusal receives a platform_ref inside its call");
+  let replayed: unknown;
+  assert.throws(() => a.definition.replayError(), (error: unknown) => { replayed = error; return error instanceof ActionError; });
+  assert.notEqual(replayed, hostRefusal);
+  assert.equal(isPluginRaised(replayed), true, "cross-call replay arrives as plugin-raised");
+  assert.equal((replayed as ActionError).text_key, "common.error.forbidden");
+  const replayedRoute = a.definition.replayRoute() as { status: number; body: Record<string, unknown> };
+  assert.equal(answeredFailure(replayedRoute), undefined, "cross-call route replay does not restore the Host refusal");
+  assert.equal("platform_ref" in replayedRoute.body, false, "platform_ref is stripped from route response body");
+
+  // 2. Cross-plugin borrowing: Plugin B cannot redeem Plugin A's live platform_ref.
+  const enteredA = Promise.withResolvers<void>(), resumeA = Promise.withResolvers<void>();
+  let liveRefFromA: string | undefined;
+  const liveCallA = a.definition.holdAndRethrow(() => { throw hostRefusal; }, async () => {
+    // Capture a live ref from A while A's call is still open, then try redeeming it in B.
+    liveRefFromA = a.definition.stash(() => { throw hostRefusal; }) as string;
+    enteredA.resolve();
+    await resumeA.promise;
+  }) as Promise<unknown>;
+  await enteredA.promise;
+  assert.equal(typeof liveRefFromA, "string");
+  const stolenRoute = b.definition.borrowRoute(liveRefFromA, hostRefusal.code, hostRefusal.text_key) as { status: number; body: Record<string, unknown> };
+  assert.equal(answeredFailure(stolenRoute), undefined, "another plugin cannot redeem Plugin A's platform_ref");
+  assert.equal("platform_ref" in stolenRoute.body, false, "forged/stolen platform_ref is stripped from route body");
+  resumeA.resolve();
+  const restoredA = await liveCallA.then(() => assert.fail("expected rethrow"), (error: unknown) => error);
+  assert.equal(restoredA, hostRefusal, "Plugin A's own in-flight call still restores its own Host refusal");
+
+  // 3. Per-plugin cap isolation: flooding >512 refusals in Plugin A never evicts Plugin B's in-flight platform_ref.
+  const bEntered = Promise.withResolvers<void>(), bResume = Promise.withResolvers<void>();
+  const bHostRefusal = new ActionError("actions.forbidden", "B host refusal", { text_key: "workbench.agent-review.authority-ended" });
+  const bPending = b.definition.holdAndRethrow(() => { throw bHostRefusal; }, () => {
+    bEntered.resolve();
+    return bResume.promise;
+  }) as Promise<unknown>;
+  await bEntered.promise;
+  assert.equal(a.definition.flood(() => { throw new ActionError("actions.forbidden", "noise", { text_key: "workbench.agent-review.authority-ended" }); }, 600), 600);
+  bResume.resolve();
+  const bRestored = await bPending.then(() => assert.fail("expected B rethrow"), (error: unknown) => error);
+  assert.equal(bRestored, bHostRefusal, "noisy Plugin A cannot evict Plugin B's in-flight platform_ref");
+
+  // 4. Route response carrying valid platform_ref restores once (via answeredFailure) and strips platform_ref; re-using it fails.
+  const routeAnswer = a.definition.returnRouteThenReuse(() => { throw hostRefusal; }) as { status: number; body: Record<string, unknown> };
+  assert.equal(answeredFailure(routeAnswer), hostRefusal, "valid route response restores original Host refusal via answeredFailure");
+  assert.equal("platform_ref" in routeAnswer.body, false, "platform_ref is stripped from returned route body");
+  // Now try single-use consumption within the SAME live call (consuming once via a route-shaped callback return, then rethrowing).
+  const singleUseRefusal = new ActionError("actions.forbidden", "Single use", { text_key: "workbench.agent-review.authority-ended" });
+  const second = (() => {
+    try {
+      a.definition.returnRouteThenReuse(() => { throw singleUseRefusal; });
+      a.definition.replayError();
+    } catch (error) { return error; }
+    return undefined;
+  })();
+  assert.notEqual(second, singleUseRefusal);
+  assert.equal(isPluginRaised(second), true, "consumed platform_ref cannot be redeemed a second time");
+
+  // 5. Another plugin's door-attributed refusal (`isPluginRaised && refusingActivation`) NEVER receives a platform_ref.
+  const otherActivation = { install_id: "other-plugin" };
+  const otherPluginError = pluginRefusalDoor("other", otherActivation).error(
+    new ActionError("other.refused", "Other plugin refused", { kind: "forbidden", text_key: "other.error.denied" }),
+  ) as ActionError;
+  assert.equal(isPluginRaised(otherPluginError), true);
+  assert.equal(refusingActivation(otherPluginError), otherActivation);
+  const refForOther = a.definition.stash(() => { throw otherPluginError; });
+  assert.equal(refForOther, null, "another plugin's door-attributed refusal never receives a platform_ref");
+
+  // 6. gatewayActionErrorResponse & localizeActionErrorResponse strip platform_ref even if an error carries the ref symbol.
+  const tagged = Object.defineProperty(new ActionError("actions.forbidden", "Tagged", { text_key: "common.error.forbidden" }), REF_SYM, { value: "leaked-ref" });
+  assert.equal("platform_ref" in gatewayActionErrorResponse(tagged, "en").body, false);
+  assert.equal("platform_ref" in localizeActionErrorResponse(tagged, "en").body, false);
 });
 
 test("SEC: a Host function handed out in a call is refused once the call is over", async () => {
@@ -1550,7 +1670,7 @@ test("S-plugin-network-forwarder every Linux bwrap tier hides where this machine
   const forwarderRoot = join(tmpDir, "molis-fwd-own");
   const forwarderDir = join(forwarderRoot, "fwd-1");
   const otherHostRoot = join(tmpDir, "molis-fwd-other");
-  const outsideCode = join(base, "app", "builtin-plugins");
+  const outsideCode = join(base, "app", "preinstalled-plugins");
   for (const dir of [codeRoot, project, forwarderDir, otherHostRoot, outsideCode]) await mkdir(dir, { recursive: true });
   const node = "/usr/bin/node";
   const nodeArgs = ["--permission", "extension-host.js"];

@@ -1,12 +1,10 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { GoalsMomentumItem, GoalsMomentumBoardView, GoalsMomentumUiPrimitives } from "./momentum-ui-model.js";
 import { createKanbanRenderer } from "./kanban-ui.js";
 import { sortGoalTreeItems } from "./tree-order.js";
 import { buildGoalMomentumGraph } from "./momentum-view.js";
 import type { GoalMomentumGoalInput } from "./momentum-model.js";
 
-export const GOALS_MOMENTUM_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.momentum.v1";
 
 /** The facts momentum reads from one Goal of the document collection. */
 export function goalMomentumInput(item: GoalsMomentumItem): GoalMomentumGoalInput {
@@ -25,7 +23,7 @@ export function goalMomentumInput(item: GoalsMomentumItem): GoalMomentumGoalInpu
   };
 }
 
-function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
+export function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
   const { escapeHtml, icon, renderVisibleGoalStatus } = primitives;
   function renderGoalMomentum(view: GoalsMomentumBoardView, selectedGoalId: string, items: readonly GoalsMomentumItem[]): string {
     const byId = new Map(items.map((item) => [item.goal.goal_id, item]));
@@ -60,24 +58,3 @@ function createMomentumRenderer(primitives: GoalsMomentumUiPrimitives) {
   const { renderGoalKanban } = createKanbanRenderer(primitives);
   return { renderGoalMomentum, renderMomentumPlaceholder, renderGoalKanban };
 }
-export type GoalsMomentumRenderer = ReturnType<typeof createMomentumRenderer>;
-export type GoalsMomentumUiModel = { primitives: GoalsMomentumUiPrimitives } & (
-  | { kind: "momentum"; args: Parameters<GoalsMomentumRenderer["renderGoalMomentum"]> }
-  | { kind: "placeholder"; args: [] }
-  | { kind: "kanban"; args: Parameters<GoalsMomentumRenderer["renderGoalKanban"]> }
-);
-/** Which surface each renderer method mounts (W5-06): the shell builds its renderer from this, and the descriptor lists these. */
-export const GOALS_MOMENTUM_UI_SURFACES = { renderGoalMomentum: "momentum", renderMomentumPlaceholder: "placeholder", renderGoalKanban: "kanban" } as const satisfies Record<keyof GoalsMomentumRenderer, GoalsMomentumUiModel["kind"]>;
-export const goalsMomentumUiContribution: UiContribution<GoalsMomentumUiModel> = {
-  descriptor: {
-    contribution_id: GOALS_MOMENTUM_UI_CONTRIBUTION_ID, kind: "embedded", label: "Goal momentum",
-    surfaces: Object.values(GOALS_MOMENTUM_UI_SURFACES).map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })), slots: [],
-  },
-  render({ surface, model }) {
-    if (surface !== model.kind) throw new Error("Goals momentum surface does not match its model");
-    const renderer = createMomentumRenderer(model.primitives);
-    if (model.kind === "momentum") return renderer.renderGoalMomentum(...model.args);
-    if (model.kind === "kanban") return renderer.renderGoalKanban(...model.args);
-    return renderer.renderMomentumPlaceholder();
-  },
-};

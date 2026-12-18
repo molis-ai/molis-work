@@ -19,6 +19,8 @@ import type { ActionProgressEvent, ArtifactCompareResult, ArtifactContinueResult
 import type { LocalWebActionClient } from "./local-web-actions.js";
 import { currentLocale, inLanguagePreview } from "./web-locale.js";
 import { importedDocumentWarnings, type ReadArtifactDisplay } from "./artifact-display-words.js";
+import { stageArtifact } from "./stage-artifacts.js";
+import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { LOCAL_PAGE_CSP, requestHeader, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { documentImports, readArtifactImportBody } from "./artifact-document-import.js";
 import { responseAbortSignal } from "./web-entry-actions.js";
@@ -327,6 +329,13 @@ export function createLocalArtifactHttp() {
         return true;
       }
       const selected = view.selected;
+      if (page) {
+        const label = selected && (await context.readArtifactDisplay([selected]))(selected)?.title;
+        page.assertCurrent();
+        response.setHeader("x-content-type-options", "nosniff");
+        sendLocalWebJson(response, 200, { kind: "artifact", version: stageArtifact(view, label ?? undefined) } satisfies UiFrameBlock);
+        return true;
+      }
       const fragment = requestHeader(request, "x-molis-work-fragment"), compact = fragment === "frame-block";
       const reference = selected && route.kind === "detail" ? { version_uuid: selected.version_uuid } : null;
       if (fragment === "artifact-reference-source") {
@@ -358,7 +367,6 @@ export function createLocalArtifactHttp() {
       const handoffExecutors = route.kind === "detail" && selected?.availability === "available" && selected.lifecycle_state !== "archived"
         ? await artifactHandoffExecutors(context.actions, { homeDirectory: context.homeDirectory, projectId: context.projectId })
         : [];
-      page?.assertCurrent();
       response.writeHead(view.requested && !view.selected ? 404 : 200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-molis-work-fragment",
         "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff",

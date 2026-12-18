@@ -1,3 +1,4 @@
+import { settingsFrameInitial, settingsOnlyPlugin } from "./fixtures/plugin-settings-frame.js";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -1626,67 +1627,11 @@ test("host-02 & ai-03: externally installed plugins dynamically surface slot=set
     return base;
   };
 
-  // External package #1: declarative `slot: "settings"` view + `settings_data` query + `observation.coverage` (flow)
   const settingsContributionId = `${PLUGIN_UUID}.settings`;
-  const snapshotActionId = "extlab.settings.snapshot";
   const obsFact = `${PLUGIN_UUID}.sync_step`;
-  const declarativeBundle = codeBundle(packageAuthor(), (files, manifest) => {
-    withActionNamespace(files, manifest, "extlab.notes");
-    manifest.actions = [
-      ...(manifest.actions ?? []),
-      createActionDefinition(snapshotActionId, "query", {
-        audiences: ["user"],
-        permissions: [],
-        subject_kinds: [],
-        title: "Snapshot",
-        description: "Return live settings snapshot",
-        input_schema: { type: "object", properties: {} },
-        output_schema: { type: "object", properties: { mode: { type: "string" }, badge: { type: "string" } } },
-      }),
-    ];
-    manifest.ui = {
-      ...manifest.ui,
-      contributions: [settingsContributionId],
-      views: [{
-        view_id: "settings",
-        slot: "settings",
-        title: "External Lab Settings",
-        icon: "sparkles",
-        order: 120,
-        settings_data: { action: snapshotActionId },
-        settings_address: { query: ["tab"], hash: ["#general"] },
-      }],
-    };
-    manifest.observation = {
-      coverage: [{ fact: obsFact, entries: ["plugin"], state: "complete", record_kind: "flow" }],
-    };
-    const descriptor = {
-      contribution_id: settingsContributionId,
-      kind: "settings-page",
-      label: "External Lab Settings",
-      surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }],
-      slots: [],
-    };
-    files[PLUGIN_PACKAGE_FILES.entry] = `
-export default {
-  start() {
-    return {
-      views: [{
-        descriptor: ${JSON.stringify(descriptor)},
-        render: ({ model }) => '<section data-ext-settings="1" data-mode="' + String(model?.data?.mode ?? "") + '"><h1>' + String(model?.data?.badge ?? "") + '</h1></section>',
-      }],
-      actions: [
-        { capability_id: "extlab.notes.list", version: 1, handle: () => [] },
-        { capability_id: "extlab.notes.add", version: 1, handle: () => true },
-        { capability_id: ${JSON.stringify(snapshotActionId)}, version: 1, handle: () => ({ mode: "strict", badge: "external-live-ok" }) },
-      ],
-    };
-  },
-};
-`;
-  }, { pluginId: PLUGIN_UUID, name: "External Lab" });
+  const declarativeBundle = settingsOnlyPlugin(PLUGIN_UUID);
 
-  // External package #2: packaged `client.mjs` with `slot: "settings"` (empty declarative render)
+  // A second installed settings module needs no settings_data query.
   const clientSettingsContributionId = `${SECOND_UUID}.settings`;
   const clientBundle = codeBundle(packageAuthor(), (files, manifest) => {
     withActionNamespace(files, manifest, "extclient.notes");
@@ -1704,7 +1649,7 @@ export default {
     };
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace(
       "views: []",
-      `views: [{ descriptor: ${JSON.stringify(descriptor)}, render: () => "" }]`,
+      `views: [{ descriptor: ${JSON.stringify(descriptor)} }]`,
     );
     files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT.replaceAll("fixture.notes.", "extclient.notes.");
   }, { pluginId: SECOND_UUID, name: "Client Lab" });
@@ -1727,12 +1672,10 @@ export default {
   const pageHtml = await pageRes.text();
   assert.match(pageHtml, /data-plugin-slot="workbench\.settings"/, "external settings view mounts in workbench.settings slot");
   assert.match(pageHtml, /\/assets\/molis-work-plugin-frame\.js/, "standalone settings loads plugin frame bridge");
-  const docMatch = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(pageHtml);
-  assert.ok(docMatch?.[1], "settings frame carries inert JSON payload");
-  const framedDoc = JSON.parse(docMatch[1]) as string;
-  assert.match(framedDoc, /data-ext-settings="1"/);
-  assert.match(framedDoc, /data-mode="strict"/);
-  assert.match(framedDoc, /external-live-ok/);
+  const initial = settingsFrameInitial(pageHtml);
+  assert.deepEqual(initial.data, { mode: "strict", badge: "external-live-ok" });
+  assert.equal(initial.settings!.project!.project_id, projectOne.project_id);
+  assert.doesNotMatch(pageHtml, /<button[^>]*data-mode="strict"/);
 
   // 2b. Opening a live workbench.settings page grant for the external plugin succeeds via POST /api/host/plugin-pages
   const settingsGrant = await home.web.post<{ page_id?: string; storage_scope?: string }>(

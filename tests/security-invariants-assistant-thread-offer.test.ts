@@ -83,7 +83,7 @@ const row = () => {
   const context = vm.createContext({ CSS: { escape: (value: string) => value }, document: { documentElement: {} } });
   vm.runInContext(pageTextScript("zh"), context);
   const factory = assistantModule("step-row", context).createStepRow as (input: unknown) => { offer(message: unknown, unconfirmed: boolean): void };
-  const made = factory({ row: rowNode, thread: { querySelectorAll: () => [] }, readText: vm.runInContext("t.text", context), el,
+  const made = factory({ row: rowNode, settled: (draw: () => void) => draw(), thread: { querySelectorAll: () => [] }, readText: vm.runInContext("t.text", context), el,
     drawn: () => {}, jumpTo: () => {}, bindText: () => {}, view: () => null, open: () => false, other: () => {},
     take: (message: unknown) => { taken.push(message); }, reply: (message: unknown) => { replied.push(message); } });
   return { steps, replied, taken, offer: (message: unknown) => made.offer(message, false) };

@@ -16,7 +16,7 @@ import type {
   PluginManifest,
   PluginUpstreamReadyInputs,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PluginEventBus, PluginInputGraph, PluginRuntime, PluginSupervisor, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
@@ -27,7 +27,7 @@ const projectVersion = { version_uuid: "d003368f-2058-434f-b754-8fb41eba5121" };
 const PROJECT_TYPE = "projects.project";
 const CHANGED = `${CODING}.file-changed`;
 
-function view(pluginId: string): UiContribution {
+function view(pluginId: string): UiPageContribution {
   return {
     descriptor: {
       contribution_id: `${pluginId}.main`,
@@ -35,7 +35,6 @@ function view(pluginId: string): UiContribution {
       label: "main",
       slots: [],
     },
-    render: () => "<section></section>",
   };
 }
 

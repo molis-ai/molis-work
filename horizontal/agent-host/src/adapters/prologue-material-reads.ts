@@ -16,7 +16,7 @@ export function roundMaterialReads(frozen: AgentFrozenStart) {
   const tools = frozen.action_tools?.length ? actionToolRefs(frozen.action_tools) : undefined;
   type Receipt = Record<string, unknown>;
   type Match = (receipt: Receipt) => string | undefined;
-  const pending = new Map<string, string | Match>();
+  const pending = new Map<number, string | Match>();
 
   function materialRead(input: Receipt, receipt: Receipt): string | undefined {
     if (input.mode !== "text" || receipt.state !== "ok" || typeof receipt.text !== "string") return;
@@ -36,11 +36,11 @@ export function roundMaterialReads(frozen: AgentFrozenStart) {
   }
 
   return {
-    start(id: string, name: string, args?: Receipt) {
+    start(sequence: number, name: string, args?: Receipt) {
       if (!args) return;
       if (name === ROUND_TEXT_READER) {
         const material = materials.find(item => item.material_id === args.id);
-        if (material?.material_id) pending.set(id, material.material_id);
+        if (material?.material_id) pending.set(sequence, material.material_id);
         return;
       }
       const gateway = name === GATEWAY_TOOLS.read;
@@ -48,14 +48,14 @@ export function roundMaterialReads(frozen: AgentFrozenStart) {
       const input = gateway ? record(args.input) : args;
       if (!action || !input) return;
       if (action.provider_id === MATERIALS_PROVIDER_ID && action.capability_id === materialsActions.read.capability_id) {
-        pending.set(id, receipt => materialRead(input, receipt));
+        pending.set(sequence, receipt => materialRead(input, receipt));
       } else if (action.provider_id === KNOWLEDGE_PROVIDER_ID && action.capability_id === knowledgeActions.read.capability_id) {
-        pending.set(id, receipt => knowledgeRead(input, receipt));
+        pending.set(sequence, receipt => knowledgeRead(input, receipt));
       }
     },
-    finish(id: string, content: string, completed: boolean) {
-      const read = pending.get(id);
-      pending.delete(id);
+    finish(sequence: number, content: string, completed: boolean) {
+      const read = pending.get(sequence);
+      pending.delete(sequence);
       if (!read || !completed) return;
       if (typeof read === "string") return read;
       // Owner reads identify the exact reference and revision in their JSON receipt.

@@ -24,7 +24,7 @@ export const workBriefManifest: PluginManifest = {
   summary: "Review project status, the evidence or gaps behind each claim, items needing attention and possible next steps.", summary_text: { key: "work-brief.directory.summary" },
   market: { category: "inform" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "work-brief:read", reason: "读取简报、历史版本与引用依据", reason_text: { key: "work-brief.permission.work-brief-read.reason" } },
     { permission: "work-brief:write", reason: "保存、刷新、修改和固定简报", reason_text: { key: "work-brief.permission.work-brief-write.reason" } },

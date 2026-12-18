@@ -7,8 +7,8 @@ import type { Api } from "./types.js";
 type Kit = Pick<ReturnType<typeof createSideKit>, "card" | "group" | "stack" | "paintBlock" | "keepFocus">;
 
 export const createSurroundings = ({
-  el, card, group, stack, paintBlock, keepFocus, api, environmentBlock, toolsBlock,
-}: Kit & { el: typeof element; api: Api; environmentBlock(): HTMLElement; toolsBlock(): HTMLElement }) => {
+  signal, el, card, group, stack, paintBlock, keepFocus, api, environmentBlock, toolsBlock,
+}: Kit & { signal: AbortSignal; el: typeof element; api: Api; environmentBlock(): HTMLElement; toolsBlock(): HTMLElement }) => {
   let asked = "", held: {id: string; read: AssistantWorkSurroundings} | null = null, at = 0, asking = false, last: AssistantWork | null = null, generation = 0;
   const count = (text: string, value: number) => globalThis.t.text(text, { n: value });
   // R8: the panel initially shows the existing 30-row preview and offers every subsequent page.
@@ -79,7 +79,7 @@ export const createSurroundings = ({
     paint(work, held && held.id === work.work_id ? held.read : null);
   };
   if (typeof document !== "undefined") {
-    document.addEventListener("focusin", (event) => { if (last && side()?.contains(event.target as Node)) surround(last); });
+    document.addEventListener("focusin", (event) => { if (last && side()?.contains(event.target as Node)) surround(last); }, { signal });
   }
   return { paint: surround };
 };

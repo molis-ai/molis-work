@@ -48,7 +48,7 @@ function stopProbe(name: string) {
     ui: { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] }, actions: [touch] },
   async start(context) {
     const activation = contexts.push(context);
-    return { views: [{ descriptor: view, render: () => "<p>列表</p>" }],
+    return { views: [{ descriptor: view }],
       actions: [{ ...touch, async handle() { ran.push(activation); return on.touch ? on.touch(context.services!, activation) : "touched"; } }] };
   },
   async stop(context) {

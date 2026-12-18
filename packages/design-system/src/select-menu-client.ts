@@ -246,6 +246,8 @@ export const SELECT_MENU_CLIENT_SCRIPT = `
       label.htmlFor = trigger.id;
     });
     select.before(picker);
+    // A dialog can focus the native field before the mutation observer enhances it.
+    const hadFocus = document.activeElement === select;
     picker.append(select, trigger, menu);
     pickers.set(select, { trigger, menu, text, labelIds, validationFailed: false });
     select.hidden = true;
@@ -253,6 +255,7 @@ export const SELECT_MENU_CLIENT_SCRIPT = `
     select.setAttribute("aria-hidden", "true");
     select.focus = (options) => trigger.focus(options);
     fillMenu(select, menu);
+    if (hadFocus && document.activeElement === document.body) trigger.focus({ preventScroll: true });
     menu.addEventListener("toggle", () => {
       const open = menuOpen(menu);
       trigger.setAttribute("aria-expanded", open ? "true" : "false");

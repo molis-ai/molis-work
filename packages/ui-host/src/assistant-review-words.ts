@@ -1,6 +1,7 @@
-import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-export type AssistantReviewWords = readonly (string | OwnedTextRef)[];
+/** The same words a review document carries. */
+export type AssistantReviewWords = AgentReviewWords;
 export interface FormattedReviewField { readonly label: AssistantReviewWords; readonly value: string; readonly format: "sh" | "diff" | "json" | "exact" }
 export type AssistantReviewField =
   | { readonly label: AssistantReviewWords; readonly value: AssistantReviewWords; readonly format?: undefined }

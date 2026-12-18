@@ -63,7 +63,7 @@ S11 目录只做导航。只产生成果时可省略发布。S13 发布原件需
 
 | 扩展合同 | 对应场景 | 归属步 | 声明与 SDK 接口要点 |
 | --- | --- | --- | --- |
-| `conversation_board` / Goal / `/plan→cells` / `agent.conversation.end` | S12 | [`62-4A`](batches/62.md#batch-62-item-4a) | Manifest `conversation_board?: { goal_verifier_action?, end_action? }` + SDK `services.conversationBoard` / `services.agents.goal`（含 `step_pause_mode` 与共享 `/plan→cells`）；普通工具插件可不声明、零开销 |
+| `conversation_board` / Goal / `/plan→cells` / `agent.conversation.end` | S12 | [`62-4A`](batches/62.md#batch-62-item-4a) | Manifest `agent.conversation_board: { goal_verifier_action }` + SDK `agentConversationActions`、`defineGoalCheckAction` 与 `services.agents.run({ goal })`（[实际做法](batches/62.md#conversation-goal)）；普通工具插件可不声明、零开销 |
 | 统一侧栏挂载位 `ui.views[slot="side"]` | S11 | [`91B-0`](batches/91b.md#batch-91b-item-0) | 平台侧栏页签与全部插件共享同一套声明式侧栏槽合同，废止平台私有侧栏硬编码分支 |
 | 声明式交互与审批卡 `ActionCardDeclaration`（退役裸 HTML `services.interaction`） | S11 / S20 | [`121-2`](batches/121.md#batch-121-item-2)（消费 [`62-4B`](batches/62.md#batch-62-item-4b) `AgentReviewRow`） | 取代返回裸 HTML 字符串的旧 `services.interaction`，由宿主 `packages/ui-host` 统一渲染（守 `C-02`/`C-08` 宿主决定隔离） |
 | 晋升目标 `promote_target` + 材料变更查询 `services.materials.watchChanges` / `material_change` | S05 / S06 | [`124-6`](batches/124.md#batch-124-item-6) | 声明跨插件对象晋升／转建落点（消除硬编码耦合），并向所有插件开放材料变更重看查询口 |

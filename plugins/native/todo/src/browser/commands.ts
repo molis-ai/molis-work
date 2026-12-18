@@ -58,12 +58,14 @@ const listControls: Command = async (page, button) => {
     page.showNote(uiText.text("todo.note.undone"));
     return true;
   }
-  if (button.matches("[data-todo-done]")) {
-    const item = state.items.find((entry) => entry.id === data.todoDone);
-    if (item) await page.setStatus(item.id, item.status === "done" ? "open" : "done");
+  if (button.matches("[data-todo-done]")) { await page.completeRow(data.todoDone ?? ""); return true; }
+  if (button.matches("[data-todo-search-clear]")) {
+    state.query = el.search.value = "";
+    state.picked.clear();
+    await page.load();
+    el.search.focus();
     return true;
   }
-  if (button.matches("[data-todo-id]")) { await page.openDetail(data.todoId ?? ""); return true; }
   return false;
 };
 
@@ -214,7 +216,7 @@ const editorControls: Command = async (page, button) => {
       const live = state.selected;
       if (!live) return;
       await page.post(live, "/delete");
-    });
+    }, "danger");
     if (!confirmed) return true;
     state.dirtyKeys = new Set();
     await page.closeDetail();

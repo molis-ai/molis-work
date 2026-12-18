@@ -13,7 +13,7 @@ export const jellyManifest: PluginManifest = {
   market: { category: "plan" },
   plugin_uuid: JELLY_PLUGIN_ID, name: "Jelly", name_text: { key: "jelly.directory.name" },
   publisher: { publisher_id: "molis" },
-  entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: localizeManifestPermissions([
     { permission: "artifact:write", reason: "将所选内容固定为可发布的版本" },
     { permission: "storage:private", reason: "本机日程、分类和随手记" },

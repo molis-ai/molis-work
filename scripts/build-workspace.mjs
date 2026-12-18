@@ -30,7 +30,7 @@ const PACKAGE_ROOTS = ["apps/", "packages/", "modules/", "horizontal/", "plugins
 const SHARED_INPUTS = ["pnpm-lock.yaml", "tsconfig.base.json", "tsconfig.package.json", "tsconfig.json", "scripts/client-literals.mjs"];
 // Subdirectories under a package's dist/ populated by post-build steps (scripts/build-bundled-drafts.mjs, scripts/build-builtin-plugins.mjs) rather than its own build script.
 const EXTERNAL_DIST_SUBDIRS = new Map([
-  ["apps/local-host", new Set(["system-skills", "bundled-plugins", "builtin-plugins"])],
+  ["apps/local-host", new Set(["system-skills", "bundled-plugins", "preinstalled-plugins"])],
 ]);
 const RECORDS = path.join(root, "node_modules", ".cache", "molis-work-build", "records.json");
 const USAGE = "usage: build-workspace.mjs [--clean] [--jobs <n>] [--dry-run]";

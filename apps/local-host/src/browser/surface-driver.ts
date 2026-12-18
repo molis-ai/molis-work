@@ -2,7 +2,7 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { BrowserPage } from "./browser-host.js";
 import { browserErrors } from "./errors.js";
-import { BrowserSurfaceRound } from "./surface-round.js";
+import { BrowserSurfaceRound, OBSERVATION_ID_PREFIX } from "./surface-round.js";
 import { observeBrowserSurface, withSurfaceField } from "./surface-observation.js";
 import { performBrowserSurface } from "./surface-input.js";
 
@@ -50,6 +50,7 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       const round = await forExpected(context, expected), bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
     },
     async readObservationText(id, offset, length, context) {
+      if (!id.startsWith(OBSERVATION_ID_PREFIX)) return undefined;
       const round = active;
       if (round?.context !== context) throw browserErrors.load_failed("Browser observation belongs to another round", { key: "workbench.computer.error.observation-expired" });
       await round.ready();

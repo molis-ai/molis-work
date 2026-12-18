@@ -36,6 +36,8 @@ function mountList(host, page, checklist) {
 
   function row(note) {
     const li = document.createElement("li"), label = document.createElement("label"), input = document.createElement("input");
+    // One card: what flies when the person starts a platform move from it.
+    li.setAttribute("data-mw-transfer-source", "");
     input.value = note.id;
     if (checklist) {
       // Processing is a local choice about the note, independent of the place that shows it.
@@ -52,6 +54,7 @@ function mountList(host, page, checklist) {
     } else {
       input.type = "radio";
       input.name = "note";
+      input.dataset.noteId = note.id;
       input.checked = note.id === selected;
       input.onchange = () => select(note);
     }

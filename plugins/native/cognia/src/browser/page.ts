@@ -57,7 +57,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
   };
 }
 
-/** A part of the page the server drew; the page cannot work without it. */
+/** A required element of the mounted page. */
 export function q<T extends HTMLElement = HTMLElement>(page: CogniaPage, selector: string): T {
   const node = page.root.querySelector<T>(selector);
   if (!node) throw new Error(`Cognia page is missing ${selector}`);

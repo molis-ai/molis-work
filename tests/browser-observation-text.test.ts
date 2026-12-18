@@ -5,12 +5,13 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createContext, runInContext } from "node:vm";
 import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-app-local-host";
+import { TOOL_PROMPTS } from "../horizontal/agent-host/dist/tool-prompts.js";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { observeSurface, surfaceContext } from "./fixtures/surface-target.js";
 import { browserTransport } from "./fixtures/surface-transport.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -77,7 +78,11 @@ function continuation(observation: string) {
 
 test("viewport and page previews mark omissions and read the remaining frozen text in the original round", async t => {
   const f = await fixture(t), decoder = new TextDecoder(), control = surfaceContext("reader");
-  const read = (id: string, offset: number) => f.surface.readObservationText!(id, offset, undefined, control);
+  const read = async (id: string, offset: number) => {
+    const range = await f.surface.readObservationText!(id, offset, undefined, control);
+    assert.ok(range, "the driver recognizes its own observation reference");
+    return range;
+  };
   const outline = decoder.decode(await observeSurface(f.surface, "accessibility-tree", control));
   const tree = continuation(outline);
   assert.ok(!outline.includes(label) && !outline.includes(tail));
@@ -119,24 +124,28 @@ test("viewport and page previews mark omissions and read the remaining frozen te
 test("a read-only Agent round can follow a browser observation reference through the real model tool", { timeout: 30_000 }, async t => {
   const f = await fixture(t), root = await mkdtemp(join(tmpdir(), "browser-observation-agent-"));
   t.after(() => rm(root, { recursive: true, force: true }));
-  let turn = 0, restored = "";
-  const endpoint = await loopbackModel(t, answeringEndingReviews(text => cogniaScriptedResponse(undefined, text), async (_url, init: RequestInit) => {
+  let turn = 0, restored = "", absent = "";
+  const endpoint = await loopbackModel(t, answeringTitles(text => cogniaScriptedResponse(undefined, text), async (_url, init: RequestInit) => {
     type Block = { type: string; content: string };
     const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
     const body = JSON.parse(raw) as { tools: { name: string }[]; messages: { content: Block[] | string }[] };
     if (++turn === 1) {
       assert.ok(body.tools.some(tool => tool.name === ROUND_TEXT_READER));
       assert.ok(!body.tools.some(tool => tool.name === "surface-act"));
-      return cogniaScriptedResponse({ name: "surface-list", input: {} });
+      return cogniaScriptedResponse({ name: ROUND_TEXT_READER, input: { id: "unissued-material", offset: 0 } });
     }
     const output = body.messages.flatMap(message => Array.isArray(message.content) ? message.content : [])
       .filter(block => block.type === "tool_result").at(-1)?.content;
     assert.ok(output);
     if (turn === 2) {
+      absent = output;
+      return cogniaScriptedResponse({ name: "surface-list", input: {} });
+    }
+    if (turn === 3) {
       const target = output.split(" — ")[0];
       return cogniaScriptedResponse({ name: "surface-observe", input: { target, kind: "dom" } });
     }
-    if (turn === 3) {
+    if (turn === 4) {
       const reference = continuation(output);
       assert.ok(!output.includes(tail));
       return cogniaScriptedResponse({ name: ROUND_TEXT_READER, input: reference });
@@ -164,6 +173,7 @@ test("a read-only Agent round can follow a browser observation reference through
       });
     });
     assert.equal(view.phase, "completed", view.stop_reason);
+    assert.ok(absent.includes(TOOL_PROMPTS.textMissing.body), `an unknown material must receive the round reader's own response, got ${absent}`);
     assert.ok(restored.length > tail.length && restored.endsWith(tail), "the model reads beyond the initial preview");
   } finally { await adapter.close(); }
 });

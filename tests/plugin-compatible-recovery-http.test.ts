@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { recoveredCodingPage } from "./coding-page.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -77,14 +78,12 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     assert.deepEqual(record.grants, installed.grants);
     assert.equal((await request(`${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/release-quarantine`, "POST", {})).status, 409);
     assert.equal(lifecycle(installed.install_id)?.state, "running");
-    assert.match(await (await request(base)).text(), /data-coding/, "recovered: the project page draws Coding again");
+    await recoveredCodingPage(projectId, request);
     const diffResponse = await request(`${base}/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state`);
     assert.equal(diffResponse.status, 200, await diffResponse.text());
     // Diff, also shipped with the Host, moves up from its old install in the same way.
     assert.equal(repository.get(diffInstall.install_id)!.manifest_digest, pluginManifestDigest(currentDiff.manifest));
-    const html = await (await request(base)).text();
-    assert.doesNotMatch(html, /请检查插件状态后重新打开/);
-    assert.match(html, /data-coding/);
+    assert.doesNotMatch(await recoveredCodingPage(projectId, request), /请检查插件状态后重新打开/);
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db?.close();

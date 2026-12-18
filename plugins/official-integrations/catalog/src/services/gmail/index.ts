@@ -1,13 +1,18 @@
+import { pluginDefinition } from "../../plugin-definition.js";
 import { gmailRecentMail } from "./recent-mail.js";
-import { services } from "../../service-actions.js";
-import { gmailAccountReader } from "../../accounts.js";
+import { accountFetch } from "../../account-fetch.js";
+import gmailActions from "./actions.js";
+import { gmailHealthResponse } from "./health-response.js";
+import { GMAIL_HOST, PROFILE_PATH } from "./provider-sync.js";
 import { connectionGuide, connectionLinks } from "./connection-guide.js";
 import type {
   IntegrationProviderPort,
+  PluginAccountReader,
+  PluginDefinition,
   PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { definePlugin, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
+import { pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { gmailAccountPresentation } from "./account-presentation.js";
 import { GMAIL_SCOPE_PRESETS } from "./scope.js";
 import { gmailSays } from "./words.js";
@@ -30,7 +35,7 @@ export const gmailIntegrationManifest = {
   publisher: { publisher_id: "io.adeptify" },
   source_presentations: ["gmail-scope"],
   runtime: { scope: "home" },
-  entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
+  entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [
     { permission: "network:googleapis.com", reason: "读取 Gmail 邮件，经授权后保存草稿、发送和回复邮件", reason_text: { key: "gmail.permission.network.reason" } },
     { permission: "secret:gmail", reason: "使用按账号隔离保存的 Gmail 连接凭据", reason_text: { key: "gmail.permission.secret.reason" } },
@@ -41,12 +46,12 @@ export const gmailIntegrationManifest = {
   },
   artifacts: { produces: [], consumes: [] },
   ui: { contributions: ["settings.integration.gmail"], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "gmail" } },
-  actions: services.get("gmail")?.actions.map(action => action.definition),
+  actions: gmailActions.actions.map(action => action.definition),
   connection_services: [{
     guides: connectionGuide,
     service_id: "gmail",
-    additional_scopes: services.get("gmail")?.additional_scopes,
-    scope_upgrade: services.get("gmail")?.scope_upgrade,
+    additional_scopes: gmailActions.additional_scopes,
+    scope_upgrade: gmailActions.scope_upgrade,
     account_reader: {},
     mark: { svg_path: "assets/marks/gmail.svg" },
     title: "Gmail",
@@ -79,16 +84,25 @@ export const gmailIntegrationManifest = {
     { integration_id: "gmail-recent", kind: "recent_mail", service_id: "gmail" }],
 } as const satisfies PluginManifest;
 
+const gmailAccountReader: PluginAccountReader = {
+  async identity(control) {
+    const response = await accountFetch(control)(`https://${GMAIL_HOST}${PROFILE_PATH}`);
+    const health = await gmailHealthResponse(response);
+    return health.ok && health.account ? { ok: true, login: health.account.login }
+      : { ok: false, failure: health.failure ?? "provider", http_status: response.status, message: health.message, retryAfterAt: health.retryAfterAt };
+  },
+};
+
 export function createGmailIntegrationPlugin(input: {
   providerFor(binding: IntegrationBinding): IntegrationProviderPort;
   now?: () => Date;
-}) {
+}): PluginDefinition {
   const manifest = gmailIntegrationManifest;
-  return definePlugin({
+  return pluginDefinition({
     manifest,
     async start(context) {
       return {
-        actions: services.get("gmail")?.actions.map(action => action.handler),
+        actions: gmailActions.actions.map(action => action.handler),
         accounts: { gmail: gmailAccountReader },
         recent_mail: { "gmail-recent": gmailRecentMail },
         presentSource: gmailSourcePresentation,

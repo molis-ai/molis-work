@@ -53,7 +53,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   // Shell SSE leader/follower cursor keys written by shell-event-stream.ts (ui-02, C-11).
   prefixEntry('state', '["molis-work-events",'),
   { kind: 'state', match: key => exactStateKeys.has(key) },
-  // Shell-rendered plugins and workbench views write molis-work-<namespace>:<key> directly into page storage.
+  // Workbench views use molis-work-<namespace>:<key>. Frame storage is scoped separately under PLUGIN_PAGE_PREFIX.
   { kind: 'state', match: key => /^molis-work-[^:]+:/u.test(key) },
 ];
 

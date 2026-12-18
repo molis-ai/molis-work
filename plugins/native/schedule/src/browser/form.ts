@@ -1,3 +1,4 @@
+import { clock, syncClock } from "./clock.js";
 import { required, showFailure, showMessage } from "./dom.js";
 import type { SchedulePage } from "./page.js";
 import { post, read } from "./request.js";
@@ -38,6 +39,7 @@ function readHints(page: SchedulePage, opening: number): Promise<void> {
 function open(page: SchedulePage, editing: string): void {
   const { workbench } = page;
   page.editingTaskId = editing;
+  syncClock(field(page.form, "time") as HTMLInputElement);
   const heading = workbench.querySelector("[data-schedule-form-title]");
   if (heading) heading.textContent = editing ? uiText.text("schedule.form.edit-title") : uiText.text("schedule.action.new");
   setCreating(page, false);
@@ -83,9 +85,20 @@ function openNew(page: SchedulePage): void {
   field(page.form, "title").focus();
 }
 
+/** The daily time as it is sent (`930` reads `09:30`); one that is not a time of day is said on the box, in the page's words. */
+function settleTime(form: HTMLFormElement): void {
+  const box = field(form, "time") as HTMLInputElement, time = clock(box.value);
+  if (box.disabled) return;
+  if (time) box.value = time;
+  box.setCustomValidity(time ? "" : uiText.text("schedule.error.time-of-day"));
+  syncClock(box);
+}
+
 async function submit(page: SchedulePage): Promise<void> {
   const { form, host } = page;
-  if (page.creating || !form.reportValidity()) return;
+  if (page.creating) return;
+  settleTime(form);
+  if (!form.reportValidity()) return;
   const data = new FormData(form), editing = page.editingTaskId;
   setCreating(page, true);
   showMessage(page.errorEl, "");

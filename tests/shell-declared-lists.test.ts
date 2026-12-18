@@ -7,8 +7,12 @@ import test from "node:test";
 import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/ui";
-import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, HOST_FRAMED_SURFACES, builtinPluginDirectory, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, pluginSettingsDataAction, pluginFrameDeclarations, renderPluginSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
-import { CODING_SETTINGS_UI_CONTRIBUTION_ID, codingAgentManifest, renderCodingSettings } from "@molis-ai/molis-work-plugin-coding";
+import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, HOST_FRAMED_SURFACES, builtinPluginDirectory, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, pluginFrameDeclarations, renderPlatformSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { manifestSettingsViews } from "@molis-ai/molis-work-app-workbench";
+import { registeredBuiltinText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { pluginSettingsContext } from "../apps/local-host/dist/plugin-settings-context.js";
+import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID, renderShelfSettings } from "@molis-ai/molis-work-module-shelf/surface";
 import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";
 import { withPageText } from "./fixtures/page-text.js";
@@ -64,8 +68,9 @@ test("RAC-697 the Host has one route for a plugin's settings page: no plugin is 
   const view = (id: string) => [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].find(entry => entry.manifest.plugin_uuid === id)?.manifest.ui?.views?.find(item => item.slot === "settings");
   assert.deepEqual(view(SHELF_PLUGIN_ID)?.settings_data, { action: "shelf.snapshot" });
   assert.equal(view(builtinPluginUuid("coding"))?.settings_data, undefined, "Coding's page needs only the platform's context");
-  assert.equal(pluginSettingsDataAction(SHELF_SETTINGS_UI_CONTRIBUTION_ID)?.capability_id, "shelf.snapshot");
-  assert.equal(pluginSettingsDataAction(CODING_SETTINGS_UI_CONTRIBUTION_ID), undefined);
+  const declarations = HOST_FRAMED_SURFACES.flatMap(entry => manifestSettingsViews(entry.manifest));
+  assert.equal(declarations.find(item => item.contribution_id === SHELF_SETTINGS_UI_CONTRIBUTION_ID)?.settings_data_action?.capability_id, "shelf.snapshot");
+  assert.equal(manifestSettingsViews(codingManifest)[0]?.settings_data_action, undefined);
   assert.equal(view(builtinPluginUuid("coding"))?.settings_runtimes, true);
   assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.settings_mcp_connections, true);
   assert.equal(findPluginSettingsNavItem(builtinPluginUuid("coding"))?.settings_runtimes, true);
@@ -77,14 +82,14 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
   const settings = defaultShelfDeviceSettings();
   const context = { projects: [{ project_id: "p1", name: "项目一" }, { project_id: "p2", name: "项目二" }],
     project: { project_id: "p1", name: "项目一", href: "/projects/p1/" }, runtimes: [runtime("r-write"), runtime("r-read", ["text-edit", "command"])] };
-  const shelf = renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, { context, primitives,
+  const shelf = renderPlatformSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, { context, primitives,
     data: { settings, ai: undefined, root: "/tmp/shelf-root" } } satisfies SettingsPageModel<{ settings: typeof settings; ai: undefined; root: string }>);
   assert.equal(shelf, renderShelfSettings({ settings, ai: undefined, storage_path: "/tmp/shelf-root", primitives }));
-  const coding = renderPluginSettingsContribution(CODING_SETTINGS_UI_CONTRIBUTION_ID, { context, primitives } satisfies SettingsPageModel);
-  assert.equal(coding, renderCodingSettings({
-    roles: codingAgentManifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only" })),
-    runtimes: context.runtimes.map(item => ({ ...item, can_write: item.capabilities["text-edit"] !== "unsupported", can_command: item.capabilities.command !== "unsupported", methods: item.capabilities.skills })),
-    projects: context.projects, project_name: "项目一", project_href: "/projects/p1/", primitives }));
+  const [view] = manifestSettingsViews(codingManifest);
+  const projects = context.projects.map(item => ({ project_id: item.project_id, display_name: item.name }));
+  const display = runWithLocale("zh", () => pluginSettingsContext(codingManifest, view!, registeredBuiltinText(codingManifest), projects, projects[0]!, context.runtimes));
+  const coding = renderCodingSettings({ settings: display });
+  assert.ok(coding.includes("运行时 r-read"));
   assert.match(coding, /data-coding-settings/);
   assert.ok(coding.includes("运行时 r-write") && coding.includes("/projects/p1/"));
 }));

@@ -61,7 +61,6 @@ export function renderIssuesWorkbench(root: HTMLElement): void {
         </form>
       </div>
     </article>
-    <div class="mw-toast issues-toast" data-issue-toast role="status" hidden><span></span><button type="button" class="mw-toast__action" data-issue-toast-action></button></div>
     <input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden data-issue-files>
     <dialog class="mw-dialog issues-preview" data-issue-preview aria-label="${t("issues.shots.preview")}">
       <form method="dialog"><header><button class="mw-btn mw-btn--secondary mw-btn--sm" data-issue-zoom type="button">${t("issues.shots.actual-size")}</button><button class="mw-btn mw-btn--secondary mw-btn--sm">${t("issues.shots.close")}</button></header><div class="issues-preview-body"><div class="issues-preview-view" data-issue-picture><img alt=""></div></div></form>

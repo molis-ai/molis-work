@@ -14,7 +14,7 @@ import { mkdtemp, realpath, writeFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, applyRunEvent, createPrologueNodeAdapter, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homePrompts, assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
@@ -44,7 +44,7 @@ const write: ActionDefinition = { capability_id: "fixture.notes.write", operatio
   input_schema: { type: "object", properties: { text: { type: "string", title: "内容" } }, required: ["text"] } } };
 
 // PWA-129 PWA-136: an answer goes to its own question; a late or misplaced one starts nothing.
-test("an answer continues its own question; a rejection stays a rejection; a late or misplaced answer or approval starts nothing", { timeout: 60_000 }, async t => {
+for (const path of ["question card", "composer", "composer disconnected"] as const) test(`${path}: an answer continues its own question; a rejection stays a rejection; a late or misplaced answer or approval starts nothing`, { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-answers-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
@@ -76,14 +76,50 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
     drafts.save(sent.work.work_id, question.pending_id, { text: answer });
     assert.ok(drafts.read(sent.work.work_id)[question.pending_id]?.text === answer, "the long draft is saved whole");
-    await service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}), text: answer });
+    const target = { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}) };
+    if (path === "question card") await service.outcomes.answer(sent.work.work_id, { ...target, text: answer });
+    else {
+      const control = adapter.control.bind(adapter);
+      let accepted = false, attempts = 0;
+      const send = { work_id: sent.work.work_id, text: answer, request_id: "req-compose-answer", submission_id: "answer-123",
+        target: "answer" as const, answer_to: { ...target, pending_revision: question.pending_revision! } };
+      t.mock.method(adapter, "control", async (...args: Parameters<typeof control>) => {
+        if (args[1].kind !== "answer") return control(...args);
+        if (++attempts === 1) throw new ActionError("agent.answer_invalid", "Question rejected this answer");
+        await control(...args);
+        accepted = true;
+      });
+      await assert.rejects(service.send(send, { project_ref: project }), { code: "agent.answer_invalid" });
+      assert.equal(store.requests.read("web-user", send.request_id).state, "not-sent");
+      if (path === "composer disconnected") {
+        const page = new AbortController();
+        const current = () => { if (accepted) page.abort(); page.signal.throwIfAborted(); return true; };
+        await assert.rejects(service.send(send, { project_ref: project, assertBeforeStart: current }, undefined, current), { name: "AbortError" });
+      } else {
+        await assert.rejects(service.send(send, { project_ref: project, assertBeforeStart() {
+          if (accepted) throw new ActionError("assistant.cancelled", "Page closed after answering");
+        } }), { code: "assistant.pending_request" });
+      }
+      const receipt = store.requests.read("web-user", send.request_id);
+      assert.equal(receipt.state, "sent");
+      assert.equal(receipt.result.outcome, "answered");
+      assert.equal(receipt.result.submission_id, send.submission_id);
+      assert.equal(store.get("web-user", sent.work.work_id).continuation_hold, undefined, "an accepted answer cannot leave a paused work");
+      const replay = await service.send(send, { project_ref: project });
+      assert.equal(replay.outcome, "repeated");
+      assert.equal(replay.run_id, round.run_id);
+      assert.equal(attempts, 2, "replaying an accepted answer after the page closes cannot submit a third time");
+    }
     const reviewing = await until(async () => { const view = await service.read(sent.work.work_id); return view.reviews.length ? view : undefined; }, "review");
     const results = requests[1].messages.flatMap((message: any) => message.content).filter((part: any) => part.type === "tool_result");
     assert.ok(results.some((part: any) => JSON.parse(part.content).value === answer), "the model in the original round receives the entire answer");
+    assert.equal(reviewing.rounds[0]!.activity.find(item => item.verb === "ask")?.answer, answer, "the live receipt preserves the whole answer");
     const review = reviewing.reviews[0]!;
     await service.outcomes.decide(sent.work.work_id, { review_id: review.review_id, version: review.version, decision: "reject" });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "completion");
     assert.deepEqual(written, [], "a rejection is not an approval: nothing was written");
+    const reopened = await service.read(sent.work.work_id);
+    assert.equal(reopened.rounds[0]!.activity.find(item => item.verb === "ask")?.answer, answer, "the saved receipt preserves the whole answer");
 
     const before = requests.length;
     await assert.rejects(service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, text: "三段" }),
@@ -99,18 +135,29 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
 });
 
 test("an answered question shows what was asked and what the person answered, whether written or picked", () => {
-  const [written, picked, open] = presentActivity([
-    { call_id: "q1", name: "ask-user", target: "截止日期定在哪天？", state: "completed", summary: "ask-user", output: JSON.stringify({ kind: "text", value: "下周一" }), at: null },
-    { call_id: "q2", name: "ask-user", target: "放在哪里？", state: "completed", summary: "ask-user", at: null,
-      output: JSON.stringify({ kind: "questionnaire", picked: [{ question: 0, labels: ["本项目", "资料库"], other: undefined }, { question: 1, labels: [], other: "等我回来再定" }] }) },
-    { call_id: "q3", name: "ask-user", target: "还要补充什么？", state: "started", summary: "ask-user", at: null },
-  ] as never, undefined);
+  const state = emptyPrologueStreamState();
+  function ask(id: string, why: string, result?: unknown) {
+    applyRunEvent(state, { type: "tool-call", call: { id, name: "ask-user", input: { why, questions: [] } } }, null);
+    if (result) applyRunEvent(state, { type: "tool-result", callId: id, name: "ask-user", text: JSON.stringify(result), outcome: "returned" }, null);
+  }
+  ask("q1", "截止日期定在哪天？", { kind: "text", value: "下周一" });
+  ask("q2", "放在哪里？", { kind: "questionnaire", picked: [
+    { question: 0, labels: ["本项目", "资料库"] }, { question: 1, labels: [], other: "等我回来再定" },
+    { question: 2, type: "number", value: 0 }, { question: 3, type: "text", value: "  不变\n下一行" },
+    { question: 4, type: "reference", value: [{ kind: "project", id: "p-1", label: "预算" }] },
+  ] });
+  ask("q3", "还要补充什么？");
+  const [written, picked, open] = presentActivity(state.activity, undefined);
   assert.deepEqual([written!.verb, written!.target, written!.answer], ["ask", "截止日期定在哪天？", "下周一"]);
-  assert.equal(picked!.answer, "本项目、资料库\n等我回来再定");
+  assert.equal(picked!.answer, "本项目、资料库\n等我回来再定\n0\n  不变\n下一行\n预算");
   assert.equal(open!.answer, undefined, "not answered yet");
   // Decision 91: what the person answered is shown back whole, however long (a page may fold it, never cut it).
   const long = "第一行 🟢 答复\n".repeat(6_000);
-  const [whole] = presentActivity([{ call_id: "q4", name: "ask-user", target: "细节？", state: "completed", summary: "ask-user", output: JSON.stringify({ kind: "text", value: long }), at: null }] as never, undefined);
+  ask("q4", "细节？", { kind: "text", value: long });
+  const receipt = state.activity.at(-1)!;
+  assert.equal(receipt.output?.length, 16_384, "the diagnostic copy is bounded by L5-16");
+  assert.equal(receipt.output_truncated, true);
+  const [whole] = presentActivity([receipt], undefined);
   assert.equal(whole!.answer, long);
 });
 
@@ -560,6 +607,12 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   }, "folder question");
   const [question] = round.awaiting_input;
   const answer = { run_id: round.run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision };
+  // A stale composer cannot submit words to the folder chooser or switch to a supplement.
+  await assert.rejects(service.send({ work_id: ask.work.work_id, request_id: "req-folder-text", text: "Venue", target: "answer",
+    answer_to: { ...answer, pending_revision: question!.pending_revision! } }, caller), { code: "assistant.stale" });
+  const waiting = (await service.read(ask.work.work_id)).work;
+  assert.equal(waiting.state, "waiting-input", "a rejected answer cannot pause the pending question");
+  assert.equal(waiting.draft, "Venue", "the unsent words remain a draft");
   await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "unlinked" }, caller), { code: "assistant.scope" });
   await service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller);
   const result = await until(async () => {

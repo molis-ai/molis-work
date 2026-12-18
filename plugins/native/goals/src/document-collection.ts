@@ -78,7 +78,7 @@ export type GoalsDocumentCollectionView = ReturnType<typeof buildGoalsDocumentCo
 
 /**
  * What a project reads as when it has no Goals (the agreement that keeps Goals in every project was taken back, RAC-400): no board
- * activity, no Goals, nothing to count. The Host draws the project's page from it rather than refusing the page.
+ * activity, no Goals, nothing to count. The project page can still open with this empty collection.
  */
 export function emptyGoalsDocumentCollection(projectId: string): GoalsDocumentCollectionView {
   const at = new Date(0).toISOString();

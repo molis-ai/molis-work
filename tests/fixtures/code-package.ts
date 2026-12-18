@@ -84,7 +84,7 @@ export function packageFiles(publisher: string, change?: (files: PackageFiles, m
 export function withStage(files: PackageFiles, manifest: PluginManifest): void {
   const contribution_id = manifest.plugin_uuid + ".notes";
   const descriptor = { contribution_id, kind: "primary-page", label: manifest.name, surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }], slots: [] };
-  files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("views: []", `views: [{ descriptor: ${JSON.stringify(descriptor)}, render: () => "" }]`);
+  files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("views: []", `views: [{ descriptor: ${JSON.stringify(descriptor)} }]`);
   manifest.ui = { ...manifest.ui, contributions: [contribution_id], views: [{ view_id: "notes", slot: "stage", title: manifest.name }] };
 }
 

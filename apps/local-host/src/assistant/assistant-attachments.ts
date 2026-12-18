@@ -4,8 +4,8 @@ import { materialTypeOf, type MaterialUpload } from "@molis-ai/molis-work-contra
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { checkHeldImages, checkMaterials } from "./assistant-send-materials.js";
-import { isExternalSessionMaterial } from "./assistant-external-sessions.js";
-import type { AssistantStore } from "./assistant-store.js";
+import { isExternalSessionMaterial, isMaterialExcerpt, type ReadMaterial } from "./assistant-external-sessions.js";
+import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
 import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
@@ -83,9 +83,10 @@ export function assistantAttachmentImage(port: AssistantAttachmentPort): (ref: M
 /** Attachment admission and readback for one person's Assistant work. Only this service can reach the Assistant's Home attachment owner. */
 export class AssistantMaterialAccess {
   constructor(
-    private readonly store: Pick<AssistantStore, "get" | "rounds" | "preferences"> & Partial<Pick<AssistantStore, "referencesAttachment">>,
+    private readonly store: Pick<AssistantStore, "get" | "rounds" | "preferences"> & Partial<Pick<AssistantStore, "referencesAttachment" | "round">>,
     private readonly actorId: string,
     private readonly attachments?: AssistantAttachmentPort,
+    private readonly checkEdition?: (work: StoredWork, material: ReadMaterial, signal?: AbortSignal) => Promise<void>,
   ) {}
 
   checkSend(input: unknown): AssistantMaterial[] {
@@ -205,19 +206,30 @@ export class AssistantMaterialAccess {
     return resolved;
   }
 
-  private sentMaterial(workId: string, materialId: string): AssistantMaterial {
+  private sentMaterial(workId: string, materialId: string, runId?: string): ReadMaterial {
     const work = this.store.get(this.actorId, workId);
-    const found = this.store.rounds(work.work_id).flatMap(round => round.materials).find(item => item.material_id === materialId);
-    if (!found) throw assistantErrors.not_found("Material does not belong to this work", { key: "workbench.assistant.error.material-missing" });
-    return found;
+    const materials = runId === undefined ? this.store.rounds(work.work_id).flatMap(round => round.materials)
+      : this.store.round?.(work.work_id, runId)?.materials ?? [];
+    const matches = materials.filter(item => item.material_id === materialId);
+    if (!matches.length) throw assistantErrors.not_found("This work does not contain the requested material", { key: "workbench.assistant.error.material-missing" });
+    if (matches.length !== 1) throw assistantErrors.stale("Choose a material from a specific round", { key: "workbench.assistant.error.source-ambiguous" });
+    return matches[0]!;
   }
 
   /** One material a round of this work brought, with its text (whole for kept file attachments, or a requested 1-based chunk), for the person to look at again. */
-  async material(workId: string, materialId: string, options: { chunk?: number; chunkSize?: number } = {}): Promise<AssistantMaterialText & { chunks?: number; chunk_index?: number; total_chars?: number }> {
-    const found = this.sentMaterial(workId, materialId);
-    const read = found.file_attachment ? await this.attachments?.read(found.file_attachment, { as: "text" }) : undefined;
-    const text = read ? read.text ?? "" : typeof found.text === "string" ? found.text
-      : isExternalSessionMaterial(found) ? "（外部会话内容仅在发送当轮提供给模型，不在助理记录中留存原文）" : undefined;
+  async material(workId: string, materialId: string, options: { runId?: string; signal?: AbortSignal; chunk?: number; chunkSize?: number } = {}): Promise<AssistantMaterialText & { chunks?: number; chunk_index?: number; total_chars?: number }> {
+    options.signal?.throwIfAborted();
+    const found = this.sentMaterial(workId, materialId, options.runId);
+    if (isExternalSessionMaterial(found)) throw assistantErrors.expired("External session text was not retained", { key: "workbench.assistant-source.external" });
+    if (found.reading) {
+      if (!this.checkEdition) throw assistantErrors.scope("The source owner is unavailable", { key: "workbench.assistant-source.unavailable" });
+      await this.checkEdition(this.store.get(this.actorId, workId), found, options.signal);
+    }
+    const read = found.file_attachment ? await this.attachments?.read(found.file_attachment, { as: "text", signal: options.signal }) : undefined;
+    options.signal?.throwIfAborted();
+    this.store.get(this.actorId, workId);
+    if (found.file_attachment && !read) throw assistantErrors.expired("The source attachment is unavailable", { key: "workbench.assistant-source.unavailable" });
+    const text = read ? read.text : found.text;
     // Where a web page came from is the material's own field, stored when it was brought; its text is never read back for it.
     const url = found.url;
     if (read && text !== undefined) {
@@ -227,7 +239,7 @@ export class AssistantMaterialAccess {
       if (requestedChunk !== undefined && !chosen) {
         throw assistantErrors.invalid("Attachment chunk index out of range", { key: "workbench.assistant.error.chunk-range", args: { count: chunks.length } });
       }
-      const upstreamTruncated = read.attachment.text?.truncated === true;
+      const upstreamTruncated = read.attachment.text?.truncated === true || isMaterialExcerpt(found);
       return {
         material_id: found.material_id,
         kind: found.kind,
@@ -244,28 +256,32 @@ export class AssistantMaterialAccess {
       };
     }
     return { material_id: found.material_id, kind: found.kind, title: found.title,
-      ...(text !== undefined ? { text } : {}),
+      ...(text !== undefined ? { text } : {}), ...(isMaterialExcerpt(found) ? { truncated: true } : {}),
       ...(url ? { url } : {}), ...(found.source ? { source: { ...found.source } } : {}), ...(found.object ? { object: { ...found.object } } : {}), ...(found.draft ? { draft: true } : {}) };
   }
 
   /** Only a document carried by one of this person's rounds may be downloaded. */
-  async materialOriginal(workId: string, materialId: string, signal: AbortSignal): Promise<{ filename: string; bytes: Uint8Array }> {
-    const found = this.sentMaterial(workId, materialId);
+  async materialOriginal(workId: string, materialId: string, signal: AbortSignal, runId?: string): Promise<{ filename: string; bytes: Uint8Array }> {
+    signal.throwIfAborted();
+    const found = this.sentMaterial(workId, materialId, runId);
     if (!found.file_attachment) throw assistantErrors.not_found("Original file not found in work", { key: "workbench.assistant.error.original-missing" });
     const read = await this.attachments?.read(found.file_attachment, { as: "original", signal });
+    signal.throwIfAborted();
     this.store.get(this.actorId, workId);
     if (read?.attachment.kind !== "document" || !read.original) throw assistantErrors.expired("Original file is unreadable", { key: "workbench.assistant.error.original-unreadable" });
     return { filename: read.attachment.title, bytes: read.original };
   }
 
   /** A picture a work carried, read back for the side panel from the platform's attachments. */
-  async materialImage(workId: string, materialId: string): Promise<{ media_type: string; data: string }> {
-    const work = this.store.get(this.actorId, workId);
-    const found = this.store.rounds(work.work_id).flatMap(round => round.materials).find(item => item.material_id === materialId && item.kind === "image" && item.image);
+  async materialImage(workId: string, materialId: string, runId?: string, signal?: AbortSignal): Promise<{ media_type: string; data: string }> {
+    const found = this.sentMaterial(workId, materialId, runId);
     if (!found?.image) throw assistantErrors.not_found("Image not found in work", { key: "workbench.assistant.error.image-missing" });
+    signal?.throwIfAborted();
     const gone = assistantErrors.expired("Image is no longer retained", { key: "workbench.assistant-conversation.image-no-longer-kept-add-again" });
     if (!this.holdsImage(found.image) || !this.attachments) throw gone;
-    const read = await this.attachments.read(found.image.attachment, { as: "image" }).catch(() => { throw gone; });
+    const read = await this.attachments.read(found.image.attachment, { as: "image", signal });
+    signal?.throwIfAborted();
+    this.store.get(this.actorId, workId);
     if (!read.image) throw gone;
     return { media_type: read.image.media_type, data: Buffer.from(read.image.bytes).toString("base64") };
   }

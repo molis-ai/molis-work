@@ -351,7 +351,7 @@ test("RAC-331 BL-366 S-54 an Agent's approved write is announced to the workspac
   queue.settle(await approve(agent(edit(), { run: "run-2" })), { ok: true });
   queue.settle(await approve(agent(edit({ workspace_path: "/tmp/subtask" }))), { ok: true });
   queue.settle(await approve(agent(edit(), { run: "run-gone" })), { ok: true });
-  queue.settle(await approve(agent({ kind: "tool-operation", tool: "open", summary: "打开", fields: [] })), { ok: true });
+  queue.settle(await approve(agent({ kind: "tool-operation", tool: "open", summary_text: ["打开"], fields: [] })), { ok: true });
   queue.settle(await approve(agent({ kind: "mcp", server: "s", tool: "t", arguments_json: "{}" })), { ok: true });
   await placed(); await settled();
   assert.equal(heard().length, 4, JSON.stringify(heard()));

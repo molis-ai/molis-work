@@ -1,5 +1,6 @@
 import { mountTodoWorkbench } from "./workbench.js";
 import { installBatch } from "./batch.js";
+import { installComplete } from "./complete.js";
 import { installDetail } from "./detail.js";
 import { listen } from "./events.js";
 import { installList } from "./list.js";
@@ -7,6 +8,7 @@ import { todoPage } from "./page.js";
 import { installQuick } from "./quick.js";
 import { installReminders } from "./reminders.js";
 import { installReview } from "./review.js";
+import { installSelect } from "./select.js";
 import type { TodoClientHost } from "./types.js";
 
 const uiText = globalThis.t;
@@ -23,6 +25,8 @@ export function todoClient(host: TodoClientHost): void {
   const page = todoPage(host, bench);
   installList(page);
   installBatch(page);
+  installSelect(page);
+  installComplete(page);
   installReminders(page);
   installReview(page);
   installDetail(page);

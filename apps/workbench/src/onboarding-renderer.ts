@@ -50,7 +50,7 @@ function miniWorkbench(icon: (name: OnboardingIcon) => string): string {
 
 export function createWorkbenchOnboardingRenderer(primitives: OnboardingRenderPrimitives) {
   const { escapeHtml } = primitives;
-  const shell = createArrivalShell({ ...primitives, themeBootstrapScript: `${primitives.nativeDesktopBootstrapScript}${THEME_BOOTSTRAP_SCRIPT}`, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT });
+  const shell = createArrivalShell({ ...primitives, themeBootstrapScript: `${primitives.nativeDesktopBootstrapScript}${THEME_BOOTSTRAP_SCRIPT}` });
   return function renderMolisWorkOnboarding(options: MolisWorkOnboardingRenderOptions): string {
   if (options.mode === "scene") {
     const { start, ...content } = renderSceneOnboardingContent(options, primitives);

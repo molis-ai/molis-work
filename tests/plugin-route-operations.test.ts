@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { recoveredCodingPage } from "./coding-page.js";
 import { existingPartitionPluginHost, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
@@ -104,9 +105,7 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
     });
     assert.equal((await request(route("state"))).status, 200, "the restarted plugin answers its state route");
     // The Coding surface follows the restart: the page that showed the failure shows the plugin.
-    const page = await (await request(base)).text();
-    assert.doesNotMatch(page, /请检查插件状态后重新打开/);
-    assert.match(page, /data-coding/);
+    assert.doesNotMatch(await recoveredCodingPage(projectId, request), /请检查插件状态后重新打开/);
     // Only registered plugin operations dispatch.
     assert.equal((await request(route("not-declared"))).status, 404);
     assert.equal((await request(`${base}/api/plugins/9a903d36-2794-4606-886d-299f0c0e6422/restart`, "POST", {})).status, 404);

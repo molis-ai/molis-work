@@ -2,12 +2,15 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync, SQLInputValue, SQLOutputValue } from "node:sqlite";
 import type {
+  EvaluationExperimentListInput,
+  EvaluationExperimentView,
   EvaluationHumanReview,
   EvaluationMetricsSummarizeInput,
   EvaluationRunListInput,
   EvaluationRunView,
   EvaluationSampleInput,
   EvaluationSampleListInput,
+  EvaluationSampleResult,
   EvaluationSamplePutOutput,
   EvaluationSampleView,
   EvaluationStage,
@@ -17,7 +20,7 @@ import type {
 import type { ObservationOutcome } from "@molis-ai/molis-work-contracts/services/observation";
 import { finishCursorPage, pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { canonicalJsonText, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
-import { homeSqlitePath, homeTransaction, withHomeDatabase, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, homeTablesExist, homeTransaction, withHomeDatabase, withHomeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { sampleHoldTarget } from "./observation-bridge.js";
 import { evaluationErrors } from "./errors.js";
 import { EVALUATION_HOME_TABLES } from "./schema.js";
@@ -67,9 +70,30 @@ interface StoredReviewRow {
   readonly created_at: string;
 }
 
+interface StoredExperimentRow {
+  readonly experiment_json: string;
+  readonly created_at: string;
+}
+
+const experimentOf = (row: StoredExperimentRow) => JSON.parse(row.experiment_json) as EvaluationExperimentView;
+
 export interface StoredRunWithOutcomes {
   readonly view: EvaluationRunView;
   readonly outcomeCounts: Readonly<Partial<Record<ObservationOutcome, number>>>;
+}
+
+/** What a listing could read, and how many rows it could not: one damaged row never takes the others with it, and is never passed over in silence. */
+interface Readable<T> { readonly items: readonly T[]; readonly unreadable: number }
+
+function readable<Row, T>(rows: readonly Row[], read: (row: Row) => T): Readable<T> {
+  const items: T[] = [];
+  for (const row of rows) try { items.push(read(row)); } catch { /* counted below */ }
+  return { items, unreadable: rows.length - items.length };
+}
+
+function one<Row, T>(row: Row, read: (row: Row) => T): T {
+  try { return read(row); }
+  catch { throw evaluationErrors.record_unreadable("Stored evaluation row cannot be read", { key: "workbench.evaluation.error.unreadable" }); }
 }
 
 function rowsAs<T>(rows: readonly Record<string, SQLOutputValue>[]): T[] {
@@ -91,8 +115,11 @@ export function frozenDigestOfSample(sample: EvaluationSampleInput): string {
     window: sample.window ?? null,
     opportunity_basis: sample.opportunity_basis ?? null,
     baseline_conditions: sample.baseline_conditions ?? null,
-    allowed_variations: sample.allowed_variations ?? [],
     expectations: sample.expectations,
+    ...(sample.set_id ? { set_id: sample.set_id } : {}),
+    ...(sample.task ? { task: sample.task } : {}),
+    ...(sample.origin ? { origin: sample.origin } : {}),
+    ...(sample.awaits ? { awaits: sample.awaits } : {}),
   }, "omit") ?? "{}";
   return createHash("sha256").update(payload).digest("hex");
 }
@@ -226,7 +253,7 @@ export function normalizeMetricsWindow(input: EvaluationMetricsSummarizeInput): 
 }
 
 /**
- * The evaluation's samples, runs and reviews in the Home's `observation` block (113-4 ②). Nothing is opened when the store is made: each
+ * The evaluation's samples, runs, reviews and improvement experiments in the Home's `observation` block (113-4 ②). Nothing is opened when the store is made: each
  * call borrows the block for its synchronous work and gives it back, so a Host that never evaluates never opens it for evaluation.
  */
 export class EvaluationStore {
@@ -239,7 +266,8 @@ export class EvaluationStore {
     return existsSync(homeSqlitePath(this.home, EVALUATION_HOME_TABLES.block));
   }
 
-  private use<T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T {
+  /** Borrows the block for one synchronous piece of work. For this package's own stores only. */
+  use<T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T {
     if (this.closed) throw evaluationErrors.store_unavailable("Evaluation store closed", { key: "common.error.unavailable" });
     let reached = false;
     try {
@@ -281,9 +309,9 @@ export class EvaluationStore {
           const refreshed = rowsAs<StoredSampleRow>(
             db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(input.sample_id, input.version),
           )[0]!;
-          return { sample: sampleViewOf(refreshed), created: false };
+          return { sample: one(refreshed, sampleViewOf), created: false };
         }
-        return { sample: sampleViewOf(existing), created: false };
+        return { sample: one(existing, sampleViewOf), created: false };
       }
       db.prepare(
         `INSERT INTO evaluation_samples (
@@ -314,11 +342,11 @@ export class EvaluationStore {
       const row = version !== undefined
         ? rowsAs<StoredSampleRow>(db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(sampleId, version))[0]
         : rowsAs<StoredSampleRow>(db.prepare("SELECT * FROM evaluation_samples WHERE sample_id = ? ORDER BY version DESC LIMIT 1").all(sampleId))[0];
-      return row ? sampleViewOf(row) : null;
+      return row ? one(row, sampleViewOf) : null;
     });
   }
 
-  listSamples(filter: EvaluationSampleListInput): readonly EvaluationSampleView[] {
+  listSamples(filter: EvaluationSampleListInput): Readable<EvaluationSampleView> {
     return this.use(db => {
       const clauses: string[] = [];
       const params: SQLInputValue[] = [];
@@ -331,15 +359,8 @@ export class EvaluationStore {
       const rows = rowsAs<StoredSampleRow>(
         db.prepare(`SELECT * FROM evaluation_samples ${where} ORDER BY sample_id ASC, version DESC`).all(...params),
       );
-      if (filter.all_versions === true) return rows.map(sampleViewOf);
       const seen = new Set<string>();
-      const latest: EvaluationSampleView[] = [];
-      for (const row of rows) {
-        if (seen.has(row.sample_id)) continue;
-        seen.add(row.sample_id);
-        latest.push(sampleViewOf(row));
-      }
-      return latest;
+      return readable(filter.all_versions === true ? rows : rows.filter(row => !seen.has(row.sample_id) && seen.add(row.sample_id)), sampleViewOf);
     });
   }
 
@@ -367,10 +388,35 @@ export class EvaluationStore {
     });
   }
 
-  removeSample(sampleId: string, version?: number): void {
-    this.use(db => {
-      if (version !== undefined) db.prepare("DELETE FROM evaluation_samples WHERE sample_id = ? AND version = ?").run(sampleId, version);
-      else db.prepare("DELETE FROM evaluation_samples WHERE sample_id = ?").run(sampleId);
+  removeSample(sampleId: string, version?: number, withRuns = false): void {
+    const of = version === undefined ? "sample_id = ?" : "sample_id = ? AND sample_version = ?", params: SQLInputValue[] = version === undefined ? [sampleId] : [sampleId, version];
+    this.use(db => homeTransaction(db, () => {
+      db.prepare(`DELETE FROM evaluation_samples WHERE ${of.replace("sample_version", "version")}`).run(...params);
+      if (!withRuns) return;
+      db.prepare(`DELETE FROM evaluation_reviews WHERE run_id IN (SELECT run_id FROM evaluation_runs WHERE ${of})`).run(...params);
+      db.prepare(`DELETE FROM evaluation_runs WHERE ${of}`).run(...params);
+    }, EVALUATION_HOME_TABLES.owner));
+  }
+
+  /** How each of these samples did the last two times, at the version given. */
+  lastResults(samples: readonly EvaluationSampleView[]): Readonly<Record<string, readonly EvaluationSampleResult[]>> {
+    return this.use(db => {
+      const read = db.prepare("SELECT run_id, sample_version, effective_verdict, evaluated_at FROM evaluation_runs WHERE sample_id = ? AND sample_version = ? ORDER BY evaluated_at DESC, rowid DESC LIMIT 2");
+      return Object.fromEntries(samples.flatMap(sample => {
+        const rows = rowsAs<Pick<StoredRunRow, "run_id" | "sample_version" | "effective_verdict" | "evaluated_at">>(read.all(sample.sample_id, sample.version));
+        return rows.length ? [[sample.sample_id, rows.map(row => ({ run_id: row.run_id, sample_version: row.sample_version, verdict: row.effective_verdict, evaluated_at: row.evaluated_at }))]] : [];
+      }));
+    });
+  }
+
+  /** The verdicts these runs have now, reviews counted in; a run that is gone has none. */
+  verdictsOf(runIds: readonly string[]): ReadonlyMap<string, EvaluationVerdict> {
+    return this.use(db => {
+      const read = db.prepare("SELECT effective_verdict FROM evaluation_runs WHERE run_id = ?");
+      return new Map(runIds.flatMap(runId => {
+        const row = rowsAs<Pick<StoredRunRow, "effective_verdict">>(read.all(runId))[0];
+        return row ? [[runId, row.effective_verdict] as const] : [];
+      }));
     });
   }
 
@@ -408,31 +454,23 @@ export class EvaluationStore {
     );
   }
 
-  private loadReviewsByRunIds(db: DatabaseSync, runIds: readonly string[]): ReadonlyMap<string, readonly EvaluationHumanReview[]> {
-    const grouped = new Map<string, EvaluationHumanReview[]>();
-    const chunkSize = 400;
+  /** The reviews of the given runs, read together. A run with a review that cannot be read is itself unreadable: its verdict may have been changed by it. */
+  private reviewsOf(db: DatabaseSync, runIds: readonly string[]): (runId: string) => readonly EvaluationHumanReview[] {
+    const grouped = new Map<string, StoredReviewRow[]>(), chunkSize = 400;
     for (let offset = 0; offset < runIds.length; offset += chunkSize) {
       const chunk = runIds.slice(offset, offset + chunkSize);
-      const placeholders = chunk.map(() => "?").join(", ");
-      const reviewRows = rowsAs<StoredReviewRow>(
-        db.prepare(`SELECT * FROM evaluation_reviews WHERE run_id IN (${placeholders}) ORDER BY created_at ASC, rowid ASC`).all(...chunk),
-      );
-      for (const row of reviewRows) {
-        const bucket = grouped.get(row.run_id);
-        const view = reviewViewOf(row);
-        if (bucket) bucket.push(view);
-        else grouped.set(row.run_id, [view]);
+      for (const row of rowsAs<StoredReviewRow>(db.prepare(`SELECT * FROM evaluation_reviews WHERE run_id IN (${chunk.map(() => "?").join(", ")}) ORDER BY created_at ASC, rowid ASC`).all(...chunk))) {
+        const held = grouped.get(row.run_id);
+        if (held) held.push(row); else grouped.set(row.run_id, [row]);
       }
     }
-    return grouped;
+    return runId => (grouped.get(runId) ?? []).map(reviewViewOf);
   }
 
   private hydrateRun(db: DatabaseSync, row: StoredRunRow): EvaluationRunView {
-    const base = JSON.parse(row.run_json) as EvaluationRunView;
-    const reviews = rowsAs<StoredReviewRow>(
+    return one(row, () => applyReviewsToRun(JSON.parse(row.run_json) as EvaluationRunView, rowsAs<StoredReviewRow>(
       db.prepare("SELECT * FROM evaluation_reviews WHERE run_id = ? ORDER BY created_at ASC, rowid ASC").all(row.run_id),
-    ).map(reviewViewOf);
-    return applyReviewsToRun(base, reviews);
+    ).map(reviewViewOf)));
   }
 
   getRun(runId: string): EvaluationRunView | null {
@@ -443,7 +481,7 @@ export class EvaluationStore {
   }
 
   /** Newest first, one page at a time; the cursor is bound to the reader and the filter it was issued for. */
-  listRuns(reader: string, filter: EvaluationRunListInput): Page<EvaluationRunView> {
+  listRuns(reader: string, filter: EvaluationRunListInput): Page<EvaluationRunView> & { readonly unreadable: number } {
     const { cursor, page_size, ...criteria } = filter;
     const size = pageSize(page_size, RUN_PAGE_SIZE);
     const position = pageCursor(["text", "integer"], reader, ["evaluation.runs", canonicalJsonText(criteria)]);
@@ -463,14 +501,15 @@ export class EvaluationStore {
         db.prepare(`SELECT *, rowid AS row_position FROM evaluation_runs ${where} ORDER BY evaluated_at DESC, rowid DESC LIMIT ?`).all(...params, BigInt(size) + 1n),
       );
       const page = finishCursorPage(rows, size, last => position.encode(last.evaluated_at, Number(last.row_position)));
-      const reviewsByRun = this.loadReviewsByRunIds(db, page.items.map((row) => row.run_id));
-      return { items: page.items.map((row) => applyReviewsToRun(JSON.parse(row.run_json) as EvaluationRunView, reviewsByRun.get(row.run_id) ?? [])), next_cursor: page.next_cursor };
+      const reviewsByRun = this.reviewsOf(db, page.items.map((row) => row.run_id));
+      return { ...readable(page.items, row => applyReviewsToRun(JSON.parse(row.run_json) as EvaluationRunView, reviewsByRun(row.run_id))), next_cursor: page.next_cursor };
     });
   }
 
   queryRunsForMetrics(filter: EvaluationMetricsSummarizeInput): {
     readonly runs: readonly StoredRunWithOutcomes[];
     readonly sampleCount: number;
+    readonly unreadable: number;
   } {
     const normalized = normalizeMetricsWindow(filter);
     return this.use(db => {
@@ -485,9 +524,9 @@ export class EvaluationStore {
       const rows = rowsAs<StoredRunRow>(
         db.prepare(`SELECT * FROM evaluation_runs WHERE ${clauses.join(" AND ")} ORDER BY evaluated_at ASC, rowid ASC`).all(...params),
       );
-      const reviewsByRun = this.loadReviewsByRunIds(db, rows.map((row) => row.run_id));
-      const runs = rows.map((row) => ({
-        view: applyReviewsToRun(JSON.parse(row.run_json) as EvaluationRunView, reviewsByRun.get(row.run_id) ?? []),
+      const reviewsByRun = this.reviewsOf(db, rows.map((row) => row.run_id));
+      const { items: runs, unreadable } = readable(rows, row => ({
+        view: applyReviewsToRun(JSON.parse(row.run_json) as EvaluationRunView, reviewsByRun(row.run_id)),
         outcomeCounts: JSON.parse(row.outcome_counts) as StoredRunWithOutcomes["outcomeCounts"],
       }));
       const selectedClauses = ["purpose = ?"];
@@ -508,7 +547,7 @@ export class EvaluationStore {
       const selected = db.prepare(`SELECT DISTINCT sample_id FROM evaluation_samples WHERE ${selectedClauses.join(" AND ")}`).all(...selectedParams);
       const ids = new Set(rows.map(row => row.sample_id));
       for (const row of selected) ids.add(String(row.sample_id));
-      return { runs, sampleCount: ids.size };
+      return { runs, sampleCount: ids.size, unreadable };
     });
   }
 
@@ -516,7 +555,7 @@ export class EvaluationStore {
     return this.use(db => {
       const row = rowsAs<StoredRunRow>(db.prepare("SELECT * FROM evaluation_runs WHERE run_id = ?").all(review.run_id))[0];
       if (!row) throw evaluationErrors.not_found(`Evaluation run not found: ${review.run_id}`, { key: "workbench.evaluation.error.run-missing" });
-      const base = JSON.parse(row.run_json) as EvaluationRunView;
+      const base = one(row, () => JSON.parse(row.run_json) as EvaluationRunView);
       if (review.expectation_id !== null) {
         const matches = base.expectation_results.filter(exp => exp.expectation_id === review.expectation_id);
         if (matches.length > 1) throw evaluationErrors.invalid("Duplicate expectation IDs in review", { key: "workbench.evaluation.error.review-ambiguous" });
@@ -546,7 +585,70 @@ export class EvaluationStore {
     });
   }
 
+  /** The named runs with their reviews, in the order asked; a run that is gone is refused, since a score over the rest would be another score. */
+  getRuns(runIds: readonly string[]): readonly EvaluationRunView[] {
+    return runIds.map(runId => {
+      const run = this.getRun(runId);
+      if (!run) throw evaluationErrors.not_found(`Evaluation run not found: ${runId}`, { key: "workbench.evaluation.error.run-missing" });
+      return run;
+    });
+  }
+
+  putExperiment(view: EvaluationExperimentView): void {
+    this.use(db => {
+      db.prepare(`INSERT INTO improvement_experiments (experiment_id, project_id, decision, created_at, experiment_json) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (experiment_id) DO UPDATE SET decision = excluded.decision, experiment_json = excluded.experiment_json`)
+        .run(view.experiment_id, view.project_id, view.decision, view.created_at, JSON.stringify(view));
+    });
+  }
+
+  getExperiment(experimentId: string): EvaluationExperimentView {
+    return this.use(db => {
+      const row = rowsAs<StoredExperimentRow>(db.prepare("SELECT * FROM improvement_experiments WHERE experiment_id = ?").all(experimentId))[0];
+      if (!row) throw evaluationErrors.not_found("Improvement experiment not found", { key: "workbench.evaluation.error.experiment-missing" });
+      return one(row, experimentOf);
+    });
+  }
+
+  /** Newest first, one page at a time, as `listRuns`. */
+  listExperiments(reader: string, filter: EvaluationExperimentListInput): Page<EvaluationExperimentView> & { readonly unreadable: number } {
+    const { cursor, page_size, ...criteria } = filter, size = pageSize(page_size, RUN_PAGE_SIZE);
+    const position = pageCursor(["text", "integer"], reader, ["evaluation.experiments", canonicalJsonText(criteria)]), after = position.decode(cursor);
+    return this.use(db => {
+      const clauses: string[] = [], params: SQLInputValue[] = [];
+      if (filter.project_id === null) clauses.push("project_id IS NULL");
+      else if (typeof filter.project_id === "string") { clauses.push("project_id = ?"); params.push(filter.project_id); }
+      if (filter.decision) { clauses.push("decision = ?"); params.push(filter.decision); }
+      if (after) { clauses.push("(created_at < ? OR (created_at = ? AND rowid < ?))"); params.push(after[0], after[0], after[1]); }
+      const rows = rowsAs<StoredExperimentRow & { readonly row_position: number }>(db.prepare(`SELECT *, rowid AS row_position FROM improvement_experiments
+        ${clauses.length ? `WHERE ${clauses.join(" AND ")}` : ""} ORDER BY created_at DESC, rowid DESC LIMIT ?`).all(...params, BigInt(size) + 1n));
+      const page = finishCursorPage(rows, size, last => position.encode(last.created_at, Number(last.row_position)));
+      return { ...readable(page.items, experimentOf), next_cursor: page.next_cursor };
+    });
+  }
+
   close(): void {
     this.closed = true;
   }
+}
+
+/**
+ * The person cleared a plugin's data (observation §6): a question that holds what one of its providers gave back (`task.capabilities`) goes, and so
+ * do its runs, whose steps show those answers. `project_id`: a project-level installation; a question kept outside any project goes as well, as it
+ * may hold that project's answers. Nothing is made in a Home that never used the evaluation.
+ */
+export function forgetPluginQuestions(home: string, purge: { readonly provider_ids: readonly string[]; readonly project_id?: string }): void {
+  if (!purge.provider_ids.length || !homeTablesExist(home, EVALUATION_HOME_TABLES)) return;
+  const providers = new Set(purge.provider_ids);
+  withHomeTransaction(home, EVALUATION_HOME_TABLES, db => {
+    const rows = rowsAs<Pick<StoredSampleRow, "sample_id" | "version" | "project_id" | "spec_json">>(db.prepare("SELECT sample_id, version, project_id, spec_json FROM evaluation_samples").all());
+    for (const row of rows) {
+      if (purge.project_id !== undefined && row.project_id !== null && row.project_id !== purge.project_id) continue;
+      const spec = JSON.parse(row.spec_json) as Pick<EvaluationSampleInput, "task">;
+      if (!spec.task?.capabilities?.some(capability => providers.has(capability.provider_id))) continue;
+      db.prepare("DELETE FROM evaluation_reviews WHERE run_id IN (SELECT run_id FROM evaluation_runs WHERE sample_id = ? AND sample_version = ?)").run(row.sample_id, row.version);
+      db.prepare("DELETE FROM evaluation_runs WHERE sample_id = ? AND sample_version = ?").run(row.sample_id, row.version);
+      db.prepare("DELETE FROM evaluation_samples WHERE sample_id = ? AND version = ?").run(row.sample_id, row.version);
+    }
+  });
 }

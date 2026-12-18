@@ -185,7 +185,7 @@ async function walk() {
     if (browser) {
       const { exercisePage } = await import("./probe-page.mjs");
       const create = async title => assert.equal((await request(notes, "POST", { title })).status, 200);
-      return exercisePage(home, origin + prefix, id, create, () => membership("DELETE"));
+      return exercisePage(home, origin + prefix, id, create, () => membership("DELETE"), server);
     }
     out.enabled = (await request(notes)).status;
     out.installation = await installation();

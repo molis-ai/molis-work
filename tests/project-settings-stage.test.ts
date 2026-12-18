@@ -194,10 +194,13 @@ test("switching a settings category resets the stage body to the top", () => {
   let frame: () => void = () => assert.fail("no scroll reset scheduled");
   const turns: boolean[] = [], moved: object[] = [], removed: string[] = [];
   const document = {};
-  const panel = (name: string) => ({ ownerDocument: document, matches: (selector: string) => selector === name,
-    hidden: false, remove: () => removed.push(name) });
+  const panel = (name: string, editor: object | null = null) => ({
+    ownerDocument: document, matches: (selector: string) => selector === name, querySelector: () => editor,
+    hidden: false, remove: () => removed.push(name),
+  });
   const current = panel("[data-settings-panel]"), plugin = panel("[data-work-surface]");
-  const body = { scrollTop: 100, scrollLeft: 10, children: [panel("[data-settings-return-bar]"), plugin, panel("[data-settings-panel]"), current] };
+  const form = panel("[data-settings-panel]", {});
+  const body = { scrollTop: 100, scrollLeft: 10, children: [panel("[data-settings-return-bar]"), plugin, panel("[data-settings-panel]"), form, current] };
   const {showSettingsPanel} = browserModule("shell/settings-directory", {document,
     requestAnimationFrame(fn: () => void) { frame = fn; }, molisCraft: { turn(node: object, back: boolean) { assert.equal(node, current); turns.push(back); } },
   });
@@ -205,6 +208,7 @@ test("switching a settings category resets the stage body to the top", () => {
   assert.deepEqual(removed, ["[data-settings-panel]"]);
   assert.deepEqual(moved, [plugin]);
   assert.equal(plugin.hidden, true);
+  assert.equal(form.hidden, true, "the form stays mounted but hidden while another category is open");
   assert.deepEqual(turns, [true]);
   assert.equal(body.scrollTop, 0);
   body.scrollTop = 56;

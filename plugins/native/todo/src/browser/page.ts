@@ -107,12 +107,14 @@ export function todoPage(host: TodoClientHost, bench: HTMLElement): TodoPage {
       reload ? uiText.text("todo.error.conflict") : uiText.text("todo.error.request"));
   };
   // The shared box (host.confirmBox): with a run function the request goes out inside it and a refusal is said there.
-  const ask = (message: string, okLabel: string, run?: () => Promise<unknown>) => {
+  const ask = (message: string, okLabel: string, run?: () => Promise<unknown>, tone: "primary" | "danger" = "primary") => {
     const ok = el.confirmBox.querySelector<HTMLElement>("[data-confirm-ok]");
     const text = el.confirmBox.querySelector<HTMLElement>("[data-confirm-text]");
     if (!ok || !text) throw new Error("Todo page is missing its confirmation box");
     text.textContent = message;
     ok.textContent = okLabel;
+    ok.classList.toggle("mw-btn--danger", tone === "danger");
+    ok.classList.toggle("mw-btn--primary", tone !== "danger");
     return host.confirmBox(el.confirmBox, ok, run);
   };
 

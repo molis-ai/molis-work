@@ -1,10 +1,11 @@
+import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerDraftAdapter, ComposerOptions } from "../page-globals.js";
 import type { MwSubtaskAction, MwSubtaskConversationLabels, MwSubtaskConversationView, MwSubtaskDetail, MwSubtaskLink } from "../ui/subtask-conversation.js";
 
 export type SubtaskConversationRead = { readonly state: "available"; readonly view: MwSubtaskConversationView }
   | { readonly state: "denied"; readonly reason: string };
 export type SubtaskActionOutcome = { readonly state: "applied" }
-  | { readonly state: "not-applied"; readonly reason: string; readonly errors?: Readonly<Record<string, string>> }
+  | { readonly state: "not-applied"; readonly reason: string; readonly recovery?: ActionRecovery; readonly errors?: Readonly<Record<string, string>> }
   | { readonly state: "unknown"; readonly check: () => Promise<SubtaskActionOutcome> };
 export type SubtaskComposerOptions = Omit<Extract<ComposerOptions, { kind: "ai" }>, "draft" | "placement" | "stop" | "pause">
   & { readonly draft: { readonly adapter: ComposerDraftAdapter } };

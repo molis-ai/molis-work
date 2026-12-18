@@ -1,3 +1,5 @@
+import { BAR_CIRCLE } from "./workspace-frame.js";
+
 /**
  * The workbench's one input (decisions 101 and 104; docs/design/whole-product): the platform's composer drawn as one capsule.
  * While the words fit one line (`data-rest`, kept by browser/composer-view.ts; a turn running with nothing written too, stop in send's place) it is one row — the state circle's place, who it
@@ -8,30 +10,32 @@
  * `--capsule-state` and `--capsule-key` are the room the page's own circle and key take at the foot (the workbench's state
  * circle and the conversation's key; nothing where a page has none).
  */
-const BOX = ".assistant-composer > .mw-composer > .mw-composer__box";
+const IN = ":is(.assistant-composer, .assistant-task-input .mw-subtask__composer) > .mw-composer";
+const BOX = `${IN} > .mw-composer__box`;
 /** The input's whole ground: the composer, and the rows the Assistant puts over the words. */
 const DOCK = ".mw-capsule";
 const ROWS = ":is(.assistant-context-strip, .assistant-next-row)";
-const IN = ".assistant-composer > .mw-composer";
-const REST = ".assistant-composer > .mw-composer[data-rest]";
+const REST = `${IN}[data-rest]`;
+const PHONE = `${BOX}:has(.mw-composer__to, .mw-btn-group, .work-item-pill:not([hidden]))`;
 
 export const CAPSULE_COMPOSER_STYLES = `
-  :is(${DOCK}, .work-line-slot) { --capsule-pad: 9px; --capsule-h: 38px; }
+  :is(${DOCK}, .work-line-slot) { --capsule-pad: 9px; --capsule-h: 38px; --capsule-gap: 8px; --bar-circle-size: var(--capsule-h); --capsule-radius: calc(var(--capsule-h) / 2); }
   ${DOCK} { --capsule-state: 0px; --capsule-key: 0px; position: relative; min-width: 0; border-radius: 22px; background: var(--paper); box-shadow: var(--lift-2); transition: box-shadow var(--dur-hover) var(--ease-quint); }
-  ${DOCK}:has(> .assistant-composer > .mw-composer[data-rest]):not(:has(> ${ROWS}:not([hidden]))) { border-radius: calc(var(--capsule-h) / 2 + var(--capsule-pad)); }
-  ${DOCK}:has(> .assistant-composer .mw-composer__box:focus-within) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
-  ${DOCK}:has(> .assistant-composer .mw-composer__box[data-dropping]) { box-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
-  ${DOCK}:has(> .assistant-composer > .mw-composer[data-state="failed"]) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--red) 55%, transparent), var(--lift-2); }
+  ${DOCK}:not([data-child-record]):has(> .assistant-composer > .mw-composer[data-rest]):not(:has(> ${ROWS}:not([hidden]))) { border-radius: calc(var(--capsule-radius) + var(--capsule-pad)); }
+  ${DOCK}:has(${BOX}:focus-within) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--accent) 50%, transparent), 0 5px 24px -7px color-mix(in srgb, var(--accent) 18%, transparent); }
+  ${DOCK}:has(${BOX}[data-dropping]) { box-shadow: 0 0 0 2px var(--accent), var(--lift-2); }
+  ${DOCK}:has(${IN}[data-state="failed"]) { box-shadow: 0 0 0 1.35px color-mix(in srgb, var(--red) 55%, transparent), var(--lift-2); }
   /* What the next Send carries, and the next steps: rows over the words that give way as soon as there is none. */
   ${DOCK} > ${ROWS} { padding: 10px 12px 0; overflow: hidden; }
   ${DOCK} > ${ROWS}[hidden] { display: none; }
+  ${DOCK} > ${ROWS}[data-leaving] { position: absolute; pointer-events: none; }
   ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 27px; gap: 7px; overflow-x: auto; scrollbar-width: none; }
   ${DOCK} > .assistant-next-row .mw-ix-step { padding: 0 10px; border-radius: 99px; background: var(--control-fill-hover); box-shadow: none; color: var(--ink-soft); font-size: 12px; }
   ${DOCK} > .assistant-next-row .mw-ix-step:hover { background: var(--nav-press); color: var(--ink); }
   .assistant-composer { position: relative; }
   ${IN} { --composer-row: 1; width: 100%; }
   ${BOX} {
-    display: grid; grid-template-columns: var(--capsule-state) auto auto minmax(0, 1fr) auto var(--capsule-key) auto auto; align-items: center; align-content: end;
+    display: grid; grid-template-columns: var(--capsule-state) auto auto minmax(0, 1fr) auto var(--capsule-before-add, 0px) auto auto; align-items: center; align-content: end;
     box-sizing: border-box; min-height: calc(var(--capsule-h) + var(--capsule-pad) * 2); padding: var(--capsule-pad);
   }
   ${BOX}:is(*, :focus-within, [data-dropping]) { border-radius: inherit; background: none; box-shadow: none; }
@@ -45,11 +49,12 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${BOX} > .mw-composer__text { grid-area: 5 / 1 / 6 / -1; padding: 4px 8px 9px; }
   ${BOX} > .mw-composer__status { grid-row: 6; padding: 0 8px 8px; }
   ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { box-sizing: border-box; height: auto; min-height: 24px; max-height: min(40dvh, 320px); padding: 0; font-size: 15px; line-height: 24px; }
-  ${REST} > .mw-composer__box > .mw-composer__text { grid-area: 7 / 4 / 8 / 5; padding: 0 8px; }
+  ${REST} > .mw-composer__box > .mw-composer__text { grid-area: 7 / 4 / 8 / 5; padding: 0 var(--capsule-gap); }
   ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 24px; max-height: 24px; overflow: hidden; resize: none; }
+  ${IN} .mw-composer__input:placeholder-shown { text-overflow: ellipsis; }
   ${IN} .mw-composer__input::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The foot: each part keeps its column in both. */
-  ${IN} .mw-composer__to { grid-area: 7 / 2; min-width: 0; margin-inline: 6px 0; }
+  ${IN} .mw-composer__to { grid-area: 7 / 2; min-width: 0; margin-inline: 6px 0; padding: 0; }
   ${IN} .mw-composer__to .mw-tag { max-width: 12em; cursor: pointer; }
   ${REST} .mw-composer__to .mw-tag { max-width: 9em; }
   ${IN} .work-item-pill { grid-area: 7 / 3; margin-inline: 6px 0; }
@@ -58,18 +63,29 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} .mw-composer__controls { position: absolute; z-index: 60; right: 0; bottom: calc(100% + 8px); display: none; flex-wrap: wrap; gap: 4px; max-width: 100%; margin: 0; padding: 6px; border-radius: 12px; background: var(--popover); box-shadow: var(--lift-3); animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
   ${IN} .mw-composer__more:has(> [aria-expanded="true"]) + .mw-composer__controls { display: flex; }
   ${IN} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 7; }
-  /* What is placed beside ＋ (the workbench's key that opens the conversation) finds it by this name. */
-  @supports (anchor-name: --x) { ${IN} .mw-composer__start > .mw-compose__anchor { anchor-name: --composer-add; } }
-  ${IN} .mw-composer__end { grid-area: 7 / 8; gap: 1px; }
-  ${IN} .mw-composer__foot .mw-btn--icon-only { width: 32px; min-width: 32px; height: var(--capsule-h); min-height: var(--capsule-h); border-radius: 10px; color: var(--muted); }
-  ${IN} .mw-composer__foot .mw-btn--icon-only:hover:not(:disabled) { color: var(--ink); }
-  ${IN} .mw-composer__end [data-composer-send].mw-btn--icon-only { width: var(--capsule-h); min-width: var(--capsule-h); margin-inline-start: 4px; border-radius: 50%; background: var(--action); color: var(--action-ink); }
-  ${IN} .mw-composer__end [data-composer-send].mw-btn--icon-only:hover:not(:disabled) { background: var(--action-hover); color: var(--action-ink); }
-  ${IN} .mw-composer__end [data-composer-send].mw-btn--icon-only:disabled { background: var(--control-fill-hover); color: var(--muted); opacity: 1; }
-  ${IN} .mw-composer__end > .mw-btn-group { margin-inline-start: 4px; }
-  ${IN} .mw-composer__end > .mw-btn-group .mw-btn { height: var(--capsule-h); min-height: var(--capsule-h); color: var(--action-ink); }
-  ${IN} .mw-composer__end > .mw-btn-group > .mw-btn { padding-inline: 16px 10px; border-start-start-radius: 19px; border-end-start-radius: 19px; }
-  ${IN} .mw-composer__end > .mw-btn-group > .mw-compose__anchor .mw-btn { border-start-end-radius: 19px; border-end-end-radius: 19px; }
+  /* The conversation key sits just before ＋, or before the actions when a child takes no attachments. */
+  @supports (anchor-name: --x) {
+    ${IN} .mw-composer__start > .mw-compose__anchor,
+    ${BOX}:not(:has([data-composer-add])) .mw-composer__end { anchor-name: --composer-add; }
+  }
+  /* The trailing keys keep their full width. The receiver name can yield room, the hit targets cannot. */
+  ${IN} .mw-composer__end { grid-area: 7 / 8; min-width: max-content; margin-inline: var(--capsule-gap) 0; gap: var(--capsule-gap); }
+  ${BOX} :is(.mw-tag, .mw-tag button, .work-item-pill, .work-item-pill button, .mw-upload .mw-btn, .mw-cmdchip .mw-btn) { border-radius: var(--capsule-radius); }
+  /* Keep the delivery group and its two independent targets. Neither key shares an edge. */
+  ${IN} .mw-composer__end > .mw-btn-group { gap: var(--capsule-gap); }
+  .mw-capsule__state, .work-line-slot .work-expand,
+  ${BOX} :is([data-composer-more], [data-composer-add], [data-composer-send], [data-compose-menu-toggle], [data-composer-stop]) {
+    ${BAR_CIRCLE}
+    --joined-radius: 50%; --r-control: 50%;
+    min-width: var(--capsule-h); min-height: var(--capsule-h); font-size: 12px;
+    &:disabled { background: var(--control-fill); color: var(--muted); box-shadow: none; cursor: not-allowed; }
+    &[data-composer-stop]:not(:disabled) { color: var(--red); }
+  }
+  /* An explicit redirect or queue keeps its full name above the round key, even on a phone. */
+  ${BOX}:has([data-composer-mode]) { align-items: end; }
+  ${IN} .mw-composer__end:has([data-composer-mode]) { margin-top: calc(1lh + 4px); }
+  ${IN} [data-composer-mode] > svg { display: block; }
+  ${IN} [data-composer-mode] > [data-slot=button-label] { position: absolute; bottom: calc(100% + 4px); inset-inline-end: 0; white-space: nowrap; pointer-events: none; }
   /* The receipt chip above the words (specs/ai-input-receipts §4.1): shown only while a question waits; its words are what the next Send does and one click switches it. */
   .assistant-composer > .assistant-answer {
     display: inline-flex; align-items: center; max-width: calc(100% - 24px); height: 27px; margin: 10px 12px 0; padding: 0 10px; border: 0; border-radius: 99px; background: var(--control-fill-hover); color: var(--ink-soft);
@@ -77,8 +93,7 @@ export const CAPSULE_COMPOSER_STYLES = `
     &[hidden] { display: none; } &:hover { background: var(--nav-active); color: var(--ink); } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
   /* How things stand, at its start: amber while something waits for the person, the accent while work is under way. */
-  .mw-capsule__state { position: absolute; z-index: 2; left: var(--capsule-pad); bottom: var(--capsule-pad); display: grid; place-items: center; width: var(--capsule-h); height: var(--capsule-h); margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--control-fill); color: var(--muted); cursor: pointer;
-    svg { width: 18px; height: 18px; } &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  .mw-capsule__state { position: absolute; z-index: 2; left: var(--capsule-pad); bottom: var(--capsule-pad);
     &[data-state="wait"] { background: color-mix(in srgb, var(--amber) 11%, var(--paper)); color: var(--amber); } &[data-state="run"] { background: var(--accent-soft); color: var(--accent); }
   }
   ${DOCK}:has(> .mw-capsule__state) { --capsule-state: var(--capsule-h); }
@@ -88,10 +103,25 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 44px; }
     ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { min-height: 44px; padding-block: 10px; font-size: 16px; }
     ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 44px; max-height: 44px; }
-    ${IN} .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
-    ${REST} .mw-composer__to .mw-tag { max-width: 6em; }
+    /* The receiver and its reset are two distinct touch targets. Neither may reach into the words. */
+    ${IN} .mw-composer__to .mw-tag:has([data-composer-receiver]):has([data-tag-remove]) { min-width: calc(2 * var(--capsule-h)); }
     .assistant-composer > .assistant-answer { height: 44px; border-radius: 22px; }
   }
-  /* A phone's one line keeps its words: the scene's choices come once the person is in it. */
-  @media (max-width: 600px) { ${DOCK}:not(:focus-within) > ${REST} .mw-composer__more { display: none; } }
+  /* Leave the whole line for a draft. The receiver and More sit together above the bottom row,
+     where the circle, conversation key, attachment and split send keep their own touch targets. */
+  @media (max-width: 600px) {
+    :is(${DOCK}, .work-line-slot) { --capsule-gap: 4px; }
+  }
+  /* The side menus can leave less room on a tablet than on a phone. Fit the actual composer. */
+  @container mw-composer (max-width: 480px) {
+    /* The chooser has no conversation key. Leave its column free for the three send actions. */
+    ${PHONE} { grid-template-columns: var(--capsule-h) var(--capsule-key) var(--capsule-h) minmax(0, 1fr) var(--capsule-h); column-gap: var(--capsule-gap); }
+    ${PHONE} > .mw-composer__text { grid-area: 5 / 1 / 6 / -1; padding: 0 8px 4px; }
+    ${PHONE} .mw-composer__to { grid-area: 7 / 1 / 8 / 5; margin: 0; }
+    ${BOX}:has(.work-item-pill:not([hidden])) .mw-composer__to { grid-column-end: 4; }
+    ${PHONE} .work-item-pill { grid-area: 7 / 4; min-width: 0; }
+    ${PHONE} .mw-composer__more { grid-area: 7 / 5; margin-block-end: var(--capsule-gap); }
+    ${PHONE} .mw-composer__start > .mw-compose__anchor { grid-area: 8 / 3; }
+    ${PHONE} .mw-composer__end { grid-area: 8 / 4 / 9 / -1; justify-content: flex-end; margin-inline: 0; }
+  }
 `;

@@ -38,8 +38,10 @@ export const operationNoteText = (note: ScheduledOperationNote | null | undefine
     case "skip_chosen": return uiText.text("schedule.operation.note.skip-chosen");
   }
 };
+/** A paused or completed operation steps back (`data-dimmed`); one whose outcome waits on the person keeps amber. */
 export function renderOperationRow(run: ScheduledOperationView): string {
-  return `<article class="inbox-stage-item mw-stage-item" data-schedule-item-wrap="operation:${escapeHtml(run.id)}"><button class="mw-stage-entry directory-list-row" type="button" role="option" aria-selected="false" tabindex="-1" data-schedule-row data-schedule-kind="job" data-schedule-job-id="operation:${escapeHtml(run.id)}">
+  const atRest = run.state === "paused" || run.state === "completed";
+  return `<article class="inbox-stage-item mw-stage-item" data-schedule-item-wrap="operation:${escapeHtml(run.id)}"><button class="mw-stage-entry directory-list-row" type="button" role="option" aria-selected="false" tabindex="-1" data-schedule-row data-schedule-kind="job" data-schedule-job-id="operation:${escapeHtml(run.id)}"${atRest ? " data-dimmed" : ""}>
     <span class="mw-stage-leading"><strong>${escapeHtml(run.pluginTitle)} · ${escapeHtml(run.operationTitle)}</strong></span>
     <span class="mw-entry-source">${run.job ? escapeHtml(scheduleDate(run.job.next_due_at)) : uiText('schedule.operation.alarm-missing')}</span>
     <span class="mw-status mw-status--${run.state.startsWith('needs_') ? 'attention' : 'quiet'} mw-status--plain mw-entry-status" data-mw-state="${ringStates[run.state]}">${stateWords(run.state)}</span>

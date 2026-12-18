@@ -1,18 +1,59 @@
-import type { ComposerDraftAdapter } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { Host, Session, Api, Store } from "./types.js";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { ComposerDraftAdapter, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { Host, Session, Api, Store, ReadText } from "./types.js";
+
+/** Only a saved revision of this work can guard a subsequent Send. */
+export function savedDraft(result: { work: AssistantWork }, id: string, readText: ReadText): AssistantWork {
+  const work = result?.work;
+  if (work?.work_id !== id || !Number.isSafeInteger(work.draft_revision) || typeof work.draft !== "string") {
+    throw Object.assign(new Error(readText("workbench.assistant-send.draft-unconfirmed")), {
+      code: UI_HOST_CLIENT_CODES.invalidResponse, recovery: "check_result",
+    });
+  }
+  return work;
+}
+
+/** The draft write can lose its acknowledgement before the Send has even started. */
+export function beforeSendFailure(error: unknown, readText: ReadText): Error {
+  if (stepOf(error) === "check_result") return new Error(readText("workbench.assistant-send.draft-unconfirmed"));
+  return error instanceof Error ? error : new Error(readText("workbench.subtask-conversation.draft-unsaved"));
+}
 
 type Change = { value: string | null; typedBase?: string; expected?: string };
 type Saved = { value: string | null; swapped?: boolean };
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
-  capture?(text: string, before?: string): Promise<unknown>;
+  savedEdit?: string;
+  capture?(text: string, before?: string): Promise<unknown> | void;
   prepare?(text: string): Promise<number>;
   settle?(revision: number): Promise<void>;
 }
 export interface Flight { text: string; mount: string | null }
 
+type SavedQuestion = Pick<AssistantWork, "draft" | "draft_revision">;
+
+/** A card and its composer fill edit the same answers. Start the first save
+ * synchronously for page flush and keep later edits in submission order. */
+export function questionDraft(path: string, target: { run_id: string; pending_id: string; pending_revision?: number }, post: (path: string, body: unknown) => Promise<SavedQuestion>) {
+  let writing: Promise<SavedQuestion> | undefined;
+  return {
+    write(values: InteractionValues, draft_revision?: number) {
+      const save = () => post(path + "/question-draft", { ...target, values, draft_revision });
+      const next = writing ? writing.then(save, save) : save();
+      writing = next;
+      const done = () => { if (writing === next) writing = undefined; };
+      void next.then(done, done);
+      return next;
+    },
+    pending: () => writing,
+  };
+}
+
 interface Options {
   newDraftKey: () => string;
+  workAddress(path: string): string;
   store: Store;
   host: Host;
   api: Api;
@@ -21,7 +62,7 @@ interface Options {
   input: HTMLTextAreaElement;
 }
 
-export function createDrafts({ newDraftKey, store, host, api, session, getDraft, input }: Options) {
+export function createDrafts({ newDraftKey, workAddress, store, host, api, session, getDraft, input }: Options) {
   let worksArrived!: () => void; const worksIn = new Promise<void>((resolve) => { worksArrived = resolve; });
   /* A work's Send (going), edits made meanwhile (later), and each pending draft's text + save promise (writing).
      Edits persist immediately; the Host settles only the draft generation captured before the Send (B10-R3). */
@@ -35,7 +76,27 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
   const makeDraft = (id: string | null): Draft => {
     if (!id) {
       const key = newDraftKey();
-      if (!host.teamComposerDrafts) return { read: async () => store.get(key) || "", write: async (text) => store.set(key, text || null) };
+      if (!host.teamComposerDrafts) {
+        // Compare the version we actually read or wrote. Another window may
+        // have started a new draft with exactly the same words.
+        let saved: string | null = null;
+        return {
+          async read() {
+            saved = store.get(key);
+            const value = saved && JSON.parse(saved);
+            this.savedEdit = value?.edit;
+            return value?.text ?? "";
+          },
+          async write(text) {
+            const edit = text ? crypto.randomUUID() : undefined;
+            saved = text ? JSON.stringify({ edit, text }) : null;
+            store.set(key, saved);
+            if (store.get(key) !== saved) throw new Error("Assistant draft storage rejected the edit");
+            this.savedEdit = edit;
+          },
+          async sent() { if (saved && saved === store.get(key)) store.set(key, null); },
+        };
+      }
       const route = host.route("/api/assistant/composer-draft");
       const change = (draft: Partial<Change>) => api<Saved>("", "POST", { key, ...draft }, route);
       let pending: Promise<Saved> | undefined, queued: { draft: Change } | undefined;
@@ -87,17 +148,50 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
         },
       };
     }
-    const route = host.route("/api/assistant/works/" + encodeURIComponent(id) + "/draft");
-    let unsaved = false;
-    const workDraft = {
+    const path = "/works/" + encodeURIComponent(id) + "/draft";
+    // Promotion, autosave and Send may all request the same edit. Only a fresh
+    // input (including retyping identical words) or a failed write needs a new save.
+    let edited = false;
+    const write = (text: string) => {
+      const pending = writing.get(id), work = session.works.find(row => row.work_id === id);
+      if (!edited) {
+        if (pending?.text === text) return pending.promise;
+        if (!pending && work?.draft === text) return Promise.resolve(work.draft_revision);
+      }
+      edited = false;
+      if (going.has(id)) later.set(id, text);
+      if (work) work.draft = text;
+      // A transition locks new requests immediately after draft-flush.
+      const route = workAddress(path);
+      const save = () => api("", "POST", { draft: text }, route);
+      const run = (pending ? pending.promise.then(save, save) : save()).then(result => {
+        const saved = savedDraft(result, id, host.translate);
+        const cached = session.works.find(row => row.work_id === id);
+        if (writing.get(id)?.promise === run && cached && cached.draft_revision <= saved.draft_revision) {
+          cached.draft = saved.draft;
+          cached.draft_revision = saved.draft_revision;
+          cached.revision = Math.max(cached.revision, saved.revision);
+        }
+        return saved.draft_revision;
+      });
+      const done = (failed: boolean) => {
+        if (writing.get(id)?.promise !== run) return;
+        if (failed) edited = true;
+        writing.delete(id);
+      };
+      writing.set(id, { text, promise: run });
+      void run.then(() => done(false), () => done(true));
+      return run;
+    };
+    return {
+      serializesWrites: true,
       sent: async () => {}, // The Host settles the persistent draft together with the accepted input.
       // A work's draft comes with the list of works. While a Send is on its way the box holds only what was written after it: the
       // Host's draft is the Send's own words, or older ones, and is cleared when the Send lands.
       read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
         : worksIn.then(() => writing.get(id)?.text ?? session.works.find((work) => work.work_id === id)?.draft ?? ""),
-      // Sending reuses the saved generation; every real edit below creates a new one, including retyping the same words.
       async settle(revision: number) {
-        const { work: saved } = await api("", "POST", { draft: "", expected_draft_revision: revision }, route);
+        const saved = savedDraft(await api("", "POST", { draft: "", expected_draft_revision: revision }, workAddress(path)), id, host.translate);
         const cached = session.works.find(row => row.work_id === id);
         if (cached && !writing.has(id) && cached.draft_revision <= saved.draft_revision) {
           cached.draft = saved.draft;
@@ -105,37 +199,39 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
           cached.revision = Math.max(cached.revision, saved.revision);
         }
       },
-      prepare(text: string) {
-        const pending = writing.get(id), work = session.works.find(row => row.work_id === id);
-        return pending?.text === text ? pending.promise : !pending && work?.draft === text && !unsaved
-          ? Promise.resolve(work.draft_revision) : this.write(text);
-      },
-      write: (text: string) => {
-        const editing = going.has(id), pending = writing.get(id), work = session.works.find((row) => row.work_id === id);
-        if (editing) later.set(id, text);
-        unsaved = true;
-        if (work) work.draft = text;
-        const run = (pending?.promise || Promise.resolve()).catch(() => undefined).then(() => api("", "POST", { draft: text }, route)).then(({ work: saved }) => {
-          const cached = session.works.find(row => row.work_id === id);
-          if (writing.get(id)?.promise === run) { unsaved = false; if (cached && cached.draft_revision <= saved.draft_revision) { cached.draft = saved.draft; cached.draft_revision = saved.draft_revision; cached.revision = Math.max(cached.revision, saved.revision); } }
-          return saved.draft_revision;
-        }), done = () => { if (writing.get(id)?.promise === run) writing.delete(id); };
-        writing.set(id, { text, promise: run }); run.then(done, done);
-        return run;
-      },
+      capture() { edited = true; },
+      prepare: write,
+      write,
     };
-    return workDraft;
   };
   // Capture the person's edit before the view can close. A programmatic fill alone carries no recovery evidence.
   let beforeEdit: { draft: Draft | null; value: string } | undefined;
   input.addEventListener("beforeinput", event => {
     beforeEdit = event.isTrusted && getDraft()?.capture ? { draft: getDraft(), value: input.value } : undefined;
-  });
+  }, { signal: session.signal });
   input.addEventListener("input", event => {
     const base = event.isTrusted && beforeEdit?.draft === getDraft() ? beforeEdit?.value : undefined;
     beforeEdit = undefined;
-    void getDraft()?.capture?.(input.value, base).catch(() => undefined);
-  });
+    const owner = getDraft();
+    if (owner) delete owner.savedEdit;
+    void owner?.capture?.(input.value, base)?.catch(() => undefined);
+  }, { signal: session.signal });
 
-  return { writing, draftFor, going, later, draftAdapters, worksArrived };
+  // Keep the editor, its selection and its file references alive across the first receipt.
+  // Subsequent saves belong to the new work. Flush only the draft we just moved.
+  const promote = (id: string, onFailure: (error: unknown) => void) => {
+    const key = newDraftKey(), adapter = draftAdapters.get(key);
+    if (!adapter || adapter !== getDraft() || draftAdapters.has(id)) return;
+    const next = input.value;
+    const saved = adapter.sent;
+    draftAdapters.delete(key);
+    delete adapter.capture;
+    delete adapter.savedEdit;
+    Object.assign(adapter, makeDraft(id));
+    draftAdapters.set(id, adapter);
+    // Keep the local recovery copy if the destination cannot save the newer text.
+    void (next ? adapter.write(next) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
+  };
+
+  return { writing, draftFor, promote, going, later, draftAdapters, worksArrived };
 }

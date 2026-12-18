@@ -2,7 +2,8 @@ import { agentErrors } from "./errors.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withAgentEffect } from "./invocation-effects.js";
-import type { AgentCallPorts } from "./capability-ports.js";
+import type { AgentCallPorts, AsideMaterial } from "./capability-ports.js";
+import { registerConversationActions } from "./conversation-actions.js";
 import { registerLibraryActions } from "./library-actions.js";
 import { registerMessageActions } from "./message-actions.js";
 import { registerRecoveryActions } from "./recovery-actions.js";
@@ -54,6 +55,8 @@ export interface AgentCapabilityPorts<Context> {
    * check, run again right before anything is written. A failure here never undoes the change itself.
    */
   mcpChanged?(context: Context, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check: () => void): void | Promise<void>;
+  /** Answers a question beside a conversation with one call of the configured model; the call's own checks run before it is sent. */
+  answerAside?(context: Context, aside: AsideMaterial, invocation: HostCapabilityInvocation): Promise<string>;
   /** The project's workspaces as the catalog reads them now, and where the runtime keeps their after-write checkers. */
   writeCheckers?(context: Context): Promise<{ workspaces: readonly ProjectWorkspaceRef[]; store: AgentWriteCheckerStore }>;
 }
@@ -131,7 +134,9 @@ export function registerAgentHostCapabilities<Context>(
     }
     return view;
   };
-  const calls: AgentCallPorts<Call> = { ...ports, pluginFor, denied, readScopedSession, requireRun };
+  const answerAside = (call: Call, aside: AsideMaterial) => owners.answerAside?.(call.source, aside, call.invocation)
+    ?? Promise.reject(agentErrors.capability_unavailable("No model answers questions beside a conversation", { key: "common.error.model-required" }));
+  const calls: AgentCallPorts<Call> = { ...ports, answerAside, pluginFor, denied, readScopedSession, requireRun };
   const disposers = [
     register(agentHostCapabilities.listActions, async (context, [runtimeId]) => {
       const authority = await ports.authority(context);
@@ -228,6 +233,7 @@ export function registerAgentHostCapabilities<Context>(
       return ports.agentHost(context).start(runtimeId, { ...input, ...owner }, authority);
     }),
 
+    ...registerConversationActions(register, calls),
     ...registerLibraryActions(register, calls),
     ...registerRunActions(register, calls),
     ...registerMessageActions(register, calls),

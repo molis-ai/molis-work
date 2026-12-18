@@ -11,9 +11,13 @@ export const COMPOSER_PICTURES_STYLES = `
   .mw-composer__files.is-pictures .mw-composer__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
   .mw-composer__files.is-pictures small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
   .mw-composer__files.is-pictures .is-failed .mw-mark { box-shadow: 0 0 0 1.5px var(--red); }
+  button.mw-composer__name { all: unset; cursor: pointer; min-width: 0; max-width: 100%; justify-self: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: var(--r-control); }
+  button.mw-composer__name:is(:hover, [aria-expanded=true]) { color: var(--accent-strong); }
+  button.mw-composer__name:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .mw-composer__open { all: unset; place-self: stretch; border-radius: inherit; cursor: zoom-in; transition: box-shadow var(--dur-hover) var(--ease-quint); }
   .mw-composer__open:hover { box-shadow: 0 0 0 1px var(--line-strong), var(--lift-1); }
   .mw-composer__open:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  @media (max-width: 600px), (pointer: coarse) { button.mw-composer__name { min-height: 44px; min-width: min(44px, 100%); } }
   @media (pointer: coarse) { .mw-composer__files.is-pictures .mw-mark { width: 44px; height: 44px; } }
 `;
 
@@ -30,6 +34,33 @@ export const COMPOSER_PICTURES_STYLES = `
  * At rest on a phone or in a short window (≤ 600px wide, ≤ 560px tall; user 2026-11-08) it is one row, `composerRestRules()`.
  */
 export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_STYLES}${COMPOSER_CHIP_STYLES}
+  .mw-source-preview {
+    position: fixed; z-index: 60; overflow: auto; overflow-wrap: anywhere; color: var(--ink);
+    &:not([data-positioned]) { visibility: hidden; }
+    > small { display: block; margin-block-start: 2px; color: var(--muted); font-size: 12px; }
+    > p:not([data-problem]) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+    &[role=dialog] > p[data-inline] { display: block; white-space: pre-wrap; }
+    > p:empty { display: none; }
+    > p[data-problem] { color: var(--tone-attention); }
+    > button:first-child { float: inline-end; margin-block-start: -6px; }
+    > button:last-child { margin-block-start: 10px; }
+  }
+  [data-mw-highlight] { background-color: var(--accent-soft); color: var(--ink); }
+  .mw-citation {
+    display: inline-flex; justify-content: center; align-items: center; padding: 0 4px; min-width: 18px; min-height: 18px;
+    margin-inline: 2px; background: var(--rail); color: var(--ink-soft); border: 0; border-radius: 6px; cursor: pointer;
+    font-size: 11px; vertical-align: text-top; font-variant-numeric: tabular-nums;
+    &:is(:hover, [aria-expanded=true]) { background-color: var(--control-fill-hover); color: var(--ink); }
+    &:focus-visible { outline: var(--focus-stroke); }
+  }
+  /* Keep the inline number level with its claim. Only its hit area grows to 44px. */
+  @media (pointer: coarse) {
+    .mw-citation {
+      min-width: 44px; min-height: 44px; vertical-align: middle;
+      border: 12px solid transparent; background-clip: padding-box; border-radius: 18px;
+    }
+  }
+
   .mw-composer { position: relative; display: grid; gap: 6px; width: min(640px, 100%); min-width: 0; container: mw-composer / inline-size; }
   /* Who it goes to: a soft tag beside ＋ in the bottom bar (user 2026-11-10, one input), its glyph and name; "发给：" is spoken, not drawn. */
   .mw-composer__to { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
@@ -72,7 +103,20 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   .mw-composer__controls .mw-select-picker__trigger { width: 100%; min-width: 0; }
   /* The bar is one size: its own touch rule (600px and below, or a finger) sizes all of it, so a page's wider narrow rule (760px) does not enlarge its settings alone beside a desktop ＋ and send. */
   @media (min-width: 601px) and (pointer: fine) { .mw-composer__controls .mw-select { min-height: var(--control-h, 32px); font-size: 13px; } }
-  .mw-composer__end { flex: none; }
+  .mw-composer__end { flex: none; max-width: 100%; }
+  .mw-composer__end [data-composer-mode] > svg { display: none; }
+  /* Send and Add share a stable hit area, including the longer English label. */
+  .mw-composer__end .mw-btn-group > [data-composer-send] { min-width: 4.5em; }
+  @container mw-composer (max-width: 480px) {
+    .mw-composer__foot { flex-wrap: wrap; }
+    /* Add, receiver, reset and More need four touch targets plus two gaps.
+       If they do not fit, actions remain at the bottom edge, on their own line. */
+    .mw-composer__start { flex-basis: calc(4 * 44px + 8px); }
+    .mw-composer__start .mw-tag > svg { display: none; }
+    .mw-composer__end { margin-inline-start: auto; }
+    .mw-composer__end .mw-btn-group { min-width: 0; }
+    .mw-composer__end [data-composer-send] [data-slot=button-label] { white-space: normal; overflow-wrap: anywhere; }
+  }
   .mw-composer__more { display: none; }
   .mw-composer .mw-compose__anchor { position: static; }
   .mw-composer .mw-compose__menu { top: auto; right: 0; bottom: calc(100% + 6px); left: auto; width: min(340px, 100%); }

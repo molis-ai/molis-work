@@ -12,7 +12,7 @@ import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowle
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-organize.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
+import { titleReply } from "./fixtures/background-calls.js";
 import { isWorkTitle } from "./fixtures/work-title.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
@@ -36,7 +36,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     const raw = Buffer.concat(chunks).toString("utf8"), organize = isKnowledgeOrganize(raw);
     // A new work's automatic title is the Host's own call beside the round: answered, never recorded as the round's or the organizer's.
     if (!isWorkTitle(raw)) received.push({ raw, organize, at: performance.now() });
-    const answer = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : endingReviewAnswer(JSON.parse(raw), () => []) ?? "已完成。";
+    const answer = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : titleReply(raw) ?? "已完成。";
     const tool = !organize && !isWorkTitle(raw) && requestToolOnce;
     if (tool) requestToolOnce = false;
     const output = tool ? cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } }) : cogniaModelResponse(answer);
@@ -186,7 +186,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
 });
 
 test("A4-K a real unbound Coding draft archives after selection and blocks dispatch without creating its SDK Session", { timeout: 90_000 }, async t => {
-  const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。"));
+  const f = await codingProductHost(t, () => cogniaModelResponse("完成。"));
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string; runtime_session_id: string | null } }>(project, coding + "/sessions", { title: "未运行的真实草稿" });
@@ -246,10 +246,10 @@ test("A4-K a real unbound Coding draft archives after selection and blocks dispa
 
 test("A4-K bounded multi-source checks preserve unrelated owners and release on start refusal, cancel and close", { timeout: 90_000 }, async t => {
   let providerGate: { reached: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
-  const f = await codingProductHost(t, async request => {
+  const f = await codingProductHost(t, async () => {
     const held = providerGate;
     if (held) { held.reached.resolve(); await held.release.promise; }
-    return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
+    return cogniaModelResponse("完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await setLearningFromWork(f, false);
@@ -348,12 +348,12 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
 
 test("A4-K an existing observation invalidated inside the next retained authority await cannot be refreshed by that dispatch", { timeout: 90_000 }, async t => {
   let requestToolOnce = false;
-  const f = await codingProductHost(t, request => {
+  const f = await codingProductHost(t, () => {
     if (requestToolOnce) {
       requestToolOnce = false;
       return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } });
     }
-    return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
+    return cogniaModelResponse("完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   await setLearningFromWork(f, false);

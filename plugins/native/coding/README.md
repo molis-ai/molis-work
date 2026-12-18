@@ -123,7 +123,7 @@ Coding 通过原项目内容目录声明“编码会话与草稿”集合，元�
   - 按精确引用消费材料与报告；生产者发布新版本不改写在跑的任务与历史报告；归档、删除或超限显式拒绝，不截断或偷换版本。
   - 目标变化拒绝旧确认，同一确认的重试读取原回执；不替换下一轮关联、不自动发起任务或验收目标。
   - 提示词与方法正文随目录条目声明，Manifest 只写声明。
-  - 设置页运行在标准不透明 `srcdoc` 帧（`workbench.settings` 槽位，第 113 批 SLIM-06 6B，旧壳层 `settingsClient` 已删除），其私有样式在 `src/settings-styles.ts` 中由设置贡献携带，不再放进工作台和设置共用表，宿主不按 Coding 名字拼接设置脚本。
+  - 设置页通过 `workbench.settings` 进入独立 `srcdoc` 框。[设置页入口](src/browser/settings/document.ts) 从 `host.view.initial` 读取项目、运行时和公开连接资料，在框内生成 MCP 表单并加载自己的 `src/settings-styles.ts`。没有选定项目前，只按清单的 `settings_overview` 展示说明和角色，浏览器不启动插件脚本。项目启用操作由工作台承接。
   - 路由只做装配：委派信件的视图（`delegation-view.ts`）与等待/唤醒的判断和文本（`waits.ts`）是纯函数，不读存储、不调宿主。
   - 页面的客户端是 `src/browser/` 下有类型的 TypeScript（`tsconfig.browser.json` 检查整个目录，没有排除项），构建时 esbuild 打成一个 `dist/workbench-bundle.js`（`(host) => {…}`），`src/workbench-client.ts` 读成登记里的 `clientFactory`；不再有 `src/client.ts` 那样的模板字符串，也不再把函数 `toString()` 拷进脚本（W5-04 3b，RAC-543～548）。主页面在 `src/browser/main/`：`mount.ts` 按固定顺序装配（`mount-core` 建页面对象，`mount-composer` 先建草稿再建经它保存的部件，其后是任务板、工作部件、事件、表单、发送与刷新）；页面记的东西只在 `main/page.ts` 的 `State`，建好的部件在 `Refs`，所有函数收同一个 `page`，模块里不留 `let`；点击是 `main/click*.ts` 的规则表（选择器互不相交，第一条命中的执行）；请求只经 `main/request.ts`（路由取自 `host.pluginRoute`，不写插件 id 与 `/api/plugins/`）；页面文字是 `coding.*` 稳定键。编辑框的草稿（`src/browser/draft.ts`）输入框归哪个会话只看 `owns`：换到别的会话后、它的首次读取认领之前，敲字、追加、保存都不写进它。
   - 工作台上的装配在 `src/browser/workbench.ts`：它挂载 Coding 自身的主页面、设置页或目录页，并把宿主给的 `pluginId`、`pluginRoute`、`confirm` 与 `host.reviews` 交给页面（零跨插件客户端注入）。Git、Diff 各自在其独立 `srcdoc` 帧内加载自身客户端包。任务板、计划进度、步骤和输入回执另有独立的 `dist/*-bundle.js`，包入口导出的四个客户端工厂脚本在加载时读取它们。正式页面直接打包 `src/browser/` 中的模块。`createCodingTimeline`、`createCodingTurnChanges`、`createCodingCodePaint`、`codingQuestionAnswered` 仍是自包含的函数，因为端到端测试要把它们的文本注入页面。

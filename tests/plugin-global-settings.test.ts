@@ -1,3 +1,5 @@
+import { settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
+import { renderSettingsOverview } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -37,7 +39,7 @@ import { inboxUiContribution } from "@molis-ai/molis-work-plugin-inbox";
 import {
   WORKBENCH_UI_SLOTS,
   createWorkbenchUiHost,
-  renderPluginSettingsContribution,
+  renderPlatformSettingsContribution,
 } from "@molis-ai/molis-work-app-workbench";
 import { findPluginSettingsNavItem, isHostGlobalSettingsSection, listPluginSettingsNavItems, pluginSettingsNavItemsFrom } from "@molis-ai/molis-work-app-workbench";
 import { renderAppearanceSettingsDocument } from "../apps/workbench/dist/settings-appearance.js";
@@ -164,8 +166,11 @@ test("FIX-4 a page that declares runtimes queries once and renders the returned 
   const response = await fixture.get(builtinPluginUuid("coding"));
   assert.equal(response.status, 200);
   const html = await response.text();
-  const doc = framedSettingsDocument(html);
-  assert.match(doc, /data-coding-settings/);
+  const initial = settingsFrameInitial(html);
+  assert.equal(initial.settings!.project, null);
+  assert.equal(initial.data, undefined);
+  const doc = renderSettingsOverview(initial.settings!);
+  assert.ok(doc.includes("Coding"));
   assert.ok(doc.includes(settingsRuntime.display_name));
   assert.equal(fixture.readyQuery.mock.callCount(), 1);
   assert.equal(fixture.runtimeQuery.mock.callCount(), 1);
@@ -348,13 +353,13 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   }, "/settings/appearance");
   assert.doesNotMatch(appearance, /拖放轮盘|drop_wheel|data-shelf-drop-wheel/);
   // The page is drawn from the answer of the read action its Manifest view declares (`settings_data`) and the platform's context.
-  const mounted = renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {
+  const mounted = renderPlatformSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {
     context: { projects: [], project: null, runtimes: [] },
     data: { settings: shelfSettings() },
     primitives,
   });
   assert.match(mounted, /data-shelf-settings/);
-  assert.throws(() => renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {}), { name: "Error", message: /settings_data.*missing/ });
+  assert.throws(() => renderPlatformSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {}), { name: "Error", message: /settings_data.*missing/ });
   const host = createWorkbenchUiHost();
   assert.throws(
     () => host.mount({

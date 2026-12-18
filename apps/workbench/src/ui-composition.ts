@@ -48,8 +48,8 @@ export function mountContributionsOf(pluginId: string, host: UiHost = workbenchU
   return (contributionId, surface, model) => host.mountDeclared({ contribution_id: contributionId, surface, model }, pluginId).html;
 }
 
-/** The settings page asks for the settings slot itself: a contribution whose `settings` surface targets another slot is refused. */
-export function renderPluginSettingsContribution(
+/** The platform's own settings surfaces retain the slot check. Plugin pages receive data in their frames. */
+export function renderPlatformSettingsContribution(
   contributionId: string,
   model: unknown,
 ): string {

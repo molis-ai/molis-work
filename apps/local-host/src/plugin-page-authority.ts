@@ -95,10 +95,10 @@ export function pageMountSelection(owner: RuntimeStageOwner, mount: UiSurfaceDes
   return { view_id: viewId ?? selected?.view_id, surfaceSlotSource, objectPresentation };
 }
 
-export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string }): PageSelection {
+export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string; slot: "side" | "settings" }): PageSelection {
   const release = installedPageRelease(record);
   const selected = panel ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
-  const slot = panel ? "workbench.side" : "workbench.main";
+  const slot = panel ? `workbench.${panel.slot}` : "workbench.main";
   const mount = owner.view.descriptor.surfaces?.find(surface => surface.surface_id === selected?.surface
     && surface.target_slot_id === slot && surface.format === "declarative-html");
   if (!mount || owner.scope !== (project_id === null ? "home" : "project") || !sameInstalledRelease(release, owner.installation)) throw refused();

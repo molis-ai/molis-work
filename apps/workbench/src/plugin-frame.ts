@@ -8,6 +8,8 @@ import type { UiClientMount, UiHelpDeclaration, UiPageData } from "@molis-ai/mol
 export interface FramePageSource {
   readonly request?: UiPageData["request"];
   readonly query?: boolean;
+  /** Settings are requested explicitly by opening their URL and are scoped to its current installation. */
+  readonly initial?: UiPageData;
   readonly assets?: Readonly<Record<string, string>>;
 }
 

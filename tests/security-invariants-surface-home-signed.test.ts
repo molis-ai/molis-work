@@ -1,3 +1,4 @@
+import { settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
@@ -324,7 +325,7 @@ test("P1-10 external packaged plugin parity: secondary workbench.main surface, p
     );
     source = source.replace(
       'return { views: [{ descriptor, render: () => "" }],',
-      `return { views: [{ descriptor, render: () => "" }, { descriptor: { contribution_id: ${JSON.stringify(settingsContribution)}, kind: "settings", label: "External Notes Settings", surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] }, render: (req) => "<div data-ext-settings-mcp=\\"" + String(Array.isArray(req?.model?.data?.mcp_connections)) + "\\"></div>" }],`,
+      `return { views: [{ descriptor, render: () => "" }, { descriptor: { contribution_id: ${JSON.stringify(settingsContribution)}, kind: "settings-page", label: "External Notes Settings", surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }], slots: [] } }],`,
     );
     assert.ok(source.includes('"surface_id":"detail-board"'), "test fixture includes secondary workbench.main surface");
     assert.ok(source.includes('open: { surface: "detail-board"'), "test fixture opens secondary workbench.main surface");
@@ -340,7 +341,8 @@ test("P1-10 external packaged plugin parity: secondary workbench.main surface, p
   const activeSettings = await f.request(`/settings/${extUuid}?project=${encodeURIComponent(project.project_id)}`);
   assert.equal(activeSettings.status, 200);
   const activeSettingsHtml = await activeSettings.text();
-  assert.match(activeSettingsHtml, /data-ext-settings-mcp=(?:\\"|&quot;|")true/, "external view settings with settings_mcp_connections receives mcp_connections");
+  const initial = settingsFrameInitial(activeSettingsHtml);
+  assert.ok(Array.isArray((initial.data as { mcp_connections: unknown }).mcp_connections), "external settings receive declared connection metadata");
 
   // 2. Secondary workbench.main surface ("detail-board") opens cleanly via Home object click.
   const reader = { ...caller, permissions: ["storage:private"] };

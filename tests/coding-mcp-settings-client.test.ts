@@ -111,7 +111,7 @@ function hostEnableFixture(answers: (url: string, method: string) => Answer, loc
 
 function codingSrcdocFixture(answers: (url: string, method: string) => Answer, locale: "zh" | "en" = "zh") {
   const settingsRoot = new FakeElement();
-  const mcpRoot = settingsRoot.part("[data-coding-mcp-settings]");
+  const mcpRoot = settingsRoot.part("[data-coding-settings]").part("[data-coding-mcp-settings]");
   const document = Object.assign(new FakeElement(), {
     createElement: () => new FakeElement(),
     documentElement: { lang: locale },
@@ -134,7 +134,8 @@ function codingSrcdocFixture(answers: (url: string, method: string) => Answer, l
   ctx.globalThis = ctx;
   const mount = vm.runInNewContext(`${pageTextScript(locale, "coding")}\n(${factory})`, ctx) as (host: unknown) => void;
   mount({
-    root: settingsRoot,
+    root: settingsRoot, mount: { target_slot_id: "workbench.settings" },
+    view: { initial: { settings: { project: { name: "Project", project_id: "project-1", href: "/projects/project-1/" }, projects: [], runtimes: [] } } },
     pluginRoute: (path: string) => "/projects/project-1/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8" + path,
     onRefresh: (handler: () => Promise<void> | void) => { refreshHandler = handler; return () => { refreshHandler = null; }; },
     invalidate: () => { invalidations++; },

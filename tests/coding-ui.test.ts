@@ -1,10 +1,10 @@
+import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pageText, withPageText } from "./fixtures/page-text.js";
 
 import {
   renderCodingDirectory as drawCodingDirectory,
-  renderCodingSettings,
   renderCodingWorkbench as drawCodingWorkbench,
   toolAvailability,
   type CodingSessionEntry,
@@ -117,7 +117,9 @@ test("会话按 Goal 分组渲染，未关联目标是一个真实分组", () =>
 // screen-polish P0: the settings page drew 「配置模型与凭据 · 返回工作台」 under its lede; both are the settings shell's own (its
 // directory lists 模型设置, its tab closes), so the page carries neither.
 test("Coding 设置页不带设置外壳已有的两个旧链接", () => {
-  const html = withPageText("zh", ["coding"], () => renderCodingSettings({ roles: [], runtimes: [], project_href: "/projects/p1/", project_name: "项目一", primitives }));
+  const html = withPageText("zh", ["coding"], () => renderCodingSettings({ settings: {
+    projects: [], runtimes: [], project: { project_id: "p1", href: "/projects/p1/", name: "项目一" },
+  } }));
   assert.match(html, /data-coding-settings/);
   assert.doesNotMatch(html, /href="\/settings\/models"/);
   assert.doesNotMatch(html, /data-settings-return-workbench/);

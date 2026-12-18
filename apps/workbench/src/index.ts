@@ -5,7 +5,7 @@ export { renderHomePluginPage } from "./home-plugin-page.js";
 export { CLIENT_SCRIPT, STYLES } from "./browser-assets.js";
 export type { MolisWorkOnboardingRenderOptions } from "./onboarding-renderer.js";
 export type { WebProjectNavigation, WebSettingsSection } from "./settings-navigation.js";
-export { listPluginSettingsNavItems, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsDataAction, pluginSettingsNavItemsFrom, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
+export { listPluginSettingsNavItems, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsNavItemsFrom, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
 export type { ChooserArrival } from "./arrival/chooser.js";
 export { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "./arrival/project-brief.js";
 export type { DynamicPluginSettingsNavItem, WebSettingsProject, WebInstallationDiagnostics, WebPeriodicTask, WebPartitionStorageUse, WebPluginStorageUse, WebStorageUse, MolisWorkSettingsView } from "./settings-view.js";
@@ -23,7 +23,7 @@ export {
   renderArtifactReference,
   createWorkbenchUiHost,
   mountContributionsOf,
-  renderPluginSettingsContribution,
+  renderPlatformSettingsContribution,
   renderWorkbenchDocument,
   WORKBENCH_UI_SLOTS,
 } from "./ui-composition.js";

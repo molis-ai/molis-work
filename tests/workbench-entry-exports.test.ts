@@ -18,7 +18,7 @@ const exportDeclarations = entry.statements.filter(ts.isExportDeclaration);
 
 /** What `./ui-composition.js` gives out: the names that have a user outside it, each named here. */
 const UI_COMPOSITION_NAMES = [
-  "artifactWorkbench", "renderArtifactReference", "createWorkbenchUiHost", "mountContributionsOf", "renderPluginSettingsContribution",
+  "artifactWorkbench", "renderArtifactReference", "createWorkbenchUiHost", "mountContributionsOf", "renderPlatformSettingsContribution",
   "renderWorkbenchDocument", "WORKBENCH_UI_SLOTS",
 ];
 

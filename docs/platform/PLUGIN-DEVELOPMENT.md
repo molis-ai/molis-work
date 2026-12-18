@@ -398,11 +398,15 @@ The person’s project page can collect a full `source_context` from each visibl
 
 ### 全局插件设置的数据
 
-`settings` view 可用 `settings_data: { action }` 声明本 Manifest 自己的只读、面向 `user`、只有一个版本的查询；宿主在个人 Home 按原本地所有者权限调用，结果交给同步 `SettingsPageModel.data`。项目与打开设置的项目仍在固定 `context` 中。需要 Agent 运行时列表的页另声明 `settings_runtimes: true`，结果在 `context.runtimes`；不声明就不查询并给未请求的空集合，查询失败沿原 ActionError/HTTP 错误链呈现，不伪装空列表。这个可选字段只许 `settings` 槽使用且只能为 `true`，不依赖有无 `settings_data`，不增加动作、权限、超时或重试政策。当前只有 Coding 消费列表并显式声明。
+在 `ui.views` 声明 `slot: "settings"`，贡献使用 `kind: "settings-page"`，表面指向 `workbench.settings`。可以只提供设置页。页面打开时，浏览器在它自己的隔离框中加载同一个 `client.mjs`。用 `host.mount.target_slot_id` 选择设置布局。通过 `host.view.initial.settings` 取得项目列表、当前项目和声明需要的运行时。插件在 `host.root` 绘制内容，监听和清理资源的方式与主视图相同。
+
+- `settings_data: { action }` 指向本 Manifest 中面向 `user`、只有一个版本的只读查询。宿主核验当前安装后，以本地所有者权限读取。框从 `host.view.initial.data` 取得结果。只声明 `settings_mcp_connections: true` 而没有查询时，项目内的 `data.mcp_connections` 提供可选连接的公开字段。
+- 需要 Agent 运行时列表时声明 `settings_runtimes: true`，从 `settings.runtimes` 读取。未声明则跳过查询，返回空集合。查询失败沿用 ActionError 和 HTTP 错误。
+- 可选的 `settings_overview` 使用 `TextRef` 声明说明、分组、各行的名称与提示，及项目选择文字。尚未选择项目时，由浏览器用 SDK 的 `renderSettingsOverview(settings)` 绘制。已停用的页拿不到项目数据、安装脚本或页面授权，启用操作由外壳提供。已授权的插件也可以用这个函数展示同一组内容。
 
 设置页需要额外地址参数时，在该 view 声明 `settings_address: { query: ["tab"], hash: ["#section"] }`。外壳转交地址时只保留默认 `project`/`desktop` 和当前导航声明的参数、片段；query 名为 `[A-Za-z0-9_-]{1,32}`，hash 为 `#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}`，各至多 8 项且不重复。`project`、`desktop`、`settings`、`settingsPath`、`embed` 属于外壳，不能声明；非法声明由 SDK 解析拒绝。`plugin`、`q`、`filter`、`format`、`section` 并非通用设置入口控制名，可由自己的设置页显式声明。
 
-全局设置的贡献发现与这两项声明对内置插件和已安装插件同链兑现（宿主从运行中的 Manifest 读设置页，`apps/local-host/src/web-catalog-settings.ts`）。设置页的组织方式见[设计指南](../design/DESIGN.md#surfaces)。
+所有插件按同一条路径发现设置页并读取声明（宿主从运行中的 Manifest 读设置页，`apps/local-host/src/web-catalog-settings.ts`）。设置页的组织方式见[设计指南](../design/DESIGN.md#surfaces)。
 
 ### 舞台的数据
 

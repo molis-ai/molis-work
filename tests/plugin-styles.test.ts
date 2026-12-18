@@ -1,17 +1,18 @@
+import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import nodeTest from "node:test";
-import { createLocalWebAssets, htmlLang, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets, htmlLang, readText, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import {
   pluginFrameServedStylesheet,
   pluginOnDemandStylesheet,
   pluginSettingsStyleLinks,
   pluginSurfaceClients,
   renderCharacters,
-  renderPluginSettingsContribution,
   pluginWorkbenchPacks,
   renderPluginFrameSurface,
   type BuiltinPluginWorkbenchPack,
@@ -238,9 +239,9 @@ const codingSettingsView = (): MolisWorkSettingsView => ({
   diagnostics: { home_directory: "/", installation_state: "ready", version: null, release_directory: null, project_count: 0, launchers: [] },
 });
 
-const codingSettingsHtml = () => renderPluginSettingsContribution(CODING_SETTINGS_CONTRIBUTION, {
-  context: { project: null, projects: [], runtimes: [] }, primitives: { escape: String, text: String, icon: () => "" },
-});
+const codingSettingsHtml = () => runWithRegisteredText(registeredBuiltinText(codingManifest)!, () => renderCodingSettings({
+  settings: { project: { project_id: "sample", name: "Sample", href: "/projects/sample/" }, projects: [], runtimes: [] },
+}));
 
 test("RAC-2590 the settings sheet carries none of Coding's styles: its settings page uses the registered .coding-settings rules", () => {
   const coding = packs.find((pack) => pack.plugin_uuid === builtinPluginUuid("coding"))!;

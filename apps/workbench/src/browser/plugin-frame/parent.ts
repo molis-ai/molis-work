@@ -1007,7 +1007,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
   bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content), channel.port2, async () => ({
-    initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : undefined,
+    initial: content?.query ? project(await readFrameData(root, route, grant.page_id, businessScope, { input: content.request })) : content?.initial,
     ...(staticFrame ? { static: true } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),

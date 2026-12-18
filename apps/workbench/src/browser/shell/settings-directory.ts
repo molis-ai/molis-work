@@ -532,6 +532,8 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       void globalSettings.loadSection(section);
       return true;
     }
+    // A direct settings address has already picked a workbench. Its plugin page belongs to that project.
+    if (projectId && settingsRow(section)?.dataset.settingsPluginPage !== undefined) url.searchParams.set("project", projectId);
     // A page without a row (全部能力, 调用记录) opens under another's row but keeps what it reads itself.
     const page = pathname.replace(/^\/settings\//, "").split("/")[0];
     void globalSettings.loadSection(

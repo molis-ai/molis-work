@@ -25,7 +25,7 @@ import {
   CODING_REPORT_TYPE,
 } from "./artifacts.js";
 import { CODING_RUN_UPDATED_EVENT, CODING_FILE_CHANGED_EVENT, CODING_PREFERENCE_EVENT, CODING_WORKSPACE_INVALIDATED_EVENT } from "./events.js";
-import { codingAgentManifest } from "./roles.js";
+import { codingAgentManifest, type CodingRoleId } from "./roles.js";
 import { CODING_SETTINGS_UI_CONTRIBUTION_ID, CODING_UI_CONTRIBUTION_ID } from "./ui.js";
 import { CODING_ACTIONS, codingOnboardingTake } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
@@ -54,6 +54,25 @@ export { CODING_PLUGIN_ID };
  * Files, Git, Shelf and Goal supply optional fixed source material.
  * Their absence never blocks an ordinary task.
  */
+const ROLE_WORD = {
+  reader: "coding.role.reader",
+  planner: "coding.role.planner",
+  reviewer: "coding.role.reviewer",
+  writer: "coding.role.writer",
+  builder: "coding.role.builder",
+  coordinator: "coding.role.coordinator",
+  writers: "coding.role.writers",
+} as const;
+
+const settingsRoles = codingAgentManifest.roles.map(role => {
+  const name = ROLE_WORD[role.role_id as CodingRoleId];
+  const hint = role.role_id === "writers" ? "coding.settings.role.writers"
+    : role.role_id === "coordinator" ? "coding.settings.role.coordinator"
+    : role.execution === "operate" ? "coding.settings.execution.command"
+    : role.execution === "text-edit" ? "coding.settings.execution.text-edit" : "coding.settings.execution.read-only";
+  return { name: { key: name }, hint: { key: hint } };
+});
+
 export const codingManifest: PluginManifest = {
   prompts: codingPrompts,
   plugin_uuid: CODING_PLUGIN_ID,
@@ -263,6 +282,11 @@ export const codingManifest: PluginManifest = {
         slot: "settings",
         title: "Coding",
         contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,
+        settings_overview: {
+          description: { key: "coding.settings.lede" },
+          sections: [{ title: { key: "coding.settings.roles" }, label: { key: "coding.attach.character" }, rows: settingsRoles }],
+          projects: { title: { key: "coding.settings.mcp.title" }, hint: { key: "coding.settings.choose-project" } },
+        },
         settings_runtimes: true,
         settings_mcp_connections: true,
         icon: "code",

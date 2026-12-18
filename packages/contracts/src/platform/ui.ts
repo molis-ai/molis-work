@@ -145,6 +145,8 @@ export interface UiStageArtifactContext {
 /** Only this view's declared query result and inputs. No Host rendering functions or enclosing page. */
 export interface UiPageData<Data = JsonValue> {
   readonly context?: UiStageContext;
+  /** Only for settings. No methods or markup cross the frame boundary. */
+  readonly settings?: SettingsPageContext;
   readonly data?: Data;
   readonly request?: Readonly<Record<string, string>>;
   readonly object?: { readonly id: string; readonly surface: string };
@@ -348,7 +350,7 @@ export type UiViewHue = (typeof UI_VIEW_HUES)[number];
 /**
  * Where a settings page gets what it shows (W5-02 PR-D, PG-072). `action` is the `capability_id` of one of the same Manifest's own
  * actions: a query for the person (audience `user`) that only reads, with one version. The Host calls it with no input, in the Home,
- * and the page receives the answer as `SettingsPageModel.data`; a page that needs nothing of its own declares none.
+ * and the page receives the answer as `host.view.initial.data`; a page that needs nothing of its own declares none.
  */
 export interface UiSettingsDataDeclaration {
   readonly action: string;
@@ -496,8 +498,22 @@ export interface StagePageModel<Data = unknown> extends Omit<UiPageData<Data>, "
   readonly page?: StagePagePublisher;
 }
 
+/** Read-only information a settings view can show even before the person chooses a project.
+ * The Manifest supplies TextRefs. The frame receives translated strings, never plugin code or actions. */
+export interface UiSettingsOverview<Word = string> {
+  readonly description: Word;
+  readonly sections: readonly {
+    readonly title: Word;
+    readonly label?: Word;
+    readonly note?: Word;
+    readonly rows: readonly { readonly name: Word; readonly hint: Word }[];
+  }[];
+  readonly projects?: { readonly title: Word; readonly hint: Word };
+}
+
 /** The platform facts the Host gives every plugin's settings page, in this one shape, whatever the plugin is. */
 export interface SettingsPageContext {
+  readonly overview?: UiSettingsOverview & { readonly title: string; readonly section_id: string };
   /** The projects the person has, for a page that offers to open something in one. */
   readonly projects: ReadonlyArray<{ readonly project_id: string; readonly name: string }>;
   /** The project the settings were opened from (`?project=`), and the address of its workbench; null when opened from none. */
@@ -512,7 +528,7 @@ export interface SettingsPagePrimitives {
   text(value: string, values?: Record<string, string | number>): string;
 }
 
-/** The model a plugin's settings page is rendered from: the platform context, and the answer of its declared `settings_data` action. */
+/** Input to the platform's own settings surfaces. Plugin views receive UiPageData in the browser. */
 export interface SettingsPageModel<Data = unknown> {
   readonly context: SettingsPageContext;
   /** The `settings_data` action's answer; absent when the view declares none. */

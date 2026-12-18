@@ -8,6 +8,12 @@ Start with one real record and the task it supports. A reader can open an articl
 
 Take related behaviors from `@molis-ai/molis-work-plugin-sdk/ui`. For example, `renderListDetailStage` provides a list and detail layout in `focus` or `split` mode. The caller owns opening, selection, back and scroll restoration. Set `view` to the current side even in `split` mode, since only one side fits in a narrow pane. Declare `ui.style_features: ["list-stage"]` to load the rules for the stage and `renderSelectionBar`. A detail bar with a back button is a separate helper. For actual settings, `renderSettingRow` supports inline controls and disclosure. A domain-specific canvas can own its own layout. These choices are optional.
 
+## Settings pages
+
+Declare a `settings` view and a `settings-page` contribution with a surface targeting `workbench.settings`. The browser loads the same module as for other views, including for a plugin with no main view. Branch on `host.mount.target_slot_id` and draw into `host.root`. Read the current project from `host.view.initial.settings.project` and the result of the declared read-only `settings_data.action` from `host.view.initial.data`. Use the page scope for listeners. Check a direct link, a click in Settings, reopening, and disabling while open.
+
+Use `settings_overview` for rows that can be shown without running plugin code. Give titles, row names and hints as text references. The SDK draws the overview with no page grant before a project is chosen. The active page may reuse `renderSettingsOverview(settings)`. Request `settings_runtimes: true` only if the page needs the runtime list.
+
 ## Optional directory
 
 Keep the main view usable with the directory closed. Use `renderSelectionBar` for batch actions and `renderDirectoryRow` for a list inside your own page where they fit. Layout modes are renderer options. A plugin can place its own controls where the task calls for them.

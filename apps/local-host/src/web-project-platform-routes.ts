@@ -17,7 +17,7 @@ import { handlePluginPageHttp } from "./plugin-page-http.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
 import { projectReachState } from "./project-action-availability.js";
 import { projectPluginPlatform } from "./project-plugins.js";
-import { runtimeSideView } from "./project-plugin-stages.js";
+import { runtimePanelView } from "./project-plugin-stages.js";
 import { installedStagePath } from "./installed-stage-identity.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -85,7 +85,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
     projectId, routePrefix, enabled, controlToken, directory,
     resolve(view, model) {
       const platform = projectPluginPlatform(state, view.plugin_id), manifest = platform?.supervisor.manifest(view.plugin_id);
-      const bound = manifest && runtimeSideView(platform, { manifest }, view.view_id);
+      const bound = manifest && runtimePanelView(platform, { manifest }, "side", view.view_id);
       if (!bound) return;
       const { owner, mount } = bound;
       owner.assertCurrent();

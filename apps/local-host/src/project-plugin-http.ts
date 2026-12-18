@@ -18,7 +18,7 @@ import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-eve
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
 import { dispatchRuntimePluginRoute } from "./plugin-route-operations.js";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
-import { captureRuntimeStageOwner, projectHomeStageLocation, runtimeSideView } from "./project-plugin-stages.js";
+import { captureRuntimeStageOwner, projectHomeStageLocation, runtimePanelView } from "./project-plugin-stages.js";
 import { announceProjectOpened } from "./workspace-settings-events.js";
 import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
@@ -320,23 +320,26 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     assertStageInstallation("project", current(), expected ?? installedStageIdentity("project", record));
     const platform = installed.platformFor(pluginId);
     const entry = manifest && { manifest };
-    const viewId = url.searchParams.get("side");
-    const side = entry && viewId !== null ? runtimeSideView(platform, entry, viewId) : undefined;
-    const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : side?.owner;
+    const side = url.searchParams.get("side"), settings = url.searchParams.get("settings");
+    const viewId = side ?? settings, slot = settings !== null ? "settings" : "side";
+    if (settings !== null && (side !== null || !projection))
+      throw new ActionError("actions.input_invalid", "Invalid page surface", { text_key: "common.error.invalid" });
+    const panel = entry && viewId !== null ? runtimePanelView(platform, entry, slot, viewId) : undefined;
+    const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : panel?.owner;
     if (!owner) throw new ActionError("actions.provider_changed", "Stage instance changed", { text_key: "workbench.project.error.plugin-changed" });
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? "web-user", projectId: options.projectId,
       prefix, release, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner,
-        side && viewId !== null ? { view_id: viewId, surface: side.mount.surface } : undefined) });
+        panel && viewId !== null ? { view_id: viewId, surface: panel.mount.surface, slot } : undefined) });
     if (projection) {
       sendLocalWebJson(response, 200, document);
       return true;
     }
     const main = projectHomeStageLocation(owner.entry.manifest, owner.view);
-    const mount = side?.mount ?? (main && { contribution_id: owner.view.descriptor.contribution_id, surface: main.surface, target_slot_id: "workbench.main" });
+    const mount = panel?.mount ?? (main && { contribution_id: owner.view.descriptor.contribution_id, surface: main.surface, target_slot_id: "workbench.main" });
     return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, side_view_id: viewId ?? undefined, lang: htmlLang(),
       title: installedPluginWords(release).name, ...(owner.view.render ? { html: renderInstalledPluginBody(pluginId) } : {
-        mount, query: !side && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
+        mount, query: !panel && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
       }), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));
   } catch (error) {

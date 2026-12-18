@@ -7,6 +7,7 @@ import { codeBundle, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID } from "./fixtures/code-
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { installedPackageHost, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { settingsOnlyPlugin } from "./fixtures/plugin-settings-frame.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
 test("an open workbench follows a non-bundled plugin's navigation, links, rows and frame styles", sandboxTimeout, async t => {
@@ -224,5 +225,41 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
 
     await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
     await page.wait("!(" + tileExists + ")");
+  } finally { await browser.close(); }
+});
+
+test("a settings-only package draws its own query in the frame and loses the open grant when disabled", sandboxTimeout, async t => {
+  const h = await installedPackageHost({ catalog: true });
+  t.after(() => h.close());
+  await h.install(settingsOnlyPlugin(PACKAGE_PLUGIN_ID));
+  const server = await serveTestHost(t, { home: h.home, host: h.host });
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  try {
+    const page = await browser.page();
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const frame = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined,
+      `[data-settings-surface="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
+    const url = server.origin + "/settings/" + PACKAGE_PLUGIN_ID + "?project=" + encodeURIComponent(h.reference.project_id);
+    await page.command("Page.navigate", { url });
+    const button = "button[data-mode=strict]";
+    await frame.waitFor("document.querySelector('button[data-mode=strict]')?.textContent === 'external-live-ok'");
+    assert.equal(await page.evaluate("document.querySelector('button[data-mode=strict]')"), null);
+    await frame.click(button);
+    await frame.waitFor("document.querySelector('button[data-mode=strict]').textContent.endsWith(' external-live-ok')");
+    const selector = `[data-settings-surface="${PACKAGE_PLUGIN_ID}"][data-plugin-page]`;
+    const pageId = await page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).dataset.pluginPage`);
+    assert.ok(pageId);
+    const action = "/projects/" + encodeURIComponent(h.reference.project_id) + "/api/host/plugin-page-actions";
+    const request = {
+      method: "POST",
+      headers: { "x-molis-plugin-page": pageId },
+      body: { reference: { capability_id: "extlab.settings.snapshot", version: 1 }, input: {} },
+    };
+    const read = () => page.evaluate<string | number>(`window.molisWorkRequest(${JSON.stringify(action)}, ${JSON.stringify(request)}).then(data => data.badge, error => error.status)`);
+    assert.equal(await read(), "external-live-ok");
+    await h.control("disable", { plugin_id: PACKAGE_PLUGIN_ID });
+    assert.equal(await read(), 403);
+    await page.wait(`!document.querySelector(${JSON.stringify(selector)})`);
   } finally { await browser.close(); }
 });

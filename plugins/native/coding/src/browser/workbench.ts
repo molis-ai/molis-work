@@ -3,12 +3,13 @@ import type { UiPageWorkspaces, UiPageReviews, UiPluginClientHost } from "@molis
 import type { CodingHost } from "./main/host.js";
 import { mountCodingSubtask } from "./subtask-conversation.js";
 import { mountCoding } from "./main/mount.js";
+import { renderCodingSettings } from "./settings/document.js";
 import { mountCodingSettings } from "./settings/mcp.js";
 
 /**
  * What the workbench hands Coding's bundle when it mounts a root: the shell's ports and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope"> {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope" | "mount"> {
   readonly root: Element;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
@@ -37,12 +38,13 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
  * plugins such as Git render strictly in their own isolated frames (`C-10`). Built with esbuild into `dist/workbench-bundle.js`.
  */
 export function codingWorkbench(host: CodingWorkbenchHost): void {
-  const codingRoot = (host.root.matches("[data-coding-workbench]") ? host.root : host.root.querySelector("[data-coding-workbench]")) as HTMLElement | null;
-  if (!codingRoot) {
-    const settings = (host.root.matches("[data-coding-settings]") ? host.root : host.root.querySelector("[data-coding-settings]")) as HTMLElement | null;
-    if (settings) mountCodingSettings(host, settings);
+  if (host.mount?.target_slot_id === "workbench.settings") {
+    host.root.innerHTML = renderCodingSettings(host.view.initial);
+    mountCodingSettings(host, host.root.querySelector<HTMLElement>("[data-coding-settings]")!);
     return;
   }
+  const codingRoot = (host.root.matches("[data-coding-workbench]") ? host.root : host.root.querySelector("[data-coding-workbench]")) as HTMLElement | null;
+  if (!codingRoot) return;
   if (host.view.task) { mountCodingSubtask(host); return; }
   const { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm } = host;
   // What every client mounted here gets besides its own ports.

@@ -2,7 +2,7 @@ import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderSettingsOverview, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { childFrameAssets, childFrameAssetsConsumer } from "./frame-assets.js";
@@ -79,9 +79,15 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   // page scripts run, so they find it and make no regions here.
   window.molisAnnounce = (text, options) => { if (text) send({ type: "announce", text: String(text), ...(options?.urgent ? { urgent: true } : {}) }); };
   const settingsSlot = config.mount?.target_slot_id === "workbench.settings";
+  if (config.text.owner !== config.pluginId) throw new Error("View text owner does not match");
+  frameLanguage(config.text);
   if (config.static) {
     const ownRoots = config.mount ? [...document.querySelectorAll<HTMLElement>("[data-ui-client-root]")] : [];
     const root = ownRoots[0] ?? document.querySelector<HTMLElement>("[data-work-surface]") ?? document.body;
+    if (settingsSlot && config.initial?.settings) {
+      root.classList.add("settings-document");
+      root.innerHTML = renderSettingsOverview(config.initial.settings);
+    }
     root.hidden = false;
     const ui = globalThis.molisFrameUi(), scope = ui.mountPluginClient(document.body);
     if (!scope) throw new Error("Cannot mount plugin document");
@@ -111,11 +117,9 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     send({ type: "ready" });
     return;
   }
-  if (config.text.owner !== config.pluginId) throw new Error("View text owner does not match");
   const showStageWords = ({ title, description }: FrameStageWords) => {
     root.style.setProperty("--stage-title", title); root.style.setProperty("--stage-desc", description);
   };
-  frameLanguage(config.text);
   globalThis.fetch = fetchThroughPort;
   const syncStorage = bindStorage(port, config);
   const call = createUiRequest({ fetch: fetchThroughPort, origin: config.origin, token: () => "", newKey: () => crypto.randomUUID(), readText: uiText.text }, UI_HOST_CLIENT_CODES);

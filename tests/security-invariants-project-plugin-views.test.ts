@@ -8,7 +8,7 @@ import { codeBundle, packageAuthor, packageManifest, PACKAGE_ACTIONS, PACKAGE_PL
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { UiHost, projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { installedPageSelection } from "../apps/local-host/dist/plugin-page-authority.js";
-import { runtimeSideView } from "../apps/local-host/dist/project-plugin-stages.js";
+import { runtimePanelView } from "../apps/local-host/dist/project-plugin-stages.js";
 import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
@@ -146,17 +146,17 @@ test("S-47 a side-only view grants its own live contribution and loses it when t
   await f.host.inspectActions(person(project.project_id), project.reference);
   const { platform, install } = await partitionInstallation(f.host, project, plugin);
   const entry = { manifest };
-  assert.equal(runtimeSideView(platform, entry, "other"), undefined);
-  const side = runtimeSideView(platform, entry, "beside");
+  assert.equal(runtimePanelView(platform, entry, "side", "other"), undefined);
+  const side = runtimePanelView(platform, entry, "side", "beside");
   assert.ok(side);
   assert.deepEqual(side.mount, { contribution_id: contribution, surface: "capture", target_slot_id: "workbench.side" });
   const current = () => platform.runtime.get(install.install_id);
-  const selection = installedPageSelection(install, project.project_id, current, side.owner, { view_id: "beside", surface: side.mount.surface });
+  const selection = installedPageSelection(install, project.project_id, current, side.owner, { view_id: "beside", surface: side.mount.surface, slot: "side" });
   assert.deepEqual([selection.view_id, selection.installation_generation], ["beside", install.installation_generation]);
   selection.assertCurrent();
   await platform.runtime.stop(install.install_id);
   assert.throws(() => selection.assertCurrent(), { code: "actions.forbidden" });
-  assert.equal(runtimeSideView(platform, entry, "beside"), undefined);
+  assert.equal(runtimePanelView(platform, entry, "side", "beside"), undefined);
 });
 
 test("S-47 side documents use the resolved partition view and frame, including a plugin absent from the build", t => {

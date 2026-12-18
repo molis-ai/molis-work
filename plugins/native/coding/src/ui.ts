@@ -1,20 +1,18 @@
 import { CODING_PLUGIN_ID } from "./contract.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitleFor } from "./session-title.js";
-import { CODING_SETTINGS_STYLES } from "./settings-styles.js";
 import { codingUsageSummary } from "./usage.js";
 import { sessionAsk, sessionLabel, CODING_SESSION_MARKS } from "./session-marks.js";
 import type {
-  SettingsPageModel,
+  UiPageContribution,
   UiContribution,
   UiContributionDeclaration,
   UiRenderRequest,
 } from "@molis-ai/molis-work-contracts/platform/ui";
-import { icon, renderButton, renderComposer, renderDirectoryHeading, renderDirectoryPanel, renderMenu, renderMenuItem, renderSettingRow, renderSettingsSection, renderSidebar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderButton, renderComposer, renderDirectoryHeading, renderDirectoryPanel, renderMenu, renderMenuItem, renderSettingsSection, renderSidebar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingComposerLabels, codingIntentOptions } from "./composer-labels.js";
 import type { AgentRunUsage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { CodingIdentityView } from "./identity.js";
-import { CODING_ROLE_IDS, codingAgentManifest } from "./roles.js";
 import {
   filterSessions,
   groupByGoal,
@@ -39,15 +37,6 @@ const FACE_WORD = {
   goals: "coding.face.goals",
   artifacts: "coding.face.artifacts",
   files: "coding.face.files",
-} as const;
-const ROLE_WORD = {
-  reader: "coding.role.reader",
-  planner: "coding.role.planner",
-  reviewer: "coding.role.reviewer",
-  writer: "coding.role.writer",
-  builder: "coding.role.builder",
-  coordinator: "coding.role.coordinator",
-  writers: "coding.role.writers",
 } as const;
 export const CODING_DIRECTORY_FACES = [
   { face: "sessions", label: FACE_WORD.sessions, icon: "message" },
@@ -470,18 +459,6 @@ function toolLabel(page: CodingToolAvailability["page"], _p: CodingUiPrimitives)
   return uiText.text("coding.tool.canvas");
 }
 
-export interface CodingSettingsModel {
-  /** Roles this build offers, from the Agent Manifest. */
-  readonly roles: ReadonlyArray<{ role_id: string; name: string; execution: string }>;
-  /** Runtimes the Host registered, with whether each can run a writing role. */
-  readonly runtimes: ReadonlyArray<{ runtime_id: string; display_name: string; can_write: boolean; can_command?: boolean; methods?: string }>;
-  readonly project_href?: string | null;
-  readonly project_name?: string;
-  readonly projects?: ReadonlyArray<{ project_id: string; name: string }>;
-  readonly mcp_connections?: ReadonlyArray<{ connection_id: string; display_name: string; mcp_endpoint?: string }>;
-  readonly primitives: Pick<CodingUiPrimitives, "escape" | "text">;
-}
-
 export const codingSettingsDescriptor: UiContributionDeclaration = {
   contribution_id: CODING_SETTINGS_UI_CONTRIBUTION_ID,
   kind: "settings-page",
@@ -492,102 +469,7 @@ export const codingSettingsDescriptor: UiContributionDeclaration = {
   slots: [],
 };
 
-/**
- * Coding's own settings.
- *
- * It states what this build can actually do rather than offering switches that
- * do nothing: which roles exist, and which Runtimes can carry a role that
- * writes. Model and credential settings belong to the Host and are linked, not
- * duplicated here.
- */
-export function renderCodingSettings(model: CodingSettingsModel): string {
-  const { primitives: p } = model;
-  // POLISH-29/30: the same layout as every settings page: a title outside, one card of rows under it, one thing per row.
-  const roles = model.roles.map((role) => {
-    const id = CODING_ROLE_IDS.find(id => id === role.role_id);
-    return renderSettingRow({
-      name: id ? uiText.text(ROLE_WORD[id]) : role.name,
-      hint: role.role_id === "writers" ? uiText.text("coding.settings.role.writers") : role.role_id === "coordinator" ? uiText.text("coding.settings.role.coordinator") : executionLabel(role.execution, p),
-    });
-  }).join("");
-  const runtimes = model.runtimes.length === 0
-    ? `<p class="mw-settings-section__note">${p.escape(uiText.text("coding.settings.no-runtimes"))}</p>`
-    : model.runtimes.map((runtime) => renderSettingRow({
-      name: runtime.display_name,
-      // Two sentences, both too long for the control's place: what it may do, then how it reads skills.
-      hint: `${runtime.can_write ? runtime.can_command ? uiText.text("coding.settings.runtime.write-command") : uiText.text("coding.settings.runtime.write") : uiText.text("coding.settings.runtime.read-only")} ${runtime.methods === "partial" ? uiText.text("coding.settings.runtime.methods-partial") : runtime.methods === "supported" ? uiText.text("coding.settings.runtime.methods-supported") : uiText.text("coding.settings.runtime.methods-none")}`,
-    })).join("");
-  return `<section class="settings-document coding-settings" data-coding-settings>
-    <style>${CODING_SETTINGS_STYLES}</style>
-    <header class="settings-heading"><div class="settings-heading-title"><h1>${p.escape("Coding")}</h1></div>
-      <p>${p.escape(uiText.text("coding.settings.lede"))}</p>
-    </header>
-    ${renderSettingsSection({ title: uiText.text("coding.settings.roles"), body: roles, attrs: { "aria-label": uiText.text("coding.attach.character") } })}
-    ${renderSettingsSection({ title: uiText.text("coding.settings.runtimes"), body: runtimes, attrs: { "aria-label": uiText.text("coding.settings.runtimes") } })}
-    ${model.project_href ? `<div data-coding-mcp-settings data-prefix="${p.escape(model.project_href)}">
-      ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.title"), attrs: { "aria-label": uiText.text("coding.settings.mcp.title") }, body: `${renderSettingRow({
-        name: uiText.text("coding.settings.project-line", { name: model.project_name ?? uiText.text("coding.settings.current-project") }), nameAttrs: { "data-coding-project-line": true },
-        hint: uiText.text("coding.settings.mcp.note"),
-        control: `<a class="mw-btn mw-btn--secondary" href="/settings/${CODING_PLUGIN_ID}">${p.escape(uiText.text("coding.settings.switch-project"))}</a>`,
-      })}<div class="mw-settings-section__block" data-mcp-servers></div>` })}
-      ${renderSettingsSection({ title: uiText.text("coding.settings.mcp.add"), titleAttrs: { "data-mcp-form-title": true }, body: `<form data-mcp-config class="mw-settings-section__block coding-mcp-fields">
-          <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.name"))}<input class="mw-input" name="label" required aria-label="${p.escape(uiText.text("coding.settings.mcp.name-label"))}"></label>
-          <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.transport"))}<select class="mw-select" name="transport" aria-label="${p.escape(uiText.text("coding.settings.mcp.transport-label"))}"><option value="http">${p.escape(uiText.text("coding.settings.mcp.transport.http"))}</option><option value="stdio">${p.escape(uiText.text("coding.settings.mcp.transport.stdio"))}</option></select></label>
-          <div data-mcp-stdio class="coding-mcp-fields">
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.granted-workspace"))}<select class="mw-select" name="workspace" aria-label="${p.escape(uiText.text("coding.settings.mcp.workspace-label"))}"></select></label>
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.executable"))}<input class="mw-input" name="executable" aria-label="${p.escape(uiText.text("coding.settings.mcp.executable-label"))}"></label>
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.argv"))}<textarea class="mw-textarea" name="argv" aria-label="${p.escape(uiText.text("coding.settings.mcp.argv-label"))}">[]</textarea></label>
-            <p>${p.escape(uiText.text("coding.settings.mcp.stdio-note"))}</p>
-          </div>
-          <div data-mcp-http class="coding-mcp-fields" hidden>
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.endpoint"))}<input class="mw-input" name="endpoint" aria-label="${p.escape(uiText.text("coding.settings.mcp.endpoint-label"))}" placeholder="https://example.com/mcp"></label>
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.auth"))}<select class="mw-select" name="auth" aria-label="${p.escape(uiText.text("coding.settings.mcp.auth-label"))}"><option value="none">${p.escape(uiText.text("coding.settings.mcp.auth.none"))}</option><option value="connection">${p.escape(uiText.text("coding.settings.mcp.auth.connection"))}</option><option value="keep-existing">${p.escape(uiText.text("coding.settings.mcp.auth.keep"))}</option></select></label>
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.account"))}<select class="mw-select" name="auth_connection_id" aria-label="${p.escape(uiText.text("coding.settings.mcp.account-label"))}"><option value="">${p.escape(uiText.text("coding.settings.mcp.choose-connection"))}</option>${(model.mcp_connections ?? []).map(connection => `<option value="${p.escape(connection.connection_id)}"${connection.mcp_endpoint ? ` data-mcp-endpoint="${p.escape(connection.mcp_endpoint)}"` : ""}>${p.escape(connection.display_name)}</option>`).join("")}</select></label><p>${p.escape(uiText.text("coding.settings.mcp.http-note"))}</p><a href="/settings/connections">${p.escape(uiText.text("coding.settings.mcp.connections"))}</a>
-          </div>
-          <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.timeout"))}<input class="mw-input" type="number" name="timeout" value="30000" min="1000" max="600000" aria-label="${p.escape(uiText.text("coding.settings.mcp.timeout-label"))}"></label>
-          <label class="mw-check-row"><input class="mw-check" type="checkbox" name="enabled" checked>${p.escape(uiText.text("coding.settings.mcp.enabled"))}</label>
-          <div>${renderButton({label:uiText.text("coding.settings.mcp.save"),type:"submit"})} ${renderButton({label:uiText.text("coding.settings.mcp.reset"),variant:"ghost",attrs:{"data-mcp-reset":""}})}</div>
-        </form><p class="mw-settings-section__note" role="status" data-mcp-status>${p.escape(uiText.text("coding.settings.mcp.loading"))}</p>` })}
-    </div>` : renderSettingsSection({ title: uiText.text("coding.settings.mcp.title"), attrs: { "aria-label": uiText.text("coding.settings.mcp.title") }, body: `<p class="mw-settings-section__note">${p.escape(uiText.text("coding.settings.choose-project"))}</p>${(model.projects ?? []).map(project => renderSettingRow({
-      name: project.name,
-      control: `<a class="mw-btn mw-btn--ghost" href="/settings/${CODING_PLUGIN_ID}?project=${encodeURIComponent(project.project_id)}" aria-label="${p.escape(project.name)}">${icon("chevron-right")}</a>`,
-    })).join("")}` })}
-  </section>`;
-}
-
-function executionLabel(execution: string, _p: Pick<CodingUiPrimitives, "text">): string {
-  if (execution === "read-only") return uiText.text("coding.settings.execution.read-only");
-  if (execution === "text-edit") return uiText.text("coding.settings.execution.text-edit");
-  return uiText.text("coding.settings.execution.command");
-}
-
-
-/**
- * The page is drawn from the platform's settings context alone (its view declares no `settings_data`): the roles are this plugin's own, from its Agent Manifest, and the runtimes, projects and the project the page was opened from are the Host's.
- */
-export function codingSettingsModel({ context, data, primitives }: SettingsPageModel): CodingSettingsModel {
-  const rawConnections = data && typeof data === "object" && "mcp_connections" in data && Array.isArray((data as { mcp_connections?: unknown }).mcp_connections)
-    ? (data as { mcp_connections: Array<{ connection_id: string; display_name: string; mcp_endpoint?: string }> }).mcp_connections
-    : undefined;
-  return {
-    roles: codingAgentManifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only" })),
-    runtimes: context.runtimes.map(runtime => ({ ...runtime,
-      can_write: runtime.capabilities["text-edit"] !== "unsupported",
-      can_command: runtime.capabilities.command !== "unsupported",
-      methods: runtime.capabilities.skills,
-    })),
-    projects: context.projects.map(project => ({ project_id: project.project_id, name: project.name })),
-    project_name: context.project?.name,
-    project_href: context.project?.href ?? null,
-    ...(rawConnections ? { mcp_connections: rawConnections } : {}),
-    primitives,
-  };
-}
-
-export const codingSettingsContribution: UiContribution<SettingsPageModel> = {
-  descriptor: codingSettingsDescriptor,
-  render: (request) => renderCodingSettings(codingSettingsModel(request.model)),
-};
+export const codingSettingsContribution: UiPageContribution = { descriptor: codingSettingsDescriptor };
 
 export interface CodingPendingReview {
   review_id: string;

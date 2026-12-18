@@ -1,6 +1,8 @@
 import type { AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
-import { t, type MwSubtaskConversationLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/platform/ui";
+import { renderInteractionQuestion, t, type MwSubtaskConversationLabels } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingComposerLabels } from "../composer-labels.js";
 import { hostRequest } from "./main/request.js";
 import type { CodingWorkbenchHost } from "./workbench.js";
@@ -23,7 +25,10 @@ export function mountCodingSubtask(host: CodingWorkbenchHost): void {
   const root = host.root as HTMLElement;
   const content = root.ownerDocument.createElement("div"); content.style.height = "100%";
   root.replaceChildren(content); root.style.cssText = "height:100%;min-height:0";
-  const questions = createSubtaskQuestions({ drafts: host.drafts, interaction: host.interaction, text: say });
+  const questions = createSubtaskQuestions({
+    drafts: host.drafts, interaction: host.interaction, text: say,
+    render: (question: AgentPendingQuestion & { view?: InteractionQuestionView }) => question.view && renderInteractionQuestion(question.view),
+  });
   const present = (target: string, conversation: AgentSubagentConversation) => ({
     conversation, parent: { target: "", title: say("parent") },
     get details() { return [...questions.remember(target, JSON.stringify(conversation.child.child_run), conversation.questions), ...(conversation.approvals.length ? [{ id: "approvals:" + JSON.stringify(conversation.approvals), title: say("approvals"), content: { text: "" }, expanded: true }] : [])]; },

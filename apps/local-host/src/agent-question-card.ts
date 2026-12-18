@@ -5,10 +5,9 @@ import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "./web-locale.js";
 
 /**
- * An Agent's waiting question as the person sees it, wherever a run is shown (specs/ai-interaction-experience A1, A2): the
- * Host draws it with the design system's shared question card, so a surface (the Assistant's island, Coding's page) only
- * binds it with the shared client and never builds the form itself. Fields are named the way the plugin SDK's
- * `questionAnswer` reads them back: `q<n>`, `t<n>`, `n<n>`, `d<n>`, `w<n>`, `r<n>` for question `n` of a questionnaire by its
+ * The Host prepares the localized question fields for a waiting Agent (specs/ai-interaction-experience A1, A2).
+ * The Assistant uses the shared renderer here. Plugin pages render the same view in their own frames with the SDK.
+ * The SDK's `questionAnswer` reads `q<n>`, `t<n>`, `n<n>`, `d<n>`, `w<n>`, `r<n>` for question `n` of a questionnaire by its
  * type, `pick` and `text` otherwise.
  *
  * A question is a questionnaire, a short set of options, or a question answered in words. A questionnaire's questions are

@@ -102,6 +102,14 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 **Refresh advisories.** The SDK’s `manifestAdvisories` inspects the JSON as authored, including topics skipped by the runtime reader. Author validation, packing and Studio builds can report the same field-level notes. Package code is inspected as text when available. These notes are informational throughout development, preview and installation. [Manifest blocks and refresh](../../skills/molis-plugin-dev/elements.md)
 
 <a id="workbench-directory"></a>
+## 问题卡、操作卡和下一步
+
+子任务会话调用 `createSubtaskQuestions` 时，在浏览器端提供 `render(question)`。把原问题和 `services.interaction.question(question)` 生成的 `view` 一起交给 `remember`，挂载时用 `renderInteractionQuestion(question.view)` 绘制。草稿与提交仍绑定到原任务、运行轮次和问题版本。
+
+在 `ui.style_features` 中声明 `interaction`。插件动作需要补充信息时返回 `InteractionRequestResult`。页面路由给 `interaction.view` 加上本次请求语言的字段说明。浏览器用 `@molis-ai/molis-work-plugin-sdk/ui` 的 `renderInteractionQuestion(view)` 绘制，再用 `host.interaction(card, { onSubmit })` 绑定并读取答案。保留 `interaction_id`，拒绝后的 `details.errors` 按字段显示。替换或关闭卡片时销毁原绑定。
+
+插件自己管理一轮工作时，`services.interaction.question(question)`、`.card(actionCardView(card))` 和 `.nextSteps(input)` 只根据调用方给的值准备展示数据。三者都不读写记录，也不授权执行。把结果随页面数据传到框里。操作卡用 `renderInteractionOperation(view)`。下一步在有条目时用 `renderInteractionNextSteps(row.steps, row.label, { max: row.steps.length })`。每个操作仍需通过原动作校验权限和版本。参考 [Form 追问](../../plugins/native/form/src/browser/draft.ts) 和 [Coding 轮次](../../plugins/native/coding/src/interaction-data.ts)。
+
 ## 主页面和可选目录
 
 先关掉目录，确认人能在主页面找到内容、打开对象、继续工作。画布、编辑器和列表各用适合自己的布局。列表按需选用 SDK 的 [`renderListDetailStage`、`renderSelectionBar`](../../packages/plugin-sdk/src/ui/list-stage.ts) 和 [`renderDirectoryRow`](../../packages/plugin-sdk/src/ui/directory.ts)。`focus` 和 `split` 是容器的 `mode` 参数。无需声明布局、固定返回键或为切换器预留右上角。

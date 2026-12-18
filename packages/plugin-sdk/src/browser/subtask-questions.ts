@@ -6,7 +6,7 @@ import { questionAnswer } from "../question-answers.js";
 import type { SubtaskConversationOptions } from "./subtask-contract.js";
 import { subtaskDraft } from "./subtask-draft.js";
 
-type DrawnQuestion = AgentPendingQuestion & { html?: string; unsaved?: InteractionValues };
+type DrawnQuestion = AgentPendingQuestion & { unsaved?: InteractionValues };
 interface SavedDraft {
   target: string;
   binding: string;
@@ -19,6 +19,7 @@ interface SavedDraft {
 /** The owner's original question renderer and interaction client inside the existing detail. No question is rebuilt from prose. */
 export function createSubtaskQuestions(ports: {
   drafts: UiPageDrafts;
+  render(question: AgentPendingQuestion): string | undefined;
   interaction(root: HTMLElement, host: InteractionClientHost): InteractionClient;
   /** A product with an existing question draft owner supplies it here. Otherwise use the page's draft store. */
   draft?(target: string, binding: string, question: AgentPendingQuestion): (ComposerDraftAdapter & { flush(): Promise<unknown> }) | undefined;
@@ -43,11 +44,13 @@ export function createSubtaskQuestions(ports: {
   };
   const mount: NonNullable<SubtaskConversationOptions["mountDetail"]> = (root, view, detail, submit) => {
     let question = find(view.target, view.binding, detail.id);
-    if (!question?.html) return;
+    if (!question) return;
     let release: (() => void) | undefined;
     const bind = (item: DrawnQuestion) => {
       release?.(); release = undefined;
-      root.innerHTML = item.html!;
+      const html = ports.render(item);
+      if (!html) return;
+      root.innerHTML = html;
       if (item.answerable === false || !item.pending_revision) {
         // A history entry has no live draft owner. Keep its original values
         // and reason, without binding the current run to an older question.
@@ -126,7 +129,7 @@ export function createSubtaskQuestions(ports: {
     bind(question);
     return { update(next, item) {
       const latest = find(next.target, next.binding, item.id);
-      if (!latest?.html) return;
+      if (!latest) return;
       // A draft echo is not a change of availability. Leave live controls alone.
       if (latest.unsaved !== question?.unsaved || latest.answerable !== question?.answerable || latest.unavailable_reason !== question?.unavailable_reason || latest.unavailable_code !== question?.unavailable_code) bind(latest);
       question = latest;

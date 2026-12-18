@@ -155,7 +155,7 @@ export interface PluginHostServices {
   readonly fixedVersions?: import("./plugin-fixed-versions.js").PluginFixedVersionsClient;
   readonly ui: PluginUiClient;
   /**
-   * The platform's question card, action card and next-step row as html, in the call's language (PG-062): what a plugin that runs
+   * The platform's question card, action card and next-step row as data, in the call's language (PG-062): what a plugin that runs
    * an Agent's round on its own page shows the way the Assistant does. The Host gives it to every activation; no permission.
    */
   readonly interaction?: import("./plugin-interaction.js").PluginInteractionClient;

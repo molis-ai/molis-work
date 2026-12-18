@@ -1003,12 +1003,6 @@ export interface UiFailureView {
 /** The shared request helper installed once per page. */
 export type UiRequest = UiRequestCall & UiFailureView;
 
-/**
- * One step beside a composer: a view of an existing record, never an execution by itself (§15.6). `waiting` marks a step
- * that waits on the person (an amber dot); `waitingLabel` is what a screen reader hears for it, in the caller's words.
- */
-export interface InteractionNextStep { id: string; label: string; source: string; primary?: boolean; busy?: boolean; disabled?: boolean; waiting?: boolean; waitingLabel?: string }
-
 export type ReceiptWords = {
   FACT: Record<AgentTurnSteer["state"], string>; QUESTION: Record<AgentInputQuestion["state"], string>;
   STEP: Record<AgentStepState, string>; MARK: Partial<Record<AgentStepState, string>>;

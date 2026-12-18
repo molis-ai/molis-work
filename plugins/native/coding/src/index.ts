@@ -8,7 +8,7 @@ export { codingRoundTally, type ChangeTally as CodingRoundTally } from "./round-
 export { codingResultDocumentHandler } from "./results-document.js";
 export { codingOutputReferences, codingOutputs } from "./outputs.js";
 export { codingFollowUps, CODING_NEXT_STEP, type CodingFollowUpRun } from "./next-steps.js";
-export { codingInteractionHtml } from "./interaction-html.js";
+export { codingInteractionData } from "./interaction-data.js";
 export { codingContinuation, codingRetryRequest } from "./continuation.js";
 export { roundRequest, roundTask, saveRound, withRound, type CodingRound, type CodingRunView } from "./rounds.js";
 export { createCodingCodePaint } from "./code-paint-client.js";

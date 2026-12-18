@@ -223,6 +223,35 @@ test("a consumer receives the complete fixed input set once every port resolves"
   assert.deepEqual(rig.graph.status(CODING), { status: "ready", ports: ["project"] });
 });
 
+test("STF-10 T-25 a consumer that took its inputs is told of with the plugins they came from, and one that failed or reads a chosen version is not", async () => {
+  let fail = false;
+  const projects = portPlugin({ id: PROJECTS, outputs: [{ port: "project", type: PROJECT_TYPE }] });
+  const coding = portPlugin({ id: CODING, inputs: [{ port: "project", type: PROJECT_TYPE }], onReady: () => { if (fail) throw new Error("not taken"); } });
+  const rig = harness([projects.definition, coding.definition]);
+  await rig.start();
+  const told: { plugin_id: string; sources: readonly { plugin_id: string; published_at: string }[] }[] = [];
+  const stop = rig.graph.observeDeliveries(delivery => { told.push(delivery); });
+  rig.graph.bind({ project_id: BOARD, target_plugin_id: CODING, target_port: "project", source_plugin_id: PROJECTS, source_port: "project", origin: "user", actor_id: "actor" });
+  const publish = async (version: number) => {
+    rig.graph.publish({ plugin_id: PROJECTS, port: "project", reference: rig.artifacts.put("artifact-project", version) });
+    rig.graph.evaluate(CODING);
+    await rig.graph.drain();
+  };
+  const before = new Date().toISOString();
+  await publish(1);
+  assert.deepEqual(told.map(one => [one.plugin_id, one.sources.map(source => source.plugin_id)]), [[CODING, [PROJECTS]]]);
+  assert.ok(told[0]!.sources[0]!.published_at >= before, "with when the source gave the value");
+  rig.graph.evaluate(CODING);
+  await rig.graph.drain();
+  assert.equal(told.length, 1, "inputs read again without a change moved nothing");
+  fail = true;
+  await publish(2);
+  assert.equal(told.length, 1, "a consumer that failed did not take it");
+  fail = false; stop();
+  await publish(3);
+  assert.equal(told.length, 1, "nobody is told after leaving");
+});
+
 test("an incomplete input set is never delivered", async () => {
   const deliveries: PluginUpstreamReadyInputs[] = [];
   const projects = portPlugin({ id: PROJECTS, outputs: [{ port: "project", type: PROJECT_TYPE }] });

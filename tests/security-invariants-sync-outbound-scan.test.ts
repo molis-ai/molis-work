@@ -94,5 +94,13 @@ test('G5 S-sync-outbound-no-secrets a published version, its record and its refe
   for (const carried of [publication.version.asset_uuid, targets[0]!.reference_id!, 'Published words']) {
     assert.ok(uploaded.includes(carried), `the round uploaded ${carried}`);
   }
+  // The personal space's record of where the version went is in the round under its own key, beside the project's reference.
+  const keys = wire.filter(request => new URL(request.url).pathname === '/v1/changes' && request.body).flatMap(request => {
+    const body = JSON.parse(request.body) as { mutation?: { key: string }; changes?: { mutation: { key: string } }[] };
+    return (body.changes ?? [body]).map(change => JSON.parse(change.mutation!.key) as string[]);
+  });
+  assert.ok(keys.some(([partition, journal, role, id]) => partition === PERSONAL_SPACE_PROJECT_ID && journal === 'publishing' && role === 'target'
+    && id!.startsWith(`${source.project().project_id} `)), 'the round uploaded the personal space\'s publish record');
+  assert.ok(wire.some(request => request.headers.includes(token)), 'the token is live: it signs the requests');
   assertNothingOfThisMachine(wire, token, [source.home, personal.storage_key, source.project().database_path, tmpdir()]);
 });

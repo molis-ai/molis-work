@@ -19,6 +19,8 @@ import type { PluginDefinition as m_always_on_PluginDefinition, PluginManifest }
 import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationRefusal } from "./fixtures/declaration-manifest.js";
+// The ordinary built-in plugins. The Host's catalog also ships the official connector drivers, which decision D3 (specs/plugin-specials-demotion
+// P6) places in the Home software layer with `runtime: { scope: "home" }`; G2 is about ordinary plugins.
 import { PLATFORM_PLUGIN_REGISTRATIONS as SHIPPED_PLUGINS } from "../apps/local-host/dist/plugin-registry.generated.js";
 import m_plugin_availability_assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";

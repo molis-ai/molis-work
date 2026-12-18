@@ -155,10 +155,11 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   const { installIdentity } = await import("@molis-ai/molis-work-plugin-runtime");
   const { execFileSync } = await import("node:child_process");
   const dormantIds: string[] = [];
-  const withFew = await overviewCounts();
+  // A published version (batch 111) is in place before either overview reading, so the two differ only by the sleeping projects.
   const publishAgain = await publishedDocument(home, openMolisWorkProjectCatalog);
   await publishAgain();
   const publishedWithFew = await measure(publishAgain);
+  const withFew = await overviewCounts();
   // Seed the real owner databases while the projects sleep. Bringing up 19 workbenches just to
   // arrange the sample dominated this test on Linux runners.
   await home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: home.home }, async (catalog: MolisWorkProjectCatalog) => {
@@ -181,13 +182,15 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   assert.equal(withMany.projectPluginReads, 0, "and read no project's plugin list");
   assert.equal(home.host.projects().length, open, "reading the overview opens no sleeping project");
   assert.equal(existingPartitionPluginHost(home.home)?.assembly.instances().length ?? 0, instances, "and starts no plugin instance in one");
+  const children = () => execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8" }).split("\n")
+    .map(line => line.trim().split(/\s+/u)).filter(([, parent, command]) => parent === String(process.pid) && !/(?:^|\/)ps$/u.test(command)).map(([pid]) => pid).sort();
   // Publishing a version (batch 111) reaches the personal space and the project it is sent to: the sleeping ones cost it nothing.
+  const beforePublishing = children();
   const publishedWithMany = await measure(publishAgain);
   assert.equal(publishedWithMany.sqliteOpens, publishedWithFew.sqliteOpens, "publishing opens as many databases with 20 projects as with one");
   assert.equal(home.host.projects().length, open, "publishing opens no sleeping project");
   assert.equal(service.assembly.instances().length, instances, "and starts no plugin instance in one");
-  const children = () => execFileSync("ps", ["-axo", "pid=,ppid=,comm="], { encoding: "utf8" }).split("\n")
-    .map(line => line.trim().split(/\s+/u)).filter(([, parent, command]) => parent === String(process.pid) && !/(?:^|\/)ps$/u.test(command)).map(([pid]) => pid).sort();
+  assert.deepEqual(children(), beforePublishing, "or any process");
   const initialChildren = children(), install = installIdentity(todoManifest);
   for (const dirty of [1, dormantIds.length]) {
     for (const id of dormantIds.slice(0, dirty)) service.services!.overview.markDirty(id, install);

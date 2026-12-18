@@ -16,8 +16,8 @@ import { pluginNameWords, pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTex
 import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
-import { buildRegistration, shippedPartByManifestId, type ProjectRuntimeDeclaration } from "./plugin-registry.js";
-import { preinstalledPackage } from "./preinstalled-packages.js";
+import { buildRegistration, shippedPartByManifestId } from "./plugin-registry.js";
+import { preinstalledLocalePacks } from "./preinstalled-packages.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
 import { registeredPackageDirectory, registeredPluginLocaleFiles } from "./registered-plugin-files.js";
 
@@ -127,25 +127,16 @@ export function hasHostUiText(): boolean {
 
 /**
  * Only the build's own declaration has this source (`buildRegistration`): a preinstalled plugin's words come from its package, a platform
- * part's from its own package's files. A Manifest that merely claims the same id is not it.
+ * part's from its own package's files. A Manifest that merely claims the same id is not it. Each language is read when first used.
  */
 export function registeredBuiltinText(manifest: PluginManifest): PluginLocaleReader | null {
   if (registeredWords.has(manifest)) return registeredWords.get(manifest)!;
   const entry = buildRegistration(manifest);
   const surface = entry ? undefined : HOST_SURFACE_REGISTRATIONS.find(item => item.manifest === manifest);
   if (!entry && !surface) return null;
-  const reader = entry ? preinstalledWords(entry) : pluginLocaleReader(manifest, registeredPluginLocaleFiles(surface!.package_name, manifest));
+  const reader = entry ? preinstalledLocalePacks(entry) : pluginLocaleReader(manifest, registeredPluginLocaleFiles(surface!.package_name, manifest));
   registeredWords.set(manifest, reader);
   return reader;
-}
-
-/** A damaged preinstalled package fails alone: its plugin does not start, and its words fall back to its Manifest's own. */
-function preinstalledWords(entry: ProjectRuntimeDeclaration): PluginLocaleReader | null {
-  try { return preinstalledPackage(entry).localePacks ?? null; }
-  catch (error) {
-    hostLog.warn("plugins", "preinstalled_words_unreadable", error, { plugin_id: entry.manifest.plugin_uuid });
-    return null;
-  }
 }
 
 function installedPackageLocaleReader(home: string, pluginId: string): PluginLocaleReader | null {

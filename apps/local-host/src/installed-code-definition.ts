@@ -30,7 +30,7 @@ import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
 import { nonBlockingStub, type NonBlockingStubOptions } from './extension-host/peer.js';
 import type { LocalAccessPolicy } from './extension-host/launch.js';
-import { preinstalledRelease, type PreinstalledDeclaration } from './preinstalled-packages.js';
+import { preinstalledBodies, preinstalledEntry, preinstalledIcons, preinstalledLocalePacks, type PreinstalledDeclaration } from './preinstalled-packages.js';
 import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
@@ -496,13 +496,8 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
  * preinstalled packages are installed like any other (129-6 ②), the Host's registry owns it, so it carries no package digest.
  */
 export function builtinCodeDefinition(entry: PreinstalledDeclaration, ports: CodeDefinitionPorts): PartitionCodeDefinition {
-  const release = preinstalledRelease(entry);
-  const definition = extensionCodeDefinition({
-    manifest: entry.manifest,
-    entry: join(release.directory, PLUGIN_PACKAGE_FILES.entry),
-    ...packageAgentBodies(release),
-  }, ports);
-  installedAssets.set(definition, { localePacks: release.packaged.localePacks, iconDataUris: release.packaged.iconDataUris });
+  const definition = extensionCodeDefinition({ manifest: entry.manifest, entry: preinstalledEntry(entry), ...preinstalledBodies(entry) }, ports);
+  installedAssets.set(definition, { localePacks: preinstalledLocalePacks(entry), iconDataUris: preinstalledIcons(entry) });
   return definition;
 }
 

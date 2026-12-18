@@ -123,7 +123,7 @@ AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和�
 
 ## 9. 端到端例子
 
-构建把每个随附插件打成标准插件包，放在 `dist/preinstalled-plugins/<plugin_uuid>/<包摘要>/`，目录形状与 Home 里存安装包相同；预装清单 `preinstalled.json` 列出每个包的 UUID、摘要和 Manifest。项目和个人空间都按这份清单与已确认的安装记录判断成员关系。声明个人范围的插件可以在单个分区关闭。每个分区中，服务和动作都由同一个运行实例提供。
+构建把每个随附插件打成标准插件包，用宿主自己的包检查核过后，按包摘要展开在 `dist/preinstalled-plugins/<plugin_uuid>/<包摘要>/`；预装清单 `preinstalled.json` 列出每个包的 UUID、摘要和 Manifest。运行时只读用到的那个文件。项目和个人空间都按这份清单与已确认的安装记录判断成员关系。声明个人范围的插件可以在单个分区关闭。每个分区中，服务和动作都由同一个运行实例提供。
 
 以 Gmail 新邮件进入 Feed 为例：
 

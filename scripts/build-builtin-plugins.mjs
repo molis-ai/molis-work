@@ -1,16 +1,16 @@
 // Build-time packer for the plugins the app preinstalls (129-6 ①, C-10): each plugin of every workspace plugin package becomes a
-// standard code package (`PLUGIN_PACKAGE_FILES`), the same format a person installs, checked by the Host's own package reader and kept
-// under `apps/local-host/dist/preinstalled-plugins/` in the Home store's layout (`<plugin_uuid>/<package_digest>/`, `PackageFolder`).
-// `preinstalled.json` lists them with their Manifests (`apps/local-host/src/preinstalled-packages.ts`). Every plugin's code is one
-// self-contained `index.mjs` that runs in the confined ExtensionHost like any installed package's.
+// standard code package (`PLUGIN_PACKAGE_FILES`), the same format a person installs, checked by the Host's own package reader and
+// unpacked under `apps/local-host/dist/preinstalled-plugins/<plugin_uuid>/<package_digest>/`. `preinstalled.json` lists them with their
+// Manifests (`apps/local-host/src/preinstalled-packages.ts`). Every plugin's code is one self-contained `index.mjs` that runs in the
+// confined ExtensionHost like any installed package's.
 import { build } from "esbuild";
 import { checkCatalogActionSchemas } from "@molis-ai/molis-work-kernel";
 import { codePackageFiles, manifestSvgIconPaths, promptBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginPackage, pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { existsSync } from "node:fs";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { WORKSPACE_PACKAGES } from "./workspace-packages.mjs";
 
@@ -40,10 +40,8 @@ const SAFE_REQUIRE_BANNER = `function require(id) {
 const hostModule = name => import(pathToFileURL(join(hostDist, name)).href);
 const { registeredPluginLocaleFiles } = await hostModule("registered-plugin-files.js");
 const { readKeptPackage } = await hostModule("plugin-package.js");
-const { PackageFolder, BUNDLE_FILE } = await hostModule("plugin-package-store.js");
 
 const hostPackage = JSON.parse(await readFile(join(root, "apps/local-host/package.json"), "utf8"));
-const folder = new PackageFolder(outRoot);
 const listed = [];
 const kept = new Map();
 let builtCount = 0;
@@ -145,14 +143,23 @@ async function writePackage(package_name, definition, code, readLocale, pkgDir, 
   const bundle = parsePluginPackage({ payload: { manifest, files: await packageFiles(package_name, manifest, definition, code, readLocale, pkgDir, workbench) } });
   const package_digest = pluginPackageDigest(bundle.payload);
   kept.set(uuid, package_digest);
-  // The Host's own reader: a package it would refuse to install fails the build here.
-  const pkg = readKeptPackage(bundle.payload);
-  if (existsSync(join(outRoot, uuid, package_digest, BUNDLE_FILE))) unchangedCount += 1;
+  // The Host's own reader: a package it would refuse to install fails the build here. It sanitizes the icons as an install does.
+  const { iconDataUris } = readKeptPackage(bundle.payload);
+  // A folder is named by its package's digest, so one already there holds these very files.
+  const directory = join(outRoot, uuid, package_digest);
+  if (existsSync(join(directory, PLUGIN_PACKAGE_FILES.manifest))) unchangedCount += 1;
   else {
-    folder.save(bundle, pkg);
+    const staging = `${directory}.partial`;
+    await rm(staging, { recursive: true, force: true });
+    for (const { path, content_base64 } of bundle.payload.files) {
+      await mkdir(dirname(join(staging, path)), { recursive: true });
+      await writeFile(join(staging, path), Buffer.from(content_base64, "base64"));
+    }
+    await rename(staging, directory);
     builtCount += 1;
   }
-  listed.push({ plugin_uuid: uuid, package_digest, manifest, checked_schemas: checkCatalogActionSchemas(manifest.actions ?? []) });
+  listed.push({ plugin_uuid: uuid, package_digest, manifest, checked_schemas: checkCatalogActionSchemas(manifest.actions ?? []),
+    ...(iconDataUris ? { icon_data_uris: iconDataUris } : {}) });
 }
 
 // Only the packages this build listed stay: an older release of a plugin, or a plugin no longer shipped, is removed.

@@ -58,18 +58,31 @@ function frozen<T>(value: T): T {
   return value;
 }
 
-/**
- * A folder of kept packages, one `<plugin_uuid>/<package_digest>/` per release holding the bundle and its extracted code: the Home's
- * `plugin-packages/`, and the application's preinstalled packages (`preinstalled-packages.ts`), which the build writes with this same code.
- * Every read checks the bundle against its UUID and digest and the extracted code against the bundle.
- */
-export class PackageFolder {
-  constructor(readonly root: string) {}
+/** One UUID owns a directory. Its installation row selects the approved bytes.
+ * The previous bytes stay readable until the replacement has finished or rolled back. */
+const pending = new Map<string, Promise<void>>();
+export class PluginPackageStore {
+  async withInstallation<T>(id: string, apply: () => Promise<T>): Promise<T> {
+    const key = JSON.stringify([this.home, id]);
+    const previous = pending.get(key);
+    let done!: () => void;
+    const next = new Promise<void>(resolve => { done = resolve; });
+    pending.set(key, next);
+    try { await previous; return await apply(); }
+    finally { done(); if (pending.get(key) === next) pending.delete(key); }
+  }
 
-  directory(id: string, digest: string): string {
+  private readonly home: string;
+  constructor(home: string) { this.home = resolveHomeDirectory(home); }
+
+  record(id: string): PluginInstanceRecord | null {
+    return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).get(id)) ?? null;
+  }
+
+  private directory(id: string, digest: string): string {
     if (!isPluginUuid(id) || !/^[0-9a-f]{64}$/u.test(digest)) throw pluginErrors.package_invalid('Invalid plugin UUID or package digest', { key: 'common.error.invalid' });
-    const owner = join(this.root, id), directory = join(owner, digest);
-    for (const path of [this.root, owner, directory]) {
+    const root = join(this.home, 'plugin-packages'), owner = join(root, id), directory = join(owner, digest);
+    for (const path of [root, owner, directory]) {
       const stat = lstatSync(path, { throwIfNoEntry: false });
       if (stat && !stat.isDirectory()) throw pluginErrors.package_invalid('Package storage path is not a directory', { key: 'common.error.invalid' });
     }
@@ -77,6 +90,7 @@ export class PackageFolder {
   }
 
   save(bundle: PluginPackageBundle, pkg: KeptPackage): InstalledRelease {
+    mkdirSync(this.home, { recursive: true, mode: 0o700 });
     const digest = pluginPackageDigest(bundle.payload), id = pkg.manifest.plugin_uuid, directory = this.directory(id, digest);
     const fresh = !lstatSync(directory, { throwIfNoEntry: false });
     try {
@@ -96,13 +110,13 @@ export class PackageFolder {
     rmSync(directory, { recursive: true, force: true });
   }
 
-  envelope(value: unknown, id: string, digest: string) {
+  private envelope(value: unknown, id: string, digest: string) {
     const bundle = parsePluginPackage(value);
     if (bundle.payload.manifest.plugin_uuid !== id || pluginPackageDigest(bundle.payload) !== digest) throw pluginErrors.package_invalid('Package identity or digest differs from the installation', { key: 'common.error.invalid' });
     return { bundle, pkg: readKeptPackage(bundle.payload) };
   }
 
-  read(id: string, digest: string, checkCode = true) {
+  private read(id: string, digest: string, checkCode = true) {
     const directory = this.directory(id, digest), file = join(directory, BUNDLE_FILE);
     let checked = checkedPackages.get(file), current: ReturnType<typeof identityOf>;
     try { current = identityOf(file, 'Cannot read the installed plugin package'); } catch (error) { checkedPackages.delete(file); throw error; }
@@ -136,51 +150,10 @@ export class PackageFolder {
     return { pkg, bundle, directory, publishedAt: stats.mtime.toISOString() };
   }
 
-  load(id: string, digest: string): InstalledRelease {
-    const { pkg, directory, publishedAt } = this.read(id, digest);
-    return packagedRelease(pkg, directory, publishedAt, digest);
-  }
-}
-
-/** One UUID owns a directory. Its installation row selects the approved bytes.
- * The previous bytes stay readable until the replacement has finished or rolled back. */
-const pending = new Map<string, Promise<void>>();
-export class PluginPackageStore {
-  async withInstallation<T>(id: string, apply: () => Promise<T>): Promise<T> {
-    const key = JSON.stringify([this.home, id]);
-    const previous = pending.get(key);
-    let done!: () => void;
-    const next = new Promise<void>(resolve => { done = resolve; });
-    pending.set(key, next);
-    try { await previous; return await apply(); }
-    finally { done(); if (pending.get(key) === next) pending.delete(key); }
-  }
-
-  private readonly home: string;
-  private readonly folder: PackageFolder;
-  constructor(home: string) {
-    this.home = resolveHomeDirectory(home);
-    this.folder = new PackageFolder(join(this.home, 'plugin-packages'));
-  }
-
-  record(id: string): PluginInstanceRecord | null {
-    return withReadOnlyHomePluginStore(this.home, db => pluginInstallRecords(db).get(id)) ?? null;
-  }
-
-  save(bundle: PluginPackageBundle, pkg: KeptPackage): InstalledRelease {
-    mkdirSync(this.home, { recursive: true, mode: 0o700 });
-    return this.folder.save(bundle, pkg);
-  }
-
-  discard(id: string, digest: string): void { this.folder.discard(id, digest); }
-
-  private envelope(value: unknown, id: string, digest: string) { return this.folder.envelope(value, id, digest); }
-
-  private read(id: string, digest: string, checkCode = true) { return this.folder.read(id, digest, checkCode); }
-
   load(id: string, digest = this.record(id)?.package_digest): InstalledRelease {
     if (!digest) throw pluginErrors.package_missing('Installed plugin package not found', { key: 'workbench.plugin-package.error.missing' });
-    return this.folder.load(id, digest);
+    const { pkg, directory, publishedAt } = this.read(id, digest);
+    return packagedRelease(pkg, directory, publishedAt, digest);
   }
 
   releasesOf(id: string): NonNullable<InstalledRelease['packaged']>[] {

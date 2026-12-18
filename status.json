@@ -1,6 +1,6 @@
 {
   "revision": "c73258847a817cb172fae7b45ff9523086ebb271",
-  "generatedAt": "2026-12-18T05:59:45Z",
+  "generatedAt": "2026-12-18T06:02:23Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6665,14 +6665,16 @@
         "3380",
         "3381",
         "3365",
-        "3393"
+        "3393",
+        "3397"
       ],
       "openPrs": [
-        "3393"
+        "3393",
+        "3397"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3393 codex/129-2-deliver-spark-view29。此前SDK 在隔离页面按授权展示引用与固定版本，Goals 与 Feed 按声明读取。其他插件主区和旧宿主路径仍在交付。",
+      "note": "开放 PR：#3393 codex/129-2-deliver-spark-view29、#3397 codex/129-2-deliver-inbox。此前SDK 在隔离页面按授权展示引用与固定版本，Goals 与 Feed 按声明读取。其他插件主区和旧宿主路径仍在交付。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

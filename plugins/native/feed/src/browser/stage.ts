@@ -222,10 +222,10 @@ export function feedStage(page: FeedPage) {
     if (list && window.molisReflow && !still()) window.molisReflow(list, change); else change();
     if (list) await settled(list);
   };
-  /** Undo brings the message back to Feed, where it was, and the keyboard back to it. */
+  /** Undo puts the message back where it was (in Feed, saved, made a Goal, waiting in the Inbox), and the keyboard back on it. */
   const unignore = async (itemId: string) => {
     try {
-      await page.api("/items/" + encodeURIComponent(itemId) + "/restore", "POST", { restore_target: "feed" });
+      await page.api("/items/" + encodeURIComponent(itemId) + "/undo-ignore", "POST", {});
       await page.refreshSubject("feed_item", itemId);
       const back = rowOf(itemId);
       if (back && shown(back)) { back.tabIndex = 0; back.focus({ preventScroll: true }); back.scrollIntoView({ block: "nearest" }); if (!still()) window.molisCraft?.land(back); }
@@ -233,14 +233,12 @@ export function feedStage(page: FeedPage) {
   };
   /**
    * 「忽略」 (UXP-09): it takes effect at once and is undone from the workbench's toast, with no confirmation first. Where the list
-   * leaves ignored messages out, the row steps out in place. Undo is offered where restoring gives back what was there: a message
-   * kept only in Feed. Restoring brings an ignored message back to Feed, so a saved one would not come back saved, nor an Inbox
-   * entry come back; for those the toast only says what happened, and the 「已忽略」 status filter still finds the message.
+   * leaves ignored messages out, the row steps out in place. Feed keeps where the message was, so undo gives back exactly that,
+   * whatever it was: kept in Feed, saved, made a Goal, or waiting in the Inbox.
    */
   const ignore = async (action: HTMLButtonElement) => {
     const itemId = action.dataset.feedItemId!, detail = action.closest<HTMLElement>("[data-feed-detail]");
     const title = action.dataset.feedItemTitle ?? "";
-    const undoable = detail?.querySelector("[data-destination-state]")?.getAttribute("data-destination-state") === "feed";
     const check = page.guard(); action.disabled = true;
     const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
     try { await page.api("/items/" + encodeURIComponent(itemId) + "/archive", "POST", {}); check(); }
@@ -251,7 +249,7 @@ export function feedStage(page: FeedPage) {
     // The list may have been drawn again while Feed answered: the row is the one on the page now.
     const status = quick === "saved" ? "saved" : value("status-filter", "active"), current = rowOf(itemId);
     if (current && shown(current) && !focusedItem && status !== "all" && status !== "archived") await stepOut(current);
-    host.showToast(uiText.text("feed.stage.ignored-title", { title }), undoable ? { undo: () => void unignore(itemId) } : undefined);
+    host.showToast(uiText.text("feed.stage.ignored-title", { title }), { undo: () => void unignore(itemId) });
     release();
     await page.refreshSubject("feed_item", itemId);
   };

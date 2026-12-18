@@ -104,8 +104,8 @@ export interface AgentContinuationStartRequest {
  */
 export type AgentContinuationStartAnswer =
   | { run: AgentRunRef }
-  | { refused: { code: string; note?: string } }
-  | { later: { code: string; note?: string } };
+  | { refused: { code: string } }
+  | { later: { code: string } };
 
 export type AgentContinuationStarter = (request: AgentContinuationStartRequest) => Promise<AgentContinuationStartAnswer>;
 

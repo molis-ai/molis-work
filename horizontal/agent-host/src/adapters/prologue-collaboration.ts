@@ -108,7 +108,7 @@ export function createCollaborationHost(checks: DispatchChecks, starts: Continua
 }
 
 /**
- * A reason the runtime records. The code is cut to the runtime's 64-character code (a longer one makes the whole answer unreadable to it,
- * \`HOST_FAILED\`); the note goes whole, and the runtime marks any shortening it does itself with "…".
+ * A reason the runtime records: the code, cut to the runtime's 64-character code (a longer one makes the whole answer unreadable to it,
+ * `HOST_FAILED`). It carries no words: whoever shows the held continuation reads the code in its own language.
  */
-const bounded = (reason: { code: string; note?: string }) => ({ code: reason.code.slice(0, 64), ...(reason.note ? { note: reason.note } : {}) });
+const bounded = (reason: { code: string }) => ({ code: reason.code.slice(0, 64) });

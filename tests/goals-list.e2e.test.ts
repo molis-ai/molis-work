@@ -170,8 +170,16 @@ test("91B-2 every view opens the same Goal page, names the way back, and returns
   await goals.waitFor(`document.activeElement.matches('.tree-node[data-select-goal="PLATFORM"]') && !${list}.inert`);
   assert.equal(await goals.evaluate<number>(`${list}.scrollTop`), top);
 
-  // The board names itself, and the Goal looked at last takes the keyboard on the way back.
+  // The board fills the pane and its toolbar spans the same width: one start and one end line for both.
   await view("kanban");
+  const edges = await goals.evaluate<number[]>(`(() => {
+    const bar = document.querySelector('[data-goal-stage-chrome]').getBoundingClientRect();
+    const columns = [...document.querySelectorAll('[data-kanban-column]')].map(column => column.getBoundingClientRect());
+    return [bar.left, columns[0].left, bar.right, columns.at(-1).right].map(Math.round);
+  })()`);
+  assert.equal(edges[0], edges[1], JSON.stringify(edges));
+  assert.equal(edges[2], edges[3], JSON.stringify(edges));
+  // The board names itself, and the Goal looked at last takes the keyboard on the way back.
   await goals.click('[data-kanban-card][data-goal-id="PLATFORM"]');
   await opened("PLATFORM");
   assert.equal(await back(), await word("goals.workbench-stage.board"));

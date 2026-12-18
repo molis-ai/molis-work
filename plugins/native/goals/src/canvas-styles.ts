@@ -235,7 +235,7 @@ export const GOAL_CANVAS_STYLES = `
     background: var(--paper);
     box-shadow: var(--surface-shadow);
   }
-  .goal-kanban-board { display: flex; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; flex: 1; min-height: 0; height: 100%; width: 100%; padding: calc(var(--control-h, 32px) + 20px) 12px 12px; }
+  .goal-kanban-board { display: flex; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; flex: 1; min-height: 0; height: 100%; width: 100%; padding: calc(var(--control-h, 32px) + 20px) var(--goal-axis, 20px) 12px; }
   .goal-kanban-column { flex: 1 1 0; width: auto; min-width: 0; height: 100%; display: flex; flex-direction: column; min-height: 0; overflow: hidden; position: relative; background: transparent; border: 0; border-radius: 0; }
   .goal-kanban-column > details { display: block; height: 100%; min-height: 0; overflow: hidden; }
   .goal-kanban-column > details > summary { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; padding: 0 0 8px; border-bottom: 1px solid var(--line); font-size: 13px; font-weight: 400; letter-spacing: -.011em; color: var(--ink); list-style: none; cursor: default; pointer-events: none; user-select: none; }
@@ -266,7 +266,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-kanban-card:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
   @container goal-board (max-width: 839px) {
     .goal-canvas-shell[data-board-view="kanban"] > [data-goal-kanban] { display: block; top: calc(var(--control-h, 32px) + 20px); height: auto; overflow-x: hidden; overflow-y: auto; background: var(--paper); min-width: 0; max-width: 100%; }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { flex-direction: column; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; max-width: 100%; flex: none; width: 100%; height: auto; min-height: 100%; margin: 0; padding: 4px 12px 24px; background: transparent; border: 0; border-radius: 0; overflow-x: hidden; }
+    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { flex-direction: column; align-items: stretch; gap: 8px; box-sizing: border-box; min-width: 0; max-width: 100%; flex: none; width: 100%; height: auto; min-height: 100%; margin: 0; padding: 4px var(--goal-axis, 20px) 24px; background: transparent; border: 0; border-radius: 0; overflow-x: hidden; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column { flex: none; width: auto; min-width: 0; max-width: 100%; height: auto; overflow: visible; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { max-width: 100%; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details { display: block; height: auto; overflow: visible; }
@@ -293,7 +293,7 @@ export const GOAL_CANVAS_STYLES = `
   }
   @container plugin-stage (max-width: 760px) {
     @container goal-board (max-width: 839px) {
-      .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { padding: 4px 8px 16px; }
+      .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-board { padding: 4px var(--goal-axis, 20px) 16px; }
       .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary, .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-card { height: 44px; min-height: 44px; }
     }
   }
@@ -331,9 +331,12 @@ export const GOAL_CANVAS_STYLES = `
   .goal-canvas-tools button:hover { background: var(--nav-hover); }
   .goal-canvas-tools output { min-width: 48px; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
   .goal-canvas-tools svg { width: 16px; height: 16px; }
-  /* One axis for the three views (91B-2): the toolbar and the list sit on the wide measure (1152px), centred, so switching views moves
-     neither the toolbar nor the list's left edge; 工作规则 and 帮助 keep to its right end. The canvas and the board fill the pane. */
+  /* One axis per view (91B-2): in the list and on the canvas the toolbar and the list sit on the wide measure (1152px), centred,
+     so switching between them moves neither; 工作规则 and 帮助 keep to its right end. The canvas fills the pane beneath. */
   :is(.goal-canvas-shell, .goal-collection-shell) { --goal-axis: max(20px, calc((100cqi - var(--measure-wide, 1152px)) / 2)); }
+  /* The board fills the pane (本人 12-18), so its toolbar does too: one start and end line for the toolbar and the columns, the
+     axis's 20px floor, which is also where the list and canvas sit on a pane narrower than the wide measure. */
+  .goal-canvas-shell[data-board-view="kanban"] { --goal-axis: 20px; }
   [data-goal-stage-chrome] { position: absolute; top: 16px; left: var(--goal-axis, 20px); right: var(--goal-axis, 20px); z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; width: auto; max-width: none; background: transparent; isolation: isolate; pointer-events: none; }
   [data-goal-stage-chrome] > * { pointer-events: auto; }
   [data-goal-stage-chrome] > .goal-work-planning-toggle:not(.goal-work-planning-toggle ~ .goal-work-planning-toggle) { margin-left: auto; }

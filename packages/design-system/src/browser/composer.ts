@@ -1,3 +1,4 @@
+import { composerComposition } from "../composer-composition.js";
 import type { ComposerHandle } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { renderComposer, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -6,7 +7,7 @@ import { composerDrafts, type ComposerDrafts } from "./composer-drafts.js";
 import { retainComposer } from "./composer-retained.js";
 import { composerMenus, type ComposerMenus } from "./composer-menus.js";
 import { composerSender, type ComposerSender } from "./composer-send.js";
-import { composerComposition, composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
+import { composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
 import { molisPicture } from "./picture.js";
 import { attached, composerBasics, composerState, itemKey, letGo, type Composer, type Item } from "./composer-state.js";
 import { firstScreen, paint, watchComposerWidth } from "./composer-view.js";

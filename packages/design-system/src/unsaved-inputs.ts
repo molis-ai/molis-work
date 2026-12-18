@@ -1,5 +1,7 @@
 /// <reference lib="dom" />
 
+import { firstComposition } from "./composer-composition.js";
+
 // The language script runs in the head. Later bundles (account, composer) need the
 // same record of edits made while they were downloading, scoped to this document.
 const typed = Symbol.for("molis-work:typed-inputs");
@@ -12,6 +14,7 @@ export function watchTypedInputs(): void {
   const fields = new WeakSet<EventTarget>();
   page[typed] = fields;
   page.addEventListener("input", event => { if (event.target) fields.add(event.target); }, true);
+  page.addEventListener("compositionend", firstComposition, true);
 }
 
 /** A value filled by a script alone (a loaded setting, a search echo) is not a typed edit. */

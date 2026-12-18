@@ -1,4 +1,4 @@
-import { compositionTail } from "../composer-rules.js";
+import type { compositionTail } from "../composer-rules.js";
 import type { composerMemory } from "./composer-storage.js";
 import type { ComposerFileFact, ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 
@@ -15,17 +15,6 @@ export type ComposerMount = (root: HTMLElement, options: ComposerOptions, memory
 /** A framed page can return file facts instead of the original File object. */
 export const replacesFile = (file: File, replacing: readonly ComposerFileFact[]) =>
   replacing.some(one => one === file || (one.name === file.name && one.size === file.size && one.type === file.type && one.lastModified === file.lastModified));
-
-/** A candidate can finish on the first screen and its Enter reach the full editor. */
-export function composerComposition(field: HTMLTextAreaElement, signal: AbortSignal, tail = compositionTail()) {
-  field.addEventListener("compositionstart", tail.reset, { signal });
-  field.addEventListener("compositionend", event => tail.ended(event.timeStamp), { signal });
-  field.addEventListener("blur", tail.reset, { signal });
-  field.addEventListener("beforeinput", event => {
-    if (!event.isComposing && tail.lineBreak(event)) { event.preventDefault(); event.stopImmediatePropagation(); }
-  }, { capture: true, signal });
-  return tail;
-}
 
 /** Clipboard and drop data are readable only during the event, even when the
  * shared program has not arrived. Text-only paste keeps its native undo. */

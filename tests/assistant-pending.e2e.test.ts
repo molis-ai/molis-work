@@ -265,10 +265,19 @@ test("CUI-18: an edit made before the chooser starts survives editor loading and
     await waitFor(`${field} && !window.molisComposer`);
     await evaluate(`${field}.focus()`);
     await command("Input.insertText", { text: a }, sessionId);
+    // Queue the WebKit events together so a slow script download cannot change their timestamps.
+    await evaluate(`(() => {
+      const f = ${field};
+      f.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      window.candidateReturn = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      window.candidateBreak = new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
+    })()`);
     await evaluate(`${field}.setSelectionRange(1, 4, "backward")`);
     await barrier.release(startup);
     const editor = await barrier.next();
     await waitFor(`window.molisComposer && !window.molisComposerProgram && !document.querySelector('${send}').disabled`);
+    assert.deepEqual(await evaluate(`(f => [f.dispatchEvent(window.candidateReturn), f.dispatchEvent(window.candidateBreak),
+      document.querySelector('${send}').disabled])(${field})`), [false, false, false], "confirming the candidate cannot queue a send or add a line");
     assert.deepEqual(await evaluate(`(f => [f.value, f === document.activeElement, f.selectionStart, f.selectionEnd, f.selectionDirection])(${field})`),
       [a, true, 1, 4, "backward"]);
     await browser.click(send);

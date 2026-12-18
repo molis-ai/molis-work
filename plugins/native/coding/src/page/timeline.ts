@@ -72,10 +72,10 @@ export interface TimelineRun {
   model_failure?: FailureFacts["model_failure"];
   step_board?: { terminal: boolean; nodes: Array<{ id?: string; parent_id?: string; state: string; skipped?: boolean; scope_removed?: boolean; unknown_outcome?: boolean }> };
   turns?: Array<{ kind: string; text: string; at?: string | null }>;
-  turn_changes?: TimelineTurnChanges[];
+  turn_changes?: readonly TimelineTurnChanges[];
   code_revision?: string | null;
   /** The after-write checks whose receipts the round holds, by the write's call id; absent when the reader did not look. */
-  write_checks?: TimelineWriteCheck[];
+  write_checks?: readonly TimelineWriteCheck[];
 }
 /** One write's after-write check as its receipt has it (CodingWriteCheck); a receipt that could not be read says so. */
 export interface TimelineWriteCheck {
@@ -90,7 +90,7 @@ export interface TimelineWriteCheck {
 export interface TimelineTurnChanges {
   turn: number;
   sequence: number;
-  files: Array<{ path: string; byte_length: number; digest: string; checkpoint_id: string }>;
+  files: ReadonlyArray<{ path: string; byte_length: number; digest: string; checkpoint_id: string }>;
 }
 
 /** The words and tables the timeline reads with. */
@@ -331,7 +331,7 @@ export function createCodingTimeline(
    * A finished write says what the person's check of it came to, from the check's receipt alone: the checker and its exit
    * code as they are (never "passed" or "failed"), or that no check ran. Nothing is said when the reader did not look.
    */
-  const checkOf = (item: TimelineActivity, checks?: TimelineWriteCheck[]) => {
+  const checkOf = (item: TimelineActivity, checks?: readonly TimelineWriteCheck[]) => {
     if (!checks || item.activity_kind !== "file-change" || item.state !== "completed") return "";
     const check = checks.find(entry => entry.call_id === item.call_id);
     if (!check) return uiText.text("coding.timeline.check.none");
@@ -347,7 +347,7 @@ export function createCodingTimeline(
     return all.length <= limit ? { text: all.join("\n"), hidden: 0 } : { text: all.slice(0, limit).join("\n"), hidden: all.length - limit };
   };
   /** A step's one line (operation, object, result) and what came back behind it: the refusal in words over the raw output. */
-  const drawRow = (item: TimelineActivity, ended: boolean, waiting: boolean, items: TimelineActivity[], checks?: TimelineWriteCheck[]) => {
+  const drawRow = (item: TimelineActivity, ended: boolean, waiting: boolean, items: TimelineActivity[], checks?: readonly TimelineWriteCheck[]) => {
     const kind = kindOf(item), result = outcome(item, ended, waiting, items);
     // Reasoning is prose, so its row previews the first line as text rather than as a code target.
     const first = item.name === "reasoning" ? (item.output ?? "").trim().split("\n")[0]!.slice(0, 140) : "";
@@ -392,7 +392,7 @@ export function createCodingTimeline(
   const put = (node: TimelineElement | null | undefined, value: string, write: (node: TimelineElement) => void) => { if (node && drawn.get(node) !== value) { drawn.set(node, value); write(node); } };
   /** A step keeps one node by call id and changes in place (line, tone, output in the same <pre>), so what the person opened
    * stays open, focused and scrolled; a step with nothing behind it is a plain line until something comes back. */
-  const placeRow = (known: Map<string, TimelineElement>, item: TimelineActivity, ended: boolean, waiting: boolean, items: TimelineActivity[], checks?: TimelineWriteCheck[]) => {
+  const placeRow = (known: Map<string, TimelineElement>, item: TimelineActivity, ended: boolean, waiting: boolean, items: TimelineActivity[], checks?: readonly TimelineWriteCheck[]) => {
     const row = drawRow(item, ended, waiting, items, checks), fold = Boolean(row.text);
     let node = known.get(item.call_id);
     if (!node || (node.tagName === "DETAILS") !== fold) {

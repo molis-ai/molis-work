@@ -78,11 +78,12 @@ export class EvaluationRounds {
     }
   }
 
-  async start(input: EvaluationRoundStartInput): Promise<EvaluationRoundView> {
+  async start(input: EvaluationRoundStartInput, beforeWrite?: () => Promise<void>): Promise<EvaluationRoundView> {
     const bench = this.benchOrRefuse();
     const model = await bench.resolveModel(input.model);
     // A judge's model that is not set up would leave every point unjudged: refused before anything is done.
     if (input.judge?.model) await bench.resolveModel(input.judge.model);
+    await beforeWrite?.();
     this.refuseSecond();
     const questions = this.questionsOf(input.scope);
     if (!questions.length) throw evaluationErrors.invalid("No question to do", { key: "workbench.evaluation.error.no-questions" });
@@ -97,14 +98,17 @@ export class EvaluationRounds {
   }
 
   /** A stopped round goes on with the model and questions it had. */
-  async resume(roundId: string): Promise<EvaluationRoundView> {
+  async resume(roundId: string, beforeWrite?: () => Promise<void>): Promise<EvaluationRoundView> {
     const held = this.rounds.get(roundId);
     if (this.live.has(roundId) || held.state === "completed") return this.view(held);
     const bench = this.benchOrRefuse();
     await bench.resolveModel(held.model);
     if (held.judge?.model) await bench.resolveModel(held.judge.model);
+    await beforeWrite?.();
+    const latest = this.rounds.get(roundId);
+    if (this.live.has(roundId) || latest.state === "completed") return this.view(latest);
     this.refuseSecond();
-    const { stopped_by: _, ...rest } = held, round: StoredRound = { ...rest, state: "running", ended_at: null };
+    const { stopped_by: _, ...rest } = latest, round: StoredRound = { ...rest, state: "running", ended_at: null };
     this.rounds.put(round);
     this.go(round);
     return this.view(round);
@@ -230,12 +234,14 @@ export class EvaluationRounds {
       return was && was.sample_version === after.sample_version && was.verdict && after.verdict ? [{ sample_id: after.sample_id, set_id: after.set_id, before: was.verdict, after: after.verdict, before_run_id: was.run_ids[0]! }] : [];
     });
     const sameQuestions = questions.length === before.size && questions.every(question => before.get(question.sample_id)?.sample_version === question.sample_version);
+    const sameJudgeModel = round.judge?.model?.provider_id === other.judge?.model?.provider_id
+      && round.judge?.model?.model_id === other.judge?.model?.model_id;
     const comparison: EvaluationRoundComparison = {
       round: this.view(other), compared: comparedOver(pairs),
       differences: [
         ...(round.model.provider_id !== other.model.provider_id || round.model.model_id !== other.model.model_id ? ["model" as const] : []),
         ...(round.times !== other.times ? ["times" as const] : []),
-        ...((round.judge?.trials ?? 1) !== (other.judge?.trials ?? 1) || (round.judge?.swap_order ?? false) !== (other.judge?.swap_order ?? false) ? ["judge" as const] : []),
+        ...((round.judge?.trials ?? 1) !== (other.judge?.trials ?? 1) || (round.judge?.swap_order ?? false) !== (other.judge?.swap_order ?? false) || !sameJudgeModel ? ["judge" as const] : []),
         ...(sameQuestions ? [] : ["questions" as const]),
       ],
       changed: pairs.filter(pair => pair.before !== pair.after).map(({ set_id: _, ...pair }) => pair),

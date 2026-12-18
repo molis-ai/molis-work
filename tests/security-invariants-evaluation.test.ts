@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import {
   ActionError,
@@ -12,13 +13,14 @@ import {
 import {
   EVALUATION_PROVIDER_ID,
   evaluationActions,
+  type EvaluationRoundView,
   type EvaluationSampleInput,
   type EvaluationSampleListOutput,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createHostObservation, installHostUiText, observationPluginDataCleared } from "@molis-ai/molis-work-app-local-host";
-import { EvaluationService } from "@molis-ai/molis-work-service-evaluation";
+import { EvaluationService, type EvaluationBench } from "@molis-ai/molis-work-service-evaluation";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { observed } from "./fixtures/observation-block.js";
@@ -670,4 +672,233 @@ test("S-evaluation-isolation 6: late cancellation after the nested hold write le
   assert.deepEqual(rolledBack.holds, [], "real AbortController cancellation must roll back the newly written hold");
   const samplesAfterAbort = await fx.service.invoke(person(), evaluationActions.samplesList, {}) as { samples: readonly { sample_id: string }[] };
   assert.ok(!samplesAfterAbort.samples.some((sample) => sample.sample_id === "real-abort-rollback"), "aborted sample was not committed");
+});
+
+test("S-evaluation-isolation C-02: evaluation.samples.put redacts secrets in materials and capability answers while preserving task.turns verbatim", async (t) => {
+  const { service, directory } = setupHarness(t);
+  // Assemble synthetic token shapes at runtime so git history never contains literal credential shapes (`secrets:check`).
+  const turnSecret = ["sk", "ant", "turnFixture1234567890abcdef"].join("-");
+  const materialToken = ["ghp", "materialFixture1234567890abcdef"].join("_");
+  const whenApiKey = ["sk", "proj", "whenFixture1234567890abcdef"].join("-");
+  const whenQueryToken = ["ghp", "whenQueryFixture1234567890abcdef"].join("_");
+  const outputBearer = ["fixture", "output", "bearer", "987654321"].join("-");
+  const outputInlineToken = ["sk", "outputInlineFixture1234567890abcdef"].join("-");
+
+  const rawInput: EvaluationSampleInput = {
+    sample_id: "own-secret-redaction",
+    version: 1,
+    title: "含密钥材料的自出题",
+    purpose: "own",
+    work_mode: "assistant",
+    initial_intent: "排查接口鉴权报错",
+    query: {},
+    origin: { kind: "written" },
+    task: {
+      turns: [`请帮我核对这条报错里的 ${turnSecret} 为什么失败`],
+      materials: [
+        { title: "日志片段", text: `Authorization: Bearer ${outputBearer}\nGITHUB_TOKEN=${materialToken}` },
+      ],
+      capabilities: [{
+        capability_id: "api.fetch",
+        provider_id: "4a5c1c2e-63a2-4b1d-9e10-1f2a3b4c5d11",
+        provider_title: "外部接口",
+        title: "拉取接口",
+        description: "Fetch remote payload.",
+        effect: "read",
+        input_schema: { type: "object", properties: { api_key: { type: "string" }, query: { type: "string" } } },
+        answers: [
+          {
+            when: { api_key: whenApiKey, query: `token=${whenQueryToken}` },
+            output: { authorization: `Bearer ${outputBearer}`, body: `leaked ${outputInlineToken}` },
+          },
+          { failure_class: "unavailable" },
+        ],
+      }],
+    },
+    expectations: [{
+      expectation_id: "answer",
+      stage: "delivery",
+      description: "指出鉴权问题",
+      source: "evaluator",
+      rule: { evaluator_id: "own-secret-redaction", evaluator_version: "1", rubric: "指出原因", points: [{ point_id: "p0", requirement: "鉴权失败" }] },
+    }],
+  };
+
+  const first = await service.invoke(person(), evaluationActions.samplesPut, rawInput);
+  assert.equal(first.created, true);
+  // Decision 91: user's own words in task.turns stay 100% verbatim.
+  assert.deepEqual(first.sample.task?.turns, rawInput.task!.turns);
+
+  // Materials and capability answers must be redacted in both the returned sample and SQLite spec_json.
+  const materialText = first.sample.task?.materials?.[0]?.text ?? "";
+  assert.equal(materialText.includes(outputBearer), false);
+  assert.equal(materialText.includes(materialToken), false);
+  assert.match(materialText, /\[REDACTED/u);
+
+  const firstAnswer = first.sample.task?.capabilities?.[0]?.answers?.[0];
+  assert.equal(JSON.stringify(firstAnswer?.when).includes(whenApiKey), false);
+  assert.equal(JSON.stringify(firstAnswer?.when).includes(whenQueryToken), false);
+  assert.equal(JSON.stringify(firstAnswer?.output).includes(outputBearer), false);
+  assert.equal(JSON.stringify(firstAnswer?.output).includes(outputInlineToken), false);
+  assert.deepEqual(first.sample.task?.capabilities?.[0]?.answers?.[1], { failure_class: "unavailable" });
+
+  const db = new DatabaseSync(join(directory, "observation", "observation.db"));
+  try {
+    const row = db.prepare("SELECT spec_json FROM evaluation_samples WHERE sample_id = ?").get("own-secret-redaction") as { spec_json: string };
+    for (const secret of [materialToken, whenApiKey, whenQueryToken, outputBearer, outputInlineToken]) {
+      assert.equal(row.spec_json.includes(secret), false, `spec_json must not persist plaintext secret: ${secret}`);
+    }
+    assert.equal(row.spec_json.includes(turnSecret), true, "task.turns must remain verbatim in storage (Decision 91)");
+  } finally {
+    db.close();
+  }
+
+  // Re-putting the original input or the already-redacted sample is idempotent with the same frozen_digest.
+  const repeatRaw = await service.invoke(person(), evaluationActions.samplesPut, rawInput);
+  assert.equal(repeatRaw.created, false);
+  assert.equal(repeatRaw.sample.frozen_digest, first.sample.frozen_digest);
+
+  const { frozen_digest: _d, hold_id: _h, held_record_count: _c, created_at: _t, ...redactedInput } = first.sample;
+  const repeatRedacted = await service.invoke(person(), evaluationActions.samplesPut, redactedInput);
+  assert.equal(repeatRedacted.created, false);
+  assert.equal(repeatRedacted.sample.frozen_digest, first.sample.frozen_digest);
+});
+
+test("S-evaluation-isolation C-09: rounds.start and rounds.resume re-check beforeEffect and AbortSignal after async model resolution before writing or launching work", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sec-eval-rounds-c09-"));
+  const observation = createHostObservation(directory);
+  let beforeEffectCalls = 0;
+  let cancelAfterResolve = false;
+  let resolveHook: (() => void) | null = null;
+  let benchDoCalls = 0;
+  let holdDo: PromiseWithResolvers<void> | undefined;
+  let enteredDo: PromiseWithResolvers<void> | undefined;
+
+  const service = typedActionClient(new ActionService(undefined, {
+    pluginPermits: permitsInOneSpace,
+    observed: (caller, action, value) => observation.observed(caller, action, value),
+    beforeEffect: (_caller, reference) => {
+      if (reference.capability_id === "evaluation.rounds.start" || reference.capability_id === "evaluation.rounds.resume") {
+        beforeEffectCalls += 1;
+        if (cancelAfterResolve && beforeEffectCalls >= 3) {
+          throw new ActionError("actions.cancelled", `Post-await revocation on ${reference.capability_id}`);
+        }
+      }
+    },
+  }));
+  service.registerProvider(observation.provider);
+  const bench: EvaluationBench = {
+    resolveModel: async choice => {
+      await Promise.resolve();
+      resolveHook?.();
+      return { provider_id: choice?.provider_id ?? "fixture", model_id: choice?.model_id ?? "m1", provider_name: "Fixture" };
+    },
+    do: async ({ signal }) => {
+      benchDoCalls += 1;
+      enteredDo?.resolve();
+      if (holdDo) {
+        signal?.throwIfAborted();
+        await new Promise<void>((resolve, reject) => {
+          holdDo!.promise.then(resolve);
+          signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      }
+      return {
+        work: {
+          records: [],
+          evidence: new Map(),
+          coverage: {
+            recording: { state: "recording", complete_since: null, earliest_record_at: null },
+            entries: [],
+            gaps: [],
+            versions: [],
+            activity_summary: { has_records: false, total_records: 0, has_gaps: false },
+          },
+        },
+        model: { provider_id: "fixture", model_id: "m1" },
+        answer: { reply: "ok", ended: "finished", board: [] },
+      };
+    },
+  };
+  const evaluation = new EvaluationService({
+    home: directory,
+    clientFor: () => service,
+    bench: () => bench,
+    person: async signal => person({ signal }),
+  });
+  service.registerProvider(evaluation.provider());
+  t.after(async () => {
+    await evaluation.close();
+    observation.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  // 1. rounds.start revoked via post-await beforeEffect after bench.resolveModel writes zero rounds, zero shipped samples, and launches zero work.
+  beforeEffectCalls = 0;
+  cancelAfterResolve = true;
+  await assert.rejects(
+    service.invoke(person(), evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } }),
+    refused("actions.cancelled"),
+  );
+  assert.equal(benchDoCalls, 0);
+  assert.deepEqual((await service.invoke(person(), evaluationActions.roundsList, {})).rounds, []);
+  assert.deepEqual((await service.invoke(person(), evaluationActions.samplesList, {})).samples, []);
+
+  // 2. rounds.start aborted via AbortSignal during bench.resolveModel writes zero rounds and launches zero work.
+  cancelAfterResolve = false;
+  beforeEffectCalls = 0;
+  const controller = new AbortController();
+  resolveHook = () => controller.abort(new ActionError("actions.cancelled", "Aborted during resolveModel"));
+  await assert.rejects(
+    service.invoke(person({ signal: controller.signal }), evaluationActions.roundsStart, { scope: { kind: "set", set_id: "tool" } }),
+    refused("actions.cancelled"),
+  );
+  resolveHook = null;
+  assert.equal(benchDoCalls, 0);
+  assert.deepEqual((await service.invoke(person(), evaluationActions.roundsList, {})).rounds, []);
+
+  // 3. rounds.resume revoked via post-await beforeEffect after bench.resolveModel keeps the stopped round stopped and launches zero new work.
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-c09", "notes-plugin"));
+  holdDo = Promise.withResolvers<void>();
+  enteredDo = Promise.withResolvers<void>();
+  const started = await service.invoke(person(), evaluationActions.roundsStart, { scope: { kind: "own" } }) as EvaluationRoundView;
+  await enteredDo.promise;
+  const stopped = await service.invoke(person(), evaluationActions.roundsStop, { round_id: started.round_id }) as EvaluationRoundView;
+  assert.equal(stopped.state, "stopped");
+  holdDo.resolve();
+  holdDo = undefined;
+  enteredDo = undefined;
+  const callsBeforeResume = benchDoCalls;
+
+  beforeEffectCalls = 0;
+  cancelAfterResolve = true;
+  await assert.rejects(
+    service.invoke(person(), evaluationActions.roundsResume, { round_id: started.round_id }),
+    refused("actions.cancelled"),
+  );
+  cancelAfterResolve = false;
+  const afterRefusedResume = await service.invoke(person(), evaluationActions.roundsGet, { round_id: started.round_id });
+  assert.equal(afterRefusedResume.round.state, "stopped", "refused resume must not flip stored round state back to running");
+  assert.equal(benchDoCalls, callsBeforeResume, "refused resume must not launch child work");
+});
+
+test("S-observation-records 13: forgetPluginQuestions skips corrupt spec_json rows and still deletes valid plugin questions", async (t) => {
+  const { service, directory } = setupHarness(t);
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-corrupt", "other-plugin"));
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-victim", "notes-plugin"));
+  await service.invoke(person(), evaluationActions.samplesPut, ownQuestion("own-keep", "other-plugin"));
+
+  const db = new DatabaseSync(join(directory, "observation", "observation.db"));
+  try {
+    db.prepare("UPDATE evaluation_samples SET spec_json = ? WHERE sample_id = ?").run("{not-valid-json", "own-corrupt");
+  } finally {
+    db.close();
+  }
+
+  assert.doesNotThrow(() => {
+    observationPluginDataCleared(directory, { plugin_id: "notes-plugin", install_id: "install-notes", execution: "host" } as never);
+  });
+  const remaining = await service.invoke(person(), evaluationActions.samplesList, { purpose: "own" }) as EvaluationSampleListOutput;
+  assert.deepEqual(remaining.samples.map(sample => sample.sample_id), ["own-keep"]);
+  assert.equal(remaining.unreadable_rows, 1);
 });

@@ -196,7 +196,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   const { host, options } = source;
   // The installed plugins run on the project's one platform (47-1 B): open it with the Runtime's own stores first, unless this request already did.
   if (!platformOpen) await ensureProjectPlugins(projectPluginPorts(source, reference, runtime));
-  return ensureProjectInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID,
+  return ensureProjectInstalledPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID,
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
     dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     actions: { registry: host.actionRegistry(reference), projectReaders: projectReaders(runtime), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,

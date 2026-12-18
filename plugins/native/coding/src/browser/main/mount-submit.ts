@@ -6,6 +6,7 @@ import { refreshState } from "./configuration.js";
 import { loadArchivedDirectory } from "./directory.js";
 import { startRound } from "./composer.js";
 import { askOverlap } from "./overlap.js";
+import { stopLive } from "./live.js";
 import type { Page } from "./page.js";
 import { renderPriority } from "./queued.js";
 import { readCurrent } from "./read.js";
@@ -71,7 +72,7 @@ function mountSend(page: Page) {
 }
 
 /**
- * Reads the session each time the page is shown; while shown, a running round is drawn from its live read (live.ts). Everything else
+ * Reads the session each time the page is shown; while shown, a running round is drawn from the stream that follows it (live.ts). Everything else
  * is read again when the Host says Coding's data changed: a session written by a command or a background job, a writer directory, a
  * review that ended, or a refresh the views declare (focus, which brings back models and directories changed in settings).
  */
@@ -79,17 +80,17 @@ export function mountRefresh(page: Page) {
   const { host, lifetime, refs, s } = page;
   lifetime.whenVisible(signal => {
     s.viewSignal = signal;
-    void refreshState(page).then(() => { lifetime.assertCurrent(signal); return readCurrent(page); }).catch(error => { if (!signal.aborted) status(page, { error }); });
-    return () => { s.liveTicket++; s.liveRun = ""; };
+    void Promise.all([refreshState(page), readCurrent(page)]).catch(error => { if (!signal.aborted) status(page, { error }); });
+    return () => stopLive(page);
   });
   const off = host.onRefresh?.(async ({ target, signal }) => {
     if (!lifetime.visible) return;
     const subjects = target?.subjects;
     try {
-      await Promise.all([refreshState(page), loadArchivedDirectory(page, "again"), refs.writerDirectories.refresh(), refs.integrations.refreshReviews()]);
-      lifetime.assertCurrent(signal);
-      // A notice naming only other sessions leaves the open one as it is.
-      if (s.current && (!subjects || subjects.some(subject => subject.kind !== "coding_session" || subject.id === s.current))) await readCurrent(page);
+      // The open session does not wait for the directory, whose read asks the Host about every session. A notice naming only other
+      // sessions leaves it as it is.
+      const open = !subjects || subjects.some(subject => subject.kind !== "coding_session" || subject.id === s.current);
+      await Promise.all([open ? readCurrent(page) : undefined, refreshState(page), loadArchivedDirectory(page, "again"), refs.writerDirectories.refresh(), refs.integrations.refreshReviews()]);
     } catch (error) { if (!signal.aborted) status(page, { error }); }
   });
   if (off) lifetime.own(off);

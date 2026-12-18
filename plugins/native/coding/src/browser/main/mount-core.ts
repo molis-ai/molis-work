@@ -10,6 +10,7 @@ import type { Page, Refs, State } from "./page.js";
 import { readCurrent } from "./read.js";
 import { api, status } from "./request.js";
 import { mountResultsIndex } from "./results-index.js";
+import { mountRoundHeights } from "./round-heights.js";
 
 /** The words of a round's state, as the header, the directory and the facts name it. */
 function phaseWords(_L: Page["readText"]): Record<string, string> {
@@ -21,8 +22,8 @@ function phaseWords(_L: Page["readText"]): Record<string, string> {
   };
 }
 
-/** Everything the page remembers, empty: no session is chosen and nothing is read. `ports`, `follow` and `earlierWatch` are made by the caller. */
-function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" | "earlierWatch"> {
+/** Everything the page remembers, empty: no session is chosen and nothing is read. `ports`, `follow`, `earlierWatch` and `roundSizes` are made by the caller. */
+function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" | "earlierWatch" | "roundSizes"> {
   return {
     ROLE_NAMES: roleNames(), SECTION_SHORT: {}, SESSION_STATE: sessionStateWords(readText),
     actionSelections: new Map(), adoptedConfigurations: new Map(), allRuns: [], answeredQuestions: new Set(), artifactRows: [], artifactTicket: 0,
@@ -32,13 +33,13 @@ function emptyState(readText: Page["readText"]): Omit<State, "ports" | "follow" 
     configurations: new Map(), creating: false, creatingCharacterSession: false, current: "", dialogueOffset: 0,
     directoryClaimed: false, directoryGroups: new Map(), directoryRows: new Map(), earlierFingerprint: "", earlierRuns: [],
     generation: 0, goalChoice: null, goalCursor: null, goalReading: 0, goalRows: [], goalSaving: false, goalTicket: 0,
-    indexSignature: "", intent: "discuss", intents: [], indexed: [], itemTicket: 0, lastData: null, lastRun: null, liveRun: "", liveTicket: 0, loading: false, readAgain: false,
+    indexSignature: "", intent: "discuss", intents: [], indexed: [], itemTicket: 0, lastData: null, lastRun: null, live: null, liveCuts: 0, loading: false, readAgain: false, reading: Promise.resolve("gone"),
     materialSelections: new Map(), materialTicket: 0, mcpChoices: [], mcpSelections: new Map(), mcpSourceChoices: [], mcpSourceSelections: new Map(),
     methodChoices: [], methodSelections: new Map(), offeredApprovals: new Set(), offsets: new Map(),
     olderPlanEntries: [], olderSubagents: [], olderViews: new Map(), pageLoading: false, paintFrame: 0, phases: phaseWords(readText), planEntries: [],
     progressSaving: false, progressTicket: 0, progressView: null, questionDrafts: new Map(), queuedInputs: undefined, queuedKey: "",
     recovery: false, recoveryBusy: false, recoveryKey: "", recoveryLoading: false, renderedText: new WeakMap(),
-    reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined,
+    reportItem: "", reportOutput: null, reportRun: "", reportSaving: false, reportTicket: 0, reportTrigger: undefined, reviewsOf: "",
     runtimeSessionId: null, selectionTask: undefined, sending: false, sessionOnShow: false,
     state: { sessions: [], models: [], runtimes: [], workspaces: [] }, stateLoaded: false, stateNext: null, stateRead: null, statusKey: "",
     subagentGroups: [], viewSignal: undefined, windowRuns: [], workspaceId: "", worktree: null,
@@ -108,6 +109,7 @@ export function mountFoundations(page: Page) {
   page.refs.turnChanges = turnChanges;
   lifetime.poll(() => page.refs.timeline.tick(turns), 1000);
   followConversation(page);
+  mountRoundHeights(page);
 }
 
 /** Use the same state keys on first paint and during updates. */

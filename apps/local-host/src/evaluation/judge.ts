@@ -37,15 +37,19 @@ function stepsForJudge(done: NonNullable<EvaluationJudgeQuestion["done"]>) {
 
 /**
  * The Home's text model as the evaluation's judge: one call over one delivered text and its points, answered in a fixed shape. Its usage is on
- * record as the platform's own check, never as the person's work. Undefined when no text model is set up.
+ * record as the platform's own check, never as the person's work. Undefined only when judging is explicitly disabled (`injected === null`).
  */
 export function evaluationJudge(home: string, injected?: HostCompleteText | null): EvaluationJudge | undefined {
-  const complete = hostTextForCommit(home, injected);
-  if (!complete) return undefined;
+  if (injected === null) return undefined;
+  const injectedComplete = injected ? hostTextForCommit(home, injected) : undefined;
   return async ({ request, text, points, done, board, model }, caller) => {
     // A judge the round named is that model, asked as it is now; one it no longer has is a failure, never the Home's model in its place.
-    const chosen = model && injected === undefined ? hostTextGeneration({ homeDirectory: home, selection: model }) : complete;
-    if (!chosen) throw new Error(`The judge's model is not set up: ${model?.provider_id}/${model?.model_id}`);
+    const chosen = injectedComplete ?? (model ? hostTextGeneration({ homeDirectory: home, selection: model }) : hostTextForCommit(home));
+    if (!chosen) {
+      throw new Error(model
+        ? `The judge's model is not set up: ${model.provider_id}/${model.model_id}`
+        : "The Home has no default text model set up for the judge");
+    }
     const sent = materialPrompt(home, EVALUATION_JUDGE, fencedMaterials({ request, text, points, ...(done?.length ? { done: stepsForJudge(done) } : {}), ...(board?.length ? { board } : {}) },
       randomBytes(8).toString("hex")));
     const observe = observeHostTextUsage(home, caller, EVALUATION_JUDGE.prompt_id);

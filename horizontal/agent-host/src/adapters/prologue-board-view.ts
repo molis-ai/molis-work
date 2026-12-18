@@ -48,7 +48,9 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
   const root = board.nodes.find(node => isWorkRoot(node, session));
   const tasks = board.nodes.filter(node => node !== root).map((node): AgentBoardTask => {
     const tries = node.attempts.filter(attempt => attempt.generation === node.generation), latest = tries.at(-1), holder = holderOf(node);
-    const commands = (latest?.receipts ?? []).flatMap(receipt => receipt.kind === "command" ? [receipt.commandId] : []);
+    const receipts = latest?.receipts ?? [];
+    const commands = receipts.flatMap(receipt => receipt.kind === "command" ? [receipt.commandId] : []);
+    const checkpoints = receipts.flatMap(receipt => receipt.kind === "file" ? [receipt.checkpointId] : []);
     const from = node.from && sessionOf(node.from.board);
     // The SDK increments generation on handback. A child that finished its
     // run without reporting the step no longer owns it. Only its exact retained
@@ -63,7 +65,7 @@ export function conversationBoardView(runtime: Runtime, board: Board, session: s
       ...(holder ? { holder } : {}),
       ...(returned ? { returned_by: { subagent_id: returned.ref.id, session_id: returned.session.id } } : {}),
       ...(from ? { handed_from: { session_id: from, task_id: node.from!.node } } : {}),
-      ...(latest ? { attempt: { session_id: latest.session.id, ...(latest.run ? { run_id: latest.run.id } : {}), commands } } : {}),
+      ...(latest ? { attempt: { session_id: latest.session.id, ...(latest.run ? { run_id: latest.run.id } : {}), commands, checkpoints } } : {}),
       ...(tries[0] ? { started_at_ms: tries[0].startedAtMs } : {}),
       ...(node.endedAtMs !== undefined ? { ended_at_ms: node.endedAtMs } : {}),
     };

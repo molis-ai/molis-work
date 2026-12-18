@@ -37,7 +37,7 @@ export interface PagePorts {
   readonly current: () => string;
   readonly status: (text: StatusMessage, isError?: boolean) => void;
   /** Reads the session on show again. */
-  readonly refresh: () => Promise<void>;
+  readonly refresh: () => Promise<unknown>;
 }
 
 /** The shared receipt of the workbench (`host.receipts`): a link from a step or a bubble to the receipt Coding's conversation drew. */

@@ -230,7 +230,8 @@ test("visual foundation gives every Focus detail one responsive section deck", (
   // calm-desktop's --focus-canvas-inset clamp went in W5-05 slice 5: later layers set the inset (0px, 8px), so it decided no value; so did its 700px two-column row and the relations comment.
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
   assert.match(withPlugins, /\.goal-document \{[\s\S]*background: transparent;[\s\S]*display: grid;[\s\S]*gap: 16px;/); // spacing scale
-  assert.match(withPlugins, /\.goal-hero,[\s\S]*\.goal-workspace-panels \{[\s\S]*border-radius: 14px;[\s\S]*background: var\(--paper\)/);
+  // 91B-2: a Goal in the trash reads like any open Goal, one column without panels, so no template draws .goal-hero or .goal-workspace-panels.
+  assert.doesNotMatch(withPlugins, /\.goal-hero\b|\.goal-workspace-panels\b/);
   assert.match(withPlugins, /\.focus-section-card-row \{[\s\S]*display: grid;[\s\S]*repeat\(auto-fit, minmax\(136px, 1fr\)\)/);
   assert.match(withPlugins, /\.focus-section-card-copy > small \{[\s\S]*max-height: none;[\s\S]*overflow: visible;/);
   assert.match(withPlugins, /\.focus-section-card-trigger,[\s\S]*height: 100%;[\s\S]*align-items: start;/);

@@ -3,7 +3,7 @@ import test from "node:test";
 import { codingFirstPaint, loadCodingClient } from "./coding-page.js";
 
 test("Coding's registered module paints the active directory from the initial page data", async () => {
-  await loadCodingClient();
+  loadCodingClient();
   const data = { sessions: [{ session_id: "first", state: "idle", title: "Confirm <label>", updated_at: "2026-05-03T18:30:00Z" }] };
   const html = codingFirstPaint("p1", data, "en");
   assert.match(html, /data-coding-session="first"/);

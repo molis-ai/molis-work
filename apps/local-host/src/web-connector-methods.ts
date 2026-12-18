@@ -182,7 +182,7 @@ async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Rec
   }
   if (revoke !== undefined) {
     // Recheck the exact group shown. Revoking an old schema must leave a new approval for this name intact.
-    const group = result.remembered.find(row => row.tool === revoke && row.expired === body.expired);
+    const group = result.remembered.find(row => row.tool === revoke && !!row.expired === !!body.expired);
     if (!group || JSON.stringify(body.grants) !== JSON.stringify(group.grants)) throw new ActionError("actions.provider_changed", "MCP grants changed", { text_key: "common.error.conflict" });
     for (const id of group.grants) { check(); await permissions.revoke(caller, id); }
     result.remembered.splice(result.remembered.indexOf(group), 1);

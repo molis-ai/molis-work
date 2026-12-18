@@ -18,12 +18,13 @@ test("Goals visits current work in tree order and keeps unfinished children of c
     ...seed, goal_id, title: "Plan " + goal_id, fulfillment_state: "unmet", archived_at: null, trashed_at: null, priority, ...fields,
   });
   const goals = [goal("later"), goal("decide", 9), goal("old", 8, { archived_at: seed.created_at }), goal("start", 2),
-    goal("step"), goal("removed", 8, { trashed_at: seed.created_at }), goal("done"), goal("child"), goal("run")];
+    goal("step"), goal("removed", 8, { trashed_at: seed.created_at }), goal("done"), goal("child"), goal("run"), goal("dropped", 5)];
   const part = (from_goal_id: string, to_goal_id: string): GoalRelationRecord => ({ from_goal_id, to_goal_id, type: "part_of", state: "active",
     project_id: seed.project_id, relation_id: from_goal_id, reason: "", created_by: "person", created_at: seed.created_at, deactivated_at: null });
   const relations = [part("decide", "start"), part("run", "start"), part("step", "run"), part("child", "done")];
   const states = new Map(goals.map(({ goal_id }): [string, GoalCollectionStateRow] => [goal_id, {
-    goal_id, has_owner: true, owner_adopted_by: null, work_status: goal_id === "done" ? "completed" : "open",
+    // 91B-2: a Goal called off is no current work either, so the directory leaves it out like a completed one.
+    goal_id, has_owner: true, owner_adopted_by: null, work_status: goal_id === "done" ? "completed" : goal_id === "dropped" ? "cancelled" : "open",
     pending_decision_question: goal_id === "decide" ? "Which date?" : null, blocking_concern_title: null,
     latest_closure_result: null, agreement_outcome: null, has_progress: goal_id === "run", progress_summary: null,
     progress_next_step: goal_id === "run" ? "Send agenda" : null, progress_next_actor: null, has_report: false,

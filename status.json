@@ -1,6 +1,6 @@
 {
   "revision": "6dbe7192e18593d6e4292c0fb6525df11aec341b",
-  "generatedAt": "2026-12-18T18:58:38Z",
+  "generatedAt": "2026-12-18T19:00:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -5037,15 +5037,17 @@
       "group": "active",
       "prs": [
         "3331",
-        "3435"
+        "3435",
+        "3440"
       ],
       "openPrs": [
         "3331",
-        "3435"
+        "3435",
+        "3440"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3331 lane/91-4-coding、#3435 lane/91-4-a-stream",
+      "note": "开放 PR：#3331 lane/91-4-coding、#3435 lane/91-4-a-stream、#3440 lane/91-4-e-digest",
       "waiting": [],
       "partial": [],
       "externalPrereqs": [],
@@ -10179,6 +10181,14 @@
     {
       "number": 3438,
       "title": "62-4B-1e · material-recent 移到唯一调用方旁边"
+    },
+    {
+      "number": 3441,
+      "title": "62-4B-1e · artifacts 版本库挂到项目实例"
+    },
+    {
+      "number": 3442,
+      "title": "62-4B-1e · 项目指导单点注入"
     }
   ]
 }

@@ -39,8 +39,10 @@ test("spatial transfer in the Workbench: places fall back by what is on screen, 
   const { evaluate, waitFor, command, sessionId, navigate, origin, projectId, setViewport, click } = browser;
   // The design system rests under automation; this test is about where the flights go. Frames too (srcdoc documents).
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator, 'webdriver', { get: () => false })" }, sessionId);
-  // (The page's own script above already reaches the frames' documents.)
-  await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, value) { target[key] = key === ${JSON.stringify(PLUGIN)} ? host => { window.pageHost = host; return value(host); } : value; return true; } });`);
+  // The page's own script reaches the frames' documents on some platforms (macOS) and not on others (Linux CI): set it there too
+  // where it has not been, or the frame's design system rests and its catch is never drawn.
+  await pluginFrameInitScript(t, browser, `if (navigator.webdriver) Object.defineProperty(navigator, "webdriver", { get: () => false });
+    window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, value) { target[key] = key === ${JSON.stringify(PLUGIN)} ? host => { window.pageHost = host; return value(host); } : value; return true; } });`);
   await setViewport(1440, 900);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home' && !!globalThis.molisSpatialTransfer && !!document.querySelector('body > .mw-transfer-stage')");

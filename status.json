@@ -1,6 +1,6 @@
 {
   "revision": "4c3804efff80e026003faeb0adf7a86789099f64",
-  "generatedAt": "2026-12-18T02:35:00Z",
+  "generatedAt": "2026-12-18T02:44:38Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6087,14 +6087,16 @@
       "condition": "",
       "group": "active",
       "prs": [
-        "3363"
+        "3363",
+        "3385"
       ],
       "openPrs": [
-        "3363"
+        "3363",
+        "3385"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3363 lane/111-3b-closeout",
+      "note": "开放 PR：#3363 lane/111-3b-closeout、#3385 lane/111-3b-artifact-writers",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

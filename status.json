@@ -1,6 +1,6 @@
 {
   "revision": "ccdce1b76ed0284ae88617f4c605f64f33820c8f",
-  "generatedAt": "2026-12-18T19:30:06Z",
+  "generatedAt": "2026-12-18T19:35:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -6122,15 +6122,17 @@
       "group": "active",
       "prs": [
         "3363",
-        "3385"
+        "3385",
+        "3453"
       ],
       "openPrs": [
         "3363",
-        "3385"
+        "3385",
+        "3453"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3363 lane/111-3b-closeout、#3385 lane/111-3b-artifact-writers",
+      "note": "开放 PR：#3363 lane/111-3b-closeout、#3385 lane/111-3b-artifact-writers、#3453 lane/111-3b-remove-old",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -10221,6 +10223,22 @@
     {
       "number": 3450,
       "title": "fix(observation,mcp): complete 63-1 attribution and 62-1A MCP fixes"
+    },
+    {
+      "number": 3454,
+      "title": "fix(evaluation): block outbound web search, redact putSample, fix room/judge edge cases"
+    },
+    {
+      "number": 3455,
+      "title": "62-4B-1b · 审批回执给原因码与词条键"
+    },
+    {
+      "number": 3456,
+      "title": "fix(workbench,local-host): enforce U-01/UPS authority on host.frameAssets"
+    },
+    {
+      "number": 3457,
+      "title": "fix(workbench,design-system,plugin-studio): harden frame focus, S-30 side-open, epoch reset, modal inert, NUX queue, and preview origin"
     }
   ]
 }

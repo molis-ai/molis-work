@@ -1,6 +1,6 @@
 {
   "revision": "5dcdb20d9eb614b5dd2aed36a1552b8ba5aea33c",
-  "generatedAt": "2026-12-18T00:55:53Z",
+  "generatedAt": "2026-12-18T01:21:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -6657,14 +6657,16 @@
         "3379",
         "3378",
         "3380",
-        "3365"
+        "3365",
+        "3381"
       ],
       "openPrs": [
-        "3365"
+        "3365",
+        "3381"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2。此前从目标详情返回列表后焦点回到原目标，可用 Tab 继续。其余插件及宿主旧路径仍在交付。",
+      "note": "开放 PR：#3365 codex/129-2-deliver-reading-v2、#3381 codex/129-2-deliver-goals-camera。此前从目标详情返回列表后焦点回到原目标，可用 Tab 继续。其余插件及宿主旧路径仍在交付。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

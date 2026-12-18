@@ -9,7 +9,7 @@ export function installLoad(page: LingguangPage): void {
   const { el, s, request, api } = page;
   // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
   page.listFailed = (error) => {
-    if (isAbort(error)) return;
+    if (!page.life.alive || isAbort(error)) return;
     el.empty.hidden = true;
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
@@ -19,10 +19,10 @@ export function installLoad(page: LingguangPage): void {
     box.querySelector("strong")!.textContent = uiText.text("lingguang.list.failed-title");
     const show = (failure: unknown) => molisWorkRequest.show(hint, failure, uiText.text("lingguang.list.failed-hint"), { retry });
     const retry = () => {
-      if (!box.isConnected) return;
+      if (!page.life.alive || !box.isConnected) return;
       const button = hint.querySelector<HTMLButtonElement>("[data-molis-failure-step]");
       if (button) button.disabled = true;
-      void page.loadList().then(() => box.remove(), next => { if (box.isConnected && !isAbort(next)) show(next); });
+      void page.loadList().then(() => { if (page.life.alive) box.remove(); }, next => { if (page.life.alive && box.isConnected && !isAbort(next)) show(next); });
     };
     show(error);
     el.rowsEl.replaceChildren(box);

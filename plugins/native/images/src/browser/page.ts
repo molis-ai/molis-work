@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { required, remembered } from "./dom.js";
 import { imagesRequest } from "./request.js";
 import type { Draft, Elements, ImagesHost, ImagesPage, ImagesState, Scope } from "./types.js";
@@ -43,7 +44,7 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
       node.classList.toggle("is-error", Boolean(message && isError));
     },
     showFailure(error, fallback = uiText.text("images.error.request"), selector = "[data-images-note]", steps) {
-      if (!life.alive) return;
+      if (!life.alive || isAbort(error)) return;
       const node = required<HTMLElement>(root, selector);
       node.hidden = false;
       node.classList.add("is-error");

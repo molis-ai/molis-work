@@ -1,7 +1,8 @@
+import { codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_SLOTS } from "../identity.js";
 import type { BriefRefreshed, BriefSaved } from "../actions.js";
 import { renderBrief } from "./brief.js";
-import { briefPage, failureOf, isAbort } from "./page.js";
+import { briefPage } from "./page.js";
 import { loadHead, loadVersions, refreshView } from "./reads.js";
 import type { BriefPage, BriefView, NextMark, WorkBriefHost } from "./types.js";
 
@@ -23,6 +24,13 @@ function draw(page: BriefPage, placed: ReferenceSlot[]): void {
   const historyScroll = body.querySelector(".wb-pop--end")?.scrollTop;
   for (const held of placed.splice(0)) held.dispose();
   body.innerHTML = renderBrief(page);
+  const failure = body.querySelector<HTMLElement>("[data-wb-failure]");
+  if (failure && state.error !== null) {
+    const words = document.createElement("p");
+    failure.append(words);
+    const retry = () => { if (!state.loading) page.run(() => loadHead(page)); };
+    molisWorkRequest.show(words, state.error, globalThis.t.text("work-brief.error.failed"), { retry, check_result: retry });
+  }
   for (const element of body.querySelectorAll<HTMLElement>("[data-wb-slot]")) {
     const slot = page.host.view.surfaceSlot(element, {
       slot_id: WORK_BRIEF_SLOTS[element.dataset.wbSlot as keyof typeof WORK_BRIEF_SLOTS], subjects: [{ kind: element.dataset.kind ?? "", id: element.dataset.id ?? "" }] });
@@ -48,7 +56,7 @@ async function write<O>(page: BriefPage, capability: string, input: Record<strin
   page.render();
   try { return await page.call<O>(capability, input); }
   catch (error) {
-    if (failureOf(error).code !== "work_brief.conflict") throw error;
+    if (codeOf(error) !== "work_brief.conflict") throw error;
     page.toast(globalThis.t.text("work-brief.conflict.reread"), true);
     await loadHead(page, { quiet: true, finishWrite: true });
     return null;
@@ -83,7 +91,7 @@ async function openBrief(page: BriefPage, briefId: string | null, signal?: Abort
     state.picks = {};
     state.delta = null;
     state.history = null;
-    state.error = "";
+    state.error = null;
   }
   const loaded = await loadHead(page, { ...(signal ? { signal } : {}) });
   return Boolean(loaded && (!nextId || page.state.head?.brief?.brief_id === nextId));
@@ -183,7 +191,6 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
     case "versions-retry": await loadVersions(page); return;
     case "then-now": state.thenNow = value === "now" ? "now" : "then"; page.render(); return;
     case "back": state.old = null; state.pop = ""; page.render(); return;
-    case "reload": if (!state.loading) await loadHead(page); return;
     case "refresh": await refresh(page); return;
     case "version": await openVersion(page, Number(value)); return;
     case "fix": await fix(page, Number(value)); return;

@@ -1,7 +1,8 @@
-import type { UiClientTranslate, UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
+import type { UiTextTool } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
 import type { ProbeNote } from "./actions.js";
 
-declare const t: UiClientTranslate;
+declare const t: UiTextTool;
 type Notes = { notes: ProbeNote[] };
 
 /** Both distributions execute this entry only in the visible page. */
@@ -9,16 +10,19 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
   const { root, scope, view } = host;
   const side = host.mount?.surface === "aside";
   const heading = document.createElement("h2");
-  heading.textContent = t("probe.name");
+  heading.textContent = t.text("probe.name");
   const read = document.createElement("button");
-  read.textContent = t("probe.notes.list");
+  read.textContent = t.text("probe.notes.list");
+  const note = document.createElement("p");
+  note.setAttribute("role", "alert");
+  note.hidden = true;
   const list = document.createElement("ol");
   list.className = "probe-notes";
   list.style.whiteSpace = "pre-wrap";
-  root.replaceChildren(heading, read, list);
+  root.replaceChildren(heading, read, note, list);
   if (!side) {
     const open = document.createElement("button");
-    open.textContent = t("probe.notebook");
+    open.textContent = t.text("probe.notebook");
     open.addEventListener("click", () => {
       host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/aside" });
     }, { signal: scope.signal });
@@ -26,6 +30,8 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
   }
 
   function draw({ notes }: Notes) {
+    note.hidden = true;
+    note.textContent = "";
     list.replaceChildren(...notes.map(({ title }) => {
       const row = document.createElement("li");
       row.textContent = title;
@@ -35,14 +41,20 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
   const load = async () => side
     ? host.invokeAction<Notes>({ capability_id: "probe.notes.list" }, {})
     : (await view.readData({ signal: scope.signal })).data as Notes;
-  read.addEventListener("click", async () => {
+  const refresh = async () => {
     if (read.ariaBusy === "true") return;
     read.ariaBusy = "true";
     try {
-      draw(await load());
+      const next = await load();
+      if (scope.alive) draw(next);
+    } catch (error) {
+      if (!scope.alive || (error as { name?: string } | null)?.name === "AbortError") return;
+      note.hidden = false;
+      molisWorkRequest.show(note, error, undefined, { retry: () => void refresh() });
     } finally {
       read.ariaBusy = null;
     }
-  }, { signal: scope.signal });
+  };
+  read.addEventListener("click", () => void refresh(), { signal: scope.signal });
   draw(side ? await load() : view.initial.data as Notes);
 }

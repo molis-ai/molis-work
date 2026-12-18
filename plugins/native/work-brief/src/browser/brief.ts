@@ -219,8 +219,8 @@ function next(page: BriefPage, view: BriefView): string {
 export function renderBrief(page: BriefPage): string {
   const { state, host } = page, view = shownOf(page);
   const title = globalThis.t.text("work-brief.page.title"), project = host.projectTitle();
-  if (state.error) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, null),
-    panel: renderAlert({ tone: "danger", role: "alert", title: globalThis.t.text("work-brief.page.failed"), body: state.error, actions: [actOptions(globalThis.t.text("work-brief.page.retry"), "reload", { icon: "refresh" })] }) });
+  if (state.error !== null) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, null),
+    panel: renderAlert({ tone: "danger", role: "alert", title: globalThis.t.text("work-brief.page.failed"), attrs: { "data-wb-failure": "" } }) });
   if (!view) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, null), panel: `<p class="wb-muted" aria-busy="true">${esc(globalThis.t.text("work-brief.page.loading"))}</p>` });
   if (!view.version) return renderFrame({ className: "wb-frame", title, description: project, action: headerActions(page, view),
     panel: renderEmpty({ icon: "note", title: globalThis.t.text("work-brief.empty.title"), body: globalThis.t.text("work-brief.empty.body"),

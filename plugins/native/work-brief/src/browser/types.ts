@@ -23,7 +23,7 @@ export interface BriefPageState {
   /** Which brief is open (`null`: the partition's home brief; string: a topic brief or saved 111-2 copy). */
   briefId: string | null;
   /** The brief could not be read: says so, never shows an empty brief. */
-  error: string;
+  error: unknown;
   /** The current version with everything around it; `changes` compares it with the version before. */
   head: BriefView | null;
   headRead: number;

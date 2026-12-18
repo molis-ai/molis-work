@@ -418,7 +418,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
 
-从首页打开记录时，工作台核对当前安装和对象读取器返回的 `open.surface`。默认主区会收到 `molis-work:select-item` 的 `detail.itemId`，记录标题用作标签名。指向同一贡献声明的其他主区时，目标框从 `detail.view` 取得记录 ID。页面就绪后再聚焦对应记录。
+从首页打开记录时，工作台核对当前安装和对象读取器返回的 `open.surface`。默认主区会收到 `molis-work:select-item` 的 `detail.itemId`，记录标题用作标签名。指向同一贡献声明的其他主区时，目标框从 `detail.view` 取得记录 ID。页面就绪后再聚焦对应记录。工作台把焦点交给框的那次选择，要等框真正拿到焦点才送到页面（浏览器不让没拿到焦点的隔离框用脚本移动焦点），页面在 `select-item` 里直接 `focus()` 即可；焦点在送到前去了别处，选择照常送到，只是不带焦点。
 
 一个入口需要多个主区时，列出 `stage_surfaces` 中的表面名。通过 `host.openView({ surface, id })` 打开指定主区，它在自己的框里显示并取得焦点；左侧目录仍按插件列出条目（见[工作台目录](#workbench-directory)）。预览随标签关闭而释放，重新打开时从当前安装的声明创建新框。
 

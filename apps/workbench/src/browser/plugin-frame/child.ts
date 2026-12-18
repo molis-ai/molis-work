@@ -303,8 +303,19 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   });
   let blurs = 0;
   scope.listen(window, "blur", () => { blurs++; });
+  // A selection the shell sent with the focus reaches the page once this window holds that focus. The focus comes through the browser
+  // and can land after the selection's message; until it does, the browser refuses a focus() from this opaque document (Linux CI's
+  // Chrome 158), and the page's focus on what it opened would be lost. Every other message first gives the page a waiting selection,
+  // so the order stays; only the shell's own messages about the focus and the frame's state may come in between. The focus going
+  // elsewhere in the shell (`focus-left`) or this page being hidden gives it without the focus. Nothing waits on time.
+  let waiting: (() => void) | null = null;
+  const deliver = () => { const select = waiting; waiting = null; select?.(); };
+  scope.listen(window, "focus", () => { if (document.hasFocus()) deliver(); });
+  scope.own(() => { waiting = null; });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
+    if (waiting && !(message.type === "focus" || message.type === "environment" || message.type.startsWith("interaction-credential")
+      || (message.type === "state" && message.visible))) deliver();
     if (message.type === "refresh") { const { trigger, target } = message; refresh.receive({ trigger, ...(target ? { target } : {}) }); }
     else if (message.type === "refresh-revoke") refresh.revoke();
     else if (message.type === "state") {
@@ -323,7 +334,10 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
         else if (document.hasFocus() && document.activeElement === document.body && lastEditor?.isConnected) lastEditor.focus({ preventScroll: true });
       });
     }
-    else if (message.type === "select") { if (placeKey !== message.placeKey) lastEditor = null; itemTab = message.itemTab; placeKey = message.placeKey; void select(message.detail); }
+    else if (message.type === "select") {
+      const give = () => { if (placeKey !== message.placeKey) lastEditor = null; itemTab = message.itemTab; placeKey = message.placeKey; void select(message.detail); };
+      if (message.focus && !document.hasFocus()) waiting = give; else give();
+    }
     else if (message.type === "open-record") records.receive(message);
     else if (message.type === "open-record-cancel") records.cancel(message);
     else if (message.type === "locate-text") records.locate(message);

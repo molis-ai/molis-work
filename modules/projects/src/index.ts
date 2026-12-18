@@ -207,7 +207,6 @@ export type {
   StoredProjectDeletion,
 };
 export { listCatalogProjectsForUninstall } from "./installation-inspection.js";
-export { MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses, type MaterialRecentCaller } from "./material-recent.js";
 export {
   isProjectOutputWorkspaceId, prepareProjectOutputDirectory, projectOutputContents, projectOutputDirectoryPath, projectOutputHash, projectOutputWorkspaceId,
   removeProjectOutputDirectory,

@@ -4,7 +4,7 @@ import type { ProjectVersionStores } from "./project-version-stores.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, type PluginPlatform, type PluginPlatformEntry, type PartitionPluginEntry } from "./plugin-platform.js";
+import { createPluginPlatform, type PluginPlatform, type PluginPlatformEntry } from "./plugin-platform.js";
 import { closePlugin, supervisedInstall } from "./plugin-platform-close.js";
 import { noteProjectOpened, noteProjectReleased } from "./running-project-platforms.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -17,12 +17,10 @@ import { afterTransaction } from "@molis-ai/molis-work-module-artifacts";
 import { hostLog } from "./host-log.js";
 import { resolveActionErrorText } from "./ui-error-words.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
-import { registeredNativePlugin } from "./host-code-registration.js";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
 import { installationSwitchedOff, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { reviewSettlementForwarder, type ObserveReviewSettlements } from "./review-settlement-events.js";
 import { continuationForwarder, type ObserveContinuations } from "./agent-continuation-starts.js";
-import { builtinPluginByManifestId, projectRuntimeDeclarations } from "./plugin-registry.js";
 import { closeStandaloneExtensionHost } from "./extension-host/home-extension-host.js";
 import { homelessInstallDatabase, isPartitionConnection, partitionHomeOf } from "./plugin-install-records.js";
 import { standalonePartitionPluginScope, type PartitionPluginScope } from "./partition-plugin-assembly.js";
@@ -30,8 +28,9 @@ import { existingPartitionPluginHost, partitionPluginHostFor, PartitionPeers, re
 import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveConfiguredHome } from "./product-home.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import { isPreinstalledDefinition } from "./preinstalled-packages.js";
+import { isPreinstalledRecord, PREINSTALLED_PACKAGES } from "./preinstalled-packages.js";
 import { ensurePreinstalled } from "./preinstall-reconcile.js";
+import { standaloneInstalledEntries } from "./partition-installed-entries.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 
 export interface ProjectPluginPorts {
@@ -275,15 +274,12 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts, reason: "o
  * `registry`: the Host's, for the system actions a preinstalled presentation may name.
  */
 export function declarePartitionPlugins(home: string, registry?: SurfaceInstallRegistry): void {
-  partitionPluginHostFor(home, startPartitionPluginInstance).preinstall(registry);
-  const builtins = projectPluginEntries(home);
-  const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
-  const fixtures = fixtureDeclarationsFor(home, "project").filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
-  // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
-  const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
-  const admitted = fixtures.filter(({ definition }) => !sandboxFixtures.has(definition));
-  host.declare([...builtins, ...admitted], admitted);
+  host.preinstall(registry);
+  // Fixtures never take a UUID the release preinstalls (RAC-565, S-08, S-15). Execution checks for fixtures belong to their partition's
+  // opening (`openPartitionPlugins`).
+  host.declareFixtures(fixtureDeclarationsFor(home, "project")
+    .filter(({ definition }) => !PREINSTALLED_PACKAGES.has(definition.manifest.plugin_uuid) && definition.execution !== "sandbox"));
   host.syncInstalledEntries();
 }
 
@@ -293,19 +289,10 @@ export function declarePartitionPlugins(home: string, registry?: SurfaceInstallR
  * reading the Home's one install table. Closing the partition stops all of them.
  */
 async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
-  const builtins = projectPluginEntries(ports.homeDirectory);
-  const builtinIds = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
-  // Fixtures off the built-in start list never shadow or block a built-in plugin sharing its UUID (RAC-565, S-08, S-15).
-  const fixtures = projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
-  const all = [...builtins, ...fixtures];
-  const record: ProjectPluginState = {
-    plugins: all.map(entry => entry.definition.manifest.plugin_uuid),
-    get error() { return this.failure?.code; },
-  };
   if (ports.homeDirectory === undefined) {
     if (isPartitionConnection(ports.store.db) || partitionHomeOf(ports.store.db) !== undefined) {
-      record.failure = { code: "actions.service_unavailable", text_key: "common.error.unavailable" };
-      return record;
+      const refused: ProjectPluginState = { failure: { code: "actions.service_unavailable", text_key: "common.error.unavailable" }, get error() { return this.failure?.code; } };
+      return refused;
     }
     return openStandalonePartitionPlugins(ports);
   }
@@ -313,10 +300,15 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   const host = partitionPluginHostFor(home, startPartitionPluginInstance);
   // A partition opened with no Host (a test's) reconciles the Home first; with a Host this was done as it started.
   host.preinstall();
-  host.declare(all, fixtures);
+  // Fixtures never take a UUID the release preinstalls (RAC-565, S-08, S-15).
+  host.declareFixtures(projectFixtureEntries(home).filter(entry => !PREINSTALLED_PACKAGES.has(entry.definition.manifest.plugin_uuid)));
+  const ids = new Set(host.plugins());
+  const record: ProjectPluginState = {
+    plugins: [...ids],
+    get error() { return this.failure?.code; },
+  };
   host.noteStore(ports.store, partitionId);
   const live = () => released.has(record) ? undefined : existingPartitionPluginHost(home);
-  const ids = new Set(all.map(entry => entry.definition.manifest.plugin_uuid));
   record.partitions = {
     runs: pluginId => ids.has(pluginId) || !!live()?.platform(pluginId, partitionId),
     platform: pluginId => live()?.platform(pluginId, partitionId),
@@ -351,17 +343,17 @@ const released = new WeakSet<ProjectPluginState>();
 const standaloneTeardowns = new WeakMap<LocalProjectDatabase, Map<string, () => Promise<void>>>();
 
 /**
- * Runs built-in project plugins for a Home-free standalone project database (PG094-CLI-02/03) in the confined standalone
- * ExtensionHost without creating or touching any Home directory; its partition libraries sit beside `ports.store.path`.
+ * Runs the plugins of a Home-free standalone project database (PG094-CLI-02/03) in the confined standalone ExtensionHost without creating or
+ * touching any Home directory: the release's preinstalled packages are installed into the library's own install table, which records no
+ * consents, and every available installation there runs; its partition libraries sit beside `ports.store.path`.
  */
 async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectPluginState> {
   const scopeKey = ports.store.path;
-  const builtins = standaloneProjectPluginEntries(scopeKey);
-  const record: ProjectPluginState = { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid) };
   const rootDirectory = path.dirname(scopeKey);
   const installDb = homelessInstallDatabase(ports.store.db);
-  // A library without a Home installs the release's packages into its own table; no consents are recorded there.
   ensurePreinstalled({ key: installDb, db: installDb });
+  const builtins = standaloneInstalledEntries(installDb, scopeKey);
+  const record: ProjectPluginState = { plugins: builtins.map(entry => entry.definition.manifest.plugin_uuid) };
   const peers = new PartitionPeers();
   const instances = new Map<string, PartitionPluginInstance>();
   const failures = new Map<string, { code: string | null; text_key: string; text_args?: ActionError["text_args"]; details?: Readonly<Record<string, number>> }>();
@@ -435,7 +427,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     // Only an uninstall keeps it from running (BL-755): the instance is there, and its routes and actions answer that it is not installed.
     const uninstalled = installationSwitchedOff(platform, scope.plugin_id);
     // C-10: only the definition the build registered can exercise its confirmation.
-    if (!uninstalled && ports.recordBuildMemberPermissions && isPreinstalledDefinition(entry.definition)) {
+    if (!uninstalled && ports.recordBuildMemberPermissions && isPreinstalledRecord(platform.installRecords.get(scope.plugin_id))) {
       await ports.recordBuildMemberPermissions([scope.plugin_id]);
     }
     const report = await platform.start([{ ...entry, enabled: !uninstalled }], { openingPartition: options.openingPartition });
@@ -465,12 +457,6 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   } };
 }
 
-/** The definitions a partition may run, in any of its instances: the build's and the Host's fixtures, looked up by plugin id. */
-function partitionSources(ports: ProjectPluginPorts): (pluginId: string) => PluginPlatformEntry | undefined {
-  return pluginId => [...(ports.homeDirectory ? projectPluginEntries(ports.homeDirectory) : standaloneProjectPluginEntries(ports.store.path)), ...projectFixtureEntries(ports.homeDirectory)]
-    .find(entry => entry.definition.manifest.plugin_uuid === pluginId);
-}
-
 /** Whether the instance's Runtime holds this installation (its lifecycle is the instance's to recover), not a start refused before installing. */
 function heldInstallation(platform: PluginPlatform, installId: string | null | undefined): boolean {
   if (!installId) return false;
@@ -486,11 +472,11 @@ function instancePlatform(ports: ProjectPluginPorts, scope: PartitionPluginScope
     deleteInstallationData: installId => storage.deleteInstallationData(installId),
     ...(ports.dependencyCheck ? { dependencyCheck: ports.dependencyCheck } : {}),
     inProcess: fixtureAdmission(
-      projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinPluginByManifestId(entry.definition.manifest.plugin_uuid)),
+      projectFixtureEntries(ports.homeDirectory).filter(entry => !PREINSTALLED_PACKAGES.has(entry.definition.manifest.plugin_uuid)),
       ports.installedByHand ?? installedFixturesFor(ports.homeDirectory),
     ),
     actions: ports.actions, ...ports.servicePermits ? { servicePermits: ports.servicePermits } : {}, home: ports.homeDirectory ? pluginHomeFor(ports.homeDirectory) : null,
-    installDatabase, partitionScope: scope, peerSources: partitionSources(ports),
+    installDatabase, partitionScope: scope,
   }));
   return { platform, closeStorage: () => storage.close() };
 }
@@ -543,21 +529,4 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
     continuations.stop();
   };
   return { update, stop };
-}
-
-/**
- * The built-in plugins every partition may run, before fixtures and refusals: each declaration's bundled entrypoint,
- * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
- * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
- */
-function projectPluginEntries(homeDirectory?: string): PartitionPluginEntry[] {
-  return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry, homeDirectory),
-  }));
-}
-
-function standaloneProjectPluginEntries(standaloneScopeKey: string): PartitionPluginEntry[] {
-  return projectRuntimeDeclarations().map(entry => ({
-    ...registeredNativePlugin(entry, undefined, standaloneScopeKey),
-  }));
 }

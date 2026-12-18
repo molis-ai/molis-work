@@ -1,16 +1,46 @@
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginInstallRecords } from "./plugin-install-records.js";
-import { homeExtensionHost } from "./extension-host/home-extension-host.js";
+import { homeExtensionHost, standaloneExtensionHost } from "./extension-host/home-extension-host.js";
 import { isHomePluginStoreRefusal, withReadOnlyHomePluginStore } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
-import { codePackageDefinition } from "./installed-code-definition.js";
+import { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
 import { installedLocalAccess } from "./installed-local-access.js";
-import { hasStoredPackage, isAvailableInstallState } from "./installed-release.js";
+import { hasPackage, isAvailableInstallState } from "./installed-release.js";
 import type { PartitionPluginEntry } from "./plugin-platform.js";
-import { PluginPackageStore } from "./plugin-package-store.js";
+import { installedPackage } from "./plugin-package-store.js";
 
-const isAvailableStoredPackage = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
-  hasStoredPackage(record) && isAvailableInstallState(record);
+/** An installation every partition may run: one with a package (preinstalled or kept in the Home) that is not uninstalled, off or quarantined. */
+const isAvailablePackage = (record: PluginInstanceRecord): record is PluginInstanceRecord & { readonly package_digest: string } =>
+  hasPackage(record) && isAvailableInstallState(record);
+
+/**
+ * The entry a partition runs an installation from, the one way for every plugin (129-6 ②): its package as the installation names it
+ * (`installedPackage`), its code run in the extension process, and the grants and deployment its row holds, so a start replays the
+ * row and never installs one. None for a content package (nothing runs per partition) or a row whose package cannot be read (that
+ * plugin alone does not run; the failure is logged).
+ */
+export function installedPartitionEntry(record: PluginInstanceRecord & { readonly package_digest: string }, options: { readonly home?: string } & Pick<CodeDefinitionPorts, "host" | "localAccess">): PartitionPluginEntry | undefined {
+  try {
+    const release = installedPackage(record, options.home === undefined ? {} : { home: options.home });
+    if (!release.packaged.code) return undefined;
+    const definition = codePackageDefinition(release, { host: options.host, ...(options.localAccess ? { localAccess: options.localAccess } : {}) });
+    return { definition, preparePartitionSync: definition.preparePartitionSync, deployment: record.deployment, grants: record.grants,
+      localePacks: () => release.packaged.localePacks ?? null };
+  } catch (error) {
+    hostLog.warn("plugins", "installation_manifest_unavailable", error, { install_id: record.install_id, plugin_id: record.plugin_id });
+    return undefined;
+  }
+}
+
+/**
+ * The entries a library without a Home runs (PG094-CLI-02/03): every available installation of its own install table, read from the
+ * application's folder (it keeps no packages), run in the library's confined standalone ExtensionHost.
+ */
+export function standaloneInstalledEntries(installDb: PluginRuntimeDatabase, scopeKey: string): PartitionPluginEntry[] {
+  return pluginInstallRecords(installDb).list().filter(record => record.install_id === record.plugin_id).filter(isAvailablePackage)
+    .flatMap(record => installedPartitionEntry(record, { host: () => standaloneExtensionHost(scopeKey) }) ?? []);
+}
 
 const entryCache = new Map<string, { readonly stamp: string; readonly entry: PartitionPluginEntry }>();
 
@@ -21,7 +51,7 @@ export function forgetInstalledPackageEntry(home: string, pluginId?: string): vo
   for (const key of [...entryCache.keys()]) if (key.startsWith(prefix)) entryCache.delete(key);
 }
 
-/** Reads available stored-package rows and the live install-store stamp without loading package bytes; fails closed on store refusal. */
+/** Reads available package rows and the live install-store stamp without loading package bytes; fails closed on store refusal. */
 function readAvailablePackageSnapshot(home: string, previousStamp: string | null | undefined): {
   readonly stamp: string | null;
   readonly records: Array<PluginInstanceRecord & { readonly package_digest: string }>;
@@ -29,7 +59,7 @@ function readAvailablePackageSnapshot(home: string, previousStamp: string | null
   try {
     const result = withReadOnlyHomePluginStore(home, (db, stamp) => ({
       stamp,
-      records: stamp === previousStamp ? [] : pluginInstallRecords(db).list().filter(isAvailableStoredPackage),
+      records: stamp === previousStamp ? [] : pluginInstallRecords(db).list().filter(isAvailablePackage),
     }));
     return result ?? { stamp: null, records: [] };
   } catch (error) {
@@ -43,29 +73,15 @@ function buildInstalledEntry(home: string, record: PluginInstanceRecord & { read
   const stamp = JSON.stringify([record.package_digest, record.deployment, record.grants]);
   const cached = entryCache.get(key);
   if (cached?.stamp === stamp) return cached.entry;
-  try {
-    const release = new PluginPackageStore(home).load(record.plugin_id, record.package_digest);
-    if (!release.packaged.code) return undefined;
-    const definition = codePackageDefinition(release, {
-      host: localAccess => homeExtensionHost(home, localAccess),
-      localAccess: (manifest, projectId, revoke) => installedLocalAccess(home, projectId, manifest, revoke),
-    });
-    const entry: PartitionPluginEntry = {
-      definition, preparePartitionSync: definition.preparePartitionSync,
-      deployment: record.deployment,
-      grants: record.grants,
-      localePacks: () => release.packaged.localePacks ?? null,
-    };
-    entryCache.set(key, { stamp, entry });
-    return entry;
-  } catch (error) {
-    hostLog.warn("plugins", "installation_manifest_unavailable", error, { install_id: record.install_id, plugin_id: record.plugin_id });
-    return undefined;
-  }
+  const entry = installedPartitionEntry(record, { home, host: localAccess => homeExtensionHost(home, localAccess),
+    localAccess: (manifest, projectId, revoke) => installedLocalAccess(home, projectId, manifest, revoke) });
+  if (entry) entryCache.set(key, { stamp, entry });
+  return entry;
 }
 
 /**
- * Reads the live install-store stamp and derives all available stored code-package entries for `home`, skipping package loads
+ * Reads the live install-store stamp and derives the entries of every available installation of `home`, the release's preinstalled packages
+ * and the packages its people installed alike, skipping package loads
  * completely when `previousStamp` already matches the live SQLite stamp (`P0-1 / host-01`).
  */
 export function readInstalledPackageEntries(

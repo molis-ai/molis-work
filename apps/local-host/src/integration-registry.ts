@@ -16,9 +16,9 @@ import {
   type SourcePresentation,
   type SourcePresentationInput,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { currentPluginInvocation, definitionOrigin, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { checkedSourcePresentation, checkedSourcePresentationInput, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { registeredByHost } from "./host-code-registration.js";
+import { isPreinstalledDefinition } from "./preinstalled-packages.js";
 import { builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import { preinstalledIcons } from "./preinstalled-packages.js";
 import { registeredBuiltinText } from "./ui-text-provider.js";
@@ -123,8 +123,8 @@ export class IntegrationRegistry {
   attach(instance: PackageInstance, reader: PluginLocaleReader | null = null, iconDataUris?: Readonly<Record<string, string>>): boolean {
     const { definition, installId, partitionId } = instance;
     const { manifest } = definition;
-    // S-75: only the definition registered by the Host carries its authorization.
-    const confirmed = registeredByHost(definitionOrigin(definition));
+    // S-75: only the release's own package of its UUID (its listed digest, in the extension process) carries its authorization.
+    const confirmed = isPreinstalledDefinition(definition);
     if (!confirmed) this.assertFree(manifest);
     const id = manifest.plugin_uuid, held = this.registrations.get(id);
     const declared = JSON.stringify(manifest);

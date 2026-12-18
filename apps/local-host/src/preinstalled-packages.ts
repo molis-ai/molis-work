@@ -17,7 +17,6 @@ import { assertPluginPackagePath, freezeCatalogManifest, pluginLocaleReader, typ
 import { codePackageFiles, promptBodyPath, readPackagedPrompts, readPackagedSkills, refuseDeclarations } from '@molis-ai/molis-work-plugin-sdk';
 import { PREINSTALLED_PLUGINS_DIRECTORY } from './extension-host/launch.js';
 import { hostLog } from './host-log.js';
-import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
 
@@ -98,9 +97,6 @@ function packageFile(entry: PreinstalledDeclaration, path: string): Buffer | nul
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
 }
 
-/** A listed package's code, run in the ExtensionHost like any installed package's. */
-export const preinstalledEntry = (entry: PreinstalledDeclaration): string => join(preinstalledDirectory(entry), PLUGIN_PACKAGE_FILES.entry);
-
 /** The bodies a listed package ships, read by the same readers as a stored package's (`readPackagedSkills`, `readPackagedPrompts`). */
 function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<InstalledRelease['packaged'], 'agentBodies' | 'agentSkillBodies' | 'promptBodies'> {
   const { manifest } = entry;
@@ -115,13 +111,6 @@ function preinstalledPackagedBodies(entry: PreinstalledDeclaration): Pick<Instal
   const agentSkillBodies = packagedMethodBodies(declaredAgentSkills.filter(skill => Boolean(skill.body)), agentSkills.bodies);
   return { agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies), ...(agentSkillBodies.length ? { agentSkillBodies } : {}), promptBodies: prompts.bodies };
 }
-
-/**
- * The methods, Agent skills and prompts a listed package ships with their bodies: what its definition offers before it starts, shaped as
- * an installed package's are (`packageAgentBodies`).
- */
-export const preinstalledBodies = (entry: PreinstalledDeclaration): Pick<PluginDefinition, 'methods' | 'prompt_bodies' | 'agent_skills'> =>
-  packageAgentBodies(preinstalledRelease(entry));
 
 const words = new WeakMap<PreinstalledDeclaration, PluginLocaleReader | null>();
 /**

@@ -94,22 +94,22 @@ export function personalSpaceMembershipOf(
 /** Which of a partition's plugins it enables now, and whether that was read from the catalog at all. */
 export interface PartitionPluginMembers {
   readonly members: readonly string[];
-  /** Plugins offered by this partition but currently off. Omit packages installed only in a different partition. */
+  /** Plugins installed in the Home that this partition does not run now, and the ones switched off here. */
   readonly off: ReadonlySet<string>;
   /** False when the membership is unknown (`PartitionMembershipRead`): nothing is stopped or disabled because of it. */
   readonly known: boolean;
 }
 
 /**
- * The plugins of `entries` (built-ins, fixtures, and available Home-installed packages) this partition enables now (`PG-013`, `P0-1 / host-01`):
- * built-ins and installed packages both go through `readPartitionPluginMembershipSet` (`C-09` fail-closed while membership is unknown);
- * personal-scope packages remain active across partitions unless disabled in `partition_plugins`; standalone test fixtures remain enabled.
+ * The plugins of `entries` (every available installation of the Home, and the Host's fixtures) this partition enables now (`PG-013`,
+ * `P0-1 / host-01`): all go through `readPartitionPluginMembershipSet` (`C-09` fail-closed while membership is unknown); personal-scope
+ * packages remain active across partitions unless disabled in `partition_plugins`; standalone test fixtures remain enabled. Every entry that
+ * is not a member is off here: its actions are refused by reference (`registerPluginOffHere`), the same for every plugin.
  */
 export async function partitionPluginMembers(
   home: string,
   partitionId: string,
   entries: ReadonlyMap<string, Pick<PluginPlatformEntry, "definition">>,
-  declaredIds: ReadonlySet<string>,
   fixtures: ReadonlySet<string>,
   everyWithoutCatalog = false,
   disabledInInstance: (pluginId: string) => boolean = () => false,
@@ -127,7 +127,7 @@ export async function partitionPluginMembers(
   const { members: catalogMembers, disabled } = read.value;
   const members = pluginIds.filter(id => partitionReachesPlugin(id, entries.get(id)!.definition.manifest,
     catalogMembers, disabled, fixtures.has(id)));
-  const off = new Set([...declaredIds, ...disabled]);
+  const off = new Set([...pluginIds, ...disabled]);
   for (const id of members) off.delete(id);
   return { members, off, known: true };
 }

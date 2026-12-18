@@ -30,7 +30,6 @@ import { attachNonBlockingCall } from '@molis-ai/molis-work-kernel';
 import { pluginStopped, type ExtensionHost } from './extension-host/extension-host.js';
 import { nonBlockingStub, type NonBlockingStubOptions } from './extension-host/peer.js';
 import type { LocalAccessPolicy } from './extension-host/launch.js';
-import { preinstalledBodies, preinstalledEntry, preinstalledIcons, preinstalledLocalePacks, type PreinstalledDeclaration } from './preinstalled-packages.js';
 import { forwarderProxyUrl } from './extension-host/network-forwarder.js';
 import { packageAgentBodies } from './installed-agent-bodies.js';
 import type { InstalledRelease } from './installed-release.js';
@@ -487,17 +486,6 @@ export function codePackageDefinition(release: InstalledRelease, ports: CodeDefi
     ...bodies,
   }, ports);
   installedAssets.set(definition, { localePacks: release.packaged.localePacks, iconDataUris: release.packaged.iconDataUris });
-  return definition;
-}
-
-/**
- * A preinstalled plugin's definition (`preinstalled-packages.ts`): the code of its standard package runs in the same confined
- * ExtensionHost as every installed package, under the release list's Manifest, with the bodies and words its package ships. Until the
- * preinstalled packages are installed like any other (129-6 ②), the Host's registry owns it, so it carries no package digest.
- */
-export function builtinCodeDefinition(entry: PreinstalledDeclaration, ports: CodeDefinitionPorts): PartitionCodeDefinition {
-  const definition = extensionCodeDefinition({ manifest: entry.manifest, entry: preinstalledEntry(entry), ...preinstalledBodies(entry) }, ports);
-  installedAssets.set(definition, { localePacks: preinstalledLocalePacks(entry), iconDataUris: preinstalledIcons(entry) });
   return definition;
 }
 

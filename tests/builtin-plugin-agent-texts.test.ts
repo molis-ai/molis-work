@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { projectRuntimeDeclarations } from "../apps/local-host/dist/plugin-registry.js";
-import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledBodies, preinstalledHasClient } from "../apps/local-host/dist/preinstalled-packages.js";
+import { isPreinstalledDefinition, isPreinstalledRecord, PREINSTALLED_PACKAGES, preinstalledHasClient, preinstalledRelease } from "../apps/local-host/dist/preinstalled-packages.js";
+import { packageAgentBodies } from "../apps/local-host/dist/installed-agent-bodies.js";
 import { installedPackage, PluginPackageStore } from "../apps/local-host/dist/plugin-package-store.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,7 +39,7 @@ test("129-6 each preinstalled package ships the prompts, methods and skills its 
   for (const { definition, manifest } of SHIPPED_PARTS) {
     const entry = listed.get(manifest.plugin_uuid);
     if (!entry) continue; // Shelf is the platform's own part, not a preinstalled package.
-    const packaged = preinstalledBodies(entry), id = manifest.plugin_uuid;
+    const packaged = packageAgentBodies(preinstalledRelease(entry)), id = manifest.plugin_uuid;
     assert.deepEqual(packaged.prompt_bodies ?? {}, definition.prompt_bodies ?? {}, `${id}: prompts`);
     assert.deepEqual(packaged.methods ?? [], definition.methods ?? [], `${id}: methods`);
     assert.deepEqual(packaged.agent_skills ?? [], definition.agent_skills ?? [], `${id}: agent skills`);
@@ -83,7 +84,7 @@ test("129-6 an installation's package is found one way: a listed (UUID, digest) 
       const release = installedPackage(record, { home }), id = entry.plugin_uuid;
       assert.equal(release.packaged.manifest, entry.manifest, id);
       assert.equal(release.digest, entry.package_digest, id);
-      assert.deepEqual({ ...release.packaged.promptBodies }, { ...preinstalledBodies(entry).prompt_bodies }, `${id}: prompts`);
+      assert.deepEqual(packageAgentBodies(release), packageAgentBodies(preinstalledRelease(entry)), `${id}: bodies`);
       // Read the same with no Home: a standalone library has only the application's folder.
       assert.equal(installedPackage(record), release, id);
       const store = new PluginPackageStore(home);

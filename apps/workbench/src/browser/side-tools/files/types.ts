@@ -23,6 +23,9 @@ export interface Preview {
   url?: string;
   truncated?: boolean;
   source_url?: string;
+  mark?: { start: number; end: number };
+  /** A preview handed over by a local reader is dropped when that reader leaves. */
+  origin?: { signal: AbortSignal; back: () => void };
   problem?: string;
 }
 export interface FilesTarget {

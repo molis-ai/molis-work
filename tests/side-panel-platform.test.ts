@@ -640,7 +640,7 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   });
   let contentReply: Record<string, unknown> = { content: null };
   const page = vm.createContext({
-    URL,
+    URL, AbortSignal, requestAnimationFrame: (cb: FrameRequestCallback) => cb(0),
     window: { molisMediaZoom: (view: unknown, picture: unknown) => {
       assert.equal(view, viewport);
       assert.equal(picture, image);
@@ -650,7 +650,7 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
     location: { origin: "http://127.0.0.1:4173" },
     document: {
       documentElement: {},
-      body: { hasAttribute: () => false },
+      body: { dataset: {}, hasAttribute: () => false },
       querySelector: (sel: string) => sel === "[data-side-files-root]" ? root : null,
       createElement: (tag: string) => ({ tagName: tag, alt: "", src: "" }),
       addEventListener: (type: string, fn: (event: { detail?: unknown }) => void) => {
@@ -771,6 +771,20 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
     assert.match(bodyHtml, /side-files-note.*image\/png/u);
     assert.doesNotMatch(bodyHtml, /<img|<a\b|data:/u);
   }
+
+  // A cited image stays while a neighbour changes, and loses its zoom listener as soon as the work loses access.
+  const reading = new AbortController();
+  let returns = 0;
+  const preview = { title: "chart.png", media_type: "image/png", url: "data:image/png;base64,iVBORw==",
+    origin: { signal: reading.signal, back() { returns++; } } };
+  await dispatchSideShown({ tab: "files", open: true, target: { preview } });
+  assert.equal(zooms, 3);
+  await dispatchSideShown({ tab: "browser", open: false });
+  assert.equal(returns, 0, "closing an adjacent block cannot return the reader");
+  assert.equal(disposed, 2);
+  reading.abort();
+  assert.equal(disposed, 3, "revoke the image zoom without waiting for the next preview");
+  assert.equal(returns, 0, "a withdrawn source cannot restore a stale conversation");
 });
 
 test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons and read failures are not silently swallowed", async () => {

@@ -69,6 +69,8 @@ test("B10-R2: a late successful Send clears its own local draft while another co
   })()`);
   assert.equal(await c.page.evaluate("typeof globalThis.finishAway"), "undefined", "plain inputs cannot turn a queue shortcut into Send");
   await c.page.click("[data-composer-send]");
+  assert.equal(await c.page.evaluate("document.activeElement === document.querySelector('#composer-probe textarea')"), true,
+    "the disabled send button yields focus to this input, even before its receipt");
   await c.page.evaluate('globalThis.composerHandle = mountAway("B"); finishAway({ state: "sent" })');
   assert.equal(await c.page.evaluate("document.querySelector('#composer-probe textarea').value"), "");
   await c.page.evaluate('globalThis.composerHandle = mountAway("A")');
@@ -91,6 +93,44 @@ test("B10-R2: a late successful Send cannot suppress the newer draft's delayed o
   await c.page.evaluate("finishOwnerRead('还没发出的新字')");
   assert.equal(await c.page.evaluate("document.querySelector('#composer-probe textarea').value"), "还没发出的新字");
   assert.equal(await c.page.evaluate("globalThis.ownerText"), "还没发出的新字");
+});
+
+test("draft queues preserve save order and let an owner bind Send to the latest edit synchronously", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return; await c.mountPlain();
+  for (const ordered of [false, true]) {
+    await c.page.evaluate(`(() => {
+      const root = document.getElementById("composer-probe"), events = globalThis.events = [];
+      const blocked = Promise.withResolvers(), receipt = Promise.withResolvers();
+      globalThis.releaseDraft = blocked.resolve;
+      globalThis.accept = () => receipt.resolve({ state: "sent" });
+      let tail = Promise.resolve();
+      const adapter = {
+        ...(${ordered} ? { serializesWrites: true } : {}),
+        read: async () => "",
+        write(text) {
+          events.push("write " + text);
+          if (text === "初稿") tail = blocked.promise;
+          return tail = tail.then(() => { events.push("saved " + text); });
+        },
+        sent: async () => { events.push("settled"); }
+      };
+      globalThis.composerHandle = window.molisComposer(root, { kind: "plain", entry: "in-order", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)},
+        draft: { adapter }, submit: value => { events.push("submit " + value.text); return receipt.promise; } });
+      const field = root.querySelector("textarea");
+      const type = text => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); };
+      type("初稿");
+      document.dispatchEvent(new CustomEvent("molis-work:draft-flush"));
+      type("成稿");
+    })()`);
+    await c.page.click("#composer-probe [data-composer-send]");
+    const start = ordered ? ["write 初稿", "write 成稿", "submit 成稿"] : ["write 初稿", "submit 成稿"];
+    assert.deepEqual(await c.page.evaluate("globalThis.events"), start);
+    await c.page.evaluate("releaseDraft()");
+    await c.page.wait('globalThis.events.includes("saved 成稿")');
+    await c.page.evaluate("accept()");
+    await c.page.wait('globalThis.events.includes("settled")');
+    assert.deepEqual(await c.page.evaluate("globalThis.events"), [...start, "saved 初稿", ...(ordered ? [] : ["write 成稿"]), "saved 成稿", "settled"]);
+  }
 });
 
 test("UIV-04 UIC-07: an immediate conversation switch saves the final edit and never carries it into the next conversation", { timeout: 120_000 }, async (t) => {
@@ -302,7 +342,8 @@ test("a turn running keeps the input on its one row: stop stands in send's place
     const root = document.getElementById("composer-probe"); globalThis.composerHandle.destroy(); root.replaceChildren();
     globalThis.composerHandle = window.molisComposer(root, { kind: "ai", labels: ${JSON.stringify(COMPOSER_AI_LABELS)}, entry: "running-row", draft: { conversation: "running-row" },
       delivery: () => ({ "next-boundary": { available: true }, interrupt: { available: true }, "after-run": { available: true } }),
-      stop: async () => {}, submit: async () => ({ state: "sent" }) });
+      stop: async () => { globalThis.stops++; }, submit: async () => ({ state: "sent" }) });
+    globalThis.stops = 0;
   })()`);
   await c.ready("#composer-probe");
   const look = () => c.page.evaluate<{ rest: boolean; state: string; height: number; status: boolean; stop: boolean; send: boolean; end: number }>(`(() => {
@@ -313,9 +354,23 @@ test("a turn running keeps the input on its one row: stop stands in send's place
   })()`);
   const idle = await look();
   assert.deepEqual(idle, { rest: true, state: "", height: idle.height, status: false, stop: false, send: true, end: idle.end });
+  const aim = await c.page.evaluate<{ x: number; y: number }>(`(() => {
+    const { right, top, width, height } = document.querySelector("#composer-probe [data-composer-send]").getBoundingClientRect();
+    return { x: right - width / 2, y: top + height / 2 };
+  })()`);
+  const mouse = (type: string, x = aim.x) => c.page.command("Input.dispatchMouseEvent", { type, x, y: aim.y,
+    ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1 }) });
+  await mouse("mouseMoved");
   await c.page.evaluate("globalThis.composerHandle.setRunning(true)");
   await c.page.wait("document.querySelector('#composer-probe .mw-composer').dataset.state === 'running'");
   assert.deepEqual(await look(), { rest: true, state: "running", height: idle.height, status: false, stop: true, send: false, end: idle.end }, "nothing written: stop in send's place");
+  // CUI-19. The same screen position has changed meaning under a stationary mouse.
+  assert.ok(await c.page.evaluate(`!!document.elementFromPoint(${aim.x}, ${aim.y}).closest('[data-composer-stop]')`));
+  await mouse("mousePressed"); await mouse("mouseReleased");
+  assert.equal(await c.page.evaluate("globalThis.stops"), 0, "aiming at Send cannot stop a new turn");
+  await mouse("mouseMoved", aim.x - 1);
+  await mouse("mousePressed", aim.x - 1); await mouse("mouseReleased", aim.x - 1);
+  assert.equal(await c.page.evaluate("globalThis.stops"), 1, "Stop responds to a fresh pointer action");
   // Words written while it runs take the rows above, with stop and the delivery choice at the foot; taking them back is the row again.
   await c.page.click("#composer-probe .mw-composer__input");
   await c.type("补一句");
@@ -422,6 +477,21 @@ test("UIC-05 UIC-06 UIV-01 UIV-02 UIV-03 VUX-16: keys, the input method, one sen
   assert.deepEqual(mount.sent, [] as typeof mount.sent, "nothing goes while composing, by Enter or ⌘/Ctrl+Enter");
   await page.command("Input.insertText", { text: "测试" });
   assert.equal((await state()).text, "测试");
+  // WebKit can deliver the same unmodified Return with both signals cleared.
+  const trailing = await page.evaluate<boolean[]>(`(() => {
+    const f = document.querySelector(".mw-composer__input"), outcomes = [];
+    for (const inputType of ["insertParagraph", "insertLineBreak"]) {
+      f.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      outcomes.push(f.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+      const before = () => f.dispatchEvent(new InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType }));
+      outcomes.push(before(), before());
+    }
+    f.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    return outcomes;
+  })()`);
+  assert.deepEqual(trailing, [false, false, true, false, false, true], "candidate Return and one trailing beforeinput are consumed");
+  assert.equal((await state()).text, "测试");
+  assert.equal(mount.sent.length, 0, "no accidental candidate submission");
   // UIV-03: one send per request: the button locks while it is under way; ⌘↵ three times sends once.
   await page.evaluate("globalThis.composerHold = new Promise(resolve => { globalThis.composerRelease = resolve; }); undefined");
   await key(META); await key(META); await key(META);
@@ -545,9 +615,23 @@ test("UIV-04 UIV-14 UIV-15 VUX-17 VUX-18 UIC-07 UIC-10 UIC-11 S-composer-source-
   await page.evaluate("globalThis.composerHandle.insert('！')");
   assert.notEqual((await state()).state, "failed", "inserting is an edit after a failed send");
   await page.wait(`localStorage.getItem(${JSON.stringify(draftKey)}) !== null`);
-  await page.evaluate(`document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { came: [], gone: [${JSON.stringify(mount.id)}], next: document, failed: false } }))`);
+  // Remove one owner while both boxes have edits waiting to be written. Destroy flushes those edits synchronously.
+  const otherKey = `mw.composer.draft:${encodeURIComponent(project.project_id)}:${encodeURIComponent(source.id)}:comment:c1`;
+  await page.evaluate(`(() => {
+    const root = document.body.appendChild(document.createElement("div"));
+    root.dataset.pluginOwner = ${JSON.stringify(source.id)};
+    globalThis.otherComposer = window.molisComposer(root, {
+      kind: "plain", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, entry: "comment", draft: { conversation: "c1" },
+      submit: async () => ({ state: "sent" }),
+    });
+    otherComposer.insert("另一份未发送的评论");
+    composerHandle.insert("刚刚输入");
+    document.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { came: [], gone: [${JSON.stringify(mount.id)}], next: document, failed: false } }));
+  })()`);
   assert.equal(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null);
-  await page.evaluate("globalThis.composerHandle.destroy()");
+  await page.evaluate("globalThis.composerHandle.destroy(); globalThis.otherComposer.destroy()");
+  assert.equal(await page.evaluate(`localStorage.getItem(${JSON.stringify(draftKey)})`), null, "a pending edit must not restore a removed plugin's draft");
+  assert.equal(await page.evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(otherKey)})).text`), "另一份未发送的评论");
   // UIC-10 §3.4: at start the Workbench sends its draft keys (never their text) once; those of a project no longer in the Home go,
   // a framed page's among them; this project's own stays.
   const deleted = `mw.composer.draft:p-deleted:${encodeURIComponent(mount.id)}:comment:c1`, framed = `molis-plugin-page:h:${mount.id}:p-deleted:${deleted}`;
@@ -895,24 +979,28 @@ const RECEIVER_BAR = "document.querySelector('[data-assistant-island]')";
 const RECEIVER_BOX = RECEIVER_BAR + ".querySelector('.mw-composer__input')";
 const RECEIVER_PROBE_LABEL = '<img src=x onerror="globalThis.pwned=1">探针会话';
 
-const barReceiverProbe = () => {
+const barReceiverProbe = (immediate = false, ordered = false) => {
   const first = renderComposer({ kind: "ai", labels: COMPOSER_AI_LABELS, placeholder: "写给探针…" });
   return `(() => {
     const root = document.createElement("div"); root.id = "probe"; root.innerHTML = ${JSON.stringify(first)}; document.body.prepend(root);
-    const seen = globalThis.seen = { drafts: [], sent: [], acts: [], acknowledgements: [] }; let draft = "";
+    const seen = globalThis.seen = { drafts: [], sent: [], acts: [], acknowledgements: [], released: [] }; let draft = "";
     globalThis.probeOptions = { kind: "ai", entry: "probe", labels: ${JSON.stringify(COMPOSER_AI_LABELS)}, sources: true,
       near: () => ({ kind: "composernotes.note", id: "n1", plugin_id: "f83028d2-11f9-4b19-946c-248c46f5ab60" }),
-      draft: { adapter: { read: async () => draft, write: async (text) => { draft = text; seen.drafts.push(text); } } },
+      draft: { adapter: { ...(${ordered} ? { serializesWrites: true } : {}), read: async () => draft, write: async (text) => {
+        draft = text; seen.drafts.push(text);
+        if (globalThis.saveGate) await globalThis.saveGate.promise;
+      } } },
       receiver: () => ({ label: ${JSON.stringify(RECEIVER_PROBE_LABEL)}, icon: "code", detail: "探针页", others: [{ id: "s2", label: "另一个探针", detail: "探针页" }], choose: (id) => seen.acts.push("choose:" + id) }),
       controls: [{ kind: "select", id: "mode", label: "方式", value: "a", options: [{ value: "a", label: "甲" }, { value: "b", label: "乙" }], change: (value) => seen.acts.push(value) }],
       commands: [{ slash: "probe", label: "探针命令", add: false, run: () => seen.acts.push("command") }],
-      attachments: { upload: async file => ({ state: "attached", ref: file.name, title: file.name }) },
+      newDraftOnSend: ${immediate} ? { restore: "恢复", returnToDraft: "返回草稿", checking: "核对中" } : undefined,
+      attachments: { upload: async file => ({ state: "attached", ref: file.name, title: file.name }), release: ref => seen.released.push(ref) },
       submit: async (input, signal, acknowledge) => { seen.sent.push(input); seen.acknowledgements.push(acknowledge); return globalThis.probeReply ? await globalThis.probeReply() : { state: "sent" }; } };
     globalThis.probe = window.molisComposer(root, probeOptions);
   })()`;
 };
 
-test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's AI composer is the bar's receiver, carried as plain data, and acts on the bar only while in front", { timeout: 180_000 }, async (t) => {
+async function mountFramedReceiver(t: TestContext, ordered = false) {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome: sharedGoal });
   if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("lingguang"));
@@ -921,9 +1009,33 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   await browser.click("[data-bar-menu=plugins]");
   await browser.click(`[data-bar-panel=plugins] [data-work-surface-open="${builtinPluginUuid("lingguang")}"]`);
   await child.waitFor(`typeof window.molisComposer === 'function' && !document.querySelector('[data-work-surface="${builtinPluginUuid("lingguang")}"]').hidden`);
-  await child.evaluate(barReceiverProbe());
+  await child.evaluate(barReceiverProbe(true, ordered));
 
   await browser.waitFor(`${RECEIVER_BAR}.dataset.receiver === 'page'`);
+  return { browser, child };
+}
+
+test("draft queues register the submitted edit before Send across a plugin frame", { timeout: 120_000 }, async t => {
+  const page = await mountFramedReceiver(t, true); if (!page) return;
+  const { browser, child } = page;
+  await child.evaluate("globalThis.probeReply = () => saveGate.promise.then(() => ({state:'sent'}))");
+  // Owner-ordered writes cross the same frame as Send, including while an earlier save is still pending.
+  await child.evaluate("globalThis.saveGate = Promise.withResolvers()");
+  const typeDraft = (text: string) => browser.evaluate(`(() => { const box = ${RECEIVER_BOX};
+    box.value = ${JSON.stringify(text)}; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await typeDraft("旧稿");
+  await child.waitFor("seen.drafts.at(-1) === '旧稿'");
+  await typeDraft("提交原文");
+  await browser.click("[data-assistant-composer] [data-composer-send]");
+  await child.waitFor("seen.sent.length === 1");
+  assert.deepEqual(await child.evaluate("[seen.drafts.slice(-2), seen.sent.at(-1).text]"), [["旧稿", "提交原文"], "提交原文"]);
+  await child.evaluate("saveGate.resolve()");
+  await child.waitFor("seen.drafts.at(-1) === ''");
+});
+
+test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's AI composer is the bar's receiver, carried as plain data, and acts on the bar only while in front", { timeout: 180_000 }, async (t) => {
+  const page = await mountFramedReceiver(t); if (!page) return;
+  const { browser, child } = page;
   assert.deepEqual(await child.evaluate("(() => { const root = document.querySelector('#probe'); return [root.hasAttribute('data-composer-remote'), getComputedStyle(root).display]; })()"), [true, "none"]);
   assert.deepEqual(await browser.evaluate(`(() => { const to = ${RECEIVER_BAR}.querySelector('.mw-composer__to'); return [to.textContent, to.querySelectorAll('img').length, ${RECEIVER_BOX}.placeholder, typeof globalThis.pwned]; })()`),
     ["发给：" + RECEIVER_PROBE_LABEL, 0, "写给探针…", "undefined"], "the page's words are text in the bar, never markup");
@@ -933,11 +1045,25 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
 
   await browser.evaluate(`(() => { const select = ${RECEIVER_BAR}.querySelector('[data-composer-control=mode]'); select.value = 'b'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await child.waitFor("seen.acts.includes('b')");
+  await child.evaluate("globalThis.probeReply = () => new Promise(resolve => { globalThis.deliver = () => resolve({state:'sent'}); })");
+  await browser.evaluate(`(() => {
+    const data = new DataTransfer();
+    for (const name of ["removed.txt", "delivered.txt"]) data.items.add(new File(["test"], name, {type:"text/plain"}));
+    ${RECEIVER_BOX}.dispatchEvent(new ClipboardEvent("paste", {bubbles:true, clipboardData:data}));
+  })()`);
+  await browser.waitFor(`${RECEIVER_BAR}.querySelectorAll('.mw-upload:not(.is-reading)').length === 2`);
+  await browser.click("[data-assistant-island] [data-composer-remove]");
+  await child.waitFor("seen.released[0] === 'removed.txt'");
   await browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.focus(); box.value = '你好，探针'; box.dispatchEvent(new InputEvent('input', { bubbles: true, data: '针', inputType: 'insertText' })); })()`);
   await child.waitFor("document.querySelector('#probe .mw-composer__input').value === '你好，探针' && seen.drafts.at(-1) === '你好，探针'");
   await browser.evaluate(`${RECEIVER_BAR}.querySelector('[data-composer-send]').click()`);
   await child.waitFor("seen.sent.length === 1");
   assert.equal(await child.evaluate("seen.sent[0].text"), "你好，探针");
+  assert.deepEqual(await child.evaluate("[seen.sent[0].materials.map(m => m.ref), seen.released]"), [["delivered.txt"], ["removed.txt"]]);
+  assert.deepEqual(await browser.evaluate(`[${RECEIVER_BOX}.value, ${RECEIVER_BAR}.querySelectorAll('.mw-upload').length]`), ["", 0], "the framed receiver starts its new draft immediately");
+  await child.evaluate("deliver()");
+  await child.waitFor("seen.released.length === 2");
+  assert.deepEqual(await child.evaluate("seen.released"), ["removed.txt", "delivered.txt"]);
   await browser.waitFor(`${RECEIVER_BOX}.value === ''`);
   await child.waitFor("document.querySelector('#probe .mw-composer__input').value === ''");
   // 104-2: the step a page's failure names crosses the frame: a failure that names the model settings offers them in the bar, not a
@@ -1081,4 +1207,64 @@ test("S-composer-source-call item 5: a framed page's markup in an icon is never 
   assert.equal(await browser.evaluate(`${RECEIVER_BOX}.value`), "还能写", "the bar still takes words");
   assert.deepEqual(errors, [], "nothing the page sent made the workbench throw");
   await browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+});
+
+test("CUI-18: opening an unsent message while a new file is reading keeps the original upload and selection", { timeout: 120_000 }, async t => {
+  const c = await open(t);
+  if (!c) return;
+  await c.mountPlain();
+  const field = "document.querySelector('#composer-probe textarea')";
+  const recover = "#composer-probe [data-composer-status-action=restore]";
+  await c.page.evaluate(`(() => {
+    const root = document.getElementById("composer-probe"); composerHandle.destroy(); root.replaceChildren();
+    window.filesRead = []; window.letGo = [];
+    window.composerHandle = window.molisComposer(root, { kind: "plain", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, entry: "review-read", draft: { conversation: "one" },
+      newDraftOnSend: { restore: "恢复", returnToDraft: "返回", checking: "核对" },
+      attachments: {
+        upload: file => new Promise(resolve => { filesRead.push(file.name); window.finishReading = () => resolve({ state: "attached", title: file.name, ref: file.name }); }),
+        release: ref => letGo.push(ref)
+      },
+      submit: () => new Promise(resolve => { window.failSend = () => resolve({ state: "failed", message: "未送达" }); })
+    });
+    const field = ${field};
+    field.value = "先前的消息"; field.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector("[data-composer-send]").click();
+    field.value = "新稿未写完"; field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.setSelectionRange(1, 3, "backward");
+    composerHandle.attach([new File(["核对明细"], "新稿明细.txt")]);
+    failSend();
+  })()`);
+  await c.page.wait(`document.querySelector('${recover}') && document.querySelector('#composer-probe .is-reading')`);
+  await c.page.click(recover);
+  assert.equal(await c.page.evaluate(`${field}.value`), "先前的消息");
+  await c.page.evaluate("finishReading()");
+  await c.page.click(recover);
+  assert.deepEqual(await c.page.evaluate(`[${field}.value, ${field}.selectionStart, ${field}.selectionEnd, ${field}.selectionDirection,
+    filesRead, letGo, composerHandle.materials().map(item => item.ref), Boolean(document.querySelector('#composer-probe .is-reading'))]`),
+    ["新稿未写完", 1, 3, "backward", ["新稿明细.txt"], [], ["新稿明细.txt"], false]);
+  await c.page.click("#composer-probe [data-composer-remove]");
+  assert.deepEqual(await c.page.evaluate("letGo"), ["新稿明细.txt"]);
+});
+
+test("CUI-18: opening an unsent message after a failed receipt in another conversation restores its selected words", { timeout: 120_000 }, async t => {
+  const c = await open(t); if (!c) return; await c.mountPlain();
+  const field = "document.querySelector('#composer-probe textarea')";
+  await c.page.evaluate(`(() => {
+    window.reopen = conversation => window.molisComposer(document.getElementById("composer-probe"), {
+      kind: "plain", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, draft: { conversation }, entry: "late-selection",
+      newDraftOnSend: { restore: "恢复", returnToDraft: "返回", checking: "核对" },
+      submit: () => new Promise(resolve => { window.refuse = () => resolve({ state: "failed", message: "未送达" }); })
+    });
+    window.composerHandle = reopen("A");
+    const field = ${field};
+    field.value = "这段请重新核对";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.setSelectionRange(3, 5, "backward");
+  })()`);
+  await c.page.click("#composer-probe [data-composer-send]");
+  await c.page.evaluate('window.composerHandle = reopen("B"); refuse()');
+  assert.equal(await c.page.evaluate(`${field}.value`), "");
+  await c.page.evaluate('window.composerHandle = reopen("A")');
+  assert.deepEqual(await c.page.evaluate(`[${field}.value, ${field}.selectionStart, ${field}.selectionEnd, ${field}.selectionDirection]`),
+    ["这段请重新核对", 3, 5, "backward"]);
 });

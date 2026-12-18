@@ -152,13 +152,15 @@ ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-cont
 .side-tools-menu [aria-checked="true"]{background:var(--nav-active)}
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
 ${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0}
-${BAR} :is(.work-line-slot,[data-assistant-island]){--capsule-state:var(--capsule-h);--capsule-key:32px}
-/* The conversation's key stands in the place the box keeps for it, just before what there is to bring. */
-${BAR} .work-keys{position:absolute;z-index:2;right:112px;bottom:var(--capsule-pad);height:var(--capsule-h)}
-@supports (anchor-name:--x){${BAR} .work-keys{position-anchor:--composer-add;right:anchor(left,112px)}}
-${BAR} .work-expand{position:relative;display:grid;place-items:center;width:var(--capsule-key);min-width:0;height:var(--capsule-h);margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;transition:color ${HOVER}}
-${BAR} .work-expand:hover{color:var(--ink)}
-${BAR} .work-expand>svg{width:16px;height:16px;transition:rotate var(--dur-move) var(--ease-quint)}
+/* With no anchor positioning, keep the conversation key beside the state circle. A fixed offset
+   from the right would put it on top of Stop when the delivery menu appears. */
+${BAR} [data-assistant-island]{--capsule-state:calc(2 * var(--capsule-h) + var(--capsule-gap));--capsule-key:var(--capsule-h)}
+${BAR} .work-keys{position:absolute;z-index:2;left:calc(var(--capsule-pad) + var(--capsule-h) + var(--capsule-gap));bottom:var(--capsule-pad);height:var(--capsule-h)}
+@supports (anchor-name:--x){
+  ${BAR} [data-assistant-island]{--capsule-state:var(--capsule-h);--capsule-before-add:calc(var(--capsule-key) + 2 * var(--capsule-gap))}
+  ${BAR} .work-keys{position-anchor:--composer-add;left:auto;right:calc(anchor(left) + var(--capsule-gap))}
+}
+${BAR} .work-expand>svg{transition:rotate var(--dur-move) var(--ease-quint)}
 ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
 /* While the line is read again the circle's mark is faint; its name and the list it opens say since when. */
 ${BAR} [data-checking] .mw-capsule__state>svg{opacity:.45}
@@ -266,13 +268,6 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}
   .bar-panel{width:calc(100vw - 22px)}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
-}
-@media (max-width:600px),(pointer:coarse){${BAR} :is(.work-line-slot,[data-assistant-island]){--capsule-key:44px}}
-/* A phone, words being written to a work: its tag opens the conversation, so the key that does the same and the state circle
-   step aside while the person writes, and come back when the input is at rest. */
-@media (max-width:440px){
-  ${BAR} .work-line-slot:has(.mw-composer:not([data-rest]) .mw-composer__to .mw-tag) :is([data-assistant-island],.mw-composer__box){--capsule-key:0px;--capsule-state:0px}
-  ${BAR} .work-line-slot:has(.mw-composer:not([data-rest]) .mw-composer__to .mw-tag)>:is(.work-keys,.mw-capsule__state){display:none}
 }
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}

@@ -86,12 +86,14 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   // An HTTP body is not typed: a value outside the three is refused, not taken as the default.
   const unknownValue = JSON.parse('{"delivery":"now"}') as { delivery: "interrupt" };
   await assert.rejects(service.send({ work_id: workId, text: "现在", request_id: id("unknown"), ...unknownValue }, {}), code("assistant.invalid"), "UIC-12 an unknown value is refused");
+  await assert.rejects(service.send({ work_id: workId, text: "改方向", request_id: id("other-run"), delivery: "interrupt", steer_run_id: "previous-run" }, {}), code("assistant.stale"), "CUI-17 the wrong round cannot be interrupted");
+  await assert.rejects(service.send({ work_id: workId, text: "下一轮", request_id: id("targetless"), delivery: "after-run", steer_run_id: "" }, {}), code("assistant.invalid"));
   assert.equal(sent.length, 0, "UIC-12 nothing reached the round");
 
   // UIC-03: each choice reaches the runtime as made; absent stays 补充.
   assert.equal((await service.send({ work_id: workId, text: "顺便列出风险", request_id: id("plain") }, {})).outcome, "steered");
   assert.equal((await service.send({ work_id: workId, text: "做完再加一页总结", request_id: id("later"), delivery: "after-run" }, {})).outcome, "queued", "UIV-17 下一轮再做 waits in the session");
-  assert.equal((await service.send({ work_id: workId, text: "改成按项目分组", request_id: id("now"), delivery: "interrupt" }, {})).outcome, "steered");
+  assert.equal((await service.send({ work_id: workId, text: "改成按项目分组", request_id: id("now"), steer_run_id: started.run_id, delivery: "interrupt" }, {})).outcome, "steered");
   assert.deepEqual(sent.map(input => [input.text, input.mode]), [["顺便列出风险", undefined], ["做完再加一页总结", "after-run"], ["改成按项目分组", "interrupt"]], "UIC-03 the mode reaches the runtime as chosen");
 
   held.resolve();

@@ -9,6 +9,8 @@ export interface FilePreviewContent {
   readonly encoding: "utf8" | "base64";
   readonly data: string;
   readonly truncated: boolean;
+  /** Half-open UTF-16 range in the exact plain text handed to the reader. */
+  readonly mark?: { start: number; end: number };
 }
 
 export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { escape(value: string): string; text(key: string, args?: { type: string }): string }): string {
@@ -28,6 +30,12 @@ export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { es
       ? `<p class="file-preview-truncated"${rendered.omitted > 0 ? ` data-omitted-rows="${rendered.omitted}"` : ""}>${words("workbench.file-preview.only-beginning-shown")}</p>`
       : "";
     return notice + rendered.html;
+  }
+  const span = file.mark;
+  if (span && Number.isSafeInteger(span.start) && Number.isSafeInteger(span.end)
+    && span.start >= 0 && span.start < span.end && span.end <= file.data.length) {
+    const marked = esc(file.data.slice(0, span.start)) + `<mark data-mw-highlight>${esc(file.data.slice(span.start, span.end))}</mark>` + esc(file.data.slice(span.end));
+    return truncated + `<pre class="file-preview-text">${marked}</pre>`;
   }
   return truncated + `<pre class="file-preview-text">${esc(file.data)}</pre>`;
 }

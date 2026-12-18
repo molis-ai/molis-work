@@ -87,7 +87,7 @@ export { renderCharacters } from "./characters/ui.js";
 export { platformSurfaceClientScript } from "./platform-surfaces.js";
 export { INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPluginBody, renderMolisWorkInstalledPluginStylesheet } from "./installed-plugin/client-asset.js";
 
-export { assistantTextHtml, assistantReviewHtml } from "./scripts/client/assistant-island.js";
+export { assistantTextHtml, assistantTextStream, assistantReviewHtml } from "./scripts/client/assistant-island.js";
 export { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "./connection-need-card.js";
 
 export {PERSONAL_ACCOUNT_CLIENT_SCRIPT} from './scripts/personal-account.js';

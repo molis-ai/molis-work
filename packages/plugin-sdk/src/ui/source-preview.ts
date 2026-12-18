@@ -1,0 +1,209 @@
+import { followScroll, placeOverlay } from "../browser.js";
+import { renderButton } from "./button.js";
+import { renderPreviewCard } from "./overlay.js";
+
+/** The surface owns access to the source. Obtain a new reading when opening a preview;
+ * keeping the words on the trigger would keep them available after access changes. */
+export interface SourceReading {
+  readonly excerpt?: string;
+  readonly location?: string;
+  readonly problem?: string;
+  readonly open?: (returnTo: () => void) => void;
+}
+
+export interface SourcePreview {
+  readonly title: string;
+  /** Called on a new authorized view while a reading is open. */
+  readonly available?: () => boolean;
+  readonly read: (signal: AbortSignal) => Promise<SourceReading> | SourceReading;
+}
+
+// D-41. A short visit to a chip on the way past does not cause a read. Once open,
+// moving between chips is immediate, including across the gap to the card.
+const FIRST_VISIT_MS = 250, CROSS_GAP_MS = 200;
+
+/** Shared by material chips and answer citations. In a plugin frame,
+ * declare ui.style_features: ["composer"] for the interactive preview. */
+export function sourcePreviews(root: HTMLElement, words: {
+  loading: string; open: string; close: string; failed: (error: unknown) => string;
+  onReading?: (trigger: HTMLElement) => void;
+}) {
+  const triggers = new WeakMap<HTMLElement, SourcePreview>();
+  const lifetime = new AbortController();
+  const active = { signal: lifetime.signal };
+  let visit: ReturnType<typeof setTimeout> | undefined, leave: ReturnType<typeof setTimeout> | undefined;
+  let current: { item: SourcePreview; trigger: HTMLElement; panel: HTMLElement; pinned: boolean; end: () => void } | undefined;
+  let restoring = false;
+
+  function clear() { clearTimeout(visit); clearTimeout(leave); }
+  function dismiss(restore = false) {
+    clear();
+    if (!current) return;
+    const { trigger, end } = current;
+    current = undefined;
+    end();
+    if (restore && trigger.isConnected) restoreFocus(trigger);
+  }
+  function restoreFocus(trigger: HTMLElement) {
+    restoring = true;
+    trigger.focus({ preventScroll: true });
+    restoring = false;
+  }
+  function bridge() {
+    clear();
+    if (!current?.pinned) leave = setTimeout(() => dismiss(), CROSS_GAP_MS);
+  }
+  function show(trigger: HTMLElement, pin: boolean) {
+    clear();
+    if (current?.trigger === trigger) {
+      if (pin && !current.pinned) promote();
+      return;
+    }
+    if (current?.pinned && !pin) return;
+    const item = triggers.get(trigger);
+    if (!item || !trigger.isConnected || item.available?.() === false) return;
+    dismiss();
+    const controller = new AbortController(), { signal } = controller;
+    const template = document.createElement("template");
+    template.innerHTML = renderPreviewCard({ title: item.title, body: words.loading, className: "mw-source-preview" });
+    const panel = template.content.firstElementChild as HTMLElement;
+    panel.tabIndex = -1;
+    panel.setAttribute("role", "tooltip");
+    panel.setAttribute("aria-label", item.title);
+    const body = panel.querySelector("p")!;
+    body.setAttribute("aria-live", "polite");
+    const place = () => {
+      if (signal.aborted) return;
+      if (!trigger.isConnected || !trigger.getClientRects().length) return dismiss();
+      placeOverlay(panel, trigger.getBoundingClientRect(), "above");
+      panel.dataset.positioned = "";
+    };
+    const unfollow = followScroll(panel, place);
+    const watch = new ResizeObserver(place);
+    current = { item, trigger, panel, pinned: false, end() {
+      controller.abort(); unfollow(); watch.disconnect(); panel.remove(); trigger.removeAttribute("aria-expanded");
+    } };
+    panel.addEventListener("pointerenter", clear, { signal });
+    panel.addEventListener("pointerleave", bridge, { signal });
+    window.addEventListener("resize", place, { signal });
+    document.addEventListener("pointerdown", event => {
+      if (!panel.contains(event.target as Node) && !trigger.contains(event.target as Node)) dismiss();
+    }, { capture: true, signal });
+    document.addEventListener("focusin", event => {
+      if (!panel.contains(event.target as Node) && !trigger.contains(event.target as Node)) dismiss();
+    }, { signal });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        dismiss(current?.pinned || panel.contains(document.activeElement));
+      }
+    }, { capture: true, signal });
+    document.body.append(panel);
+    watch.observe(panel); watch.observe(trigger);
+    place();
+    if (signal.aborted) return;
+    if (pin) promote();
+    void read();
+
+    async function read() {
+      let result: SourceReading;
+      try { result = await item!.read(signal); }
+      catch (error) { if (signal.aborted) return; result = { problem: words.failed(error) }; }
+      if (signal.aborted) return;
+      if (result.location) {
+        const location = document.createElement("small");
+        location.textContent = result.location;
+        body.before(location);
+      }
+      body.textContent = result.problem ?? result.excerpt ?? "";
+      body.toggleAttribute("data-problem", !!result.problem);
+      body.toggleAttribute("data-inline", !result.open);
+      if (result.open) {
+        panel.insertAdjacentHTML("beforeend", renderButton({ label: words.open, variant: "secondary" }));
+        panel.querySelector<HTMLElement>("button:last-child")!.onclick = () => {
+          dismiss();
+          result.open!(() => {
+            if (!trigger.isConnected) return;
+            trigger.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            restoreFocus(trigger);
+          });
+        };
+      }
+      place();
+    }
+  }
+
+  function promote() {
+    if (!current) return;
+    const { trigger, panel } = current;
+    current.pinned = true;
+    words.onReading?.(trigger);
+    panel.setAttribute("role", "dialog");
+    trigger.setAttribute("aria-expanded", "true");
+    panel.insertAdjacentHTML("afterbegin", renderButton({ label: words.close, icon: "x", iconOnly: true, variant: "ghost" }));
+    panel.querySelector("button")!.onclick = () => dismiss(true);
+    panel.focus({ preventScroll: true });
+  }
+
+  const find = (event: Event) => (event.target as Element).closest<HTMLElement>("[data-mw-source]");
+  root.addEventListener("pointerover", event => {
+    if (event.pointerType === "touch" || current?.pinned) return;
+    const trigger = find(event);
+    if (!trigger || trigger.contains(event.relatedTarget as Node)) return;
+    clear();
+    if (current) show(trigger, false);
+    else visit = setTimeout(() => show(trigger, false), FIRST_VISIT_MS);
+  }, active);
+  root.addEventListener("pointerout", event => {
+    const trigger = find(event);
+    if (trigger && !trigger.contains(event.relatedTarget as Node)) bridge();
+  }, active);
+  root.addEventListener("focusin", event => {
+    const trigger = find(event);
+    if (trigger && !restoring && trigger.matches(":focus-visible")) show(trigger, false);
+  }, active);
+  root.addEventListener("click", event => {
+    const trigger = find(event);
+    if (trigger && triggers.has(trigger)) { event.preventDefault(); show(trigger, true); }
+  }, active);
+  return {
+    bind(trigger: HTMLElement, item: SourcePreview) {
+      trigger.dataset.mwSource = "";
+      trigger.setAttribute("aria-haspopup", "dialog");
+      triggers.set(trigger, item);
+    },
+    refresh() {
+      if (current && (!current.trigger.isConnected || current.item.available?.() === false)) dismiss();
+    },
+    get pinned() { return current?.pinned ?? false; },
+    dismiss: () => dismiss(),
+    dispose() { lifetime.abort(); dismiss(); },
+  };
+}
+
+/** A source is one edition in one answer. Never match on a file name or search prose for likely claims. */
+export function linkSource(listItem: HTMLElement, claims: readonly { marker: HTMLElement; text: readonly HTMLElement[] }[]) {
+  let index = 0;
+  function light(on: boolean) {
+    for (const claim of claims) for (const text of claim.text) text.toggleAttribute("data-mw-highlight", on);
+  }
+  const clear = () => light(false);
+  listItem.onpointerenter = () => light(true);
+  // Scrolling to a claim can deliver pointerleave after focus has moved to its marker.
+  listItem.onpointerleave = () => {
+    const focused = claims.find(({ marker }) => marker.matches(":focus"));
+    if (focused) focused.marker.addEventListener("blur", clear, { once: true });
+    else light(listItem.matches(":focus-visible"));
+  };
+  listItem.onfocus = () => light(true);
+  listItem.onblur = clear;
+  listItem.onclick = () => {
+    const claim = claims[index];
+    if (!claim) return;
+    index = (index + 1) % claims.length;
+    claim.marker.scrollIntoView({ block: "center", behavior: "instant" });
+    claim.marker.focus({ preventScroll: true });
+    light(true);
+    claim.marker.addEventListener("blur", clear, { once: true });
+  };
+}

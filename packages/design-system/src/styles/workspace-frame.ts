@@ -1,3 +1,11 @@
+/** The round keys on the work line share a surface, glyph size and keyboard focus. */
+export const BAR_CIRCLE = `
+    position: relative; flex: none; display: grid; place-items: center; width: var(--bar-circle-size, 38px); height: var(--bar-circle-size, 38px); margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--paper); color: var(--ink-soft); box-shadow: var(--lift-1); cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
+    svg { width: 17px; height: 17px; }
+    &:is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--rail); color: var(--ink); }
+    &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+`;
+
 /**
  * The parts of the workbench's frame (decision 101): the text directory, the right column, the circles, the input and the tools
  * at its foot. They are told apart by space and by the four heights a skin writes, never by a line or a grey ground.
@@ -47,11 +55,9 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-side-block__tools { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; }
 
   .mw-bar-circles { display: flex; gap: 8px; }
+  @media (max-width: 600px) { .mw-bar-circles { --bar-circle-size: 44px; } }
   .mw-bar-circle {
-    position: relative; flex: none; display: grid; place-items: center; width: 38px; height: 38px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--paper); color: var(--ink-soft); box-shadow: var(--lift-1); cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint);
-    svg { width: 17px; height: 17px; }
-    &:is(:hover, [aria-expanded="true"]) { background: var(--rail); color: var(--ink); }
-    &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+    ${BAR_CIRCLE}
     &[data-dot]::after { content: ""; position: absolute; inset-inline-end: 1px; top: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--page); }
     &[data-dot="wait"]::after { background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
     &[data-badge]::after { content: attr(data-badge); position: absolute; inset-inline-end: -3px; top: -3px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--ink); color: var(--paper); box-shadow: 0 0 0 2px var(--page); font-size: 11px; font-weight: var(--weight-title, 600); font-variant-numeric: tabular-nums; line-height: 16px; text-align: center; }

@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { roundMaterialText } from "./fixtures/round-parts.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
@@ -96,6 +97,9 @@ test("an object picked with “@” is checked with its owner and read by it bef
     assert.deepEqual(view.rounds[0]!.materials.map(item => [item.kind, item.object?.kind, item.object?.id]), [["object", found.subject.kind, form.id]]);
     assert.ok(view.objects.some(object => object.relation === "material" && object.subject.id === form.id), "the picked object is this work's material");
 
+    const readOriginal = (runId: string, id: string) => service.materialAccess.material(sent.work.work_id, id, { runId });
+    assert.equal((await readOriginal(view.rounds[0]!.run_id, picked.material_id)).text, ownerText.slice(ownerText.indexOf("\n\n") + 2));
+    assert.ok(!("reading" in view.rounds[0]!.materials[0]!), "the answer never gives out its private reader binding");
     // A pointer that no longer holds is refused before anything starts, and the words say which one.
     const before = requests.length;
     await assert.rejects(service.send({ text: "再看看这个", request_id: "mention-send-2", work_id: sent.work.work_id, materials: [{ ...picked, reference: { hit_id: "forged-hit" } }] }, {}),
@@ -111,10 +115,16 @@ test("an object picked with “@” is checked with its owner and read by it bef
     const pieceText = roundMaterialText(requests.at(-1)!, "material-ref-2")!;
     assert.equal(JSON.parse(pieceText.split("\n\n", 1)[0]!).reading.source, "project-knowledge");
     assert.ok(pieceText.includes("逾期不补齐的暂停合作"));
+    const pieceRound = (await service.read(sent.work.work_id)).rounds.at(-1)!;
+    assert.equal((await readOriginal(pieceRound.run_id, piece.material_id)).text, pieceText.slice(pieceText.indexOf("\n\n") + 2));
     const afterPiece = requests.length;
     await assert.rejects(service.send({ text: "还有这个", request_id: "mention-send-4", work_id: sent.work.work_id,
       materials: [{ ...piece, reference: { subject: { kind: found.subject.kind, id: "missing-form" } } }] }, {}),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.project-material" && error.text_args?.title === piece.title);
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.assistant.error.project-material" && error.text_args?.title === piece.title
+        && localizeActionErrorResponse(error, "zh").body.error === "读不到项目资料「供应商准入问卷」，请移除或重新选择后再发。"
+        && !error.message.includes(piece.title)
+        && localizeActionErrorResponse(error, "ja").body.error.includes(piece.title)
+        && localizeActionErrorResponse(error, "en").body.error.includes(piece.title));
     assert.equal(requests.length, afterPiece, "a piece that cannot be read stops the round before any model call");
 
     // B10-R5: the shared + picker keeps its revision, uses the final work's project, and gives only resolved text to the round.
@@ -152,6 +162,7 @@ test("an object picked with “@” is checked with its owner and read by it bef
     assert.equal(original, "要引用的那一段");
     const quoted = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
     assert.deepEqual([quoted.title, quoted.object?.id, String(quoted.object?.version), (quoted as Record<string, unknown>).reference], ["plan.md · 第 2 行", "ws-1:plan.md", "b".repeat(64), undefined]);
+    assert.equal((await readOriginal((await service.read(sent.work.work_id)).rounds.at(-1)!.run_id, quote.material_id)).text, original);
     const afterQuote = requests.length;
     await service.send({ text: "再看整份", request_id: "mention-quote-2", work_id: sent.work.work_id,
       materials: [{ ...quote, reference: { material: { subject: quote.reference.material.subject, pin: { mode: "current" as const, read_revision: "c".repeat(64) } } } }] }, {});
@@ -159,6 +170,10 @@ test("an object picked with “@” is checked with its owner and read by it bef
     const updatedFile = (await service.read(sent.work.work_id)).rounds.at(-1)!.materials[0]!;
     assert.equal(String(updatedFile.object?.version), "a".repeat(64), "current pin resolves to the latest file revision");
 
+    const edited = await client.invoke(owner, formActions.update, { id: form.id, read_version: form.version + 1, description: "已取消准入" });
+    assert.ok(edited);
+    await assert.rejects(readOriginal(view.rounds[0]!.run_id, picked.material_id), { code: "assistant.stale" });
+    await assert.rejects(readOriginal(pieceRound.run_id, piece.material_id), { code: "assistant.stale" });
     // Which kind an open tab is, from what plugins declare for their searchable objects.
     // M8: the kind of a surface's tab item and the kind's icon both come from what the plugin declares, never a list in the shell.
     const { kinds, glyphs } = await service.reads.surfaceKinds(reference);

@@ -712,7 +712,7 @@ async function continueSubagentAttempt(
   const observeSupplement = appliedSupplements(deps.index, parentRun.session_id, dispatch?.select, () => continued.control.stop("cancelled"));
   unsubContinued = continued.run.subscribe(event => {
     observeSupplement(event);
-    for (const changed of state.subagentListeners) changed(parentRun.run_id);
+    for (const changed of state.subagentListeners) changed(parentRun.run_id, event.type === "text-delta" || event.type === "reasoning-delta" ? "delta" : undefined);
     if (isTerminalEventType(event.type)) {
       if (!continuedDone) {
         continuedDone = true;
@@ -794,7 +794,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
     workspaces: true as const,
     ...port,
     async subscribe(run, changed) {
-      const listen = (parentRunId: string) => { if (parentRunId === run.run_id) changed(); };
+      const listen = (parentRunId: string, kind?: "delta") => { if (parentRunId === run.run_id) changed(kind); };
       deps.state.subagentListeners.add(listen);
       const stopSdk = deps.runtime.subagents.subscribe(event => {
         if (event.handle.parentRun.id === run.run_id) changed();
@@ -856,7 +856,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     async readToolFailures(run) {
       const saved = await deps.index.read(run.session_id);
       const attempt = saved?.attempts.find(item => item.run_id === run.run_id);
-      const reasons = { ...attempt?.tool_refusals }, codes = { ...attempt?.tool_refusal_codes };
+      const records: import("./prologue-stream.js").ToolFailureRecords = Object.assign(Object.create(null), attempt?.tool_refusals);
       const pendings = await runtime.effects.pendings.readByOrigin({ session: run.session_id, run: run.run_id });
       for (const pending of pendings) {
         const origin = pending.origin;
@@ -864,9 +864,9 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
           || origin?.session !== run.session_id || origin.run !== run.run_id || !origin.toolCall) continue;
         const effect = runtime.effects.get(pending.effectRef);
         if (effect?.state === "denied" && effect.proposal.origin?.session === run.session_id
-          && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) reasons[origin.toolCall] = "declined";
+          && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) records[origin.toolCall] = { ...records[origin.toolCall], reason: "declined" };
       }
-      return { reasons, codes };
+      return records;
     },
     readStepBoard: run => stepBoards.read(run),
     messages: {

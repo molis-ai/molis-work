@@ -3,13 +3,13 @@ import type { AssistantWork, AssistantRecovery } from "@molis-ai/molis-work-cont
 import type { createConversation } from "./conversation.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
-import type { createReceipts } from "./receipts.js";
+import { inputRound, type createReceipts } from "./receipts.js";
 import type { createSideKit } from "./side-kit.js";
 import type { createSidePath } from "./side-path.js";
 import { el, keyed, placer } from "./stage.js";
 import { withdrawnCard } from "./handoff.js";
 import type { createSummary } from "./summary.js";
-import type { ReadText, Host, Session, Round, View, Api, PositionList, Put, Problem } from "./types.js";
+import type { ReadText, Host, Session, Round, StableReply, View, Api, PositionList, Put, Problem } from "./types.js";
 
 export const problemOf = (error: unknown) => {
   const next = error as Problem;
@@ -19,7 +19,7 @@ export const problemOf = (error: unknown) => {
 };
 
 /** A failure whose fix is elsewhere (`ACTION_RECOVERY_SETTINGS`): the model settings, or the service connections. */
-const linkedRecovery = (recovery: unknown): recovery is keyof typeof ACTION_RECOVERY_SETTINGS => recovery === "open_model_settings" || recovery === "reconnect";
+export const linkedRecovery = (recovery: unknown): recovery is keyof typeof ACTION_RECOVERY_SETTINGS => recovery === "open_model_settings" || recovery === "reconnect";
 
 /**
  * What the island adds below a failure: the step its details name, as words. The failure's own recovery (a settings link, a retry) is
@@ -56,14 +56,44 @@ interface Options {
   thread: HTMLElement;
   session: Session;
   heading: ReturnType<typeof createHead>;
+  reading: ReturnType<typeof import("./reading.js").readingPlaces>;
   setPanel: (open: boolean) => void;
 }
 
 export function createRender({
   panel, host, island, pathPanel, surroundings, sideContext, results, usagePane, announceEffects, empty,
   showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList,
-  info, conversation, thread, session, heading, handoff,
+  info, conversation, thread, session, heading, reading, handoff,
 }: Options) {
+  const recoveryList = (rounds: AssistantRecovery["rounds"]) => {
+    const OUTCOMES = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
+    const list = el("ul", "assistant-recovery");
+    rounds.forEach((round) => {
+      round.operations.forEach((op) => { const item = el("li", "", op.summary + " — " + readText(OUTCOMES[op.outcome] ? OUTCOMES[op.outcome] : "common.text.unavailable")); item.dataset.state = op.outcome; list.append(item); });
+      if (!round.operations.length) list.append(el("li", "", readText("workbench.assistant-island.turn-recorded-no-operations")));
+      round.blockers.forEach((why) => list.append(el("li", "assistant-muted", why)));
+    });
+    return list;
+  };
+  // Recovery records belong to the original run, never to a step guessed
+  // from a similar title. Inspect only, with no write or implied retry.
+  thread.addEventListener("click", async event => {
+    const button = event.target instanceof Element && event.target.closest<HTMLButtonElement>("[data-check-step]");
+    const work = session.curId;
+    if (!button || !work || button.ariaDisabled === "true") return;
+    const run = button.closest<HTMLElement>("[data-round]")?.dataset.round;
+    const result = button.nextElementSibling as HTMLElement;
+    const { signal } = pages;
+    button.ariaDisabled = "true";
+    try {
+      const report = await api<AssistantRecovery>("/works/" + encodeURIComponent(work) + "/recovery", "GET", undefined, undefined, signal);
+      if (signal.aborted || session.curId !== work || !button.isConnected) return;
+      const own = report.rounds.filter(round => round.run_id === run);
+      result.replaceChildren(own.length ? recoveryList(own) : readText("workbench.assistant-process.no-receipt"));
+    } catch (error) {
+      if (!signal.aborted && session.curId === work && button.isConnected) molisWorkRequest.show(result, error, readText("workbench.assistant-process.cannot-check"));
+    } finally { button.ariaDisabled = null; }
+  }, { signal: session.signal });
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
   let surfaceWork: string | null = null, conversationObjects: PositionList | null = null, conversationRevision = "";
   const conversationSurface = (work: AssistantWork | null, rounds: Round[], put: Put) => {
@@ -92,8 +122,15 @@ export function createRender({
     if (at !== lastReply.work) { const asked = Boolean(at) && session.askedIn === at; lastReply = { work: at, reply: asked ? "" : reply }; if (!asked) { if (at) session.askedIn = null; return; } }
     if (reply && reply !== lastReply.reply) { lastReply.reply = reply; session.askedIn = null; if (panel && panel.hidden) host.lineConversation?.({ unread: true }); }
   };
+  let shownRound: Round | undefined;
+  let pages = new AbortController(), readingEarlier: Promise<void> | undefined;
+  const resetPages = () => {
+    pages.abort();
+    pages = new AbortController();
+    readingEarlier = undefined;
+    for (const button of thread.querySelectorAll<HTMLButtonElement>("[data-earlier-rounds], [data-more-objects]")) button.disabled = false;
+  };
   const render = () => {
-    const before = conversation.nearBottom() ? null : thread.scrollHeight;
     const work = session.view && session.view!.work.work_id === session.curId ? session.view!.work : null;
     if (work) {
       const index = session.works.findIndex((row) => row.work_id === work.work_id);
@@ -109,10 +146,10 @@ export function createRender({
     }
     pathPanel.renderAttention(work); pathPanel.renderPath(work); surroundings.paint(work); sideContext.paint(); results.renderResults(work); usagePane.paint(work);
     if (empty) { empty.hidden = Boolean(session.curId || session.curEvent); empty.textContent = readText("workbench.assistant-dock.empty-line", { name: session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") }); }
-    heading.paintEmpty(); receipts.paint(work && session.view!.rounds[session.view!.rounds.length - 1]);
+    heading.paintEmpty(); receipts.paint(work && inputRound(session.view!));
     const rounds = work ? session.view!.rounds : [];
     if (work) announceEffects(work, rounds);
-    [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((node) => { if (node.dataset.round && !rounds.some((round) => round.run_id === node.dataset.round)) node.remove(); });
+    [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((node) => { if (node.dataset.round && !rounds.some((round) => round.run_id === node.dataset.round)) { conversation.releaseQuestions(node); node.remove(); } });
     const put = placer(thread);
     heading.eventSurface();
     if (empty) put(empty);
@@ -122,17 +159,7 @@ export function createRender({
       if (!earlier) {
         earlier = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.earlier-rounds"));
         earlier.type = "button"; earlier.dataset.earlierRounds = "";
-        earlier.onclick = async () => {
-          const id = session.curId!, before = session.view!.earlier_rounds;
-          earlier!.disabled = true;
-          try {
-            const page = await api("/works/" + encodeURIComponent(id) + "/rounds?before=" + encodeURIComponent(before!));
-            if (session.curId !== id || session.view?.earlier_rounds !== before) return;
-            session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), earlier_rounds: page.earlier_rounds };
-            render();
-          } catch (error) { if (session.curId === id) showError(error); }
-          finally { earlier!.disabled = false; }
-        };
+        earlier.onclick = () => earlierPage();
       }
       put(earlier);
     } else earlier?.remove();
@@ -142,15 +169,15 @@ export function createRender({
         moreObjects = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.more-objects"));
         moreObjects.type = "button"; moreObjects.dataset.moreObjects = "";
         moreObjects.onclick = async () => {
-          const id = session.curId!, cursor = session.view!.objects_next_cursor;
+          const id = session.curId!, cursor = session.view!.objects_next_cursor, { signal } = pages;
           moreObjects!.disabled = true;
           try {
-            const page = await api<{ items: View["objects"]; next_cursor?: string }>("/works/" + encodeURIComponent(id) + "/objects?cursor=" + encodeURIComponent(cursor!));
-            if (session.curId !== id || session.view?.objects_next_cursor !== cursor) return;
+            const page = await api<{ items: View["objects"]; next_cursor?: string }>("/works/" + encodeURIComponent(id) + "/objects?cursor=" + encodeURIComponent(cursor!), "GET", undefined, undefined, signal);
+            if (signal.aborted || session.curId !== id || session.view?.objects_next_cursor !== cursor) return;
             session.view = { ...session.view!, objects: [...session.view!.objects, ...page.items], objects_next_cursor: page.next_cursor };
             render();
-          } catch (error) { if (session.curId === id) showError(error); }
-          finally { moreObjects!.disabled = false; }
+          } catch (error) { if (!signal.aborted && session.curId === id) showError(error); }
+          finally { if (!signal.aborted) moreObjects!.disabled = false; }
         };
       }
       put(moreObjects);
@@ -167,6 +194,8 @@ export function createRender({
     heading.placedRows(work, rounds, -1); heading.waitingRows(work, rounds); heading.waitingRows(work, rounds, -1, put);
     rounds.forEach((round, at) => { putPageCards(round.started_at); put(conversation.renderRound(work!, round)); heading.placedRows(work, rounds, at, put); heading.waitingRows(work, rounds, at, put); });
     putPageCards(null);
+    conversation.refreshSources();
+    if (work) conversation.forgetQuestions(work.work_id, true);
     conversationSurface(work, rounds, put);
     receipts.after(thread, put, work && session.view);
     const reviews = work ? session.view!.reviews : [];
@@ -198,18 +227,20 @@ export function createRender({
           try {
             const report = await api<AssistantRecovery>("/works/" + encodeURIComponent(work.work_id) + "/recovery");
             if (session.curId !== work.work_id || !check.isConnected) return;
-            const OUTCOMES = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
-            const list = el("ul", "assistant-recovery"), closes: HTMLButtonElement[] = [];
+            const list = recoveryList(report.rounds), closes: HTMLButtonElement[] = [];
             report.rounds.forEach((round) => {
-              round.operations.forEach((op) => { const item = el("li", "", op.summary + " — " + readText(OUTCOMES[op.outcome] ? OUTCOMES[op.outcome] : "common.text.unavailable")); item.dataset.state = op.outcome; list.append(item); });
-              if (!round.operations.length) list.append(el("li", "", readText("workbench.assistant-island.turn-recorded-no-operations")));
-              round.blockers.forEach((why) => list.append(el("li", "assistant-muted", why)));
               if (round.can_close) {
                 const close = el("button", "mw-btn mw-btn--primary mw-btn--sm", readText("workbench.assistant-island.checked-close-turn")); close.type = "button";
                 close.addEventListener("click", async () => {
                   close.disabled = true;
-                  try { const next = await api("/works/" + encodeURIComponent(work.work_id) + "/recovery", "POST", { run_id: round.run_id, version: round.version }); adoptView(work.work_id, next); }
-                  catch (error) { showWorkError(work.work_id, error); if (close.isConnected) close.disabled = false; }
+                  try {
+                    if (!await conversation.saveRound(round.run_id) || session.curId !== work.work_id || !close.isConnected) {
+                      close.disabled = false;
+                      return;
+                    }
+                    const next = await api("/works/" + encodeURIComponent(work.work_id) + "/recovery", "POST", { run_id: round.run_id, version: round.version });
+                    adoptView(work.work_id, next);
+                  } catch (error) { showWorkError(work.work_id, error); if (close.isConnected) close.disabled = false; }
                 });
                 closes.push(close);
               }
@@ -223,12 +254,52 @@ export function createRender({
       thread.append(box);
     }
     info.paintSum(); paintAim(); paintList(); heading.drawHead(); info.paintSideDot(work); heardReply(work);
-    if (before === null) conversation.scrollOwner()?.pin(); else if (thread.scrollHeight > before + 4) session.unseen = true;
+    conversation.pending.draw();
+    const latest = rounds.at(-1);
+    if (!reading.show()) {
+      if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
+      else if (shownRound && latest && (latest.run_id !== shownRound.run_id || latest.phase !== shownRound.phase ||
+        latest.turns.at(-1)?.text !== shownRound.turns.at(-1)?.text || latest.activity.length !== shownRound.activity.length)) session.unseen = true;
+    }
+    shownRound = latest;
     heading.paintJump();
   };
 
+  const readEarlier = async ({ signal }: AbortController) => {
+    const before = session.view?.earlier_rounds, work = session.view?.work;
+    const earlier = thread.querySelector<HTMLButtonElement>("[data-earlier-rounds]");
+    if (!work || !before || !earlier || earlier.disabled) return;
+    earlier.disabled = true;
+    const { work_id: id } = work;
+    try {
+      const page = await api<Pick<View, "rounds" | "earlier_rounds">>("/works/" + encodeURIComponent(id) + "/rounds?before=" + encodeURIComponent(before), "GET", undefined, undefined, signal);
+      if (signal.aborted || session.curId !== id || session.view?.earlier_rounds !== before) return;
+      session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), earlier_rounds: page.earlier_rounds };
+      render();
+    } catch (error) { if (!signal.aborted && session.curId === id) showError(error); }
+    finally { if (!signal.aborted) earlier.disabled = false; }
+  };
+  // Restoring a place, locating a task and a manual click can all need the
+  // same preceding page. A stale result cannot be applied on A → B → A.
+  const earlierPage = () => {
+    const owner = pages;
+    return readingEarlier ??= readEarlier(owner).finally(() => { if (pages === owner) readingEarlier = undefined; });
+  };
   const clearObjects = () => conversationObjects?.clear();
   const updateObjects = () => { void conversationObjects?.update(false); };
 
-  return { render, clearObjects, updateObjects };
+  const renderLive = (round: Round, textOnly: boolean, stable: StableReply) => {
+    const work = session.view?.work;
+    if (!work || work.work_id !== session.curId) return;
+    shownRound = round;
+    if (!textOnly || !conversation.appendReply(work, round, stable)) conversation.renderRound(work, round, true);
+    if (!textOnly) {
+      receipts.paint(round);
+      heardReply(work);
+      info.paintSum();
+    }
+    if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
+    else if (!session.unseen) { session.unseen = true; heading.paintJump(); }
+  };
+  return { render, renderLive, earlierPage, resetPages, clearObjects, updateObjects };
 }

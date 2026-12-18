@@ -188,9 +188,32 @@ export function mountFiles(host: FilesHost) {
   const showCard = bindCard(cardBox, { get, post, current: () => current, stateOf, stateText: (item) => cardStatus(item)?.text ?? "", paint });
   const wordsAt = (at: string) =>
     globalThis.t.text("common.generated.formatted", { value: { kind: "date", at, style: "datetime-with-seconds" } });
+  let origin: (NonNullable<Preview["origin"]> & { restore?: () => void }) | undefined;
+  const back = $<HTMLButtonElement>('[data-side-files-action="back"]');
+  const stopReading = (restore = false) => {
+    const from = origin;
+    if (!from) return;
+    origin = undefined;
+    from.signal.removeEventListener("abort", drop);
+    delete preview.dataset.returnable;
+    delete document.body.dataset.sideReading;
+    back.title = globalThis.t.text("workbench.side-panel-files.back-files");
+    back.setAttribute("aria-label", back.title);
+    current = null;
+    closePreview();
+    body.replaceChildren();
+    title.textContent = title.title = meta.textContent = "";
+    paintHandlers(null);
+    setOpen(null);
+    show(false);
+    if (restore || from.signal.aborted) from.restore?.();
+    if (restore && !from.signal.aborted) from.back();
+  };
+  const drop = () => stopReading();
   const openFile = async (sourceId: string, kind: string, id: string, fallback?: Entry | null) => {
     const source = sources.find((item) => item.id === sourceId),
       item = find(sourceId, kind, id) || fallback || null;
+    drop();
     const request = (current = { source: sourceId, kind, id });
     paint();
     show(true);
@@ -261,7 +284,17 @@ export function mountFiles(host: FilesHost) {
     }
   };
   // A preview another surface hands over (the Assistant's attachment, a result it made): shown as given.
-  const openGiven = (given: Preview) => {
+  const openGiven = (given: Preview, restore?: () => void) => {
+    drop();
+    if (given.origin?.signal instanceof AbortSignal && typeof given.origin.back === "function") {
+      if (given.origin.signal.aborted) return;
+      origin = { ...given.origin, restore };
+      origin.signal.addEventListener("abort", drop, { once: true });
+      preview.dataset.returnable = "";
+      document.body.dataset.sideReading = "";
+      back.title = globalThis.t.text("workbench.side-panel-files.back-reading");
+      back.setAttribute("aria-label", back.title);
+    }
     current = { source: "", kind: "", id: given.id || given.title || "" };
     paint();
     show(true);
@@ -283,9 +316,18 @@ export function mountFiles(host: FilesHost) {
         url: given.url,
         truncated: !!given.truncated,
         source_url: given.source_url || "",
+        mark: given.mark,
       },
       given.problem || "",
     );
+    if (origin) {
+      const from = origin;
+      requestAnimationFrame(() => {
+        if (origin !== from) return;
+        body.querySelector("mark[data-mw-highlight]")?.scrollIntoView({ block: "center", behavior: "instant" });
+        back.focus({ preventScroll: true });
+      });
+    }
   };
   root.addEventListener("click", (event) => {
     const target = event.target as Element | null;
@@ -336,6 +378,7 @@ export function mountFiles(host: FilesHost) {
       return;
     }
     if (action === "back") {
+      if (origin) { stopReading(true); return; }
       show(false);
       current = null;
       paintHandlers(null);
@@ -367,8 +410,9 @@ export function mountFiles(host: FilesHost) {
     }
   });
   root.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && !preview.hidden && !wide && !(event.target as Element).closest?.("dialog")) {
+    if (event.key === "Escape" && !preview.hidden && (!wide || origin) && !(event.target as Element).closest?.("dialog")) {
       event.preventDefault();
+      if (origin) { event.stopPropagation(); stopReading(true); return; }
       show(false);
       current = null;
       closePreview();
@@ -407,10 +451,14 @@ export function mountFiles(host: FilesHost) {
   });
   document.addEventListener("molis:side-shown", async (event) => {
     const { detail } = event as SideShown<FilesTarget>;
-    if (detail?.tab !== "files" || detail.open === false) return;
+    if (detail?.tab !== "files") return;
+    if (detail.open === false) {
+      stopReading(true);
+      return;
+    }
     const target = detail.target;
     if (target?.preview) {
-      openGiven(target.preview);
+      openGiven(target.preview, detail.restore);
       void load();
       return;
     }
